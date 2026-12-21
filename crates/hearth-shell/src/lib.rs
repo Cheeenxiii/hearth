@@ -2,7 +2,6 @@
 
 pub mod bridge;
 pub mod controller;
-pub mod icons;
 pub mod input;
 pub mod library;
 pub mod logind;

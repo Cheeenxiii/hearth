@@ -14,7 +14,7 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 19] = [
+const QML_FILES: [&str; 18] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
@@ -32,7 +32,6 @@ const QML_FILES: [&str; 19] = [
     "qml/Hearth/Shell/MenuRow.qml",
     "qml/Hearth/Shell/PillButton.qml",
     "qml/Hearth/Shell/Spinner.qml",
-    "qml/Hearth/Shell/Icon.qml",
     "qml/Hearth/Shell/UiText.qml",
 ];
 
@@ -90,7 +89,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             "src/bridge/input.rs",
             "src/bridge/controller.rs",
             "src/bridge/host.rs",
-            "src/bridge/icons.rs",
         ])
         .cpp_file("cpp/shell_host.h")
         .cpp_file("cpp/shell_host.cpp")

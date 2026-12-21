@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
-import Hearth.Shell
+import Hearth.Design
 
 // A Material Symbols icon by name, its path filled in `color`.
 Item {

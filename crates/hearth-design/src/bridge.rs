@@ -1,5 +1,7 @@
 //! `Icons`, the QML singleton that serves the vendored icons' path data
-//! (`crate::icons`).
+//! (`crate::icons`), and the crate's only unsafe code besides `init`.
+
+#![allow(unsafe_code)]
 
 #[cxx_qt::bridge]
 pub mod ffi {

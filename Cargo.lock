@@ -1195,8 +1195,10 @@ dependencies = [
 name = "hearth-design"
 version = "0.0.0"
 dependencies = [
+ "cxx",
  "cxx-qt",
  "cxx-qt-build",
+ "cxx-qt-lib",
 ]
 
 [[package]]

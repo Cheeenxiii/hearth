@@ -5,7 +5,6 @@
 
 pub mod controller;
 pub mod host;
-pub mod icons;
 pub mod input;
 
 /// Registers the crate's Qt resources and the `Hearth.Design` and

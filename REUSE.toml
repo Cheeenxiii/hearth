@@ -7,7 +7,7 @@ SPDX-FileCopyrightText = "2026 The Hearth Authors"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 [[annotations]]
-path = "crates/hearth-shell/assets/material-symbols/*.svg"
+path = "crates/hearth-design/assets/material-symbols/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Google LLC"
 SPDX-License-Identifier = "Apache-2.0"

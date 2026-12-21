@@ -9,7 +9,9 @@ publish.workspace = true
 links = "hearth-design"
 
 [dependencies]
+cxx = "1"
 cxx-qt = "0.10"
+cxx-qt-lib = "0.10"
 
 [build-dependencies]
 cxx-qt-build = "0.10"
