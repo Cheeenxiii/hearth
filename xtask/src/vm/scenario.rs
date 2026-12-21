@@ -112,7 +112,7 @@ pub enum Scenario {
     Games,
     /// From home, with a gamepad alone, the first game of the library starts and is played
     /// for ten minutes with replayed input; then the power key is held, and the game writes
-    /// its save as the console powers off.
+    /// its save as the console powers off. The sound card must have played the game's sound.
     Play,
     /// As `play`, but instead of playing, the player goes from the game to home and back
     /// fifty times, then plays on; the same game process carries on throughout.

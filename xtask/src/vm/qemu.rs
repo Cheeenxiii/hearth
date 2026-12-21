@@ -10,6 +10,7 @@ use serde_json::json;
 use super::ResultsDir;
 use super::guest::{Credential, PAYLOAD_MOUNT_TAG, RESULTS_MOUNT_TAG};
 use super::output::Output;
+use super::sound;
 use super::twin::Dmi;
 
 pub const QEMU: &str = "qemu-system-x86_64";
@@ -162,6 +163,17 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     push("-device", gpu_device(config.outputs));
     push("-display", "none".to_owned());
     push("-nic", "none".to_owned());
+    push(
+        "-audiodev",
+        format!(
+            "wav,id=audio0,path={},out.frequency={},out.channels={}",
+            escape(&results.sound().display().to_string()),
+            sound::SAMPLE_RATE,
+            sound::CHANNELS
+        ),
+    );
+    push("-device", "ich9-intel-hda".to_owned());
+    push("-device", "hda-output,audiodev=audio0".to_owned());
     push(
         "-device",
         format!("vhost-vsock-pci,guest-cid={}", config.guest_cid),
@@ -349,12 +361,18 @@ mod tests {
             option_values(&args, "-device"),
             [
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":2,"outputs":[{"name":"hearth-1","xres":800,"yres":1280},{"name":"hearth-2","xres":1920,"yres":1080}]}"#,
+                "ich9-intel-hda",
+                "hda-output,audiodev=audio0",
                 "vhost-vsock-pci,guest-cid=1234",
             ]
         );
         assert_eq!(option_values(&args, "-vga"), ["none"]);
         assert_eq!(option_values(&args, "-display"), ["none"]);
         assert_eq!(option_values(&args, "-nic"), ["none"]);
+        assert_eq!(
+            option_values(&args, "-audiodev"),
+            ["wav,id=audio0,path=/out/vm/boot/sound.wav,out.frequency=48000,out.channels=1"]
+        );
         assert_eq!(
             option_values(&args, "-chardev"),
             ["file,id=serial0,path=/out/vm/boot/serial.log"]
@@ -413,6 +431,8 @@ mod tests {
             option_values(&args, "-device"),
             [
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":1,"outputs":[{"name":"hearth-1","xres":1280,"yres":800}]}"#,
+                "ich9-intel-hda",
+                "hda-output,audiodev=audio0",
                 "vhost-vsock-pci,guest-cid=3",
             ]
         );
