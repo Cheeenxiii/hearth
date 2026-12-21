@@ -65,7 +65,7 @@ Details:
 
 - **Step 2, checking.** A from a controller marks its row "Responds" (hint "Check"); once the focused row shows the value, A goes to the next step (hint "Choose").
 - **Step 2, no controller.** If no gamepad and no keyboard is connected, the [no-controller state](feedback.md#no-controller) shows over the step, with its text "Connect a controller with a cable, or put a wireless one in pairing mode." While it shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When a controller or a keyboard connects, the state closes and the step shows its rows.
-- **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it opens the list of regions over Date and time, then A on a region the region's cities, each focused on the current value: the same two pages as in [Settings](content.md#language-and-region), with the same letter jump in the cities. A on a city applies it and closes both lists, Date and time showing with the Time zone row focused. B from the cities returns to the regions with the region focused; B from the regions returns to Date and time with the Time zone row focused, without change.
+- **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it opens the list of regions over Date and time, then A on a region the region's cities, each focused on the current value: the same two pages as in [Settings](content.md#language-and-region), shown without the Settings navigation column, with the same letter jump in the cities. A on a city applies it and closes both lists, Date and time showing with the Time zone row focused. B from the cities returns to the regions with the region focused; B from the regions returns to Date and time with the Time zone row focused, without change.
 - **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn in `textOnFocus` fill with `focusFill` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing ([hints](navigation.md#button-grammar)). The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
 - **Steps 1 and 4 are list steps** and behave alike: focus starts on the current value, A applies the choice and goes to the next step, and coming back with B restores the current value. A step left by a row or a button focuses that element when returned to: Date and time focuses Next when B comes back from step 4, and the Time zone row when the time zone lists close.
 - **Step 4.** The size applies at once to every output. It sets the same value as [Settings > Display > Interface size](content.md#display), which owns it.
@@ -89,24 +89,24 @@ Details:
 
 | Trigger | Source |
 |---|---|
-| Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend`. A [system event](navigation.md#system-events): the layers over the screen close first, and during play the HOME menu opens and the game pauses first |
-| Sleep in the power menu or the critical battery dialog, or the end of that dialog's countdown | the dialog and the layers under it close, then the shell calls logind `Suspend` |
+| Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` ([system event](navigation.md#system-events)) |
+| Sleep in the power menu or the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the dialog stays until sleep starts |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
 | Lid closed, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep` |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
 
-1. Every layer closes, except the HOME menu over a paused game. If a game is playing: map the HOME menu with Resume focused, `Pause()`, then `FreezeUnit` (2 s at most, as for HOME). If a game is launching: stop it, as a cancelled launch.
+1. The layers close as [Closing layers](navigation.md#navigation-stack) states, whatever asked for sleep. If a game is playing: map the HOME menu with Resume focused, `Pause()`, then `FreezeUnit` (2 s at most, as for HOME). If a game is launching: stop it, as a cancelled launch.
 2. Every output fades to black in `durationSlow` and turns off (compositor). Notices are withdrawn.
 3. The shell releases its delay inhibitor; the system suspends. logind's `InhibitDelayMaxSec` (5 s) bounds the whole sequence.
 
 **Waking**, on `PrepareForSleep(false)`:
 
-1. Every output turns on and fades from black in `durationSlow`, restoring the screen that was there with the stack as it was (home, settings), or, over a paused game, the HOME menu with Resume focused; no other layer is left. After a launch that sleep stopped, the screen that launched it shows with the tile focused. The game stays paused until the player resumes it.
+1. Every output turns on and fades from black in `durationSlow`, showing what step 1 of going to sleep left, with the stack as it was ([Closing layers](navigation.md#navigation-stack)). The game stays paused until the player resumes it.
 2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act.
 3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
 
-**Failure.** If logind refuses or the kernel returns at once, the outputs fade back in and the notice "The console couldn't go to sleep" shows (Failure class: tone `danger`, 6 s, `error` sound). While a write is in progress ([System events](navigation.md#system-events)), the power key shows "Wait until <operation> finishes" ("Wait until the update finishes", "Wait until the installation finishes", "Wait until the reset finishes"; Info class, 6 s) and does nothing else.
+**Failure.** If logind refuses, the node that asked stays as it is; if the kernel returns at once, the outputs fade back in. Either way the notice "The console couldn't go to sleep" shows (Failure class: tone `danger`, 6 s, `error` sound). While a write is in progress ([System events](navigation.md#system-events)), the power key shows "Wait until <operation> finishes" ("Wait until the update finishes", "Wait until the installation finishes", "Wait until the reset finishes"; Info class, 6 s) and does nothing else.
 
 **Wake sources.** HOME on a paired controller wakes the console where the hardware allows it; this is the target for every supported controller, so that a console in a dock needs no reach for the power key. Whether it works depends on the device and its connection (Bluetooth wake from the adapter, USB remote wake from a wired controller), and is unverified on every device until tested on it. The power key always wakes the console and is the fallback; on laptops, opening the lid wakes it too. The HOME press that wakes is the first action after waking and is swallowed (step 2 of Waking), so it does not also open the HOME menu.
 
@@ -153,11 +153,11 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 **Two screens.** The dialog is on the primary output; secondary outputs keep their companion.
 
-**Failure.** If logind refuses, the notice "The console couldn't power off" or "The console couldn't restart" (Failure class: tone `danger`, 6 s, `error` sound).
+**Failure.** If logind refuses, the menu stays open and the notice "The console couldn't power off" or "The console couldn't restart" shows (Failure class: tone `danger`, 6 s, `error` sound).
 
 ## Power off and restart
 
-**Triggers.** Power off or Restart in the power menu; Restart at the end of an update or a factory reset; Power off at the end of an installation; logind's long press of the power key (5 s, logind's own threshold, unverified on every device); battery critical (UPower, through logind).
+**Triggers.** Power off or Restart in the power menu; Restart at the end of an update or a factory reset; Power off in the installer; logind's long press of the power key (5 s, logind's own threshold, unverified on every device); battery critical (UPower, through logind). Each button only requests the action from logind; the sequence below runs on logind's signal, whoever asked ([Power requests](navigation.md#system-events)). A refused request leaves the screen or dialog that asked as it is, with the notice of its section. While a write is in progress, Restart and Erase are greyed and show "Wait until <operation> finishes" ([Writes in progress](navigation.md#system-events)).
 
 **Sequence**, on `PrepareForShutdown(true)`, the same for every trigger:
 
@@ -178,7 +178,7 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 System update from a USB drive (M2). The console is offline: an update reaches it only on a drive the player prepared. systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
 
-**Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The page shows "Version <current>". When a USB drive mounted by udisks2 holds an update newer than the running version, it also shows the row "Install version <new>", which opens the stage. Inserting the drive never opens the stage: it shows only a notice ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
+**Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The page shows "Version <current>". When a USB drive mounted by udisks2 holds an update newer than the running version, it also shows the row "Install version <new>", which opens the stage: Found, or Applying while that update is being applied. Once the update is ready, the row is replaced by "Restart", which opens Ready. Inserting the drive never opens the stage: it shows only a notice ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
 
 **Template.** T4 Stage for every state, on the primary output. Status bar left: controllers ([templates.md](templates.md#frame)). No step indicator.
 
@@ -203,7 +203,7 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | Applying | B | the screen that opened the update | the job continues; Settings > System > System update shows the bar |
 | Applying | job done | Ready (if the stage is shown), otherwise the notice "The system update is ready: restart to finish" (Info class, 6 s) | record version <new> under `/var/lib/hearth/`; release the inhibitor |
 | Applying | drive removed, verification or write error | Stopped, replacing Applying, if the stage is shown. Otherwise the notice "The system update stopped, and this console is unchanged" (Failure class, 6 s) and, on Settings > System > System update, the status line "Update stopped" with its reason; Stopped never opens over a game or another screen | the inactive slot is left unused; release the inhibitor |
-| Ready | Restart | [Power off and restart](#power-off-and-restart) | logind `Reboot` |
+| Ready | Restart | [Power off and restart](#power-off-and-restart) | request logind `Reboot`; greyed while an import copies ([Power off and restart](#power-off-and-restart)) |
 | Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row, which opens Ready again (with its warning about an open game) and never restarts directly |
 | Stopped | Close, B | the screen that opened the update | |
 
@@ -234,7 +234,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 **Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel. **HOME.** Explain and Confirm: the HOME menu.
 
-**Failure.** If the request unit fails, the dialog closes and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
+**Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
 
 **Sound.** `accept`, `back`; the danger button plays `accept` like any other.
 

@@ -16,6 +16,10 @@ SHELL, FIRST_BOOT, INSTALLER = "shell", "first-boot", "installer"
 SETUP = [SHELL, FIRST_BOOT, INSTALLER]
 
 ROOT, START, HOME_MENU, PLAYING = "Home Recent", "Boot", "HOME menu", "Playing"
+ASLEEP, SHUTTING_DOWN = "Asleep", "Shutting down"
+MENU_IF_PLAYING = "home-menu-if-playing"
+REQUEST_SLEEP = "request sleep from logind"
+WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 
 
@@ -36,10 +40,11 @@ class Action:
 class GlobalEvent:
     event: str
     phases: list[str]
-    target: str
+    target: str | None = None
     when: str | None = None
-    over: str = "current"
+    over: str | None = None
     effect: str | None = None
+    closes_layers: bool = False
 
 
 @dataclass
@@ -105,6 +110,13 @@ def text_page_keys(**kw):
             press("L2", "Page", effect="previous page", **kw), press("R2", "Page", effect="next page", **kw)]
 
 
+def request(on, hint, what, refused, when=None):
+    """A power request to logind: logind's prepare-for-sleep or prepare-for-shutdown event shows the result, and
+    a refusal leaves the node as it is."""
+    return [accept(on, hint, when=when, effect="request " + what),
+            event("request-refused", effect=refused)]
+
+
 def letter_jump(**kw):
     return [press("L2", "", effect="previous letter", **kw), press("R2", "", effect="next letter", **kw)]
 
@@ -115,16 +127,22 @@ def language_jump():
 
 
 EVENTS = [
-    GlobalEvent("power-key-short", SETUP, "Asleep", "sleep-available, not write-in-progress", "home-menu-if-playing",
-                "close the layers over the screen first; over a game, the HOME menu opens and the game pauses"),
-    GlobalEvent("power-key-short", SETUP, "Power menu", "not sleep-available, not write-in-progress", "home-menu-if-playing"),
+    GlobalEvent("power-key-short", SETUP, when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
+    GlobalEvent("power-key-short", SETUP, "Power menu", "not sleep-available, not write-in-progress", MENU_IF_PLAYING),
     GlobalEvent("power-key-short", SETUP, "Notice", "write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
+    GlobalEvent("prepare-for-sleep", [SHELL], ASLEEP, "not write-in-progress", MENU_IF_PLAYING,
+                "logind starts sleep, whoever asked: a Sleep choice, the power key, the sleep timer, the lid",
+                closes_layers=True),
+    GlobalEvent("prepare-for-shutdown", SETUP, SHUTTING_DOWN,
+                effect="logind starts a power off or a restart, whoever asked: a request, the long press, UPower"),
+    GlobalEvent("shell-start-limit", SETUP, "Failure",
+                effect="during play, deferred until HOME or the game's end; the recovery client takes the shell's place"),
     GlobalEvent("idle", SETUP, "Idle", "not playing"),
-    GlobalEvent("no-controller", SETUP, "No-controller state", over="home-menu-if-playing",
+    GlobalEvent("no-controller", SETUP, "No-controller state", over=MENU_IF_PLAYING,
                 effect="never within 5 s of the shell's first frame or of waking"),
-    GlobalEvent("controller-lost", [SHELL], "Controller lost", "playing", "home-menu-if-playing"),
-    GlobalEvent("battery-critical", SETUP, "Battery critical", over="home-menu-if-playing"),
+    GlobalEvent("controller-lost", [SHELL], "Controller lost", "playing", MENU_IF_PLAYING),
+    GlobalEvent("battery-critical", SETUP, "Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("display-disconnected", [SHELL], HOME_MENU, "playing",
                 effect="a display the game uses disconnects: the game pauses; notice Display disconnected"),
     GlobalEvent("drive-removed", [SHELL], "Notice",
@@ -149,26 +167,37 @@ BOOT = [
                     event("first-boot-after-usb-install", "First boot: Controller",
                           effect="the installer chose the language"),
                     event("first-boot-incomplete", "first-incomplete-step:First boot"),
-                    event("removable-boot", "Installer: Language"), event("restart-limit", "Failure"),
+                    event("removable-boot", "Installer: Language"), event("shell-start-limit", "Failure"),
                     event("no-session", "No session")]),
     screen("No session", "plymouth", "lifecycle.md#unrecoverable-failure", "none", "none", back="none", home="none",
            phase="failure", event="no session can run",
            back_reason="Only the power key is read.", home_reason="No program that reads a controller runs."),
     screen("Failure", "recovery", "lifecycle.md#unrecoverable-failure", ret="opener", back="none", home="none",
-           phase="failure", event="shell start limit reached",
+           phase="failure", event="shell-start-limit",
            back_reason="The recovery client has no previous place.", home_reason="The recovery client has no HOME menu.",
-           actions=[accept("row:Restart", "Choose", "Shutting down"),
-                    accept("row:Factory reset", "Choose", "Failure (confirm)")]),
+           actions=[*request("row:Restart", "Choose", "restart", "the screen stays"),
+                    accept("row:Factory reset", "Choose", "Failure (confirm)"),
+                    event("prepare-for-shutdown", SHUTTING_DOWN,
+                          effect="no global event applies in the failure phase: the recovery client follows logind")]),
     Node("Failure (confirm)", "layer", "recovery", "lifecycle.md#unrecoverable-failure", "safe-choice", "none",
          home="none", phase="failure", back_hint="Cancel", home_reason="The recovery client has no HOME menu.",
-         actions=[accept("button:Erase", "Erase", "Shutting down", effect="request factory reset"),
+         actions=[*request("button:Erase", "Erase", "the factory reset", "the dialog stays"),
                   accept("button:Cancel", "Cancel", "pop")]),
-    screen("Shutting down", "boot", "lifecycle.md#power-off-and-restart", "none", "none", back="none", home="none",
-           phase="shutdown",
+    screen(SHUTTING_DOWN, "boot", "lifecycle.md#power-off-and-restart", "none", "none", back="none", home="none",
+           phase="shutdown", event="prepare-for-shutdown",
            back_reason="No effect once the sequence has started.",
            home_reason="No shell is on screen to draw the HOME menu.",
            actions=[event("restart", START)]),
 ]
+
+def import_entry(on, hint):
+    """Opening Import: the copy in progress, otherwise the state that the drives mounted lead to."""
+    return [accept(on, hint, "Import: Copy", when="copy-running"),
+            accept(on, hint, "Import: No drive", when="not copy-running, not drive-mounted"),
+            accept(on, hint, "Import: Reading", when="not copy-running, drive-mounted, not several-drives",
+                   effect="when the scan of the drive has ended, its result replaces Reading at once"),
+            accept(on, hint, "Import: Several drives", when="not copy-running, drive-mounted, several-drives")]
+
 
 NO_GAME_SUSPENDED = "not game-suspended, not other-game-suspended"
 OTHER_GAME_SUSPENDED = "not game-suspended, other-game-suspended"
@@ -179,6 +208,9 @@ GAME_ACTIONS = [
     press("option", "Options", "Game options", on="game"),
 ]
 LAUNCH_FAILED = event("game-failed", "pop", effect="return to the screen that launched the game, tile focused; notice")
+LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP,
+                     effect="the launch is cancelled and Asleep replaces it: waking shows the screen that launched "
+                            "the game, tile focused")
 
 HOME = [
     screen(ROOT, "T1", "experience.md#home", ret="opener", back="none",
@@ -187,8 +219,7 @@ HOME = [
            actions=[*GAME_ACTIONS,
                     accept("tile:Library", "Open", "Home Library"),
                     accept("button:Library", "Open", "Home Library"),
-                    accept("button:Import", "Import", "Import: No drive", when="not copy-running"),
-                    accept("button:Import", "Import", "Import: Copy", when="copy-running"),
+                    *import_entry("button:Import", "Import"),
                     accept("button:Settings", "Open", "Settings")]),
     screen("Home Library", "T2", "experience.md#library", ret="opener",
            actions=[*GAME_ACTIONS,
@@ -220,7 +251,8 @@ HOME = [
            accept("button:Close and play", "Close and play", "Launching", closes_layers=True,
                   effect="stop the suspended game, then start; the spinner shows on the tile under the layers")),
     dialog("Confirm (close)", "experience.md#close-a-game",
-           accept("button:Close", "Close", "menu-underlay-or-home", effect="stop the game"),
+           accept("button:Close", "Close", ROOT, when="game-paused", clears_stack=True, effect="stop the game"),
+           accept("button:Close", "Close", "pop-layers", when="not game-paused", effect="stop the game"),
            home="close-all", home_else="menu"),
     screen("Launching", None, "experience.md#start-a-game", "fixed:launched-tile", "fresh", back="none",
            home="deferred",
@@ -229,10 +261,10 @@ HOME = [
            actions=[event("game-mapped", PLAYING, clears_stack=True,
                           effect="if HOME was pressed, the HOME menu opens over Playing"),
                     event("one-second", "Launching (spinner)"),
-                    LAUNCH_FAILED]),
+                    LAUNCH_FAILED, LAUNCH_SLEEP]),
     screen("Launching (spinner)", None, "experience.md#start-a-game", "fixed:launched-tile", "fresh",
            back_hint="Cancel",
-           actions=[event("game-mapped", PLAYING, clears_stack=True), LAUNCH_FAILED]),
+           actions=[event("game-mapped", PLAYING, clears_stack=True), LAUNCH_FAILED, LAUNCH_SLEEP]),
     screen(PLAYING, "none", "experience.md#states-and-transitions", "none", "fresh", back="none",
            back_reason="The game receives B.",
            actions=[event("game-exited", ROOT, clears_stack=True, effect="notice")]),
@@ -247,25 +279,24 @@ HOME = [
                          effect="cycle the layouts of the two-screen game, including which screen shows"),
                    press("left-right", "Adjust", on="row:Volume", effect="change the volume in 5 % steps"),
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
-                         effect="change the brightness in 5 % steps"),
-                   event("game-mapped", when="launching",
-                         effect="the menu stays open over Playing and gains the game's entries; focus unchanged")]),
+                         effect="change the brightness in 5 % steps")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
-          actions=[accept("row:Sleep", "Choose", "Asleep", when="sleep-available", closes_layers=True),
-                   accept("row:Restart", "Choose", "Shutting down"),
-                   accept("row:Power off", "Choose", "Shutting down")]),
-    screen("Asleep", "none", "lifecycle.md#sleep-and-wake", "none", "fresh", back="none", home="none",
-           event="power key, Sleep in the power menu or the critical battery dialog, the countdown or the sleep timer",
+          actions=[accept("row:Sleep", "Choose", when="sleep-available", effect=REQUEST_SLEEP),
+                   accept("row:Restart", "Choose", effect="request restart"),
+                   accept("row:Power off", "Choose", effect="request power off"),
+                   event("request-refused", effect="the matching notice; the menu stays")]),
+    screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "fresh", back="none", home="none", phase="sleep",
+           event="prepare-for-sleep",
            back_reason="Any input wakes the console and is swallowed.",
            home_reason="Any input wakes the console and is swallowed.",
            actions=[event("wake", "pop",
-                          effect="show the screen that was there; over a paused game, the HOME menu with Resume "
-                                 "focused; after a launch that sleep stopped, the screen that launched it, tile focused")]),
+                          effect="show what the sleep left; over a paused game, the HOME menu with Resume focused")]),
     screen("Idle", "none", "lifecycle.md#idle", "none", "fresh", back="none", home="none", phase=SETUP, event="idle",
            back_reason="Any input restores the screen and is swallowed.",
            home_reason="Any input restores the screen and is swallowed.",
            actions=[event("input", "pop", effect="show the screen that was there"),
-                    event("sleep-timer", "Asleep", when="sleep-available, not write-in-progress")]),
+                    event("sleep-timer", when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
+                    event("prepare-for-sleep", ASLEEP, effect="Asleep replaces Idle: waking shows the screen under it")]),
 ]
 
 SETTINGS_ROWS = [
@@ -286,10 +317,10 @@ def page(id, spec, *actions, template="T3", fresh="first", **kw):
     return screen(id, template, spec, fresh, "opener", actions=list(actions), **kw)
 
 
-def single_choice(id, spec, on, effect, *actions, target="pop"):
+def single_choice(id, spec, on, effect, *actions, target="pop", **kw):
     """A single-choice page: it opens and returns on the current value; A applies it and returns."""
     return Node(id, "screen", "T3", spec, "current-value", "current-value",
-                actions=[accept(on, "Choose", target, effect=effect), *actions])
+                actions=[accept(on, "Choose", target, effect=effect), *actions], **kw)
 
 
 SETTINGS = [
@@ -298,8 +329,7 @@ SETTINGS = [
                       "B from the navigation column leaves Settings.",
            actions=[accept("row:section", "Choose", effect="enter the content column, as right does"),
                     *(accept(f"row:{row}", "Choose", target) for row, target in SETTINGS_ROWS),
-                    accept("row:Import games", "Choose", "Import: No drive", when="not copy-running"),
-                    accept("row:Import games", "Choose", "Import: Copy", when="copy-running"),
+                    *import_entry("row:Import games", "Choose"),
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *toggle("Turn on", "Turn off", effect="switch the setting")]),
     page("Controller page", "content.md#controller-page",
@@ -323,23 +353,24 @@ SETTINGS = [
          accept("row:keyboard", "Choose", "Pairing (passkey)"),
          accept("row:gamepad", "Choose", effect="pair, trust and connect"),
          event("paired", "pop",
-               effect="the page that opened pairing returns with the new device's row as its stored focus (stable-id)"),
+               effect="the layers above close; the page that opened pairing returns with the new device's row as "
+                      "its stored focus (stable-id)"),
          template="T4"),
     dialog("Pairing (confirm)", "feedback.md#bluetooth-pairing", accept("button:Pair", "Pair", "pop", effect="pair")),
-    dialog("Pairing (passkey)", "feedback.md#bluetooth-pairing",
-           event("paired", "pop-to:Settings",
-                 effect="the dialog and the pairing page close; the new device's row is focused (stable-id)")),
+    dialog("Pairing (passkey)", "feedback.md#bluetooth-pairing"),
     single_choice("Screen arrangement", "multi-screen.md#arrangement", "row:output", "make the output primary"),
-    page("Storage games", "content.md#storage", accept("row:game", "Choose", "Remove game")),
+    page("Storage games", "content.md#storage",
+         accept("row:game", "Choose", "Remove game", when="not game-suspended"),
+         accept("row:game", "Choose", when="game-suspended", effect="notice Close <title> first")),
     page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save")),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
     single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language",
                   *language_jump()),
     page("Time zone: regions", "content.md#language-and-region",
-         accept("row:region", "Choose", "Time zone: cities"), fresh="current-value"),
+         accept("row:region", "Choose", "Time zone: cities"), fresh="current-value", phase=[SHELL, FIRST_BOOT]),
     single_choice("Time zone: cities", "content.md#language-and-region", "row:city",
                   "apply the zone; the region list closes too and the Time zone row is focused", *letter_jump(),
-                  target="pop-to:Settings"),
+                  target="pop-to:Settings|First boot: Date and time", phase=[SHELL, FIRST_BOOT]),
     page("Date and time page", "content.md#language-and-region",
          accept("row:field", "Edit", "Editing (date/time field)")),
     layer("Editing (date/time field)", None, "lifecycle.md#first-boot", ret="none", home="replace",
@@ -349,8 +380,9 @@ SETTINGS = [
                    press("left-right", "", effect="move to the previous or next field"),
                    press("A", "Keep", "pop", effect="write the value through timedated")]),
     page("Update page", "lifecycle.md#update",
-         accept("row:Install version", "Choose", "Update (found)"),
-         accept("row:Restart", "Choose", "Update (ready)")),
+         accept("row:Install version", "Choose", "Update (found)", when="not update-running"),
+         accept("row:Install version", "Choose", "Update (applying)", when="update-running"),
+         accept("row:Restart", "Choose", "Update (ready)", when="update-ready")),
     page("About", "content.md#about",
          accept("row:Legal notices", "Choose", "Legal notices"),
          accept("row:Open-source licences", "Choose", "Licences")),
@@ -363,8 +395,9 @@ SETTINGS = [
          accept("button:Back", "Back", "pop"),
          template="T4", fresh="safe-choice"),
     dialog("Factory reset (confirm)", "lifecycle.md#factory-reset",
-           accept("button:Erase", "Erase", "Shutting down",
-                  effect="request the reset, a write in progress until it is carried out, then restart")),
+           *request("button:Erase", "Erase", "the factory reset, a write in progress until logind restarts",
+                    "notice The console couldn't be reset; the dialog stays", when="not write-in-progress"),
+           accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE)),
 ]
 
 HELP = accept("button:How to prepare the drive", "Open", "Import help")
@@ -402,6 +435,9 @@ IMPORT = [
                  event("drive-present", "Import: Choose",
                        effect="the drive is read again; the games imported are marked Already on the console")),
     import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games"), GO_TO_LIBRARY,
+                 event("space-freed", "Import: Choose",
+                       effect="on the return from Manage storage, the games not imported fit: Choose shows them "
+                              "selected"),
                  fresh="first"),
     dialog("Stop importing", "content.md#import",
            accept("button:Stop", "Stop", "pop", effect="discard the game being copied; the import shows Done")),
@@ -424,16 +460,10 @@ FIRST_BOOT_FLOW = [
                            effect="the row of the controller that pressed A shows Responds"),
                     accept("row:controller", "Choose", "First boot: Date and time", when="focused-row-confirmed")),
     first_boot_step("Date and time", 3, "first",
-                    accept("row:Time zone", "Choose", "First boot: Time zone: regions"),
+                    accept("row:Time zone", "Choose", "Time zone: regions"),
                     accept("row:field", "Edit", "Editing (date/time field)"),
                     press("left-right", "Adjust", on="row:Time format", effect="cycle 24-hour, 12-hour"),
                     accept("button:Next", "Next", "First boot: Interface size")),
-    first_boot_step("Time zone: regions", 3, "current-value",
-                    accept("row:region", "Choose", "First boot: Time zone: cities"), back="pop"),
-    first_boot_step("Time zone: cities", 3, "current-value",
-                    accept("row:city", "Choose", "pop-to:First boot: Date and time",
-                           effect="apply the zone; the region list closes too and the Time zone row is focused"),
-                    *letter_jump(), ret="current-value", back="pop"),
     first_boot_step("Interface size", 4, "current-value",
                     accept("row:size", "Choose", "First boot: Your games", effect="apply the size"),
                     ret="current-value"),
@@ -444,7 +474,7 @@ FIRST_BOOT_FLOW = [
                     HELP),
 ]
 
-POWER_OFF = accept("button:Power off", "Power off", "Shutting down")
+POWER_OFF = request("button:Power off", "Power off", "power off", "notice The console couldn't power off")
 
 
 def installer_step(name, step, fresh, *actions, ret="opener", back="previous-step", **kw):
@@ -462,17 +492,17 @@ INSTALLER_FLOW = [
                    accept("button:Install", "Install", "Installer: Confirm", when="not battery-low"),
                    accept("button:Install", "Install", when="battery-low", effect="notice Connect the charger to install"),
                    accept("row:drive", "Choose", when="several-drives", effect="select the drive")),
-    installer_step("No drive", 2, "primary-action", POWER_OFF),
+    installer_step("No drive", 2, "primary-action", *POWER_OFF),
     dialog("Installer: Confirm", "lifecycle.md#installation",
            accept("button:Erase and install", "Erase and install", "Installer: Installing"), phase=INSTALLER),
     installer_step("Installing", 2, "none",
                    event("install-done", "Installer: Done"), event("install-failed", "Installer: Failed"),
                    back="none", back_reason="Writing is never interrupted by a press."),
-    installer_step("Done", 3, "primary-action", POWER_OFF, back="none",
+    installer_step("Done", 3, "primary-action", *POWER_OFF, back="none",
                    back_reason="The installation is complete and the only forward action is Power off, "
                                "which B must never trigger."),
     installer_step("Failed", 2, "primary-action",
-                   accept("button:Try again", "Try again", "Installer: Installing"), POWER_OFF),
+                   accept("button:Try again", "Try again", "Installer: Installing"), *POWER_OFF),
 ]
 
 LATER = accept("button:Later", "Later", "flow-opener")
@@ -492,7 +522,10 @@ UPDATE_FLOW = [
                  event("job-done", "Update (ready)"),
                  event("job-failed", "Update (stopped)", effect="drive removed, verification or write error")),
     update_state("ready", "primary-action",
-                 accept("button:Restart", "Restart", "Shutting down"), LATER, back_hint="Later"),
+                 *request("button:Restart", "Restart", "restart", "notice The console couldn't restart",
+                          when="not write-in-progress"),
+                 accept("button:Restart", "Restart", when="write-in-progress", effect=WAIT_NOTICE),
+                 LATER, back_hint="Later"),
     update_state("stopped", "primary-action",
                  accept("button:Close", "Close", "flow-opener"), back_hint="Close"),
 ]
@@ -521,17 +554,17 @@ SYSTEM_LAYERS = [
                    event("controller-reconnected", "pop", effect="the HOME menu stays with Resume focused; notice")]),
     layer("Battery critical", "T6", "feedback.md#critical-battery", "safe-choice", home="close-all", home_else="menu",
           phase=SETUP, event="battery-critical", back_hint="Close",
-          actions=[accept("button:Sleep", "Sleep", "Asleep", when="sleep-available, not write-in-progress",
-                          closes_layers=True),
-                   accept("button:Power off", "Power off", "Shutting down",
-                          when="not sleep-available, not write-in-progress"),
+          actions=[accept("button:Sleep", "Sleep", when="sleep-available, not write-in-progress",
+                          effect=REQUEST_SLEEP),
+                   accept("button:Power off", "Power off", when="not sleep-available, not write-in-progress",
+                          effect="request power off"),
                    accept("button:Keep playing", "Keep playing", PLAYING, when="game-paused, not write-in-progress",
                           closes_layers=True),
                    accept("button:Close", "Close", "pop", when="not game-paused, not write-in-progress"),
                    accept("button:OK", "OK", "pop", when="write-in-progress"),
-                   event("countdown-end", "Asleep", when="sleep-available, not write-in-progress",
-                         closes_layers=True),
-                   event("countdown-end", "Shutting down", when="not sleep-available, not write-in-progress"),
+                   event("countdown-end", when="not write-in-progress",
+                         effect="request sleep, or power off where sleep is unavailable"),
+                   event("request-refused", effect="the matching notice; the dialog stays"),
                    event("charger-connected", "pop",
                          effect="Charging notice; over a game, the HOME menu stays with Resume focused")]),
     layer("New display", "T6", "feedback.md#new-display-dialog", home="close-all", home_else="menu",
@@ -595,7 +628,7 @@ def render():
     blocks = [HEADER + [""] + meta]
     blocks += [table("[[global_event]]", [
         ("event", g.event), ("phases", g.phases), ("when", g.when), ("target", g.target), ("over", g.over),
-        ("effect", g.effect)]) for g in EVENTS]
+        ("closes_layers", g.closes_layers), ("effect", g.effect)]) for g in EVENTS]
     blocks += [node_lines(n) for n in NODES]
     return "\n\n".join("\n".join(b) for b in blocks) + "\n"
 

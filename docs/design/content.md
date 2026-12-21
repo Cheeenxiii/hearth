@@ -79,7 +79,7 @@ Hints: B Back; A Choose on a manage row. Back: B returns to game options with th
 
 T4 Stage for the steps, notice for drive events. Status bar: controllers (T4). M3. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
 
-Entry points: Home > Import (system row), Settings > Games > Import games. Inserting a drive never opens a screen by itself: it shows one notice.
+Entry points: Home > Import (system row), Settings > Games > Import games, and first boot's "Import <n> games". Each opens the state the drives lead to: the copy while one runs; otherwise, with a drive mounted, Reading, which the result of the scan replaces at once when it has ended (Choose when games were found), or Several drives; with no drive, No drive. Inserting a drive never opens a screen by itself: it shows one notice.
 
 ### Drive events (notice layer)
 
@@ -128,6 +128,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. Plugging the drive back in returns to Choose, where the imported games are now "Already on the console".
 - **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
 - **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. HOME opens the HOME menu.
+- **Storage full, then Manage storage.** When the player comes back from Manage storage with enough space for the games not imported, Choose replaces Storage full, with those games selected.
 - **Manage storage** is a row wherever it appears. From Import it opens the Games page of [Storage](#storage), the same page as in Settings, shown without the Settings navigation column; B returns to Import, and a removed drive closes it with the import ([Events of a node](navigation.md#navigation-stack)).
 - **Power during the copy.** The copy is a [write in progress](navigation.md#system-events): the power key shows the notice "Wait until the import finishes", the sleep timer does not fire, and the critical battery dialog offers only "OK", never "Stop importing", while the copy continues. At UPower's action level the console powers off ([feedback.md](feedback.md#critical-battery)) and the copy ends as when the drive is removed mid-copy (above).
 
@@ -149,7 +150,7 @@ T6 Dialog over the panel or page that opened it. M3.
 - Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again."
 - Buttons: Cancel (focused), Remove (label in `danger`).
 - Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
-- Not offered for a suspended game.
+- Not offered for a suspended game: game options and game details have no Remove entry for it, and Settings > Storage greys its row ([Storage](#storage)).
 - Back: B or Cancel returns to the panel or page with "Remove game" focused.
 
 Saves of removed games are listed in [Storage](#storage) ("Saves without a game") and can be deleted there.
@@ -225,7 +226,7 @@ Each page in this section returns to its row with B. A list page (language, time
 | *Accessibility* (section) | | | | |
 | Reduced motion | Toggle, off | "Replaces slides with short fades." | M1 | shell |
 | *Software* (section) | | | | |
-| System update `chevron_right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one | "Update from a USB drive." | M2 | systemd-sysupdate |
+| System update `chevron_right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one (it opens Applying while that update is applied), replaced by "Restart" once the update is ready | "Update from a USB drive." | M2 | systemd-sysupdate |
 | About `chevron_right` | [About](#about) | — | M1 | — |
 | *Reset* (section) | | | | |
 | Factory reset `chevron_right` | Page, [lifecycle.md](lifecycle.md#factory-reset), danger row | "Deletes games, saves and settings." | M2 | `/var` reset |
@@ -295,7 +296,7 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 | Row | Value | Action |
 |---|---|---|
-| Games `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game); description "Games, largest first. Choose one to remove it." |
+| Games `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) (A shows the notice "Close <title> first"); description "Games, largest first. Choose one to remove it." |
 | Saves | size | read-only |
 | Saves without a game `chevron_right` † | "<n> saves · <size>" (shown when any) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |
