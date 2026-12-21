@@ -5,8 +5,10 @@
 //! mode from what is on screen and receives the intercepted actions.
 
 pub mod actions;
+pub mod controllers;
 pub mod inputplumber;
-pub mod labels;
+pub mod raw;
+pub mod sources;
 
 use smithay::input::keyboard::Keysym;
 use smithay::reexports::rustix::time::{ClockId, clock_gettime};
@@ -53,9 +55,10 @@ impl UiAction {
 
 /// The labels printed on a controller's face buttons, as
 /// `hearth_shell_v1.button_labels` names them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonLabels {
     /// Unknown: hints use position glyphs.
+    #[default]
     Position,
     Xbox,
     PlayStation,
@@ -114,12 +117,20 @@ pub fn is_super(syms: &[Keysym]) -> bool {
         .any(|&sym| matches!(sym, Keysym::Super_L | Keysym::Super_R))
 }
 
-/// An input decoded from a controller's intercepted events, with the
-/// labels of that controller when it is known.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The controller an input comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputSource {
+    /// Its composite device in InputPlumber.
+    pub device: String,
+    pub labels: ButtonLabels,
+}
+
+/// An input decoded from a controller's intercepted events, with its
+/// controller when that is known.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ControllerEvent {
     pub input: ShellInput,
-    pub labels: Option<ButtonLabels>,
+    pub source: Option<InputSource>,
 }
 
 /// `CLOCK_MONOTONIC` in milliseconds, wrapping like Wayland timestamps.
