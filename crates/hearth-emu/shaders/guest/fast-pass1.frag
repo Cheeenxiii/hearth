@@ -1,3 +1,9 @@
+// SPDX-FileCopyrightText: 2018-2025 guest(r)
+// SPDX-FileCopyrightText: 2026 The Hearth Authors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Upstream copyright line: Copyright (C) 2018-2025 guest(r).
+
 /*
    CRT Advanced, fast: horizontal filter
 

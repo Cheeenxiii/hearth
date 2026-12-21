@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 The Hearth Authors
+// SPDX-License-Identifier: BSL-1.0 AND MIT
+//
+// No copyright line upstream. Cathode-Retro (DeadlyRedCube) is under the
+// Boost Software License 1.0; hunterk's port of it to slang, which this
+// file is made from, states MIT.
+
 // A port of DeadlyRedCube's Cathode-Retro shader to slang format, based on a
 // snapshot from https://github.com/DeadlyRedCube/Cathode-Retro circa Nov. 2023,
 // ported by hunterk. License: MIT.

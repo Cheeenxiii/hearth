@@ -1,3 +1,9 @@
+// SPDX-FileCopyrightText: 2026 The Hearth Authors
+// SPDX-License-Identifier: Unlicense
+//
+// No copyright line upstream: Timothy Lottes' shader is dedicated to the
+// public domain (LICENSE = UNLICENSE), adapted for RetroArch by hunterk.
+
 //_____________________________/\_______________________________
 //==============================================================
 //

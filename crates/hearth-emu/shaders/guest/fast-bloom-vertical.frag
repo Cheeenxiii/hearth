@@ -1,3 +1,9 @@
+// SPDX-FileCopyrightText: 2020 - 2025 guest(r)
+// SPDX-FileCopyrightText: 2026 The Hearth Authors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Upstream copyright line: Copyright (C) 2020 - 2025 guest(r).
+
 /*
    Gaussian blur - vertical pass, dynamic range, resizable
 

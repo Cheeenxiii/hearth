@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: 2026 The Hearth Authors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// No copyright line upstream.
+
 /*
     Response Time
     Based on the response time function from Harlequin's Game Boy and LCD shaders

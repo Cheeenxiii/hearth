@@ -1,3 +1,9 @@
+// SPDX-FileCopyrightText: 2026 The Hearth Authors
+// SPDX-License-Identifier: LicenseRef-Public-Domain
+//
+// No copyright line upstream; the file names its authors below and
+// declares itself public domain.
+
 /*
    Shader Modified: Pokefan531
    Color Mangler
