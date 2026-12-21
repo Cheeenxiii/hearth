@@ -1091,6 +1091,7 @@ dependencies = [
  "anyhow",
  "clap",
  "evdev",
+ "rustix 1.1.6",
 ]
 
 [[package]]

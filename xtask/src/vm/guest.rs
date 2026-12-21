@@ -134,18 +134,19 @@ Type=oneshot
 ExecStart=/usr/bin/install -D --mode=0755 /run/payload/hearth-games-systemd /var/lib/hearth-vm/hearth-games-systemd
 ";
 
-/// System unit of the controller scenario: connects a virtual gamepad once InputPlumber
-/// runs and replays a recording through it.
+/// System unit of the controller scenario: plugs a USB gamepad into the guest's dummy
+/// host controller once InputPlumber runs, and replays a recording through it.
 const GAMEPAD_UNIT_FILE: &str = "\
 [Unit]
-Description=Connect a gamepad and replay a recording (VM controller scenario)
+Description=Plug in a USB gamepad and replay a recording (VM controller scenario)
 ConditionPathExists=!/etc/initrd-release
-RequiresMountsFor=/run/payload
+RequiresMountsFor=/run/payload /sys/kernel/config
 Wants=inputplumber.service
 After=inputplumber.service
 
 [Service]
 Type=oneshot
+ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
 ExecStart=/run/payload/hearth-test-gamepad /run/payload/every-control.rec
 ";
 

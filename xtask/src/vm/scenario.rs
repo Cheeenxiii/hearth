@@ -76,7 +76,7 @@ pub enum Scenario {
     SystemFailure,
     /// Every boot is asked for rescue mode, which restarts the machine, without a session.
     Rescue,
-    /// The compositor boots as in `boot`, a Bluetooth gamepad connects, and InputPlumber
+    /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
     Controller,

@@ -117,7 +117,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario rescue --label rescue
 
-      - name: "VM: InputPlumber hands a Bluetooth gamepad to the compositor"
+      - name: "VM: InputPlumber hands a USB gamepad to the compositor"
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gamepad.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
 

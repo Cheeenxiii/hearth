@@ -20,7 +20,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use evdev::{AbsoluteAxisCode, EventType, InputEvent, KeyCode};
 
-use crate::pad;
+use crate::xpad;
 
 /// Events that reach the system in one report, after a delay.
 #[derive(Debug, PartialEq)]
@@ -70,7 +70,7 @@ fn parse_line(line: &str) -> Result<(Duration, InputEvent)> {
     let delay = Duration::from_millis(delay.parse().context("delay")?);
     let value: i32 = value.parse().context("value")?;
     let event = if let Ok(button) = code.parse::<KeyCode>() {
-        if !pad::BUTTONS.contains(&button) {
+        if !xpad::BUTTONS.iter().any(|(code, ..)| *code == button) {
             bail!("the gamepad has no button {code}");
         }
         if !matches!(value, 0 | 1) {
@@ -78,7 +78,7 @@ fn parse_line(line: &str) -> Result<(Duration, InputEvent)> {
         }
         InputEvent::new(EventType::KEY.0, button.code(), value)
     } else if let Ok(axis) = code.parse::<AbsoluteAxisCode>() {
-        let Some((min, max)) = pad::axis_range(axis) else {
+        let Some((min, max)) = xpad::axis_range(axis) else {
             bail!("the gamepad has no axis {code}");
         };
         if !(min..=max).contains(&value) {
