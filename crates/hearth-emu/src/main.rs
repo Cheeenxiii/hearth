@@ -165,7 +165,14 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     };
     let mut core: Core = library.load(&cli.content, data).status(STATUS_CONTENT)?;
     let (geometry, timing) = core.av_info();
-    tracing::info!(?geometry, ?timing, "game loaded");
+    tracing::info!(
+        width = geometry.width,
+        height = geometry.height,
+        aspect = geometry.aspect,
+        fps = timing.fps,
+        sample_rate = timing.sample_rate,
+        "game loaded"
+    );
 
     restore(&mut core, saves.loaded());
     let saves = saves.start(

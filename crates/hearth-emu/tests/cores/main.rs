@@ -53,10 +53,10 @@ struct Core {
 
 impl Core {
     /// The display aspect ratio of the visible picture.
-    fn display_aspect(&self) -> f32 {
+    fn display_aspect(&self) -> f64 {
         let (width, height) = self.visible;
         let (numerator, denominator) = self.pixel_aspect;
-        (width * numerator) as f32 / (height * denominator) as f32
+        f64::from(width * numerator) / f64::from(height * denominator)
     }
 }
 
@@ -132,10 +132,10 @@ struct Picture {
 impl Picture {
     /// The host shows a picture of display aspect `aspect` as large as the
     /// output allows, centred.
-    fn on_output(aspect: f32) -> Picture {
+    fn on_output(aspect: f64) -> Picture {
         let (width, height) = harness::OUTPUT_SIZE;
         Picture {
-            rect: layout::fit(width, height, aspect),
+            rect: layout::fit(width, height, aspect as f32),
         }
     }
 
@@ -209,7 +209,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
     let client = first.connect()?;
     ensure!(client.state()? == "running");
     check_geometry(core, &first)?;
-    let fps = frame_rate(&first)?;
+    let fps = game_loaded_field(&first, "fps")?;
     ensure!(
         (59.0..=61.0).contains(&fps),
         "{fps} frames per second is not NTSC's"
@@ -241,7 +241,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
     picture.wait_for(&session, game.again, &second)?;
 
     for game in [&first, &second] {
-        let warnings = environment_warnings(game)?;
+        let warnings = environment_warnings(game);
         ensure!(
             warnings.is_empty(),
             "the core options are not all declared by the core:\n{}",
@@ -251,38 +251,33 @@ fn run(core: &Core) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The frame rate the core reported at load, from the host's log.
-fn frame_rate(game: &Running) -> anyhow::Result<f64> {
-    let log = game.log();
-    let rate = log
-        .split_once("fps: ")
-        .and_then(|(_, rest)| rest.split(',').next())
-        .and_then(|fps| fps.parse().ok());
-    rate.with_context(|| format!("the log has no frame rate:\n{log}"))
-}
-
-/// Checks that the core reports the visible picture and display aspect the
-/// test derives for it, in the geometry the host logged at load.
-fn check_geometry(core: &Core, game: &Running) -> anyhow::Result<()> {
+/// The value of the field `name` of the host's "game loaded" log line.
+fn game_loaded_field(game: &Running, name: &str) -> anyhow::Result<f64> {
     let log = game.log();
     let line = log
         .lines()
         .find(|line| line.contains("game loaded"))
         .with_context(|| format!("the log has no \"game loaded\" line:\n{log}"))?;
-    let field = |name: &str| -> anyhow::Result<f32> {
-        line.split_once(name)
-            .and_then(|(_, rest)| rest.split([',', ' ']).next())
-            .and_then(|value| value.parse().ok())
-            .with_context(|| format!("no `{name}` in the geometry: {line}"))
-    };
-    let reported_size = (field("{ width: ")? as u32, field(", height: ")? as u32);
+    line.split_whitespace()
+        .find_map(|word| word.strip_prefix(name)?.strip_prefix('='))
+        .and_then(|value| value.parse().ok())
+        .with_context(|| format!("no numeric `{name}` field in: {line}"))
+}
+
+/// Checks that the core reports the visible picture and display aspect the
+/// test derives for it, in the geometry the host logged at load.
+fn check_geometry(core: &Core, game: &Running) -> anyhow::Result<()> {
+    let reported_size = (
+        game_loaded_field(game, "width")? as u32,
+        game_loaded_field(game, "height")? as u32,
+    );
     ensure!(
         reported_size == core.visible,
         "{} reports a picture of {reported_size:?}, the test expects {:?}",
         core.name,
         core.visible
     );
-    let (reported, expected) = (field(", aspect: ")?, core.display_aspect());
+    let (reported, expected) = (game_loaded_field(game, "aspect")?, core.display_aspect());
     ensure!(
         (reported - expected).abs() <= expected * ASPECT_TOLERANCE,
         "{} reports a display aspect of {reported}, the test derives {expected} from {:?} pixels \
@@ -294,25 +289,21 @@ fn check_geometry(core: &Core, game: &Running) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Relative difference between aspects, smaller than the one that moves the
-/// picture's edge by an output pixel. Cores compute theirs in floating point
-/// from clock rates, so the derived fraction is met only approximately.
-const ASPECT_TOLERANCE: f32 = 2e-4;
+/// Relative difference between aspects that moves the picture's edge by half
+/// an output pixel: half a pixel over the output width. Cores compute their
+/// aspect in floating point from clock rates, so the derived fraction is met
+/// only approximately.
+const ASPECT_TOLERANCE: f64 = 0.5 / harness::OUTPUT_SIZE.0 as f64;
 
-/// The warnings the host logged about the core's options. The log must hold
-/// the "core loaded" line, which proves that the filter below still matches
-/// the format of the host's log: without it, no warning would not mean none.
-fn environment_warnings(game: &Running) -> anyhow::Result<Vec<String>> {
-    let log = game.log();
-    ensure!(
-        log.contains("core loaded"),
-        "the host's log has no \"core loaded\" line:\n{log}"
-    );
-    Ok(log
+/// The warnings the host logged about the core's options. The test of an
+/// undeclared option proves that the filter matches the host's warning format:
+/// without it, no warning would not mean none.
+fn environment_warnings(game: &Running) -> Vec<String> {
+    game.log()
         .lines()
         .filter(|line| line.contains("WARN") && line.contains("libretro::environment"))
         .map(str::to_owned)
-        .collect())
+        .collect()
 }
 
 #[test]
@@ -356,7 +347,7 @@ fn an_option_the_core_does_not_declare_is_logged_and_the_game_starts() -> anyhow
     started.connect()?;
     Picture::on_output(MGBA.display_aspect()).wait_for(&session, game.first, &started)?;
 
-    let warnings = environment_warnings(&started)?.join("\n");
+    let warnings = environment_warnings(&started).join("\n");
     ensure!(
         warnings.contains("mgba_no_such_option"),
         "log:\n{}",
