@@ -9,7 +9,7 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::scenario::{
     FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_UNIT, Machine, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT,
-    Scenario,
+    Scenario, UPDATE_UNIT, VERSION_IDENTIFIER, VERSION_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -99,7 +99,7 @@ ExecStart=/usr/bin/false
     )
 }
 
-/// File system label of the USB drive the services scenario plugs in.
+/// File system label of the USB drive that a scenario plugs in.
 pub const USB_DRIVE_LABEL: &str = "HEARTHUSB";
 
 /// 9p mount tag of the read-only payload share exported by QEMU.
@@ -141,7 +141,9 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::InitrdFailure
         | Scenario::SystemFailure
         | Scenario::Rescue
-        | Scenario::DamagedSystem => &[],
+        | Scenario::DamagedSystem
+        | Scenario::Update
+        | Scenario::Rollback => &[],
     }
 }
 
@@ -270,6 +272,70 @@ ExecStart=/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid
     )
 }
 
+/// User unit of the update scenarios: applies, as the shell will, the update on the USB
+/// drive, once, then restarts.
+fn update_unit() -> String {
+    let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
+    let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
+    format!(
+        "\
+[Unit]
+Description=Apply the update on the USB drive (VM update scenarios)
+After=hearth-shell.service {device_unit}
+Requisite=hearth-shell.service
+Wants={device_unit}
+ConditionPathExists=!{UPDATE_APPLIED}
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
+ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
+ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
+ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
+ExecStart=/usr/bin/updatectl --no-ask-password update
+ExecStart=/usr/bin/touch {UPDATE_APPLIED}
+ExecStart=/usr/bin/systemctl --no-ask-password reboot
+"
+    )
+}
+
+/// File among the player's data that tells that the update was applied.
+const UPDATE_APPLIED: &str = "/var/lib/hearth/.vm-update-applied";
+
+/// System unit of the update scenarios that logs the version of the system.
+fn version_unit() -> String {
+    format!(
+        "\
+[Unit]
+Description=Log the version of the system (VM update scenarios)
+ConditionPathExists=!/etc/initrd-release
+
+[Service]
+Type=oneshot
+SyslogIdentifier={VERSION_IDENTIFIER}
+ExecStart=/usr/bin/sh -c '. /usr/lib/os-release; echo $$IMAGE_VERSION'
+"
+    )
+}
+
+/// System unit of the rollback scenario: makes the shell fail to start while the version is
+/// on trial.
+const BREAK_SHELL_SERVICE: &str = "hearth-vm-break-shell.service";
+
+const BREAK_SHELL_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Keep the shell of a version on trial from starting (VM rollback scenario)
+ConditionPathExists=!/etc/initrd-release
+# Set by systemd-boot when it starts a version that is on trial.
+ConditionPathExists=/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+Before=hearth-session.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mkdir --parents /run/systemd/user/hearth-shell.service.d
+ExecStart=/usr/bin/sh -c 'printf \"[Service]\\nExecStart=\\nExecStart=/usr/bin/false\\n\" > /run/systemd/user/hearth-shell.service.d/50-vm.conf'
+";
+
 /// User unit of the games scenario: runs the checks against the compositor once it is
 /// ready, with the player's data directory as the one game units must not see.
 const GAMES_CHECK_UNIT_FILE: &str = "\
@@ -352,6 +418,21 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             "tmpfiles.extra",
             session_unit_tmpfiles(SERVICES_UNIT, &services_unit()),
         )),
+        Scenario::Update | Scenario::Rollback => {
+            credentials.extend([
+                Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
+                Credential::new(
+                    "tmpfiles.extra",
+                    session_unit_tmpfiles(UPDATE_UNIT, &update_unit()),
+                ),
+            ]);
+            if scenario == Scenario::Rollback {
+                credentials.push(Credential::new(
+                    format!("systemd.extra-unit.{BREAK_SHELL_SERVICE}"),
+                    BREAK_SHELL_SERVICE_UNIT,
+                ));
+            }
+        }
         Scenario::Controller => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
@@ -417,6 +498,15 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         }
         Scenario::SystemFailure => {
             let _ = write!(cmdline, " systemd.wants={FAILURE_UNIT}");
+        }
+        Scenario::Update => {
+            let _ = write!(cmdline, " systemd.wants={VERSION_UNIT}");
+        }
+        Scenario::Rollback => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={VERSION_UNIT} systemd.wants={BREAK_SHELL_SERVICE}"
+            );
         }
         Scenario::Rescue => cmdline.push_str(" systemd.unit=rescue.target"),
         Scenario::Games => {

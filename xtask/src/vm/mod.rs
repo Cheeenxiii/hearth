@@ -60,8 +60,8 @@ const DISK_SIZE: &str = "24G";
 /// GPT type of the x86-64 system partition (`usr-x86-64`).
 const SYSTEM_PARTITION_TYPE: &str = "8484680C-9521-48C6-9C11-B0720656F69E";
 
-/// Size in KiB of the services scenario's USB drive, a FAT file system.
-const USB_DRIVE_KIB: &str = "65536";
+/// Free space in KiB of the USB drive that a scenario plugs in, a FAT file system.
+const USB_DRIVE_FREE_KIB: u64 = 65536;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -85,6 +85,10 @@ pub struct Args {
     /// gamepad or check game units need their files in it, built for the image.
     #[arg(long, value_name = "DIR")]
     payload: Option<PathBuf>,
+    /// Update that the scenarios that apply one find on a USB drive, as built by
+    /// `cargo xtask update`.
+    #[arg(long, value_name = "DIR")]
+    update: Option<PathBuf>,
     /// Seconds to wait for the scenario [default: 120 with KVM, 600 without]
     #[arg(long, value_name = "SECS")]
     timeout: Option<u64>,
@@ -167,7 +171,7 @@ impl ResultsDir {
         self.guest().join("saves")
     }
 
-    /// Removable USB drive of the services scenario.
+    /// Removable USB drive of the scenarios that plug one in.
     fn usb_drive(&self) -> PathBuf {
         self.0.join("usb-drive.img")
     }
@@ -311,6 +315,17 @@ pub fn run(args: &Args) -> Result<()> {
         }
         None => {}
     }
+    if args.update.is_some() != args.scenario.updates() {
+        bail!(
+            "the {} scenario {} --update",
+            args.scenario.name(),
+            if args.scenario.updates() {
+                "needs"
+            } else {
+                "takes no"
+            }
+        );
+    }
     let results = args.results.clone().unwrap_or_else(|| {
         let label = args.label.as_deref().or(args.twin.as_deref());
         root.join("out/vm")
@@ -346,14 +361,10 @@ pub fn run(args: &Args) -> Result<()> {
     if args.scenario == Scenario::DamagedSystem {
         damage_system(&image, &results.disk())?;
     }
-    let usb_drive = (args.scenario == Scenario::Services).then(|| results.usb_drive());
+    let usb_drive = (args.scenario == Scenario::Services || args.scenario.updates())
+        .then(|| results.usb_drive());
     if let Some(drive) = &usb_drive {
-        run_command(
-            Command::new("mkfs.fat")
-                .args(["-C", "-n", guest::USB_DRIVE_LABEL])
-                .arg(drive)
-                .arg(USB_DRIVE_KIB),
-        )?;
+        make_usb_drive(drive, args.update.as_deref())?;
     }
 
     // Listen before QEMU starts: journald connects as soon as the initrd runs.
@@ -378,7 +389,7 @@ pub fn run(args: &Args) -> Result<()> {
         outputs: &outputs,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
-        restarts: args.scenario.ends_before_session(),
+        restarts: args.scenario.ends_before_session() || args.scenario.updates(),
     });
     let log_path = results.qemu_log();
     let log = File::create(&log_path)
@@ -523,7 +534,7 @@ fn watch(
     loop {
         if let Some(status) = vm.0.try_wait()? {
             // No scenario lets the guest power off by itself, and only those that
-            // fail boot let it restart without ending QEMU.
+            // fail boot or apply an update let it restart without ending QEMU.
             let reason = if status.success() {
                 "the guest powered off or restarted by itself".to_owned()
             } else {
@@ -732,6 +743,36 @@ fn print_excerpt(excerpt: &Excerpt) {
     for line in lines {
         eprintln!("  {line}");
     }
+}
+
+/// Creates a FAT file system in the file `drive`, holding the files of `content`.
+fn make_usb_drive(drive: &Path, content: Option<&Path>) -> Result<()> {
+    let mut files = Vec::new();
+    let mut size = 0;
+    if let Some(dir) = content {
+        let context = || format!("failed to list {}", dir.display());
+        for entry in fs::read_dir(dir).with_context(context)? {
+            let entry = entry.with_context(context)?;
+            size += entry.metadata().with_context(context)?.len();
+            files.push(entry.path());
+        }
+    }
+    run_command(
+        Command::new("mkfs.fat")
+            .args(["-C", "-n", guest::USB_DRIVE_LABEL])
+            .arg(drive)
+            .arg((size.div_ceil(1024) + USB_DRIVE_FREE_KIB).to_string()),
+    )?;
+    if files.is_empty() {
+        return Ok(());
+    }
+    run_command(
+        Command::new("mcopy")
+            .arg("-i")
+            .arg(drive)
+            .args(files)
+            .arg("::"),
+    )
 }
 
 /// Overwrites, in the overlay `disk` of `image`, the first sector of the system partition.

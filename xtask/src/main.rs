@@ -4,6 +4,7 @@ mod cores;
 mod image;
 mod shell_screens;
 mod test_rom;
+mod update;
 mod vm;
 
 use std::io;
@@ -26,6 +27,8 @@ enum Task {
     Cores(cores::Args),
     /// Build the bootable disk image with mkosi.
     Image(image::Args),
+    /// Build a version of the system as an update for a USB drive.
+    Update(update::Args),
     /// Build the Game Boy Advance test ROM.
     TestRom,
     /// Boot the disk image in QEMU and check that a scenario passes.
@@ -40,6 +43,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Task::Cores(args) => cores::run(&args),
         Task::Image(args) => image::run(&args),
+        Task::Update(args) => update::run(&args),
         Task::TestRom => test_rom::run(),
         Task::Vm(args) => vm::run(&args),
         Task::ShellScreens(args) => shell_screens::run(&args),

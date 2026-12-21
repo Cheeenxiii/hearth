@@ -1,0 +1,17 @@
+# The new system, written to the slot that is not running. The update is read
+# from the directory that /run/hearth/update leads to, as a download would be, so
+# that its signature and hashes are checked.
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=file:///run/hearth/update
+MatchPattern=hearth_@v.usr-x86-64.@u.raw
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=hearth_@v
+MatchPartitionType=usr
+ReadOnly=yes

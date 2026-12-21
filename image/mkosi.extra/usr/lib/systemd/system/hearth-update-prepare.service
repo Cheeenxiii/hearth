@@ -1,0 +1,17 @@
+[Unit]
+Description=Keep only the running version of the system
+# Started by the player's session before it looks for an update, so that neither
+# an interrupted update nor a version that failed its trial stands in the way of
+# a new attempt (ADR 0028).
+After=systemd-bless-boot.service
+# A kernel image with attempts left belongs to an update that waits for the
+# restart, or to a running version still on trial: both keep what they have.
+RequiresMountsFor=/boot
+ConditionPathExistsGlob=!/boot/EFI/Linux/hearth_*+[1-9]*.efi
+# Never while an update is being written.
+Conflicts=systemd-sysupdated.service
+After=systemd-sysupdated.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/systemd/systemd-sysupdate --instances-max=1 vacuum

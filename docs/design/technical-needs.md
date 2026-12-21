@@ -94,7 +94,7 @@ None. State: decided by [ADR 0014](../adr/0014-no-splash-before-the-compositor.m
 
 ### Boot confirmation
 
-`boot-complete.target` is reached only after the first frame of the first screen, which proves the shell can show one: a oneshot system unit required by that target waits for `hearth-shell.service` to be ready. Neither the recovery client nor the last-resort sentence confirms a boot ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). On a trial boot only, which is when systemd-bless-boot pulls the target in, the same unit restarts the machine after 120 s ([lifecycle.md](lifecycle.md#boot)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md); not written, unverified.
+`boot-complete.target` is reached only after the first frame of the first screen, which proves the shell can show one: a oneshot system unit required by that target waits for `hearth-shell.service` to be ready. Neither the recovery client nor the last-resort sentence confirms a boot ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). On a trial boot only, which is when systemd-bless-boot pulls the target in, the same unit restarts the machine when the shell fails before its first frame, or after 120 s ([lifecycle.md](lifecycle.md#boot)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: `hearth-confirm-boot.service`. Level 3 proves that a new version ends its trial at the first screen, and that one whose shell cannot start gives way to the previous version after three attempts; the 120 s limit is not exercised, and each attempt must end with the failure of this unit.
 
 ### Service restart and start limits
 
@@ -134,15 +134,15 @@ BlueZ runs on the system bus; the shell registers one agent and drives discovery
 
 ### Update source
 
-systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md); not written. Open: how a fixed `file://` address leads to the drive udisks2 mounted.
+systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: the transfer definitions, which read `/run/hearth/update`, a link that the player's session makes to the drive udisks2 mounted; level 3 proves an update from a USB drive that the player's session starts. `hearth-update-prepare.service` frees the slot of an interrupted or failed update; a second attempt is not covered at level 3 yet. To implement: the shell's side.
 
 ### Update authenticity
 
-An update read from a USB drive is checked before it can be started, so that a damaged update is reported as such ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md): a signed `SHA256SUMS`, checked by systemd-sysupdate, which treats the drive as a download source; not written. dm-verity refuses every block that does not match the kernel image's root hash: in the image; level 3 covers damage that keeps `/usr` from being mounted ([ADR 0027](../adr/0027-verified-system-in-two-slots.md)). The kernel image's own signature is not made yet.
+An update read from a USB drive is checked before it can be started, so that a damaged update is reported as such ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md): a signed `SHA256SUMS`, checked by systemd-sysupdate, which treats the drive as a download source. In the image, with a public key made for each build tree; the release key does not exist yet. dm-verity refuses every block that does not match the kernel image's root hash: in the image; level 3 covers damage that keeps `/usr` from being mounted ([ADR 0027](../adr/0027-verified-system-in-two-slots.md)). The kernel image's own signature is not made yet.
 
 ### Factory reset request
 
-`hearth-factory-reset.service` requests a factory reset for the next boot (systemd 258's request, unverified in the pinned snapshot), after `systemd-sysupdate vacuum` ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)), so that systemd-repart re-creates the state partition (`FactoryReset=yes`) before it is mounted; the shell then calls logind `Reboot` ([lifecycle.md](lifecycle.md#factory-reset)). State: not written.
+`hearth-factory-reset.service` requests a factory reset for the next boot (systemd 258's request, unverified in the pinned snapshot), after `hearth-update-prepare.service` ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)), so that systemd-repart re-creates the state partition (`FactoryReset=yes`) before it is mounted; the shell then calls logind `Reboot` ([lifecycle.md](lifecycle.md#factory-reset)). State: not written.
 
 ### Installation service
 
@@ -154,7 +154,7 @@ The shell reads `LoaderDevicePartUUID` (readable by the session user, unverified
 
 ### polkit rules
 
-For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-factory-reset.service`; `hearth-install@.service` on the installation medium only ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds the timedated and localed rules; the unit rules wait for their units.
+For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-update-prepare.service` and `hearth-factory-reset.service`; `hearth-install@.service` on the installation medium only ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds the timedated and localed rules and the one for `hearth-update-prepare.service`; the others wait for their units.
 
 ### Log size
 
