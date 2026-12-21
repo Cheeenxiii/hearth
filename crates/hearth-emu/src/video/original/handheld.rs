@@ -1,0 +1,113 @@
+//! The unlit LCD of a Game Boy Advance: its colours, the slow response of its
+//! pixels and, when the picture is large enough, the gaps between them.
+#![allow(unsafe_code)]
+
+use std::rc::Rc;
+
+use anyhow::Context as _;
+
+use super::Scene;
+use super::pass::{Filter, Format, Pass, Target, Value, Wrap};
+use crate::video::rendering::Lcd as Look;
+
+/// The frames kept: the current one and the three before it, which hold
+/// nearly all of the response of the pixels.
+const FRAMES: usize = 4;
+
+struct Targets {
+    size: (u32, u32),
+    /// The frames after the colours were changed, in a ring.
+    frames: [Target; FRAMES],
+    /// Where the current frame is in `frames`.
+    current: usize,
+    response: Target,
+}
+
+pub struct Lcd {
+    gl: Rc<glow::Context>,
+    colors: Pass,
+    response: Pass,
+    grid: Pass,
+    targets: Option<Targets>,
+}
+
+impl Lcd {
+    /// # Safety
+    /// The context is current.
+    pub unsafe fn new(gl: &Rc<glow::Context>) -> anyhow::Result<Lcd> {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            Ok(Lcd {
+                gl: Rc::clone(gl),
+                colors: Pass::new(
+                    gl,
+                    &[include_str!("../../../shaders/handheld/gba-color.frag")],
+                )?,
+                response: Pass::new(
+                    gl,
+                    &[include_str!(
+                        "../../../shaders/motionblur/response-time.frag"
+                    )],
+                )?,
+                grid: Pass::new(gl, &[include_str!("../../../shaders/handheld/lcd3x.frag")])?,
+                targets: None,
+            })
+        }
+    }
+
+    /// Draws the LCD's picture into `scene.picture`.
+    ///
+    /// # Safety
+    /// The context is current and the vertex array is bound.
+    pub unsafe fn draw(&mut self, scene: &Scene<'_>, look: &Look) -> anyhow::Result<()> {
+        let gl = &self.gl;
+        let size = scene.rgb.size;
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            if self.targets.as_ref().is_none_or(|t| t.size != size) {
+                self.targets = None;
+                let new = || Target::new(gl, size, Format::Rgba8, Filter::Linear, Wrap::Clamp);
+                let targets = Targets {
+                    size,
+                    frames: [new()?, new()?, new()?, new()?],
+                    current: 0,
+                    response: new()?,
+                };
+                // The pixels start out as they are, not black.
+                for frame in &targets.frames {
+                    self.colors.draw(frame, size, &[("Source", scene.rgb)], &[]);
+                }
+                self.targets = Some(targets);
+            }
+            let targets = self.targets.as_mut().context("no targets")?;
+            // Every present moves the pixels on, a repeated frame included:
+            // a paused picture settles as an LCD's does.
+            targets.current = (targets.current + 1) % FRAMES;
+            self.colors.draw(
+                &targets.frames[targets.current],
+                size,
+                &[("Source", scene.rgb)],
+                &[],
+            );
+            let before = |n: usize| targets.frames[(targets.current + FRAMES - n) % FRAMES].image;
+            self.response.draw(
+                &targets.response,
+                size,
+                &[
+                    ("Source", before(0)),
+                    ("History1", before(1)),
+                    ("History2", before(2)),
+                    ("History3", before(3)),
+                ],
+                &[],
+            );
+            self.grid.draw(
+                scene.picture,
+                size,
+                &[("Source", targets.response.image)],
+                &[("grid", Value::Float(f32::from(u8::from(look.grid))))],
+            );
+        }
+        Ok(())
+    }
+}

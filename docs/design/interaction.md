@@ -46,7 +46,7 @@ HOME opens the [HOME menu](experience.md#the-home-menu) on every screen, over pa
 |---|---|---|
 | Home, recent row | Boundary feedback | HOME menu |
 | Home, system row | Focus back to the recent row | HOME menu |
-| Library | Recent row, Library tile focused | HOME menu |
+| Library | Back to what opened it, focused: the Library tile, or the system row's Library button | HOME menu |
 | Game options panel | Close the panel | HOME menu over the panel |
 | Confirm dialog over home | Cancel | HOME menu over the dialog |
 | Confirm dialog over the HOME menu | Back to the HOME menu | Resume the game, or close the menu when no game is in the foreground |

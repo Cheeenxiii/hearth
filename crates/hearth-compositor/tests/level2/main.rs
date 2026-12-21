@@ -9,7 +9,6 @@ mod expected;
 mod focus;
 mod foreground;
 mod harness;
-mod inputplumber;
 mod output_levels;
 mod primary;
 mod protocol_errors;

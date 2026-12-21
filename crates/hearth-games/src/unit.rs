@@ -1,7 +1,6 @@
 //! Game units: names, the properties of `StartTransientUnit` and exit statuses.
 
 use std::fmt;
-use std::iter;
 
 use zbus::Variant;
 
@@ -53,23 +52,39 @@ impl fmt::Display for UnitName {
     }
 }
 
-/// Paths a game unit is set up from: its own under the user's runtime directory, and the
-/// player data it must not see. They are strings because they go into unit properties, and
-/// both directories are checked to be UTF-8.
+/// Directory of the engines' caches under the user manager's cache root, the parent of
+/// `CacheDirectory=`'s relative paths.
+const ENGINES_CACHE: &str = "hearth/engines";
+
+/// Paths a game unit is set up from: its own under the user's runtime directory, the cache
+/// root of the user manager, and the player data it must not see. They are strings because
+/// they go into unit properties, and all three directories are checked to be UTF-8.
 #[derive(Clone, Debug)]
 pub(crate) struct RuntimePaths {
     runtime_dir: String,
+    cache_root: String,
     player_data: String,
 }
 
 impl RuntimePaths {
-    /// Both directories are absolute, without a trailing slash, and apart as
-    /// [`player_data_is_apart`] checks.
-    pub(crate) fn new(runtime_dir: String, player_data: String) -> Self {
+    /// All directories are absolute, without a trailing slash, and the cache root and the
+    /// player data are apart from the runtime directory as [`is_apart`] checks.
+    pub(crate) fn new(runtime_dir: String, cache_root: String, player_data: String) -> Self {
         Self {
             runtime_dir,
+            cache_root,
             player_data,
         }
+    }
+
+    /// Directory of every engine's cache, which a game sees empty but for its own engine's.
+    fn engines_cache_dir(&self) -> String {
+        format!("{}/{ENGINES_CACHE}", self.cache_root)
+    }
+
+    /// The `CacheDirectory=` of the games of `engine`.
+    fn engine_cache_dir(&self, engine: &str) -> String {
+        format!("{}/{engine}", self.engines_cache_dir())
     }
 
     /// Directory of the security context sockets.
@@ -97,15 +112,16 @@ impl RuntimePaths {
     }
 
     /// Directories a game sees empty: `/run`, which holds the runtime directory and every
-    /// system socket; `/dev/shm`, which `PrivateDevices=` shares with the host; and the
-    /// player data, which holds other games' saves and the library. Only entries bound back
+    /// system socket; `/dev/shm`, which `PrivateDevices=` shares with the host; the player
+    /// data, which holds other games' saves and the library; and the engines' caches, which
+    /// hold every other engine's cache wherever the cache root lies. Only entries bound back
     /// in are visible.
     fn emptied(&self) -> impl Iterator<Item = String> {
         let outside_run = self.runtime_dir != "/run" && !self.runtime_dir.starts_with("/run/");
         ["/run".to_owned(), "/dev/shm".to_owned()]
             .into_iter()
             .chain(outside_run.then(|| self.runtime_dir.clone()))
-            .chain(iter::once(self.player_data.clone()))
+            .chain([self.player_data.clone(), self.engines_cache_dir()])
     }
 
     /// The service manager's notification socket, which `Type=notify` needs.
@@ -117,17 +133,17 @@ impl RuntimePaths {
 /// Directories the sandbox mounts its own file systems over.
 const SANDBOX_MOUNTS: [&str; 4] = ["/run", "/dev", "/proc", "/sys"];
 
-/// Whether `player_data`, absolute and without a trailing slash, can be emptied in a game
+/// Whether `dir`, absolute and without a trailing slash, can be emptied or bound in a game
 /// unit: it is not the root, and neither contains nor lies in the runtime directory or a
 /// directory the sandbox mounts over.
-pub(crate) fn player_data_is_apart(player_data: &str, runtime_dir: &str) -> bool {
+pub(crate) fn is_apart(dir: &str, runtime_dir: &str) -> bool {
     let nested = |inner: &str, outer: &str| {
         inner
             .strip_prefix(outer)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     };
-    let apart = |dir: &str| !nested(player_data, dir) && !nested(dir, player_data);
-    !player_data.is_empty() && apart(runtime_dir) && SANDBOX_MOUNTS.into_iter().all(apart)
+    let apart = |other: &str| !nested(dir, other) && !nested(other, dir);
+    !dir.is_empty() && apart(runtime_dir) && SANDBOX_MOUNTS.into_iter().all(apart)
 }
 
 /// Everything a game unit is started from.
@@ -178,6 +194,10 @@ impl UnitPlan<'_> {
                 Variant::from(vec![self.unit.as_str().to_owned()]),
             ),
             (
+                "CacheDirectory",
+                Variant::from(vec![format!("{ENGINES_CACHE}/{}", self.engine)]),
+            ),
+            (
                 "Environment",
                 Variant::from(vec![
                     format!("WAYLAND_DISPLAY={wayland_socket}"),
@@ -214,6 +234,7 @@ impl UnitPlan<'_> {
                     bind(&wayland_socket),
                     bind(&self.paths.notify_socket()),
                     bind(&self.paths.unit_dir(self.unit)),
+                    bind(&self.paths.engine_cache_dir(self.engine)),
                     bind_optional(&self.paths.pipewire_socket()),
                     bind_optional("/dev/dri"),
                     bind_optional("/dev/input"),
@@ -373,7 +394,11 @@ mod tests {
         fn new() -> Self {
             Self {
                 unit: UnitName::generate(),
-                paths: RuntimePaths::new("/run/user/1000".into(), "/var/lib/hearth".into()),
+                paths: RuntimePaths::new(
+                    "/run/user/1000".into(),
+                    "/var/lib/hearth/.cache".into(),
+                    "/var/lib/hearth".into(),
+                ),
                 content: "/games/a.gba".into(),
                 save_dir: "/saves/a".into(),
             }
@@ -429,6 +454,7 @@ mod tests {
             ("Slice", "s"),
             ("AddRef", "b"),
             ("RuntimeDirectory", "as"),
+            ("CacheDirectory", "as"),
             ("Environment", "as"),
             ("PrivateUsers", "b"),
             ("PrivatePIDs", "s"),
@@ -505,6 +531,7 @@ mod tests {
             format!("/run/user/1000/hearth-games/{}.wayland", fixture.unit),
             "/saves/a".to_owned(),
             "/run/user/1000/systemd/notify".to_owned(),
+            "/var/lib/hearth/.cache/hearth/engines/hearth-emu".to_owned(),
         ] {
             assert!(binds.contains(&bind(&expected)), "{expected} not bound");
         }
@@ -532,6 +559,10 @@ mod tests {
                 ("/run".to_owned(), String::new()),
                 ("/dev/shm".to_owned(), String::new()),
                 ("/var/lib/hearth".to_owned(), String::new()),
+                (
+                    "/var/lib/hearth/.cache/hearth/engines".to_owned(),
+                    String::new()
+                ),
             ])
         );
         assert_eq!(
@@ -542,10 +573,45 @@ mod tests {
     }
 
     #[test]
-    fn player_data_must_lie_apart_from_the_sandbox_mounts() {
+    fn the_engine_cache_is_asked_of_systemd_by_a_relative_path() -> TestResult {
+        let properties = Fixture::new().properties()?;
+        assert_eq!(
+            find(&properties, "CacheDirectory")?,
+            &Variant::from(vec!["hearth/engines/hearth-emu".to_owned()])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_engines_caches_are_emptied_wherever_the_cache_root_lies() -> TestResult {
+        let mut fixture = Fixture::new();
+        fixture.paths = RuntimePaths::new(
+            "/run/user/1000".into(),
+            "/srv/cache".into(),
+            "/var/lib/hearth".into(),
+        );
+        let properties = fixture.properties()?;
+        assert_eq!(
+            find(&properties, "TemporaryFileSystem")?,
+            &Variant::from(vec![
+                ("/run".to_owned(), String::new()),
+                ("/dev/shm".to_owned(), String::new()),
+                ("/var/lib/hearth".to_owned(), String::new()),
+                ("/srv/cache/hearth/engines".to_owned(), String::new()),
+            ])
+        );
+        assert!(
+            elements(&properties, "BindPaths")?
+                .contains(&bind("/srv/cache/hearth/engines/hearth-emu"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn directories_must_lie_apart_from_the_sandbox_mounts() {
         let runtime_dir = "/run/user/1000";
         for apart in ["/var/lib/hearth", "/srv/hearth", "/runner", "/devices"] {
-            assert!(player_data_is_apart(apart, runtime_dir), "{apart}");
+            assert!(is_apart(apart, runtime_dir), "{apart}");
         }
         for overlapping in [
             "",
@@ -556,21 +622,19 @@ mod tests {
             "/proc",
             "/sys/fs",
         ] {
-            assert!(
-                !player_data_is_apart(overlapping, runtime_dir),
-                "{overlapping}"
-            );
+            assert!(!is_apart(overlapping, runtime_dir), "{overlapping}");
         }
-        assert!(!player_data_is_apart("/home/player", "/home/player/run"));
-        assert!(!player_data_is_apart(
-            "/home/player/run/x",
-            "/home/player/run"
-        ));
+        assert!(!is_apart("/home/player", "/home/player/run"));
+        assert!(!is_apart("/home/player/run/x", "/home/player/run"));
     }
 
     #[test]
     fn runtime_paths_nest_under_the_runtime_directory() {
-        let paths = RuntimePaths::new("/run/user/1000".into(), "/var/lib/hearth".into());
+        let paths = RuntimePaths::new(
+            "/run/user/1000".into(),
+            "/var/lib/hearth/.cache".into(),
+            "/var/lib/hearth".into(),
+        );
         let unit = UnitName::generate();
         assert_eq!(paths.wayland_dir(), "/run/user/1000/hearth-games");
         assert_eq!(

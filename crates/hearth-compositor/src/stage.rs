@@ -42,6 +42,8 @@ struct Fade {
     target: bool,
     from: f32,
     started: Instant,
+    /// Whether the fade has ended, as the timer that ends it reports.
+    ended: bool,
 }
 
 impl Fade {
@@ -50,25 +52,30 @@ impl Fade {
             target: false,
             from: 0.0,
             started: now,
+            ended: true,
         }
     }
 
     fn value(&self, now: Instant) -> f32 {
-        let progress = progress(self.started, now, DIM_FADE);
         let to = if self.target { 1.0 } else { 0.0 };
+        if self.ended {
+            return to;
+        }
+        let progress = progress(self.started, now, DIM_FADE);
         self.from + (to - self.from) * progress
     }
 
-    fn set(&mut self, target: bool, now: Instant) {
-        if self.target != target {
-            self.from = self.value(now);
-            self.target = target;
-            self.started = now;
+    /// Starts a fade to `target` from where the value is. Returns whether
+    /// a fade started: it does not when the value already heads there.
+    fn set(&mut self, target: bool, now: Instant) -> bool {
+        if self.target == target {
+            return false;
         }
-    }
-
-    fn is_settled(&self, now: Instant) -> bool {
-        progress(self.started, now, DIM_FADE) >= 1.0
+        self.from = self.value(now);
+        self.target = target;
+        self.started = now;
+        self.ended = false;
+        true
     }
 }
 
@@ -117,8 +124,15 @@ impl Stage {
         ease(self.dim.value(now))
     }
 
-    pub fn set_overlay_mapped(&mut self, mapped: bool, now: Instant) {
-        self.dim.set(mapped, now);
+    /// Fades the dimming layer in or out. Returns whether a fade started;
+    /// its end is to be reported with `end_dim`, after `DIM_FADE`.
+    pub fn set_overlay_mapped(&mut self, mapped: bool, now: Instant) -> bool {
+        self.dim.set(mapped, now)
+    }
+
+    /// Ends the running dimming fade, when its time is up.
+    pub fn end_dim(&mut self) {
+        self.dim.ended = true;
     }
 
     /// Ends the running cross-fade, when its time is up. Returns the
@@ -133,8 +147,8 @@ impl Stage {
     }
 
     /// Whether something still moves, so outputs must be redrawn.
-    pub fn is_animating(&self, now: Instant) -> bool {
-        self.transition.is_some() || !self.dim.is_settled(now)
+    pub fn is_animating(&self) -> bool {
+        self.transition.is_some() || !self.dim.ended
     }
 
     pub fn show_home(&mut self, now: Instant) -> Request {
@@ -326,15 +340,19 @@ mod tests {
         let start = Instant::now();
         let mut stage = Stage::new(start);
         assert_eq!(stage.dim(start), 0.0);
-        stage.set_overlay_mapped(true, start);
-        assert!(stage.is_animating(start));
+        assert!(!stage.is_animating());
+        assert!(stage.set_overlay_mapped(true, start));
+        assert!(!stage.set_overlay_mapped(true, start));
+        assert!(stage.is_animating());
         assert_eq!(stage.dim(start + DIM_FADE), 1.0);
         let half = start + DIM_FADE + DIM_FADE / 2;
-        stage.set_overlay_mapped(false, start + DIM_FADE);
+        assert!(stage.set_overlay_mapped(false, start + DIM_FADE));
         let midway = stage.dim(half);
         assert!(midway > 0.0 && midway < 1.0);
-        stage.set_overlay_mapped(true, half);
+        assert!(stage.set_overlay_mapped(true, half));
         assert!((stage.dim(half) - midway).abs() < 1e-6);
-        assert!(!stage.is_animating(half + DIM_FADE));
+        stage.end_dim();
+        assert!(!stage.is_animating());
+        assert_eq!(stage.dim(half), 1.0);
     }
 }

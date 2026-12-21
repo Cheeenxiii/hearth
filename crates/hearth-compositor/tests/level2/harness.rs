@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail, ensure};
 use tempfile::TempDir;
 
-use crate::inputplumber::SystemBus;
+use hearth_test_inputplumber::SystemBus;
 
 /// Upper bound for anything the compositor is asked to do.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
@@ -248,7 +248,11 @@ impl Compositor {
                 return Ok(frame);
             }
             if Instant::now() > deadline {
-                bail!("{output} did not show the expected frame within {TIMEOUT:?}");
+                bail!(
+                    "{output} did not show the expected frame within {TIMEOUT:?}; centre pixel {:?}; log:\n{}",
+                    frame.centre_pixel(),
+                    self.log().unwrap_or_else(|e| format!("<no log: {e:#}>"))
+                );
             }
             thread::sleep(POLL);
         }
@@ -356,6 +360,11 @@ impl Frame {
             height: info.height,
             pixels,
         })
+    }
+
+    /// The pixel at the centre, if the frame has any.
+    pub fn centre_pixel(&self) -> Option<[u8; 4]> {
+        (self.width > 0 && self.height > 0).then(|| self.pixel(self.width / 2, self.height / 2))
     }
 
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {

@@ -1,12 +1,13 @@
 //! The C++ host of the shell's windows (`cpp/shell_host.h`): the
 //! `hearth_shell_v1` connection on Qt's own `wl_display`, the home, HOME
-//! menu and notice windows with their roles, keyboard input and the tick
-//! timer.
+//! menu and notice windows with their roles, keyboard input, the tick
+//! timer and the service manager's readiness and watchdog.
 
 use cxx::UniquePtr;
 use cxx_qt::{CxxQtThread, Threading};
 
 use crate::bridge::controller::ShellController;
+use crate::service::{notify_ready, notify_watchdog};
 
 #[cxx::bridge(namespace = "hearth")]
 mod ffi {
@@ -27,6 +28,17 @@ mod ffi {
 
         fn bind(self: Pin<&mut ShellHost>) -> bool;
         fn load(self: Pin<&mut ShellHost>) -> bool;
+        #[rust_name = "start_watchdog"]
+        fn startWatchdog(self: Pin<&mut ShellHost>, interval_ms: i32);
+    }
+
+    extern "Rust" {
+        /// Once, on the first frame of home.
+        #[cxx_name = "notifyReady"]
+        fn notify_ready();
+        /// On each tick of the watchdog timer.
+        #[cxx_name = "notifyWatchdog"]
+        fn notify_watchdog();
     }
 }
 
@@ -68,8 +80,16 @@ impl Host {
         self.controller.as_ref().map(Threading::qt_thread)
     }
 
+    /// Pings the service manager's watchdog every `interval_ms` from the Qt
+    /// event loop.
+    pub fn start_watchdog(&mut self, interval_ms: i32) {
+        if let Some(host) = self.host.as_mut() {
+            host.start_watchdog(interval_ms);
+        }
+    }
+
     /// Loads the views; the home screen shows once the compositor names the
-    /// primary output.
+    /// primary output, and readiness is reported on its first frame.
     pub fn load(&mut self) -> Result<(), HostError> {
         if self.host.as_mut().is_some_and(|host| host.load()) {
             Ok(())

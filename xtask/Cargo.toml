@@ -12,14 +12,15 @@ base64.workspace = true
 clap.workspace = true
 goblin = { version = "0.10", default-features = false, features = ["std", "elf32", "elf64", "endian_fd"] }
 hearth-games = { path = "../crates/hearth-games" }
+hearth-library = { path = "../crates/hearth-library" }
+hearth-test-inputplumber = { path = "../crates/hearth-test-inputplumber" }
+png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 spdx = "0.13"
+tempfile.workspace = true
 toml.workspace = true
 vsock.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [lints]
 workspace = true

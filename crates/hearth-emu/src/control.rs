@@ -35,7 +35,7 @@ use zbus::object_server::{Interface, InterfaceRef};
 use zbus::{Connection, Guid, Variant, fdo, interface};
 
 use crate::save::SaveError;
-use crate::video::{PictureSettings, Sharpness, Surround};
+use crate::video::{Picture, PictureSettings, Surround};
 
 /// Object path of the game interface.
 const PATH: &str = "/org/hearth/Game1";
@@ -93,8 +93,8 @@ pub enum Command {
     Pause,
     /// `Resume()`.
     Resume,
-    /// A write of `Sharpness`.
-    Sharpness(Sharpness),
+    /// A write of `Picture`.
+    Picture(Picture),
     /// A write of `Surround`.
     Surround(Surround),
     /// A write of `FillScreen`.
@@ -156,7 +156,7 @@ struct Changes {
     state: bool,
     play_time: bool,
     save_error: bool,
-    sharpness: bool,
+    picture: bool,
     surround: bool,
     fill_screen: bool,
     vibration: bool,
@@ -168,7 +168,7 @@ impl Changes {
             state: old.state != new.state,
             play_time: old.play_time.as_secs() != new.play_time.as_secs(),
             save_error: old.save_error != new.save_error,
-            sharpness: old.picture.sharpness != new.picture.sharpness,
+            picture: old.picture.picture != new.picture.picture,
             surround: old.picture.surround != new.picture.surround,
             fill_screen: old.picture.fill_screen != new.picture.fill_screen,
             vibration: old.vibration != new.vibration,
@@ -179,7 +179,7 @@ impl Changes {
         self.state
             || self.play_time
             || self.save_error
-            || self.sharpness
+            || self.picture
             || self.surround
             || self.fill_screen
             || self.vibration
@@ -289,8 +289,8 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
         game.save_error_changed(iface.signal_emitter()).await?;
     }
     let picture = game.shared.status().picture;
-    if changes.sharpness {
-        property_changed(&iface, "Sharpness", picture.sharpness.as_str().to_owned()).await?;
+    if changes.picture {
+        property_changed(&iface, "Picture", picture.picture.as_str().to_owned()).await?;
     }
     if changes.surround {
         property_changed(&iface, "Surround", picture.surround.as_str().to_owned()).await?;
@@ -394,15 +394,15 @@ impl Game {
     }
 
     #[zbus(property(emits_changed_signal = "false"))]
-    async fn sharpness(&self) -> String {
-        self.shared.status().picture.sharpness.as_str().to_owned()
+    async fn picture(&self) -> String {
+        self.shared.status().picture.picture.as_str().to_owned()
     }
 
     #[zbus(property)]
-    async fn set_sharpness(&self, value: String) -> fdo::Result<()> {
-        let sharpness = Sharpness::parse(&value).ok_or_else(|| invalid("Sharpness", &value))?;
-        let current = self.shared.status().picture.sharpness;
-        self.write(current != sharpness, Command::Sharpness(sharpness))
+    async fn set_picture(&self, value: String) -> fdo::Result<()> {
+        let picture = Picture::parse(&value).ok_or_else(|| invalid("Picture", &value))?;
+        let current = self.shared.status().picture.picture;
+        self.write(current != picture, Command::Picture(picture))
             .await;
         Ok(())
     }
@@ -623,9 +623,9 @@ mod tests {
         #[zbus(property)]
         fn save_error(&self) -> zbus::Result<String>;
         #[zbus(property)]
-        fn sharpness(&self) -> zbus::Result<String>;
+        fn picture(&self) -> zbus::Result<String>;
         #[zbus(property)]
-        fn set_sharpness(&self, value: &str) -> zbus::Result<()>;
+        fn set_picture(&self, value: &str) -> zbus::Result<()>;
         #[zbus(property)]
         fn surround(&self) -> zbus::Result<String>;
         #[zbus(property)]
@@ -682,7 +682,7 @@ mod tests {
                             status.play_time = PAUSED_AT;
                         }
                         Command::Resume => status.play_time = PAUSED_AT,
-                        Command::Sharpness(sharpness) => status.picture.sharpness = sharpness,
+                        Command::Picture(picture) => status.picture.picture = picture,
                         Command::Surround(surround) => status.picture.surround = surround,
                         Command::FillScreen(fill_screen) => {
                             status.picture.fill_screen = fill_screen
@@ -749,11 +749,11 @@ mod tests {
         let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
         run(async move {
             let game = client(&path).await?;
-            assert_eq!(game.sharpness().await?, "sharp");
+            assert_eq!(game.picture().await?, "sharp");
             assert_eq!(game.surround().await?, "black");
             assert!(!game.fill_screen().await?);
-            game.set_sharpness("soft").await?;
-            assert_eq!(game.sharpness().await?, "soft");
+            game.set_picture("soft").await?;
+            assert_eq!(game.picture().await?, "soft");
             game.set_surround("blurred").await?;
             assert_eq!(game.surround().await?, "blurred");
             game.set_fill_screen(true).await?;
@@ -791,8 +791,8 @@ mod tests {
         run(async move {
             let game = client(&path).await?;
             for refused in [
-                game.set_sharpness("crisp").await,
-                game.set_sharpness("Soft").await,
+                game.set_picture("crisp").await,
+                game.set_picture("Soft").await,
                 game.set_surround("").await,
             ] {
                 assert!(
@@ -801,7 +801,7 @@ mod tests {
                     "{refused:?}"
                 );
             }
-            assert_eq!(game.sharpness().await?, "sharp");
+            assert_eq!(game.picture().await?, "sharp");
             assert_eq!(game.surround().await?, "black");
             Ok(())
         });
@@ -816,7 +816,7 @@ mod tests {
         let (_control, _publisher, path) = serve(dir.path(), Behaviour::Drop)?;
         run(async move {
             let game = client(&path).await?;
-            game.set_sharpness("sharp").await?;
+            game.set_picture("sharp").await?;
             game.set_surround("black").await?;
             game.set_fill_screen(false).await?;
             game.set_vibration(true).await?;
@@ -865,12 +865,12 @@ mod tests {
         run(async move {
             let caller = client(&path).await?;
             let listener = client(&path).await?;
-            let mut heard = listener.receive_sharpness_changed().await;
-            let mut own = caller.receive_sharpness_changed().await;
+            let mut heard = listener.receive_picture_changed().await;
+            let mut own = caller.receive_picture_changed().await;
             heard.next().await;
             own.next().await;
 
-            caller.set_sharpness("soft").await?;
+            caller.set_picture("soft").await?;
             for stream in [&mut heard, &mut own] {
                 let change = stream.next().await.ok_or(zbus::Error::InvalidReply)?;
                 assert_eq!(change.get().await?, "soft");
@@ -879,8 +879,8 @@ mod tests {
             // Writing the value it already has announces nothing, and a
             // write is announced once: the next announcement is the next
             // change.
-            caller.set_sharpness("soft").await?;
-            caller.set_sharpness("sharp").await?;
+            caller.set_picture("soft").await?;
+            caller.set_picture("sharp").await?;
             for stream in [&mut heard, &mut own] {
                 let change = stream.next().await.ok_or(zbus::Error::InvalidReply)?;
                 assert_eq!(change.get().await?, "sharp");

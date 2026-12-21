@@ -6,6 +6,7 @@ pub mod input;
 pub mod library;
 pub mod logind;
 pub mod paths;
+pub mod service;
 pub mod settings;
 pub mod state;
 pub mod supervisor;

@@ -1,0 +1,2 @@
+These files declare themselves to be in the public domain in their headers
+("License: Public domain") and state no further terms.

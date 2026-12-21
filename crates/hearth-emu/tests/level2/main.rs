@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, ensure};
 use rustix::process::Signal;
 
+use crate::support::game_client::GameClient;
 use crate::support::harness::{self, Frame, Session, wait_until};
 use crate::support::pipewire::{dominant_frequency, rms};
 use crate::test_core::TestGames as _;
@@ -153,7 +154,6 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     session.capture_until(|f| frame_count(f) > SAVE_FRAME + 10)?;
 
     let recording = session.audio().record(&session.dir().join("pause.wav"))?;
-    let recording_start = Instant::now();
     thread::sleep(Duration::from_millis(800));
     ensure!(
         saved_frame(&saves).is_none(),
@@ -161,7 +161,7 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     );
     let watch = client.watch_state()?;
     client.pause()?;
-    let paused_at = recording_start.elapsed();
+    let paused_at = Instant::now();
     ensure!(client.state()? == "paused");
     ensure!(watch.next(harness::TIMEOUT)? == "paused");
 
@@ -186,7 +186,7 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     thread::sleep(Duration::from_millis(1100));
     ensure!(client.play_time()? == played, "play time ran while paused");
 
-    let resumed_at = recording_start.elapsed();
+    let resumed_at = Instant::now();
     client.resume()?;
     ensure!(client.state()? == "running");
     // Captures stall the headless compositor while it encodes them, and the
@@ -195,21 +195,37 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     let capture = recording.stop()?;
     session.capture_until(|f| frame_count(f) > frozen + 30)?;
 
+    // The recorder's first sample and the test's clock are not aligned, so
+    // the pause is located in the recording: it is the longest silence. The
+    // check below detects sound played after Pause() returned for longer than
+    // the latency between Pause() returning and the sound stopping, plus the
+    // latency of the restart after Resume(), minus one block.
     let ms = Duration::from_millis;
-    let before = capture.window(paused_at - ms(500), paused_at - ms(100));
+    let block = ms(10);
+    let (silence_start, silence_end) = capture
+        .longest_silence(block, 0.001)
+        .context("the recording has no silence")?;
+    ensure!(
+        silence_start >= ms(400),
+        "the silence starts at {silence_start:?}, less than 400 ms into the recording"
+    );
+    ensure!(
+        capture.duration() >= silence_end + ms(500),
+        "the silence ends at {silence_end:?}, less than 500 ms before the end of the recording"
+    );
+    let paused_for = resumed_at.duration_since(paused_at);
+    ensure!(
+        silence_end - silence_start + block >= paused_for,
+        "sound while paused: the silence lasts {:?}, the pause {paused_for:?}",
+        silence_end - silence_start
+    );
+    let before = capture.window(silence_start.saturating_sub(ms(400)), silence_start);
     ensure!(
         rms(&before) > 0.1,
         "no tone before the pause: rms {}",
         rms(&before)
     );
-    // Buffered audio is discarded at pause, not played out.
-    let during = capture.window(paused_at + ms(100), resumed_at);
-    ensure!(
-        rms(&during) < 0.001,
-        "sound while paused: rms {}",
-        rms(&during)
-    );
-    let after = capture.window(resumed_at + ms(300), resumed_at + ms(700));
+    let after = capture.window(silence_end + ms(100), silence_end + ms(500));
     ensure!(
         rms(&after) > 0.1,
         "no tone after resuming: rms {}",
@@ -242,6 +258,73 @@ fn sigterm_writes_the_save_and_exits_normally() -> anyhow::Result<()> {
         "the save is from frame {saved}, before {shown}"
     );
     Ok(())
+}
+
+#[test]
+fn sigterm_while_the_game_waits_for_its_placement_exits_normally() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    // With no output the compositor places no toplevel and sends no `enter`.
+    session.control(&format!("disconnect {}", harness::OUTPUT))?;
+    let mut game = session.launch_with_options(&["--picture", "original"])?;
+    wait_until(
+        || {
+            game.log()
+                .contains("waiting for the compositor to place the game")
+        },
+        "the game to wait for its placement",
+    )?;
+    game.signal(Signal::TERM)?;
+    let received = game.notifications_until("STOPPING=1")?;
+    ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
+    ensure!(
+        !received.iter().any(|line| line == "READY=1"),
+        "notifications: {received:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_request_during_the_wait_for_placement_is_answered_after_it() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    session.control(&format!("disconnect {}", harness::OUTPUT))?;
+    let game = session.launch_with_options(&["--picture", "original"])?;
+    wait_until(
+        || {
+            game.log()
+                .contains("waiting for the compositor to place the game")
+        },
+        "the game to wait for its placement",
+    )?;
+    thread::scope(|scope| -> anyhow::Result<()> {
+        let paused = scope.spawn(|| -> anyhow::Result<String> {
+            let client = GameClient::connect(game.control_socket())?;
+            client.pause()?;
+            client.state()
+        });
+        // The request reaches the game and waits there: nothing answers it
+        // while the game has no output.
+        thread::sleep(Duration::from_secs(1));
+        ensure!(
+            !paused.is_finished(),
+            "Pause() was answered before placement"
+        );
+        session.control(&format!(
+            "connect {}:{}x{}",
+            harness::OUTPUT,
+            harness::OUTPUT_SIZE.0,
+            harness::OUTPUT_SIZE.1
+        ))?;
+        // Placed on the output it binds, the game reports ready and only
+        // then answers the request that waited.
+        game.wait_notification("READY=1")?;
+        let state = paused
+            .join()
+            .map_err(|_| anyhow::anyhow!("the client thread panicked"))??;
+        ensure!(state == "paused", "state {state}; log:\n{}", game.log());
+        Ok(())
+    })
 }
 
 #[test]
@@ -478,7 +561,7 @@ fn settings_written_while_paused_change_the_paused_picture() -> anyhow::Result<(
     let game = session.launch()?;
     let client = game.connect()?;
     session.capture_until(has_black_bars)?;
-    ensure!(client.surround()? == "black" && client.sharpness()? == "sharp");
+    ensure!(client.surround()? == "black" && client.picture()? == "sharp");
     ensure!(!client.fill_screen()?);
 
     client.pause()?;
@@ -521,8 +604,8 @@ fn soft_filtering_blends_the_edges_of_source_pixels() -> anyhow::Result<()> {
     let sharp = session.capture_until(shows_the_game)?;
     ensure!(near_edge(&sharp) == RED, "sharp is {:?}", near_edge(&sharp));
 
-    client.set_sharpness("soft")?;
-    ensure!(client.sharpness()? == "soft");
+    client.set_picture("soft")?;
+    ensure!(client.picture()? == "soft");
     let soft = session.capture_until(|f| near_edge(f)[1] > 20)?;
     ensure!(
         near_edge(&soft)[1] > 20,
@@ -542,8 +625,8 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
     session.capture_until(has_black_bars)?;
 
     for refused in [
-        client.set_sharpness("crisp"),
-        client.set_sharpness("Sharp"),
+        client.set_picture("crisp"),
+        client.set_picture("Sharp"),
         client.set_surround("blur"),
         client.set_surround(""),
     ] {
@@ -553,11 +636,402 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
             "{refused:?}"
         );
     }
-    ensure!(client.sharpness()? == "sharp" && client.surround()? == "black");
+    ensure!(client.picture()? == "sharp" && client.surround()? == "black");
     ensure!(has_black_bars(&session.capture()?));
 
-    client.set_sharpness("sharp")?;
+    client.set_picture("sharp")?;
     client.set_surround("black")?;
     client.set_fill_screen(false)?;
+    Ok(())
+}
+
+// "Original screen" (ADR 0024). The headless compositor's GLES is software
+// rendering: it has timer queries, and every level takes longer than a
+// quarter of a frame on it, so the game host settles the lightest level here.
+// The properties below hold at every level; `video::original`'s own tests
+// draw each level, and the thresholds on real GPUs are unverified until
+// level 3 and a device.
+
+/// A game of the NES, whose picture is shown at 5x vertically.
+const NES: &str = "nes";
+const MEGA_DRIVE: &str = "md";
+/// Columns of the red quadrant clear of the test core's markers, and as wide
+/// as a whole number of periods of any mask.
+const QUADRANT: std::ops::Range<u32> = 300..600;
+/// Rows of the red quadrant below the markers.
+const QUADRANT_ROWS: std::ops::Range<u32> = 140..380;
+/// Lines of the game's picture and of the tall one.
+const GAME_LINES: u32 = 160;
+const TALL_LINES: u32 = 320;
+const SETTLED: &str = "original screen settled";
+
+fn red_along(frame: &Frame, y: u32) -> Vec<f32> {
+    QUADRANT.map(|x| f32::from(frame.pixel(x, y)[0])).collect()
+}
+
+/// The red of each row of the quadrant, averaged over its columns.
+fn red_by_row(frame: &Frame) -> Vec<f32> {
+    QUADRANT_ROWS
+        .map(|y| red_along(frame, y).iter().sum::<f32>() / QUADRANT.len() as f32)
+        .collect()
+}
+
+fn range_of(values: &[f32]) -> f32 {
+    let high = values.iter().cloned().fold(f32::MIN, f32::max);
+    let low = values.iter().cloned().fold(f32::MAX, f32::min);
+    high - low
+}
+
+/// The rows at which a dark scanline starts, if the rows have a flat
+/// colour with dark ones between.
+fn dark_rows(frame: &Frame) -> Vec<usize> {
+    let rows = red_by_row(frame);
+    let high = rows.iter().cloned().fold(f32::MIN, f32::max);
+    let low = rows.iter().cloned().fold(f32::MAX, f32::min);
+    if high < 1.1 * low {
+        return Vec::new();
+    }
+    let middle = (high + low) / 2.0;
+    (1..rows.len())
+        .filter(|&i| rows[i] < middle && rows[i - 1] >= middle)
+        .collect()
+}
+
+fn has_scanlines(frame: &Frame) -> bool {
+    dark_rows(frame).len() > 20
+}
+
+/// Whether the values repeat with `period` and are not flat.
+fn repeats_with(values: &[f32], period: usize) -> bool {
+    range_of(values) > 20.0
+        && values
+            .iter()
+            .zip(&values[period..])
+            .all(|(a, b)| (a - b).abs() < 0.1 * range_of(values))
+}
+
+/// The brightest row of a scanline in the quadrant.
+fn brightest_row(frame: &Frame) -> u32 {
+    let top = QUADRANT_ROWS.start;
+    let rows = red_by_row(frame);
+    let (index, _) = rows
+        .iter()
+        .take(5)
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .unwrap_or((0, &0.0));
+    top + index as u32
+}
+
+/// What a game host logs when it settles "Original screen".
+#[derive(Debug, PartialEq, Eq)]
+struct Settled {
+    screen: String,
+    level: String,
+    built_in_panel: bool,
+    subpixel: String,
+}
+
+/// The value of the field `name` of a log line, without quotes.
+fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    let (_, rest) = line.split_once(&format!(" {name}="))?;
+    rest.split(' ').next().map(|value| value.trim_matches('"'))
+}
+
+fn settled_states(game: &harness::Game) -> anyhow::Result<Vec<Settled>> {
+    let log = game.log();
+    log.lines()
+        .filter(|line| line.contains(SETTLED))
+        .map(|line| {
+            let get = |name| {
+                field(line, name)
+                    .map(str::to_owned)
+                    .with_context(|| format!("no field {name} in: {line}"))
+            };
+            Ok(Settled {
+                screen: get("screen")?,
+                level: get("level")?,
+                built_in_panel: get("built_in_panel")? == "true",
+                subpixel: get("subpixel")?,
+            })
+        })
+        .collect()
+}
+
+/// Whether the game is on screen, drawn without the television's scanlines.
+fn shows_a_plain_picture(frame: &Frame) -> bool {
+    let reds = red_by_row(frame);
+    reds.iter().sum::<f32>() / reds.len() as f32 > 60.0 && !has_scanlines(frame)
+}
+
+/// The level that a television game settled at, and where it came from.
+fn television_level(game: &harness::Game) -> anyhow::Result<(String, String)> {
+    let log = game.log();
+    let line = log
+        .lines()
+        .find(|line| line.contains("television level"))
+        .with_context(|| format!("no level was logged; log:\n{log}"))?;
+    let get = |name| {
+        field(line, name)
+            .map(str::to_owned)
+            .with_context(|| format!("no field {name} in: {line}"))
+    };
+    Ok((get("level")?, get("source")?))
+}
+
+#[test]
+fn the_level_of_a_television_is_remembered_in_the_engine_s_cache() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let cache = tempfile::tempdir()?;
+    let options = ["--picture", "original"];
+
+    let entries = || -> anyhow::Result<usize> {
+        Ok(std::fs::read_dir(cache.path().join("original-screen"))?.count())
+    };
+
+    let first = session.launch_cached(NES, &options, cache.path())?;
+    first.connect()?;
+    let (level, source) = television_level(&first)?;
+    ensure!(source == "measurement", "log:\n{}", first.log());
+    ensure!(
+        entries()? == 1,
+        "the first run left no entry, perhaps because the GPU could not be timed; log:\n{}",
+        first.log()
+    );
+    drop(first);
+
+    let second = session.launch_cached(NES, &options, cache.path())?;
+    second.connect()?;
+    ensure!(
+        television_level(&second)? == (level, "memory".to_owned()),
+        "log:\n{}",
+        second.log()
+    );
+    ensure!(entries()? == 1, "the second run changed the entries");
+    drop(second);
+
+    // Another television system is another key, so it is measured.
+    let third = session.launch_cached(MEGA_DRIVE, &options, cache.path())?;
+    third.connect()?;
+    ensure!(
+        television_level(&third)?.1 == "measurement",
+        "log:\n{}",
+        third.log()
+    );
+    ensure!(entries()? == 2, "log:\n{}", third.log());
+    Ok(())
+}
+
+#[test]
+fn a_television_without_a_cache_is_measured_every_time() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    for _ in 0..2 {
+        let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
+        game.connect()?;
+        ensure!(
+            television_level(&game)?.1 == "measurement",
+            "log:\n{}",
+            game.log()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_television_draws_scanlines_with_the_period_of_the_game_lines() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
+    game.connect()?;
+    // The player never sees the game without its screen: from the moment
+    // the shell shows it, no frame is a plain picture.
+    let deadline = Instant::now() + harness::TIMEOUT;
+    let frame = loop {
+        let frame = session.capture()?;
+        ensure!(!shows_a_plain_picture(&frame), "a plain picture was shown");
+        if has_scanlines(&frame) {
+            break frame;
+        }
+        ensure!(Instant::now() < deadline, "the game was not shown");
+        thread::sleep(Duration::from_millis(20));
+    };
+    for _ in 0..30 {
+        let later = session.capture()?;
+        ensure!(!shows_a_plain_picture(&later), "a plain picture was shown");
+    }
+
+    let line = harness::OUTPUT_SIZE.1 / GAME_LINES;
+    let starts = dark_rows(&frame);
+    ensure!(
+        starts
+            .windows(2)
+            .all(|pair| pair[1] - pair[0] == line as usize),
+        "dark rows start at {starts:?}, not every {line}"
+    );
+    // The game's own colours stay: red where the game is red.
+    ensure!(
+        frame.pixel(400, brightest_row(&frame))[0] > 150,
+        "the picture is not red"
+    );
+    // Three output pixels per line allow a mask; here a line is five: a
+    // stripe is two pixels and a triad six.
+    let along = red_along(&frame, brightest_row(&frame));
+    ensure!(
+        repeats_with(&along, 3 * 2) && !repeats_with(&along, 3),
+        "no mask of stripes of two pixels: {along:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_television_draws_no_mask_when_a_line_is_under_three_pixels() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::TALL_CONTENT, &["--picture", "original"])?;
+    game.connect()?;
+    // 800 pixels for 320 lines: 2.5 a line.
+    ensure!(harness::OUTPUT_SIZE.1 < 3 * TALL_LINES);
+    let frame = session.capture_until(has_scanlines)?;
+    let flat = (140..150).all(|y| {
+        let along = red_along(&frame, y);
+        !repeats_with(&along, 6) && !repeats_with(&along, 3) && range_of(&along) < 25.0
+    });
+    ensure!(flat, "a mask is drawn: {:?}", red_along(&frame, 143));
+    Ok(())
+}
+
+#[test]
+fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with_options(&["--picture", "original"])?;
+    game.connect()?;
+    let frame = session.capture_until(|f| f.pixel(400, 300)[0] > 100)?;
+    // 240 game pixels over 1200: five output pixels each.
+    let along = red_along(&frame, 300);
+    ensure!(repeats_with(&along, SCALE as usize), "no grid: {along:?}");
+    // The grid gaps are between the pixels, not in the colours: the picture
+    // keeps the game's red quadrant and its edges.
+    ensure!(frame.pixel(LEFT - 1, 400) == BLACK && frame.pixel(LEFT + 20, 20)[0] > 100);
+    Ok(())
+}
+
+#[test]
+fn the_screen_and_its_level_are_settled_once_for_the_life_of_the_game() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
+    let client = game.connect()?;
+    let first = settled_states(&game)?;
+    ensure!(first.len() == 1, "settled {} times: {first:?}", first.len());
+    // The headless output is a built-in panel of unknown subpixels.
+    ensure!(
+        first[0].screen == "television"
+            && first[0].built_in_panel
+            && first[0].subpixel == "unknown",
+        "{:?}",
+        first[0]
+    );
+    ensure!(
+        ["reference", "fast", "lightest"].contains(&first[0].level.as_str()),
+        "{:?}",
+        first[0]
+    );
+    // The game host waited for the compositor to place the game, which it
+    // did, and settled before it reported ready.
+    let log = game.log();
+    let (waited, settled, ready) = (
+        log.find("waiting for the compositor to place the game"),
+        log.find(SETTLED),
+        log.find("ready socket"),
+    );
+    ensure!(
+        waited.is_some() && waited < settled && settled < ready,
+        "{log}"
+    );
+
+    session.capture_until(has_scanlines)?;
+    // Long enough for hundreds of frames of play.
+    thread::sleep(Duration::from_secs(2));
+    for picture in ["soft", "original", "sharp", "original"] {
+        client.set_picture(picture)?;
+        if picture == "original" {
+            session.capture_until(has_scanlines)?;
+        } else {
+            // The check of the other tests sees a picture without the screen.
+            session.capture_until(shows_a_plain_picture)?;
+        }
+    }
+    client.set_fill_screen(true)?;
+    session.capture_until(has_scanlines)?;
+    ensure!(
+        settled_states(&game)? == first,
+        "{:?}",
+        settled_states(&game)?
+    );
+    Ok(())
+}
+
+#[test]
+fn a_picture_written_while_paused_is_in_the_next_committed_frame() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "sharp"])?;
+    let client = game.connect()?;
+    session.capture_until(shows_the_game)?;
+    ensure!(
+        settled_states(&game)?.is_empty(),
+        "settled without being asked to"
+    );
+
+    client.pause()?;
+    let frozen = settled_frame_count(&session)?;
+    client.set_picture("original")?;
+    ensure!(client.state()? == "paused" && client.picture()? == "original");
+    session.capture_until(has_scanlines)?;
+    ensure!(
+        settled_states(&game)?.len() == 1,
+        "{:?}",
+        settled_states(&game)?
+    );
+
+    client.set_picture("sharp")?;
+    let sharp = session.capture_until(shows_the_game)?;
+    ensure!(!has_scanlines(&sharp));
+    ensure!(frame_count(&sharp) == frozen, "the game ran while paused");
+    client.set_picture("original")?;
+    session.capture_until(has_scanlines)?;
+    ensure!(
+        settled_states(&game)?.len() == 1,
+        "{:?}",
+        settled_states(&game)?
+    );
+    Ok(())
+}
+
+#[test]
+fn the_original_screen_fills_around_the_picture_and_the_screen() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(
+        NES,
+        test_core::CONTENT,
+        &["--picture", "original", "--surround", "blurred"],
+    )?;
+    let client = game.connect()?;
+    let frame = session.capture_until(shows_the_blurred_fill)?;
+    ensure!(has_scanlines(&frame), "the picture has no scanlines");
+    ensure!(frame.pixel(LEFT - 1, 400) != BLACK);
+
+    client.set_fill_screen(true)?;
+    let stretched = session.capture_until(|f| {
+        f.pixel(5, 400) != BLACK && f.pixel(1275, 400) != BLACK && f.pixel(5, 20)[0] > 100
+    })?;
+    ensure!(
+        stretched.pixel(1275, 20)[1] > 100 && stretched.pixel(5, 700)[2] > 100,
+        "the picture does not reach the edges"
+    );
     Ok(())
 }

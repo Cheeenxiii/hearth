@@ -23,7 +23,7 @@ libloading = "0.9"
 pipewire = { version = "0.10", features = ["v0_3_49"] }
 rtrb = "0.4"
 rubato = "5"
-rustix = { version = "1", features = ["fs", "net", "process"] }
+rustix = { version = "1", features = ["event", "fs", "net", "process"] }
 sd-notify = "0.5"
 thiserror.workspace = true
 tracing.workspace = true
@@ -33,6 +33,9 @@ wayland-client = "0.31"
 wayland-egl = "0.32"
 wayland-protocols = { version = "0.32", features = ["client"] }
 zbus = { version = "6", features = ["p2p"] }
+
+[build-dependencies]
+crc32fast = "1"
 
 [dev-dependencies]
 hearth-games = { path = "../hearth-games" }

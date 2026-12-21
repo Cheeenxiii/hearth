@@ -11,7 +11,7 @@ exec = [
     "--core", "/usr/lib/libretro/mgba_libretro.so",
     "--system", "{system}",
     "--save-dir", "{save_dir}",
-    "--sharpness", "{sharpness}",
+    "--picture", "{picture}",
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
@@ -36,7 +36,7 @@ there, one per core, and the image installs each as
 | `{content}` | Absolute path of the game file. |
 | `{system}` | System id, from the table below. |
 | `{save_dir}` | Absolute directory for the game's saves, created by the shell; its content belongs to the engine. |
-| `{sharpness}` | The shell's setting "Sharpness": `sharp` or `soft`. |
+| `{picture}` | The shell's setting "Picture": `sharp`, `soft` or `original`. |
 | `{surround}` | The shell's setting "Around the picture": `black` or `blurred`. |
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
 | `{vibration}` | The shell's setting "Vibration": `true` or `false`. |
@@ -45,10 +45,19 @@ The last three are the picture settings
 ([ADR 0016](../docs/adr/0016-game-host-draws-around-the-picture.md)): their
 values at launch, so that the engine's first frame already has them. An
 engine that does not take them omits the placeholders. `hearth-emu` takes
-them as `--sharpness`, `--surround` and `--fill-screen`, as in
-`"--sharpness", "{sharpness}", "--surround", "{surround}", "--fill-screen", "{fill_screen}"`.
+them as `--picture`, `--surround` and `--fill-screen`, as in
+`"--picture", "{picture}", "--surround", "{surround}", "--fill-screen", "{fill_screen}"`.
 A change reaches a running engine through the properties of the same names
 of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
+
+With `original` the engine draws the screen the game's system was made for
+([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
+systems `nes`, `snes`, `md` (a television) and `gba` (an LCD), and draws
+`soft` for the others. It settles that rendering once, from the output the
+compositor says the game is on and from a short measurement of the GPU,
+before it reports ready if the launch value is `original`, and at the first
+write of `original` otherwise; it keeps it until the game ends. The levels
+of the television are in the log line `original screen settled`.
 
 `{vibration}` is the setting "Vibration" (default on): whether the game may
 make controllers vibrate. `hearth-emu` takes it as `--vibration`, as in
@@ -154,6 +163,8 @@ The shell drives game units through the `hearth-games` library.
      or until the shell leaves the bus;
    - `RuntimeDirectory=<unit name>` for the control socket and the empty
      `system` directory that cores are given as their firmware directory;
+   - `CacheDirectory=hearth/engines/<engine id>`, which systemd creates under
+     the user manager's cache root and names in `$CACHE_DIRECTORY`;
    - `Environment`: `WAYLAND_DISPLAY=<absolute path of the security context
      socket>`, `HEARTH_GAME=<game id>`, `HEARTH_ENGINE=<engine id>`;
    - the sandbox below.
@@ -194,6 +205,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/run` | empty (`TemporaryFileSystem=`), which hides the session and system buses and every system socket; only the entries listed under `$XDG_RUNTIME_DIR` are bound back in |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
+| `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/dri` and `/dev/input` (`BindPaths=` and `DeviceAllow=char-drm rw`, `char-input rw`; GPU and controller access from the sandbox unverified until level 3) |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |

@@ -1,4 +1,6 @@
-//! A private system bus and a fake InputPlumber serving it.
+//! A private system bus and a fake InputPlumber serving it, for the
+//! compositor's level 2 scenarios and `cargo xtask shell-screens`. Test
+//! support only: no product binary depends on it.
 //!
 //! The fake implements the part of InputPlumber's D-Bus API the compositor
 //! uses (ADR 0011, 0023), as `src/` of InputPlumber 0.86.1 behaves, except
@@ -74,8 +76,6 @@ use zbus::fdo::{self, ObjectManager};
 use zbus::object_server::ObjectServer;
 use zbus::zvariant::{ObjectPath, Value};
 
-use crate::harness::TIMEOUT;
-
 const BUS_NAME: &str = "org.shadowblip.InputPlumber";
 const MANAGER_PATH: &str = "/org/shadowblip/InputPlumber";
 const MANAGER_OBJECT: &str = "/org/shadowblip/InputPlumber/Manager";
@@ -85,6 +85,8 @@ const DEBUG_DEVICE: &str = "org.shadowblip.Input.Debug";
 const COMPOSITE_DEVICE: &str = "org.shadowblip.Input.CompositeDevice";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+/// Longest wait for a state of the fake.
+const TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(10);
 /// How long a debug target takes to learn the capabilities of its device.
 const PUBLISH_DELAY: Duration = Duration::from_millis(30);
