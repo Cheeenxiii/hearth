@@ -3,6 +3,8 @@
 
 mod client;
 mod controller;
+mod controllers;
+mod debug_report;
 mod expected;
 mod focus;
 mod foreground;

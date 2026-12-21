@@ -22,11 +22,11 @@ When `hearth-shell.service` reaches its start limit, `hearth-recovery` draws the
 
 ### Controller list and player order
 
-The compositor reports to the shell each controller that holds a player slot: a stable id, its name as the device reports it, its player number, the device path (to match UPower batteries) and its connection (USB, Bluetooth); it reports every connect and disconnect, including a loss during play ([feedback.md](feedback.md#controllers), [content.md](content.md#controllers)). The shell never opens an input device ([ADR 0011](../adr/0011-input-focus-in-the-compositor.md)). State: not in `hearth-shell-v1`; the matching of UPower devices to controllers is unverified.
+The compositor reports to the shell each controller that holds a player slot: a stable id, its name as the device reports it, its player number, the device path (to match UPower batteries) and its connection (USB, Bluetooth); it reports every connect and disconnect, including a loss during play ([feedback.md](feedback.md#controllers), [content.md](content.md#controllers)). The shell never opens an input device ([ADR 0011](../adr/0011-input-focus-in-the-compositor.md)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_shell_v1.controller` creates one `hearth_controller_v1` per controller (`name`, `connection`, `device`, `player`, `active`, `removed`), with `controllers_done` after each change; a controller's battery is the UPower device whose `NativePath` lies directly under `device`. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: InputPlumber's `TargetDevices` and object manager as the list of controllers, the udev lookup and the UPower match.
 
 ### Player order request
 
-A request through which the shell sets the order of the players after the player has pressed A on each controller in turn ([content.md](content.md#change-player-order)). State: [engine input](../../protocols/engine-input.md) defines player 1 as the oldest connected gamepad, with no override; the override must be specified there and in `hearth-shell-v1`.
+A request through which the shell sets the order of the players after the player has pressed A on each controller in turn ([content.md](content.md#change-player-order)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_shell_v1.set_player_order(ids)`; the compositor has InputPlumber create the virtual gamepads again in that order (`GamepadOrder`), so games that number gamepads by order of appearance follow it, hearth-emu by [engine input](../../protocols/engine-input.md) with no order passed to it. `hearth_controller_v1.active` tells which controller pressed A. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: InputPlumber's behaviour on a write of `GamepadOrder`; the order seen by native games.
 
 ### Controller family
 
@@ -34,7 +34,7 @@ The family of the active controller, so that hints show the matching button glyp
 
 ### Raw input of one controller
 
-Button and axis events of a single controller, for the test page ([content.md](content.md#controller-page)). State: not in `hearth-shell-v1`; until it exists the page is not shipped.
+Button and axis events of a single controller, for the test page ([content.md](content.md#controller-page)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_controller_v1.start_input` returns a `hearth_controller_input_v1` with `button` and `axis` events, fed from an InputPlumber debug target while that controller is in intercept mode 1; granted only while no game is connected, because that input also reaches the controller's virtual gamepad. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: the debug target, its report format and its re-creation by a write of `GamepadOrder` in the pinned InputPlumber.
 
 ### Mute and brightness keys
 

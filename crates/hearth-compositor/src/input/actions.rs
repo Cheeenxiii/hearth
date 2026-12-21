@@ -165,14 +165,22 @@ impl Decoder {
         self.forget_where(|_| true, time_ms)
     }
 
-    /// Forgets every input but Guide and Quick, releasing what was held
-    /// pressed, in no particular order: in pass mode, InputPlumber reports
-    /// the presses of those two only, so the next value of any other input
-    /// is decoded as if it were the first. Guide and Quick stay pressed
-    /// until their next value.
-    pub fn forget_all_but_pass_mode_inputs(&mut self, time_ms: u32) -> Vec<ShellInput> {
+    /// Forgets every input but Guide and Quick of the devices for which
+    /// `in_pass_mode` holds, releasing what was held pressed, in no
+    /// particular order: in pass mode, InputPlumber reports the presses of
+    /// those two only, so the next value of any other input is decoded as if
+    /// it were the first. Guide and Quick stay pressed until their next
+    /// value.
+    pub fn forget_all_but_pass_mode_inputs(
+        &mut self,
+        in_pass_mode: impl Fn(&str) -> bool,
+        time_ms: u32,
+    ) -> Vec<ShellInput> {
         let mut released = Vec::new();
-        for device in self.devices.values_mut() {
+        for (name, device) in &mut self.devices {
+            if !in_pass_mode(name) {
+                continue;
+            }
             device.pressed.retain(|&input| {
                 if let Input::Action(action) = input
                     && action.reaches_shell_in_every_state()
@@ -406,7 +414,7 @@ mod tests {
         decoder.decode("pad", "ui_quick", 1.0, 7);
         decoder.decode("pad", "ui_volume_down", 1.0, 7);
         decoder.decode("other", "ui_accept", 1.0, 7);
-        let released = decoder.forget_all_but_pass_mode_inputs(7);
+        let released = decoder.forget_all_but_pass_mode_inputs(|_| true, 7);
         assert_eq!(released.len(), 2);
         assert!(released.contains(&action(UiAction::Accept, false)));
         assert!(released.contains(&ShellInput::SystemKey {
@@ -414,7 +422,7 @@ mod tests {
             pressed: false,
             time_ms: 7
         }));
-        assert_eq!(decoder.forget_all_but_pass_mode_inputs(7), []);
+        assert_eq!(decoder.forget_all_but_pass_mode_inputs(|_| true, 7), []);
         assert_eq!(decoder.decode("other", "ui_accept", 0.0, 7), []);
         assert_eq!(
             decoder.decode("pad", "ui_guide", 0.0, 7),
@@ -431,7 +439,7 @@ mod tests {
         let mut decoder = Decoder::default();
         decoder.decode("pad", "ui_guide", 1.0, 7);
         decoder.decode("pad", "ui_quick", 1.0, 7);
-        assert_eq!(decoder.forget_all_but_pass_mode_inputs(7), []);
+        assert_eq!(decoder.forget_all_but_pass_mode_inputs(|_| true, 7), []);
         assert_eq!(
             decoder.decode("pad", "ui_quick", 1.0, 7),
             [
@@ -457,7 +465,7 @@ mod tests {
     fn a_release_reported_in_pass_mode_ends_the_hold() {
         let mut decoder = Decoder::default();
         decoder.decode("pad", "ui_quick", 1.0, 7);
-        decoder.forget_all_but_pass_mode_inputs(7);
+        decoder.forget_all_but_pass_mode_inputs(|_| true, 7);
         assert_eq!(
             decoder.decode("pad", "ui_quick", 0.0, 7),
             [action(UiAction::Quick, false)]
@@ -474,7 +482,7 @@ mod tests {
         let mut decoder = Decoder::default();
         decoder.decode("pad", "ui_right", 0.9, 7);
         assert_eq!(
-            decoder.forget_all_but_pass_mode_inputs(7),
+            decoder.forget_all_but_pass_mode_inputs(|_| true, 7),
             [action(UiAction::Right, false)]
         );
         assert_eq!(decoder.decode("pad", "ui_right", 0.4, 7), []);
@@ -486,6 +494,21 @@ mod tests {
         assert_eq!(
             decoder.decode("pad", "ui_right", 0.8, 7),
             [action(UiAction::Left, false), action(UiAction::Right, true)]
+        );
+    }
+
+    #[test]
+    fn only_the_devices_in_pass_mode_forget_their_inputs() {
+        let mut decoder = Decoder::default();
+        decoder.decode("tested", "ui_accept", 1.0, 7);
+        decoder.decode("other", "ui_accept", 1.0, 7);
+        assert_eq!(
+            decoder.forget_all_but_pass_mode_inputs(|device| device == "tested", 7),
+            [action(UiAction::Accept, false)]
+        );
+        assert_eq!(
+            decoder.decode("other", "ui_accept", 0.0, 7),
+            [action(UiAction::Accept, false)]
         );
     }
 }
