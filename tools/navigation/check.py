@@ -63,7 +63,7 @@ CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "ho
               "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
               "focused-row-confirmed", "presser-focused", "long-list", "values-changed", "no-games", "more-than-row",
               "orphan-saves", "request-pending", "connecting", "section-has-focusable-row", "read-drive",
-              "import-on-stack"}
+              "read-drive-mounted", "import-on-stack"}
 IMPLIES = {"drive-with-games": {"drive-mounted"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -335,9 +335,11 @@ class Graph:
         self.import_nodes = self.only_opened_by({i for i, n in self.nodes.items() if n.get("flow") == "Import"})
 
     def only_opened_by(self, members):
-        """The members, and the nodes that only members and such nodes open: where the members are on the stack."""
+        """The members, and the nodes that only members and such nodes open by an action: where the members are on
+        the stack. The HOME menu and the targets of global events open from anywhere and never count."""
+        opened_anywhere = self.event_targets | {self.home_menu}
         while True:
-            more = {i for i, p in self.pred.items() if p and p <= members and i not in members}
+            more = {i for i, p in self.pred.items() if p and p <= members and i not in members | opened_anywhere}
             if not more:
                 return members
             members = members | more

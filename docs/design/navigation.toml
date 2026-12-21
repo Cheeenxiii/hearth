@@ -95,7 +95,7 @@ event = "copy-drive-removed"
 phases = ["shell"]
 when = "not import-on-stack"
 target = "Notice"
-effect = "the copy stops as when the drive is removed mid-copy; notice USB drive removed · <n> of <total> games imported"
+effect = "the copy stops as when the drive is removed mid-copy; notice USB drive removed · <n> of <total> games imported, which wins over the notice of an Update state that reads the same drive"
 
 [[global_event]]
 event = "update-ready"
@@ -294,6 +294,7 @@ on = "game"
 when = "game-suspended"
 target = "Playing"
 hint = "Resume"
+clears_stack = true
 [[node.action]]
 button = "A"
 on = "game"
@@ -363,6 +364,7 @@ on = "game"
 when = "game-suspended"
 target = "Playing"
 hint = "Resume"
+clears_stack = true
 [[node.action]]
 button = "A"
 on = "game"
@@ -419,7 +421,7 @@ on = "entry:Resume"
 when = "game-suspended"
 target = "Playing"
 hint = "Choose"
-closes_layers = true
+clears_stack = true
 [[node.action]]
 button = "A"
 on = "entry:Play"
@@ -689,7 +691,7 @@ on = "entry:Resume"
 when = "game-open"
 target = "Playing"
 hint = "Choose"
-closes_layers = true
+clears_stack = true
 [[node.action]]
 button = "A"
 on = "entry:Home"
@@ -1218,7 +1220,7 @@ hint = "Choose"
 button = "A"
 on = "row:game"
 when = "game-suspended"
-effect = "notice Close <title> first"
+effect = "greyed: notice Close <title> first"
 hint = "Choose"
 [[node.action]]
 button = "event:opener-gone"
@@ -1691,7 +1693,7 @@ hint = "Import <k> games"
 button = "A"
 on = "button:Import <k> games"
 when = "not selection-fits"
-effect = "notice Not enough space for these games"
+effect = "greyed: notice Not enough space for these games"
 hint = "Import <k> games"
 [[node.action]]
 button = "A"
@@ -1832,7 +1834,7 @@ target = "Import: Drive removed"
 hint = ""
 [[node.action]]
 button = "event:space-freed"
-when = "drive-mounted"
+when = "read-drive-mounted"
 target = "Import: Choose"
 effect = "return-time: Manage storage closes and the games not imported fit; Choose shows them selected"
 hint = ""
@@ -2083,7 +2085,7 @@ hint = "Install"
 button = "A"
 on = "button:Install"
 when = "battery-low"
-effect = "notice Connect the charger to install"
+effect = "greyed: notice Connect the charger to install"
 hint = "Install"
 [[node.action]]
 button = "A"
@@ -2208,7 +2210,7 @@ hint = "Try again"
 button = "A"
 on = "button:Try again"
 when = "battery-low, not request-pending"
-effect = "notice Connect the charger to install"
+effect = "greyed: notice Connect the charger to install"
 hint = "Try again"
 [[node.action]]
 button = "A"
@@ -2243,7 +2245,7 @@ hint = "Update"
 button = "A"
 on = "button:Update"
 when = "battery-low"
-effect = "notice Connect the charger to update"
+effect = "greyed: notice Connect the charger to update"
 hint = "Update"
 [[node.action]]
 button = "A"
@@ -2402,7 +2404,7 @@ on = "button:Continue without it"
 when = "game-paused"
 target = "Playing"
 hint = "Continue without it"
-closes_layers = true
+clears_stack = true
 [[node.action]]
 button = "A"
 on = "button:Close"
@@ -2454,7 +2456,7 @@ on = "button:Keep playing"
 when = "game-paused, not write-in-progress, not request-pending"
 target = "Playing"
 hint = "Keep playing"
-closes_layers = true
+clears_stack = true
 [[node.action]]
 button = "A"
 on = "button:Close"

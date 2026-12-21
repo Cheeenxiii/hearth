@@ -198,7 +198,7 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 |---|---|---|---|
 | Found | Update | Applying | start the sysupdate job for the drive's version; take the sleep block inhibitor |
 | Found | Later, B | the screen that opened the update | |
-| Found | drive removed | the screen that opened the update | notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)) |
+| Found | drive removed | the screen that opened the update | notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)), omitted when the copy's notice wins ([Drive removal](navigation.md#system-events)) |
 | Applying | job progress | Applying | the bar follows the job's `Progress` (0 to 100); never estimated |
 | Applying | B | the screen that opened the update | the job continues; Settings > System > System update shows the bar |
 | Applying | job done | Ready, replacing Applying, while Applying is on the stack; otherwise the notice "The system update is ready: restart to finish" (Info class, 6 s) | record version <new> under `/var/lib/hearth/`; release the inhibitor |

@@ -226,8 +226,7 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 |---|---|---|---|
 | Drive mounted | Nothing opens. The result of the scan is one Info notice, owned by [content.md](content.md#drive-events-notice-layer): games found, nothing found, or an update found | | |
 | Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read" | 6 s |
-| Drive removed while an import or update state that uses it is on the stack, before copying starts | The flow closes to the screen that opened it, with any page above it ([Events of a node](navigation.md#navigation-stack)); notice, info, `usb` icon | "USB drive removed" | 3 s |
-| Drive removed otherwise | none | | |
+| Drive removed | A node on the stack that reads the drive acts by its own rule ([Events of a node](navigation.md#navigation-stack)): Import before the copy and Update found close with the notice, info, `usb` icon; Copy and Storage full → Drive removed; Applying → Stopped. The copy's own notice is [content.md](content.md#import)'s | "USB drive removed" | 3 s |
 
 A drive with several partitions gives one notice, keyed by the drive. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).
 

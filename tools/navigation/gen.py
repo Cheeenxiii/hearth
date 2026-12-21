@@ -169,7 +169,8 @@ EVENTS = [
                        "action instead"),
     GlobalEvent("copy-drive-removed", [SHELL], target="Notice", when="not import-on-stack",
                 effect="the copy stops as when the drive is removed mid-copy; "
-                       "notice USB drive removed · <n> of <total> games imported"),
+                       "notice USB drive removed · <n> of <total> games imported, which wins over the notice of an "
+                       "Update state that reads the same drive"),
     GlobalEvent("update-ready", [SHELL], target="Notice",
                 effect="Settings > System > System update shows Ready with its Restart row"),
     GlobalEvent("update-stopped", [SHELL], target="Notice",
@@ -247,7 +248,7 @@ NO_GAME_SUSPENDED = "not game-suspended, not other-game-suspended"
 OTHER_GAME_SUSPENDED = "not game-suspended, other-game-suspended"
 GAME_ACTIONS = [
     accept("game", "Play", "Launching", when=NO_GAME_SUSPENDED),
-    accept("game", "Resume", PLAYING, when="game-suspended"),
+    accept("game", "Resume", PLAYING, when="game-suspended", clears_stack=True),
     accept("game", "Play", "Confirm (switch)", when=OTHER_GAME_SUSPENDED),
     press("option", "Options", "Game options", on="game"),
 ]
@@ -276,7 +277,7 @@ HOME = [
                     press("R2", "", effect="next letter, or page when the sort is not by name"),
                     OPENER_GONE]),
     layer("Game options", "T5", "content.md#game-options", ret="opener", back_hint="Close",
-          actions=[accept("entry:Resume", "Choose", PLAYING, when="game-suspended", closes_layers=True),
+          actions=[accept("entry:Resume", "Choose", PLAYING, when="game-suspended", clears_stack=True),
                    accept("entry:Play", "Choose", "Launching", when=NO_GAME_SUSPENDED, closes_layers=True),
                    accept("entry:Play", "Choose", "Confirm (switch)", when=OTHER_GAME_SUSPENDED),
                    *toggle("Add to favourites", "Remove from favourites", when="more-than-row",
@@ -318,7 +319,7 @@ HOME = [
            actions=[event("game-exited", ROOT, clears_stack=True, effect="notice")]),
     layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:entry:Resume|row:Volume", "opener", home="close",
           phase=SETUP, back_hint="Close",
-          actions=[accept("entry:Resume", "Choose", PLAYING, when="game-open", closes_layers=True),
+          actions=[accept("entry:Resume", "Choose", PLAYING, when="game-open", clears_stack=True),
                    accept("entry:Home", "Choose", ROOT,
                           when="not first-boot, not installer, not home-recent, not launching", clears_stack=True,
                           effect="clear the stack to Home; an open game stays suspended"),
@@ -421,7 +422,7 @@ SETTINGS = [
                   OPENER_GONE),
     page("Storage games", "content.md#storage",
          accept("row:game", "Choose", "Remove game", when="not game-suspended"),
-         accept("row:game", "Choose", when="game-suspended", effect="notice Close <title> first"),
+         accept("row:game", "Choose", when="game-suspended", effect="greyed: notice Close <title> first"),
          OPENER_GONE),
     page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save"), OPENER_GONE),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
@@ -490,7 +491,7 @@ IMPORT = [
     import_state("Choose",
                  accept("button:Import <k> games", "Import <k> games", "Import: Copy", when="selection-fits"),
                  accept("button:Import <k> games", "Import <k> games", when="not selection-fits",
-                        effect="notice Not enough space for these games"),
+                        effect="greyed: notice Not enough space for these games"),
                  accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN),
                  *toggle("Include", "Exclude", effect="include or exclude the game"),
                  DRIVE_REMOVED, step=1),
@@ -505,7 +506,7 @@ IMPORT = [
                        effect="the drive is read again; the games imported are marked Already on the console")),
     import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN), GO_TO_HOME,
                  event("drive-removed", "Import: Drive removed", when="read-drive"),
-                 event("space-freed", "Import: Choose", when="drive-mounted", on_return=True,
+                 event("space-freed", "Import: Choose", when="read-drive-mounted", on_return=True,
                        effect="return-time: Manage storage closes and the games not imported fit; Choose shows them "
                               "selected"),
                  fresh="first"),
@@ -552,7 +553,7 @@ FIRST_BOOT_FLOW = [
                     HELP),
 ]
 
-CHARGER_NOTICE = "notice Connect the charger to install"
+CHARGER_NOTICE = "greyed: notice Connect the charger to install"
 POWER_OFF = [*held(request("button:Power off", "Power off", "power-off")),
              event("request-refused", effect="notice The console couldn't power off")]
 
@@ -599,7 +600,8 @@ def update_state(name, fresh, *actions, **kw):
 UPDATE_FLOW = [
     update_state("found", "primary-action",
                  accept("button:Update", "Update", "Update (applying)", when="not battery-low"),
-                 accept("button:Update", "Update", when="battery-low", effect="notice Connect the charger to update"),
+                 accept("button:Update", "Update", when="battery-low",
+                        effect="greyed: notice Connect the charger to update"),
                  LATER, DRIVE_REMOVED, back_hint="Later"),
     update_state("applying", "none",
                  event("update-ready", "Update (ready)"),
@@ -634,7 +636,7 @@ SYSTEM_LAYERS = [
     layer("Controller lost", "T6", "feedback.md#controller-lost-during-a-game", home="close-all",
           event="controller-lost",
           actions=[accept("button:Continue without it", "Continue without it", PLAYING, when="game-paused",
-                          closes_layers=True),
+                          clears_stack=True),
                    accept("button:Close", "Close", "pop", when="not game-paused"),
                    event("no-controller", "No-controller state",
                          effect="no gamepad and no keyboard remain: the no-controller state replaces the dialog"),
@@ -646,7 +648,7 @@ SYSTEM_LAYERS = [
                          request("button:Power off", "Power off", "power-off",
                                  "not sleep-available, not write-in-progress"),
                          accept("button:Keep playing", "Keep playing", PLAYING,
-                                when="game-paused, not write-in-progress", closes_layers=True),
+                                when="game-paused, not write-in-progress", clears_stack=True),
                          accept("button:Close", "Close", "pop", when="not game-paused, not write-in-progress")),
                    accept("button:OK", "OK", "pop", when="write-in-progress"),
                    event("countdown-end", when="not write-in-progress",
