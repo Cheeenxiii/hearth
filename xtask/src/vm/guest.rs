@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
-use super::scenario::{GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, Scenario};
+use super::scenario::{GAMES_CHECK_UNIT, Scenario};
 
 /// 9p mount tag of the results share exported by QEMU.
 pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
@@ -216,6 +216,7 @@ fn file(path: &str, content: &str) -> String {
 mod tests {
     use super::*;
     use crate::vm::output::parse;
+    use crate::vm::scenario::GAMES_CHECK_IDENTIFIER;
 
     fn decode(encoded: &str) -> String {
         let bytes = BASE64.decode(encoded).unwrap_or_default();
