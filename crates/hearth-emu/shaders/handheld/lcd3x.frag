@@ -20,9 +20,9 @@ uniform sampler2D Source;
 uniform float grid;
 
 const float brighten_scanlines = 16.0;
-// Upstream's 4.0 paints coloured stripes over the picture: a game pixel is
-// drawn larger than on the console, where the eye blends its three colours
-// into one. At 12.0 what remains is a faint, almost neutral grid.
+// Upstream's 4.0 paints strong coloured stripes over the picture: a game pixel
+// is drawn larger than on the console, where they are finer. 12.0 leaves a
+// faint, almost neutral grid; chosen by eye, unverified on real displays.
 const float brighten_lcd = 12.0;
 
 const vec3 offsets = vec3(3.141592654) * vec3(1.0 / 2.0, 1.0 / 2.0 - 2.0 / 3.0, 1.0 / 2.0 - 4.0 / 3.0);
