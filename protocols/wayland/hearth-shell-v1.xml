@@ -245,8 +245,12 @@
         mention of an id. The compositor sends the player events that
         result, then controllers_done, and makes InputPlumber create the
         virtual gamepads again in that order, so that games number them the
-        same way: for about half a second no game sees a gamepad, and a
-        paused game finds them connected again, in order, when it resumes.
+        same way. InputPlumber stops the targets of each controller in turn
+        (200 ms per target), waits 100 ms, then creates them again,
+        controller after controller 100 ms apart: no game sees a gamepad
+        meanwhile, which takes from half a second to a few seconds with the
+        number of controllers and targets. A paused game finds them
+        connected again, in order, when it resumes.
         The shell sends this request only from its own screens, never while
         a game has focus. The order is the compositor's state: it outlives
         this object and is not stored across compositor restarts.
@@ -503,9 +507,12 @@
 
     <event name="ended">
       <description summary="the stream carries nothing more">
-        Sent when the stream is refused, and when a game connects, the
-        controller is removed or InputPlumber goes away. No other event
-        follows; the shell destroys the object.
+        Sent when the stream is refused, when a game connects, the
+        controller is removed or announced again by InputPlumber, or
+        InputPlumber goes away, when the compositor cannot create or attach
+        the debug target that carries the controller's input or cannot read
+        its capabilities, and when the shell object is destroyed. No other
+        event follows; the shell destroys the object.
       </description>
     </event>
   </interface>

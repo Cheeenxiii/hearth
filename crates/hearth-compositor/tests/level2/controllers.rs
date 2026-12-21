@@ -547,46 +547,69 @@ fn start_input_reads_one_controller_and_leaves_the_others_navigating() -> anyhow
             &[(Axis::LeftX, 1.0), (Axis::RightY, -1.0), (Axis::R2, 1.0)],
         ),
     )?;
-    shell.wait_for("the first report", |state| {
-        state.input_events.contains(&InputEvent::Axis {
+    let pressed = [
+        InputEvent::Axis {
             axis: Axis::LeftX,
             value: 1.0,
-        })
+        },
+        InputEvent::Axis {
+            axis: Axis::RightY,
+            value: -1.0,
+        },
+        InputEvent::Axis {
+            axis: Axis::R2,
+            value: 1.0,
+        },
+        InputEvent::Button {
+            button: Button::South,
+            pressed: true,
+        },
+        InputEvent::Button {
+            button: Button::DpadUp,
+            pressed: true,
+        },
+        InputEvent::Button {
+            button: Button::R3,
+            pressed: true,
+        },
+    ];
+    shell.wait_for("the first report", |state| {
+        pressed
+            .iter()
+            .all(|event| state.input_events.contains(event))
     })?;
-    for (axis, value) in [(Axis::RightY, -1.0), (Axis::R2, 1.0)] {
-        ensure!(
-            shell
-                .state
-                .input_events
-                .contains(&InputEvent::Axis { axis, value }),
-            "no {axis:?} {value} in {:?}",
-            shell.state.input_events
-        );
-    }
     rig.plumber.emit_report(1, &report(&[], &[]))?;
-    shell.wait_for("the release", |state| {
-        state.input_events.contains(&InputEvent::Axis {
+    let released = [
+        InputEvent::Axis {
             axis: Axis::LeftX,
             value: 0.0,
-        })
+        },
+        InputEvent::Axis {
+            axis: Axis::RightY,
+            value: 0.0,
+        },
+        InputEvent::Axis {
+            axis: Axis::R2,
+            value: 0.0,
+        },
+        InputEvent::Button {
+            button: Button::South,
+            pressed: false,
+        },
+        InputEvent::Button {
+            button: Button::DpadUp,
+            pressed: false,
+        },
+        InputEvent::Button {
+            button: Button::R3,
+            pressed: false,
+        },
+    ];
+    shell.wait_for("the release", |state| {
+        released
+            .iter()
+            .all(|event| state.input_events.contains(event))
     })?;
-    for (button, pressed) in [
-        (Button::South, true),
-        (Button::DpadUp, true),
-        (Button::R3, true),
-        (Button::South, false),
-        (Button::DpadUp, false),
-        (Button::R3, false),
-    ] {
-        ensure!(
-            shell
-                .state
-                .input_events
-                .contains(&InputEvent::Button { button, pressed }),
-            "no {button:?} {pressed} in {:?}",
-            shell.state.input_events
-        );
-    }
 
     // The tested controller sends no action, but guide still arrives.
     rig.plumber.emit(1, "ui_accept", 1.0)?;
@@ -783,6 +806,11 @@ fn the_order_asked_for_during_a_stream_is_written_when_it_ends() -> anyhow::Resu
         rig.plumber.order_writes(),
         [vec![0, 1, 2], vec![1, 0, 2], vec![0, 1, 2]]
     );
+    assert_eq!(
+        rig.plumber.debug_targets_at_order_writes()[1],
+        0,
+        "the order was written before the debug target was stopped"
+    );
     Ok(())
 }
 
@@ -822,6 +850,55 @@ fn the_stream_follows_the_debug_target_a_reorder_creates_again() -> anyhow::Resu
         shell.state.input_events
     );
 
+    shell.destroy_input()?;
+    rig.plumber.wait_no_debug_targets()
+}
+
+#[test]
+fn a_stream_started_while_its_device_is_suspended_gets_a_new_debug_target() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    rig.plumber.wait_order(&[0, 1])?;
+    let mut shell = rig.shell()?;
+
+    rig.plumber.hold_resume();
+    rig.plumber.write_order(&[1, 0])?;
+    rig.plumber.wait_suspended(0)?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+    let first = rig.plumber.debug_targets_of(0);
+    assert!(
+        rig.plumber
+            .target_devices(0)
+            .iter()
+            .any(|target| first.contains(target))
+    );
+
+    rig.plumber.release_resume();
+    rig.plumber.wait_order(&[1, 0])?;
+    rig.plumber.wait_debug_targets_on(0, 1)?;
+    ensure!(
+        rig.plumber.debug_targets_of(0) != first,
+        "the debug target of the suspension was not replaced"
+    );
+
+    let held = report(&[Button::South], &[]);
+    shell.wait_for_retrying(
+        "the report of the new target",
+        REPORT_RETRY,
+        || rig.plumber.emit_report(0, &held),
+        |state| {
+            state.input_events.contains(&InputEvent::Button {
+                button: Button::South,
+                pressed: true,
+            })
+        },
+    )?;
+    ensure!(
+        !shell.state.input_events.contains(&InputEvent::Ended),
+        "the stream ended: {:?}",
+        shell.state.input_events
+    );
     shell.destroy_input()?;
     rig.plumber.wait_no_debug_targets()
 }
@@ -953,7 +1030,11 @@ fn a_device_is_a_controller_once_it_has_a_gamepad_target() -> anyhow::Result<()>
     bridge_round_trip(&rig, &mut shell, 0)?;
     assert_eq!(players(&shell.state.shell_events), [(0, 1)]);
 
-    rig.plumber.attach_gamepad_to(index)?;
+    let gamepad = rig.plumber.create_gamepad(index)?;
+    bridge_round_trip(&rig, &mut shell, 0)?;
+    assert_eq!(players(&shell.state.shell_events), [(0, 1)]);
+
+    rig.plumber.attach_gamepad(index, gamepad)?;
     wait_players(&mut shell, &[(0, 1), (1, 2)])
 }
 

@@ -5,7 +5,9 @@
 //! of controllers whose labels are known. A composite device takes the value
 //! of the first of its source devices, or of their parents, that carries the
 //! property. Its name, connection and driver device are those of its first
-//! source.
+//! source. The connection follows the bus the kernel reports for that source:
+//! the `id/bustype` attribute of its input device, or the bus of the
+//! `HID_ID` of its HID device.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -17,10 +19,27 @@ use crate::input::controllers::ConnectionType;
 
 /// The udev property naming a controller's labels.
 const LABELS_PROPERTY: &str = "HEARTH_BUTTON_LABELS";
-/// The udev property naming the bus a device is attached to.
-const BUS_PROPERTY: &str = "ID_BUS";
 /// The udev property holding a HID device's name.
 const HID_NAME_PROPERTY: &str = "HID_NAME";
+/// The udev property of a HID device that starts with its bus, as the
+/// kernel numbers buses, in hexadecimal.
+const HID_ID_PROPERTY: &str = "HID_ID";
+/// The attribute of an input device that holds its bus, in hexadecimal.
+const INPUT_BUS_ATTRIBUTE: &str = "id/bustype";
+
+/// The buses of `include/uapi/linux/input.h` that tell where a controller
+/// is attached.
+const BUS_USB: u16 = 0x03;
+const BUS_BLUETOOTH: u16 = 0x05;
+/// The buses a console's own controls sit on: no connector leads to them.
+const BUILT_IN_BUSES: [u16; 6] = [
+    0x18, // I2C
+    0x19, // host
+    0x1c, // SPI
+    0x1d, // RMI
+    0x1f, // Intel ISH
+    0x20, // AMD sensor fusion hub
+];
 
 const INPUT: &str = "input";
 const HIDRAW: &str = "hidraw";
@@ -145,13 +164,28 @@ fn driver_device<N: Node>(chain: &[N]) -> String {
         .unwrap_or_default()
 }
 
-/// How a source device is connected: by Bluetooth or USB, or built into
-/// the console when the bus is neither or the USB device is fixed.
+/// The bus a source device is attached to: that of its input device, or
+/// the one a HID device's `HID_ID` starts with, which also covers hidraw
+/// nodes and devices created through uhid, such as Bluetooth ones.
+fn bus<N: Node>(chain: &[N]) -> Option<u16> {
+    chain.iter().find_map(|node| {
+        let hexadecimal = |value: &OsStr| u16::from_str_radix(value.to_str()?.trim(), 16).ok();
+        node.attribute(INPUT_BUS_ATTRIBUTE)
+            .and_then(hexadecimal)
+            .or_else(|| {
+                let hid_id = node.property(HID_ID_PROPERTY)?.to_str()?;
+                hexadecimal(OsStr::new(hid_id.split(':').next()?))
+            })
+    })
+}
+
+/// How a source device is connected: by Bluetooth or USB, built into the
+/// console when it sits on one of its internal buses or on a fixed USB
+/// device, and unknown when no bus is found.
 fn connection<N: Node>(chain: &[N]) -> ConnectionType {
-    let bus = chain.iter().find_map(|node| node.property(BUS_PROPERTY));
-    match bus.map(OsStr::as_encoded_bytes) {
-        Some(b"bluetooth") => ConnectionType::Bluetooth,
-        Some(b"usb") => {
+    match bus(chain) {
+        Some(BUS_BLUETOOTH) => ConnectionType::Bluetooth,
+        Some(BUS_USB) => {
             let removable = chain
                 .iter()
                 .filter(|node| is_subsystem(*node, USB))
@@ -162,7 +196,8 @@ fn connection<N: Node>(chain: &[N]) -> ConnectionType {
                 ConnectionType::Usb
             }
         }
-        _ => ConnectionType::BuiltIn,
+        Some(bus) if BUILT_IN_BUSES.contains(&bus) => ConnectionType::BuiltIn,
+        _ => ConnectionType::Unknown,
     }
 }
 
@@ -271,11 +306,12 @@ mod tests {
     /// device and the USB interface and device.
     fn usb_input_chain(removable: &'static str) -> Vec<TestNode> {
         vec![
-            TestNode::new("input", "/sys/test/input5/event7").property("ID_BUS", "usb"),
+            TestNode::new("input", "/sys/test/input5/event7"),
             TestNode::new("input", "/sys/test/input5")
-                .property("ID_BUS", "usb")
+                .attribute("id/bustype", "0003\n")
                 .attribute("name", "Pad One\n"),
-            TestNode::new("hid", "/sys/test/0003:045E:028E.0001"),
+            TestNode::new("hid", "/sys/test/0003:045E:028E.0001")
+                .property("HID_ID", "0003:0000045E:0000028E"),
             TestNode::new("usb", "/sys/test/1-2:1.0"),
             TestNode::new("usb", USB_DEVICE).attribute("removable", removable),
         ]
@@ -340,8 +376,10 @@ mod tests {
     #[test]
     fn the_first_source_decides_the_name_connection_and_device() {
         let hidraw = vec![
-            TestNode::new("hidraw", "/sys/first/hidraw0").property("ID_BUS", "bluetooth"),
-            TestNode::new("hid", "/sys/first/hid").property("HID_NAME", "First"),
+            TestNode::new("hidraw", "/sys/first/hidraw0"),
+            TestNode::new("hid", "/sys/first/hid")
+                .property("HID_ID", "0005:0000054C:00000CE6")
+                .property("HID_NAME", "First"),
             TestNode::new("bluetooth", "/sys/first/bt"),
         ];
         let facts = describe(&[hidraw, usb_input_chain("removable")]);
@@ -380,12 +418,85 @@ mod tests {
         );
     }
 
+    /// The chain of a Bluetooth controller that BlueZ exposes through uhid:
+    /// an input device, and the HID device of the virtual bus.
+    fn uhid_bluetooth_input_chain() -> Vec<TestNode> {
+        vec![
+            TestNode::new(
+                "input",
+                "/sys/devices/virtual/misc/uhid/0005:057E:2009.0003/input/input9/event12",
+            ),
+            TestNode::new(
+                "input",
+                "/sys/devices/virtual/misc/uhid/0005:057E:2009.0003/input/input9",
+            )
+            .attribute("id/bustype", "0005\n")
+            .attribute("name", "Pad Three"),
+            TestNode::new("hid", "/sys/devices/virtual/misc/uhid/0005:057E:2009.0003")
+                .property("HID_ID", "0005:0000057E:00002009"),
+            TestNode::new("misc", "/sys/devices/virtual/misc/uhid"),
+        ]
+    }
+
+    /// The chain of a hidraw node whose HID device sits on `hid_id`.
+    fn hidraw_chain(hid_id: &'static str) -> Vec<TestNode> {
+        vec![
+            TestNode::new("hidraw", "/sys/test/hidraw4"),
+            TestNode::new("hid", "/sys/test/hid").property("HID_ID", hid_id),
+        ]
+    }
+
     #[test]
-    fn a_controller_on_another_bus_is_built_in() {
-        let i2c = vec![TestNode::new("input", "/sys/test/event0").property("ID_BUS", "i2c")];
+    fn a_uhid_controller_on_the_bluetooth_bus_is_bluetooth() {
+        let facts = describe(&[uhid_bluetooth_input_chain()]);
+        assert_eq!(facts.connection, ConnectionType::Bluetooth);
+        assert_eq!(
+            facts.syspath,
+            "/sys/devices/virtual/misc/uhid/0005:057E:2009.0003"
+        );
+    }
+
+    #[test]
+    fn the_bus_of_a_hidraw_source_is_the_first_field_of_hid_id() {
+        let bluetooth = hidraw_chain("0005:0000054C:00000CE6");
+        assert_eq!(describe(&[bluetooth]).connection, ConnectionType::Bluetooth);
+        let mut usb = hidraw_chain("0003:0000054C:00000CE6");
+        usb.push(TestNode::new("usb", "/sys/test/1-2").attribute("removable", "removable"));
+        assert_eq!(describe(&[usb]).connection, ConnectionType::Usb);
+        let mut fixed = hidraw_chain("0003:000028DE:00001205");
+        fixed.push(TestNode::new("usb", "/sys/test/3-3").attribute("removable", "fixed"));
+        assert_eq!(describe(&[fixed]).connection, ConnectionType::BuiltIn);
+    }
+
+    #[test]
+    fn a_controller_on_an_internal_bus_is_built_in() {
+        for bus in ["0018", "0019", "001c", "001d", "001f", "0020"] {
+            let input =
+                vec![TestNode::new("input", "/sys/test/input0").attribute("id/bustype", bus)];
+            assert_eq!(
+                describe(&[input]).connection,
+                ConnectionType::BuiltIn,
+                "{bus}"
+            );
+        }
+        let i2c = hidraw_chain("0018:000006CB:00007F8F");
         assert_eq!(describe(&[i2c]).connection, ConnectionType::BuiltIn);
-        let unknown = vec![TestNode::new("input", "/sys/test/event0")];
-        assert_eq!(describe(&[unknown]).connection, ConnectionType::BuiltIn);
+    }
+
+    #[test]
+    fn a_source_without_a_known_bus_has_an_unknown_connection() {
+        let none = vec![TestNode::new("input", "/sys/test/event0")];
+        assert_eq!(describe(&[none]).connection, ConnectionType::Unknown);
+        let virtual_bus =
+            vec![TestNode::new("input", "/sys/test/input0").attribute("id/bustype", "0006")];
+        assert_eq!(describe(&[virtual_bus]).connection, ConnectionType::Unknown);
+        let unreadable =
+            vec![TestNode::new("input", "/sys/test/input0").attribute("id/bustype", "usb")];
+        assert_eq!(describe(&[unreadable]).connection, ConnectionType::Unknown);
+        assert_eq!(
+            describe(&[hidraw_chain("garbage")]).connection,
+            ConnectionType::Unknown
+        );
     }
 
     #[test]
