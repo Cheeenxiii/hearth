@@ -882,6 +882,8 @@ impl Bridge {
                 Wake::Command(None) => return Ok(Exit::Stopped),
                 Wake::Command(Some(command)) => self.command(&calls, command),
                 Wake::Owner(None) | Wake::Signal(None) => return Ok(Exit::Disconnected),
+                // InputPlumber took its name while the bridge was asking for its owner.
+                Wake::Owner(Some(Some(owner))) if self.owner.as_ref() == Some(&owner) => {}
                 Wake::Owner(Some(Some(owner))) => {
                     tracing::info!("InputPlumber appeared");
                     self.forget_all();
