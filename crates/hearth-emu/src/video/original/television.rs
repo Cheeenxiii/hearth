@@ -35,8 +35,8 @@ const SCANLINE_STRENGTH: (f32, f32) = (0.4, 0.25);
 const BEAM_SHAPES: ((f32, f32), (f32, f32)) = ((6.0, 8.0), (3.5, 5.0));
 /// Thinness of the scanlines of the lightest tube, the parameter
 /// `SCANLINE_THINNESS` of crt-lottes-fast, whose range is 0 to 1: its default
-/// of 0.5 for crisp scanlines, which keeps them about as deep as those of the
-/// other tubes; the soft value is tuned by eye (unverified on real displays).
+/// of 0.5 for crisp scanlines; the soft value is tuned by eye (unverified on
+/// real displays).
 const SCANLINE_THINNESS: (f32, f32) = (0.5, 0.25);
 /// The power that the luminance is raised to in the copy that makes the glow:
 /// the value Cathode-Retro gives (RGBToCRT.h). The slang port defaults to 1,
@@ -329,10 +329,7 @@ impl ReferenceTargets {
                     target,
                     picture.size,
                     &[("Source", source)],
-                    &[
-                        ("direction", Value::Vec2(1.0, 0.0)),
-                        ("colorPower", Value::Float(color_power)),
-                    ],
+                    &[("colorPower", Value::Float(color_power))],
                 );
             }
             source = target.image;

@@ -24,10 +24,12 @@
 // - The mask keeps its mean brightness by lighting a stripe up to three times
 //   as much, which clips on bright colours and washes them out. Its strength
 //   falls, channel by channel, as the headroom does, to half of the
-//   given strength.
-// - The diffusion is 0.25, not 0.5. It is a floor under the gamma-encoded
-//   signal: at 0.5 a black detail in a bright area is lit with about a tenth
-//   of the area's light, and reads as grey; at 0.25, with about a fiftieth.
+//   given strength: that floor, chosen by eye, keeps the mask visible on
+//   white at the cost of some clipping.
+// - The diffusion is 0.25, not 0.5, chosen by eye. It is a floor under the
+//   gamma-encoded signal, so relative to the light of the area around it a
+//   black detail gets about the strength raised to 2.2: at 0.5 about a fifth,
+//   and reads as grey; at 0.25 about a twentieth.
 
 uniform sampler2D Picture;   // the decoded picture, scanlines as rows
 uniform sampler2D Mask;      // one period of the mask, two triads wide
@@ -86,7 +88,7 @@ void main() {
 
     int period = textureSize(Mask, 0).x;
     int x = int(gl_FragCoord.x + PictureOrigin.x) % period;
-    vec3 mask = texelFetch(Mask, ivec2(x, 0), 0).rgb * (3.0 - MASK_DEPTH) + MASK_DEPTH;
+    vec3 mask = texelFetch(Mask, ivec2(x, 0), 0).rgb * (MASK_PEAK - MASK_DEPTH) + MASK_DEPTH;
     // Past white, the mask would be lost in the clipping of the picture.
     sourceColor = min(sourceColor, vec3(1.0));
     vec3 headroom = (1.0 - sourceColor) / max(sourceColor * (MASK_PEAK - 1.0), 0.00001);

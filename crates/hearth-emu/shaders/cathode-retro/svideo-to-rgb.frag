@@ -38,7 +38,9 @@ void main() {
     iq *= pow(iqSat, 2.0 / 2.2) / max(0.00001, iqSat);
 
     vec3 yiq = vec3(luma, iq);
-    FragColor = vec4(dot(yiq, vec3(1.0, 0.946882, 0.623557)),
-                     dot(yiq, vec3(1.0, -0.274788, -0.635691)),
-                     dot(yiq, vec3(1.0, -1.108545, 1.7090047)), 1.0);
+    vec3 rgb = vec3(dot(yiq, vec3(1.0, 0.946882, 0.623557)),
+                    dot(yiq, vec3(1.0, -0.274788, -0.635691)),
+                    dot(yiq, vec3(1.0, -1.108545, 1.7090047)));
+    // Upstream writes this to an 8-bit target, which clamps it.
+    FragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }
