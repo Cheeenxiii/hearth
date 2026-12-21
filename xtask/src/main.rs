@@ -2,6 +2,7 @@
 
 mod cores;
 mod image;
+mod shell_screens;
 mod test_rom;
 mod vm;
 
@@ -29,6 +30,9 @@ enum Task {
     TestRom,
     /// Boot the disk image in QEMU and check that a scenario passes.
     Vm(vm::Args),
+    /// Capture the shell under the headless compositor at several output
+    /// sizes and check home's layout.
+    ShellScreens(shell_screens::Args),
 }
 
 fn main() -> ExitCode {
@@ -38,6 +42,7 @@ fn main() -> ExitCode {
         Task::Image(args) => image::run(&args),
         Task::TestRom => test_rom::run(),
         Task::Vm(args) => vm::run(&args),
+        Task::ShellScreens(args) => shell_screens::run(&args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

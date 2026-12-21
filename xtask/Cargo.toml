@@ -8,18 +8,20 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+async-io = "2"
 base64.workspace = true
 clap.workspace = true
 goblin = { version = "0.10", default-features = false, features = ["std", "elf32", "elf64", "endian_fd"] }
 hearth-games = { path = "../crates/hearth-games" }
+hearth-library = { path = "../crates/hearth-library" }
+png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 spdx = "0.13"
+tempfile.workspace = true
 toml.workspace = true
 vsock.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
+zbus = "6"
 
 [lints]
 workspace = true
