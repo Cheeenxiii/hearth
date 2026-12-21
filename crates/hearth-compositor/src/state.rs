@@ -108,6 +108,9 @@ pub struct Hearth {
     pub controller_objects: HashMap<ControllerId, HearthControllerV1>,
     /// The raw input of one controller, while the shell reads it.
     pub input_stream: Option<InputStream>,
+    /// The number of the next raw input stream, which the bridge tells from
+    /// earlier ones.
+    pub next_input_stream: u64,
     /// The last frame of the home toplevel of each output, shown after the
     /// shell's client disconnected (ADR 0019); at most one per output.
     pub retained_frames: Vec<RetainedFrame>,
@@ -268,6 +271,7 @@ impl Hearth {
             controllers: Registry::default(),
             controller_objects: HashMap::new(),
             input_stream: None,
+            next_input_stream: 0,
             retained_frames: Vec::new(),
             last_mapping: 0,
             last_toplevel: ToplevelId::default(),

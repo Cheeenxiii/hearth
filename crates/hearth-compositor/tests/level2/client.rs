@@ -427,6 +427,11 @@ impl Client {
     /// Asks for the controllers to be numbered in the order of `ids`.
     pub fn set_player_order(&mut self, ids: &[u32]) -> anyhow::Result<()> {
         let bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_ne_bytes()).collect();
+        self.set_player_order_bytes(bytes)
+    }
+
+    /// Like [`Client::set_player_order`], with an array of any length.
+    pub fn set_player_order_bytes(&mut self, bytes: Vec<u8>) -> anyhow::Result<()> {
         self.shell()?.set_player_order(bytes);
         self.connection.flush()?;
         Ok(())
@@ -771,6 +776,29 @@ impl Client {
             "{what} did not happen within {TIMEOUT:?}"
         );
         Ok(())
+    }
+
+    /// Like [`Client::wait_for`], running `retry` before each wait of
+    /// `interval`: for a source that keeps sending, such as a controller,
+    /// and may not be listened to yet.
+    pub fn wait_for_retrying(
+        &mut self,
+        what: &str,
+        interval: Duration,
+        mut retry: impl FnMut() -> anyhow::Result<()>,
+        done: impl Fn(&ClientState) -> bool,
+    ) -> anyhow::Result<()> {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            retry()?;
+            if self.dispatch_until(interval, &done)? {
+                return Ok(());
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "{what} did not happen within {TIMEOUT:?}"
+            );
+        }
     }
 
     /// Dispatches events until `done` holds on the client's state, which

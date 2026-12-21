@@ -1,4 +1,4 @@
-//! Decoder of the reports of InputPlumber's debug target (ADR 0019).
+//! Decoder of the reports of InputPlumber's debug target (ADR 0020).
 //!
 //! The target (`org.shadowblip.Input.Debug`) publishes the capability report of
 //! its composite device in the `InputCapabilityReport` property and every change
@@ -256,6 +256,13 @@ impl RawDecoder {
         Ok(RawDecoder { inputs, min_len })
     }
 
+    /// Whether the decoder follows no input: the target's capability report
+    /// is still the empty header InputPlumber starts it with, or lists only
+    /// capabilities that have no [`Button`] or [`Axis`].
+    pub fn is_empty(&self) -> bool {
+        self.inputs.is_empty()
+    }
+
     /// Decodes a payload of the target's `InputReport` signal and returns what
     /// changed since the previous report. A report that is too short, or is not
     /// a data report, changes nothing.
@@ -485,6 +492,13 @@ mod tests {
                 pressed: true
             }]
         );
+    }
+
+    #[test]
+    fn a_report_without_inputs_is_empty() {
+        assert!(decoder(&capability_report(&[])).is_empty());
+        assert!(decoder(&capability_report(&[(GUIDE, VALUE_BOOL, 81)])).is_empty());
+        assert!(!decoder(&gamepad_capabilities()).is_empty());
     }
 
     #[test]

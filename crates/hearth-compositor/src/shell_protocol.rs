@@ -148,8 +148,15 @@ impl Dispatch<HearthShellV1, ()> for State {
                 }
             }
             hearth_shell_v1::Request::SetPlayerOrder { controllers } => {
-                let ids: Vec<ControllerId> = controllers
-                    .chunks_exact(size_of::<ControllerId>())
+                let chunks = controllers.chunks_exact(size_of::<ControllerId>());
+                if !chunks.remainder().is_empty() {
+                    shell.post_error(
+                        hearth_shell_v1::Error::PlayerOrder,
+                        "the array is not a list of 32-bit ids",
+                    );
+                    return;
+                }
+                let ids: Vec<ControllerId> = chunks
                     .filter_map(|id| id.try_into().ok().map(ControllerId::from_ne_bytes))
                     .collect();
                 state.hearth.set_player_order(&ids);

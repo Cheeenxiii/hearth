@@ -3,7 +3,6 @@
 //! of one controller, against the fake InputPlumber.
 
 use std::collections::BTreeMap;
-use std::thread;
 use std::time::Duration;
 
 use anyhow::ensure;
@@ -23,8 +22,10 @@ use crate::scenario::{GAME_ENGINE, connect_game, show_home, start_shell};
 const SHELL_MODE: u32 = 3;
 const TESTED_MODE: u32 = 1;
 
-/// How long to wait for a write that must not happen.
-const SETTLE: Duration = Duration::from_millis(300);
+/// How often a controller that is listened to again sends its report: the
+/// compositor reads the capabilities of a debug target it takes over after
+/// the target's first report.
+const REPORT_RETRY: Duration = Duration::from_millis(50);
 
 /// A compositor on a private system bus with a fake InputPlumber.
 struct Rig {
@@ -66,6 +67,9 @@ impl Rig {
         if controllers > 0 {
             rig.wait_registered(controllers - 1)?;
         }
+        if controllers >= 2 {
+            rig.plumber.wait_orders_applied(1)?;
+        }
         Ok(rig)
     }
 
@@ -85,6 +89,26 @@ impl Rig {
     fn plug(&mut self) -> anyhow::Result<u32> {
         self.plumber.add_device()
     }
+}
+
+/// Waits until the bridge has handled what the main loop sent it before:
+/// an event of `controller`, which must be in a mode that intercepts
+/// `ui_accept`, reaches the shell after the commands sent earlier, so a
+/// write that was asked for has been asked of the fake by then.
+fn bridge_round_trip(rig: &Rig, shell: &mut Client, controller: u32) -> anyhow::Result<()> {
+    let released = |state: &crate::client::ClientState| {
+        state
+            .shell_events
+            .iter()
+            .filter(|event| **event == action(Action::Accept, false))
+            .count()
+    };
+    let before = released(&shell.state);
+    rig.plumber.emit_intercepted(controller, "ui_accept", 1.0)?;
+    rig.plumber.emit_intercepted(controller, "ui_accept", 0.0)?;
+    shell.wait_for("the round trip through the bridge", |state| {
+        released(state) > before
+    })
 }
 
 fn controller(id: u32, event: ControllerEvent) -> ShellEvent {
@@ -341,6 +365,7 @@ fn set_player_order_renumbers_answers_and_writes_the_order() -> anyhow::Result<(
     );
     rig.plumber.wait_order(&[2, 0, 1])?;
     assert_eq!(rig.plumber.order_writes().len(), 2);
+    assert!(rig.plumber.gamepad_creations().ends_with(&[2, 0, 1]));
     Ok(())
 }
 
@@ -375,13 +400,13 @@ fn a_second_controller_at_home_writes_the_order_once() -> anyhow::Result<()> {
     let mut rig = Rig::start(1)?;
     let mut shell = rig.shell()?;
     wait_players(&mut shell, &[(0, 1)])?;
-    thread::sleep(SETTLE);
-    assert!(rig.plumber.order_writes().is_empty());
 
     rig.plug()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
     rig.plumber.wait_order(&[0, 1])?;
-    thread::sleep(SETTLE);
-    assert_eq!(rig.plumber.order_writes(), [vec![0, 1]]);
+    shell.set_player_order(&[0, 1])?;
+    rig.plumber.wait_order_writes(2)?;
+    assert_eq!(rig.plumber.order_writes(), [vec![0, 1], vec![0, 1]]);
     Ok(())
 }
 
@@ -397,13 +422,15 @@ fn no_order_is_written_during_a_game_but_one_when_the_last_game_goes() -> anyhow
     wait_players(&mut shell, &[(0, 1), (1, 2), (2, 3)])?;
     rig.plumber.remove_device(0)?;
     wait_players(&mut shell, &[(1, 2), (2, 3)])?;
-    thread::sleep(SETTLE);
-    assert_eq!(rig.plumber.order_writes().len(), 1);
 
     drop(game);
     rig.plumber.wait_order(&[1, 2])?;
-    thread::sleep(SETTLE);
-    assert_eq!(rig.plumber.order_writes().len(), 2);
+    shell.set_player_order(&[2, 1])?;
+    rig.plumber.wait_order(&[2, 1])?;
+    assert_eq!(
+        rig.plumber.order_writes(),
+        [vec![0, 1], vec![1, 2], vec![2, 1]]
+    );
     Ok(())
 }
 
@@ -594,7 +621,7 @@ fn start_input_is_refused_while_a_game_is_connected() -> anyhow::Result<()> {
     shell.wait_for("the stream to end", |state| {
         state.input_events == [InputEvent::Ended]
     })?;
-    thread::sleep(SETTLE);
+    bridge_round_trip(&rig, &mut shell, 0)?;
     assert!(rig.plumber.debug_targets().is_empty());
     assert_eq!(rig.plumber.mode(0), SHELL_MODE);
     Ok(())
@@ -711,7 +738,7 @@ fn a_game_that_connects_while_the_shell_is_unbound_refuses_the_stream() -> anyho
     shell.wait_for("the stream to end", |state| {
         state.input_events == [InputEvent::Ended]
     })?;
-    thread::sleep(SETTLE);
+    bridge_round_trip(&rig, &mut shell, 0)?;
     assert!(rig.plumber.debug_targets().is_empty());
     Ok(())
 }
@@ -734,42 +761,200 @@ fn a_second_stream_is_a_protocol_error() -> anyhow::Result<()> {
 
 #[test]
 fn the_order_asked_for_during_a_stream_is_written_when_it_ends() -> anyhow::Result<()> {
-    let rig = Rig::start(2)?;
-    rig.plumber.wait_order_writes(1)?;
+    let rig = Rig::start(3)?;
+    rig.plumber.wait_order(&[0, 1, 2])?;
     let mut shell = rig.shell()?;
     shell.start_input(0)?;
     shell.roundtrip()?;
     rig.plumber.wait_debug_target(0)?;
+    let target = rig.plumber.debug_targets_of(0);
 
     shell.set_player_order(&[1, 0])?;
-    wait_players(&mut shell, &[(1, 1), (0, 2)])?;
-    thread::sleep(SETTLE);
+    wait_players(&mut shell, &[(1, 1), (0, 2), (2, 3)])?;
+    bridge_round_trip(&rig, &mut shell, 2)?;
     assert_eq!(rig.plumber.order_writes().len(), 1);
+    assert_eq!(rig.plumber.debug_targets_of(0), target);
 
     shell.destroy_input()?;
-    rig.plumber.wait_order(&[1, 0])?;
-    assert_eq!(rig.plumber.order_writes().len(), 2);
+    rig.plumber.wait_order(&[1, 0, 2])?;
+    shell.set_player_order(&[0, 1, 2])?;
+    rig.plumber.wait_order(&[0, 1, 2])?;
+    assert_eq!(
+        rig.plumber.order_writes(),
+        [vec![0, 1, 2], vec![1, 0, 2], vec![0, 1, 2]]
+    );
     Ok(())
 }
 
 #[test]
-fn the_stream_starts_after_an_order_write_in_flight() -> anyhow::Result<()> {
+fn the_stream_follows_the_debug_target_a_reorder_creates_again() -> anyhow::Result<()> {
     let rig = Rig::start(2)?;
-    rig.plumber.wait_order_writes(1)?;
+    rig.plumber.wait_order(&[0, 1])?;
     let mut shell = rig.shell()?;
-    rig.plumber.hold_order_writes(true);
-    shell.set_player_order(&[1, 0])?;
-    rig.plumber.wait_order_writes(2)?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    let first = rig.plumber.debug_targets_of(0);
+    rig.plumber.wait_debug_target(0)?;
+
+    rig.plumber.write_order(&[1, 0])?;
+    rig.plumber.wait_order(&[1, 0])?;
+    rig.plumber.wait_debug_targets_on(0, 1)?;
+    ensure!(
+        rig.plumber.debug_targets_of(0) != first,
+        "the debug target was not created again"
+    );
+
+    let held = report(&[Button::East], &[(Axis::RightX, 1.0)]);
+    shell.wait_for_retrying(
+        "the report of the new target",
+        REPORT_RETRY,
+        || rig.plumber.emit_report(0, &held),
+        |state| {
+            state.input_events.contains(&InputEvent::Button {
+                button: Button::East,
+                pressed: true,
+            })
+        },
+    )?;
+    ensure!(
+        !shell.state.input_events.contains(&InputEvent::Ended),
+        "the stream ended: {:?}",
+        shell.state.input_events
+    );
+
+    shell.destroy_input()?;
+    rig.plumber.wait_no_debug_targets()
+}
+
+#[test]
+fn a_stream_started_during_a_reorder_ends_with_one_debug_target() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    rig.plumber.wait_order(&[0, 1])?;
+    let mut shell = rig.shell()?;
+
+    rig.plumber.write_order(&[1, 0])?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_order(&[1, 0])?;
+    rig.plumber.wait_debug_targets_on(0, 1)?;
+
+    let held = report(&[Button::West], &[]);
+    shell.wait_for_retrying(
+        "the report",
+        REPORT_RETRY,
+        || rig.plumber.emit_report(0, &held),
+        |state| {
+            state.input_events.contains(&InputEvent::Button {
+                button: Button::West,
+                pressed: true,
+            })
+        },
+    )?;
+    shell.destroy_input()?;
+    rig.plumber.wait_no_debug_targets()
+}
+
+#[test]
+fn a_debug_target_another_client_attaches_to_the_tested_controller_is_stopped() -> anyhow::Result<()>
+{
+    let rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+
+    rig.plumber.attach_foreign_debug_target(0)?;
+    rig.plumber.wait_debug_targets_on(0, 1)?;
+
+    rig.plumber.emit_report(0, &report(&[Button::North], &[]))?;
+    shell.wait_for("the report", |state| {
+        state.input_events.contains(&InputEvent::Button {
+            button: Button::North,
+            pressed: true,
+        })
+    })?;
+    shell.destroy_input()?;
+    rig.plumber.wait_no_debug_targets()
+}
+
+#[test]
+fn the_stream_ends_when_its_device_is_announced_again() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+    rig.plumber.wait_mode(0, TESTED_MODE)?;
+
+    rig.plumber.reannounce_device(0)?;
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })?;
+    rig.plumber.wait_no_debug_targets()?;
+    rig.plumber.wait_mode(0, SHELL_MODE)
+}
+
+#[test]
+fn a_stream_asked_for_after_the_shell_object_was_destroyed_is_refused() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    shell.destroy_shell()?;
 
     shell.start_input(0)?;
     shell.roundtrip()?;
-    thread::sleep(SETTLE);
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })?;
+    shell.bind_shell()?;
+    shell.roundtrip()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    bridge_round_trip(&rig, &mut shell, 1)?;
     assert!(rig.plumber.debug_targets().is_empty());
-
-    rig.plumber.hold_order_writes(false);
-    rig.plumber.wait_debug_target(0)?;
-    assert_eq!(rig.plumber.targets_during_writes(), 0);
     Ok(())
+}
+
+#[test]
+fn a_controller_attaching_during_a_write_of_the_order_is_not_removed() -> anyhow::Result<()> {
+    let mut rig = Rig::start(2)?;
+    rig.plumber.wait_order(&[0, 1])?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    let before = shell.state.shell_events.len();
+
+    rig.plumber.write_order(&[1])?;
+    rig.plug()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2), (2, 3)])?;
+    rig.plumber.wait_order(&[1])?;
+    bridge_round_trip(&rig, &mut shell, 0)?;
+    ensure!(
+        !shell.state.shell_events[before..]
+            .iter()
+            .any(|event| matches!(
+                event,
+                ShellEvent::Controller {
+                    event: ControllerEvent::Removed,
+                    ..
+                }
+            )),
+        "a controller was removed: {:?}",
+        &shell.state.shell_events[before..]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_device_is_a_controller_once_it_has_a_gamepad_target() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1)])?;
+
+    let index = rig.plumber.add_device_without_gamepad()?;
+    bridge_round_trip(&rig, &mut shell, 0)?;
+    assert_eq!(players(&shell.state.shell_events), [(0, 1)]);
+
+    rig.plumber.attach_gamepad_to(index)?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])
 }
 
 #[test]

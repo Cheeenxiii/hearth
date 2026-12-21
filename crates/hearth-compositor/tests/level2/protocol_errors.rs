@@ -73,6 +73,20 @@ fn a_role_comes_before_the_first_buffer() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_player_order_holds_whole_ids() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    shell.set_player_order_bytes(vec![0, 0, 0, 0, 1])?;
+    let error = shell.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_shell_v1",
+        hearth_shell_v1::Error::PlayerOrder as u32,
+    )?;
+    compositor.check_alive()
+}
+
+#[test]
 fn a_screen_above_one_is_refused() -> anyhow::Result<()> {
     let compositor = start()?;
     let mut shell = start_shell(&compositor)?;

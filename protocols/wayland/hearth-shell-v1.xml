@@ -72,6 +72,8 @@
              summary="another hearth_shell_v1 object exists"/>
       <entry name="role" value="1"
              summary="the surface already has a shell role, or has already attached a buffer"/>
+      <entry name="player_order" value="2"
+             summary="the array of set_player_order is not a list of 32-bit ids"/>
     </enum>
 
     <request name="destroy" type="destructor"/>
@@ -211,8 +213,8 @@
       <description summary="a controller is connected">
         Sent on bind for every controller, in player order, and whenever one
         connects, whatever has focus. A controller is an InputPlumber
-        composite device that presents a gamepad to games (ADR 0020). The
-        compositor then sends the new object's name, connection, device and
+        composite device with a gamepad target, the virtual gamepad games
+        read (ADR 0020). The compositor then sends the new object's name, connection, device and
         player events, then controllers_done. id is unique among the
         controllers the compositor has reported since it started and is
         never reused: a shell that restarts finds a controller that stayed
@@ -237,7 +239,8 @@
     <request name="set_player_order">
       <description summary="choose who is player 1, 2 and so on">
         The listed controllers get the player numbers from 1, in the order
-        given; controllers not listed follow in their present order. An id
+        given; controllers not listed follow in their present order. The
+        array must hold whole ids, else the player_order error is posted. An id
         that names no connected controller is ignored, as is the second
         mention of an id. The compositor sends the player events that
         result, then controllers_done, and makes InputPlumber create the
@@ -351,7 +354,7 @@
 
     <enum name="error">
       <entry name="input_active" value="0"
-             summary="a hearth_controller_input_v1 object already exists"/>
+             summary="a stream that has not ended exists"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -443,9 +446,12 @@
     <description summary="raw input of one controller">
       Buttons and axes of one controller, as games receive them: positions
       of the Linux gamepad specification after InputPlumber's mapping, not
-      the labels printed on the buttons. Everything is at rest when the
-      stream starts; the compositor sends changes only. Guide and the quick
-      button are not part of the stream: they stay actions.
+      the labels printed on the buttons. The compositor sends changes only,
+      from the state the stream starts at: every input at rest, but
+      InputPlumber's first report is zeroed, so a stick it has not heard
+      from reads -1 on both axes until it moves (an upstream defect, ADR
+      0020). Guide and the quick button are not part of the stream: they
+      stay actions.
     </description>
 
     <request name="destroy" type="destructor">

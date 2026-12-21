@@ -157,19 +157,23 @@ impl Registry {
     }
 
     /// A raw input stream began: writes of the order wait for its end,
-    /// since a write replaces the debug target the stream reads.
+    /// since a write re-creates the debug target the stream reads.
     pub fn stream_started(&mut self) {
         self.streaming = true;
     }
 
-    /// The raw input stream ended; a write that waited for it follows.
+    /// The raw input stream ended; a write that waited for it follows,
+    /// unless it was a membership write and fewer than two controllers
+    /// remain.
     pub fn stream_ended(&mut self) -> Vec<Delta> {
         self.streaming = false;
-        self.deferred
-            .take()
-            .map(|_| Delta::WriteOrder(self.order()))
-            .into_iter()
-            .collect()
+        match self.deferred.take() {
+            Some(Write::Membership) if self.controllers.len() < 2 => None,
+            Some(_) => Some(Delta::WriteOrder(self.order())),
+            None => None,
+        }
+        .into_iter()
+        .collect()
     }
 
     /// The input of the controller at `path` reached the shell.
@@ -519,6 +523,16 @@ mod tests {
         registry.stream_started();
         connect(&mut registry, &["b"]);
         registry.games_changed(1);
+        assert_eq!(registry.stream_ended(), []);
+    }
+
+    #[test]
+    fn a_membership_write_that_waited_for_the_stream_is_dropped_below_two_controllers() {
+        let mut registry = Registry::default();
+        connect(&mut registry, &["a"]);
+        registry.stream_started();
+        connect(&mut registry, &["b"]);
+        disconnect(&mut registry, &["a"]);
         assert_eq!(registry.stream_ended(), []);
     }
 

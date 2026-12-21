@@ -24,9 +24,9 @@ pub struct ControllerData {
 /// The raw input stream of one controller, while it exists.
 #[derive(Debug)]
 pub struct InputStream {
+    /// Tells the stream from earlier ones in the bridge's events.
+    id: u64,
     controller: ControllerId,
-    /// The composite device the stream reads.
-    device: String,
     object: HearthControllerInputV1,
 }
 
@@ -55,15 +55,15 @@ impl Hearth {
             }
             Event::Input(event) => self.shell_input(event.input, event.source),
             Event::Raw {
-                device,
+                stream,
                 event,
                 time_ms,
-            } => self.send_raw_input(&device, event, time_ms),
-            Event::InputFailed { device } => {
+            } => self.send_raw_input(stream, event, time_ms),
+            Event::InputFailed { stream } => {
                 if self
                     .input_stream
                     .as_ref()
-                    .is_some_and(|stream| stream.device == device)
+                    .is_some_and(|current| current.id == stream)
                 {
                     self.end_input(true);
                 }
@@ -180,17 +180,19 @@ impl Hearth {
             return;
         }
         let device = match self.controllers.info(id) {
-            Some(info) if self.games.is_empty() => info.path.clone(),
+            Some(info) if self.shell.is_some() && self.games.is_empty() => info.path.clone(),
             _ => {
                 input.ended();
                 return;
             }
         };
+        let stream = self.next_input_stream;
+        self.next_input_stream += 1;
         self.controllers.stream_started();
-        self.inputplumber.start_input(device.clone());
+        self.inputplumber.start_input(device, stream);
         self.input_stream = Some(InputStream {
+            id: stream,
             controller: id,
-            device,
             object: input,
         });
     }
@@ -210,11 +212,11 @@ impl Hearth {
         self.apply(deltas);
     }
 
-    fn send_raw_input(&self, device: &str, event: RawEvent, time_ms: u32) {
+    fn send_raw_input(&self, stream: u64, event: RawEvent, time_ms: u32) {
         let Some(input) = self
             .input_stream
             .as_ref()
-            .filter(|stream| stream.device == device)
+            .filter(|current| current.id == stream)
             .map(|stream| &stream.object)
         else {
             return;
