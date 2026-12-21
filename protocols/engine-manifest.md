@@ -179,6 +179,8 @@ gives its `ExecMainCode`/`ExecMainStatus` and is released; a unit that ended
 with status 0 while no shell held a reference has been collected and is not
 reported. A running unit
 gets its control socket reconnected; a frozen one is thawed for as long as it
-takes to reconnect and call `Pause`, then frozen again. A unit that cannot be
+takes to reconnect and call `Pause`, then frozen again. A running unit whose
+engine reports `State` `paused`, left by a shell that ended between `Pause`
+and the freeze, is paused again and frozen. A unit that cannot be
 recovered is stopped. Security context sockets of units that are gone are
 deleted. The compositor resends `game_mapped` and `foreground` on bind.
