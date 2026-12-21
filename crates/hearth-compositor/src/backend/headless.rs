@@ -12,7 +12,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use smithay::backend::allocator::Fourcc;
@@ -178,14 +178,21 @@ impl Headless {
         output: &Output,
         frame: FrameId,
         layers: &[Layer],
+        now: Instant,
     ) -> anyhow::Result<RenderOutcome> {
         let virtual_output = self
             .outputs
             .iter_mut()
             .find(|v| &v.output == output)
             .context("render requested for an unknown output")?;
-        let elements =
-            scene::output_elements(&mut self.renderer, hearth, output, layers, &self.snapshots)?;
+        let elements = scene::output_elements(
+            &mut self.renderer,
+            hearth,
+            output,
+            layers,
+            &self.snapshots,
+            now,
+        )?;
 
         let age = usize::from(virtual_output.has_frame);
         let mut framebuffer = self.renderer.bind(&mut virtual_output.framebuffer)?;

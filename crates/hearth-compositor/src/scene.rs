@@ -6,6 +6,8 @@
 //! first frame of every output and stays underneath clients, which is what a
 //! panel shows whenever no client covers it.
 
+use std::time::Instant;
+
 use anyhow::Context;
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
@@ -84,6 +86,7 @@ pub fn output_elements<R>(
     output: &Output,
     layers: &[Layer],
     snapshots: &Snapshots<R>,
+    now: Instant,
 ) -> anyhow::Result<Vec<OutputRenderElements<R>>>
 where
     R: Renderer + ImportAll + ImportMem,
@@ -93,7 +96,7 @@ where
         .compositor_image(output)
         .context("output has no compositor image")?;
     let mut elements = Vec::new();
-    let level = hearth.output_level(output);
+    let level = hearth.output_level(output, now);
     if level < 1.0 {
         elements.push(OutputRenderElements::Solid(image.level(level)));
     }

@@ -24,7 +24,7 @@ use crate::input::{ControllerFocus, InputSource, ShellInput, UiAction, monotonic
 use crate::layout::{self, Entry, Layer, Placement, Role};
 use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
-use crate::stage::{Foreground, Request, TRANSITION};
+use crate::stage::{DIM_FADE, Foreground, Request, TRANSITION};
 use crate::state::{Hearth, logical_size};
 
 /// Sandbox engine of the security contexts the shell creates for games.
@@ -274,6 +274,34 @@ impl Hearth {
         }
     }
 
+    /// Times the end of the dimming fade that just started, replacing the
+    /// timer of the fade it retargets.
+    fn start_dim_timer(&mut self) {
+        if let Some(previous) = self.dim_timer.take() {
+            self.loop_handle.remove(previous);
+        }
+        let timer =
+            self.loop_handle
+                .insert_source(Timer::from_duration(DIM_FADE), |_, _, state| {
+                    state.hearth.dim_timer = None;
+                    state.hearth.end_dim();
+                    TimeoutAction::Drop
+                });
+        match timer {
+            Ok(token) => self.dim_timer = Some(token),
+            Err(error) => {
+                tracing::error!(%error, "cannot time a dimming fade; ending it now");
+                self.end_dim();
+            }
+        }
+    }
+
+    /// Ends the dimming fade and draws its last frame.
+    fn end_dim(&mut self) {
+        self.stage.end_dim();
+        self.queue_redraw_all();
+    }
+
     /// Ends the running transition and reports the new foreground. Runs
     /// when the transition's time is up, whether or not an output is
     /// drawing it.
@@ -447,8 +475,12 @@ impl Hearth {
 
         let overlay_mapped =
             self.shell_bound() && entries.iter().any(|e| e.mapped && e.role == Role::Overlay);
-        self.stage
-            .set_overlay_mapped(overlay_mapped, Instant::now());
+        if self
+            .stage
+            .set_overlay_mapped(overlay_mapped, Instant::now())
+        {
+            self.start_dim_timer();
+        }
 
         self.keyboard_focus = focus
             .and_then(|i| self.toplevels.get(i))

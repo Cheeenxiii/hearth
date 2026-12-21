@@ -192,14 +192,19 @@ impl Drm {
         Ok(drm)
     }
 
+    pub fn is_active(&self) -> bool {
+        self.session.is_active()
+    }
+
     pub fn render(
         &mut self,
         hearth: &mut Hearth,
         output: &Output,
         frame: FrameId,
         layers: &[Layer],
+        now: Instant,
     ) -> anyhow::Result<RenderOutcome> {
-        if !self.session.is_active() {
+        if !self.is_active() {
             return Ok(RenderOutcome::Inactive);
         }
         let gpu = self.gpu.as_mut().context("no GPU")?;
@@ -208,8 +213,14 @@ impl Drm {
             .values_mut()
             .find(|s| &s.output == output)
             .context("render requested for an unknown output")?;
-        let elements =
-            scene::output_elements(&mut gpu.renderer, hearth, output, layers, &gpu.snapshots)?;
+        let elements = scene::output_elements(
+            &mut gpu.renderer,
+            hearth,
+            output,
+            layers,
+            &gpu.snapshots,
+            now,
+        )?;
 
         let result = surface
             .drm_output
@@ -575,19 +586,21 @@ impl Gpu {
         // that is on gets the elements its next frame is built from, so such
         // a commit shows the picture it already shows, and the new CRTC gets
         // the standby fill. The others, which are off, are committed black.
+        let now = Instant::now();
         let mut standby =
             DrmOutputRenderElements::<GlesRenderer, OutputRenderElements<GlesRenderer>>::new();
         for (&lit, surface) in &self.surfaces {
             if !hearth.output_is_on(&surface.output) {
                 continue;
             }
-            let layers = hearth.output_layers(&surface.output, Instant::now());
+            let layers = hearth.output_layers(&surface.output, now);
             let elements = scene::output_elements(
                 &mut self.renderer,
                 hearth,
                 &surface.output,
                 &layers,
                 &self.snapshots,
+                now,
             )?;
             standby.add_output(&lit, BG_BASE, elements);
         }
