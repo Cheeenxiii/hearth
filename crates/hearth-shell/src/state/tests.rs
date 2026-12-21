@@ -20,6 +20,9 @@ struct Console {
     shown: Option<usize>,
     /// Sessions recorded so far, the clock of `last_played`.
     sessions: u64,
+    /// The milestones of the inputs so far, kept out of the effects that
+    /// [`Console::input`] returns.
+    milestones: Vec<Milestone>,
 }
 
 impl Console {
@@ -29,6 +32,7 @@ impl Console {
             now: 0,
             shown: None,
             sessions: 0,
+            milestones: Vec::new(),
         };
         console.input(Input::LibraryColumns(COLUMNS));
         console.input(Input::Foreground(None));
@@ -37,11 +41,23 @@ impl Console {
     }
 
     fn input(&mut self, input: Input) -> Vec<Effect> {
-        let effects = self.shell.handle(self.now, input);
+        let mut effects = self.shell.handle(self.now, input);
         if effects.contains(&Effect::GameShown) {
             self.shown = self.shell.session_game();
         }
+        effects.retain(|effect| match effect {
+            Effect::Milestone(milestone) => {
+                self.milestones.push(*milestone);
+                false
+            }
+            _ => true,
+        });
         effects
+    }
+
+    /// The milestones since the last call.
+    fn milestones(&mut self) -> Vec<Milestone> {
+        std::mem::take(&mut self.milestones)
     }
 
     /// The game ends: the supervisor records a session that came to the
@@ -1369,7 +1385,10 @@ fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
         ),
         []
     );
-    assert_eq!(shell.handle(100, Input::Foreground(None)), []);
+    assert_eq!(
+        shell.handle(100, Input::Foreground(None)),
+        [Effect::Milestone(Milestone::HomeShown)]
+    );
     assert_eq!(
         shell.screen(),
         &Screen::Launching {
@@ -1386,7 +1405,8 @@ fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
             Effect::ShowGame {
                 instance: UNIT.into()
             },
-            Effect::GameShown
+            Effect::GameShown,
+            Effect::Milestone(Milestone::GameLaunched { game: 3 })
         ]
     );
     Ok(())
@@ -1490,7 +1510,7 @@ fn no_game_starts_before_the_recovered_one_is_adopted() -> TestResult {
     shell.handle(0, Input::GameMapped(UNIT.into()));
     assert_eq!(
         shell.handle(0, Input::Foreground(None)),
-        [Effect::GameShown]
+        [Effect::Milestone(Milestone::HomeShown), Effect::GameShown]
     );
     assert_eq!(shell.suspended_game(), Some(2));
     Ok(())
@@ -1508,7 +1528,10 @@ fn a_recovered_game_that_ends_before_adoption_is_forgotten() -> TestResult {
         })),
     );
     shell.handle(0, Input::GameExited(Exit::Normal));
-    assert_eq!(shell.handle(0, Input::Foreground(None)), []);
+    assert_eq!(
+        shell.handle(0, Input::Foreground(None)),
+        [Effect::Milestone(Milestone::HomeShown)]
+    );
     assert_eq!(shell.session_game(), None);
     shell.handle(0, Input::Pressed(Action::Accept));
     assert_eq!(
@@ -1676,5 +1699,98 @@ fn a_direction_held_at_an_edge_schedules_nothing() -> TestResult {
         None,
         "stopped at the edge"
     );
+    Ok(())
+}
+
+#[test]
+fn home_is_shown_each_time_it_comes_to_the_front() -> TestResult {
+    let mut console = Console::new(10)?;
+    assert_eq!(console.milestones(), [Milestone::HomeShown], "at startup");
+    console.input(Input::Foreground(None));
+    assert_eq!(console.milestones(), [], "home was in front already");
+    console.suspend(2, UNIT);
+    assert_eq!(
+        console.milestones(),
+        [Milestone::GameLaunched { game: 2 }, Milestone::HomeShown]
+    );
+    Ok(())
+}
+
+#[test]
+fn each_launch_and_resume_has_its_milestone_once() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.milestones();
+    console.play(0, UNIT);
+    assert_eq!(console.milestones(), [Milestone::GameLaunched { game: 0 }]);
+
+    // HOME, then Resume.
+    console.press(Action::Guide);
+    assert_eq!(console.milestones(), []);
+    console.press(Action::Back);
+    assert_eq!(console.milestones(), [Milestone::GameResumed { game: 0 }]);
+
+    // HOME, Home, then A on the suspended game: it resumes once in front.
+    console.press(Action::Guide);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.input(Input::Foreground(None));
+    assert_eq!(console.milestones(), [Milestone::HomeShown]);
+    console.press(Action::Accept);
+    assert_eq!(console.milestones(), []);
+    console.input(Input::Foreground(Some(UNIT.into())));
+    assert_eq!(console.milestones(), [Milestone::GameResumed { game: 0 }]);
+    Ok(())
+}
+
+#[test]
+fn home_pressed_during_a_launch_still_launches_the_game() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.focus_in_library(2);
+    console.press(Action::Accept);
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.press(Action::Guide);
+    console.milestones();
+    console.input(Input::GameMapped(UNIT.into()));
+    assert_eq!(console.screen(), &menu_over_game());
+    assert_eq!(console.milestones(), [Milestone::GameLaunched { game: 2 }]);
+    Ok(())
+}
+
+#[test]
+fn a_resume_cancelled_before_the_game_is_in_front_has_no_milestone() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.suspend(2, UNIT);
+    console.milestones();
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    console.input(Input::Foreground(Some(UNIT.into())));
+    assert_eq!(
+        console.milestones(),
+        [],
+        "the game stays paused under the menu"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_adopted_game_is_neither_launched_nor_resumed() -> TestResult {
+    let mut console = Console {
+        shell: Shell::new(library(10)?),
+        now: 0,
+        shown: None,
+        sessions: 0,
+        milestones: Vec::new(),
+    };
+    console.input(Input::GameMapped(UNIT.into()));
+    console.input(Input::Recovered(Some(RecoveredGame {
+        game: 1,
+        instance: UNIT.into(),
+        paused: false,
+    })));
+    console.input(Input::Foreground(Some(UNIT.into())));
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.milestones(), []);
     Ok(())
 }

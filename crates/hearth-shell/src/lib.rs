@@ -5,7 +5,6 @@ pub mod controller;
 pub mod input;
 pub mod library;
 pub mod logind;
-pub mod milestones;
 pub mod paths;
 pub mod service;
 pub mod settings;

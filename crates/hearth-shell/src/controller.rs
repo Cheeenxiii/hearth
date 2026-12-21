@@ -19,17 +19,17 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
-use tracing::{debug, error};
+use tracing::{debug, error, info};
 
 use crate::input::{self, Key, ShellAction, SystemKey};
 use hearth_library::Game;
 
 use crate::library::key_hue;
-use crate::milestones::{Moment, milestones};
 use crate::settings::UiScale;
 use crate::state::{
     self, Confirm, ControllerEvent, Dialog, DialogButton, Effect, HomeRow, HomeView, Input,
-    MenuEntry, MenuOver, NoticeKind, SYSTEM_BUTTONS, Screen, Shell, Subject, SystemButton,
+    MenuEntry, MenuOver, Milestone, NoticeKind, SYSTEM_BUTTONS, Screen, Shell, Subject,
+    SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -83,14 +83,10 @@ impl ShellController {
         })
     }
 
-    /// Feeds one input, at `now_ms`, to the state machine, logs its
-    /// milestones, publishes what changed and runs the effects in order.
+    /// Feeds one input, at `now_ms`, to the state machine, publishes what
+    /// changed and runs the effects in order.
     pub fn handle(mut self: Pin<&mut Self>, now_ms: u64, input: Input) {
-        let before = Moment::of(&self.shell);
         let effects = self.as_mut().rust_mut().shell.handle(now_ms, input);
-        for milestone in milestones(&before, &Moment::of(&self.shell), &effects) {
-            milestone.log(self.shell.library());
-        }
         let view = View::of(&self.shell);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
         self.as_mut().publish(&before);
@@ -214,9 +210,23 @@ impl ShellController {
             Effect::MapNotices => return self.notices_requested(true),
             Effect::UnmapNotices => return self.notices_requested(false),
             Effect::Boundary(direction) => return self.boundary_reached(ffi_direction(direction)),
+            Effect::Milestone(milestone) => return self.log_milestone(milestone),
         };
         if let Err(error) = self.commands.try_send(command) {
             error!(command = ?error.into_inner(), "the game supervisor is gone");
+        }
+    }
+
+    /// Logs the milestone's journal line, with the id of the game it names.
+    fn log_milestone(&self, milestone: Milestone) {
+        let (message, game) = match milestone {
+            Milestone::HomeShown => return info!("home shown"),
+            Milestone::GameLaunched { game } => ("game launched", game),
+            Milestone::GameResumed { game } => ("game resumed", game),
+        };
+        match self.shell.library().get(game) {
+            Some(title) => info!(game = %title.id, "{message}"),
+            None => error!(game, "no such title to log"),
         }
     }
 

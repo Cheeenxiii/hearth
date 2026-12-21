@@ -197,6 +197,22 @@ pub enum Effect {
     /// Focus cannot move this way, or the press has nothing to do: the
     /// focused element nudges, in the direction pressed if any.
     Boundary(Option<Direction>),
+    /// A transition the level 3 scenarios wait for in the journal.
+    Milestone(Milestone),
+}
+
+/// A transition with a stable journal line (`ARCHITECTURE.md`, "Shell
+/// contract").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Milestone {
+    /// The compositor reports home as the foreground, at startup or after
+    /// another foreground.
+    HomeShown,
+    /// The launched game comes to the front for the first time.
+    GameLaunched { game: usize },
+    /// The suspended game resumes in front, from home or from the HOME
+    /// menu.
+    GameResumed { game: usize },
 }
 
 /// An entry of the HOME menu. Each one shows only where it applies
@@ -465,11 +481,6 @@ impl Shell {
 
     pub fn screen(&self) -> &Screen {
         &self.screen
-    }
-
-    /// Whether the compositor last reported home as the foreground.
-    pub fn home_in_front(&self) -> bool {
-        self.foreground == Some(None)
     }
 
     pub fn home(&self) -> &Home {
@@ -932,9 +943,23 @@ impl Shell {
             return Vec::new();
         };
         self.screen = Screen::Playing;
-        let mut effects = self.wait_for(Some(instance.clone()), vec![Effect::ResumeGame]);
+        let mut effects = self.resume_once_in_front(instance.clone());
         effects.push(self.show_game(instance));
         effects
+    }
+
+    /// Resumes the game once `instance` is in front; it then counts as
+    /// resumed.
+    fn resume_once_in_front(&mut self, instance: String) -> Vec<Effect> {
+        let mut effects = vec![Effect::ResumeGame];
+        effects.extend(self.resumed());
+        self.wait_for(Some(instance), effects)
+    }
+
+    /// The milestone of the open game resuming in front.
+    fn resumed(&self) -> Option<Effect> {
+        self.session_game()
+            .map(|game| Effect::Milestone(Milestone::GameResumed { game }))
     }
 
     /// Asks for a game to come to the front. A menu waiting for another
@@ -1112,7 +1137,9 @@ impl Shell {
         match over {
             MenuOver::Game => {
                 self.screen = Screen::Playing;
-                vec![Effect::ResumeGame]
+                let mut effects = vec![Effect::ResumeGame];
+                effects.extend(self.resumed());
+                effects
             }
             MenuOver::Home { dialog } => {
                 self.screen = Screen::Home { dialog };
@@ -1129,7 +1156,7 @@ impl Shell {
             (MenuOver::Home { .. }, Some(instance)) => {
                 self.screen = Screen::Playing;
                 self.menu_until = Some(Some(instance.clone()));
-                let mut effects = self.wait_for(Some(instance.clone()), vec![Effect::ResumeGame]);
+                let mut effects = self.resume_once_in_front(instance.clone());
                 effects.push(self.show_game(instance));
                 effects
             }
@@ -1198,8 +1225,13 @@ impl Shell {
     }
 
     fn foreground_changed(&mut self, foreground: Option<String>) -> Vec<Effect> {
+        let home_shown = foreground.is_none() && self.foreground != Some(None);
         self.foreground = Some(foreground.clone());
-        let mut effects = self.adopt();
+        let mut effects = Vec::new();
+        if home_shown {
+            effects.push(Effect::Milestone(Milestone::HomeShown));
+        }
+        effects.extend(self.adopt());
         if self
             .wait
             .as_ref()
@@ -1299,7 +1331,10 @@ impl Shell {
             return Vec::new();
         };
         let mut effects = vec![self.show_game(instance)];
-        effects.extend(self.shown());
+        if self.shown() {
+            effects.push(Effect::GameShown);
+            effects.push(Effect::Milestone(Milestone::GameLaunched { game }));
+        }
         if home_pressed {
             self.menu_entry = MenuEntry::Resume;
             self.screen = Screen::MENU_OVER_GAME;
@@ -1310,14 +1345,15 @@ impl Shell {
         effects
     }
 
-    /// The open game has come to the front for the first time.
-    fn shown(&mut self) -> Vec<Effect> {
+    /// Marks the open game as shown; returns whether this is its first
+    /// time in front, which makes its session count as play.
+    fn shown(&mut self) -> bool {
         match &mut self.session {
             Some(session) if !session.shown => {
                 session.shown = true;
-                vec![Effect::GameShown]
+                true
             }
-            _ => Vec::new(),
+            _ => false,
         }
     }
 
@@ -1349,7 +1385,10 @@ impl Shell {
                 Vec::new()
             };
         }
-        let mut effects = self.shown();
+        let mut effects = Vec::new();
+        if self.shown() {
+            effects.push(Effect::GameShown);
+        }
         match (in_front, paused) {
             (true, false) => self.screen = Screen::Playing,
             (true, true) => {

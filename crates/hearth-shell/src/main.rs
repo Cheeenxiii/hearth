@@ -26,6 +26,7 @@ use hearth_shell::state::Shell;
 use hearth_shell::supervisor::{Command, Supervisor};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::prelude::*;
 
 #[derive(Debug, Parser)]
 #[command(version, about)]
@@ -44,13 +45,7 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .init();
+    init_logging();
     match run(Cli::parse()) {
         Ok(0) => ExitCode::SUCCESS,
         Ok(code) => {
@@ -61,6 +56,30 @@ fn main() -> ExitCode {
             error!("{error:#}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Logs to the journal when started by systemd with its output on the
+/// journal (`JOURNAL_STREAM` is set), else to stderr. In the journal, a
+/// field keeps its own name, upper-cased (`GAME`), as the shell contract
+/// says.
+fn init_logging() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let journal = std::env::var_os("JOURNAL_STREAM")
+        .is_some()
+        .then(|| tracing_journald::layer().ok())
+        .flatten()
+        .map(|layer| layer.with_field_prefix(None));
+    let registry = tracing_subscriber::registry().with(filter);
+    match journal {
+        Some(journal) => registry.with(journal).init(),
+        None => registry
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(std::io::stderr)
+                    .with_ansi(false),
+            )
+            .init(),
     }
 }
 

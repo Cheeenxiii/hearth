@@ -24,6 +24,7 @@ rustix = { version = "1", features = ["time"] }
 sd-notify = "0.5"
 thiserror.workspace = true
 tracing.workspace = true
+tracing-journald = "0.3"
 tracing-subscriber.workspace = true
 zbus = "6"
 

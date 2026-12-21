@@ -9,7 +9,7 @@ Three isolated first-party processes, with systemd as the process manager, and a
 | Process | Role | Unit |
 |---|---|---|
 | `hearth-compositor` | Owns the screen: outputs, orientation, surface roles, composition, transitions. No cursor. (M0, [0006](docs/adr/0006-in-house-smithay-compositor.md)) | `hearth-compositor.service`, user, `Type=notify` with watchdog |
-| `hearth-shell` | Home screen, overlay, library, settings, game supervision. Qt Quick view over Rust state, through cxx-qt; its behaviour and look are specified in [`docs/design/`](docs/design/README.md). (M1, [0010](docs/adr/0010-ui-toolkit-by-prototype.md)) | `hearth-shell.service`, user |
+| `hearth-shell` | Home screen, overlay, library, settings, game supervision. Qt Quick view over Rust state, through cxx-qt; its behaviour and look are specified in [`docs/design/`](docs/design/README.md). (M1, [0010](docs/adr/0010-ui-toolkit-by-prototype.md)) | `hearth-shell.service`, user, `Type=notify` with watchdog |
 | `hearth-emu` | Game host: one libretro core, GPU presentation, PipeWire audio, saves. One process per game. (M1) | transient unit per game |
 | `hearth-recovery` | Failure screens when the shell cannot start: restart and factory reset. Binds `hearth_shell_v1` in the shell's place; shares the design module, typeface, translations and `hearth-games` with it, and no state. (M1, [0015](docs/adr/0015-text-is-a-client-surface.md)) | `hearth-recovery.service`, user, started by the shell unit's `OnFailure=` |
 
@@ -44,8 +44,14 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
 
 ## Shell contract (M1)
 
-- **Service**: `READY=1` once the first frame of home on the primary output is swapped, which commits it to the compositor; the shell has no boot scene yet ([0015](docs/adr/0015-text-is-a-client-surface.md)). `WATCHDOG=1` every half `WatchdogSec=`, from a timer of the Qt event loop, so a hung event loop stops the pings.
-- **Journal**: at info level, each once per transition. `home shown` when the compositor reports home as the foreground, at startup or after a game was in front. `game launched game=<id>` when a started game is brought to the front for the first time, once its first toplevel maps. `game resumed game=<id>` when the suspended game resumes in front, back from home (once the compositor reports it in front) or from the HOME menu. `<id>` is the game id, 64 hexadecimal digits. A game adopted after a shell restart logs neither line.
+- **Service**: `READY=1` once the first frame of home on the primary output is swapped, which commits it to the compositor; the shell has no boot scene yet ([0015](docs/adr/0015-text-is-a-client-surface.md)). `WATCHDOG=1` every half `WatchdogSec=`, from a timer of the Qt event loop, so a hung event loop stops the pings; a stalled render thread under a live event loop keeps them going (unverified).
+- **Journal**: through the journal's native protocol when `JOURNAL_STREAM` is set, as the compositor and `hearth-emu` do: `MESSAGE` is the bare message and each field is a journal field of the same name in upper case, without the `F_` prefix the other two give theirs, so `game launched` with `game=<id>` arrives as `MESSAGE=game launched` and `GAME=<id>`; otherwise text lines on stderr. At info level, each line once per transition:
+  - `ready` when `READY=1` is sent;
+  - `home shown` when the compositor reports home as the foreground after another foreground or none, at startup included;
+  - `game launched`, field `game`, when a started game is brought to the front for the first time, once its first toplevel maps;
+  - `game resumed`, field `game`, when the suspended game resumes in front, back from home (once the compositor reports it in front) or from the HOME menu.
+
+  `game` is the game id, 64 hexadecimal digits. A game adopted after a shell restart logs neither game line, unless it was still launching: it logs `game launched` once its first toplevel maps. `cargo xtask shell-screens` checks that `READY=1` is sent once and that `ready` and `home shown` are logged once each by the time home shows.
 
 ## Games (M1; dual screen M4)
 

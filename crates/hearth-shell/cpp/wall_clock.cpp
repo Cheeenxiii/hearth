@@ -105,18 +105,39 @@ void WallClock::read()
 }
 
 // Expires at the start of the next minute of the wall clock, or as soon as
-// the wall clock is set or the system wakes.
+// the wall clock is set or the system wakes. TFD_TIMER_CANCEL_ON_SET only
+// sees a step of the clock once the timer is armed: a step back between
+// reading the clock and arming the timer would delay the next minute, so
+// the clock is read again after arming, and a step back reads and arms anew.
 void WallClock::arm()
 {
     if (m_timer < 0) {
         return;
     }
-    timespec now {};
-    clock_gettime(CLOCK_REALTIME, &now);
-    itimerspec at {};
-    at.it_value.tv_sec = (now.tv_sec / 60 + 1) * 60;
-    if (timerfd_settime(m_timer, TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET, &at, nullptr) < 0) {
-        qCCritical(lcClock) << "cannot arm the clock timer:" << qt_error_string(errno);
+    for (;;) {
+        timespec armedAt {};
+        if (clock_gettime(CLOCK_REALTIME, &armedAt) < 0) {
+            qCCritical(lcClock) << "cannot read the wall clock:" << qt_error_string(errno);
+            return;
+        }
+        itimerspec at {};
+        at.it_value.tv_sec = (armedAt.tv_sec / 60 + 1) * 60;
+        if (timerfd_settime(m_timer, TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET, &at, nullptr)
+            < 0) {
+            qCCritical(lcClock) << "cannot arm the clock timer:" << qt_error_string(errno);
+            return;
+        }
+        timespec now {};
+        if (clock_gettime(CLOCK_REALTIME, &now) < 0) {
+            qCCritical(lcClock) << "cannot read the wall clock:" << qt_error_string(errno);
+            return;
+        }
+        const bool steppedBack = now.tv_sec < armedAt.tv_sec
+            || (now.tv_sec == armedAt.tv_sec && now.tv_nsec < armedAt.tv_nsec);
+        if (!steppedBack) {
+            return;
+        }
+        read();
     }
 }
 
