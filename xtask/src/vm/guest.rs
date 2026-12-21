@@ -83,7 +83,7 @@ const PAYLOAD_SERVICE_UNIT: &str = "\
 [Unit]
 Description=Install the game unit checks from the VM test payload
 ConditionPathExists=!/etc/initrd-release
-RequiresMountsFor=/run/payload /var/lib
+RequiresMountsFor=/run/payload
 Before=hearth-session.service
 
 [Service]

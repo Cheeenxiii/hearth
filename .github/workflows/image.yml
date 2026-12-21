@@ -70,6 +70,7 @@ jobs:
       - name: Build the game unit checks
         id: checks
         # Built against the image's Arch snapshot, so it runs on the image's libraries.
+        shell: bash
         run: |
           executable=$(cargo test --package hearth-games --test systemd --locked --no-run --message-format=json \
             | jq --raw-output 'select(.profile.test and .target.name == "systemd") | .executable')

@@ -247,8 +247,11 @@ pub fn run(args: &Args) -> Result<()> {
         .transpose()
         .context("invalid payload path")?;
     if let Some(payload) = &payload {
+        if args.scenario != Scenario::Games {
+            bail!("--payload is only used by the games scenario");
+        }
         let checks = payload.join(guest::GAMES_CHECK_BINARY);
-        if args.scenario == Scenario::Games && !checks.is_file() {
+        if !checks.is_file() {
             bail!("{} not found in the payload", checks.display());
         }
     }
