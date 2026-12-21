@@ -65,6 +65,7 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
     let paths = Paths::new(cli.engines, cli.catalog, &cli.data_dir);
+    let settings = Settings::default();
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
 
@@ -102,7 +103,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 };
                 let sleep_report = report.clone();
                 let mut supervisor =
-                    Supervisor::new(games, store, engines, paths, Settings::default(), report);
+                    Supervisor::new(games, store, engines, paths, settings, report);
                 supervisor.recover(&library).await;
                 // Sleep is followed for as long as the supervisor serves.
                 let served = Box::pin(supervisor.run(receiver));
@@ -121,7 +122,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(Shell::new(library), commands);
+    let controller = ShellController::create(Shell::new(library), commands, settings.ui_scale);
     let mut host = Host::bind(controller)?;
     let qt_thread = host
         .qt_thread()

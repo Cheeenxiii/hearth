@@ -25,8 +25,7 @@ Rectangle {
         id: metrics
 
         viewHeight: root.height
-        // The "Interface size" setting, Standard until settings exist.
-        uiScale: 1
+        uiScale: root.shell.uiScale
     }
 
     RecentView {

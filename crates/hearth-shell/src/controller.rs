@@ -25,6 +25,7 @@ use crate::input::{self, Key, ShellAction, SystemKey};
 use hearth_library::Game;
 
 use crate::library::key_hue;
+use crate::settings::UiScale;
 use crate::state::{
     self, Confirm, Dialog, DialogButton, Effect, HomeRow, HomeView, Input, MenuEntry, MenuOver,
     NoticeKind, SYSTEM_BUTTONS, Screen, Shell, Subject, SystemButton,
@@ -44,6 +45,8 @@ pub struct ShellControllerRust {
     commands: Sender<Command>,
     /// Presentation only, so not part of the state machine.
     button_labels: ffi::ButtonLabels,
+    /// The "Interface size" setting's factor.
+    ui_scale: f64,
 }
 
 impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
@@ -67,13 +70,14 @@ impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
 }
 
 impl ShellController {
-    pub fn create(shell: Shell, commands: Sender<Command>) -> UniquePtr<Self> {
+    pub fn create(shell: Shell, commands: Sender<Command>, ui_scale: UiScale) -> UniquePtr<Self> {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
                 shell,
                 commands,
                 button_labels: ffi::ButtonLabels::Position,
+                ui_scale: ui_scale.factor(),
             }),
         })
     }
@@ -401,6 +405,10 @@ impl ShellController {
 
     pub(crate) fn button_labels(&self) -> ffi::ButtonLabels {
         self.button_labels
+    }
+
+    pub(crate) fn ui_scale(&self) -> f64 {
+        self.ui_scale
     }
 
     pub(crate) fn row_count(&self, _parent: &ffi::QModelIndex) -> i32 {

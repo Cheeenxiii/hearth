@@ -163,6 +163,7 @@ pub mod ffi {
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
+        #[qproperty(f64, ui_scale, READ = ui_scale, CONSTANT)]
         type ShellController = super::ShellControllerRust;
 
         fn screen(self: &ShellController) -> Screen;
@@ -208,6 +209,9 @@ pub mod ffi {
         /// -1 for a notice about the console, and identifies the notice.
         fn notices(self: &ShellController) -> QList_QVariant;
         fn button_labels(self: &ShellController) -> ButtonLabels;
+        /// The "Interface size" setting, the `uiScale` of every window's
+        /// `Metrics`.
+        fn ui_scale(self: &ShellController) -> f64;
 
         #[qsignal]
         fn screen_changed(self: Pin<&mut ShellController>);
