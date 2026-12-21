@@ -11,6 +11,11 @@
     screen 0 on the primary output and screen 1 on the next connected output,
     or both side by side on the primary output when it is the only one, and
     configures each toplevel with the size it is shown at.
+
+    A toplevel is on the output of its screen from its first buffer, whether
+    or not its game is the foreground: the compositor sends
+    wl_surface.enter for it, and for its subsurfaces, then, and
+    wl_surface.leave and enter when the screen moves to another output.
   </description>
 
   <interface name="hearth_game_v1" version="1">

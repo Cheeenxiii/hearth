@@ -129,6 +129,13 @@ pub enum KeyboardEvent {
     Leave(ObjectId),
 }
 
+/// A surface entering or leaving the output named `output`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SurfaceOutputEvent {
+    Enter(String),
+    Leave(String),
+}
+
 /// Events the client has received.
 #[derive(Debug, Default)]
 pub struct ClientState {
@@ -147,6 +154,8 @@ pub struct ClientState {
     controllers: Vec<(u32, hearth_controller_v1::HearthControllerV1)>,
     /// `wl_keyboard` focus events, in arrival order.
     pub keyboard_events: Vec<KeyboardEvent>,
+    /// `wl_surface` enter and leave events, in arrival order.
+    surface_output_events: Vec<(ObjectId, SurfaceOutputEvent)>,
     /// Highest `Client::roundtrip` serial the compositor has answered.
     synced: u64,
 }
@@ -222,7 +231,7 @@ pub struct Window {
 
 /// A subsurface of a toplevel; it goes with the client.
 pub struct Subsurface {
-    _surface: wl_surface::WlSurface,
+    pub surface: wl_surface::WlSurface,
     _subsurface: wl_subsurface::WlSubsurface,
 }
 
@@ -332,6 +341,12 @@ impl Client {
             self.roundtrip()?;
         }
         Ok(self.state.outputs.clone())
+    }
+
+    /// The `wl_surface` enter and leave events of `surface`, in arrival
+    /// order. Only outputs bound with `Client::bind_outputs` are announced.
+    pub fn output_events(&self, surface: &wl_surface::WlSurface) -> Vec<SurfaceOutputEvent> {
+        self.state.output_events(surface)
     }
 
     /// Waits until the compositor has processed everything sent so far.
@@ -675,7 +690,7 @@ impl Client {
         parent.surface.commit();
         self.roundtrip()?;
         Ok(Subsurface {
-            _surface: surface,
+            surface,
             _subsurface: subsurface,
         })
     }
@@ -845,6 +860,30 @@ impl Client {
     }
 }
 
+impl ClientState {
+    /// The enter and leave events of `surface`, in arrival order.
+    pub fn output_events(&self, surface: &wl_surface::WlSurface) -> Vec<SurfaceOutputEvent> {
+        let id = surface.id();
+        self.surface_output_events
+            .iter()
+            .filter(|(surface, _)| *surface == id)
+            .map(|(_, event)| event.clone())
+            .collect()
+    }
+
+    /// The names of the outputs `surface` has entered and not left.
+    pub fn surface_outputs(&self, surface: &wl_surface::WlSurface) -> Vec<String> {
+        let mut outputs: Vec<String> = Vec::new();
+        for event in self.output_events(surface) {
+            match event {
+                SurfaceOutputEvent::Enter(name) => outputs.push(name),
+                SurfaceOutputEvent::Leave(name) => outputs.retain(|n| *n != name),
+            }
+        }
+        outputs
+    }
+}
+
 /// Whether the last focus event of `surface` is an enter.
 fn keyboard_focus(events: &[KeyboardEvent], surface: &ObjectId) -> bool {
     events
@@ -910,6 +949,34 @@ impl Dispatch<wl_output::WlOutput, usize> for ClientState {
             wl_output::Event::Name { name } => info.name = name,
             _ => {}
         }
+    }
+}
+
+impl Dispatch<wl_surface::WlSurface, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        surface: &wl_surface::WlSurface,
+        event: wl_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let (output, enter) = match event {
+            wl_surface::Event::Enter { output } => (output, true),
+            wl_surface::Event::Leave { output } => (output, false),
+            _ => return,
+        };
+        let name = output
+            .data::<usize>()
+            .and_then(|index| state.outputs.get(*index))
+            .map(|info| info.name.clone())
+            .unwrap_or_default();
+        let event = if enter {
+            SurfaceOutputEvent::Enter(name)
+        } else {
+            SurfaceOutputEvent::Leave(name)
+        };
+        state.surface_output_events.push((surface.id(), event));
     }
 }
 
@@ -1217,7 +1284,6 @@ ignore_events!(
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
-    wl_surface::WlSurface,
     hearth_game_v1::HearthGameV1,
     wp_security_context_manager_v1::WpSecurityContextManagerV1,
     wp_security_context_v1::WpSecurityContextV1,

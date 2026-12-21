@@ -143,6 +143,9 @@ impl Hearth {
 
         let mapped = with_renderer_surface_state(root, |s| s.buffer().is_some()).unwrap_or(false);
         if self.toplevels[index].mapped == mapped {
+            // A new subsurface or a changed surface tree enters the outputs
+            // of its toplevel whether or not an output draws it.
+            self.space.refresh();
             self.queue_redraw_showing(index);
             return;
         }
