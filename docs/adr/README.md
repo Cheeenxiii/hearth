@@ -14,7 +14,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015 |
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted |
 | [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted, amended by 0016 |
-| [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted |
+| [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, extended by 0023 |
 | [0012](0012-shell-protocol-input-and-outputs.md) | Controller labels, primary output, idleness and HOME keys in the shell protocol | accepted |
 | [0013](0013-game-saves.md) | Game saves: one atomic container per game, committed shortly after each change | accepted |
 | [0014](0014-no-splash-before-the-compositor.md) | Nothing draws between the firmware and the compositor | accepted |
@@ -26,3 +26,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0020](0020-offline-first-and-player-engines.md) | Offline first, online as a bonus; player engines in developer mode | accepted |
 | [0021](0021-game-visuals.md) | Game visuals: the package's cover, then an image beside the game, then the key-colour tile | accepted |
 | [0022](0022-libretro-cores.md) | One libretro core per system, built by Hearth from pinned sources | accepted |
+| [0023](0023-controllers-in-the-shell-protocol.md) | Controllers, player order and raw input in the shell protocol | accepted |

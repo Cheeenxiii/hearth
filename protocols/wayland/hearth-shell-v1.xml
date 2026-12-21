@@ -30,16 +30,18 @@
 
     The compositor owns input focus (ADR 0011). The shell decides what is in
     the foreground and receives controller actions and system keys whatever
-    is focused.
+    is focused. The compositor also reports the controllers and their player
+    order and, on request, the raw input of one of them (ADR 0023).
   </description>
 
   <interface name="hearth_shell_v1" version="1">
     <description summary="shell control">
       Global singleton. On bind, the compositor sends primary_output,
-      button_labels, output_level for every output whose level is not settled
-      at 1, retained_frame for every output that holds one, game_mapped for
-      every mapped game, then foreground, so that a shell restarted while a
-      game runs recovers the current state. An output the shell binds after
+      button_labels, controller for every controller with the events of its
+      object, then controllers_done, output_level for every output whose
+      level is not settled at 1, retained_frame for every output that holds
+      one, game_mapped for every mapped game, then foreground, so that a
+      shell restarted while a game runs recovers the current state. An output the shell binds after
       the hearth_shell_v1 object is told its primary_output, output_level
       and retained_frame when it binds it.
       The primary output choice is the shell's setting: the shell sends
@@ -70,6 +72,8 @@
              summary="another hearth_shell_v1 object exists"/>
       <entry name="role" value="1"
              summary="the surface already has a shell role, or has already attached a buffer"/>
+      <entry name="player_order" value="2"
+             summary="the array of set_player_order is not a list of 32-bit ids"/>
     </enum>
 
     <request name="destroy" type="destructor"/>
@@ -205,6 +209,56 @@
       <arg name="labels" type="uint" enum="button_labels"/>
     </event>
 
+    <event name="controller">
+      <description summary="a controller is connected">
+        Sent on bind for every controller, in player order, and whenever one
+        connects, whatever has focus. A controller is an InputPlumber
+        composite device with a gamepad target, the virtual gamepad games
+        read (ADR 0023). The compositor then sends the new object's name, connection, device and
+        player events, then controllers_done. id is unique among the
+        controllers the compositor has reported since it started and is
+        never reused: a shell that restarts finds a controller that stayed
+        connected under the same id.
+      </description>
+      <arg name="controller" type="new_id" interface="hearth_controller_v1"/>
+      <arg name="id" type="uint"/>
+    </event>
+
+    <event name="controllers_done">
+      <description summary="the controllers are consistent">
+        Sent after each group of controller events, and of
+        hearth_controller_v1 events other than active, that together make
+        one change: a connection, a removal with the renumbering that
+        follows it, a new order. Between two controllers_done events two
+        controllers may show the same player number. On bind it is sent
+        once, after the last controller, also when there is none. It
+        answers every set_player_order, also one that changed nothing.
+      </description>
+    </event>
+
+    <request name="set_player_order">
+      <description summary="choose who is player 1, 2 and so on">
+        The listed controllers get the player numbers from 1, in the order
+        given; controllers not listed follow in their present order. The
+        array must hold whole ids, else the player_order error is posted. An id
+        that names no connected controller is ignored, as is the second
+        mention of an id. The compositor sends the player events that
+        result, then controllers_done, and makes InputPlumber create the
+        virtual gamepads again in that order, so that games number them the
+        same way. InputPlumber stops the targets of each controller in turn
+        (200 ms per target), waits 100 ms, then creates them again,
+        controller after controller 100 ms apart: no game sees a gamepad
+        meanwhile, which takes from half a second to a few seconds with the
+        number of controllers and targets. A paused game finds them
+        connected again, in order, when it resumes.
+        The shell sends this request only from its own screens, never while
+        a game has focus. The order is the compositor's state: it outlives
+        this object and is not stored across compositor restarts.
+      </description>
+      <arg name="controllers" type="array"
+           summary="controller ids, 32-bit unsigned integers in native byte order, player 1 first"/>
+    </request>
+
     <event name="game_mapped">
       <description summary="a game mapped its first toplevel">
         Sent once per instance id, when the first toplevel of a client with
@@ -285,6 +339,181 @@
       <arg name="key" type="uint" enum="system_key"/>
       <arg name="state" type="uint" enum="state"/>
       <arg name="time" type="uint" summary="milliseconds, CLOCK_MONOTONIC"/>
+    </event>
+  </interface>
+  <interface name="hearth_controller_v1" version="1">
+    <description summary="one connected controller">
+      Created by hearth_shell_v1.controller. The compositor is the only
+      InputPlumber client and reads the controller's facts from InputPlumber
+      and udev (ADR 0023); the shell opens no device.
+
+      Player numbers start at 1. A controller takes the lowest free number
+      when it connects and keeps it. While a game is connected, a number
+      freed by a removal stays free until a controller takes it, as it does
+      in running games. While no game is connected, numbers are closed up,
+      order kept. The compositor keeps InputPlumber's virtual gamepads in
+      player order, so that a game that numbers gamepads by order of
+      appearance agrees with these numbers (protocols/engine-input.md).
+    </description>
+
+    <enum name="error">
+      <entry name="input_active" value="0"
+             summary="a stream that has not ended exists"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="forget the controller">
+        Sent by the shell after removed, or at any time. Events for a
+        destroyed object are no longer sent.
+      </description>
+    </request>
+
+    <event name="name">
+      <description summary="the name the device reports">
+        Sent once, before the first controllers_done. The name of the
+        controller's first source device as the kernel reports it, else the
+        name InputPlumber gives the composite device.
+      </description>
+      <arg name="name" type="string"/>
+    </event>
+
+    <enum name="connection_type">
+      <entry name="unknown" value="0"/>
+      <entry name="built_in" value="1" summary="part of the console, as a handheld's controls"/>
+      <entry name="usb" value="2"/>
+      <entry name="bluetooth" value="3"/>
+    </enum>
+
+    <event name="connection">
+      <description summary="how the controller is connected">
+        Sent once, before the first controllers_done.
+      </description>
+      <arg name="connection" type="uint" enum="connection_type"/>
+    </event>
+
+    <event name="device">
+      <description summary="the controller's device in sysfs">
+        Sent once, before the first controllers_done. The sysfs path of the
+        device the controller's kernel driver is bound to: the nearest
+        ancestor of its first source device outside the input and hidraw
+        subsystems. Empty when unknown. A UPower device whose NativePath
+        lies directly under this path is the controller's battery.
+      </description>
+      <arg name="syspath" type="string"/>
+    </event>
+
+    <event name="player">
+      <description summary="the controller's player number">
+        Sent before the first controllers_done and whenever the number
+        changes, each time followed by controllers_done.
+      </description>
+      <arg name="number" type="uint" summary="1 for player 1"/>
+    </event>
+
+    <event name="active">
+      <description summary="the controller's input reached the shell last">
+        Sent when the controller whose input reached the shell last is no
+        longer the one before, ahead of the action event that input
+        produced, and on bind for that controller if it is still connected.
+        button_labels follows the same controller. Input from keyboards
+        changes nothing here.
+      </description>
+    </event>
+
+    <event name="removed">
+      <description summary="the controller is gone">
+        The controller disconnected, or InputPlumber went away. Sent
+        whatever has focus, during play included, and followed by the
+        player events of the renumbering, if any, then controllers_done.
+        No other event follows on this object; the shell destroys it. A
+        controller that connects again is a new object with a new id.
+      </description>
+    </event>
+
+    <request name="start_input">
+      <description summary="receive this controller's buttons and axes">
+        Creates the stream of this controller's raw input, for the test
+        page. While the stream exists, this controller sends no action
+        other than guide and quick, and its input reaches no game; other
+        controllers are unchanged. The stream is granted only while no game
+        is connected, because the controller's input also reaches its
+        virtual gamepad meanwhile; otherwise ended is sent at once. One
+        stream exists at a time: a second one is the input_active error.
+        The shell destroys the stream when it leaves the page, which it
+        does on guide.
+      </description>
+      <arg name="input" type="new_id" interface="hearth_controller_input_v1"/>
+    </request>
+  </interface>
+
+  <interface name="hearth_controller_input_v1" version="1">
+    <description summary="raw input of one controller">
+      Buttons and axes of one controller, as games receive them: positions
+      of the Linux gamepad specification after InputPlumber's mapping, not
+      the labels printed on the buttons. The compositor sends changes only,
+      from the state the stream starts at: every input at rest, but
+      InputPlumber's first report is zeroed, so a stick it has not heard
+      from reads -1 on both axes until it moves (an upstream defect, ADR
+      0023). Guide and the quick button are not part of the stream: they
+      stay actions.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="end the stream">
+        The controller sends actions again as the focus requires.
+      </description>
+    </request>
+
+    <enum name="button">
+      <entry name="south" value="0" summary="the button that produces accept"/>
+      <entry name="east" value="1" summary="the button that produces back"/>
+      <entry name="north" value="2"/>
+      <entry name="west" value="3"/>
+      <entry name="l1" value="4"/>
+      <entry name="r1" value="5"/>
+      <entry name="l3" value="6" summary="left stick pressed"/>
+      <entry name="r3" value="7" summary="right stick pressed"/>
+      <entry name="select" value="8" summary="view"/>
+      <entry name="start" value="9" summary="menu"/>
+      <entry name="dpad_up" value="10"/>
+      <entry name="dpad_down" value="11"/>
+      <entry name="dpad_left" value="12"/>
+      <entry name="dpad_right" value="13"/>
+    </enum>
+
+    <event name="button">
+      <arg name="button" type="uint" enum="button"/>
+      <arg name="state" type="uint" enum="hearth_shell_v1.state"/>
+      <arg name="time" type="uint" summary="milliseconds, CLOCK_MONOTONIC"/>
+    </event>
+
+    <enum name="axis">
+      <entry name="left_x" value="0" summary="-1 left to 1 right"/>
+      <entry name="left_y" value="1" summary="-1 up to 1 down"/>
+      <entry name="right_x" value="2" summary="-1 left to 1 right"/>
+      <entry name="right_y" value="3" summary="-1 up to 1 down"/>
+      <entry name="l2" value="4" summary="0 released to 1 fully pressed"/>
+      <entry name="r2" value="5" summary="0 released to 1 fully pressed"/>
+    </enum>
+
+    <event name="axis">
+      <description summary="an axis moved">
+        A trigger that reports only pressed or released is sent as 0 or 1.
+      </description>
+      <arg name="axis" type="uint" enum="axis"/>
+      <arg name="value" type="fixed"/>
+      <arg name="time" type="uint" summary="milliseconds, CLOCK_MONOTONIC"/>
+    </event>
+
+    <event name="ended">
+      <description summary="the stream carries nothing more">
+        Sent when the stream is refused, when a game connects, the
+        controller is removed or announced again by InputPlumber, or
+        InputPlumber goes away, when the compositor cannot create or attach
+        the debug target that carries the controller's input or cannot read
+        its capabilities, and when the shell object is destroyed. No other
+        event follows; the shell destroys the object.
+      </description>
     </event>
   </interface>
 </protocol>

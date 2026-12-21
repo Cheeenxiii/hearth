@@ -6,6 +6,7 @@
 
 mod accept;
 mod backend;
+mod controller_protocol;
 mod display_source;
 mod game_protocol;
 mod handlers;
