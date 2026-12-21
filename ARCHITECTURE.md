@@ -1,6 +1,6 @@
 # Architecture
 
-The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; `hearth-compositor`, `hearth-games`, `hearth-emu` and `hearth-library` exist so far.
+The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; of the four processes below, `hearth-recovery` does not exist yet.
 
 ## Processes (M0, M1)
 
