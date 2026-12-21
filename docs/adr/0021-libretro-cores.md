@@ -1,0 +1,86 @@
+# 0021: One libretro core per system, built by Hearth from pinned sources
+
+Status: accepted (2026-12-21)
+
+## Context
+`hearth-emu` loads one libretro core into its own process ([ARCHITECTURE.md](../../ARCHITECTURE.md)). A core loaded this way forms one program with the host, so what Hearth distributes is `hearth-emu` and the core together, under the terms of both licences. Hearth is GPL-3.0-or-later. Running cores in a separate process does not change this: a core that exchanges frames, sound and memory with the host continuously is still part of one program as the FSF reads the GPL.
+
+The project's review of what Hearth may provide (2026-12-21, kept outside the repository) compared the cores of each console by licence and by the firmware they need. The project seeks no legal opinion: where that review left a question to a lawyer, Hearth follows the common practice of the free-software emulation ecosystem (Linux distributions, Flathub, RetroArch). Licence compatibility with the GPL is a free-software question, not a legal one, and stays a hard requirement.
+
+Several popular cores do not meet it:
+- Snes9x, Genesis Plus GX and PicoDrive forbid commercial use; DuckStation has been CC-BY-NC-ND since September 2024. A non-commercial clause is an additional restriction the GPL forbids.
+- Gambatte is GPL-2.0-only, which cannot be combined with GPL-3.0 code, and relicensing `hearth-emu` as GPL-2.0-or-later would not help: its Apache-2.0 dependencies are incompatible with GPL-2.0.
+- Mupen64Plus-Next builds GLideN64 by default, whose notice says "GPL version 2" without "or later".
+
+A distribution's libretro packages are built with the distribution's choice of options: Arch's Mupen64Plus-Next includes GLideN64. They follow the distribution's schedule, exist for some cores only, and differ between the image (Arch) and the CI runners (Ubuntu), so level 2 would test other binaries than the ones shipped.
+
+## Decision
+
+### The cores
+One core per system. An engine manifest names the core of each system it runs; the system ids are those of the [engine manifest](../../protocols/engine-manifest.md#system-ids).
+
+| System | Core | Source | Licence | Firmware |
+|---|---|---|---|---|
+| `nes` | Mesen | libretro/Mesen | GPL-3.0-only | none; Famicom Disk System games need the player's BIOS |
+| `snes` | bsnes | libretro/bsnes | GPL-3.0-only, ISC (libco, nall) | none; a few coprocessor games need the player's chip firmware |
+| `gba` | mGBA | libretro/mgba | MPL-2.0 | none: mGBA's own BIOS replacement |
+| `md` | BlastEm | libretro/blastem | GPL-3.0-only | none |
+
+Later systems, each added with its system id, library rows and tests:
+
+| System | Core | Licence | Firmware |
+|---|---|---|---|
+| Game Boy, Game Boy Color | SameBoy | MIT | none: its own boot ROMs, free software |
+| Nintendo DS | melonDS DS | GPL-3.0-or-later | none: free BIOS replacements and a generated firmware; DSi mode excluded |
+| PlayStation | SwanStation | GPL-3.0-only | the player's BIOS; the PCSX-Redux OpenBIOS (MIT) once it passes the system's tests |
+| PlayStation 2 | LRPS2 | GPL-3.0-only | the player's BIOS, always |
+| PSP | PPSSPP | GPL-2.0-or-later | none |
+| Dreamcast | Flycast | GPL-2.0-or-later | none: its own BIOS replacement |
+| Mega-CD | clownmdemu | AGPL-3.0-or-later | the player's BIOS |
+| Nintendo 3DS | Azahar | GPL-2.0-or-later | games the player has already decrypted |
+| Nintendo 64 | Mupen64Plus-Next with ParaLLEl-RDP | GPL-2.0-or-later, MIT | none; built without GLideN64, after a check of every remaining file's licence header |
+| GameCube, Wii | Dolphin | GPL-2.0-or-later | none |
+
+Dolphin's source carries the Wii common key, as it does in every distribution that packages it; Hearth ships it as they do. The Wii U (Cemu, MPL-2.0, which has no libretro core) would be an engine of its own outside `hearth-emu`, playing the player's games with the player's keys. Switch emulation is excluded.
+
+Alternatives that meet the licence rule, kept as second choices: FCEUmm and Nestopia UE (NES, GPL-2.0-or-later), Mesen-S (SNES, GPL-3.0), DeSmuME (DS, GPL-2.0-or-later). A core replaces another only through a record that says why.
+
+### The licence rule
+A core's licence, and the licence of everything built into it, must be one of: GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-or-later, LGPL-2.1-or-later, MPL-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, Zlib. A licence with a non-commercial or no-derivatives clause, and GPL-2.0-only, are refused. A core under the AGPL makes the program it forms AGPL; that changes nothing for a console that serves nothing over a network.
+
+### Built from pinned sources
+Hearth builds every core itself. Each core has a recipe, `cores/<core>.toml`, in the repository:
+- the systems it runs;
+- its Git source and the full commit it is built from;
+- its licence as an SPDX expression, covering what the build includes;
+- its build commands, and the options that leave out anything the licence rule refuses;
+- the path of the built library, and the licence files installed beside it.
+
+`cargo xtask cores` reads the recipes. `check` verifies every SPDX expression against the licence rule and runs in CI on every change; `build` fetches each source at its commit and builds it. The image's build script and the CI job that tests the cores run the same `build`, so level 2 tests the libraries the image ships. The image installs each core at `/usr/lib/libretro/<core>_libretro.so`, its licence files under `/usr/share/licenses/<core>/`, listed in the open-source licences of About, and its engine manifest at `/usr/share/hearth/engines/<core>.toml`. A commit changes only by editing its recipe, and the tests of that core run on the change.
+
+### Firmware and keys
+Hearth ships no file copied from a console: no BIOS, firmware, boot ROM or key. It ships free replacements written by third parties when a core includes them (SameBoy's boot ROMs, mGBA's BIOS, melonDS's BIOS and firmware). Until a system needs the player's files, `hearth-emu` answers `GET_SYSTEM_DIRECTORY` with no directory. The first such system brings a record on importing the player's files; Hearth then names the file a game needs, as every free-software emulator does, and never decrypts, derives or points to a source for firmware or keys.
+
+### What the player sees
+Nothing of a core reaches the player: no core name, no core option, no core message. Each engine manifest fixes the options of its core, passed to `hearth-emu` with `--option <key>=<value>`, chosen for the look of a native game on the reference hardware: the picture the system's games were designed for, without overscan garbage, at full speed on the Steam Deck profile. A core's options not set by its manifest keep the core's defaults. Console names appear only as words, in the library and in About, as every free-software front end uses them; Hearth draws no console logo ([assets.md](../design/assets.md)).
+
+### Acceptance
+A core enters the image only with a level 2 test that runs it in `hearth-emu` with a game the test writes itself, from a few instructions of the system's machine code: no third-party game or test ROM is stored or downloaded. The test checks that the game starts without firmware, that its picture is on the output with the expected colours and geometry, that a save it writes to its battery RAM is committed and found again by the next launch, and that pause and resume work. Saves go through the core's save memory ([0013](0013-game-saves.md)); a core whose save media is not exposed there is not accepted.
+
+## Alternatives rejected
+- **The distribution's libretro packages.** No control over the build options a licence depends on, a different binary in CI and in the image, and missing cores.
+- **libretro's prebuilt cores (buildbot).** Unpinned, built with options Hearth cannot check, and fetched from outside the image's sources.
+- **Vendoring core sources in the repository.** Tens of megabytes per core in Hearth's history for what a commit id pins as well.
+- **Choosing the core per game.** A second core per system doubles the tests and makes a game's save depend on which core wrote it.
+- **Snes9x, Genesis Plus GX, PicoDrive, DuckStation, Gambatte.** Their licences are incompatible with the GPL-3.0.
+- **Third-party homebrew as test games.** Their licences vary, they would need storing or downloading, and they exercise none of the host behaviour a test needs to check (saves, colours, geometry) in a way the test controls.
+
+## Consequences
+- `cores/`, `cargo xtask cores` and a CI job that builds the cores and runs their level 2 tests. Its time is bounded by caching each built core under the hash of its recipe.
+- The image's build gains the cores' build dependencies (a C and C++ toolchain, CMake), and its build time grows by a few minutes.
+- `hearth-emu` gains `--option`, and the engine manifest documents it.
+- Each later system brings its recipe, manifest, library rows and level 2 test together.
+
+## What would change this
+- A core's licence changing upstream: the recipe check stops the next bump, and the core is replaced by its second choice.
+- A core that cannot meet the acceptance test: its second choice is tried before any change to `hearth-emu` that serves that core alone.
