@@ -11,10 +11,15 @@
 use anyhow::{Context as _, bail};
 use glow::HasContext as _;
 
+use std::rc::Rc;
+use std::time::Duration;
+
 use super::fill::Fill;
+use super::original::{self, Original, Probe, Settled};
+use super::rendering::{Inputs, Kind, Rendering, State};
 use crate::libretro::{Frame, PixelFormat};
 use crate::video::layout::{self, Rect};
-use crate::video::{PictureSettings, Sharpness, Surround};
+use crate::video::{Picture, PictureSettings, Surround};
 
 const VERTEX_SHADER: &str = r"#version 300 es
 uniform vec2 crop;
@@ -57,7 +62,7 @@ void main() {
 
 /// Decoding of one texel, per pixel format. 16-bit formats are uploaded as
 /// integers because OpenGL ES has no filterable layout for `0RGB1555`.
-fn texel_function(format: PixelFormat) -> &'static str {
+pub(super) fn texel_function(format: PixelFormat) -> &'static str {
     match format {
         PixelFormat::Xrgb8888 => {
             // Little-endian `XRGB8888` reaches the texture as B, G, R, X.
@@ -77,6 +82,38 @@ vec3 texel(ivec2 p) {
     uint v = texelFetch(frame, p, 0).r;
     return vec3(float((v >> 10u) & 31u), float((v >> 5u) & 31u), float(v & 31u)) / 31.0;
 }"
+        }
+    }
+}
+
+const BLIT_SHADER: &str = r"
+uniform sampler2D picture;
+in vec2 uv;
+out vec4 color;
+
+void main() {
+    color = vec4(texture(picture, uv).rgb, 1.0);
+}
+";
+
+/// Draws a texture that holds a finished picture, top row first, showing the
+/// centred `crop` fraction of it.
+#[derive(Clone, Copy)]
+struct Blit {
+    program: glow::Program,
+    crop: Option<glow::UniformLocation>,
+}
+
+impl Blit {
+    /// # Safety
+    /// The context is current.
+    unsafe fn draw(self, gl: &glow::Context, picture: original::Image, crop: (f32, f32)) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            gl.use_program(Some(self.program));
+            gl.bind_texture(glow::TEXTURE_2D, Some(picture.texture));
+            gl.uniform_2_f32(self.crop.as_ref(), crop.0, crop.1);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
     }
 }
@@ -129,6 +166,9 @@ impl Scene {
 pub struct Renderer {
     format: PixelFormat,
     scene: Scene,
+    blit: Blit,
+    /// The screen the game was made for, once settled.
+    original: Option<Original>,
     vertex_array: glow::VertexArray,
     fill: Fill,
     texture: Option<Texture>,
@@ -153,6 +193,14 @@ impl Renderer {
             gl.use_program(Some(program));
             let frame = gl.get_uniform_location(program, "frame");
             gl.uniform_1_i32(frame.as_ref(), 0);
+            let blit = link(
+                gl,
+                VERTEX_SHADER,
+                &format!("#version 300 es\n{PRECISION}{BLIT_SHADER}"),
+            )?;
+            gl.use_program(Some(blit));
+            let picture = gl.get_uniform_location(blit, "picture");
+            gl.uniform_1_i32(picture.as_ref(), 0);
             Ok(Renderer {
                 format,
                 scene: Scene {
@@ -161,6 +209,11 @@ impl Renderer {
                     prescale: gl.get_uniform_location(program, "prescale"),
                     crop: gl.get_uniform_location(program, "crop"),
                 },
+                blit: Blit {
+                    program: blit,
+                    crop: gl.get_uniform_location(blit, "crop"),
+                },
+                original: None,
                 vertex_array,
                 fill: Fill::new(gl)?,
                 texture: None,
@@ -219,6 +272,44 @@ impl Renderer {
         Ok(())
     }
 
+    /// The core's texture and the size of the frame it holds.
+    fn latest(&self) -> Option<original::Image> {
+        let (texture, size) = (self.texture.as_ref()?, self.frame?);
+        Some(original::Image {
+            texture: texture.texture,
+            size,
+        })
+    }
+
+    /// Builds the chain that draws the screen the game was made for, from
+    /// the frame uploaded last, and returns what it came to be. The previous
+    /// chain, if any, is replaced.
+    pub fn settle(
+        &mut self,
+        gl: &Rc<glow::Context>,
+        kind: Kind,
+        inputs: &Inputs,
+        picture: original::Picture,
+        frame_period: Duration,
+    ) -> anyhow::Result<State> {
+        let frame = self.latest().context("the core has drawn no frame yet")?;
+        // SAFETY: the context is current and the objects are its own.
+        unsafe { gl.bind_vertex_array(Some(self.vertex_array)) };
+        let probe = Probe {
+            frame,
+            picture,
+            inputs,
+            frame_period,
+        };
+        let settled = original::settle(gl, self.format, kind, &probe);
+        let state = settled.state();
+        self.original = match settled {
+            Settled::Television(original, _) | Settled::Lcd(original) => Some(original),
+            Settled::Unavailable => None,
+        };
+        Ok(state)
+    }
+
     /// Draws the last uploaded frame in `picture`, on a `screen` of pixels
     /// that is black or filled as `settings` say.
     pub fn draw(
@@ -227,6 +318,7 @@ impl Renderer {
         screen: (u32, u32),
         picture: Rect,
         settings: PictureSettings,
+        rendering: Rendering,
     ) -> anyhow::Result<()> {
         // SAFETY: the context is current and the objects are its own.
         unsafe {
@@ -240,15 +332,35 @@ impl Renderer {
             if picture.width == 0 || picture.height == 0 {
                 return Ok(());
             }
-            let (texture, scene) = (texture.texture, self.scene);
+            let (texture, scene, blit) = (texture.texture, self.scene, self.blit);
             gl.bind_vertex_array(Some(self.vertex_array));
             gl.active_texture(glow::TEXTURE0);
+            let original = match (&mut self.original, settings.picture, rendering) {
+                (
+                    Some(original),
+                    Picture::Original,
+                    Rendering::Television(_) | Rendering::Lcd(_),
+                ) => {
+                    let frame = original::Image { texture, size };
+                    let placement = original::Picture {
+                        size: (picture.width, picture.height),
+                        origin_x: picture.x,
+                    };
+                    Some(original.draw(frame, placement, rendering)?)
+                }
+                _ => None,
+            };
+            if original.is_some() {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                gl.viewport(0, 0, saturate(screen.0), saturate(screen.1));
+            }
             if settings.surround == Surround::Blurred
                 && (picture.width < screen.0 || picture.height < screen.1)
             {
                 let crop = layout::cover(screen, picture);
-                self.fill.draw(gl, screen, || {
-                    scene.draw(gl, texture, size, SOFT, crop);
+                self.fill.draw(gl, screen, || match original {
+                    Some(image) => blit.draw(gl, image, crop),
+                    None => scene.draw(gl, texture, size, SOFT, crop),
                 })?;
             }
             // GL counts rows from the bottom of the surface.
@@ -259,14 +371,17 @@ impl Renderer {
                 saturate(picture.width),
                 saturate(picture.height),
             );
-            let prescale = match settings.sharpness {
-                Sharpness::Sharp => (
+            let prescale = match settings.picture {
+                Picture::Sharp => (
                     (picture.width / size.0).max(1) as f32,
                     (picture.height / size.1).max(1) as f32,
                 ),
-                Sharpness::Soft => SOFT,
+                Picture::Soft | Picture::Original => SOFT,
             };
-            scene.draw(gl, texture, size, prescale, (1.0, 1.0));
+            match original {
+                Some(image) => blit.draw(gl, image, (1.0, 1.0)),
+                None => scene.draw(gl, texture, size, prescale, (1.0, 1.0)),
+            }
         }
         Ok(())
     }
@@ -322,6 +437,8 @@ pub(super) fn saturate(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
+/// Compiles and links a program; nothing is left behind when it fails.
+///
 /// # Safety
 /// The context is current.
 pub(super) unsafe fn link(
@@ -333,33 +450,49 @@ pub(super) unsafe fn link(
     unsafe {
         let program = gl.create_program().map_err(anyhow::Error::msg)?;
         let mut shaders = Vec::new();
+        let mut failure = None;
         for (kind, source) in [
             (glow::VERTEX_SHADER, vertex),
             (glow::FRAGMENT_SHADER, fragment),
         ] {
-            let shader = gl.create_shader(kind).map_err(anyhow::Error::msg)?;
+            let shader = match gl.create_shader(kind) {
+                Ok(shader) => shader,
+                Err(error) => {
+                    failure = Some(anyhow::Error::msg(error));
+                    break;
+                }
+            };
+            shaders.push(shader);
+            gl.attach_shader(program, shader);
             gl.shader_source(shader, source);
             gl.compile_shader(shader);
             if !gl.get_shader_compile_status(shader) {
-                bail!(
+                failure = Some(anyhow::anyhow!(
                     "shader compilation failed: {}",
                     gl.get_shader_info_log(shader)
-                );
+                ));
+                break;
             }
-            gl.attach_shader(program, shader);
-            shaders.push(shader);
         }
-        gl.link_program(program);
+        if failure.is_none() {
+            gl.link_program(program);
+            if !gl.get_program_link_status(program) {
+                failure = Some(anyhow::anyhow!(
+                    "shader linking failed: {}",
+                    gl.get_program_info_log(program)
+                ));
+            }
+        }
         for shader in shaders {
             gl.detach_shader(program, shader);
             gl.delete_shader(shader);
         }
-        if !gl.get_program_link_status(program) {
-            bail!(
-                "shader linking failed: {}",
-                gl.get_program_info_log(program)
-            );
+        match failure {
+            Some(error) => {
+                gl.delete_program(program);
+                Err(error)
+            }
+            None => Ok(program),
         }
-        Ok(program)
     }
 }

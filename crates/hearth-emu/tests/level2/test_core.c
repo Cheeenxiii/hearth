@@ -4,7 +4,9 @@
  * cartridge memory over several frames, so captures and recordings tell
  * exactly what the host did with it.
  *
- * Picture, 240x160 RGB565: four quadrants (red top-left, green top-right,
+ * Picture, 240x160 RGB565 (240x320 when the game's content ends with
+ * TALL_SUFFIX, so that its lines are less than three screen pixels tall on
+ * the 1280x800 output): four quadrants (red top-left, green top-right,
  * blue bottom-left, white bottom-right); a 16x16 marker at (8, 8), green
  * when the cartridge memory held a complete save at the first frame, else
  * black; and along the bottom, 24 cells of 10x8 pixels giving the frame
@@ -41,6 +43,8 @@
 
 #define WIDTH 240
 #define HEIGHT 160
+#define TALL_HEIGHT 320
+#define TALL_SUFFIX "TALL"
 #define FPS 60.0
 #define SAMPLE_RATE 32768.0
 #define TONE_HZ 1000.0
@@ -100,7 +104,8 @@ static retro_video_refresh_t video_refresh;
 static retro_audio_sample_batch_t audio_batch;
 static retro_input_poll_t input_poll;
 
-static uint16_t picture[WIDTH * HEIGHT];
+static uint16_t picture[WIDTH * TALL_HEIGHT];
+static unsigned height = HEIGHT;
 static uint8_t save[SAVE_SIZE];
 static int16_t audio[2 * 1024];
 static uint32_t frames;
@@ -150,7 +155,7 @@ void retro_get_system_info(struct retro_system_info *info)
 
 void retro_get_system_av_info(struct retro_system_av_info *info)
 {
-    info->geometry = (struct retro_game_geometry){WIDTH, HEIGHT, WIDTH, HEIGHT, 1.5f};
+    info->geometry = (struct retro_game_geometry){WIDTH, height, WIDTH, TALL_HEIGHT, 1.5f};
     info->timing = (struct retro_system_timing){FPS, SAMPLE_RATE};
 }
 
@@ -162,6 +167,10 @@ bool retro_load_game(const struct retro_game_info *game)
         memcmp(game->data, magic, sizeof(magic) - 1) != 0)
         return false;
     const char *save_directory = NULL;
+    size_t suffix = sizeof(TALL_SUFFIX) - 1;
+    if (game->size >= suffix && memcmp((const char *)game->data + game->size - suffix,
+                                       TALL_SUFFIX, suffix) == 0)
+        height = TALL_HEIGHT;
     if (!environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
         return false;
     if (!environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_directory) || !save_directory)
@@ -169,10 +178,10 @@ bool retro_load_game(const struct retro_game_info *game)
     if (!environment(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble))
         rumble.set_rumble_state = NULL;
     snprintf(core_file, sizeof(core_file), "%s/%s", save_directory, CORE_FILE);
-    fill(0, 0, WIDTH / 2, HEIGHT / 2, 0xF800);
-    fill(WIDTH / 2, 0, WIDTH / 2, HEIGHT / 2, 0x07E0);
-    fill(0, HEIGHT / 2, WIDTH / 2, HEIGHT / 2, 0x001F);
-    fill(WIDTH / 2, HEIGHT / 2, WIDTH / 2, HEIGHT / 2, 0xFFFF);
+    fill(0, 0, WIDTH / 2, height / 2, 0xF800);
+    fill(WIDTH / 2, 0, WIDTH / 2, height / 2, 0x07E0);
+    fill(0, height / 2, WIDTH / 2, height / 2, 0x001F);
+    fill(WIDTH / 2, height / 2, WIDTH / 2, height / 2, 0xFFFF);
     return true;
 }
 
@@ -206,9 +215,9 @@ void retro_run(void)
     }
 
     for (unsigned bit = 0; bit < COUNTER_BITS; bit++)
-        fill(bit * CELL_WIDTH, HEIGHT - CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT,
+        fill(bit * CELL_WIDTH, height - CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT,
              (frames >> bit) & 1 ? 0xFFFF : 0x0000);
-    video_refresh(picture, WIDTH, HEIGHT, WIDTH * sizeof(uint16_t));
+    video_refresh(picture, WIDTH, height, WIDTH * sizeof(uint16_t));
 
     samples_owed += SAMPLE_RATE / FPS;
     size_t count = (size_t)samples_owed;

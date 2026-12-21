@@ -5,6 +5,7 @@
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
+use std::rc::Rc;
 
 use anyhow::Context as _;
 use khronos_egl as egl;
@@ -26,7 +27,7 @@ pub struct Gpu {
     surface: egl::Surface,
     // Outlives `surface`, which draws into it.
     window: WlEglSurface,
-    gl: glow::Context,
+    gl: Rc<glow::Context>,
     // Keeps the `wl_display` that `display` uses open; dropped last.
     _connection: Connection,
 }
@@ -93,12 +94,12 @@ impl Gpu {
             .context("cannot disable the swap interval")?;
         // SAFETY: the context is current on this thread for the life of
         // `Gpu`, and the loader returns its functions.
-        let gl = unsafe {
+        let gl = Rc::new(unsafe {
             glow::Context::from_loader_function(|name| {
                 egl.get_proc_address(name)
                     .map_or(std::ptr::null(), |f| f as *const c_void)
             })
-        };
+        });
         Ok(Gpu {
             egl,
             display,
@@ -111,6 +112,11 @@ impl Gpu {
     }
 
     pub fn gl(&self) -> &glow::Context {
+        &self.gl
+    }
+
+    /// The same context, for objects that delete themselves with it.
+    pub fn shared_gl(&self) -> &Rc<glow::Context> {
         &self.gl
     }
 

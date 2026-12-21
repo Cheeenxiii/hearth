@@ -11,7 +11,7 @@ use crate::input::{Gamepads, Motor};
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
-use crate::video::{PictureSettings, Window};
+use crate::video::{Picture, PictureSettings, Screen, Window};
 use crate::wayland::{Event, Wayland};
 
 /// How the process ends; the statuses of `protocols/engine-manifest.md`.
@@ -152,6 +152,27 @@ pub struct App {
     callback_pending: bool,
     exit: Option<Exit>,
     publisher: Publisher,
+    placement: Placement,
+    /// The output the compositor placed the game on, until it is handled.
+    entered: Option<Screen>,
+}
+
+/// Whether the compositor has placed the game on an output. A game that
+/// starts with "Original screen" waits for it before it settles the screen.
+enum Placement {
+    /// Nothing runs and the game is not reported ready: `ready` reports it
+    /// once placed, and `held` are the control requests that came before.
+    ///
+    /// `held` stays short: the requests come from the game manager over one
+    /// socket, and each call waits for its answer. A request dropped when the
+    /// game exits before its placement is never answered, like any request
+    /// that meets an exiting game: its call fails when the process exit
+    /// closes the socket, and no caller is told of a state that never was.
+    Waiting {
+        ready: Box<dyn FnOnce()>,
+        held: Vec<Request>,
+    },
+    Placed,
 }
 
 impl App {
@@ -175,10 +196,12 @@ impl App {
             speed: 1.0,
             state: State::Running,
             played: Duration::ZERO,
-            running_since: Some(Instant::now()),
+            running_since: None,
             callback_pending: false,
             exit: None,
             publisher,
+            placement: Placement::Placed,
+            entered: None,
         }
     }
 
@@ -209,6 +232,11 @@ impl App {
         self.loop_signal.stop();
     }
 
+    /// Whether the game is ending: the loop must not run, or must end.
+    pub fn exiting(&self) -> bool {
+        self.exit.is_some()
+    }
+
     pub fn connection_lost(&mut self) {
         self.stop(Exit::WaylandLost);
     }
@@ -225,6 +253,7 @@ impl App {
                     Ok(()) => self.redraw_when_paused(),
                     Err(error) => tracing::error!("cannot resize the game: {error:#}"),
                 },
+                Event::Entered(screen) => self.entered = Some(screen),
                 Event::FrameDone => {
                     self.callback_pending = false;
                     self.display_frame();
@@ -244,11 +273,75 @@ impl App {
         self.dispatch_wayland();
     }
 
+    /// Shows the first frame, before anything else is: the game is not
+    /// visible to the player until the shell shows it, which it does after
+    /// the game is reported ready (`Games::start` returns on `READY=1`, and
+    /// the compositor stages a game only when the shell asks for it), so
+    /// whatever is committed before that is never seen.
+    ///
+    /// A game that starts with "Original screen" commits one black buffer, no
+    /// game frame yet, to map its toplevel, with no frame callback so that
+    /// nothing else is drawn, and returns: nothing is emulated or played, and
+    /// the loop runs on, so a stop request is obeyed while the compositor has
+    /// not placed the game. When it does, [`App::after_dispatch`] settles the
+    /// rendering on that output, draws the first frame the player sees with
+    /// it, and runs `ready`.
+    pub fn start(&mut self, ready: impl FnOnce() + 'static) {
+        if self.host.window.settings().picture == Picture::Original {
+            self.present(false);
+            self.placement = Placement::Waiting {
+                ready: Box::new(ready),
+                held: Vec::new(),
+            };
+            tracing::info!("waiting for the compositor to place the game");
+            // EGL may have read the answer while the buffer was presented.
+            self.after_dispatch();
+        } else {
+            self.running_since = Some(Instant::now());
+            self.emulate();
+            self.present(true);
+            if self.exit.is_none() {
+                ready();
+            }
+        }
+    }
+
+    /// The compositor placed the game on `screen`: settles the rendering,
+    /// shows the first frame, reports the game ready and serves the requests
+    /// that waited.
+    fn placed(&mut self, screen: Screen) {
+        let Placement::Waiting { ready, held } =
+            std::mem::replace(&mut self.placement, Placement::Placed)
+        else {
+            return;
+        };
+        if self.exit.is_some() {
+            return;
+        }
+        self.running_since = Some(Instant::now());
+        // The first frame gives the settlement the picture to measure.
+        self.emulate();
+        self.host.window.settle(screen);
+        self.present(true);
+        if self.exit.is_some() {
+            return;
+        }
+        ready();
+        for request in held {
+            self.control(request);
+        }
+    }
+
     /// Runs after every dispatch of the loop, before it sleeps: handles
     /// events read by others (EGL reads the connection while it waits for
     /// a buffer), then sends what is queued for the compositor.
     pub fn after_dispatch(&mut self) {
         self.dispatch_wayland();
+        // Outside the handling of the events, which holds them taken out.
+        if let Some(screen) = self.entered.take() {
+            self.placed(screen);
+            self.dispatch_wayland();
+        }
         if let Err(error) = self.wayland.flush() {
             tracing::error!("the compositor connection broke: {error:#}");
             self.connection_lost();
@@ -312,17 +405,21 @@ impl App {
         if self.exit.is_some() {
             return;
         }
+        if let Placement::Waiting { held, .. } = &mut self.placement {
+            held.push(request);
+            return;
+        }
         match request.command() {
             Command::Pause => self.pause(),
             Command::Resume => self.resume(),
-            Command::Sharpness(sharpness) => {
-                self.change_picture(|picture| picture.sharpness = sharpness);
+            Command::Picture(picture) => {
+                self.change_picture(|settings| settings.picture = picture);
             }
             Command::Surround(surround) => {
-                self.change_picture(|picture| picture.surround = surround);
+                self.change_picture(|settings| settings.surround = surround);
             }
             Command::FillScreen(fill_screen) => {
-                self.change_picture(|picture| picture.fill_screen = fill_screen);
+                self.change_picture(|settings| settings.fill_screen = fill_screen);
             }
             Command::Vibration(vibration) => self.host.gamepads.set_vibration(vibration),
         }
@@ -383,6 +480,12 @@ impl App {
         if self.state == State::Paused {
             return;
         }
+        self.emulate();
+        self.present(true);
+    }
+
+    /// Runs the frames due.
+    fn emulate(&mut self) {
         for _ in 0..self.pacing.frames_due(Instant::now()) {
             self.core.run(&mut self.host);
             self.saves.frame(media(&self.core));
@@ -401,7 +504,6 @@ impl App {
                 .audio
                 .set_source_rate(self.timing.sample_rate * speed);
         }
-        self.present(true);
     }
 
     /// Shows the latest frame again, without emulating, when the window
@@ -419,6 +521,9 @@ impl App {
         let mut settings = self.host.window.settings();
         change(&mut settings);
         self.host.window.set_settings(settings);
+        if settings.picture == Picture::Original {
+            self.host.window.settle(self.wayland.events.screen());
+        }
         self.present_again();
     }
 
