@@ -131,7 +131,7 @@ Details:
 
 A notice that appears while dimmed or off does not wake the screen; a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not.
 
-**Two screens.** One idle state for the console: all outputs dim and turn off together. A display change while the screen is dimmed or off follows this state and does not wake it ([multi-screen.md](multi-screen.md#hotplug)). Blanking a secondary output during play is a separate question ([README.md open question 5](README.md#open-questions)).
+**Two screens.** One idle state for the console: all outputs dim and turn off together. A display change while the screen is dimmed or off follows this state and does not wake it ([multi-screen.md](multi-screen.md#hotplug)). The shell brings every output that becomes enabled to the current state, Active included ([multi-screen.md](multi-screen.md#compositor-contract)). Blanking a secondary output during play is a separate question ([README.md open question 5](README.md#open-questions)).
 
 ## Power menu
 
