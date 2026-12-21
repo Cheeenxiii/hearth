@@ -18,12 +18,13 @@
 //! Signals are handled in one loop, from one match rule, so that they are
 //! handled in the order InputPlumber sent them. The device listing that
 //! follows InputPlumber's appearance is awaited in that loop, as no device
-//! exists before it; other method calls (mode and order writes, target
-//! calls) run as separate tasks on the thread's executor and report back to
-//! the loop, so a slow or unanswered call never delays an input event.
-//! Every call has a timeout. Writes to one device's mode are serialised,
-//! keeping only the newest pending value; writes to different devices run
-//! concurrently.
+//! exists before it; other method calls (property reads, mode and order
+//! writes, target calls) run as separate tasks on the thread's executor and
+//! report back to the loop, so a slow or unanswered call never delays an
+//! input event. No call is waited for without a limit, and a failed listing
+//! or read of the gamepad order is made again after a delay. Writes to one
+//! device's mode are serialised, keeping only the newest pending value;
+//! writes to different devices run concurrently.
 //!
 //! InputPlumber may be absent, may start late and may restart. The bridge
 //! follows its bus name, rediscovers devices through its object manager and
@@ -41,7 +42,7 @@ use smithay::reexports::calloop::channel::{self, Channel};
 use zbus::fdo::DBusProxy;
 use zbus::message::{Sequence, Type as MessageType};
 use zbus::names::BusName;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, Message, MessageStream};
 
 use crate::input::actions::{Decoder, GUIDE_EVENT, QUICK_EVENT};
@@ -79,6 +80,17 @@ const BUS_RETRY_DELAY: Duration = Duration::from_secs(5);
 
 /// Longest wait for the reply to a method call.
 const METHOD_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Delay before a listing of the devices or a read of the gamepad order that
+/// failed is made again.
+const DISCOVERY_RETRY_DELAY: Duration = Duration::from_secs(1);
+
+/// How long a device is watched, after a raw input stream of it ended, for
+/// the debug target that InputPlumber creates when it resumes a device it
+/// suspended during the stream. It announces neither the suspension nor the
+/// resume. The longest suspension the machine is awake for is a reordering:
+/// 200 ms per target and 200 ms per device (ADR 0023).
+const RESUME_WINDOW: Duration = Duration::from_secs(10);
 
 /// `InterceptMode` values, from InputPlumber's usage documentation.
 const MODE_PASS: u32 = 1;
@@ -232,15 +244,17 @@ async fn run(
         next_device_id: 0,
         probed_targets: HashSet::new(),
         decoder: Decoder::default(),
-        gamepad_order: Vec::new(),
+        gamepad_order: None,
         announced: Vec::new(),
         stream: None,
         stopping: HashSet::new(),
         queued_order: None,
         owner: None,
         listed_at: Sequence::default(),
-        ended: None,
+        ended: HashMap::new(),
         reassert_at: None,
+        list_at: None,
+        read_order_at: None,
     };
     let mut bus_missing_logged = false;
     loop {
@@ -271,9 +285,27 @@ async fn run(
 }
 
 async fn connect() -> zbus::Result<Connection> {
-    zbus::connection::Builder::system()?
-        .method_timeout(METHOD_TIMEOUT)
-        .build()
+    zbus::connection::Builder::system()?.build().await
+}
+
+/// Calls a method of an InputPlumber object and waits for the reply, for
+/// [`METHOD_TIMEOUT`] at most.
+async fn call<B>(
+    connection: &Connection,
+    path: &str,
+    interface: &str,
+    method: &str,
+    body: &B,
+) -> zbus::Result<Message>
+where
+    B: serde::Serialize + DynamicType,
+{
+    connection
+        .call_method(Some(BUS_NAME), path, Some(interface), method, body)
+        .or(async {
+            async_io::Timer::after(METHOD_TIMEOUT).await;
+            Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into())
+        })
         .await
 }
 
@@ -328,9 +360,10 @@ enum Completion {
         target: String,
         result: zbus::Result<()>,
     },
+    /// A debug target was created, at the path the reply holds.
     DebugCreated {
         stream: u64,
-        result: zbus::Result<String>,
+        result: zbus::Result<(String, Sequence)>,
     },
     DebugAttached {
         stream: u64,
@@ -343,13 +376,17 @@ enum Completion {
         target: String,
         report: zbus::Result<Vec<u8>>,
     },
-    /// A read of the `TargetDevices` of the device under test, made because
-    /// `candidate`, a debug target the stream does not use, started
-    /// reporting.
+    /// A read of the `TargetDevices` of `device`, made because `candidate`,
+    /// a debug target the stream does not use, started reporting.
     CandidateRead {
-        stream: u64,
+        device: OwnedObjectPath,
         candidate: String,
         targets: zbus::Result<Vec<OwnedObjectPath>>,
+    },
+    /// A read of the manager's `GamepadOrder` of the InputPlumber `owner`.
+    OrderRead {
+        owner: String,
+        result: zbus::Result<Vec<OwnedObjectPath>>,
     },
     TargetsRead {
         path: OwnedObjectPath,
@@ -390,16 +427,15 @@ impl Calls {
         let connection = self.connection.clone();
         let path = path.clone();
         self.spawn(async move {
-            let result = connection
-                .call_method(
-                    Some(BUS_NAME),
-                    path.as_str(),
-                    Some(PROPERTIES),
-                    "Set",
-                    &(COMPOSITE_DEVICE, "InterceptMode", Value::from(mode)),
-                )
-                .await
-                .map(drop);
+            let result = call(
+                &connection,
+                path.as_str(),
+                PROPERTIES,
+                "Set",
+                &(COMPOSITE_DEVICE, "InterceptMode", Value::from(mode)),
+            )
+            .await
+            .map(drop);
             Completion::ModeWritten {
                 path,
                 device,
@@ -415,26 +451,27 @@ impl Calls {
     fn write_order(&self, order: Vec<String>) {
         let connection = self.connection.clone();
         self.spawn(async move {
-            let result = connection
-                .call_method(
-                    Some(BUS_NAME),
-                    MANAGER_OBJECT,
-                    Some(PROPERTIES),
-                    "Set",
-                    &(MANAGER_INTERFACE, GAMEPAD_ORDER, Value::from(order)),
-                )
-                .await
-                .map(drop);
+            let result = call(
+                &connection,
+                MANAGER_OBJECT,
+                PROPERTIES,
+                "Set",
+                &(MANAGER_INTERFACE, GAMEPAD_ORDER, Value::from(order)),
+            )
+            .await
+            .map(drop);
             Completion::OrderWritten { result }
         });
     }
 
-    /// Creates a debug target for the stream numbered `stream`.
+    /// Creates a debug target for the stream numbered `stream`. The reply is
+    /// awaited without a limit, as it alone names the target to stop when the
+    /// stream has given up on it meanwhile.
     fn create_debug_target(&self, stream: u64) {
         let connection = self.connection.clone();
         self.spawn(async move {
             let result = async {
-                connection
+                let reply = connection
                     .call_method(
                         Some(BUS_NAME),
                         MANAGER_OBJECT,
@@ -442,9 +479,9 @@ impl Calls {
                         "CreateTargetDevice",
                         &("debug",),
                     )
-                    .await?
-                    .body()
-                    .deserialize::<String>()
+                    .await?;
+                let target = reply.body().deserialize::<String>()?;
+                Ok((target, reply.recv_position()))
             }
             .await;
             Completion::DebugCreated { stream, result }
@@ -458,16 +495,15 @@ impl Calls {
         let target = target.to_owned();
         let device = device.clone();
         self.spawn(async move {
-            let result = connection
-                .call_method(
-                    Some(BUS_NAME),
-                    MANAGER_OBJECT,
-                    Some(MANAGER_INTERFACE),
-                    "AttachTargetDevice",
-                    &(target.as_str(), device.as_str()),
-                )
-                .await
-                .map(drop);
+            let result = call(
+                &connection,
+                MANAGER_OBJECT,
+                MANAGER_INTERFACE,
+                "AttachTargetDevice",
+                &(target.as_str(), device.as_str()),
+            )
+            .await
+            .map(drop);
             Completion::DebugAttached {
                 stream,
                 target,
@@ -494,7 +530,7 @@ impl Calls {
 
     /// Reads the targets of the composite device at `device`, to tell
     /// whether the debug target `candidate` is attached to it.
-    fn read_candidate(&self, stream: u64, candidate: &str, device: &OwnedObjectPath) {
+    fn read_candidate(&self, candidate: &str, device: &OwnedObjectPath) {
         let connection = self.connection.clone();
         let candidate = candidate.to_owned();
         let device = device.clone();
@@ -508,10 +544,27 @@ impl Calls {
             .await
             .map(|value| object_paths(&value));
             Completion::CandidateRead {
-                stream,
+                device,
                 candidate,
                 targets,
             }
+        });
+    }
+
+    /// Reads the manager's `GamepadOrder` of the InputPlumber `owner`.
+    fn read_order(&self, owner: &str) {
+        let connection = self.connection.clone();
+        let owner = owner.to_owned();
+        self.spawn(async move {
+            let result = get_property(
+                &connection,
+                MANAGER_OBJECT,
+                MANAGER_INTERFACE,
+                GAMEPAD_ORDER,
+            )
+            .await
+            .map(|value| device_paths(&value));
+            Completion::OrderRead { owner, result }
         });
     }
 
@@ -520,16 +573,15 @@ impl Calls {
         let connection = self.connection.clone();
         let target = target.to_owned();
         self.spawn(async move {
-            let result = connection
-                .call_method(
-                    Some(BUS_NAME),
-                    MANAGER_OBJECT,
-                    Some(MANAGER_INTERFACE),
-                    "StopTargetDevice",
-                    &(target.as_str(),),
-                )
-                .await
-                .map(drop);
+            let result = call(
+                &connection,
+                MANAGER_OBJECT,
+                MANAGER_INTERFACE,
+                "StopTargetDevice",
+                &(target.as_str(),),
+            )
+            .await
+            .map(drop);
             Completion::TargetStopped { target, result }
         });
     }
@@ -587,80 +639,42 @@ async fn get_property(
     interface: &str,
     name: &str,
 ) -> zbus::Result<OwnedValue> {
-    property_reply(connection, path, interface, name)
+    call(connection, path, PROPERTIES, "Get", &(interface, name))
         .await?
         .body()
         .deserialize::<OwnedValue>()
-}
-
-/// The reply to a read of a property of an InputPlumber object.
-async fn property_reply(
-    connection: &Connection,
-    path: &str,
-    interface: &str,
-    name: &str,
-) -> zbus::Result<Message> {
-    connection
-        .call_method(
-            Some(BUS_NAME),
-            path,
-            Some(PROPERTIES),
-            "Get",
-            &(interface, name),
-        )
-        .await
 }
 
 /// What InputPlumber's object manager lists that the bridge uses.
 struct Objects {
     devices: Vec<(OwnedObjectPath, Properties)>,
     debug_targets: Vec<OwnedObjectPath>,
-    /// Where the listing's reply came in the messages received. InputPlumber
-    /// replies after it computed the listing, and emits signals meanwhile:
-    /// one received earlier may predate the listing or follow it.
+    /// Where the listing's reply came in the messages received.
     listed_at: Sequence,
-    /// The manager's `GamepadOrder`, empty if it could not be read.
-    gamepad_order: Vec<OwnedObjectPath>,
 }
 
 async fn list_objects(connection: &Connection) -> zbus::Result<Objects> {
-    let reply = connection
-        .call_method(
-            Some(BUS_NAME),
-            MANAGER_PATH,
-            Some(OBJECT_MANAGER),
-            "GetManagedObjects",
-            &(),
-        )
-        .await?;
+    let reply = call(
+        connection,
+        MANAGER_PATH,
+        OBJECT_MANAGER,
+        "GetManagedObjects",
+        &(),
+    )
+    .await?;
     let objects = reply
         .body()
         .deserialize::<HashMap<OwnedObjectPath, HashMap<String, Properties>>>()?;
-    let listed_at = reply.recv_position();
     let debug_targets = objects
         .iter()
         .filter(|(_, interfaces)| interfaces.contains_key(DEBUG_DEVICE))
         .map(|(path, _)| path.clone())
         .collect();
-    let gamepad_order = read_gamepad_order(connection)
-        .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "cannot read the gamepad order; no device is a controller yet");
-            Vec::new()
-        });
     Ok(Objects {
         devices: composite_devices(objects),
         debug_targets,
-        listed_at,
-        gamepad_order,
+        listed_at: reply.recv_position(),
     })
-}
-
-/// Reads the manager's `GamepadOrder`.
-async fn read_gamepad_order(connection: &Connection) -> zbus::Result<Vec<OwnedObjectPath>> {
-    let reply =
-        property_reply(connection, MANAGER_OBJECT, MANAGER_INTERFACE, GAMEPAD_ORDER).await?;
-    Ok(device_paths(&reply.body().deserialize::<OwnedValue>()?))
 }
 
 /// The raw input stream of one device.
@@ -673,23 +687,29 @@ struct Stream {
     target: StreamTarget,
 }
 
-/// A raw input stream that ended.
-struct EndedStream {
-    id: u64,
-    device: OwnedObjectPath,
-}
-
 /// Where the stream's debug target stands.
 enum StreamTarget {
-    /// Being created.
-    Creating,
+    /// Being created, until `deadline` at most.
+    Creating { deadline: Instant },
     /// Created, being attached or attached.
     Attached(Reader),
+}
+
+impl StreamTarget {
+    fn creating() -> StreamTarget {
+        StreamTarget::Creating {
+            deadline: Instant::now() + METHOD_TIMEOUT,
+        }
+    }
 }
 
 /// Reads the reports of a debug target.
 struct Reader {
     path: String,
+    /// Where the reply that named the target came in the messages received.
+    /// InputPlumber gives a new target the path of one it stopped, so that a
+    /// signal received earlier from this path is from that one.
+    created_at: Sequence,
     /// Unknown until the target's `InputCapabilityReport` lists an input:
     /// InputPlumber fills it once the target is attached, and announces it.
     decoder: Option<RawDecoder>,
@@ -709,8 +729,9 @@ struct Bridge {
     probed_targets: HashSet<OwnedObjectPath>,
     decoder: Decoder,
     /// The composite devices the manager's `GamepadOrder` last listed: those
-    /// that have, or have had, a gamepad target.
-    gamepad_order: Vec<OwnedObjectPath>,
+    /// that have, or have had, a gamepad target. None until it is read or
+    /// announced.
+    gamepad_order: Option<Vec<OwnedObjectPath>>,
     /// The devices the main loop was told are controllers.
     announced: Vec<OwnedObjectPath>,
     /// The raw input stream, if one was asked for.
@@ -727,15 +748,19 @@ struct Bridge {
     /// InputPlumber computes the listing, then replies, while it may emit
     /// signals: one received earlier may predate the listing or follow it.
     /// The signals are applied in order on top of the listing, except an
-    /// announcement of a device the listing already holds. The signals of
-    /// `GamepadOrder` received earlier predate its read, which follows the
-    /// listing, and are dropped.
+    /// announcement of a device the listing already holds. Those received
+    /// earlier leave `gamepad_order` alone, since its read follows the
+    /// listing.
     listed_at: Sequence,
-    /// The raw input stream that ended last, until another starts or its
-    /// device goes. InputPlumber may create a debug target for it after it
-    /// ended, so that a target reporting capabilities is still checked.
-    ended: Option<EndedStream>,
+    /// The devices a raw input stream ended on, each until its
+    /// [`RESUME_WINDOW`] is over: InputPlumber may still create a debug
+    /// target for the stream, which is then stopped.
+    ended: HashMap<OwnedObjectPath, Instant>,
     reassert_at: Option<Instant>,
+    /// When to list the devices again, after a listing that failed.
+    list_at: Option<Instant>,
+    /// When to read `GamepadOrder` again, after a read that failed.
+    read_order_at: Option<Instant>,
 }
 
 /// What woke the bridge up.
@@ -744,7 +769,8 @@ enum Wake {
     Owner(Option<Option<String>>),
     Signal(Option<zbus::Result<Message>>),
     Done(Result<Completion, async_channel::RecvError>),
-    Reassert,
+    /// The time of a delayed action has come.
+    Due,
 }
 
 /// Waits until `at`, if there is a time to wait for.
@@ -788,14 +814,14 @@ impl Bridge {
         }
 
         loop {
-            let reassert_at = self.reassert_at;
+            let due_at = self.due_at();
             let wake = async { Wake::Command(self.commands.recv().await.ok()) }
                 .or(async { Wake::Done(completions.recv().await) })
                 .or(async { Wake::Signal(signals.next().await) })
                 .or(async { Wake::Owner(owners.next().await) })
                 .or(async {
-                    wait_until(reassert_at).await;
-                    Wake::Reassert
+                    wait_until(due_at).await;
+                    Wake::Due
                 })
                 .await;
             match wake {
@@ -820,11 +846,45 @@ impl Bridge {
                 Wake::Done(Err(_)) => {
                     return Err(anyhow!("the channel of call results closed"));
                 }
-                Wake::Reassert => {
-                    self.reassert_at = None;
-                    self.apply_modes(&calls);
-                }
+                Wake::Due => self.act_on_due(connection, &calls).await,
             }
+        }
+    }
+
+    /// The time of the next delayed action, if any.
+    fn due_at(&self) -> Option<Instant> {
+        let creation = match &self.stream {
+            Some(Stream {
+                target: StreamTarget::Creating { deadline },
+                ..
+            }) => Some(*deadline),
+            _ => None,
+        };
+        [self.reassert_at, self.list_at, self.read_order_at, creation]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    /// Does the delayed actions whose time has come.
+    async fn act_on_due(&mut self, connection: &Connection, calls: &Calls) {
+        let now = Instant::now();
+        let is_due = |at: Instant| at <= now;
+        if self.reassert_at.take_if(|at| is_due(*at)).is_some() {
+            self.apply_modes(calls);
+        }
+        if matches!(
+            &self.stream,
+            Some(Stream { target: StreamTarget::Creating { deadline }, .. }) if is_due(*deadline)
+        ) {
+            tracing::error!("InputPlumber does not answer the creation of a debug target");
+            self.fail_stream(calls);
+        }
+        if self.read_order_at.take_if(|at| is_due(*at)).is_some() {
+            self.read_order(calls);
+        }
+        if self.list_at.take_if(|at| is_due(*at)).is_some() {
+            self.take_devices(connection, calls).await;
         }
     }
 
@@ -925,11 +985,10 @@ impl Bridge {
             return;
         };
         self.end_stream(calls);
-        self.ended = None;
         self.stream = Some(Stream {
             id,
             device,
-            target: StreamTarget::Creating,
+            target: StreamTarget::creating(),
         });
         calls.create_debug_target(id);
         self.apply_modes(calls);
@@ -942,10 +1001,8 @@ impl Bridge {
         if let StreamTarget::Attached(reader) = &stream.target {
             self.stop_target(calls, &reader.path);
         }
-        self.ended = Some(EndedStream {
-            id: stream.id,
-            device: stream.device.clone(),
-        });
+        self.ended
+            .insert(stream.device.clone(), Instant::now() + RESUME_WINDOW);
         Some(stream)
     }
 
@@ -958,26 +1015,48 @@ impl Bridge {
         }
     }
 
-    /// Takes the devices of a newly found InputPlumber, and stops the debug
-    /// targets an earlier compositor left.
+    /// Takes the devices of a newly found InputPlumber.
     async fn attach(&mut self, connection: &Connection, calls: &Calls, owner: String) {
         self.owner = Some(owner);
-        match list_objects(connection).await {
-            Ok(mut objects) => {
-                for target in &objects.debug_targets {
-                    self.stop_target(calls, target.as_str());
-                }
-                self.listed_at = objects.listed_at;
-                self.gamepad_order = objects.gamepad_order;
-                objects
-                    .devices
-                    .sort_by(|(a, _), (b, _)| creation_order(a, b));
-                for (path, properties) in objects.devices {
-                    self.add_device(calls, path, &properties);
-                }
-                self.reconcile();
+        self.take_devices(connection, calls).await;
+    }
+
+    /// Lists InputPlumber's objects, takes the devices that are not known,
+    /// and stops the debug targets an earlier compositor left. The gamepad
+    /// order is read after the listing, so that it is not older.
+    async fn take_devices(&mut self, connection: &Connection, calls: &Calls) {
+        let mut objects = match list_objects(connection).await {
+            Ok(objects) => objects,
+            Err(error) => {
+                tracing::error!(%error, "cannot list InputPlumber devices; trying again");
+                self.list_at = Some(Instant::now() + DISCOVERY_RETRY_DELAY);
+                return;
             }
-            Err(error) => tracing::error!(%error, "cannot list InputPlumber devices"),
+        };
+        for target in &objects.debug_targets {
+            if !self.is_stream_target(target.as_str()) {
+                self.stop_target(calls, target.as_str());
+            }
+        }
+        self.listed_at = objects.listed_at;
+        objects
+            .devices
+            .sort_by(|(a, _), (b, _)| creation_order(a, b));
+        for (path, properties) in objects.devices {
+            if !self.devices.contains_key(&path) {
+                self.add_device(calls, path, &properties);
+            }
+        }
+        self.reconcile();
+        self.read_order(calls);
+    }
+
+    /// Reads the manager's `GamepadOrder` unless it is known.
+    fn read_order(&mut self, calls: &Calls) {
+        if self.gamepad_order.is_none()
+            && let Some(owner) = &self.owner
+        {
+            calls.read_order(owner);
         }
     }
 
@@ -1026,14 +1105,15 @@ impl Bridge {
             Completion::DebugCreated { stream, result } => {
                 let current = self.stream.as_mut().filter(|current| current.id == stream);
                 match (result, current) {
-                    (Ok(target), Some(current)) => {
+                    (Ok((target, created_at)), Some(current)) => {
                         calls.attach_debug_target(stream, &target, &current.device);
                         current.target = StreamTarget::Attached(Reader {
                             path: target,
+                            created_at,
                             decoder: None,
                         });
                     }
-                    (Ok(target), None) => self.stop_target(calls, &target),
+                    (Ok((target, _)), None) => self.stop_target(calls, &target),
                     (Err(error), Some(_)) => {
                         tracing::error!(%error, "cannot create a debug target");
                         self.fail_stream(calls);
@@ -1069,10 +1149,24 @@ impl Bridge {
                 }
             }
             Completion::CandidateRead {
-                stream,
+                device,
                 candidate,
                 targets,
-            } => self.candidate_read(calls, stream, candidate, targets),
+            } => self.candidate_read(calls, &device, candidate, targets),
+            Completion::OrderRead { owner, result } => {
+                // A signal received since the read was asked for is at least
+                // as recent, or is followed by one that is.
+                if self.owner.as_ref() != Some(&owner) || self.gamepad_order.is_some() {
+                    return;
+                }
+                match result {
+                    Ok(order) => self.set_gamepad_order(order),
+                    Err(error) => {
+                        tracing::warn!(%error, "cannot read the gamepad order; trying again");
+                        self.read_order_at = Some(Instant::now() + DISCOVERY_RETRY_DELAY);
+                    }
+                }
+            }
             Completion::TargetsRead {
                 path,
                 device: id,
@@ -1132,6 +1226,25 @@ impl Bridge {
         )
     }
 
+    /// Whether `target` is the debug target of the raw input stream.
+    fn is_stream_target(&self, target: &str) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(|stream| self.streams_target(stream.id, target))
+    }
+
+    /// Whether a debug target on the device at `path` can only be one of
+    /// the bridge's streams: the device is under test, or was a moment ago.
+    fn owns_debug_targets_of(&self, path: &OwnedObjectPath) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(|stream| stream.device == *path)
+            || self
+                .ended
+                .get(path)
+                .is_some_and(|until| Instant::now() < *until)
+    }
+
     /// Whether `stream` is the raw input stream asked for last.
     fn is_current_stream(&self, stream: u64) -> bool {
         self.stream
@@ -1182,20 +1295,58 @@ impl Bridge {
             return;
         };
         let has = |interface: &str| interfaces.iter().any(|i| i == interface);
-        if has(DEBUG_DEVICE)
-            && let Some(stream) = &mut self.stream
-            && matches!(&stream.target, StreamTarget::Attached(reader) if reader.path == path.as_str())
-        {
-            tracing::info!(
-                "the debug target of the raw input stream was stopped; creating another"
-            );
-            stream.target = StreamTarget::Creating;
-            calls.create_debug_target(stream.id);
+        if has(DEBUG_DEVICE) {
+            self.debug_target_removed(calls, path.as_str(), message.recv_position());
         }
         if has(COMPOSITE_DEVICE) {
+            if message.recv_position() > self.listed_at
+                && let Some(order) = &mut self.gamepad_order
+            {
+                order.retain(|listed| *listed != path);
+            }
             self.remove_device(calls, &path);
         }
         self.reconcile();
+    }
+
+    /// The debug target at `path` is gone, as a signal received at
+    /// `removed_at` tells. If it was the stream's, another one is created,
+    /// which starts at rest, so what was held on this one is released.
+    fn debug_target_removed(&mut self, calls: &Calls, path: &str, removed_at: Sequence) {
+        let Some(stream) = &mut self.stream else {
+            return;
+        };
+        let StreamTarget::Attached(reader) = &mut stream.target else {
+            return;
+        };
+        if reader.path != path || removed_at < reader.created_at {
+            return;
+        }
+        tracing::info!("the debug target of the raw input stream was stopped; creating another");
+        let decoder = reader.decoder.take();
+        stream.target = StreamTarget::creating();
+        calls.create_debug_target(stream.id);
+        self.release_raw(decoder);
+    }
+
+    /// Ends what `decoder`, which reads its target no more, holds pressed or
+    /// off-centre.
+    fn release_raw(&self, decoder: Option<RawDecoder>) {
+        if let (Some(stream), Some(decoder)) = (&self.stream, decoder) {
+            self.send_raw(stream.id, decoder.into_rest());
+        }
+    }
+
+    /// Sends changes of the raw input of the stream `stream`.
+    fn send_raw(&self, stream: u64, events: Vec<RawEvent>) {
+        let time_ms = monotonic_ms();
+        for event in events {
+            self.send(Event::Raw {
+                stream,
+                event,
+                time_ms,
+            });
+        }
     }
 
     /// Follows changes of a device's targets and source devices, which
@@ -1251,51 +1402,51 @@ impl Bridge {
 
     /// A debug target's capability report changed, to `report` if known.
     /// The stream's own target is read. Another one that starts reporting is
-    /// attached to some device: if it is the one under test, or the one of
-    /// the stream that ended last, it is stopped, so that no debug target is
-    /// left behind. A stream creating its target has not attached one yet,
-    /// so it cannot be the stream's.
+    /// attached to some device: if it is the one under test, or one a stream
+    /// ended on a moment ago, it is stopped, so that no debug target is left
+    /// behind. A stream creating its target has not attached one yet, so it
+    /// cannot be the stream's.
     fn capabilities_changed(
         &mut self,
         calls: &Calls,
         path: &OwnedObjectPath,
         report: Option<Vec<u8>>,
     ) {
-        let Some(stream) = &self.stream else {
-            if let Some(ended) = &self.ended {
-                calls.read_candidate(ended.id, path.as_str(), &ended.device);
+        if let Some(stream) = &self.stream
+            && self.streams_target(stream.id, path.as_str())
+        {
+            match report {
+                Some(report) => self.set_capabilities(calls, path.as_str(), &report),
+                None => calls.read_capabilities(stream.id, path.as_str()),
             }
             return;
-        };
-        let id = stream.id;
-        if !self.streams_target(id, path.as_str()) {
-            calls.read_candidate(id, path.as_str(), &stream.device);
-            return;
         }
-        match report {
-            Some(report) => self.set_capabilities(calls, path.as_str(), &report),
-            None => calls.read_capabilities(id, path.as_str()),
+        for device in self.devices.keys() {
+            if self.owns_debug_targets_of(device) {
+                calls.read_candidate(path.as_str(), device);
+            }
         }
     }
 
-    /// The `TargetDevices` of the device under test are known: the debug
-    /// target `candidate`, which the stream does not use, is stopped if it
-    /// is attached there.
+    /// The `TargetDevices` of `device` are known: the debug target
+    /// `candidate`, which the stream does not use, is stopped if it is
+    /// attached there.
     fn candidate_read(
         &mut self,
         calls: &Calls,
-        stream: u64,
+        device: &OwnedObjectPath,
         candidate: String,
         targets: zbus::Result<Vec<OwnedObjectPath>>,
     ) {
-        if !self.is_current_stream(stream) && self.ended.as_ref().is_none_or(|e| e.id != stream) {
+        if !self.owns_debug_targets_of(device) || self.is_stream_target(&candidate) {
             return;
         }
         match targets {
             Ok(targets) if targets.iter().any(|target| target.as_str() == candidate) => {
                 tracing::info!(
                     target = candidate.as_str(),
-                    "stopping a debug target attached to the controller under test"
+                    device = device.as_str(),
+                    "stopping a debug target no raw input stream uses"
                 );
                 self.stop_target(calls, &candidate);
             }
@@ -1320,8 +1471,11 @@ impl Bridge {
             return;
         }
         match RawDecoder::new(report) {
-            Ok(decoder) if decoder.is_empty() => reader.decoder = None,
-            Ok(decoder) => reader.decoder = Some(decoder),
+            Ok(decoder) => {
+                let decoder = Some(decoder).filter(|decoder| !decoder.is_empty());
+                let previous = std::mem::replace(&mut reader.decoder, decoder);
+                self.release_raw(previous);
+            }
             Err(error) => {
                 tracing::error!(%error, "cannot read the debug target's reports");
                 self.fail_stream(calls);
@@ -1353,17 +1507,8 @@ impl Bridge {
         let Ok(report) = message.body().deserialize::<Vec<u8>>() else {
             return;
         };
-        let time_ms = monotonic_ms();
-        for event in decoder.decode(&report) {
-            let raw = Event::Raw {
-                stream: *id,
-                event,
-                time_ms,
-            };
-            if self.events.send(raw).is_err() {
-                tracing::debug!("main loop gone; raw event dropped");
-            }
-        }
+        let (id, events) = (*id, decoder.decode(&report));
+        self.send_raw(id, events);
     }
 
     fn input_event(&mut self, calls: &Calls, message: &Message) {
@@ -1438,7 +1583,10 @@ impl Bridge {
             facts: Facts::default(),
             sources_generation: 0,
             sources_read: false,
-            controller: self.gamepad_order.contains(&path),
+            controller: self
+                .gamepad_order
+                .as_ref()
+                .is_some_and(|order| order.contains(&path)),
         };
         self.next_device_id += 1;
         set_targets(&mut self.probed_targets, &mut device, targets);
@@ -1458,7 +1606,6 @@ impl Bridge {
             return;
         };
         tracing::info!(device = path.as_str(), "controller disconnected");
-        self.gamepad_order.retain(|listed| listed != path);
         if self
             .stream
             .as_ref()
@@ -1466,13 +1613,7 @@ impl Bridge {
         {
             self.end_stream(calls);
         }
-        if self
-            .ended
-            .as_ref()
-            .is_some_and(|ended| ended.device == *path)
-        {
-            self.ended = None;
-        }
+        self.ended.remove(path);
         for target in &device.targets {
             self.probed_targets.remove(target);
         }
@@ -1495,14 +1636,16 @@ impl Bridge {
     /// target, known or not.
     fn forget_all(&mut self) {
         self.devices.clear();
-        self.gamepad_order.clear();
+        self.gamepad_order = None;
         self.probed_targets.clear();
         self.reassert_at = None;
         self.stream = None;
         self.stopping.clear();
         self.queued_order = None;
         self.listed_at = Sequence::default();
-        self.ended = None;
+        self.ended.clear();
+        self.list_at = None;
+        self.read_order_at = None;
         self.reconcile();
         for input in self.decoder.forget_all(monotonic_ms()) {
             self.send_input(input, None);
@@ -1517,7 +1660,7 @@ impl Bridge {
                 device.controller = true;
             }
         }
-        self.gamepad_order = order;
+        self.gamepad_order = Some(order);
         self.reconcile();
     }
 

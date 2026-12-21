@@ -233,7 +233,7 @@ pub struct Window {
 /// A subsurface of a toplevel; it goes with the client.
 pub struct Subsurface {
     pub surface: wl_surface::WlSurface,
-    _subsurface: wl_subsurface::WlSubsurface,
+    subsurface: wl_subsurface::WlSubsurface,
 }
 
 /// A security context the shell created: games connect to its socket, and
@@ -698,8 +698,38 @@ impl Client {
         self.roundtrip()?;
         Ok(Subsurface {
             surface,
-            _subsurface: subsurface,
+            subsurface,
         })
+    }
+
+    /// Creates a child of `parent` that commits on its own, and commits it.
+    pub fn create_desynchronized_child(&mut self, parent: &Window) -> anyhow::Result<Subsurface> {
+        let surface = self.create_surface();
+        let qh = self.queue.handle();
+        let subsurface =
+            self.globals
+                .subcompositor
+                .get_subsurface(&surface, &parent.surface, &qh, ());
+        subsurface.set_desync();
+        surface.commit();
+        self.roundtrip()?;
+        Ok(Subsurface {
+            surface,
+            subsurface,
+        })
+    }
+
+    /// Destroys the subsurface role of a child of `parent`, whose surface
+    /// lives on, and commits the parent.
+    pub fn detach_subsurface(
+        &mut self,
+        child: Subsurface,
+        parent: &Window,
+    ) -> anyhow::Result<wl_surface::WlSurface> {
+        child.subsurface.destroy();
+        parent.surface.commit();
+        self.roundtrip()?;
+        Ok(child.surface)
     }
 
     /// Asks for a frame callback of `window` and commits it.

@@ -16,6 +16,7 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Rectangle, Size};
+use smithay::wayland::compositor::{TraversalAction, get_parent, with_surface_tree_downward};
 use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
@@ -24,7 +25,7 @@ use crate::input::{ControllerFocus, InputSource, ShellInput, UiAction, monotonic
 use crate::layout::{self, Entry, Layer, Placement, Role};
 use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
-use crate::stage::{DIM_FADE, Foreground, Request, TRANSITION};
+use crate::stage::{DIM_FADE, Foreground, Request};
 use crate::state::{Hearth, logical_size};
 
 /// Sandbox engine of the security contexts the shell creates for games.
@@ -68,6 +69,9 @@ pub struct Toplevel {
     pub mapping: u64,
     /// Where the layout puts the toplevel, as of the last arrangement.
     pub placement: Option<Placement>,
+    /// The surfaces of its tree when they were last put on its output, so
+    /// that one taken out of the tree since leaves that output.
+    surfaces: Vec<WlSurface>,
 }
 
 impl Toplevel {
@@ -99,6 +103,7 @@ impl Hearth {
             mapped: false,
             mapping: 0,
             placement: None,
+            surfaces: Vec::new(),
         });
         self.arrange();
     }
@@ -112,7 +117,9 @@ impl Hearth {
             return;
         };
         let removed = self.toplevels.remove(index);
-        self.send_surface_outputs(&removed, None);
+        for output in self.layout_outputs() {
+            removed.surfaces.iter().for_each(|s| output.leave(s));
+        }
         self.arrange();
     }
 
@@ -127,10 +134,11 @@ impl Hearth {
         }
     }
 
-    /// Follows a commit on a surface of a toplevel: sends its initial
-    /// configure, notices when the root surface gains or loses its buffer,
-    /// and puts the surfaces of its tree on its output.
-    pub fn toplevel_committed(&mut self, root: &WlSurface) {
+    /// Follows a commit on `surface`, in the tree of the toplevel surface
+    /// `root`: sends the initial configure on the first commit of the root,
+    /// notices when the root gains or loses its buffer, and puts the
+    /// surfaces of the tree on the toplevel's output.
+    pub fn toplevel_committed(&mut self, root: &WlSurface, surface: &WlSurface) {
         let Some(index) = self
             .toplevels
             .iter()
@@ -138,21 +146,21 @@ impl Hearth {
         else {
             return;
         };
-        let toplevel = &mut self.toplevels[index];
-        toplevel.window.on_commit();
-        if let Some(surface) = toplevel.window.toplevel()
-            && !surface.is_initial_configure_sent()
+        let window = self.toplevels[index].window.clone();
+        window.on_commit();
+        if let Some(toplevel) = window.toplevel()
+            && !toplevel.is_initial_configure_sent()
         {
-            self.arrange();
-            if let Some(surface) = self.toplevels[index].window.toplevel() {
-                surface.send_configure();
+            if surface == root {
+                self.arrange();
+                toplevel.send_configure();
             }
             return;
         }
 
         let mapped = with_renderer_surface_state(root, |s| s.buffer().is_some()).unwrap_or(false);
         if self.toplevels[index].mapped == mapped {
-            self.send_surface_outputs(&self.toplevels[index], self.toplevels[index].placement);
+            self.send_surface_outputs(index);
             self.queue_redraw_showing(index);
             return;
         }
@@ -248,14 +256,14 @@ impl Hearth {
                 if let Some(previous) = self.transition_timer.take() {
                     self.loop_handle.remove(previous);
                 }
-                let timer = self.loop_handle.insert_source(
-                    Timer::from_duration(TRANSITION),
-                    |_, _, state| {
-                        state.hearth.transition_timer = None;
-                        state.hearth.finish_transition();
-                        TimeoutAction::Drop
-                    },
-                );
+                let left = self.stage.transition_left(Instant::now());
+                let timer =
+                    self.loop_handle
+                        .insert_source(Timer::from_duration(left), |_, _, state| {
+                            state.hearth.transition_timer = None;
+                            state.hearth.finish_transition();
+                            TimeoutAction::Drop
+                        });
                 match timer {
                     Ok(token) => self.transition_timer = Some(token),
                     Err(error) => {
@@ -299,6 +307,7 @@ impl Hearth {
     /// Ends the dimming fade and draws its last frame.
     fn end_dim(&mut self) {
         self.stage.end_dim();
+        tracing::info!(dimmed = self.stage.overlay_mapped(), "dimming fade ended");
         self.queue_redraw_all();
     }
 
@@ -353,15 +362,23 @@ impl Hearth {
             .unwrap_or(0)
     }
 
-    /// Puts the surfaces of `toplevel`, where they overlap the output of
-    /// `placement`, on that output and no other: its surfaces leave the other
-    /// outputs first. Nothing is on an output while the toplevel is unmapped,
-    /// not placed, or a shell toplevel with no shell to show it.
-    fn send_surface_outputs(&self, toplevel: &Toplevel, placement: Option<Placement>) {
+    /// Puts the surfaces of the toplevel at `index`, where they overlap the
+    /// output it is placed on, on that output and no other: its surfaces
+    /// leave the other outputs first. Nothing is on an output while the
+    /// toplevel is unmapped, not placed, or a shell toplevel with no shell
+    /// to show it, and neither is a surface that left the tree.
+    fn send_surface_outputs(&mut self, index: usize) {
+        let toplevel = &self.toplevels[index];
         let Some(root) = toplevel.surface() else {
             return;
         };
-        let shown = placement.filter(|_| {
+        let surfaces = surface_tree(root);
+        for surface in &toplevel.surfaces {
+            if !surfaces.contains(surface) && !self.is_in_a_toplevel(surface) {
+                self.layout_outputs().for_each(|o| o.leave(surface));
+            }
+        }
+        let shown = toplevel.placement.filter(|_| {
             toplevel.mapped && (toplevel.kind != ClientKind::Shell || self.shell_bound())
         });
         for (index, output) in self.layout_outputs().enumerate() {
@@ -378,6 +395,13 @@ impl Hearth {
             );
             output_update(output, Some(region), root);
         }
+        self.toplevels[index].surfaces = surfaces;
+    }
+
+    /// Whether `surface` is in the tree of some toplevel.
+    fn is_in_a_toplevel(&self, surface: &WlSurface) -> bool {
+        let root = root_surface(surface);
+        self.toplevels.iter().any(|t| t.surface() == Some(&root))
     }
 
     /// Drops the surfaces that are gone from the outputs' record of the
@@ -390,8 +414,8 @@ impl Hearth {
 
     /// Ends the presence of every surface on `output`, which is going away.
     pub fn leave_output(&self, output: &Output) {
-        for root in self.toplevels.iter().filter_map(Toplevel::surface) {
-            output_update(output, None, root);
+        for surface in self.toplevels.iter().flat_map(|t| &t.surfaces) {
+            output.leave(surface);
         }
     }
 
@@ -437,8 +461,7 @@ impl Hearth {
         }
 
         for (index, toplevel) in self.toplevels.iter().enumerate() {
-            let placement = toplevel.placement;
-            let size = placement.map(|p| p.rect.size).or_else(|| {
+            let size = toplevel.placement.map(|p| p.rect.size).or_else(|| {
                 sizes
                     .get(self.output_index(toplevel.requested_output.as_ref()))
                     .copied()
@@ -470,7 +493,9 @@ impl Hearth {
                     surface.send_pending_configure();
                 }
             }
-            self.send_surface_outputs(toplevel, placement);
+        }
+        for index in 0..self.toplevels.len() {
+            self.send_surface_outputs(index);
         }
 
         let overlay_mapped =
@@ -629,4 +654,26 @@ impl Hearth {
             }
         }
     }
+}
+
+/// The surface at the root of the tree `surface` is in.
+pub fn root_surface(surface: &WlSurface) -> WlSurface {
+    let mut root = surface.clone();
+    while let Some(parent) = get_parent(&root) {
+        root = parent;
+    }
+    root
+}
+
+/// The surfaces of the tree of `root`, itself included.
+fn surface_tree(root: &WlSurface) -> Vec<WlSurface> {
+    let mut surfaces = Vec::new();
+    with_surface_tree_downward(
+        root,
+        (),
+        |_, _, ()| TraversalAction::DoChildren(()),
+        |surface, _, ()| surfaces.push(surface.clone()),
+        |_, _, ()| true,
+    );
+    surfaces
 }

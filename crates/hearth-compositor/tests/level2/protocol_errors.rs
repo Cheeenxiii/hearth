@@ -123,6 +123,24 @@ fn a_screen_is_taken_by_one_toplevel_only() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_commit_of_a_child_surface_does_not_configure_its_toplevel() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "ds")?;
+    game.client.bind_game()?;
+    let window = game.client.create_window();
+    let _child = game.client.create_desynchronized_child(&window)?;
+    ensure!(
+        !game.client.toplevel(&window).configured,
+        "the toplevel was configured before its first commit"
+    );
+    game.client.set_screen(&window, 1)?;
+    window.surface.commit();
+    game.client
+        .wait_toplevel(&window, "the initial configure", |t| t.configured)
+}
+
+#[test]
 fn a_screen_comes_before_the_first_commit() -> anyhow::Result<()> {
     let compositor = start()?;
     let mut shell = start_shell(&compositor)?;
