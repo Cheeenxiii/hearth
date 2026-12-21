@@ -153,7 +153,6 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     session.capture_until(|f| frame_count(f) > SAVE_FRAME + 10)?;
 
     let recording = session.audio().record(&session.dir().join("pause.wav"))?;
-    let recording_start = Instant::now();
     thread::sleep(Duration::from_millis(800));
     ensure!(
         saved_frame(&saves).is_none(),
@@ -161,7 +160,7 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     );
     let watch = client.watch_state()?;
     client.pause()?;
-    let paused_at = recording_start.elapsed();
+    let paused_at = Instant::now();
     ensure!(client.state()? == "paused");
     ensure!(watch.next(harness::TIMEOUT)? == "paused");
 
@@ -186,7 +185,7 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     thread::sleep(Duration::from_millis(1100));
     ensure!(client.play_time()? == played, "play time ran while paused");
 
-    let resumed_at = recording_start.elapsed();
+    let resumed_at = Instant::now();
     client.resume()?;
     ensure!(client.state()? == "running");
     // Captures stall the headless compositor while it encodes them, and the
@@ -195,21 +194,30 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     let capture = recording.stop()?;
     session.capture_until(|f| frame_count(f) > frozen + 30)?;
 
+    // The recorder's first sample and the test's clock are not aligned, so
+    // the pause is located in the recording: it is the longest silence, and
+    // it lasts at least as long as the game was paused. Buffered sound played
+    // out after Pause() returned would shorten it; the clock readings bracket
+    // the real pause (taken after Pause() returned, before Resume() was sent),
+    // so a correct pause can only make it longer.
     let ms = Duration::from_millis;
-    let before = capture.window(paused_at - ms(500), paused_at - ms(100));
+    let block = ms(10);
+    let (silence_start, silence_end) = capture
+        .longest_silence(block, 0.001)
+        .context("the recording has no silence")?;
+    let paused_for = resumed_at.duration_since(paused_at);
+    ensure!(
+        silence_end - silence_start + block >= paused_for,
+        "sound while paused: the silence lasts {:?}, the pause {paused_for:?}",
+        silence_end - silence_start
+    );
+    let before = capture.window(silence_start.saturating_sub(ms(400)), silence_start);
     ensure!(
         rms(&before) > 0.1,
         "no tone before the pause: rms {}",
         rms(&before)
     );
-    // Buffered audio is discarded at pause, not played out.
-    let during = capture.window(paused_at + ms(100), resumed_at);
-    ensure!(
-        rms(&during) < 0.001,
-        "sound while paused: rms {}",
-        rms(&during)
-    );
-    let after = capture.window(resumed_at + ms(300), resumed_at + ms(700));
+    let after = capture.window(silence_end + ms(100), silence_end + ms(500));
     ensure!(
         rms(&after) > 0.1,
         "no tone after resuming: rms {}",

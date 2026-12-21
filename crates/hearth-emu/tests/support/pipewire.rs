@@ -296,6 +296,33 @@ impl Capture {
             index as f64 / f64::from(SAMPLE_RATE),
         ))
     }
+
+    /// The longest run of consecutive `block`-long stretches of the left
+    /// channel whose RMS is below `threshold`, as its start and end in the
+    /// recording. Positions come from the recording itself, so they do not
+    /// depend on when the recorder started relative to the test's clock.
+    pub fn longest_silence(&self, block: Duration, threshold: f64) -> Option<(Duration, Duration)> {
+        let left: Vec<f32> = self.samples.iter().step_by(2).copied().collect();
+        let block_frames = ((block.as_secs_f64() * f64::from(SAMPLE_RATE)) as usize).max(1);
+        let mut longest: Option<(usize, usize)> = None;
+        let mut run_start = None;
+        for (index, chunk) in left.chunks(block_frames).enumerate() {
+            if rms(chunk) < threshold {
+                let start = *run_start.get_or_insert(index);
+                if longest.is_none_or(|(from, to)| index + 1 - start > to - from) {
+                    longest = Some((start, index + 1));
+                }
+            } else {
+                run_start = None;
+            }
+        }
+        longest.map(|(from, to)| {
+            let at = |blocks: usize| {
+                Duration::from_secs_f64((blocks * block_frames) as f64 / f64::from(SAMPLE_RATE))
+            };
+            (at(from), at(to))
+        })
+    }
 }
 
 /// Root mean square of `samples`.
