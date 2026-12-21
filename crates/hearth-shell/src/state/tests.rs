@@ -1429,6 +1429,28 @@ fn no_game_starts_before_the_recovered_one_is_adopted() -> TestResult {
 }
 
 #[test]
+fn a_recovered_game_that_ends_before_adoption_is_forgotten() -> TestResult {
+    let mut shell = Shell::new(library(10)?);
+    shell.handle(
+        0,
+        Input::Recovered(Some(RecoveredGame {
+            game: 2,
+            instance: UNIT.into(),
+            paused: false,
+        })),
+    );
+    shell.handle(0, Input::GameExited(Exit::Normal));
+    assert_eq!(shell.handle(0, Input::Foreground(None)), []);
+    assert_eq!(shell.session_game(), None);
+    shell.handle(0, Input::Pressed(Action::Accept));
+    assert_eq!(
+        shell.handle(0, Input::Pressed(Action::Accept)),
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
 fn games_start_only_once_recovery_is_done() -> TestResult {
     let mut shell = Shell::new(library(10)?);
     shell.handle(0, Input::Foreground(None));

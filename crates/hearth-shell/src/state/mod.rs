@@ -1374,6 +1374,11 @@ impl Shell {
     /// it. Only an end the shell did not request has a notice.
     fn ended(&mut self, exit: Option<Exit>) -> Vec<Effect> {
         let Some(session) = self.session.take() else {
+            // The game a previous shell left can end before the first
+            // `Foreground` lets it be adopted: there is nothing to adopt.
+            if self.recovered.take().is_some() {
+                self.recovering = false;
+            }
             return Vec::new();
         };
         let launching = self.is_launching(session.game);

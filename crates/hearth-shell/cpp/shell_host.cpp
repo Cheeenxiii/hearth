@@ -101,6 +101,14 @@ protected:
         qCInfo(lcHost) << "output" << outputName(output) << "shows a retained frame";
     }
 
+    // Controllers are not shown yet, so each one is forgotten as it is
+    // announced: the protocol allows destroying it at any time, and the
+    // compositor then keeps no state for it.
+    void hearth_shell_v1_controller(::hearth_controller_v1 *controller, std::uint32_t) override
+    {
+        hearth_controller_v1_destroy(controller);
+    }
+
     void hearth_shell_v1_button_labels(std::uint32_t labels) override
     {
         m_host.m_controller.setButtonLabels(static_cast<Shell::ButtonLabels>(labels));
