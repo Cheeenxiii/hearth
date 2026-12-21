@@ -34,13 +34,14 @@ const SCANLINE_STRENGTH: (f32, f32) = (0.4, 0.25);
 /// displays).
 const BEAM_SHAPES: ((f32, f32), (f32, f32)) = ((6.0, 8.0), (3.5, 5.0));
 /// Thinness of the scanlines of the lightest tube, the parameter
-/// `SCANLINE_THINNESS` of crt-lottes-fast, whose default is 0.5 and whose
-/// range is 0 to 1; both values are tuned by eye (unverified on real
-/// displays).
-const SCANLINE_THINNESS: (f32, f32) = (1.0, 0.75);
-/// How many times the picture is halved along each axis to make the glow:
-/// twice, as the passes 1 to 5 of cathode-retro_no-signal.slangp do.
-const REDUCTION_STEPS: u32 = 2;
+/// `SCANLINE_THINNESS` of crt-lottes-fast, whose range is 0 to 1: its default
+/// of 0.5 for crisp scanlines; the soft value is tuned by eye (unverified on
+/// real displays).
+const SCANLINE_THINNESS: (f32, f32) = (0.5, 0.25);
+/// The power that the luminance is raised to in the copy that makes the glow:
+/// the value Cathode-Retro gives (RGBToCRT.h). The slang port defaults to 1,
+/// which makes dim parts glow.
+const GLOW_COLOR_POWER: f32 = 1.3;
 /// The size of the bloom of the fast tube, which is fixed in the preset
 /// whatever the output: `absolute` 640 by 480 in crt-guest-advanced-fast.slangp.
 const BLOOM_SIZE: (u32, u32) = (640, 480);
@@ -213,8 +214,8 @@ struct Reference {
 }
 
 struct ReferenceTargets {
-    /// The picture, halved along one axis after another, then blurred.
-    reduced: Vec<Target>,
+    /// The picture at twice the width of the glow, then at its width.
+    reduced: [Target; 2],
     blurred: [Target; 2],
     /// One period of the mask, many texels to a stripe.
     mask: Target,
@@ -270,6 +271,7 @@ impl ReferenceTargets {
     unsafe fn new(
         gl: &Rc<glow::Context>,
         rgb: (u32, u32),
+        picture: (u32, u32),
         stripes: &Stripes,
         pass: &Reference,
     ) -> anyhow::Result<ReferenceTargets> {
@@ -277,14 +279,14 @@ impl ReferenceTargets {
             // SAFETY: guaranteed by the caller.
             unsafe { Target::new(gl, size, Format::Rgba8, filter, wrap) }
         };
-        let mut reduced = Vec::new();
-        let mut size = rgb;
-        for _ in 0..REDUCTION_STEPS {
-            size.0 = size.0.div_ceil(2);
-            reduced.push(new(size, Filter::Linear, Wrap::Clamp)?);
-            size.1 = size.1.div_ceil(2);
-            reduced.push(new(size, Filter::Linear, Wrap::Clamp)?);
-        }
+        // As Cathode-Retro sizes it (RGBToCRT.h): a texel as tall as a
+        // scanline and, on the screen, as wide.
+        let aspect = picture.0 as f32 / picture.1.max(1) as f32;
+        let size = (((rgb.1 as f32 * aspect).round() as u32).max(1), rgb.1);
+        let reduced = [
+            new((2 * size.0, size.1), Filter::Linear, Wrap::Clamp)?,
+            new(size, Filter::Linear, Wrap::Clamp)?,
+        ];
         let blurred = [
             new(size, Filter::Linear, Wrap::Clamp)?,
             new(size, Filter::Linear, Wrap::Clamp)?,
@@ -314,33 +316,30 @@ impl ReferenceTargets {
         Ok(targets)
     }
 
-    /// Draws the glow of `rgb`.
+    /// Draws the glow of `picture`.
     ///
     /// # Safety
     /// The context is current and the vertex array is bound.
-    unsafe fn diffuse(&self, pass: &Reference, rgb: Image) -> Image {
-        let mut source = rgb;
-        let mut horizontal = true;
-        for target in &self.reduced {
-            let direction = if horizontal { (1.0, 0.0) } else { (0.0, 1.0) };
+    unsafe fn diffuse(&self, pass: &Reference, picture: Image) -> Image {
+        let mut source = picture;
+        for (target, color_power) in self.reduced.iter().zip([GLOW_COLOR_POWER, 1.0]) {
             // SAFETY: guaranteed by the caller.
             unsafe {
                 pass.reduce.draw(
                     target,
-                    rgb.size,
+                    picture.size,
                     &[("Source", source)],
-                    &[("direction", Value::Vec2(direction.0, direction.1))],
+                    &[("colorPower", Value::Float(color_power))],
                 );
             }
             source = target.image;
-            horizontal = !horizontal;
         }
         for (target, direction) in self.blurred.iter().zip([(1.0, 0.0), (0.0, 1.0)]) {
             // SAFETY: guaranteed by the caller.
             unsafe {
                 pass.blur.draw(
                     target,
-                    rgb.size,
+                    picture.size,
                     &[("Source", source)],
                     &[("direction", Value::Vec2(direction.0, direction.1))],
                 );
@@ -532,7 +531,7 @@ impl Television {
             let output = scene.picture;
             match (&self.tube, &targets.tube) {
                 (Tube::Reference(pass), TubeTargets::Reference(targets)) => {
-                    let diffusion = targets.diffuse(pass, scene.rgb);
+                    let diffusion = targets.diffuse(pass, picture);
                     pass.crt.draw(
                         output,
                         picture.size,
@@ -637,9 +636,13 @@ impl Television {
                 None => None,
             };
             let tube = match &self.tube {
-                Tube::Reference(pass) => {
-                    TubeTargets::Reference(ReferenceTargets::new(gl, key.rgb, stripes, pass)?)
-                }
+                Tube::Reference(pass) => TubeTargets::Reference(ReferenceTargets::new(
+                    gl,
+                    key.rgb,
+                    key.picture,
+                    stripes,
+                    pass,
+                )?),
                 Tube::Fast(_) => TubeTargets::Fast(FastTargets::new(
                     gl,
                     (SIGNAL_WIDTH, key.rgb.1),

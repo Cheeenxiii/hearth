@@ -11,13 +11,14 @@
 //
 // Port to GLSL ES 3.00 for hearth-emu of libretro/slang-shaders
 // crt/shaders/cathode-retro/cathode-retro-util-downsample-2x-horz.slang (as read on 2026-12-21).
-// The horizontal and the vertical pass are one shader here, told which way
-// to filter. Half the size of the source along that way, with a Lanczos
-// filter of four taps that the linear filtering of the texture makes of two
-// samples each.
+// Also from cathode-retro-util-tonemap-and-downsample-horz.slang: the two
+// shaders are one here. A horizontally smaller copy of the source, with a
+// Lanczos filter of four taps that the linear filtering of the texture makes
+// of two samples each, and the luminance raised to a power, which keeps dim
+// parts of the picture from glowing. A power of 1 changes nothing.
 
 uniform sampler2D Source;
-uniform vec2 direction;
+uniform float colorPower;
 
 const int SAMPLE_COUNT = 4;
 const float COEFFS[SAMPLE_COUNT] = float[SAMPLE_COUNT](-0.051, 0.551, 0.551, -0.051);
@@ -27,8 +28,10 @@ const float OFFSETS[SAMPLE_COUNT] =
 void main() {
     vec4 v = vec4(0.0);
     for (int i = 0; i < SAMPLE_COUNT; i++) {
-        vec2 c = vTexCoord + direction * SourceSize.zw * OFFSETS[i];
+        vec2 c = vTexCoord + vec2(SourceSize.z * OFFSETS[i], 0.0);
         v += texture(Source, c) * COEFFS[i];
     }
+    float luma = dot(v.rgb, vec3(0.30, 0.59, 0.11));
+    v.rgb *= pow(clamp(luma, 0.0, 1.0), colorPower) / max(luma, 0.00001);
     FragColor = v;
 }
