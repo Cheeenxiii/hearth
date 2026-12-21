@@ -12,13 +12,13 @@
     or both side by side on the primary output when it is the only one, and
     configures each toplevel with the size it is shown at.
 
-    The surfaces of a toplevel, subsurfaces included, enter only the output
-    of its screen, each from its own first buffer, whether or not its game
-    is the foreground, even where a surface extends past the screen. A game
-    can thus learn the output's mode and refresh before it is shown. The
-    compositor sends wl_surface.leave when the screen moves to another
-    output, which it follows with wl_surface.enter, when the toplevel is
-    unmapped, and when the output is disconnected.
+    The surfaces of a toplevel, subsurfaces included, enter the output of
+    its screen where they overlap that output, each from its own first
+    buffer, and never another output, whether or not its game is the
+    foreground. A game can thus learn the output's mode and refresh before
+    it is shown. The compositor sends wl_surface.leave when the screen moves
+    to another output, before the wl_surface.enter of the new one, when the
+    toplevel is unmapped or destroyed, and when the output is disconnected.
   </description>
 
   <interface name="hearth_game_v1" version="1">

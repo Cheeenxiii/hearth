@@ -100,7 +100,7 @@ fn a_game_leaves_the_output_it_moves_from_and_enters_the_one_it_moves_to() -> an
         })?;
     let events = game.client.output_events(&screen.surface);
     ensure!(
-        events.contains(&leave(FIRST)) && events.contains(&enter(SECOND)),
+        events == [enter(FIRST), leave(FIRST), enter(SECOND)],
         "events: {events:?}"
     );
     Ok(())
@@ -194,4 +194,93 @@ fn a_subsurface_past_the_placement_does_not_enter_the_next_output() -> anyhow::R
         game.client.output_events(&screen.surface)
     );
     Ok(())
+}
+
+#[test]
+fn a_subsurface_wholly_past_the_placement_enters_no_output() -> anyhow::Result<()> {
+    let compositor = start_two_outputs()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_outputs()?;
+    let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let beyond = game
+        .client
+        .add_subsurface(&screen, (2000, 10, 100, 100), GAME_B)?;
+    game.client
+        .wait_for("the game to enter its output", |state| {
+            state.surface_outputs(&screen.surface) == [FIRST]
+        })?;
+    game.client.roundtrip()?;
+    ensure!(
+        game.client.output_events(&beyond.surface).is_empty(),
+        "events: {:?}",
+        game.client.output_events(&beyond.surface)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_subsurface_drawn_left_of_the_window_geometry_enters() -> anyhow::Result<()> {
+    let compositor = start_two_outputs()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_outputs()?;
+    let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let left = game
+        .client
+        .add_subsurface(&screen, (-100, 10, 100, 100), GAME_B)?;
+    game.client
+        .set_window_geometry(&screen, (-100, 0, 2020, 1080))?;
+    game.client.wait_for("the subsurface to enter", |state| {
+        state.surface_outputs(&left.surface) == [FIRST]
+    })
+}
+
+#[test]
+fn a_game_leaves_its_output_when_its_toplevel_is_destroyed() -> anyhow::Result<()> {
+    let compositor = start_two_outputs()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_outputs()?;
+    let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let child = game
+        .client
+        .add_subsurface(&screen, (10, 10, 100, 100), GAME_B)?;
+    game.client
+        .wait_for("the game to enter its output", |state| {
+            state.surface_outputs(&child.surface) == [FIRST]
+        })?;
+
+    game.client.destroy_toplevel(&screen)?;
+    game.client.wait_for("the game to leave", |state| {
+        state.surface_outputs(&screen.surface).is_empty()
+            && state.surface_outputs(&child.surface).is_empty()
+    })
+}
+
+#[test]
+fn home_leaves_its_output_while_no_shell_object_exists() -> anyhow::Result<()> {
+    let compositor = start_two_outputs()?;
+    let mut shell = start_shell(&compositor)?;
+    shell.bind_outputs()?;
+    let home = show_home(&mut shell)?;
+    shell.wait_for("home to enter its output", |state| {
+        state.surface_outputs(&home.surface) == [FIRST]
+    })?;
+
+    shell.destroy_shell()?;
+    shell.wait_for("home to leave its output", |state| {
+        state.surface_outputs(&home.surface).is_empty()
+    })?;
+
+    shell.bind_shell()?;
+    shell.wait_for("home to enter its output again", |state| {
+        state.surface_outputs(&home.surface) == [FIRST]
+    })
 }

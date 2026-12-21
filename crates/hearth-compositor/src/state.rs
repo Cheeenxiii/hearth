@@ -870,8 +870,10 @@ impl State {
     }
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
-    /// where the layout put it, and sends the events queued for clients.
+    /// where the layout put it, forgets the surfaces of clients that are
+    /// gone, and sends the events queued for clients.
     pub fn after_dispatch(&mut self) {
+        self.hearth.forget_dead_surfaces();
         if let Some(keyboard) = self.hearth.seat.get_keyboard()
             && keyboard.current_focus() != self.hearth.keyboard_focus
         {

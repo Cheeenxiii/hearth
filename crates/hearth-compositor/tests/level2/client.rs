@@ -358,10 +358,16 @@ impl Client {
         self.wait_for("a roundtrip", |state| state.synced >= serial)
     }
 
-    /// Roundtrips and returns the protocol error the compositor posts.
+    /// Sends what is pending and returns the protocol error the compositor
+    /// posts.
+    ///
+    /// Nothing is sent after the offending requests: the compositor closes
+    /// the connection once it has posted the error, and a write to a closed
+    /// connection fails and stops the connection from reading the error
+    /// that is already in the socket.
     pub fn expect_protocol_error(&mut self) -> anyhow::Result<ProtocolError> {
-        let error = match self.roundtrip() {
-            Ok(()) => bail!("the compositor posted no protocol error"),
+        let error = match self.dispatch_until(TIMEOUT, |_| false) {
+            Ok(_) => bail!("the compositor posted no protocol error within {TIMEOUT:?}"),
             Err(error) => error,
         };
         match error.downcast::<WaylandError>() {
@@ -711,6 +717,24 @@ impl Client {
         window.toplevel.destroy();
         window.xdg_surface.destroy();
         window.surface.destroy();
+        self.roundtrip()
+    }
+
+    /// Destroys the `xdg_toplevel`, leaving its surface and `xdg_surface`.
+    pub fn destroy_toplevel(&mut self, window: &Window) -> anyhow::Result<()> {
+        window.toplevel.destroy();
+        self.roundtrip()
+    }
+
+    /// Sets the window geometry of `window`, which takes effect with a
+    /// commit.
+    pub fn set_window_geometry(
+        &mut self,
+        window: &Window,
+        (x, y, width, height): (i32, i32, i32, i32),
+    ) -> anyhow::Result<()> {
+        window.xdg_surface.set_window_geometry(x, y, width, height);
+        window.surface.commit();
         self.roundtrip()
     }
 

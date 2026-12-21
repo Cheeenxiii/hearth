@@ -15,7 +15,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Point, Rectangle, Size};
+use smithay::utils::{Logical, Rectangle, Size};
 use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
@@ -66,6 +66,8 @@ pub struct Toplevel {
     /// Where the toplevel was last mapped in the sequence of all mappings;
     /// 0 for one that never was.
     pub mapping: u64,
+    /// Where the layout puts the toplevel, as of the last arrangement.
+    pub placement: Option<Placement>,
 }
 
 impl Toplevel {
@@ -96,17 +98,22 @@ impl Hearth {
             requested_output: None,
             mapped: false,
             mapping: 0,
+            placement: None,
         });
         self.arrange();
     }
 
     pub fn remove_toplevel(&mut self, surface: &ToplevelSurface) {
-        let before = self.toplevels.len();
-        self.toplevels
-            .retain(|t| t.window.toplevel() != Some(surface));
-        if self.toplevels.len() != before {
-            self.arrange();
-        }
+        let Some(index) = self
+            .toplevels
+            .iter()
+            .position(|t| t.window.toplevel() == Some(surface))
+        else {
+            return;
+        };
+        let removed = self.toplevels.remove(index);
+        self.send_surface_outputs(&removed, None);
+        self.arrange();
     }
 
     pub fn request_fullscreen_output(&mut self, surface: &ToplevelSurface, output: Option<Output>) {
@@ -120,8 +127,9 @@ impl Hearth {
         }
     }
 
-    /// Follows a commit on the root surface of a toplevel: sends its
-    /// initial configure, and notices when it gains or loses its buffer.
+    /// Follows a commit on a surface of a toplevel: sends its initial
+    /// configure, notices when the root surface gains or loses its buffer,
+    /// and puts the surfaces of its tree on its output.
     pub fn toplevel_committed(&mut self, root: &WlSurface) {
         let Some(index) = self
             .toplevels
@@ -144,7 +152,7 @@ impl Hearth {
 
         let mapped = with_renderer_surface_state(root, |s| s.buffer().is_some()).unwrap_or(false);
         if self.toplevels[index].mapped == mapped {
-            self.update_surface_outputs(root);
+            self.send_surface_outputs(&self.toplevels[index], self.toplevels[index].placement);
             self.queue_redraw_showing(index);
             return;
         }
@@ -157,7 +165,6 @@ impl Hearth {
             }
         }
         self.arrange();
-        self.update_surface_outputs(root);
     }
 
     /// Puts the toplevel at `index`, which has just been mapped, above the
@@ -318,47 +325,38 @@ impl Hearth {
             .unwrap_or(0)
     }
 
-    /// Where `entry` goes among `entries` on outputs of `sizes`.
-    fn placement(
-        entries: &[Entry],
-        entry: &Entry,
-        sizes: &[Size<i32, Logical>],
-    ) -> Option<Placement> {
-        let dual = match &entry.role {
-            Role::Game { instance_id, .. } => layout::is_dual_screen(entries, instance_id),
-            _ => false,
-        };
-        layout::place(&entry.role, sizes, dual)
-    }
-
-    /// Sends enter and leave for the surface tree of the toplevel of `root`
-    /// as it is placed now.
-    fn update_surface_outputs(&self, root: &WlSurface) {
-        let Some(index) = self
-            .toplevels
-            .iter()
-            .position(|t| t.surface() == Some(root))
-        else {
-            return;
-        };
-        let entries = self.entries();
-        let placement = Self::placement(&entries, &entries[index], &self.output_sizes());
-        self.send_surface_outputs(&self.toplevels[index], placement);
-    }
-
-    /// Puts the surfaces of `toplevel` on the output of `placement`, and
-    /// only on it, from their own first buffer; none of them is on an output
-    /// while the toplevel is unmapped or not placed.
+    /// Puts the surfaces of `toplevel`, where they overlap the output of
+    /// `placement`, on that output and no other: its surfaces leave the other
+    /// outputs first. Nothing is on an output while the toplevel is unmapped,
+    /// not placed, or a shell toplevel with no shell to show it.
     fn send_surface_outputs(&self, toplevel: &Toplevel, placement: Option<Placement>) {
         let Some(root) = toplevel.surface() else {
             return;
         };
-        let placement = placement.filter(|_| toplevel.mapped);
+        let shown = placement.filter(|_| {
+            toplevel.mapped && (toplevel.kind != ClientKind::Shell || self.shell_bound())
+        });
         for (index, output) in self.layout_outputs().enumerate() {
-            let shown = placement
-                .filter(|p| p.output == index)
-                .map(|p| Rectangle::new(Point::from((0, 0)) - p.rect.loc, logical_size(output)));
-            output_update(output, shown, root);
+            if shown.is_none_or(|p| p.output != index) {
+                output_update(output, None, root);
+            }
+        }
+        if let Some(placement) = shown
+            && let Some(output) = self.layout_outputs().nth(placement.output)
+        {
+            let region = Rectangle::new(
+                toplevel.window.geometry().loc - placement.rect.loc,
+                logical_size(output),
+            );
+            output_update(output, Some(region), root);
+        }
+    }
+
+    /// Drops the surfaces that are gone from the outputs' record of the
+    /// surfaces on them, which only a leave or this removes.
+    pub fn forget_dead_surfaces(&self) {
+        for output in self.layout_outputs() {
+            output.cleanup();
         }
     }
 
@@ -402,8 +400,16 @@ impl Hearth {
         let foreground = self.stage.foreground().clone();
         let focus = self.focus_target(&entries, &foreground);
 
-        for (index, (toplevel, entry)) in self.toplevels.iter().zip(&entries).enumerate() {
-            let placement = Self::placement(&entries, entry, &sizes);
+        for (toplevel, entry) in self.toplevels.iter_mut().zip(&entries) {
+            let dual = match &entry.role {
+                Role::Game { instance_id, .. } => layout::is_dual_screen(&entries, instance_id),
+                _ => false,
+            };
+            toplevel.placement = layout::place(&entry.role, &sizes, dual);
+        }
+
+        for (index, toplevel) in self.toplevels.iter().enumerate() {
+            let placement = toplevel.placement;
             let size = placement.map(|p| p.rect.size).or_else(|| {
                 sizes
                     .get(self.output_index(toplevel.requested_output.as_ref()))
