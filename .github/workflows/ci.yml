@@ -72,12 +72,19 @@ jobs:
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      # A core is built by the runner image's toolchain. `ImageOS` and
+      # `ImageVersion` are in the runner's environment, not in the `env` context.
+      - name: Identify the runner image
+        id: image
+        run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      # The engine manifests are not part of the key: the tests read them from
+      # the repository.
       - name: Restore the built cores
         id: cores
         uses: actions/cache@v4
         with:
           path: target/cores
-          key: cores-${{ runner.os }}-${{ hashFiles('cores/**') }}
+          key: cores-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.image }}-${{ hashFiles('cores/*/recipe.toml', 'xtask/src/cores/**', 'Cargo.lock') }}
       - name: Build the cores
         if: steps.cores.outputs.cache-hit != 'true'
         run: cargo xtask cores build --destdir target/cores
