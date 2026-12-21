@@ -99,9 +99,6 @@ QtObject {
     readonly property real playerDot: 32 * unit
     readonly property real readingWidth: 1040 * unit
     readonly property real bootMessageWidth: 960 * unit
-    readonly property real panelShadow: 60 * unit
-    readonly property real dialogShadowOffset: 16 * unit
-    readonly property real dialogShadowBlur: 40 * unit
     readonly property real dialogArt: 120 * unit
     readonly property real panelArt: 96 * unit
     readonly property real jumpLetter: 160 * unit

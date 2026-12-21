@@ -12,7 +12,6 @@ QtObject {
     readonly property color bgElevated: "#222428"
     readonly property color bgOverlay: bgRaised
     readonly property color scrim: Qt.rgba(0, 0, 0, 0.6)
-    readonly property color dialogShadow: Qt.rgba(0, 0, 0, 0.4)
     readonly property color stroke: Qt.rgba(1, 1, 1, 0.08)
     readonly property color strokeStrong: Qt.rgba(1, 1, 1, 0.16)
     readonly property color textPrimary: "#f2f3f5"
