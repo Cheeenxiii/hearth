@@ -19,7 +19,7 @@ use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
 use crate::game_protocol;
-use crate::input::{ButtonLabels, ControllerFocus, ShellInput, UiAction, monotonic_ms};
+use crate::input::{ControllerFocus, InputSource, ShellInput, UiAction, monotonic_ms};
 use crate::layout::{self, Entry, Layer, Role};
 use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
@@ -167,10 +167,14 @@ impl Hearth {
     }
 
     pub fn game_connected(&mut self, instance_id: &str) {
+        let games = self.games.len();
         self.games
             .entry(instance_id.to_owned())
             .or_default()
             .connections += 1;
+        if self.games.len() != games {
+            self.games_changed();
+        }
     }
 
     /// A client of game `instance_id` disconnected; when it was the game's
@@ -184,6 +188,7 @@ impl Hearth {
             return;
         }
         self.games.remove(instance_id);
+        self.games_changed();
         tracing::info!(instance_id, "game gone");
         shell_protocol::send_game_gone(self, instance_id);
         let request = self.stage.game_gone(instance_id, Instant::now());
@@ -446,10 +451,11 @@ impl Hearth {
     /// presses reach it only while it has focus, except Guide and Quick,
     /// which always do; a release reaches it only after its press did.
     /// Controllers holding the same action count as one: the shell sees the
-    /// first press and the last release. `labels` are those of the
-    /// controller the input comes from, when it comes from one; the shell
-    /// is told of them before an input that reaches it.
-    pub fn shell_input(&mut self, input: ShellInput, labels: Option<ButtonLabels>) {
+    /// first press and the last release. `source` is the controller the
+    /// input comes from, when it comes from one: before an input that
+    /// reaches it, the shell is told of that controller's labels, and of the
+    /// controller itself if it is not the one before.
+    pub fn shell_input(&mut self, input: ShellInput, source: Option<InputSource>) {
         let forward = match input {
             ShellInput::Action {
                 action,
@@ -484,9 +490,12 @@ impl Hearth {
         if !forward {
             return;
         }
-        if let Some(labels) = labels_to_send(self.button_labels, labels) {
-            self.button_labels = labels;
-            shell_protocol::send_button_labels(self);
+        if let Some(source) = source {
+            if source.labels != self.button_labels {
+                self.button_labels = source.labels;
+                shell_protocol::send_button_labels(self);
+            }
+            self.controller_used(&source.device);
         }
         shell_protocol::send_input(self, input);
     }
@@ -541,42 +550,5 @@ impl Hearth {
                 self.queue_redraw(output);
             }
         }
-    }
-}
-
-/// The labels to tell the shell of before an input it receives: those of
-/// the input's controller, when they are known and not what the shell was
-/// told last.
-fn labels_to_send(current: ButtonLabels, incoming: Option<ButtonLabels>) -> Option<ButtonLabels> {
-    incoming.filter(|&labels| labels != current)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn other_labels_are_sent() {
-        assert_eq!(
-            labels_to_send(ButtonLabels::Position, Some(ButtonLabels::Xbox)),
-            Some(ButtonLabels::Xbox)
-        );
-        assert_eq!(
-            labels_to_send(ButtonLabels::Nintendo, Some(ButtonLabels::Position)),
-            Some(ButtonLabels::Position)
-        );
-    }
-
-    #[test]
-    fn the_same_labels_are_not_sent_again() {
-        assert_eq!(
-            labels_to_send(ButtonLabels::PlayStation, Some(ButtonLabels::PlayStation)),
-            None
-        );
-    }
-
-    #[test]
-    fn inputs_of_no_controller_keep_the_labels() {
-        assert_eq!(labels_to_send(ButtonLabels::Xbox, None), None);
     }
 }

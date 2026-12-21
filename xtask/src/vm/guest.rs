@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
-use super::scenario::{GAMES_CHECK_UNIT, Scenario};
+use super::scenario::{FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_UNIT, Scenario};
 
 /// 9p mount tag of the results share exported by QEMU.
 pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
@@ -56,12 +56,55 @@ Type=oneshot
 ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal=SIGABRT hearth-compositor.service
 ";
 
+/// System unit of the boot failure scenarios: a boot step that fails, in the initrd
+/// or after it, and starts emergency mode as a failed file system does.
+fn failure_unit(scenario: Scenario) -> String {
+    let (stage, condition) = if scenario == Scenario::InitrdFailure {
+        ("in the initrd", "/etc/initrd-release")
+    } else {
+        ("after the initrd", "!/etc/initrd-release")
+    };
+    format!(
+        "\
+[Unit]
+Description=Fail boot {stage} (VM {} scenario)
+ConditionPathExists={condition}
+OnFailure=emergency.target
+OnFailureJobMode=replace-irreversibly
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/false
+",
+        scenario.name()
+    )
+}
+
 /// 9p mount tag of the read-only payload share exported by QEMU.
 pub const PAYLOAD_MOUNT_TAG: &str = "hearth-payload";
 
 /// File the games scenario expects in the payload: the `hearth-games` systemd checks,
 /// built from the same Arch snapshot as the image.
 pub const GAMES_CHECK_BINARY: &str = "hearth-games-systemd";
+
+/// Files the controller scenario expects in the payload: the virtual gamepad, built from
+/// the same Arch snapshot as the image, and the recording it replays.
+const GAMEPAD_BINARY: &str = "hearth-test-gamepad";
+const GAMEPAD_RECORDING: &str = "every-control.rec";
+
+/// The files `scenario` needs in the payload; a scenario that needs none takes no
+/// payload.
+pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
+    match scenario {
+        Scenario::Games => &[GAMES_CHECK_BINARY],
+        Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
+        Scenario::Boot
+        | Scenario::Crash
+        | Scenario::InitrdFailure
+        | Scenario::SystemFailure
+        | Scenario::Rescue => &[],
+    }
+}
 
 const PAYLOAD_MOUNT_UNIT: &str = "\
 [Unit]
@@ -89,6 +132,22 @@ Before=hearth-session.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/install -D --mode=0755 /run/payload/hearth-games-systemd /var/lib/hearth-vm/hearth-games-systemd
+";
+
+/// System unit of the controller scenario: plugs a USB gamepad into the guest's dummy
+/// host controller once InputPlumber runs, and replays a recording through it.
+const GAMEPAD_UNIT_FILE: &str = "\
+[Unit]
+Description=Plug in a USB gamepad and replay a recording (VM controller scenario)
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/payload /sys/kernel/config
+Wants=inputplumber.service
+After=inputplumber.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
+ExecStart=/run/payload/hearth-test-gamepad /run/payload/every-control.rec
 ";
 
 /// User unit of the games scenario: runs the checks against the compositor once it is
@@ -148,7 +207,18 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
         ),
     ];
     match scenario {
-        Scenario::Boot => {}
+        Scenario::Boot | Scenario::Rescue => {}
+        Scenario::Controller => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                GAMEPAD_UNIT_FILE,
+            ),
+        ]),
+        Scenario::InitrdFailure | Scenario::SystemFailure => credentials.push(Credential::new(
+            format!("systemd.extra-unit.{FAILURE_UNIT}"),
+            failure_unit(scenario),
+        )),
         Scenario::Crash => {
             credentials.push(Credential::new(
                 "tmpfiles.extra",
@@ -175,8 +245,22 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
 /// Extra kernel command line arguments, handed to systemd-stub.
 pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
     let mut cmdline = format!("console=ttyS0 systemd.wants={RESULTS_SERVICE}");
-    if scenario == Scenario::Games {
-        let _ = write!(cmdline, " systemd.wants={PAYLOAD_SERVICE}");
+    match scenario {
+        // The initrd reads only `rd.` options for its own units.
+        Scenario::InitrdFailure => {
+            let _ = write!(cmdline, " rd.systemd.wants={FAILURE_UNIT}");
+        }
+        Scenario::SystemFailure => {
+            let _ = write!(cmdline, " systemd.wants={FAILURE_UNIT}");
+        }
+        Scenario::Rescue => cmdline.push_str(" systemd.unit=rescue.target"),
+        Scenario::Games => {
+            let _ = write!(cmdline, " systemd.wants={PAYLOAD_SERVICE}");
+        }
+        Scenario::Controller => {
+            let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
+        }
+        Scenario::Boot | Scenario::Crash => {}
     }
     for output in outputs {
         if let Some(orientation) = output.panel_orientation {
@@ -251,6 +335,41 @@ mod tests {
     }
 
     #[test]
+    fn kernel_cmdline_makes_boot_fail_only_in_failure_scenarios() {
+        let outputs = [parse("Virtual-1=1920x1080")];
+        assert!(
+            kernel_cmdline(Scenario::InitrdFailure, &outputs)
+                .contains(" rd.systemd.wants=hearth-vm-failure.service")
+        );
+        assert!(
+            kernel_cmdline(Scenario::SystemFailure, &outputs)
+                .contains(" systemd.wants=hearth-vm-failure.service")
+        );
+        assert!(
+            kernel_cmdline(Scenario::Rescue, &outputs).ends_with(" systemd.unit=rescue.target")
+        );
+        for scenario in [Scenario::Boot, Scenario::Crash, Scenario::Games] {
+            let cmdline = kernel_cmdline(scenario, &outputs);
+            assert!(
+                !cmdline.contains("failure") && !cmdline.contains("systemd.unit="),
+                "{cmdline}"
+            );
+        }
+    }
+
+    #[test]
+    fn failure_unit_runs_only_in_its_boot_stage() {
+        assert!(
+            failure_unit(Scenario::InitrdFailure)
+                .contains("\nConditionPathExists=/etc/initrd-release\n")
+        );
+        assert!(
+            failure_unit(Scenario::SystemFailure)
+                .contains("\nConditionPathExists=!/etc/initrd-release\n")
+        );
+    }
+
+    #[test]
     fn crash_tmpfiles_install_and_enable_the_crash_unit() {
         let tmpfiles = session_unit_tmpfiles(CRASH_SERVICE, CRASH_SERVICE_UNIT);
         let lines: Vec<&str> = tmpfiles.lines().collect();
@@ -301,6 +420,9 @@ mod tests {
         );
         assert!(PAYLOAD_MOUNT_UNIT.contains(&format!("What={PAYLOAD_MOUNT_TAG}\n")));
         assert!(PAYLOAD_SERVICE_UNIT.contains(&format!("/run/payload/{GAMES_CHECK_BINARY} ")));
+        assert!(GAMEPAD_UNIT_FILE.contains(&format!(
+            "ExecStart=/run/payload/{GAMEPAD_BINARY} /run/payload/{GAMEPAD_RECORDING}\n"
+        )));
         assert!(
             GAMES_CHECK_UNIT_FILE.contains(&format!("SyslogIdentifier={GAMES_CHECK_IDENTIFIER}\n"))
         );

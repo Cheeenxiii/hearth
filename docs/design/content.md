@@ -246,7 +246,7 @@ Description: "Press buttons and move the sticks: each value changes when the con
 - Only events of this controller change the page; other controllers keep navigating.
 - B leaves (pressing it proves it works) and returns to the controller row. The hints are "HOME Menu" and "B Back", in that order (primary action last). For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
 - Controller disconnected while open: the page returns to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
-- Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until then the page is not shipped.
+- Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until it is built the page is not shipped. The compositor grants raw input only while no game is open ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)): with a game open, a controller row has no chevron and opens nothing.
 
 ### Change player order
 

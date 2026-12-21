@@ -7,3 +7,9 @@ path = ["**"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 The Hearth Authors"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["image/inputplumber/patches/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "InputPlumber contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"

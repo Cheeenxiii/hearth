@@ -9,6 +9,7 @@ on:
       - "xtask/**"
       - "crates/**"
       - "tests/twins/**"
+      - "tests/gamepad/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/image.yml"
@@ -76,6 +77,14 @@ jobs:
             | jq --raw-output 'select(.profile.test and .target.name == "systemd") | .executable')
           install -D --mode=0755 "$executable" out/payload/hearth-games-systemd
 
+      - name: Build the virtual gamepad
+        id: gamepad
+        # Built against the image's Arch snapshot, so it runs on the image's libraries.
+        run: |
+          cargo build --package hearth-test-gamepad --release --locked
+          install -D --mode=0755 target/release/hearth-test-gamepad out/payload/hearth-test-gamepad
+          install -D --mode=0644 tests/gamepad/recordings/every-control.rec out/payload/every-control.rec
+
       - name: "VM: Steam Deck LCD"
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo --locked xtask vm --twin steam-deck-lcd
@@ -95,6 +104,22 @@ jobs:
       - name: "VM: compositor crash and recovery"
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario crash --label crash
+
+      - name: "VM: initrd failure restarts the machine"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario initrd-failure --label initrd-failure
+
+      - name: "VM: system failure restarts the machine"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario system-failure --label system-failure
+
+      - name: "VM: rescue mode restarts the machine"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario rescue --label rescue
+
+      - name: "VM: InputPlumber hands a USB gamepad to the compositor"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gamepad.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
 
       - name: "VM: game units"
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.checks.outcome == 'success' }}
