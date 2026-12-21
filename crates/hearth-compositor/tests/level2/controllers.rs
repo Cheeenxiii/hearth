@@ -1,0 +1,704 @@
+//! Controllers in the shell protocol (ADR 0019): the list and the player
+//! numbers, the order games see, the controller last used and the raw input
+//! of one controller, against the fake InputPlumber.
+
+use std::collections::BTreeMap;
+use std::thread;
+use std::time::Duration;
+
+use anyhow::ensure;
+use tempfile::TempDir;
+
+use crate::client::{
+    Action, Axis, Button, Client, ConnectionType, ControllerEvent, InputEvent, ShellEvent,
+};
+use crate::debug_report::{capabilities, report};
+use crate::harness::Compositor;
+use crate::inputplumber::{FakeInputPlumber, SystemBus};
+use crate::protocols::hearth_shell::hearth_controller_v1;
+use crate::scenario::{connect_game, show_home, start_shell};
+
+/// `InterceptMode` while the shell has focus, and for the controller whose
+/// raw input is read.
+const SHELL_MODE: u32 = 3;
+const TESTED_MODE: u32 = 1;
+
+/// How long to wait for a write that must not happen.
+const SETTLE: Duration = Duration::from_millis(300);
+
+/// A compositor on a private system bus with a fake InputPlumber.
+struct Rig {
+    compositor: Compositor,
+    plumber: FakeInputPlumber,
+    _bus: SystemBus,
+    _dir: TempDir,
+}
+
+impl Rig {
+    /// Starts the compositor with `controllers` controllers plugged, which
+    /// get the ids and indexes from 0.
+    fn start(controllers: u32) -> anyhow::Result<Rig> {
+        Rig::start_with(controllers, |_| Ok(()))
+    }
+
+    /// Like [`Rig::start`], after `prepare` ran on the fake InputPlumber
+    /// that the compositor then finds.
+    fn start_with(
+        controllers: u32,
+        prepare: impl FnOnce(&FakeInputPlumber) -> anyhow::Result<()>,
+    ) -> anyhow::Result<Rig> {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let mut plumber = FakeInputPlumber::start(&bus)?;
+        plumber.set_debug_capabilities(capabilities());
+        for _ in 0..controllers {
+            plumber.add_device()?;
+        }
+        prepare(&plumber)?;
+        let compositor = Compositor::start_with_bus(&["HDMI-A-1:1920x1080"], &bus)?;
+        compositor.wait_first_frame("HDMI-A-1")?;
+        let rig = Rig {
+            compositor,
+            plumber,
+            _bus: bus,
+            _dir: dir,
+        };
+        if controllers > 0 {
+            rig.wait_registered(controllers - 1)?;
+        }
+        Ok(rig)
+    }
+
+    /// Waits until the compositor has registered the controller `id`.
+    fn wait_registered(&self, id: u32) -> anyhow::Result<()> {
+        self.compositor
+            .wait_log(&format!("controller registered id={id} "))
+    }
+
+    /// The shell, with a home window so that controllers navigate.
+    fn shell(&self) -> anyhow::Result<Client> {
+        let mut shell = start_shell(&self.compositor)?;
+        show_home(&mut shell)?;
+        Ok(shell)
+    }
+
+    fn plug(&mut self) -> anyhow::Result<u32> {
+        self.plumber.add_device()
+    }
+}
+
+fn controller(id: u32, event: ControllerEvent) -> ShellEvent {
+    ShellEvent::Controller { id, event }
+}
+
+/// The controller events the shell has been told, in order.
+fn controller_events(shell: &Client) -> Vec<&ShellEvent> {
+    shell
+        .state
+        .shell_events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                ShellEvent::Controller { .. } | ShellEvent::ControllersDone
+            )
+        })
+        .collect()
+}
+
+/// The connected controllers as the shell was told of them, with their
+/// numbers, in player order.
+fn players(events: &[ShellEvent]) -> Vec<(u32, u32)> {
+    let mut numbers = BTreeMap::new();
+    for event in events {
+        match event {
+            ShellEvent::Controller {
+                id,
+                event: ControllerEvent::Player(number),
+            } => {
+                numbers.insert(*id, *number);
+            }
+            ShellEvent::Controller {
+                id,
+                event: ControllerEvent::Removed,
+            } => {
+                numbers.remove(id);
+            }
+            _ => {}
+        }
+    }
+    let mut players: Vec<(u32, u32)> = numbers.into_iter().collect();
+    players.sort_by_key(|&(_, number)| number);
+    players
+}
+
+/// Whether the last controller event the shell was told is the end of a
+/// group, so that the numbers are consistent.
+fn is_consistent(events: &[ShellEvent]) -> bool {
+    events
+        .iter()
+        .rev()
+        .find(|event| {
+            matches!(
+                event,
+                ShellEvent::Controller { .. } | ShellEvent::ControllersDone
+            )
+        })
+        .is_some_and(|event| *event == ShellEvent::ControllersDone)
+}
+
+fn done_count(shell: &Client) -> usize {
+    shell
+        .state
+        .shell_events
+        .iter()
+        .filter(|event| **event == ShellEvent::ControllersDone)
+        .count()
+}
+
+/// Waits until the shell is told that the controllers `expected`, as
+/// (id, number) in player order, are connected, and consistent.
+fn wait_players(shell: &mut Client, expected: &[(u32, u32)]) -> anyhow::Result<()> {
+    shell.wait_for(&format!("the players {expected:?}"), |state| {
+        is_consistent(&state.shell_events) && players(&state.shell_events) == expected
+    })
+}
+
+/// Waits until the shell has been told of `count` groups of changes.
+fn wait_done(shell: &mut Client, count: usize) -> anyhow::Result<()> {
+    shell.wait_for(&format!("{count} controllers_done events"), |state| {
+        state
+            .shell_events
+            .iter()
+            .filter(|event| **event == ShellEvent::ControllersDone)
+            .count()
+            >= count
+    })
+}
+
+/// The position of the first event of the shell that satisfies `matches`.
+fn position(shell: &Client, matches: impl Fn(&ShellEvent) -> bool) -> anyhow::Result<usize> {
+    shell
+        .state
+        .shell_events
+        .iter()
+        .position(matches)
+        .ok_or_else(|| anyhow::anyhow!("no such event among {:?}", shell.state.shell_events))
+}
+
+#[test]
+fn bind_lists_the_controllers_in_player_order_and_ends_with_done() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    let mut shell = start_shell(&rig.compositor)?;
+    shell.roundtrip()?;
+
+    let events: Vec<ShellEvent> = controller_events(&shell).into_iter().cloned().collect();
+    let name = |id: u32| ControllerEvent::Name(format!("Fake controller {id}"));
+    assert_eq!(
+        events,
+        [
+            controller(0, ControllerEvent::Created),
+            controller(0, name(0)),
+            controller(0, ControllerEvent::Connection(ConnectionType::Unknown)),
+            controller(0, ControllerEvent::Device(String::new())),
+            controller(0, ControllerEvent::Player(1)),
+            controller(1, ControllerEvent::Created),
+            controller(1, name(1)),
+            controller(1, ControllerEvent::Connection(ConnectionType::Unknown)),
+            controller(1, ControllerEvent::Device(String::new())),
+            controller(1, ControllerEvent::Player(2)),
+            ShellEvent::ControllersDone,
+        ]
+    );
+    let done = position(&shell, |event| *event == ShellEvent::ControllersDone)?;
+    let foreground = position(&shell, |event| matches!(event, ShellEvent::Foreground(_)))?;
+    ensure!(
+        done < foreground,
+        "controllers_done came after foreground: {:?}",
+        shell.state.shell_events
+    );
+    Ok(())
+}
+
+#[test]
+fn bind_without_controllers_ends_with_done() -> anyhow::Result<()> {
+    let rig = Rig::start(0)?;
+    let mut shell = start_shell(&rig.compositor)?;
+    shell.roundtrip()?;
+    assert_eq!(controller_events(&shell), [&ShellEvent::ControllersDone]);
+    Ok(())
+}
+
+#[test]
+fn a_controller_connecting_and_going_at_home_is_reported_with_the_renumbering() -> anyhow::Result<()>
+{
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1)])?;
+    let before = shell.state.shell_events.len();
+
+    assert_eq!(rig.plug()?, 1);
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    assert_eq!(
+        shell.state.shell_events[before..],
+        [
+            controller(1, ControllerEvent::Created),
+            controller(1, ControllerEvent::Name("Fake controller 1".to_owned())),
+            controller(1, ControllerEvent::Connection(ConnectionType::Unknown)),
+            controller(1, ControllerEvent::Device(String::new())),
+            controller(1, ControllerEvent::Player(2)),
+            ShellEvent::ControllersDone,
+        ]
+    );
+
+    let before = shell.state.shell_events.len();
+    rig.plumber.remove_device(0)?;
+    wait_players(&mut shell, &[(1, 1)])?;
+    assert_eq!(
+        shell.state.shell_events[before..],
+        [
+            controller(0, ControllerEvent::Removed),
+            controller(1, ControllerEvent::Player(1)),
+            ShellEvent::ControllersDone,
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_hole_is_kept_during_a_game_and_filled_by_the_next_controller() -> anyhow::Result<()> {
+    let mut rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    let _game = connect_game(&mut shell, "game-a")?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    let before = shell.state.shell_events.len();
+
+    rig.plumber.remove_device(0)?;
+    wait_players(&mut shell, &[(1, 2)])?;
+    assert_eq!(
+        shell.state.shell_events[before..],
+        [
+            controller(0, ControllerEvent::Removed),
+            ShellEvent::ControllersDone,
+        ]
+    );
+
+    rig.plug()?;
+    wait_players(&mut shell, &[(2, 1), (1, 2)])
+}
+
+#[test]
+fn numbers_close_up_when_the_last_game_goes() -> anyhow::Result<()> {
+    let mut rig = Rig::start(3)?;
+    let mut shell = rig.shell()?;
+    let game_a = connect_game(&mut shell, "game-a")?;
+    let game_b = connect_game(&mut shell, "game-b")?;
+    wait_players(&mut shell, &[(0, 1), (1, 2), (2, 3)])?;
+    rig.plumber.remove_device(0)?;
+    wait_players(&mut shell, &[(1, 2), (2, 3)])?;
+
+    drop(game_a);
+    shell.wait_shell_event("the first game to go", |event| {
+        *event == ShellEvent::GameGone("game-a".to_owned())
+    })?;
+    assert_eq!(players(&shell.state.shell_events), [(1, 2), (2, 3)]);
+
+    let before = shell.state.shell_events.len();
+    drop(game_b);
+    wait_players(&mut shell, &[(1, 1), (2, 2)])?;
+    assert_eq!(
+        shell.state.shell_events[before..]
+            .iter()
+            .filter(|event| matches!(event, ShellEvent::Controller { .. }))
+            .cloned()
+            .collect::<Vec<_>>(),
+        [
+            controller(1, ControllerEvent::Player(1)),
+            controller(2, ControllerEvent::Player(2)),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn set_player_order_renumbers_answers_and_writes_the_order() -> anyhow::Result<()> {
+    let rig = Rig::start(3)?;
+    rig.plumber.wait_order_writes(1)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2), (2, 3)])?;
+    let before = shell.state.shell_events.len();
+
+    shell.set_player_order(&[2, 0])?;
+    wait_players(&mut shell, &[(2, 1), (0, 2), (1, 3)])?;
+    assert_eq!(
+        shell.state.shell_events[before..],
+        [
+            controller(2, ControllerEvent::Player(1)),
+            controller(0, ControllerEvent::Player(2)),
+            controller(1, ControllerEvent::Player(3)),
+            ShellEvent::ControllersDone,
+        ]
+    );
+    rig.plumber.wait_order(&[2, 0, 1])?;
+    assert_eq!(rig.plumber.order_writes().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn unknown_and_repeated_ids_in_an_order_are_ignored() -> anyhow::Result<()> {
+    let rig = Rig::start(3)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2), (2, 3)])?;
+
+    shell.set_player_order(&[9, 1, 1, 7])?;
+    wait_players(&mut shell, &[(1, 1), (0, 2), (2, 3)])?;
+    rig.plumber.wait_order(&[1, 0, 2])
+}
+
+#[test]
+fn an_order_that_changes_nothing_is_still_answered_and_written() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    rig.plumber.wait_order_writes(1)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    let done = done_count(&shell);
+
+    shell.set_player_order(&[0, 1])?;
+    wait_done(&mut shell, done + 1)?;
+    rig.plumber.wait_order_writes(2)?;
+    assert_eq!(rig.plumber.order_writes().last(), Some(&vec![0, 1]));
+    Ok(())
+}
+
+#[test]
+fn a_second_controller_at_home_writes_the_order_once() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1)])?;
+    thread::sleep(SETTLE);
+    assert!(rig.plumber.order_writes().is_empty());
+
+    rig.plug()?;
+    rig.plumber.wait_order(&[0, 1])?;
+    thread::sleep(SETTLE);
+    assert_eq!(rig.plumber.order_writes(), [vec![0, 1]]);
+    Ok(())
+}
+
+#[test]
+fn no_order_is_written_during_a_game_but_one_when_the_last_game_goes() -> anyhow::Result<()> {
+    let mut rig = Rig::start(2)?;
+    rig.plumber.wait_order_writes(1)?;
+    let mut shell = rig.shell()?;
+    let game = connect_game(&mut shell, "game-a")?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+
+    rig.plug()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2), (2, 3)])?;
+    rig.plumber.remove_device(0)?;
+    wait_players(&mut shell, &[(1, 2), (2, 3)])?;
+    thread::sleep(SETTLE);
+    assert_eq!(rig.plumber.order_writes().len(), 1);
+
+    drop(game);
+    rig.plumber.wait_order(&[1, 2])?;
+    thread::sleep(SETTLE);
+    assert_eq!(rig.plumber.order_writes().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn a_restarted_shell_sees_the_same_ids_and_numbers() -> anyhow::Result<()> {
+    let rig = Rig::start(3)?;
+    let mut shell = rig.shell()?;
+    shell.set_player_order(&[2])?;
+    let expected = [(2, 1), (0, 2), (1, 3)];
+    wait_players(&mut shell, &expected)?;
+
+    drop(shell);
+    rig.compositor.wait_log("shell gone")?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &expected)
+}
+
+#[test]
+fn the_active_controller_is_told_before_the_action_and_only_when_it_changes() -> anyhow::Result<()>
+{
+    let rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    rig.plumber.wait_mode(0, SHELL_MODE)?;
+    rig.plumber.wait_mode(1, SHELL_MODE)?;
+
+    for _ in 0..2 {
+        rig.plumber.emit_intercepted(1, "ui_accept", 1.0)?;
+        rig.plumber.emit_intercepted(1, "ui_accept", 0.0)?;
+    }
+    rig.plumber.emit_intercepted(0, "ui_back", 1.0)?;
+    rig.plumber.emit_intercepted(0, "ui_back", 0.0)?;
+    shell.wait_shell_event("back released", |event| {
+        *event == action(Action::Back, false)
+    })?;
+
+    let trace: Vec<&ShellEvent> = shell
+        .state
+        .shell_events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                ShellEvent::Action { .. }
+                    | ShellEvent::Controller {
+                        event: ControllerEvent::Active,
+                        ..
+                    }
+            )
+        })
+        .collect();
+    assert_eq!(
+        trace,
+        [
+            &controller(1, ControllerEvent::Active),
+            &action(Action::Accept, true),
+            &action(Action::Accept, false),
+            &action(Action::Accept, true),
+            &action(Action::Accept, false),
+            &controller(0, ControllerEvent::Active),
+            &action(Action::Back, true),
+            &action(Action::Back, false),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_restarted_shell_is_told_which_controller_is_active() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    rig.plumber.wait_mode(1, SHELL_MODE)?;
+    rig.plumber.emit_intercepted(1, "ui_accept", 1.0)?;
+    shell.wait_shell_event("accept", |event| *event == action(Action::Accept, true))?;
+
+    drop(shell);
+    rig.compositor.wait_log("shell gone")?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    let events: Vec<ShellEvent> = controller_events(&shell).into_iter().cloned().collect();
+    let active = events
+        .iter()
+        .position(|event| *event == controller(1, ControllerEvent::Active))
+        .ok_or_else(|| anyhow::anyhow!("no active event in {events:?}"))?;
+    assert_eq!(
+        events[active - 1],
+        controller(1, ControllerEvent::Player(2))
+    );
+    assert_eq!(events[active + 1], ShellEvent::ControllersDone);
+    Ok(())
+}
+
+#[test]
+fn start_input_reads_one_controller_and_leaves_the_others_navigating() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    rig.plumber.wait_mode(0, SHELL_MODE)?;
+    rig.plumber.wait_mode(1, SHELL_MODE)?;
+
+    shell.start_input(1)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_mode(1, TESTED_MODE)?;
+    rig.plumber.wait_debug_target(1)?;
+    assert_eq!(rig.plumber.mode(0), SHELL_MODE);
+
+    rig.plumber.emit_intercepted(0, "ui_accept", 1.0)?;
+    shell.wait_shell_event("accept of the other controller", |event| {
+        *event == action(Action::Accept, true)
+    })?;
+
+    rig.plumber.emit_report(
+        1,
+        &report(&[Button::South, Button::DpadUp], &[(Axis::LeftX, 1.0)]),
+    )?;
+    shell.wait_for("the first report", |state| {
+        state.input_events.contains(&InputEvent::Axis {
+            axis: Axis::LeftX,
+            value: 1.0,
+        })
+    })?;
+    rig.plumber.emit_report(1, &report(&[], &[]))?;
+    shell.wait_for("the release", |state| {
+        state.input_events.contains(&InputEvent::Axis {
+            axis: Axis::LeftX,
+            value: 0.0,
+        })
+    })?;
+    for (button, pressed) in [
+        (Button::South, true),
+        (Button::DpadUp, true),
+        (Button::South, false),
+        (Button::DpadUp, false),
+    ] {
+        ensure!(
+            shell
+                .state
+                .input_events
+                .contains(&InputEvent::Button { button, pressed }),
+            "no {button:?} {pressed} in {:?}",
+            shell.state.input_events
+        );
+    }
+
+    // The tested controller sends no action, but guide still arrives.
+    rig.plumber.emit(1, "ui_accept", 1.0)?;
+    rig.plumber.emit_intercepted(1, "ui_guide", 1.0)?;
+    shell.wait_shell_event("guide of the tested controller", |event| {
+        *event == action(Action::Guide, true)
+    })?;
+    assert_eq!(
+        shell
+            .state
+            .shell_events
+            .iter()
+            .filter(|event| **event == action(Action::Accept, true))
+            .count(),
+        1
+    );
+
+    shell.destroy_input()?;
+    rig.plumber.wait_mode(1, SHELL_MODE)?;
+    rig.plumber.wait_no_debug_targets()
+}
+
+#[test]
+fn start_input_is_refused_while_a_game_is_connected() -> anyhow::Result<()> {
+    let rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    let _game = connect_game(&mut shell, "game-a")?;
+    rig.plumber.wait_mode(0, SHELL_MODE)?;
+
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })?;
+    thread::sleep(SETTLE);
+    assert!(rig.plumber.debug_targets().is_empty());
+    assert_eq!(rig.plumber.mode(0), SHELL_MODE);
+    Ok(())
+}
+
+#[test]
+fn the_stream_ends_when_a_game_connects() -> anyhow::Result<()> {
+    let rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+
+    let _game = connect_game(&mut shell, "game-a")?;
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })?;
+    rig.plumber.wait_mode(0, SHELL_MODE)?;
+    rig.plumber.wait_no_debug_targets()
+}
+
+#[test]
+fn the_stream_ends_when_its_controller_goes() -> anyhow::Result<()> {
+    let mut rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    shell.start_input(1)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(1)?;
+
+    rig.plumber.remove_device(1)?;
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })?;
+    wait_players(&mut shell, &[(0, 1)])?;
+    rig.plumber.wait_no_debug_targets()?;
+    assert_eq!(rig.plumber.mode(0), SHELL_MODE);
+    Ok(())
+}
+
+#[test]
+fn a_request_on_a_removed_controller_is_harmless() -> anyhow::Result<()> {
+    let mut rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    rig.plumber.remove_device(1)?;
+    wait_players(&mut shell, &[(0, 1)])?;
+
+    shell.start_input(1)?;
+    shell.roundtrip()?;
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })?;
+    shell.destroy_controller(1)?;
+    rig.compositor.check_alive()?;
+    assert!(rig.plumber.debug_targets().is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_stream_ends_when_inputplumber_restarts() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+
+    rig.plumber.restart()?;
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })?;
+    wait_players(&mut shell, &[(1, 1)])?;
+
+    shell.start_input(1)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)
+}
+
+#[test]
+fn a_second_stream_is_a_protocol_error() -> anyhow::Result<()> {
+    let rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.start_input(0)?;
+
+    let error = shell.expect_protocol_error()?;
+    ensure!(
+        error.object_interface == "hearth_controller_v1"
+            && error.code == hearth_controller_v1::Error::InputActive as u32,
+        "unexpected error {error:?}"
+    );
+    rig.compositor.check_alive()
+}
+
+#[test]
+fn the_order_asked_for_during_a_stream_is_written_when_it_ends() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    rig.plumber.wait_order_writes(1)?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+
+    shell.set_player_order(&[1, 0])?;
+    wait_players(&mut shell, &[(1, 1), (0, 2)])?;
+    thread::sleep(SETTLE);
+    assert_eq!(rig.plumber.order_writes().len(), 1);
+
+    shell.destroy_input()?;
+    rig.plumber.wait_order(&[1, 0])?;
+    assert_eq!(rig.plumber.order_writes().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn a_debug_target_left_by_an_earlier_compositor_is_stopped() -> anyhow::Result<()> {
+    let rig = Rig::start_with(1, |plumber| plumber.leave_debug_target().map(drop))?;
+    rig.plumber.wait_no_debug_targets()
+}
+
+fn action(action: Action, pressed: bool) -> ShellEvent {
+    ShellEvent::Action { action, pressed }
+}
