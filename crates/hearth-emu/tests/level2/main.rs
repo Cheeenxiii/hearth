@@ -478,7 +478,7 @@ fn settings_written_while_paused_change_the_paused_picture() -> anyhow::Result<(
     let game = session.launch()?;
     let client = game.connect()?;
     session.capture_until(has_black_bars)?;
-    ensure!(client.surround()? == "black" && client.sharpness()? == "sharp");
+    ensure!(client.surround()? == "black" && client.picture()? == "sharp");
     ensure!(!client.fill_screen()?);
 
     client.pause()?;
@@ -521,8 +521,8 @@ fn soft_filtering_blends_the_edges_of_source_pixels() -> anyhow::Result<()> {
     let sharp = session.capture_until(shows_the_game)?;
     ensure!(near_edge(&sharp) == RED, "sharp is {:?}", near_edge(&sharp));
 
-    client.set_sharpness("soft")?;
-    ensure!(client.sharpness()? == "soft");
+    client.set_picture("soft")?;
+    ensure!(client.picture()? == "soft");
     let soft = session.capture_until(|f| near_edge(f)[1] > 20)?;
     ensure!(
         near_edge(&soft)[1] > 20,
@@ -542,8 +542,8 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
     session.capture_until(has_black_bars)?;
 
     for refused in [
-        client.set_sharpness("crisp"),
-        client.set_sharpness("Sharp"),
+        client.set_picture("crisp"),
+        client.set_picture("Sharp"),
         client.set_surround("blur"),
         client.set_surround(""),
     ] {
@@ -553,10 +553,10 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
             "{refused:?}"
         );
     }
-    ensure!(client.sharpness()? == "sharp" && client.surround()? == "black");
+    ensure!(client.picture()? == "sharp" && client.surround()? == "black");
     ensure!(has_black_bars(&session.capture()?));
 
-    client.set_sharpness("sharp")?;
+    client.set_picture("sharp")?;
     client.set_surround("black")?;
     client.set_fill_screen(false)?;
     Ok(())

@@ -34,7 +34,7 @@ use crate::control::{Control, State, Status};
 use crate::input::Gamepads;
 use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
-use crate::video::{PictureSettings, Sharpness, Surround};
+use crate::video::{Picture, PictureSettings, Surround};
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
@@ -58,9 +58,9 @@ struct Cli {
     #[arg(long, value_name = "DIR")]
     save_dir: PathBuf,
 
-    /// How the picture is filtered when it is scaled.
+    /// How the game's pixels are drawn.
     #[arg(long, value_enum, default_value_t)]
-    sharpness: Sharpness,
+    picture: Picture,
 
     /// What fills the screen around the picture.
     #[arg(long, value_enum, default_value_t)]
@@ -181,7 +181,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     );
 
     let picture = PictureSettings {
-        sharpness: cli.sharpness,
+        picture: cli.picture,
         surround: cli.surround,
         fill_screen: cli.fill_screen,
     };

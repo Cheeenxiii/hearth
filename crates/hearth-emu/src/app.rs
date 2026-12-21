@@ -315,14 +315,14 @@ impl App {
         match request.command() {
             Command::Pause => self.pause(),
             Command::Resume => self.resume(),
-            Command::Sharpness(sharpness) => {
-                self.change_picture(|picture| picture.sharpness = sharpness);
+            Command::Picture(picture) => {
+                self.change_picture(|settings| settings.picture = picture);
             }
             Command::Surround(surround) => {
-                self.change_picture(|picture| picture.surround = surround);
+                self.change_picture(|settings| settings.surround = surround);
             }
             Command::FillScreen(fill_screen) => {
-                self.change_picture(|picture| picture.fill_screen = fill_screen);
+                self.change_picture(|settings| settings.fill_screen = fill_screen);
             }
             Command::Vibration(vibration) => self.host.gamepads.set_vibration(vibration),
         }

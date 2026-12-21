@@ -6,7 +6,7 @@ pub mod layout;
 mod renderer;
 mod settings;
 
-pub use self::settings::{PictureSettings, Sharpness, Surround};
+pub use self::settings::{Picture, PictureSettings, Surround};
 
 use anyhow::Context as _;
 use wayland_client::protocol::wl_surface::WlSurface;

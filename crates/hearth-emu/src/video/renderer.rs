@@ -14,7 +14,7 @@ use glow::HasContext as _;
 use super::fill::Fill;
 use crate::libretro::{Frame, PixelFormat};
 use crate::video::layout::{self, Rect};
-use crate::video::{PictureSettings, Sharpness, Surround};
+use crate::video::{Picture, PictureSettings, Surround};
 
 const VERTEX_SHADER: &str = r"#version 300 es
 uniform vec2 crop;
@@ -259,12 +259,12 @@ impl Renderer {
                 saturate(picture.width),
                 saturate(picture.height),
             );
-            let prescale = match settings.sharpness {
-                Sharpness::Sharp => (
+            let prescale = match settings.picture {
+                Picture::Sharp => (
                     (picture.width / size.0).max(1) as f32,
                     (picture.height / size.1).max(1) as f32,
                 ),
-                Sharpness::Soft => SOFT,
+                Picture::Soft | Picture::Original => SOFT,
             };
             scene.draw(gl, texture, size, prescale, (1.0, 1.0));
         }
