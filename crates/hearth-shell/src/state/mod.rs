@@ -33,9 +33,9 @@ pub use notices::{MAX_NOTICES, NOTICE_MS, Notice, NoticeKind, Notices, Subject};
 pub const SPINNER_AFTER_MS: u64 = 1000;
 /// Once shown, the spinner stays at least this long.
 pub const SPINNER_MINIMUM_MS: u64 = 500;
-/// logind powers off on a power key press held this long
-/// (`HandlePowerKeyLongPress`); a shorter press puts the console to sleep.
-pub const POWER_LONG_PRESS_MS: u64 = 5000;
+/// After waking, the first action received this soon is swallowed: it is
+/// the press that woke the console.
+pub const WAKE_SWALLOW_MS: u64 = 500;
 
 /// A held direction repeats after `REPEAT_DELAY_MS`, then every
 /// `REPEAT_INTERVAL_MS`, and every `REPEAT_FAST_INTERVAL_MS` once held for
@@ -108,7 +108,8 @@ pub enum Direction {
 pub enum Input {
     Pressed(Action),
     Released(Action),
-    /// `hearth_shell_v1.system_key` for the power key.
+    /// `hearth_shell_v1.system_key` for the power key. Its long press
+    /// belongs to logind, which powers off without the shell.
     PowerKey {
         pressed: bool,
     },
@@ -167,8 +168,8 @@ pub enum Effect {
     /// The open game came to the front for the first time: its session
     /// counts as play, recorded in the library when it ends.
     GameShown,
-    /// logind `Suspend`. The shell pauses a game when logind announces
-    /// the sleep, whoever asked for it.
+    /// logind `Suspend`, where logind can suspend. The shell pauses a game
+    /// when logind announces the sleep, whoever asked for it.
     Suspend,
     /// Releases the sleep inhibitor, after the game effects issued before
     /// it: the system may suspend.
@@ -343,6 +344,20 @@ pub struct RecoveredGame {
     pub paused: bool,
 }
 
+/// Where the console is in a sleep (`docs/design/lifecycle.md`, "Sleep and
+/// wake").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sleep {
+    Awake,
+    /// From logind's announcement of the sleep until the wake: actions are
+    /// ignored and notices wait.
+    Asleep,
+    /// Woken; the first action before `swallow_until_ms` is swallowed.
+    Woken {
+        swallow_until_ms: u64,
+    },
+}
+
 /// A spinner that has shown on a game's tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SpinnerShown {
@@ -397,7 +412,9 @@ pub struct Shell {
     held: Option<Held>,
     /// HOME acts on a release that follows its press.
     guide_pressed: bool,
-    power_pressed_ms: Option<u64>,
+    /// The power key acts on a release that follows its press.
+    power_pressed: bool,
+    sleep: Sleep,
     now_ms: u64,
 }
 
@@ -420,7 +437,8 @@ impl Shell {
             notices: Notices::default(),
             held: None,
             guide_pressed: false,
-            power_pressed_ms: None,
+            power_pressed: false,
+            sleep: Sleep::Awake,
             now_ms: 0,
         }
     }
@@ -563,6 +581,11 @@ impl Shell {
         if !self.screen.takes_input() {
             self.held = None;
         }
+        // Notices that arrive while asleep wait for the wake, and show for
+        // their full time from then.
+        if self.sleep != Sleep::Asleep {
+            self.notices.show_waiting(self.now_ms);
+        }
         self.home.clamp(self.recent().len(), self.library.len());
         effects
     }
@@ -596,7 +619,9 @@ impl Shell {
             Input::GameExited(exit) => self.ended(Some(exit)),
             Input::GoingToSleep => self.going_to_sleep(),
             Input::Woke => {
-                self.notices.show_waiting(self.now_ms);
+                self.sleep = Sleep::Woken {
+                    swallow_until_ms: self.now_ms + WAKE_SWALLOW_MS,
+                };
                 vec![Effect::DelaySleep]
             }
             Input::SleepFailed => {
@@ -608,7 +633,23 @@ impl Shell {
         }
     }
 
+    /// Whether a press or release is ignored: while asleep, and the first
+    /// one within `WAKE_SWALLOW_MS` of waking.
+    fn swallowed(&mut self) -> bool {
+        match self.sleep {
+            Sleep::Awake => false,
+            Sleep::Asleep => true,
+            Sleep::Woken { swallow_until_ms } => {
+                self.sleep = Sleep::Awake;
+                self.now_ms < swallow_until_ms
+            }
+        }
+    }
+
     fn pressed(&mut self, action: Action) -> Vec<Effect> {
+        if self.swallowed() {
+            return Vec::new();
+        }
         match action {
             Action::Guide => {
                 self.guide_pressed = true;
@@ -628,6 +669,9 @@ impl Shell {
     }
 
     fn released(&mut self, action: Action) -> Vec<Effect> {
+        if self.swallowed() {
+            return Vec::new();
+        }
         if action == Action::Guide {
             return if std::mem::take(&mut self.guide_pressed) {
                 self.act(Act::Home, false)
@@ -644,16 +688,20 @@ impl Shell {
         Vec::new()
     }
 
+    /// A short press asks for sleep. A long press is logind's: it powers
+    /// off before the key is released, and the sleep asked for then is
+    /// refused as already under way.
     fn power_key(&mut self, pressed: bool) -> Vec<Effect> {
-        if pressed {
-            self.power_pressed_ms = Some(self.now_ms);
+        if self.swallowed() {
             return Vec::new();
         }
-        match self.power_pressed_ms.take() {
-            Some(since) if self.now_ms.saturating_sub(since) < POWER_LONG_PRESS_MS => {
-                vec![Effect::Suspend]
-            }
-            _ => Vec::new(),
+        if pressed {
+            self.power_pressed = true;
+            Vec::new()
+        } else if std::mem::take(&mut self.power_pressed) {
+            vec![Effect::Suspend]
+        } else {
+            Vec::new()
         }
     }
 
@@ -667,6 +715,9 @@ impl Shell {
             Screen::Home { .. } | Screen::HomeMenu { .. } => Vec::new(),
         };
         self.held = None;
+        self.guide_pressed = false;
+        self.power_pressed = false;
+        self.sleep = Sleep::Asleep;
         self.notices.withdraw();
         effects.push(Effect::AllowSleep);
         effects

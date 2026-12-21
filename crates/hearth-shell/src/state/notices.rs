@@ -74,7 +74,8 @@ pub struct Notice {
 ///
 /// Every notice so far is of the failure class: a new one waits while
 /// three are shown, and shows when one of them expires, its time counted
-/// from then.
+/// from then. Pushed notices wait until [`Notices::show_waiting`], which
+/// the shell calls while the console is awake.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notices {
     shown: Vec<Notice>,
@@ -94,15 +95,12 @@ impl Notices {
             waiting.0 = kind;
         } else {
             self.waiting.push_back((kind, subject));
-            self.show_waiting(now_ms);
         }
     }
 
-    /// Removes the notices whose time is up and shows those waiting in
-    /// their place.
+    /// Removes the notices whose time is up.
     pub fn expire(&mut self, now_ms: u64) {
         self.shown.retain(|notice| notice.expires_ms > now_ms);
-        self.show_waiting(now_ms);
     }
 
     /// Withdraws the notices shown, as before sleep; those waiting stay.
@@ -142,6 +140,18 @@ mod tests {
 
     use super::*;
 
+    /// A notice pushed while the console is awake.
+    fn push(notices: &mut Notices, kind: NoticeKind, subject: Subject, now_ms: u64) {
+        notices.push(kind, subject, now_ms);
+        notices.show_waiting(now_ms);
+    }
+
+    /// A tick while the console is awake.
+    fn expire(notices: &mut Notices, now_ms: u64) {
+        notices.expire(now_ms);
+        notices.show_waiting(now_ms);
+    }
+
     fn subjects(notices: &Notices) -> Vec<Subject> {
         notices
             .as_slice()
@@ -154,7 +164,12 @@ mod tests {
     fn a_fourth_notice_waits_and_shows_for_its_full_time() {
         let mut notices = Notices::default();
         for game in 0..4 {
-            notices.push(NoticeKind::Crashed, Subject::Game(game), game as u64 * 1000);
+            push(
+                &mut notices,
+                NoticeKind::Crashed,
+                Subject::Game(game),
+                game as u64 * 1000,
+            );
         }
         assert_eq!(
             subjects(&notices),
@@ -162,27 +177,37 @@ mod tests {
             "at most three, newest first; the fourth waits"
         );
         assert_eq!(notices.next_expiry_ms(), Some(NOTICE_MS));
-        notices.expire(NOTICE_MS);
+        expire(&mut notices, NOTICE_MS);
         assert_eq!(
             subjects(&notices),
             [Subject::Game(3), Subject::Game(2), Subject::Game(1)]
         );
-        notices.expire(2000 + NOTICE_MS);
+        expire(&mut notices, 2000 + NOTICE_MS);
         assert_eq!(notices.next_expiry_ms(), Some(2 * NOTICE_MS));
-        notices.expire(2 * NOTICE_MS);
+        expire(&mut notices, 2 * NOTICE_MS);
         assert_eq!(notices.next_expiry_ms(), None);
     }
 
     #[test]
     fn a_notice_about_the_same_subject_replaces_the_one_shown() {
         let mut notices = Notices::default();
-        notices.push(NoticeKind::Crashed, Subject::Game(4), 0);
-        notices.push(NoticeKind::SleepFailed, Subject::Console, 1000);
-        notices.push(NoticeKind::StartFailed, Subject::Game(4), 2000);
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(4), 0);
+        push(
+            &mut notices,
+            NoticeKind::SleepFailed,
+            Subject::Console,
+            1000,
+        );
+        push(
+            &mut notices,
+            NoticeKind::StartFailed,
+            Subject::Game(4),
+            2000,
+        );
         assert_eq!(subjects(&notices), [Subject::Console, Subject::Game(4)]);
         assert_eq!(notices.as_slice()[1].kind, NoticeKind::StartFailed);
         assert_eq!(notices.next_expiry_ms(), Some(1000 + NOTICE_MS));
-        notices.expire(1000 + NOTICE_MS);
+        expire(&mut notices, 1000 + NOTICE_MS);
         assert_eq!(
             notices.next_expiry_ms(),
             Some(2000 + NOTICE_MS),
@@ -194,11 +219,11 @@ mod tests {
     fn a_notice_about_a_waiting_subject_replaces_it() {
         let mut notices = Notices::default();
         for game in 0..3 {
-            notices.push(NoticeKind::Crashed, Subject::Game(game), 0);
+            push(&mut notices, NoticeKind::Crashed, Subject::Game(game), 0);
         }
-        notices.push(NoticeKind::Crashed, Subject::Game(7), 0);
-        notices.push(NoticeKind::DisplayLost, Subject::Game(7), 0);
-        notices.expire(NOTICE_MS);
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(7), 0);
+        push(&mut notices, NoticeKind::DisplayLost, Subject::Game(7), 0);
+        expire(&mut notices, NOTICE_MS);
         assert_eq!(subjects(&notices), [Subject::Game(7)]);
         assert_eq!(notices.as_slice()[0].kind, NoticeKind::DisplayLost);
     }
@@ -207,7 +232,7 @@ mod tests {
     fn withdrawn_notices_leave_the_waiting_ones() {
         let mut notices = Notices::default();
         for game in 0..4 {
-            notices.push(NoticeKind::Crashed, Subject::Game(game), 0);
+            push(&mut notices, NoticeKind::Crashed, Subject::Game(game), 0);
         }
         notices.withdraw();
         assert_eq!(notices.next_expiry_ms(), None);

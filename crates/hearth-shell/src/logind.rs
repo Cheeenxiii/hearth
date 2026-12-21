@@ -15,6 +15,9 @@ use crate::state::Input;
 const DESTINATION: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
+/// logind's error for a sleep or power off asked while another is under
+/// way.
+const OPERATION_IN_PROGRESS: &str = "org.freedesktop.login1.OperationInProgress";
 
 /// Takes a delay inhibitor for sleep; sleep waits for it, up to logind's
 /// `InhibitDelayMaxSec`, until the descriptor is closed.
@@ -37,12 +40,40 @@ pub async fn delay_sleep() -> zbus::Result<OwnedFd> {
     reply.body().deserialize()
 }
 
-/// Asks logind to suspend the system, as the user of the active session.
-pub async fn suspend() -> zbus::Result<()> {
+/// logind's answer to a request for sleep.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Suspend {
+    /// The system is going to sleep.
+    Started,
+    /// `CanSuspend` did not answer `yes`; its answer.
+    Unavailable(String),
+    /// A sleep or a power off is already under way, such as logind's own
+    /// on a long press of the power key.
+    UnderWay,
+}
+
+/// Asks logind to suspend the system, as the user of the active session,
+/// where `CanSuspend` answers `yes` (`docs/design/lifecycle.md`,
+/// "Availability").
+pub async fn suspend() -> zbus::Result<Suspend> {
     let bus = Connection::system().await?;
-    bus.call_method(Some(DESTINATION), PATH, Some(MANAGER), "Suspend", &(false,))
+    let reply = bus
+        .call_method(Some(DESTINATION), PATH, Some(MANAGER), "CanSuspend", &())
         .await?;
-    Ok(())
+    let answer: String = reply.body().deserialize()?;
+    if answer != "yes" {
+        return Ok(Suspend::Unavailable(answer));
+    }
+    match bus
+        .call_method(Some(DESTINATION), PATH, Some(MANAGER), "Suspend", &(false,))
+        .await
+    {
+        Ok(_) => Ok(Suspend::Started),
+        Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == OPERATION_IN_PROGRESS => {
+            Ok(Suspend::UnderWay)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Reports logind's `PrepareForSleep` as `GoingToSleep` and `Woke` until

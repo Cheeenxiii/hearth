@@ -1089,12 +1089,10 @@ fn the_power_key_only_asks_for_sleep() -> TestResult {
     );
     assert_eq!(console.screen(), &Screen::Playing, "sleep has not begun");
 
-    console.input(Input::PowerKey { pressed: true });
-    console.now += POWER_LONG_PRESS_MS;
     assert_eq!(
         console.input(Input::PowerKey { pressed: false }),
         [],
-        "logind powers off on a long press"
+        "a release without its press"
     );
     Ok(())
 }
@@ -1124,6 +1122,7 @@ fn sleep_cancels_a_launch_and_leaves_home_as_it_is() -> TestResult {
     assert_eq!(console.input(Input::GoingToSleep), [Effect::AllowSleep]);
     assert_eq!(console.screen(), &home());
     console.input(Input::Woke);
+    console.now += WAKE_SWALLOW_MS;
 
     console.focus_in_library(3);
     console.press(Action::Accept);
@@ -1132,6 +1131,78 @@ fn sleep_cancels_a_launch_and_leaves_home_as_it_is() -> TestResult {
         [Effect::StopGame, Effect::AllowSleep]
     );
     assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
+fn home_wakes_the_console_without_opening_the_menu() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.play(0, UNIT);
+    console.input(Input::GoingToSleep);
+    console.press(Action::Back);
+    assert_eq!(console.screen(), &menu_over_game(), "asleep, nothing acts");
+    console.now += 10_000;
+    console.input(Input::Woke);
+    console.now += 300;
+    assert_eq!(console.press(Action::Guide), [], "the press that woke");
+    assert_eq!(console.screen(), &menu_over_game());
+    console.now += 100;
+    assert_eq!(
+        console.press(Action::Guide),
+        [Effect::ResumeGame, Effect::UnmapMenu]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_power_key_wakes_the_console_without_sleeping_again() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    assert_eq!(console.input(Input::PowerKey { pressed: true }), []);
+    assert_eq!(
+        console.input(Input::PowerKey { pressed: false }),
+        [],
+        "its press was swallowed"
+    );
+    console.now += WAKE_SWALLOW_MS;
+    console.input(Input::PowerKey { pressed: true });
+    assert_eq!(
+        console.input(Input::PowerKey { pressed: false }),
+        [Effect::Suspend]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_action_late_after_waking_acts() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    console.now += WAKE_SWALLOW_MS;
+    console.press(Action::Accept);
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
+fn a_notice_that_arrives_while_asleep_shows_on_waking() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.play(0, UNIT);
+    console.input(Input::GoingToSleep);
+    console.exit(Exit::Crashed(Termination::Unknown), UNIT);
+    console.wait(NOTICE_MS);
+    assert_eq!(console.notices(), [], "it waits for the wake");
+    assert_eq!(console.shell.next_deadline_ms(), None);
+    console.input(Input::Woke);
+    assert_eq!(console.notices(), [(NoticeKind::Crashed, 0)]);
+    assert_eq!(
+        console.shell.next_deadline_ms(),
+        Some(console.now + NOTICE_MS),
+        "its full time, from the wake"
+    );
     Ok(())
 }
 

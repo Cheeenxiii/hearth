@@ -34,7 +34,7 @@ pub enum Command {
     Stop,
     /// The game came to the front: its session counts as play.
     Shown,
-    /// logind `Suspend`.
+    /// logind `Suspend`, where logind can suspend.
     Suspend,
     /// Releases the sleep inhibitor: the system may suspend.
     AllowSleep,
@@ -260,9 +260,18 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::Suspend => {
-                if let Err(error) = logind::suspend().await {
-                    error!(%error, "cannot put the console to sleep");
-                    (self.report)(Input::SleepFailed);
+                match logind::suspend().await {
+                    Ok(logind::Suspend::Started) => {}
+                    Ok(logind::Suspend::Unavailable(answer)) => {
+                        info!(answer, "the console cannot sleep");
+                    }
+                    Ok(logind::Suspend::UnderWay) => {
+                        info!("a sleep or power off is already under way");
+                    }
+                    Err(error) => {
+                        error!(%error, "cannot put the console to sleep");
+                        (self.report)(Input::SleepFailed);
+                    }
                 }
                 false
             }
