@@ -34,13 +34,19 @@ pub fn run(args: &Args) -> Result<()> {
     let cores = Core::load_all(&repo_root().join("cores"))?;
     match &args.command {
         Command::Check => {
+            let annotate = std::env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true");
             for core in &cores {
                 for file in &core.recipe.unverified {
-                    println!(
-                        "warning: {}: {} is compiled in and its licence is unverified",
+                    let message = format!(
+                        "{}: {} is compiled in and its licence is unverified",
                         core.name,
                         file.display()
                     );
+                    if annotate {
+                        println!("::warning file=cores/{}/recipe.toml::{message}", core.name);
+                    } else {
+                        println!("warning: {message}");
+                    }
                 }
             }
             println!("{} cores checked", cores.len());

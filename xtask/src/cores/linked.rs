@@ -22,6 +22,10 @@ const ALLOWED: &[&str] = &[
 ];
 
 /// Fails unless every library `library` links against is in [`ALLOWED`].
+///
+/// The check covers dynamic dependencies only (`DT_NEEDED`): a library linked
+/// statically is part of the core's own code and is covered by its recipe's
+/// licence, and one opened with `dlopen` at run time is not seen.
 pub fn check(library: &Path) -> Result<()> {
     let bytes =
         std::fs::read(library).with_context(|| format!("failed to read {}", library.display()))?;
@@ -57,6 +61,11 @@ fn needed(bytes: &[u8]) -> Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    use anyhow::ensure;
+
     use super::*;
 
     #[test]
@@ -64,6 +73,65 @@ mod tests {
         let bytes = std::fs::read(std::env::current_exe()?)?;
         assert!(needed(&bytes)?.iter().any(|name| name == "libc.so.6"));
         Ok(())
+    }
+
+    /// Builds with the C compiler a shared library named `soname` and a second
+    /// one, `core.so`, that links against it.
+    fn core_linking_against(directory: &Path, soname: &str) -> Result<PathBuf> {
+        let cc = |args: &[&str]| -> Result<()> {
+            let status = Command::new("cc")
+                .args(args)
+                .current_dir(directory)
+                .status()?;
+            ensure!(status.success(), "cc {args:?} failed with {status}");
+            Ok(())
+        };
+        std::fs::write(
+            directory.join("dependency.c"),
+            "int dependency(void) { return 1; }\n",
+        )?;
+        std::fs::write(
+            directory.join("core.c"),
+            "int dependency(void);\nint core(void) { return dependency(); }\n",
+        )?;
+        let soname_flag = format!("-Wl,-soname,{soname}");
+        cc(&[
+            "-shared",
+            "-fPIC",
+            &soname_flag,
+            "dependency.c",
+            "-o",
+            soname,
+        ])?;
+        cc(&[
+            "-shared",
+            "-fPIC",
+            "core.c",
+            "-L.",
+            &format!("-l:{soname}"),
+            "-o",
+            "core.so",
+        ])?;
+        Ok(directory.join("core.so"))
+    }
+
+    #[test]
+    fn a_core_linking_an_unlisted_library_is_refused_with_its_name() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let core = core_linking_against(directory.path(), "libunlisted.so.7")?;
+        let error = check(&core).err().map(|error| format!("{error:#}"));
+        assert!(
+            error.is_some_and(|error| error.contains("libunlisted.so.7")),
+            "the library is not named"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_core_linking_only_listed_libraries_is_accepted() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let core = core_linking_against(directory.path(), "libm.so.6")?;
+        check(&core)
     }
 
     #[test]

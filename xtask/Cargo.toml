@@ -18,5 +18,8 @@ spdx = "0.13"
 toml.workspace = true
 vsock.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true
