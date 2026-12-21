@@ -10,10 +10,9 @@
 //! commit. The 240x160 picture is shown at 5x on the 1280x800 output,
 //! centred: source pixel (x, y) covers screen pixels from (40 + 5x, 5y).
 
-mod game_client;
-mod harness;
-mod pipewire;
-mod shell;
+#[path = "../support/mod.rs"]
+mod support;
+mod test_core;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -23,8 +22,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, ensure};
 use rustix::process::Signal;
 
-use crate::harness::{Frame, Session, wait_until};
-use crate::pipewire::{dominant_frequency, rms};
+use crate::support::harness::{self, Frame, Session, wait_until};
+use crate::support::pipewire::{dominant_frequency, rms};
+use crate::test_core::TestGames as _;
 
 /// Scenarios share a few CPU cores with software rendering and real-time
 /// audio; one at a time keeps their timing meaningful.

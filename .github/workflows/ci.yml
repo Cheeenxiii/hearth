@@ -50,6 +50,53 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - run: cargo xtask cores check
+
+  cores:
+    name: Libretro cores (level 2)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            pkg-config libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
+            libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
+            libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev \
+            libegl-mesa0 libgl1-mesa-dri \
+            pipewire pipewire-bin wireplumber dbus dbus-daemon \
+            g++ make cmake git python3
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # A core is built by the runner image's toolchain. `ImageOS` and
+      # `ImageVersion` are in the runner's environment, not in the `env` context.
+      - name: Identify the runner image
+        id: image
+        run: |
+          : "${ImageOS:?}" "${ImageVersion:?}"
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      # Only the libraries are cached: the installed manifests and licence
+      # files are not tested, and a cache hit must not serve stale ones. The
+      # engine manifests the tests read come from the repository.
+      - name: Restore the built cores
+        id: cores
+        uses: actions/cache@v4
+        with:
+          path: target/cores/usr/lib/libretro
+          key: cores-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.image }}-${{ hashFiles('cores/*/recipe.toml', 'xtask/src/**', 'xtask/Cargo.toml', 'Cargo.lock') }}
+      - name: Build the cores
+        if: steps.cores.outputs.cache-hit != 'true'
+        run: cargo xtask cores build --destdir target/cores
+      # The harness runs the compositor binary of target/debug.
+      - run: cargo build -p hearth-compositor --locked
+      # The `cores` target has `test = false`, which `--all-targets` skips.
+      - run: cargo clippy -p hearth-emu --test cores --locked -- -D warnings
+      - name: Run the cores in the game host
+        run: HEARTH_CORES_DIR=$PWD/target/cores/usr/lib/libretro cargo test -p hearth-emu --test cores --locked
 
   games-systemd:
     name: Game units under a systemd user manager

@@ -1,7 +1,7 @@
 //! A private system bus and a fake InputPlumber serving it.
 //!
 //! The fake implements the part of InputPlumber's D-Bus API the compositor
-//! uses (ADR 0011, 0021), as `src/` of InputPlumber 0.86.1 behaves, except
+//! uses (ADR 0011, 0023), as `src/` of InputPlumber 0.86.1 behaves, except
 //! for one pinned fix:
 //!
 //! - its bus name, an object manager, and composite devices with a writable
@@ -12,7 +12,7 @@
 //!   `TargetDevices` no longer lists it and the device's next suspension
 //!   works. This is the behaviour of the InputPlumber Hearth pins in its
 //!   image, not of 0.86.1, which leaves the dead target in the device's maps
-//!   and fails the next suspension (ADR 0021). The manager answers the stop
+//!   and fails the next suspension (ADR 0023). The manager answers the stop
 //!   before the object leaves the bus, as the object goes with the target's
 //!   task;
 //! - D-Bus targets emitting `InputEvent`;

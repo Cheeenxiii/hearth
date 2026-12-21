@@ -1,5 +1,6 @@
 //! Developer tasks for the Hearth repository, run as `cargo xtask <command>`.
 
+mod cores;
 mod image;
 mod test_rom;
 mod vm;
@@ -20,6 +21,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Task {
+    /// Check and build the libretro cores.
+    Cores(cores::Args),
     /// Build the bootable disk image with mkosi.
     Image(image::Args),
     /// Build the Game Boy Advance test ROM.
@@ -31,6 +34,7 @@ enum Task {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
+        Task::Cores(args) => cores::run(&args),
         Task::Image(args) => image::run(&args),
         Task::TestRom => test_rom::run(),
         Task::Vm(args) => vm::run(&args),

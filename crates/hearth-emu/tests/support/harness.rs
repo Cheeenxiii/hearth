@@ -1,5 +1,5 @@
-//! Harness for the level 2 scenarios: the real `hearth-emu` binary, with the
-//! test core, on the real `hearth-compositor` headless engine and a private
+//! Harness for the level 2 and cores scenarios: the real `hearth-emu` binary,
+//! with a core, on the real `hearth-compositor` headless engine and a private
 //! PipeWire graph, all in one runtime directory.
 
 use std::fs::{self, File};
@@ -8,7 +8,7 @@ use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,9 +16,9 @@ use anyhow::{Context, bail, ensure};
 use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 
-use crate::game_client::GameClient;
-use crate::pipewire::PipeWire;
-use crate::shell::{GameSocket, Shell};
+use super::game_client::GameClient;
+use super::pipewire::PipeWire;
+use super::shell::{GameSocket, Shell};
 
 /// Upper bound for anything the binaries are asked to do.
 pub const TIMEOUT: Duration = Duration::from_secs(15);
@@ -28,41 +28,20 @@ const POLL: Duration = Duration::from_millis(20);
 pub const OUTPUT: &str = "eDP-1";
 pub const OUTPUT_SIZE: (u32, u32) = (1280, 800);
 
-/// Contents the test core accepts.
-pub const CONTENT: &[u8] = b"HEARTH-TEST content";
-
-/// The test core, built once per test run.
-fn test_core() -> anyhow::Result<&'static Path> {
-    static CORE: OnceLock<Result<PathBuf, String>> = OnceLock::new();
-    CORE.get_or_init(|| build_test_core().map_err(|e| format!("{e:#}")))
-        .as_deref()
-        .map_err(|e| anyhow::anyhow!("cannot build the test core: {e}"))
+/// What `hearth-emu` is started with, as an engine manifest would: the core,
+/// the system, the game file and the options.
+pub struct Launch<'a> {
+    pub core: &'a Path,
+    pub system: &'a str,
+    /// The game file's name; its extension tells a core what the file is.
+    pub file_name: &'a str,
+    pub content: &'a [u8],
+    /// Command line arguments between the fixed ones and the game file.
+    pub options: &'a [&'a str],
 }
 
-fn build_test_core() -> anyhow::Result<PathBuf> {
-    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/level2/test_core.c");
-    let output = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hearth_test_core.so");
-    let compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
-    let status = Command::new(compiler)
-        .args([
-            "-std=c11",
-            "-D_DEFAULT_SOURCE",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-O2",
-        ])
-        .args(["-shared", "-fPIC", "-o"])
-        .arg(&output)
-        .arg(source)
-        .arg("-lm")
-        .status()
-        .context("cannot run the C compiler")?;
-    ensure!(status.success(), "the C compiler failed: {status}");
-    Ok(output)
-}
-
-/// `hearth-compositor`, built by `cargo test --workspace` next to this test.
+/// `hearth-compositor`, built next to this test by `cargo test --workspace`,
+/// or by `cargo build -p hearth-compositor`.
 fn compositor_binary() -> anyhow::Result<PathBuf> {
     let test = std::env::current_exe()?;
     let profile = test
@@ -72,7 +51,7 @@ fn compositor_binary() -> anyhow::Result<PathBuf> {
     let binary = profile.join("hearth-compositor");
     ensure!(
         binary.exists(),
-        "{} is missing: run the level 2 tests with `cargo test --workspace`",
+        "{} is missing: build it with `cargo build -p hearth-compositor`",
         binary.display()
     );
     Ok(binary)
@@ -150,27 +129,13 @@ impl Session {
         Ok(dir)
     }
 
-    pub fn launch(&self) -> anyhow::Result<Game> {
-        self.launch_with(CONTENT)
-    }
-
-    /// Starts the game host as its unit would, with `content` as the game.
-    pub fn launch_with(&self, content: &[u8]) -> anyhow::Result<Game> {
-        self.spawn(content, &[])
-    }
-
-    /// Starts the game host with `options` on its command line, as the
-    /// manifest's placeholders would give them.
-    pub fn launch_with_options(&self, options: &[&str]) -> anyhow::Result<Game> {
-        self.spawn(CONTENT, options)
-    }
-
-    fn spawn(&self, content: &[u8], options: &[&str]) -> anyhow::Result<Game> {
+    /// Starts the game host as its unit would.
+    pub fn start_game(&self, launch: &Launch<'_>) -> anyhow::Result<Game> {
         let dir = tempfile::Builder::new()
             .prefix("unit")
             .tempdir_in(self.dir.path())?;
-        let game = dir.path().join("game.test");
-        fs::write(&game, content)?;
+        let game = dir.path().join(launch.file_name);
+        fs::write(&game, launch.content)?;
         let runtime = dir.path().join("run");
         fs::create_dir(&runtime)?;
         let instance_id = dir
@@ -185,10 +150,10 @@ impl Session {
         let log = dir.path().join("game.log");
         let child = Command::new(env!("CARGO_BIN_EXE_hearth-emu"))
             .arg("--core")
-            .arg(test_core()?)
-            .args(["--system", "gba", "--save-dir"])
+            .arg(launch.core)
+            .args(["--system", launch.system, "--save-dir"])
             .arg(self.save_dir()?)
-            .args(options)
+            .args(launch.options)
             .arg(&game)
             .env("XDG_RUNTIME_DIR", self.dir.path())
             .env("WAYLAND_DISPLAY", wayland.path())

@@ -1,0 +1,77 @@
+//! The level 2 test core (`test_core.c`) and how games are launched with it.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+use anyhow::{Context, ensure};
+
+use crate::support::harness::{Game, Launch, Session};
+
+/// Contents the test core accepts.
+const CONTENT: &[u8] = b"HEARTH-TEST content";
+
+/// Launches games with the test core, as a game of the Game Boy Advance.
+pub trait TestGames {
+    fn launch(&self) -> anyhow::Result<Game>;
+    /// Starts the game host with `content` as the game.
+    fn launch_with(&self, content: &[u8]) -> anyhow::Result<Game>;
+    /// Starts the game host with `options` on its command line, as the
+    /// manifest's placeholders would give them.
+    fn launch_with_options(&self, options: &[&str]) -> anyhow::Result<Game>;
+}
+
+impl TestGames for Session {
+    fn launch(&self) -> anyhow::Result<Game> {
+        self.launch_with(CONTENT)
+    }
+
+    fn launch_with(&self, content: &[u8]) -> anyhow::Result<Game> {
+        launch(self, content, &[])
+    }
+
+    fn launch_with_options(&self, options: &[&str]) -> anyhow::Result<Game> {
+        launch(self, CONTENT, options)
+    }
+}
+
+fn launch(session: &Session, content: &[u8], options: &[&str]) -> anyhow::Result<Game> {
+    session.start_game(&Launch {
+        core: test_core()?,
+        system: "gba",
+        file_name: "game.test",
+        content,
+        options,
+    })
+}
+
+/// The test core, built once per test run.
+fn test_core() -> anyhow::Result<&'static Path> {
+    static CORE: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    CORE.get_or_init(|| build_test_core().map_err(|e| format!("{e:#}")))
+        .as_deref()
+        .map_err(|e| anyhow::anyhow!("cannot build the test core: {e}"))
+}
+
+fn build_test_core() -> anyhow::Result<PathBuf> {
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/level2/test_core.c");
+    let output = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hearth_test_core.so");
+    let compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
+    let status = Command::new(compiler)
+        .args([
+            "-std=c11",
+            "-D_DEFAULT_SOURCE",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-O2",
+        ])
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&output)
+        .arg(source)
+        .arg("-lm")
+        .status()
+        .context("cannot run the C compiler")?;
+    ensure!(status.success(), "the C compiler failed: {status}");
+    Ok(output)
+}

@@ -96,6 +96,18 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario crash --label crash
 
+      - name: "VM: initrd failure restarts the machine"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario initrd-failure --label initrd-failure
+
+      - name: "VM: system failure restarts the machine"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario system-failure --label system-failure
+
+      - name: "VM: rescue mode restarts the machine"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario rescue --label rescue
+
       - name: "VM: game units"
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.checks.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 300

@@ -1,6 +1,6 @@
 //! `hearth_controller_v1` and `hearth_controller_input_v1`: the controllers
 //! the shell is told of, their player numbers and the raw input of one of
-//! them (ADR 0021).
+//! them (ADR 0023).
 
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};

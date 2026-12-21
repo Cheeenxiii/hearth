@@ -18,9 +18,10 @@ use sha2::{Digest, Sha256};
 use tracing::{info, warn};
 
 use crate::catalog::Catalog;
+use crate::cover::ArtFormat;
 use crate::interrupt::{Interrupt, Interruption};
 use crate::library::{Error, Game, Installed, Library, Result, lock, sync_dir};
-use crate::package::{self, ArtFormat, COVER_LIMIT, PackageError};
+use crate::package::{self, Archive, Package, PackageError};
 use crate::scan::{Candidate, NotImported, Reason, Source};
 
 /// Space an import always leaves free on the console's storage, in bytes, so that games
@@ -175,48 +176,34 @@ impl Library {
         let game_file = staging.path.join(format!("game.{}", format.extension));
         let fail = |failure: CopyFailure| failure.at(source, interrupt);
 
-        let (copied, package_title, cover) = match &candidate.source {
+        let (copied, cover) = match &candidate.source {
             Source::File { .. } => {
+                let cover = install_cover(candidate, None, &staging.path).map_err(fail)?;
                 let mut file =
                     File::open(source).map_err(|error| fail(CopyFailure::Read(error)))?;
                 let copied = copy(&mut file, &game_file, candidate.size(), interrupt, progress)
                     .map_err(fail)?;
-                (copied, None, None)
+                (copied, cover)
             }
-            Source::ZipEntry { entry, .. } => {
+            Source::ZipEntry { entry: game, .. }
+            | Source::Package {
+                package: Package { game, .. },
+                ..
+            } => {
                 let mut archive = package::open(source).map_err(|error| fail(error.into()))?;
+                let cover =
+                    install_cover(candidate, Some(&mut archive), &staging.path).map_err(fail)?;
                 let mut file = archive
-                    .by_index(entry.index)
+                    .by_index(game.index)
                     .map_err(|error| fail(package::from_zip(error).into()))?;
                 let copied =
-                    copy(&mut file, &game_file, entry.size, interrupt, progress).map_err(fail)?;
-                (copied, None, None)
+                    copy(&mut file, &game_file, game.size, interrupt, progress).map_err(fail)?;
+                (copied, cover)
             }
-            Source::Package { package, .. } => {
-                let mut archive = package::open(source).map_err(|error| fail(error.into()))?;
-                if let Some((index, art)) = package.cover {
-                    let file = archive
-                        .by_index(index)
-                        .map_err(|error| fail(package::from_zip(error).into()))?;
-                    write_cover(file, art, &staging.path).map_err(fail)?;
-                }
-                let mut file = archive
-                    .by_index(package.game.index)
-                    .map_err(|error| fail(package::from_zip(error).into()))?;
-                let copied = copy(
-                    &mut file,
-                    &game_file,
-                    package.game.size,
-                    interrupt,
-                    progress,
-                )
-                .map_err(fail)?;
-                (
-                    copied,
-                    Some(package.title.as_str()),
-                    package.cover.map(|(_, art)| art),
-                )
-            }
+        };
+        let package_title = match &candidate.source {
+            Source::Package { package, .. } => Some(package.title.as_str()),
+            Source::File { .. } | Source::ZipEntry { .. } => None,
         };
 
         let id = GameId::from_digest(copied.sha256);
@@ -302,7 +289,7 @@ enum CopyFailure {
     Read(io::Error),
     /// The source is malformed or not supported.
     Package(PackageError),
-    /// The source gave fewer or more bytes than announced, or a cover is invalid.
+    /// The source gave fewer or more bytes than announced.
     Damaged,
     /// The console's storage refused the write.
     Write(io::Error),
@@ -381,20 +368,34 @@ fn copy(
     })
 }
 
-/// Writes a package's cover after checking its size and signature.
-fn write_cover(reader: impl Read, art: ArtFormat, staging: &Path) -> Result<(), CopyFailure> {
-    let mut bytes = Vec::new();
-    reader
-        .take(COVER_LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(CopyFailure::Read)?;
-    if bytes.len() as u64 > COVER_LIMIT || !art.matches(&bytes) {
-        return Err(CopyFailure::Damaged);
-    }
-    let path = staging.join(format!("cover.{}", art.extension()));
+/// Writes the candidate's cover into `staging`, reading it from `archive` when it is an
+/// entry of it. A package's own cover must be valid; an image beside a game that cannot
+/// be used is left out, and the game imported without it.
+fn install_cover(
+    candidate: &Candidate,
+    archive: Option<&mut Archive>,
+    staging: &Path,
+) -> Result<Option<ArtFormat>, CopyFailure> {
+    let Some(cover) = &candidate.cover else {
+        return Ok(None);
+    };
+    let bytes = match cover.read(candidate.path(), archive) {
+        Ok(bytes) => bytes,
+        Err(error) if cover.declared => return Err(error.into()),
+        Err(error) => {
+            warn!(
+                path = %candidate.path().display(),
+                %error,
+                "importing a game without the image beside it"
+            );
+            return Ok(None);
+        }
+    };
+    let path = staging.join(format!("cover.{}", cover.art.extension()));
     let mut file = File::create_new(path).map_err(CopyFailure::Write)?;
     file.write_all(&bytes).map_err(CopyFailure::Write)?;
-    file.sync_all().map_err(CopyFailure::Write)
+    file.sync_all().map_err(CopyFailure::Write)?;
+    Ok(Some(cover.art))
 }
 
 fn is_storage_full(error: &io::Error) -> bool {
