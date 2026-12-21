@@ -164,11 +164,11 @@ EVENTS = [
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("display-disconnected", [SHELL], target=HOME_MENU, when="playing",
                 effect="a display the game uses disconnects: the game pauses; notice Display disconnected"),
-    GlobalEvent("drive-removed", [SHELL], when="not copy-running",
+    GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; an import or update state on the stack acts with its own event:drive-removed "
                        "action instead"),
-    GlobalEvent("drive-removed", [SHELL], target="Notice", when="copy-running",
-                effect="the copy that runs with Import off the stack stops as when the drive is removed mid-copy; "
+    GlobalEvent("drive-removed", [SHELL], target="Notice", when="copy-running, copy-drive, not import-on-stack",
+                effect="the copy stops as when the drive is removed mid-copy; "
                        "notice USB drive removed · <n> of <total> games imported"),
     GlobalEvent("update-ready", [SHELL], target="Notice",
                 effect="Settings > System > System update shows Ready with its Restart row"),
@@ -228,7 +228,7 @@ def import_entry(on, hint, when=None, copying=True, effect=None, **kw):
     def enter(target, *conds, note=None):
         added = []
         for cond in filter(None, conds):
-            (atom, value), = atoms(cond)
+            (atom, value), = atoms(cond)  # a branch condition is a single atom
             if known.get(atom, value) != value:
                 return []
             if atom not in known:

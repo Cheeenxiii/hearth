@@ -62,7 +62,8 @@ CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "ho
               "sleep-available", "battery-low", "several-drives", "no-internal-drive", "drive-mounted",
               "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
               "focused-row-confirmed", "presser-focused", "long-list", "values-changed", "no-games", "more-than-row",
-              "orphan-saves", "request-pending", "connecting", "section-has-focusable-row", "read-drive"}
+              "orphan-saves", "request-pending", "connecting", "section-has-focusable-row", "read-drive",
+              "copy-drive", "import-on-stack"}
 IMPLIES = {"drive-with-games": {"drive-mounted"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -345,6 +346,8 @@ class Graph:
         """What the node and the phase decide about the conditions of navigation.md#schema."""
         f = {"first-boot": phase == "first-boot", "installer": phase == "installer",
              "playing": i == self.playing, "home-menu-open": i == self.home_menu}
+        if self.nodes[i].get("flow") == "Import":
+            f["import-on-stack"] = True
         if i in self.meta["writes"]:
             f["write-in-progress"] = True
         elif phase != "shell":
@@ -354,18 +357,26 @@ class Graph:
         return f
 
     def applies(self, g, i):
-        """A global event applies to every node of its phases where its condition can hold, except
-        overlays, its own target, a node whose `admits` does not name an event that opens a layer or a screen,
-        and the places where the node handles the event with an action of its own: that action replaces the
-        global one only where its own condition holds."""
+        """A global event applies to every node of its phases, except overlays, its own target, a node whose
+        `admits` does not name an event that opens a layer or a screen, and where the node handles the event with
+        an action of its own. It applies if some assignment of the atoms of its `when` and of those own actions'
+        `when`s, consistent with the node's facts and IMPLIES, satisfies its `when` and none of theirs."""
         n, t = self.nodes[i], g.get("target")
         if is_overlay(n) or i == t:
             return False
         if "admits" in n and t and not is_overlay(self.nodes[t]) and g["event"] not in n["admits"]:
             return False
-        own = [a for a in self.actions(i) if a["button"] == "event:" + g["event"]]
-        return any(holds(g.get("when"), f) is not False and all(holds(a.get("when"), f) is not True for a in own)
-                   for f in (self.facts(i, p) for p in phases(n) if p in g["phases"]))
+        own = [a.get("when") for a in self.actions(i) if a["button"] == "event:" + g["event"]]
+        names = sorted({atom for when in [g.get("when"), *own] for atom, _ in atoms(when)})
+        for phase in (p for p in phases(n) if p in g["phases"]):
+            facts = self.facts(i, phase)
+            free = [name for name in names if name not in facts]
+            for values in itertools.product((True, False), repeat=len(free)):
+                case = {**facts, **dict(zip(free, values))}
+                if (all(case.get(other, True) for atom, on in case.items() if on for other in IMPLIES.get(atom, ()))
+                        and holds(g.get("when"), case) and not any(holds(when, case) for when in own)):
+                    return True
+        return False
 
     def system_layers(self):
         """The nodes that HOME or a global event opens over the place: they stay on top when a node's own
