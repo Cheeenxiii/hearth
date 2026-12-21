@@ -240,6 +240,7 @@ pub fn run(player_data: PathBuf) -> anyhow::Result<bool> {
         run.cooperative().await;
         run.uncooperative().await;
         run.stubborn().await;
+        run.killed().await;
         run.failed_save().await;
         run.failed_start().await;
         run.abandoned_start().await;
@@ -656,6 +657,25 @@ impl Run {
         }
         .await;
         self.record("stop-guaranteed", stopped);
+        self.clean_up();
+    }
+
+    /// A kill ends a game without thawing it first.
+    async fn killed(&mut self) {
+        let outcome = async {
+            let game = self.start(&[]).await.map_err(fail)?;
+            self.pause_with(&game, PausedSave::Written).await?;
+            game.kill().await.map_err(fail)?;
+            match within(Duration::from_secs(3), game.ended())
+                .await?
+                .map_err(fail)?
+            {
+                Exit::Crashed(Termination::Signal(9)) => self.no_unit_left(),
+                exit => Err(format!("exit {exit:?}")),
+            }
+        }
+        .await;
+        self.record("kill-frozen", outcome);
         self.clean_up();
     }
 
