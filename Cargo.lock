@@ -1177,6 +1177,7 @@ dependencies = [
  "png",
  "rustix 1.1.6",
  "sd-notify",
+ "serde",
  "smithay",
  "smithay-drm-extras",
  "tempfile",
@@ -1215,6 +1216,7 @@ dependencies = [
  "futures-util",
  "glow",
  "hearth-games",
+ "hearth-test-save",
  "inotify",
  "khronos-egl",
  "libc",
@@ -1319,6 +1321,7 @@ dependencies = [
  "clap",
  "evdev",
  "rustix 1.1.6",
+ "serde_json",
 ]
 
 [[package]]
@@ -1329,6 +1332,20 @@ dependencies = [
  "async-io",
  "zbus 5.19.0",
 ]
+
+[[package]]
+name = "hearth-test-library"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hearth-games",
+ "hearth-library",
+]
+
+[[package]]
+name = "hearth-test-save"
+version = "0.0.0"
 
 [[package]]
 name = "heck"
@@ -3307,6 +3324,7 @@ dependencies = [
  "hearth-games",
  "hearth-library",
  "hearth-test-inputplumber",
+ "hearth-test-save",
  "png",
  "serde",
  "serde_json",

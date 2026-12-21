@@ -27,12 +27,13 @@
 //!   but the D-Bus one, debug targets included, 200 ms per target (scaled
 //!   down), waits, and resumes the devices one by one in that order. A
 //!   resumed device stops the targets attached during its suspension whose
-//!   type it did not have before, and creates its targets again, by type, at
-//!   new paths;
+//!   type it did not have before, and creates its targets again, by type;
 //! - debug targets the manager creates, attaches and stops: their
 //!   `InputCapabilityReport` is the empty header until, a moment after the
 //!   attachment, the fake publishes the capabilities and announces them,
-//!   as InputPlumber does from its polling loop; they emit `InputReport`.
+//!   as InputPlumber does from its polling loop; they emit `InputReport`. A
+//!   new target takes the lowest free path, that of a stopped one included.
+//!   A stop of an unknown path is answered like any other.
 //!
 //! Every mode and order write is recorded, and so is the order the virtual
 //! gamepads were created in, so scenarios observe what the compositor asked
@@ -60,7 +61,7 @@
 //! mode `3` counts a gamepad's volume buttons as gamepad events. A device
 //! starts in mode `0`, also unverified.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -188,6 +189,8 @@ impl ModeState {
 
 /// A debug target the manager created.
 struct DebugTarget {
+    /// Tells it from the targets that had the same path before it.
+    serial: u32,
     /// The device it is attached to, if it is.
     device: Option<u32>,
     /// Its `InputCapabilityReport`: the empty header until published.
@@ -228,6 +231,10 @@ struct State {
     listing_held: bool,
     /// Whether a listing waits for its release.
     listing_blocked: bool,
+    /// How many of the next reads of `GamepadOrder` fail.
+    failing_order_reads: u32,
+    /// Whether the replies to the creation of debug targets wait.
+    creation_replies_held: bool,
     /// Every order written to `GamepadOrder`, oldest first, with the
     /// devices it names.
     order_writes: Vec<Vec<u32>>,
@@ -239,8 +246,12 @@ struct State {
     reorderings: u32,
     /// The debug targets, by object path.
     debug_targets: BTreeMap<String, DebugTarget>,
+    /// The paths of stopped debug targets whose object is still on the bus,
+    /// which no new target takes.
+    leaving_debug_targets: BTreeSet<String>,
     /// The capability report new debug targets publish once attached.
     capabilities: Vec<u8>,
+    /// How many debug targets have been created: the serial of the next one.
     next_debug_target: u32,
     next_gamepad: u32,
 }
@@ -373,8 +384,13 @@ struct Manager {
 #[zbus::interface(name = "org.shadowblip.InputManager")]
 impl Manager {
     #[zbus(property)]
-    fn gamepad_order(&self) -> Vec<String> {
-        self.shared.lock().order_property.clone()
+    fn gamepad_order(&self) -> fdo::Result<Vec<String>> {
+        let mut state = self.shared.lock();
+        if state.failing_order_reads > 0 {
+            state.failing_order_reads -= 1;
+            return Err(fdo::Error::AccessDenied("not authorized".to_owned()));
+        }
+        Ok(state.order_property.clone())
     }
 
     /// Stores the list as given and answers; the devices it names are then
@@ -413,7 +429,8 @@ impl Manager {
         if kind != "debug" {
             return Err(fdo::Error::InvalidArgs(format!("no target kind {kind}")));
         }
-        let path = new_debug_target(&self.shared);
+        let path = new_debug_target(&self.shared)
+            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
         server
             .at(
                 path.as_str(),
@@ -423,6 +440,9 @@ impl Manager {
                 },
             )
             .await?;
+        while self.shared.lock().creation_replies_held {
+            async_io::Timer::after(POLL).await;
+        }
         Ok(path)
     }
 
@@ -452,13 +472,15 @@ impl Manager {
         {
             let mut state = self.shared.lock();
             if state.debug_targets.remove(&target).is_none() {
-                return Err(fdo::Error::InvalidArgs(format!("no target {target}")));
+                return Ok(());
             }
+            state.leaving_debug_targets.insert(target.clone());
             for targets in state.targets.values_mut() {
                 targets.attached.retain(|attached| *attached != target);
             }
         }
         let connection = zbus::blocking::Connection::from(connection.clone());
+        let shared = self.shared.clone();
         thread::spawn(move || {
             thread::sleep(OBJECT_REMOVAL_DELAY);
             if let Err(error) = connection
@@ -467,28 +489,34 @@ impl Manager {
             {
                 eprintln!("the fake InputPlumber cannot remove {target}: {error}");
             }
+            shared.lock().leaving_debug_targets.remove(&target);
         });
         Ok(())
     }
 }
 
-/// Registers a debug target in the state, which no object serves yet.
-fn new_debug_target(shared: &Shared) -> String {
+/// Registers a debug target in the state, which no object serves yet, at the
+/// lowest path that is free, as the manager does.
+fn new_debug_target(shared: &Shared) -> anyhow::Result<String> {
     let mut state = shared.lock();
-    let path = format!(
-        "{MANAGER_PATH}/devices/target/debug{}",
-        state.next_debug_target
-    );
+    let path = (0u32..)
+        .map(|index| format!("{MANAGER_PATH}/devices/target/debug{index}"))
+        .find(|path| {
+            !state.debug_targets.contains_key(path) && !state.leaving_debug_targets.contains(path)
+        })
+        .context("no path is left for a debug target")?;
+    let serial = state.next_debug_target;
     state.next_debug_target += 1;
     state.debug_targets.insert(
         path.clone(),
         DebugTarget {
+            serial,
             device: None,
             report: empty_report(),
             published: false,
         },
     );
-    path
+    Ok(path)
 }
 
 /// The capability report of a target that has seen no capabilities: the
@@ -680,18 +708,18 @@ fn suspend(connection: &Connection, shared: &Shared, device: u32) -> anyhow::Res
 /// Removes the object of a target that is still served; returns whether it
 /// was. A target the manager stopped earlier is gone already.
 fn remove_target(connection: &Connection, shared: &Shared, target: &str) -> anyhow::Result<bool> {
-    shared.lock().debug_targets.remove(target);
     let server = connection.object_server();
-    Ok(if target.contains("/debug") {
-        server.remove::<DebugObject, _>(target)?
-    } else {
-        server.remove::<GamepadTarget, _>(target)?
-    })
+    if !target.contains("/debug") {
+        return Ok(server.remove::<GamepadTarget, _>(target)?);
+    }
+    let removed = server.remove::<DebugObject, _>(target)?;
+    shared.lock().debug_targets.remove(target);
+    Ok(removed)
 }
 
 /// Sets the targets the device had before it was suspended: the targets
 /// attached meanwhile are stopped, unless their type is one it had, and
-/// the others are created again, by type, at new paths.
+/// the others are created again, by type.
 fn resume(connection: &Connection, shared: &Shared, device: u32) -> anyhow::Result<()> {
     let (attached, suspended_debug_targets) = {
         let mut state = shared.lock();
@@ -728,7 +756,7 @@ fn resume(connection: &Connection, shared: &Shared, device: u32) -> anyhow::Resu
     });
     if running_debug_targets == 0 {
         for _ in 0..suspended_debug_targets {
-            let path = new_debug_target(shared);
+            let path = new_debug_target(shared)?;
             connection.object_server().at(
                 path.as_str(),
                 DebugObject {
@@ -861,6 +889,22 @@ impl FakeInputPlumber {
             &(path, interfaces),
         )?;
         Ok(())
+    }
+
+    /// Announces that the controller went and came back, at the same path and
+    /// with a gamepad target, without changing what is served.
+    pub fn announce_replug(&self, index: u32) -> anyhow::Result<()> {
+        let path = ObjectPath::try_from(composite_path(index))?;
+        self.connection()?.emit_signal(
+            None::<()>,
+            MANAGER_PATH,
+            OBJECT_MANAGER,
+            "InterfacesRemoved",
+            &(path, vec![COMPOSITE_DEVICE]),
+        )?;
+        self.reannounce_device(index)?;
+        let order = self.shared.lock().order_property.clone();
+        announce_gamepad_order(self.connection()?, order)
     }
 
     /// Announces a controller that a held listing does not hold, as
@@ -1006,6 +1050,24 @@ impl FakeInputPlumber {
         )
     }
 
+    /// Makes a client that lists the objects fail to read `GamepadOrder`:
+    /// the listing, which reads every property, leaves it out, and the next
+    /// read fails.
+    pub fn fail_order_read(&self) {
+        self.shared.lock().failing_order_reads = 2;
+    }
+
+    /// Holds the replies to the creation of debug targets, which exist
+    /// meanwhile, until [`FakeInputPlumber::release_creation_replies`].
+    pub fn hold_creation_replies(&self) {
+        self.shared.lock().creation_replies_held = true;
+    }
+
+    /// Lets the held replies go.
+    pub fn release_creation_replies(&self) {
+        self.shared.lock().creation_replies_held = false;
+    }
+
     /// Waits until the device is suspended.
     pub fn wait_suspended(&self, index: u32) -> anyhow::Result<()> {
         self.wait_until(
@@ -1068,14 +1130,15 @@ impl FakeInputPlumber {
         self.shared.lock().debug_targets.keys().cloned().collect()
     }
 
-    /// The debug targets attached to the controller.
-    pub fn debug_targets_of(&self, index: u32) -> Vec<String> {
+    /// The serials of the debug targets attached to the controller, which no
+    /// two targets share, unlike their paths.
+    pub fn debug_targets_of(&self, index: u32) -> Vec<u32> {
         self.shared
             .lock()
             .debug_targets
-            .iter()
-            .filter(|(_, target)| target.device == Some(index))
-            .map(|(path, _)| path.clone())
+            .values()
+            .filter(|target| target.device == Some(index))
+            .map(|target| target.serial)
             .collect()
     }
 
@@ -1096,17 +1159,12 @@ impl FakeInputPlumber {
 
     /// Waits until a debug target that is not one of `replaced` is attached
     /// to the controller.
-    pub fn wait_replaced_debug_target(
-        &self,
-        index: u32,
-        replaced: &[String],
-    ) -> anyhow::Result<()> {
+    pub fn wait_replaced_debug_target(&self, index: u32, replaced: &[u32]) -> anyhow::Result<()> {
         self.wait_until(
             |state| {
-                state
-                    .debug_targets
-                    .iter()
-                    .any(|(path, target)| target.device == Some(index) && !replaced.contains(path))
+                state.debug_targets.values().any(|target| {
+                    target.device == Some(index) && !replaced.contains(&target.serial)
+                })
             },
             &format!("a new debug target on controller {index}"),
         )
@@ -1293,6 +1351,7 @@ impl FakeInputPlumber {
                 mode.current = 0;
             }
             state.debug_targets.clear();
+            state.leaving_debug_targets.clear();
             for targets in state.targets.values_mut() {
                 targets.attached.retain(|target| !target.contains("/debug"));
             }
