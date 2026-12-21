@@ -515,7 +515,10 @@ fn start_input_reads_one_controller_and_leaves_the_others_navigating() -> anyhow
 
     rig.plumber.emit_report(
         1,
-        &report(&[Button::South, Button::DpadUp], &[(Axis::LeftX, 1.0)]),
+        &report(
+            &[Button::South, Button::DpadUp, Button::R3],
+            &[(Axis::LeftX, 1.0), (Axis::RightY, -1.0), (Axis::R2, 1.0)],
+        ),
     )?;
     shell.wait_for("the first report", |state| {
         state.input_events.contains(&InputEvent::Axis {
@@ -523,6 +526,16 @@ fn start_input_reads_one_controller_and_leaves_the_others_navigating() -> anyhow
             value: 1.0,
         })
     })?;
+    for (axis, value) in [(Axis::RightY, -1.0), (Axis::R2, 1.0)] {
+        ensure!(
+            shell
+                .state
+                .input_events
+                .contains(&InputEvent::Axis { axis, value }),
+            "no {axis:?} {value} in {:?}",
+            shell.state.input_events
+        );
+    }
     rig.plumber.emit_report(1, &report(&[], &[]))?;
     shell.wait_for("the release", |state| {
         state.input_events.contains(&InputEvent::Axis {
@@ -533,8 +546,10 @@ fn start_input_reads_one_controller_and_leaves_the_others_navigating() -> anyhow
     for (button, pressed) in [
         (Button::South, true),
         (Button::DpadUp, true),
+        (Button::R3, true),
         (Button::South, false),
         (Button::DpadUp, false),
+        (Button::R3, false),
     ] {
         ensure!(
             shell
