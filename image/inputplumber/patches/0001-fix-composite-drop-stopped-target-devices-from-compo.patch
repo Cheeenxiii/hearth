@@ -1,0 +1,154 @@
+From 6d62763d939bde3cebe7e3633447140b783d8c6f Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:56:33 +0000
+Subject: [PATCH 1/2] fix(composite): drop stopped target devices from
+ composite routing maps
+
+When a target device is stopped (e.g. via the StopTargetDevice DBus
+method) the manager removed it from its own maps only. The composite
+device kept the closed TargetDeviceClient, so the next suspend/resume or
+SetTargetDevices call failed on get_type() with ChannelClosed. During
+resume this left the device without any target devices.
+
+Notify the composite device when a target stops, and also prune closed
+clients before suspending and before setting target devices.
+---
+ src/input/composite_device/client.rs  |  6 ++++++
+ src/input/composite_device/command.rs |  1 +
+ src/input/composite_device/mod.rs     |  3 +++
+ src/input/composite_device/targets.rs | 29 +++++++++++++++++++++++++++
+ src/input/manager.rs                  |  9 +++++++++
+ src/input/target/client.rs            |  6 ++++++
+ 6 files changed, 54 insertions(+)
+
+diff --git a/src/input/composite_device/client.rs b/src/input/composite_device/client.rs
+index ea1fb6a..904c882 100644
+--- a/src/input/composite_device/client.rs
++++ b/src/input/composite_device/client.rs
+@@ -509,6 +509,12 @@ impl CompositeDeviceClient {
+         Ok(())
+     }
+ 
++    /// Notify the composite device that the target device at the given path
++    /// has stopped, so it can stop routing events to it.
++    pub async fn target_device_stopped(&self, path: String) -> Result<(), ClientError> {
++        self.send(CompositeCommand::TargetDeviceStopped(path)).await
++    }
++
+     /// Stop the composite device
+     pub async fn stop(&self) -> Result<(), ClientError> {
+         self.send(CompositeCommand::Stop).await?;
+diff --git a/src/input/composite_device/command.rs b/src/input/composite_device/command.rs
+index de8e7d8..8f902e1 100644
+--- a/src/input/composite_device/command.rs
++++ b/src/input/composite_device/command.rs
+@@ -45,6 +45,7 @@ pub enum CompositeCommand {
+     SetInterceptMode(InterceptMode),
+     SetTargetDevices(Vec<TargetDeviceTypeId>),
+     TargetDevicesCreated(Vec<String>),
++    TargetDeviceStopped(String),
+     GetFilteredEvents(mpsc::Sender<HashMap<String, Vec<Capability>>>),
+     SetFilteredEvents(HashMap<String, Vec<Capability>>),
+     GetFilterableEvents(mpsc::Sender<HashMap<String, Vec<Capability>>>),
+diff --git a/src/input/composite_device/mod.rs b/src/input/composite_device/mod.rs
+index 2a2c0e7..5ba31ce 100644
+--- a/src/input/composite_device/mod.rs
++++ b/src/input/composite_device/mod.rs
+@@ -603,6 +603,9 @@ impl CompositeDevice {
+                             log::error!("Failed to send resume response: {e:?}");
+                         }
+                     }
++                    CompositeCommand::TargetDeviceStopped(path) => {
++                        self.targets.remove_target_device(&path);
++                    }
+                     CompositeCommand::IsSuspended(sender) => {
+                         let is_suspended = !self.targets.get_suspended_devices().is_empty();
+                         log::debug!("Checking if device is suspended: {is_suspended}");
+diff --git a/src/input/composite_device/targets.rs b/src/input/composite_device/targets.rs
+index 293b776..b7254f3 100644
+--- a/src/input/composite_device/targets.rs
++++ b/src/input/composite_device/targets.rs
+@@ -133,6 +133,9 @@ impl CompositeDeviceTargets {
+         device_types: Vec<TargetDeviceTypeId>,
+         persistent_id: &str,
+     ) -> Result<(), Box<dyn Error>> {
++        // Drop targets that stopped on their own (e.g. via DBus) so they
++        // cannot make the queries below fail.
++        self.prune_closed_targets();
+         let dbus_path = self.path.as_str();
+         log::info!("[{dbus_path}] Setting target devices: {device_types:?}");
+ 
+@@ -584,9 +587,35 @@ impl CompositeDeviceTargets {
+         Ok(())
+     }
+ 
++    /// Forget the target device at the given path, removing it from the
++    /// routing maps. Does nothing if the target is not tracked.
++    pub fn remove_target_device(&mut self, path: &str) {
++        self.target_devices.remove(path);
++        self.target_devices_queued.remove(path);
++        for target_devices in self.target_devices_by_capability.values_mut() {
++            target_devices.remove(path);
++        }
++    }
++
++    /// Remove any target devices that have stopped (e.g. via the DBus
++    /// `StopTargetDevice` method) and can no longer be queried.
++    fn prune_closed_targets(&mut self) {
++        let closed: Vec<String> = self
++            .target_devices
++            .iter()
++            .filter(|(_, target)| target.is_closed())
++            .map(|(path, _)| path.clone())
++            .collect();
++        for path in closed {
++            log::debug!("[{}] Dropping stopped target device {path}", self.path);
++            self.remove_target_device(&path);
++        }
++    }
++
+     /// Called when notified by the input manager that system suspend is about
+     /// to happen.
+     pub async fn handle_suspend(&mut self) {
++        self.prune_closed_targets();
+         let dbus_path = self.path.as_str();
+         log::info!("[{dbus_path}] Suspending target devices");
+ 
+diff --git a/src/input/manager.rs b/src/input/manager.rs
+index a1d70e6..a42019b 100644
+--- a/src/input/manager.rs
++++ b/src/input/manager.rs
+@@ -492,7 +492,16 @@ impl Manager {
+                     // suspended state in order to prevent deadlocks.
+                     let tx = self.tx.clone();
+                     let device = device.clone();
++                    let stopped_path = path.clone();
+                     tokio::task::spawn(async move {
++                        // Tell the composite device the target is gone so it
++                        // stops tracking the closed client.
++                        if let Err(e) = device.target_device_stopped(stopped_path).await {
++                            log::debug!(
++                                "Failed to notify composite device of stopped target: {e:?}"
++                            );
++                        }
++
+                         let is_suspended = match device.is_suspended().await {
+                             Ok(suspended) => suspended,
+                             Err(e) => {
+diff --git a/src/input/target/client.rs b/src/input/target/client.rs
+index e45e9d9..9ffd9de 100644
+--- a/src/input/target/client.rs
++++ b/src/input/target/client.rs
+@@ -175,6 +175,12 @@ impl TargetDeviceClient {
+         Ok(())
+     }
+ 
++    /// Returns true if the target device has stopped and can no longer
++    /// receive commands.
++    pub fn is_closed(&self) -> bool {
++        self.tx.is_closed()
++    }
++
+     /// Completes when the receiver has dropped.
+     ///
+     /// This allows the producers to get notified when interest in the produced

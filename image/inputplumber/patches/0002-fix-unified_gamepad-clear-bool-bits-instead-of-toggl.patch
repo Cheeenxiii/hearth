@@ -1,0 +1,28 @@
+From 73090e1bb8fde298e7651715d9e44506689583eb Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:56:48 +0000
+Subject: [PATCH 2/2] fix(unified_gamepad): clear bool bits instead of toggling
+ them
+
+Writing a false value used XOR, so a duplicate release set the bit that
+was already cleared. Use AND-NOT to clear the bit.
+---
+ src/drivers/unified_gamepad/reports/input_data_report.rs | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/drivers/unified_gamepad/reports/input_data_report.rs b/src/drivers/unified_gamepad/reports/input_data_report.rs
+index e0c6bd2..db27c54 100644
+--- a/src/drivers/unified_gamepad/reports/input_data_report.rs
++++ b/src/drivers/unified_gamepad/reports/input_data_report.rs
+@@ -122,8 +122,9 @@ impl InputDataReport {
+                     // Toggle on the bit at the offset remainder
+                     self.data[byte_start] |= 1 << offset_remainder;
+                 } else {
+-                    // Toggle off the bit at the offset remainder
+-                    self.data[byte_start] ^= 1 << offset_remainder;
++                    // Clear the bit at the offset remainder. XOR would set an
++                    // already-cleared bit (e.g. on a duplicate release).
++                    self.data[byte_start] &= !(1 << offset_remainder);
+                 }
+             }
+             ValueUpdate::UInt8(value) => {

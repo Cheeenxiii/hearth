@@ -1,0 +1,45 @@
+#!/bin/sh
+# Builds InputPlumber (GPL-3.0-or-later) from a pinned upstream commit with
+# Hearth's patches applied, and installs it into the image. Called by
+# mkosi.build.chroot.
+#
+# Patches, each to be dropped once an upstream release includes it:
+# - 0001: a target device stopped over D-Bus stays in its composite device, so
+#   the next suspend or GamepadOrder write leaves the device without a virtual
+#   gamepad.
+# - 0002: a repeated release of a button sets its bit in the unified gamepad
+#   report instead of clearing it.
+set -eu
+
+source=https://github.com/ShadowBlip/InputPlumber.git
+# v0.86.1
+commit=0b3e1f263918e69899469c9720dc230dc3d9dca6
+
+patches="$SRCDIR/image/inputplumber/patches"
+work="$BUILDDIR/inputplumber"
+rm -rf "$work"
+git init --quiet "$work"
+cd "$work"
+git fetch --quiet --depth 1 "$source" "$commit"
+git checkout --quiet FETCH_HEAD
+test "$(git rev-parse HEAD)" = "$commit"
+git apply "$patches"/*.patch
+
+# Built with Hearth's pinned toolchain.
+RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$SRCDIR/rust-toolchain.toml")
+export RUSTUP_TOOLCHAIN
+cargo build --release --locked --target-dir "$BUILDDIR/inputplumber-target"
+
+usr="$DESTDIR/usr"
+install -D --mode=0755 "$BUILDDIR/inputplumber-target/release/inputplumber" "$usr/bin/inputplumber"
+install -D --mode=0644 --target-directory="$usr/share/dbus-1/system.d" rootfs/usr/share/dbus-1/system.d/*
+install -D --mode=0644 --target-directory="$usr/share/polkit-1/actions" rootfs/usr/share/polkit-1/actions/*
+install -D --mode=0644 --target-directory="$usr/share/polkit-1/rules.d" rootfs/usr/share/polkit-1/rules.d/*
+install -D --mode=0644 --target-directory="$usr/lib/modules-load.d" rootfs/usr/lib/modules-load.d/*
+install -D --mode=0644 --target-directory="$usr/lib/systemd/system" rootfs/usr/lib/systemd/system/*
+install -D --mode=0644 --target-directory="$usr/lib/udev/hwdb.d" rootfs/usr/lib/udev/hwdb.d/*
+install -D --mode=0644 --target-directory="$usr/lib/udev/rules.d" rootfs/usr/lib/udev/rules.d/*
+for data in devices schema capability_maps profiles; do
+    install -D --mode=0644 --target-directory="$usr/share/inputplumber/$data" rootfs/usr/share/inputplumber/$data/*
+done
+install -D --mode=0644 LICENSE "$usr/share/licenses/inputplumber/LICENSE"
