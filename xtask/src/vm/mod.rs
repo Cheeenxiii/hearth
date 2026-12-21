@@ -169,12 +169,16 @@ struct Vm(Child);
 
 impl Drop for Vm {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        self.kill();
     }
 }
 
 impl Vm {
+    fn kill(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+
     fn is_running(&mut self) -> bool {
         matches!(self.0.try_wait(), Ok(None))
     }
@@ -207,6 +211,8 @@ struct Summary<'a> {
     screenshots: Vec<String>,
     /// Whether the guest powered off by itself when asked.
     powered_off: bool,
+    /// Boots in which the guest entered emergency mode.
+    emergency_boots: usize,
     passed: bool,
     failure: Option<String>,
 }
@@ -288,6 +294,7 @@ pub fn run(args: &Args) -> Result<()> {
         outputs: &outputs,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
+        restarts: args.scenario.fails_boot(),
     });
     let log_path = results.qemu_log();
     let log = File::create(&log_path)
@@ -325,18 +332,25 @@ pub fn run(args: &Args) -> Result<()> {
         timeout,
     )?;
 
-    let mut qmp = None;
     let mut screenshots = Vec::new();
-    if vm.is_running() {
-        match Qmp::connect(&results.qmp_socket()) {
-            Ok(mut connection) => {
-                screenshots = take_screenshots(&mut connection, &outputs, &results);
-                qmp = Some(connection);
+    // A guest whose boot fails restarts until it is stopped; there is nothing to show
+    // or power off.
+    let powered_off = if args.scenario.fails_boot() {
+        vm.kill();
+        false
+    } else {
+        let mut qmp = None;
+        if vm.is_running() {
+            match Qmp::connect(&results.qmp_socket()) {
+                Ok(mut connection) => {
+                    screenshots = take_screenshots(&mut connection, &outputs, &results);
+                    qmp = Some(connection);
+                }
+                Err(err) => eprintln!("warning: {err:#}"),
             }
-            Err(err) => eprintln!("warning: {err:#}"),
         }
-    }
-    let powered_off = shut_down(&mut vm, qmp.as_mut(), Duration::from_secs(shutdown_timeout));
+        shut_down(&mut vm, qmp.as_mut(), Duration::from_secs(shutdown_timeout))
+    };
     for record in journal.finish() {
         journal_files.append(&record)?;
         observations.record(&record.entry);
@@ -346,14 +360,11 @@ pub fn run(args: &Args) -> Result<()> {
 
     // Entries that arrived after the decision, up to power-off, must not change it.
     let verdict = match verdict {
-        Verdict::Passed if args.scenario.stops_by_itself() => {
-            scenario::evaluate_stop(args.scenario, &outputs, &observations)
-        }
         Verdict::Passed => scenario::evaluate(args.scenario, &outputs, &observations),
         decided => decided,
     };
     let failure = match verdict {
-        Verdict::Passed if args.scenario.stops_by_itself() => None,
+        Verdict::Passed if args.scenario.fails_boot() => None,
         Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
         Verdict::Passed => check_screenshots(&results, &outputs)
             .or_else(|| check_collected(&results, &observations.core_dumps)),
@@ -371,6 +382,7 @@ pub fn run(args: &Args) -> Result<()> {
         journal_text: JOURNAL_TEXT,
         screenshots,
         powered_off,
+        emergency_boots: observations.emergency_boots.len(),
         passed: failure.is_none(),
         failure,
     };
@@ -401,13 +413,14 @@ fn watch(
     let mut settled_at = None;
     loop {
         if let Some(status) = vm.0.try_wait()? {
-            // QEMU runs with -no-reboot: a guest that powers off or restarts ends it.
-            let verdict = if status.success() {
-                scenario::evaluate_stop(scenario, outputs, &observations)
+            // No scenario lets the guest power off by itself, and only those that
+            // fail boot let it restart without ending QEMU.
+            let reason = if status.success() {
+                "the guest powered off or restarted by itself".to_owned()
             } else {
-                Verdict::Failed(format!("QEMU exited early with {status}, see qemu.log"))
+                format!("QEMU exited early with {status}, see qemu.log")
             };
-            return Ok((verdict, observations));
+            return Ok((Verdict::Failed(reason), observations));
         }
         let until = settled_at.unwrap_or(deadline);
         let remaining = until.saturating_duration_since(Instant::now());
@@ -482,8 +495,7 @@ fn shut_down(vm: &mut Vm, qmp: Option<&mut Qmp>, timeout: Duration) -> bool {
         }
     }
     eprintln!("warning: killing QEMU");
-    let _ = vm.0.kill();
-    let _ = vm.0.wait();
+    vm.kill();
     false
 }
 

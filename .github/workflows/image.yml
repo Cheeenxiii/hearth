@@ -87,9 +87,13 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario crash --label crash
 
-      - name: "VM: boot failure restarts the machine"
+      - name: "VM: initrd failure restarts the machine"
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: cargo --locked xtask vm --twin tv-1080p --scenario emergency --label emergency
+        run: cargo --locked xtask vm --twin tv-1080p --scenario initrd-failure --label initrd-failure
+
+      - name: "VM: system failure restarts the machine"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario system-failure --label system-failure
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

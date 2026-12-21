@@ -56,6 +56,22 @@ Type=oneshot
 ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal=SIGABRT hearth-compositor.service
 ";
 
+/// System unit of the system failure scenario: a boot step that fails after the
+/// initrd, the way a failed local file system does.
+const FAILURE_SERVICE: &str = "hearth-vm-failure.service";
+
+const FAILURE_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Fail boot after the initrd (VM system failure scenario)
+ConditionPathExists=!/etc/initrd-release
+OnFailure=emergency.target
+OnFailureJobMode=replace-irreversibly
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/false
+";
+
 /// Directory of runtime user units, searched by every user service manager.
 const RUNTIME_USER_UNITS: &str = "/run/systemd/user";
 
@@ -98,8 +114,15 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
             RESULTS_SERVICE_UNIT,
         ),
     ];
-    if scenario == Scenario::Crash {
-        credentials.push(Credential::new("tmpfiles.extra", crash_tmpfiles()));
+    match scenario {
+        Scenario::Crash => {
+            credentials.push(Credential::new("tmpfiles.extra", crash_tmpfiles()));
+        }
+        Scenario::SystemFailure => credentials.push(Credential::new(
+            format!("systemd.extra-unit.{FAILURE_SERVICE}"),
+            FAILURE_SERVICE_UNIT,
+        )),
+        Scenario::Boot | Scenario::InitrdFailure => {}
     }
     credentials
 }
@@ -107,8 +130,12 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
 /// Extra kernel command line arguments, handed to systemd-stub.
 pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
     let mut cmdline = format!("console=ttyS0 systemd.wants={RESULTS_SERVICE}");
-    if scenario == Scenario::Emergency {
-        cmdline.push_str(" rd.systemd.unit=emergency.target");
+    match scenario {
+        Scenario::InitrdFailure => cmdline.push_str(" mount.usrfstype=hearth-invalid"),
+        Scenario::SystemFailure => {
+            let _ = write!(cmdline, " systemd.wants={FAILURE_SERVICE}");
+        }
+        Scenario::Boot | Scenario::Crash => {}
     }
     for output in outputs {
         if let Some(orientation) = output.panel_orientation {
@@ -175,6 +202,23 @@ mod tests {
              video=Virtual-1:panel_orientation=right_side_up"
         );
         assert!(!kernel_cmdline(Scenario::Boot, &outputs[1..]).contains("video="));
+    }
+
+    #[test]
+    fn kernel_cmdline_makes_boot_fail_only_in_failure_scenarios() {
+        let outputs = [parse("Virtual-1=1920x1080")];
+        assert!(kernel_cmdline(Scenario::InitrdFailure, &outputs).contains(" mount.usrfstype="));
+        assert!(
+            kernel_cmdline(Scenario::SystemFailure, &outputs)
+                .contains(" systemd.wants=hearth-vm-failure.service")
+        );
+        for scenario in [Scenario::Boot, Scenario::Crash] {
+            let cmdline = kernel_cmdline(scenario, &outputs);
+            assert!(
+                !cmdline.contains("fstype") && !cmdline.contains("failure"),
+                "{cmdline}"
+            );
+        }
     }
 
     #[test]

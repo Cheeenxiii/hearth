@@ -39,6 +39,10 @@ const UNIT_RESTART_MESSAGE_ID: &str = "5eb03494b6584870a536b337290809b3";
 /// System unit started when boot fails, in the initrd or after.
 const EMERGENCY_UNIT: &str = "emergency.service";
 
+/// Boots into emergency mode that a boot failure scenario needs to prove that the
+/// machine restarts.
+const FAILED_BOOTS: usize = 2;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scenario {
@@ -46,9 +50,12 @@ pub enum Scenario {
     Boot,
     /// The compositor is aborted once ready, dumps core, restarts and shows every output again.
     Crash,
-    /// Boot is sent to emergency mode in the initrd; the machine restarts without starting
-    /// a session.
-    Emergency,
+    /// Mounting /usr fails in the initrd; every boot enters emergency mode and restarts
+    /// the machine, without a session.
+    InitrdFailure,
+    /// A local file system fails to mount after the initrd; every boot enters emergency
+    /// mode and restarts the machine, without a session.
+    SystemFailure,
 }
 
 impl Scenario {
@@ -56,14 +63,15 @@ impl Scenario {
         match self {
             Self::Boot => "boot",
             Self::Crash => "crash",
-            Self::Emergency => "emergency",
+            Self::InitrdFailure => "initrd-failure",
+            Self::SystemFailure => "system-failure",
         }
     }
 
-    /// Whether the guest is expected to stop by itself rather than run until it is
-    /// powered off.
-    pub fn stops_by_itself(self) -> bool {
-        self == Self::Emergency
+    /// Whether the scenario makes boot fail, so that the guest restarts over and over
+    /// and never reaches a session to show or power off.
+    pub fn fails_boot(self) -> bool {
+        matches!(self, Self::InitrdFailure | Self::SystemFailure)
     }
 }
 
@@ -110,8 +118,8 @@ pub struct Observations {
     pub unit_failures: u32,
     /// Times the user manager scheduled a restart of the compositor unit.
     pub unit_restarts: u32,
-    /// Whether the system manager started the emergency unit.
-    pub emergency_started: bool,
+    /// Boots, by boot id, in which the system manager started the emergency unit.
+    pub emergency_boots: Vec<String>,
 }
 
 impl Observations {
@@ -127,8 +135,10 @@ impl Observations {
             }
         } else if let Some(core_dump) = compositor_core_dump(entry) {
             self.core_dumps.push(core_dump);
-        } else if is_emergency_start(entry) {
-            self.emergency_started = true;
+        } else if let Some(boot_id) = emergency_start(entry) {
+            if !self.emergency_boots.iter().any(|known| known == boot_id) {
+                self.emergency_boots.push(boot_id.to_owned());
+            }
         } else if let Some(message_id) = compositor_unit_event(entry) {
             match message_id {
                 UNIT_STARTED_MESSAGE_ID => self.unit_starts += 1,
@@ -213,13 +223,18 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
                 Verdict::Passed
             }
         }
-        Scenario::Emergency => match observations.runs.first() {
-            Some(run) => Verdict::Failed(format!(
-                "compositor process {} started after emergency mode",
-                run.pid
-            )),
-            None => Verdict::Pending,
-        },
+        Scenario::InitrdFailure | Scenario::SystemFailure => {
+            if let Some(run) = observations.runs.first() {
+                Verdict::Failed(format!(
+                    "compositor process {} started: boot did not fail",
+                    run.pid
+                ))
+            } else if observations.emergency_boots.len() >= FAILED_BOOTS {
+                Verdict::Passed
+            } else {
+                Verdict::Pending
+            }
+        }
         Scenario::Crash => {
             if observations.unit_failures > 1 || observations.unit_restarts > 1 {
                 return Verdict::Failed(format!(
@@ -330,32 +345,15 @@ fn compositor_core_dump(entry: &Entry) -> Option<CoreDump> {
     })
 }
 
-/// Decides `scenario` once the guest has stopped by itself.
-///
-/// Emergency passes if the emergency unit started and no compositor ran; any other
-/// scenario fails, since its guest runs until it is powered off.
-pub fn evaluate_stop(
-    scenario: Scenario,
-    outputs: &[Output],
-    observations: &Observations,
-) -> Verdict {
-    if !scenario.stops_by_itself() {
-        return Verdict::Failed("the guest stopped by itself".to_owned());
-    }
-    match evaluate(scenario, outputs, observations) {
-        Verdict::Pending if observations.emergency_started => Verdict::Passed,
-        Verdict::Pending => Verdict::Failed(format!(
-            "the guest stopped without starting {EMERGENCY_UNIT}"
-        )),
-        decided => decided,
-    }
-}
-
-/// Whether `entry` is the system manager's report that the emergency unit started.
-fn is_emergency_start(entry: &Entry) -> bool {
-    entry.text("UNIT") == Some(EMERGENCY_UNIT)
-        && entry.text("MESSAGE_ID") == Some(UNIT_STARTED_MESSAGE_ID)
-        && entry.text("JOB_RESULT") == Some("done")
+/// The boot id of an entry in which the system manager reports the emergency unit
+/// started.
+fn emergency_start(entry: &Entry) -> Option<&str> {
+    let reported = entry.text("_PID")? == "1"
+        && entry.text("UNIT")? == EMERGENCY_UNIT
+        && entry.text("MESSAGE_ID")? == UNIT_STARTED_MESSAGE_ID
+        && entry.text("JOB_RESULT")? == "done";
+    reported.then_some(())?;
+    entry.text("_BOOT_ID")
 }
 
 /// The `MESSAGE_ID` of a user manager entry about the compositor unit.
@@ -720,33 +718,40 @@ mod tests {
         assert_eq!(crash(&wrong_process), Verdict::Pending);
     }
 
-    #[test]
-    fn emergency_passes_when_the_guest_restarts_from_emergency_mode() {
-        let emergency = entry(&[
+    fn emergency(boot_id: &str) -> Entry {
+        entry(&[
+            ("_PID", "1"),
+            ("_BOOT_ID", boot_id),
             ("UNIT", EMERGENCY_UNIT),
             ("MESSAGE_ID", UNIT_STARTED_MESSAGE_ID),
             ("JOB_RESULT", "done"),
-        ]);
-        let stop =
-            |entries: &[Entry]| evaluate_stop(Scenario::Emergency, &outputs(), &observe(entries));
-        assert_eq!(stop(std::slice::from_ref(&emergency)), Verdict::Passed);
+        ])
+    }
+
+    #[test]
+    fn boot_failure_passes_once_emergency_mode_restarts_the_machine() {
+        let failure =
+            |entries: &[Entry]| evaluate(Scenario::InitrdFailure, &outputs(), &observe(entries));
+        assert_eq!(failure(&[emergency("a")]), Verdict::Pending);
+        assert_eq!(failure(&[emergency("a"), emergency("a")]), Verdict::Pending);
+        assert_eq!(failure(&[emergency("a"), emergency("b")]), Verdict::Passed);
         assert!(matches!(
-            stop(&[]),
-            Verdict::Failed(reason) if reason.contains("without starting emergency.service")
-        ));
-        assert!(matches!(
-            stop(&[emergency, frame_1(P1)]),
-            Verdict::Failed(reason) if reason.contains("started after emergency mode")
+            failure(&[emergency("a"), frame_1(P1)]),
+            Verdict::Failed(reason) if reason.contains("boot did not fail")
         ));
     }
 
     #[test]
-    fn other_scenarios_fail_when_the_guest_stops_by_itself() {
-        let observations = observe(&[frame_1(P1), frame_2(P1), started()]);
-        assert!(matches!(
-            evaluate_stop(Scenario::Boot, &outputs(), &observations),
-            Verdict::Failed(reason) if reason.contains("stopped by itself")
-        ));
+    fn emergency_mode_is_reported_by_the_system_manager() {
+        let user_manager = entry(&[
+            ("_PID", "408"),
+            ("_BOOT_ID", "a"),
+            ("UNIT", EMERGENCY_UNIT),
+            ("MESSAGE_ID", UNIT_STARTED_MESSAGE_ID),
+            ("JOB_RESULT", "done"),
+        ]);
+        assert_eq!(emergency_start(&user_manager), None);
+        assert_eq!(emergency_start(&emergency("a")), Some("a"));
     }
 
     #[test]
