@@ -1709,7 +1709,7 @@ hint = "Import <k> games"
 [[node.action]]
 button = "A"
 on = "row:Manage storage"
-when = "not selection-fits"
+when = "not selection-fits, not no-games"
 target = "Storage games"
 hint = "Choose"
 [[node.action]]
@@ -1827,6 +1827,7 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "row:Manage storage"
+when = "not selection-fits, not no-games"
 target = "Storage games"
 hint = "Choose"
 [[node.action]]

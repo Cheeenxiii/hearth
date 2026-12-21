@@ -150,38 +150,39 @@ def language_jump():
 
 EVENTS = [
     GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
-    GlobalEvent("power-key-short", SETUP, "Power menu", "not sleep-available, not write-in-progress", MENU_IF_PLAYING),
-    GlobalEvent("power-key-short", [SHELL, INSTALLER], "Notice", "write-in-progress",
+    GlobalEvent("power-key-short", SETUP, target="Power menu", when="not sleep-available, not write-in-progress",
+                over=MENU_IF_PLAYING),
+    GlobalEvent("power-key-short", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
-    GlobalEvent("prepare-for-sleep", [SHELL], ASLEEP, "not write-in-progress", MENU_IF_PLAYING,
-                "logind starts sleep, whoever asked: a Sleep choice, the power key, the sleep timer, the lid",
+    GlobalEvent("prepare-for-sleep", [SHELL], target=ASLEEP, when="not write-in-progress", over=MENU_IF_PLAYING,
+                effect="logind starts sleep, whoever asked: a Sleep choice, the power key, the sleep timer, the lid",
                 closes_layers=True),
-    GlobalEvent("prepare-for-shutdown", SETUP, SHUTTING_DOWN,
+    GlobalEvent("prepare-for-shutdown", SETUP, target=SHUTTING_DOWN,
                 effect="logind starts a power off or a restart, whoever asked: a request, the long press, UPower"),
-    GlobalEvent("shell-start-limit", SETUP, "Failure",
+    GlobalEvent("shell-start-limit", SETUP, target="Failure",
                 effect="during play, deferred until HOME or the game's end; "
                        "the recovery client takes the shell's place"),
-    GlobalEvent("idle", SETUP, "Idle", "not playing"),
-    GlobalEvent("no-controller", SETUP, "No-controller state", over=MENU_IF_PLAYING,
+    GlobalEvent("idle", SETUP, target="Idle", when="not playing"),
+    GlobalEvent("no-controller", SETUP, target="No-controller state", over=MENU_IF_PLAYING,
                 effect="never within 5 s of the shell's first frame or of waking"),
-    GlobalEvent("controller-lost", [SHELL], "Controller lost", "playing", MENU_IF_PLAYING),
-    GlobalEvent("battery-critical", SETUP, "Battery critical", over=MENU_IF_PLAYING),
-    GlobalEvent("display-disconnected", [SHELL], HOME_MENU, "playing",
+    GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="playing", over=MENU_IF_PLAYING),
+    GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
+    GlobalEvent("display-disconnected", [SHELL], target=HOME_MENU, when="playing",
                 effect="a display the game uses disconnects: the game pauses; notice Display disconnected"),
     GlobalEvent("drive-removed", [SHELL], when="not copy-running",
                 effect="nothing shows; an import or update state on the stack acts with its own event:drive-removed "
                        "action instead"),
-    GlobalEvent("drive-removed", [SHELL], "Notice", "copy-running",
+    GlobalEvent("drive-removed", [SHELL], target="Notice", when="copy-running",
                 effect="the copy that runs with Import off the stack stops as when the drive is removed mid-copy; "
                        "notice USB drive removed · <n> of <total> games imported"),
-    GlobalEvent("update-ready", [SHELL], "Notice",
+    GlobalEvent("update-ready", [SHELL], target="Notice",
                 effect="Settings > System > System update shows Ready with its Restart row"),
-    GlobalEvent("update-stopped", [SHELL], "Notice",
+    GlobalEvent("update-stopped", [SHELL], target="Notice",
                 effect="Settings > System > System update shows the status line Update stopped"),
-    GlobalEvent("notice", SETUP, "Notice", effect="any other event that has a notice"),
-    GlobalEvent("level-key", SETUP, "Level indicator", "not home-menu-open"),
-    GlobalEvent("secondary-output", [SHELL], "Companion"),
-    GlobalEvent("new-display", [SHELL], "New display", "not playing",
+    GlobalEvent("notice", SETUP, target="Notice", effect="any other event that has a notice"),
+    GlobalEvent("level-key", SETUP, target="Level indicator", when="not home-menu-open"),
+    GlobalEvent("secondary-output", [SHELL], target="Companion"),
+    GlobalEvent("new-display", [SHELL], target="New display", when="not playing",
                 effect="during play, deferred to the next time home or the HOME menu appears"),
 ]
 
@@ -450,6 +451,7 @@ HELP = accept("button:How to prepare the drive", "Open", "Import help")
 DRIVE_REMOVED = event("drive-removed", "flow-opener", effect="notice USB drive removed")
 GO_TO_HOME = accept("button:Go to home", "Go to home", ROOT, clears_stack=True)
 MANAGE_STORAGE = "row:Manage storage"
+MANAGE_WHEN = "not selection-fits, not no-games"
 
 
 def import_state(name, *actions, step=None, fresh="primary-action"):
@@ -469,7 +471,7 @@ IMPORT = [
                  accept("button:Import <k> games", "Import <k> games", "Import: Copy", when="selection-fits"),
                  accept("button:Import <k> games", "Import <k> games", when="not selection-fits",
                         effect="notice Not enough space for these games"),
-                 accept(MANAGE_STORAGE, "Choose", "Storage games", when="not selection-fits"),
+                 accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN),
                  *toggle("Include", "Exclude", effect="include or exclude the game"),
                  DRIVE_REMOVED, step=1),
     import_state("Copy", accept("button:Stop importing", "Stop importing", "Stop importing"),
@@ -480,7 +482,7 @@ IMPORT = [
     import_state("Drive removed", GO_TO_HOME,
                  event("drive-present", "Import: Choose",
                        effect="the drive is read again; the games imported are marked Already on the console")),
-    import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games"), GO_TO_HOME,
+    import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN), GO_TO_HOME,
                  event("drive-removed", "Import: Drive removed"),
                  event("uncovered-with-space", "Import: Choose", when="drive-mounted",
                        effect="return-time: Manage storage closes and the games not imported fit; Choose shows them "

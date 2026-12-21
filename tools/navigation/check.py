@@ -496,6 +496,8 @@ def check_action(gr, err, i, a):
     on_kind, _, on_name = a.get("on", "").partition(":")
     if on_kind == "slot":
         err.add(i, f"{b} on slot: an empty slot has no action")
+    if i == gr.root and b in ("A", "option", "Y") and "on" not in a:
+        err.add(i, f"{b} without `on`: the root's recent row can hold an empty slot, which has no action")
     if on_name in gr.meta["sections"]:
         err.add(i, f"{b} on {a['on']}: the label is the name of a Settings section")
     if t and t.startswith(FIRST_INCOMPLETE) and not gr.resolve(t):
@@ -685,13 +687,10 @@ def openers(gr):
 
     def stay(i, a, flow_opener):
         """The layers that i did not open stay on top, over the node its event leaves; a game that maps
-        under them pauses under the HOME menu. A place that `pop` or `flow-opener` shows is one of the
-        openers, of every phase: a layer stays over those of its own phases."""
+        under them pauses under the HOME menu."""
         opened, land = mine(i), landing(i, a, flow_opener)
         for x in (x for x in system if opener[x] & opened):
             here = land - {x}
-            if a.get("target") in ("pop", "flow-opener"):
-                here = {y for y in here if set(phases(N[y])) & set(phases(N[x]))}
             if playing in here and x != hm:
                 opener[x] |= here - {playing} | {hm}
                 opener[hm].add(playing)
@@ -904,8 +903,11 @@ def main():
     path, doc = args.graph, args.doc or args.graph.with_name("navigation.md")
     if not doc.is_file():
         sys.exit(f"{doc}: no such file; name navigation.md with --doc")
-    with path.open("rb") as f:
-        d = tomllib.load(f)
+    try:
+        with path.open("rb") as f:
+            d = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        sys.exit(f"{path}: {getattr(e, 'strerror', None) or e}")
     err = Errors()
     check_schema(d, err)
     ids = [n.get("id") for n in d.get("node", [])]

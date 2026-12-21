@@ -53,7 +53,7 @@ Notices (errors, controllers, battery) never take focus; see [Notices](#notices)
 From top to bottom, on every output size:
 
 - **Status bar**: connected controllers on the left (one `sports_esports` icon, then one numbered dot each, in player order); battery and time on the right. Battery is hidden on devices without one.
-- **Hero**: empty on an empty slot; otherwise the focused game's title in display type, with one line of context under it: the total play time ("Played 12 h 40 min"), followed by the date of the last session when the game is not suspended ("Played 31 h 05 min · Yesterday"). Play time always comes first. It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
+- **Hero**: empty on an empty slot; on the Library tile, "Library" and the game count; otherwise the focused game's title in display type, with one line of context under it: the total play time ("Played 12 h 40 min"), followed by the date of the last session when the game is not suspended ("Played 31 h 05 min · Yesterday"). Play time always comes first. It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
 - **Recent row**: every game when the console holds 12 or fewer, with no Library tile; past 12, the 12 most recent, then the Library tile with the game count, which opens the [library](#library). Order: the suspended game first, with a "Paused" badge, then by most recent activity: the last play, or for a game never played the day it was added, so a game just imported comes first. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
 - **Empty slots**: the row always has 12 slots. Slots without a game are drawn empty ([EmptySlot](design-system.md#components)) after the last game, so the row keeps its place and length with 0, 3 or 12 games. Focus rests on an empty slot as on a tile, with the same focus ring, and moves through the empty slots to the row's end, the row scrolling with it; nothing acts there: A and ≡ do nothing and have no hint, and the hero is empty. With no game, focus starts on the first slot ([Focus on entry](navigation.md#focus-on-entry)); a removed game leaves focus where [stable focus](navigation.md#navigation-stack) puts it, on a slot when no game follows.
 - **System row**: round buttons, centred: Import (from M3), Settings. The focused button shows its label beneath. The library has no button: the Library tile is its one way in.
@@ -182,7 +182,7 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Game options | B | the screen it opened from | |
 | Game options | Close game | Confirm (close) | |
 | Confirm (switch) | Close and play | Launching | stop suspended game, then start |
-| Confirm (close), from the game options panel | Close | the screen under the panel (home's recent row, first tile focused, when it is home) | stop game |
+| Confirm (close), from the game options panel | Close | the screen under the panel, the closed game's tile focused (stable id) | stop game |
 | Confirm (close), from the HOME menu | Close | Home Recent when the game is in the foreground, otherwise the screen under the menu | `show_home` if the game is in the foreground; on `foreground`: unmap menu, stop game |
 | Confirm, from home | Cancel or B | the screen it opened from | |
 | Confirm, from the HOME menu | Cancel or B | HOME menu | |
