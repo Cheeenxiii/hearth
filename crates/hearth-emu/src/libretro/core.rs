@@ -16,7 +16,7 @@ use libloading::Library;
 
 use super::environment::Environment;
 use super::ffi;
-use super::{Frame, Frontend, Geometry, Memory, PixelFormat, Timing};
+use super::{Frame, Frontend, Geometry, Memory, PixelFormat, RumbleEffect, Timing};
 
 thread_local! {
     static ACTIVE: Cell<*mut Session<'static>> = const { Cell::new(ptr::null_mut()) };
@@ -392,6 +392,24 @@ unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id
             .map_or(0, |frontend| frontend.input(port, device, index, id))
     })
     .unwrap_or(0)
+}
+
+/// The `set_rumble_state` of the interface the core asked for.
+pub(super) unsafe extern "C" fn set_rumble_state(
+    port: c_uint,
+    effect: c_uint,
+    strength: u16,
+) -> bool {
+    with_session(|session| {
+        let (Some(effect), Some(frontend)) = (
+            RumbleEffect::from_raw(effect),
+            session.frontend.as_deref_mut(),
+        ) else {
+            return false;
+        };
+        frontend.set_rumble(port, effect, strength)
+    })
+    .unwrap_or(false)
 }
 
 /// Reads a NUL-terminated string a core passed in.

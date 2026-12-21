@@ -72,7 +72,7 @@ The game host reports that a save could not be written, and why (no space or ano
 
 ### Rumble
 
-Vibration of the controller from the game, forwarded by the game host and InputPlumber ([content.md](content.md#controllers)). State: not specified; unverified.
+Vibration of the controller from the game, forwarded by the game host and InputPlumber ([content.md](content.md#controllers)). State: implemented in `hearth-emu` and `hearth-games`: libretro's rumble interface becomes one `FF_RUMBLE` effect on the player's virtual gamepad ([engine-input.md](../../protocols/engine-input.md)), silent while paused, when the setting is off and when the gamepad leaves; the `{vibration}` placeholder and the `Vibration` property of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml) carry the setting; the policy is tested without a device at level 1. Unverified until level 3: InputPlumber forwarding the effect from its virtual gamepad to the physical controller. To implement: the shell's setting, which passes the value to `Launch`.
 
 ## System image and services
 

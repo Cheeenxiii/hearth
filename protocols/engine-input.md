@@ -21,6 +21,18 @@ use `wl_keyboard`.
 - **Players**: player 1 is the oldest connected gamepad, player 2 the next,
   and so on; a disconnected player's slot is given to the next gamepad that
   appears.
+- **Force feedback**: a game's rumble is played on the player's virtual
+  gamepad as one `FF_RUMBLE` effect (strong and weak magnitudes, no length,
+  stopped when both are zero), uploaded when the game first asks for it. The
+  engine opens the node read-write and, when that is refused, read-only
+  without rumble. It is silent while the game is paused and while the
+  setting "Vibration" is off, and when a gamepad leaves its slot; the game's
+  last request applies again on resume or when the setting is turned on.
+  Writing to a virtual gamepad waits until InputPlumber answers, so force
+  feedback runs on a thread of its own, never in the main loop; of requests
+  that queue up while a controller answers, only the latest is applied.
+  InputPlumber forwarding `FF_RUMBLE` from the virtual gamepad to the
+  physical controller is unverified until level 3.
 - **Focus**: the compositor withdraws input from the game through
   InputPlumber's intercept mode ([ADR 0011](../docs/adr/0011-input-focus-in-the-compositor.md));
   engines need no focus logic.

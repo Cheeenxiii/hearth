@@ -75,6 +75,8 @@ pub struct Launch<'a> {
     pub save_dir: &'a Path,
     /// The shell's picture settings, which the engine starts with.
     pub picture: PictureSettings,
+    /// Whether the game may make controllers vibrate.
+    pub vibration: bool,
 }
 
 /// A game unit found by [`Games::recover`].
@@ -133,6 +135,7 @@ impl Games {
             content,
             save_dir,
             picture,
+            vibration,
         } = launch;
         if !engine.systems().contains(&system) {
             return Err(Error::UnsupportedSystem {
@@ -166,7 +169,7 @@ impl Games {
         let properties = UnitPlan {
             unit: &unit,
             program: engine.program(),
-            command: engine.command(system, content, save_dir, picture),
+            command: engine.command(system, content, save_dir, picture, vibration),
             game,
             engine: engine.id(),
             content,

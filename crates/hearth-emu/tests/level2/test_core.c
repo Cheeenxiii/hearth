@@ -8,7 +8,10 @@
  * blue bottom-left, white bottom-right); a 16x16 marker at (8, 8), green
  * when the cartridge memory held a complete save at the first frame, else
  * black; and along the bottom, 24 cells of 10x8 pixels giving the frame
- * count in binary, least significant bit first, white for 1.
+ * count in binary, least significant bit first, white for 1; and a 16x16
+ * marker at (28, 8), yellow when the frontend answered the request for the
+ * rumble interface and refused to vibrate a controller that is not there,
+ * else black.
  *
  * Save: SAVE_SIZE bytes. The body, all but the last STAMP_SIZE bytes, is
  * written as save_byte(i) from frame SAVE_FRAME on, one quarter per frame.
@@ -30,9 +33,11 @@
 
 #define RETRO_API_VERSION 1
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
+#define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
 #define RETRO_PIXEL_FORMAT_RGB565 2
 #define RETRO_MEMORY_SAVE_RAM 0
+#define RETRO_RUMBLE_STRONG 0
 
 #define WIDTH 240
 #define HEIGHT 160
@@ -77,6 +82,10 @@ struct retro_game_info {
     const char *meta;
 };
 
+struct retro_rumble_interface {
+    bool (*set_rumble_state)(unsigned port, unsigned effect, uint16_t strength);
+};
+
 typedef bool (*retro_environment_t)(unsigned cmd, void *data);
 typedef void (*retro_video_refresh_t)(const void *data, unsigned width, unsigned height,
                                       size_t pitch);
@@ -98,6 +107,8 @@ static uint32_t frames;
 static double phase;
 static double samples_owed;
 static bool loaded_save;
+static struct retro_rumble_interface rumble;
+static bool rumble_refused;
 static char core_file[4096];
 
 static uint8_t save_byte(size_t i) { return (uint8_t)(i * 7 + 1); }
@@ -155,6 +166,8 @@ bool retro_load_game(const struct retro_game_info *game)
         return false;
     if (!environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_directory) || !save_directory)
         return false;
+    if (!environment(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble))
+        rumble.set_rumble_state = NULL;
     snprintf(core_file, sizeof(core_file), "%s/%s", save_directory, CORE_FILE);
     fill(0, 0, WIDTH / 2, HEIGHT / 2, 0xF800);
     fill(WIDTH / 2, 0, WIDTH / 2, HEIGHT / 2, 0x07E0);
@@ -168,9 +181,13 @@ void retro_unload_game(void) {}
 void retro_run(void)
 {
     input_poll();
-    if (frames == 0)
+    if (frames == 0) {
         loaded_save = save_complete();
+        rumble_refused = rumble.set_rumble_state &&
+                         !rumble.set_rumble_state(0, RETRO_RUMBLE_STRONG, 0xFFFF);
+    }
     fill(8, 8, 16, 16, loaded_save ? 0x07E0 : 0x0000);
+    fill(28, 8, 16, 16, rumble_refused ? 0xFFE0 : 0x0000);
 
     if (frames >= SAVE_FRAME && frames < SAVE_FRAME + 4) {
         size_t quarter = BODY_SIZE / 4, start = (frames - SAVE_FRAME) * quarter;

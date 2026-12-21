@@ -74,6 +74,8 @@ pub struct Status {
     pub save_error: Option<SaveError>,
     /// How the picture is drawn.
     pub picture: PictureSettings,
+    /// Whether games may make controllers vibrate.
+    pub vibration: bool,
 }
 
 fn save_error_str(error: Option<SaveError>) -> &'static str {
@@ -97,6 +99,8 @@ pub enum Command {
     Surround(Surround),
     /// A write of `FillScreen`.
     FillScreen(bool),
+    /// A write of `Vibration`.
+    Vibration(bool),
 }
 
 /// A method call or property write waiting for the main thread.
@@ -155,6 +159,7 @@ struct Changes {
     sharpness: bool,
     surround: bool,
     fill_screen: bool,
+    vibration: bool,
 }
 
 impl Changes {
@@ -166,6 +171,7 @@ impl Changes {
             sharpness: old.picture.sharpness != new.picture.sharpness,
             surround: old.picture.surround != new.picture.surround,
             fill_screen: old.picture.fill_screen != new.picture.fill_screen,
+            vibration: old.vibration != new.vibration,
         }
     }
 
@@ -176,6 +182,7 @@ impl Changes {
             || self.sharpness
             || self.surround
             || self.fill_screen
+            || self.vibration
     }
 }
 
@@ -291,11 +298,14 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
     if changes.fill_screen {
         property_changed(&iface, "FillScreen", picture.fill_screen).await?;
     }
+    if changes.vibration {
+        property_changed(&iface, "Vibration", game.shared.status().vibration).await?;
+    }
     Ok(())
 }
 
 /// Announces `value` as the new value of `property` with `PropertiesChanged`.
-/// The picture properties have no generated announcement, since a setter
+/// The settings properties have no generated announcement, since a setter
 /// must not announce: the write is announced once, in order, by the queue.
 async fn property_changed(
     iface: &InterfaceRef<Game>,
@@ -420,6 +430,18 @@ impl Game {
     async fn set_fill_screen(&self, value: bool) {
         let current = self.shared.status().picture.fill_screen;
         self.write(current != value, Command::FillScreen(value))
+            .await;
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn vibration(&self) -> bool {
+        self.shared.status().vibration
+    }
+
+    #[zbus(property)]
+    async fn set_vibration(&self, value: bool) {
+        let current = self.shared.status().vibration;
+        self.write(current != value, Command::Vibration(value))
             .await;
     }
 }
@@ -612,6 +634,10 @@ mod tests {
         fn fill_screen(&self) -> zbus::Result<bool>;
         #[zbus(property)]
         fn set_fill_screen(&self, value: bool) -> zbus::Result<()>;
+        #[zbus(property)]
+        fn vibration(&self) -> zbus::Result<bool>;
+        #[zbus(property)]
+        fn set_vibration(&self, value: bool) -> zbus::Result<()>;
     }
 
     /// Runs `future` on a helper thread so that a hang fails the test.
@@ -661,6 +687,7 @@ mod tests {
                         Command::FillScreen(fill_screen) => {
                             status.picture.fill_screen = fill_screen
                         }
+                        Command::Vibration(vibration) => status.vibration = vibration,
                     }
                     match behaviour {
                         Behaviour::Obey => request.reply(status),
@@ -679,6 +706,7 @@ mod tests {
             play_time: Duration::from_millis(1500),
             save_error: None,
             picture: PictureSettings::default(),
+            vibration: true,
         }
     }
 
@@ -736,6 +764,27 @@ mod tests {
     }
 
     #[test]
+    fn vibration_is_written_through_the_main_thread() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let caller = client(&path).await?;
+            let listener = client(&path).await?;
+            let mut heard = listener.receive_vibration_changed().await;
+            heard.next().await;
+            assert!(caller.vibration().await?);
+            caller.set_vibration(false).await?;
+            assert!(!caller.vibration().await?);
+            let change = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert!(!change.get().await?);
+            caller.set_vibration(true).await?;
+            assert!(caller.vibration().await?);
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
     fn a_value_no_property_takes_is_an_invalid_argument() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
@@ -770,6 +819,7 @@ mod tests {
             game.set_sharpness("sharp").await?;
             game.set_surround("black").await?;
             game.set_fill_screen(false).await?;
+            game.set_vibration(true).await?;
             Ok(())
         });
         Ok(())

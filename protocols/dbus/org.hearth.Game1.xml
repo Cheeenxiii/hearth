@@ -109,5 +109,20 @@
       keeping its aspect ratio. Written like Sharpness.
     -->
     <property name="FillScreen" type="b" access="readwrite"/>
+
+    <!--
+      Whether the game may make controllers vibrate. Writing false silences
+      every controller at once and keeps it silent; writing true lets the
+      game's requests reach the controllers again, starting with the ones it
+      made meanwhile. The engine also silences them while it is paused.
+      Writing the current value returns at once and announces nothing. The
+      write returns once the engine applied it: when it turned vibration
+      off, the engine no longer forwards the game's rumble and has asked
+      every controller to stop. A controller stops when it answers, which
+      the write does not wait for. A change is announced with PropertiesChanged
+      on every connection, in order with the other announcements, before the
+      call that made it returns.
+    -->
+    <property name="Vibration" type="b" access="readwrite"/>
   </interface>
 </node>

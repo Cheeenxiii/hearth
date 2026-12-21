@@ -29,6 +29,7 @@ pub const ENVIRONMENT_GET_VARIABLE: c_uint = 15;
 pub const ENVIRONMENT_SET_VARIABLES: c_uint = 16;
 pub const ENVIRONMENT_GET_VARIABLE_UPDATE: c_uint = 17;
 pub const ENVIRONMENT_SET_SUPPORT_NO_GAME: c_uint = 18;
+pub const ENVIRONMENT_GET_RUMBLE_INTERFACE: c_uint = 23;
 pub const ENVIRONMENT_GET_SAVE_DIRECTORY: c_uint = 31;
 pub const ENVIRONMENT_SET_SYSTEM_AV_INFO: c_uint = 32;
 pub const ENVIRONMENT_SET_CONTROLLER_INFO: c_uint = 35;
@@ -42,6 +43,9 @@ pub const ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION: c_uint = 59;
 pub const ENVIRONMENT_SET_MESSAGE_EXT: c_uint = 60;
 
 pub const LANGUAGE_ENGLISH: c_uint = 0;
+
+pub const RUMBLE_STRONG: c_uint = 0;
+pub const RUMBLE_WEAK: c_uint = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,3 +110,15 @@ pub type AudioSampleBatchFn = unsafe extern "C" fn(data: *const i16, frames: usi
 pub type InputPollFn = unsafe extern "C" fn();
 pub type InputStateFn =
     unsafe extern "C" fn(port: c_uint, device: c_uint, index: c_uint, id: c_uint) -> i16;
+
+/// `retro_set_rumble_state_t`; `effect` is an `enum retro_rumble_effect`,
+/// read as an integer so that an unknown value is refused rather than
+/// becoming an invalid enum.
+pub type SetRumbleStateFn =
+    unsafe extern "C" fn(port: c_uint, effect: c_uint, strength: u16) -> bool;
+
+/// `struct retro_rumble_interface`.
+#[repr(C)]
+pub struct RumbleInterface {
+    pub set_rumble_state: SetRumbleStateFn,
+}

@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 
-use super::core::c_str;
+use super::core::{c_str, set_rumble_state};
 use super::{Frontend, Geometry, PixelFormat, Timing, ffi};
 
 /// The host's side of the environment, alive as long as the core.
@@ -71,6 +71,17 @@ impl Environment {
                 // SAFETY: the command takes `const char **`; the string lives
                 // as long as the core.
                 unsafe { write(data.cast::<*const c_char>(), self.save_directory.as_ptr()) };
+                true
+            }
+            ffi::ENVIRONMENT_GET_RUMBLE_INTERFACE => {
+                // SAFETY: the command takes a `struct retro_rumble_interface *`
+                // that the core owns and the frontend fills.
+                unsafe {
+                    write(
+                        data.cast::<ffi::RumbleInterface>(),
+                        ffi::RumbleInterface { set_rumble_state },
+                    )
+                };
                 true
             }
             ffi::ENVIRONMENT_SET_VARIABLES => {
@@ -234,5 +245,26 @@ mod tests {
         assert_eq!(parse(c"Color correction; OFF|GBA|Auto"), Some("OFF".into()));
         assert_eq!(parse(c"Solar sensor level; 0"), Some("0".into()));
         assert_eq!(parse(c"No values"), None);
+    }
+
+    #[test]
+    fn the_rumble_interface_is_answered_and_refuses_outside_a_frame() {
+        let mut environment = Environment::new(CString::default());
+        let mut interface = std::mem::MaybeUninit::<ffi::RumbleInterface>::uninit();
+        // SAFETY: the command takes a `struct retro_rumble_interface *`.
+        let answered = unsafe {
+            environment.handle(
+                ffi::ENVIRONMENT_GET_RUMBLE_INTERFACE,
+                interface.as_mut_ptr().cast(),
+                None,
+            )
+        };
+        assert!(answered);
+        // SAFETY: the answer filled the only field of the structure.
+        let interface = unsafe { interface.assume_init() };
+        // SAFETY: the function may be called at any time; with no session
+        // active it has no controller to drive.
+        let accepted = unsafe { (interface.set_rumble_state)(0, ffi::RUMBLE_STRONG, u16::MAX) };
+        assert!(!accepted);
     }
 }

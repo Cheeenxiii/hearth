@@ -7,8 +7,8 @@ use calloop::{LoopSignal, PostAction};
 
 use crate::audio::Audio;
 use crate::control::{Command, Publisher, Request, State, Status};
-use crate::input::Gamepads;
-use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, Timing};
+use crate::input::{Gamepads, Motor};
+use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
 use crate::video::{PictureSettings, Window};
@@ -121,6 +121,17 @@ impl Frontend for Host {
     fn timing_changed(&mut self, timing: Timing) {
         self.timing = Some(timing);
     }
+
+    fn set_rumble(&mut self, port: c_uint, effect: RumbleEffect, strength: u16) -> bool {
+        let Ok(port) = usize::try_from(port) else {
+            return false;
+        };
+        let motor = match effect {
+            RumbleEffect::Strong => Motor::Strong,
+            RumbleEffect::Weak => Motor::Weak,
+        };
+        self.gamepads.set_rumble(port, motor, strength)
+    }
 }
 
 pub struct App {
@@ -179,6 +190,7 @@ impl App {
             play_time: self.played,
             save_error: self.saves.error(),
             picture: self.host.window.settings(),
+            vibration: self.host.gamepads.vibration(),
         }
     }
 
@@ -280,11 +292,16 @@ impl App {
             core,
             mut saves,
             exit,
+            mut host,
             ..
         } = self;
+        // The controllers are told to stop first; the saves never wait on
+        // them.
+        host.gamepads.set_rumble_held(true);
         saves.flush(media(&core))?;
         drop(core);
         saves.sync()?;
+        drop(host);
         Ok(exit)
     }
 
@@ -307,6 +324,7 @@ impl App {
             Command::FillScreen(fill_screen) => {
                 self.change_picture(|picture| picture.fill_screen = fill_screen);
             }
+            Command::Vibration(vibration) => self.host.gamepads.set_vibration(vibration),
         }
         // A command that made the engine start exiting (a failed present) is
         // not answered either.
@@ -327,6 +345,7 @@ impl App {
         if let Some(since) = self.running_since.take() {
             self.played += since.elapsed();
         }
+        self.host.gamepads.set_rumble_held(true);
         if let Err(error) = self.host.audio.pause() {
             tracing::error!("cannot pause the audio: {error:#}");
         }
@@ -347,6 +366,7 @@ impl App {
         self.state = State::Running;
         self.running_since = Some(Instant::now());
         self.pacing.restart();
+        self.host.gamepads.set_rumble_held(false);
         if let Err(error) = self.host.audio.resume() {
             tracing::error!("cannot resume the audio: {error:#}");
         }

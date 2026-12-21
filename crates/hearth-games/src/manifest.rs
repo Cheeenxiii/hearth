@@ -80,6 +80,7 @@ pub(crate) enum Arg {
     Sharpness,
     Surround,
     FillScreen,
+    Vibration,
 }
 
 impl Arg {
@@ -91,6 +92,7 @@ impl Arg {
             "{sharpness}" => Self::Sharpness,
             "{surround}" => Self::Surround,
             "{fill_screen}" => Self::FillScreen,
+            "{vibration}" => Self::Vibration,
             _ if arg.starts_with('{') && arg.ends_with('}') => {
                 return Err(ManifestError::UnknownPlaceholder(arg));
             }
@@ -262,6 +264,7 @@ impl Engine {
         content: &str,
         save_dir: &str,
         picture: PictureSettings,
+        vibration: bool,
     ) -> Vec<String> {
         let args = self.args.iter().map(|arg| match arg {
             Arg::Literal(arg) => arg.clone(),
@@ -271,6 +274,7 @@ impl Engine {
             Arg::Sharpness => picture.sharpness.as_str().to_owned(),
             Arg::Surround => picture.surround.as_str().to_owned(),
             Arg::FillScreen => picture.fill_screen.to_string(),
+            Arg::Vibration => vibration.to_string(),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
@@ -471,6 +475,7 @@ resume_points = false
             "/games/a.gba",
             "/saves/a",
             PictureSettings::default(),
+            true,
         );
         assert_eq!(
             command,
@@ -499,7 +504,13 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             engine.systems(),
             [SystemId::Nes, SystemId::Snes, SystemId::N3ds]
         );
-        let command = engine.command(SystemId::Nes, "/g.nes", "/s", PictureSettings::default());
+        let command = engine.command(
+            SystemId::Nes,
+            "/g.nes",
+            "/s",
+            PictureSettings::default(),
+            true,
+        );
         assert_eq!(
             command,
             [
@@ -645,7 +656,13 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"gba\"]\nexec = [\"/bin/e\", \"--x={content}\", \"{content}\"]\n",
         )?;
-        let command = engine.command(SystemId::Gba, "/g.gba", "/s", PictureSettings::default());
+        let command = engine.command(
+            SystemId::Gba,
+            "/g.gba",
+            "/s",
+            PictureSettings::default(),
+            true,
+        );
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
         Ok(())
     }
@@ -661,6 +678,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "/games/a b.nds",
             "/saves/x",
             PictureSettings::default(),
+            true,
         );
         assert_eq!(command, ["/bin/e", "nds", "/saves/x", "/games/a b.nds"]);
         Ok(())
@@ -672,15 +690,28 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"gba\"]\nexec = [\"/bin/e\", \"{sharpness}\", \"{surround}\", \"{fill_screen}\"]\n",
         )?;
-        let defaults = engine.command(SystemId::Gba, "/g", "/s", PictureSettings::default());
+        let defaults = engine.command(SystemId::Gba, "/g", "/s", PictureSettings::default(), true);
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
         let chosen = PictureSettings {
             sharpness: Sharpness::Soft,
             surround: Surround::Blurred,
             fill_screen: true,
         };
-        let command = engine.command(SystemId::Gba, "/g", "/s", chosen);
+        let command = engine.command(SystemId::Gba, "/g", "/s", chosen, true);
         assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
+        Ok(())
+    }
+
+    #[test]
+    fn command_substitutes_the_vibration_setting() -> TestResult {
+        let engine = Engine::parse(
+            "e",
+            "systems = [\"gba\"]\nexec = [\"/bin/e\", \"--vibration\", \"{vibration}\"]\n",
+        )?;
+        let on = engine.command(SystemId::Gba, "/g", "/s", PictureSettings::default(), true);
+        assert_eq!(on, ["/bin/e", "--vibration", "true"]);
+        let off = engine.command(SystemId::Gba, "/g", "/s", PictureSettings::default(), false);
+        assert_eq!(off, ["/bin/e", "--vibration", "false"]);
         Ok(())
     }
 

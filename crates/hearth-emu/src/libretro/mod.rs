@@ -23,6 +23,28 @@ pub trait Frontend {
     fn input(&self, port: c_uint, device: c_uint, index: c_uint, id: c_uint) -> i16;
     fn geometry_changed(&mut self, geometry: Geometry);
     fn timing_changed(&mut self, timing: Timing);
+    /// The core sets the strength of one motor of the controller of `port`;
+    /// whether the controller can vibrate.
+    fn set_rumble(&mut self, port: c_uint, effect: RumbleEffect, strength: u16) -> bool;
+}
+
+/// The motor a core drives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RumbleEffect {
+    /// The heavy motor.
+    Strong,
+    /// The light motor.
+    Weak,
+}
+
+impl RumbleEffect {
+    fn from_raw(value: c_uint) -> Option<RumbleEffect> {
+        match value {
+            ffi::RUMBLE_STRONG => Some(RumbleEffect::Strong),
+            ffi::RUMBLE_WEAK => Some(RumbleEffect::Weak),
+            _ => None,
+        }
+    }
 }
 
 /// Memory regions a core exposes to the host.
@@ -154,6 +176,13 @@ mod tests {
         assert_eq!(Frame::byte_len(PixelFormat::Rgb565, 240, 160, 100), None);
         assert_eq!(Frame::byte_len(PixelFormat::Rgb565, 240, 0, 480), None);
         assert_eq!(Frame::byte_len(PixelFormat::Rgb565, 0, 160, 480), None);
+    }
+
+    #[test]
+    fn rumble_effects_follow_libretro_h() {
+        assert_eq!(RumbleEffect::from_raw(0), Some(RumbleEffect::Strong));
+        assert_eq!(RumbleEffect::from_raw(1), Some(RumbleEffect::Weak));
+        assert_eq!(RumbleEffect::from_raw(2), None);
     }
 
     #[test]

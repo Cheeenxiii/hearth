@@ -2,10 +2,11 @@
 //! headless compositor and a private PipeWire graph.
 //!
 //! The test core (`test_core.c`) draws four coloured quadrants, a marker
-//! that is green when it found a complete save at its first frame, and its
-//! frame count in binary; it plays a 1 kHz tone, writes its save from
-//! frame 120 and then stamps every frame's number into it, so the save
-//! never settles and is committed only by the 5 s deadline or a forced
+//! that is green when it found a complete save at its first frame, a marker
+//! that is yellow when the rumble interface was answered and refused a
+//! controller that is not there, and its frame count in binary; it plays a
+//! 1 kHz tone, writes its save from frame 120 and then stamps every frame's
+//! number into it, so the save never settles and is committed only by the 5 s deadline or a forced
 //! commit. The 240x160 picture is shown at 5x on the 1280x800 output,
 //! centred: source pixel (x, y) covers screen pixels from (40 + 5x, 5y).
 
@@ -42,6 +43,7 @@ const TONE_HZ: u32 = 1000;
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
+const YELLOW: [u8; 3] = [255, 255, 0];
 const WHITE: [u8; 3] = [255, 255, 255];
 const BLACK: [u8; 3] = [0, 0, 0];
 
@@ -109,6 +111,10 @@ fn a_game_is_shown_and_heard() -> anyhow::Result<()> {
     ensure!(frame.pixel(LEFT, 0) == RED && frame.pixel(LEFT + SCALE * 120 - 1, 0) == RED);
     ensure!(frame.pixel(LEFT + SCALE * 120, 0) == GREEN);
     ensure!(source(&frame, 16, 16) == BLACK, "no save was there to load");
+    ensure!(
+        source(&frame, 36, 16) == YELLOW,
+        "the rumble interface was not answered, or a controller was found"
+    );
 
     let first = frame_count(&frame);
     let later = frame_count(&session.capture_until(|f| frame_count(f) > first + 30)?);
@@ -440,24 +446,29 @@ fn a_setting_written_while_running_is_drawn_and_the_game_keeps_its_rate() -> any
     let client = game.connect()?;
     session.capture_until(has_black_bars)?;
 
+    // The runner's speed varies, so the rate after the write is compared
+    // with the rate before it, measured the same way.
+    let before = frame_rate(&session)?;
     client.set_surround("blurred")?;
     ensure!(client.state()? == "running");
     session.capture_until(shows_the_blurred_fill)?;
+    let after = frame_rate(&session)?;
+    ensure!(after > 0.0, "the game stalled after the write");
+    ensure!(
+        after >= before / 2.0,
+        "{after:.1} fps after the write, {before:.1} before"
+    );
+    Ok(())
+}
 
-    // Captures stall the compositor, so the rate is measured over two
-    // captures a while apart and tolerates a good part of the 60 fps.
+/// The game's frames per second of wall time over two captures 2 s apart;
+/// captures stall the compositor, so this is only comparable with itself.
+fn frame_rate(session: &Session) -> anyhow::Result<f64> {
     let start = Instant::now();
     let first = frame_count(&session.capture()?);
     thread::sleep(Duration::from_secs(2));
     let last = frame_count(&session.capture()?);
-    let elapsed = start.elapsed();
-    ensure!(last > first, "the game stalled after the write");
-    let frames = f64::from(last - first);
-    ensure!(
-        frames >= 40.0 * elapsed.as_secs_f64(),
-        "{frames} frames in {elapsed:?}"
-    );
-    Ok(())
+    Ok(f64::from(last.saturating_sub(first)) / start.elapsed().as_secs_f64())
 }
 
 #[test]

@@ -68,6 +68,10 @@ struct Cli {
     #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
     fill_screen: bool,
 
+    /// Let the game make controllers vibrate.
+    #[arg(long, action = ArgAction::Set, default_value_t = true, value_name = "BOOL")]
+    vibration: bool,
+
     /// The game file.
     content: PathBuf,
 }
@@ -179,7 +183,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     tracing::info!("window configured");
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
     tracing::info!("audio thread ready");
-    let gamepads = Gamepads::open().status(STATUS_FAILURE)?;
+    let gamepads = Gamepads::open(cli.vibration).status(STATUS_FAILURE)?;
 
     let handle = event_loop.handle();
     let wayland::Display {
@@ -195,6 +199,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         play_time: std::time::Duration::ZERO,
         save_error: saves.error(),
         picture,
+        vibration: cli.vibration,
     };
     let (control, publisher) =
         Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;
