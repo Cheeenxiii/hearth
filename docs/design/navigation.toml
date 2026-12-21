@@ -121,9 +121,9 @@ target = "Companion"
 
 [[global_event]]
 event = "display-changed"
-phases = ["shell"]
+phases = ["shell", "first-boot", "installer"]
 target = "Notice"
-effect = "a display connects or disconnects and the primary output changes: the remembered mode applies with no dialog and no pause; notice Now showing on <display name>"
+effect = "a display connects or disconnects, or the lid changes which display shows the picture: the remembered mode applies with no dialog and no pause; notice Now showing on <display name>"
 
 [[node]]
 id = "Boot"
@@ -713,28 +713,31 @@ target = "Power menu"
 hint = "Choose"
 [[node.action]]
 button = "left-right"
-on = "row:Screen"
-when = "screen-choice, not request-pending"
-effect = "cycle External, This screen, Both; applied at once, with no dialog and no pause"
-hint = "Adjust"
-[[node.action]]
-button = "left-right"
-on = "row:Screen layout"
-when = "two-screen-game, not request-pending"
-effect = "cycle the layouts of the two-screen game, including which screen shows"
-hint = "Adjust"
-[[node.action]]
-button = "left-right"
 on = "row:Volume"
-when = "not request-pending"
 effect = "change the volume in 5 % steps"
 hint = "Adjust"
 [[node.action]]
 button = "left-right"
 on = "row:Brightness"
-when = "backlight, not request-pending"
+when = "backlight"
 effect = "change the brightness in 5 % steps"
 hint = "Adjust"
+[[node.action]]
+button = "left-right"
+on = "row:Screen"
+when = "screen-choice"
+effect = "cycle External, This screen, Both; applied at once, with no dialog and no pause"
+hint = "Adjust"
+[[node.action]]
+button = "left-right"
+on = "row:Screen layout"
+when = "two-screen-game"
+effect = "cycle the layouts of the two-screen game, including which screen shows"
+hint = "Adjust"
+[[node.action]]
+button = "event:request-refused"
+effect = "the matching notice; the menu stays"
+hint = ""
 
 [[node]]
 id = "Power menu"

@@ -176,9 +176,9 @@ EVENTS = [
     GlobalEvent("notice", SETUP, target="Notice", effect="any other event that has a notice"),
     GlobalEvent("level-key", SETUP, target="Level indicator", when="not home-menu-open"),
     GlobalEvent("secondary-output", [SHELL], target="Companion"),
-    GlobalEvent("display-changed", [SHELL], target="Notice",
-                effect="a display connects or disconnects and the primary output changes: the remembered mode applies "
-                       "with no dialog and no pause; notice Now showing on <display name>"),
+    GlobalEvent("display-changed", SETUP, target="Notice",
+                effect="a display connects or disconnects, or the lid changes which display shows the picture: the "
+                       "remembered mode applies with no dialog and no pause; notice Now showing on <display name>"),
 ]
 
 BOOT = [
@@ -318,21 +318,22 @@ HOME = [
            actions=[event("game-exited", ROOT, clears_stack=True, effect="notice")]),
     layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:entry:Resume|row:Volume", "opener", home="close",
           phase=SETUP, back_hint="Close",
-          actions=held(
+          actions=[*held(
               request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
               accept("entry:Resume", "Choose", PLAYING, when="game-open", clears_stack=True),
               accept("entry:Home", "Choose", ROOT,
                      when="not first-boot, not installer, not home-recent, not launching", clears_stack=True,
                      effect="clear the stack to Home; an open game stays suspended"),
               accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
-              accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
-              press("left-right", "Adjust", on="row:Screen", when="screen-choice",
-                    effect="cycle External, This screen, Both; applied at once, with no dialog and no pause"),
-              press("left-right", "Adjust", on="row:Screen layout", when="two-screen-game",
-                    effect="cycle the layouts of the two-screen game, including which screen shows"),
-              press("left-right", "Adjust", on="row:Volume", effect="change the volume in 5 % steps"),
-              press("left-right", "Adjust", on="row:Brightness", when="backlight",
-                    effect="change the brightness in 5 % steps"))),
+              accept("entry:Power", "Choose", "Power menu", when="not write-in-progress")),
+                   press("left-right", "Adjust", on="row:Volume", effect="change the volume in 5 % steps"),
+                   press("left-right", "Adjust", on="row:Brightness", when="backlight",
+                         effect="change the brightness in 5 % steps"),
+                   press("left-right", "Adjust", on="row:Screen", when="screen-choice",
+                         effect="cycle External, This screen, Both; applied at once, with no dialog and no pause"),
+                   press("left-right", "Adjust", on="row:Screen layout", when="two-screen-game",
+                         effect="cycle the layouts of the two-screen game, including which screen shows"),
+                   event("request-refused", effect="the matching notice; the menu stays")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
           actions=[*held(request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress",
                                  REQUEST_SLEEP),

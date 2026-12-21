@@ -36,7 +36,7 @@ Durations are timers of the Rust state, counted from the moment the notice is on
 
 ### Placement
 
-Top right of the primary output, at the level indicator's place: top `marginTop`, right edge at W − `marginX`, over the status bar's right group, or over the time and battery of the HOME menu's header, which are hidden under them while a notice shows, as under the level indicator. Stacked notices go downward, `space2` apart, and share the width of the widest. A notice and the [level indicator](#level-indicator) never show together: while the indicator shows, it replaces the notices (they are hidden, their timers keep running), and they come back when it hides. Notices keep their place while a panel is open; over the HOME menu, which opens from the right, they cover its header. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
+Top right of the primary output, at the level indicator's place: top `marginTop`, right edge at W − `marginX`, over the status bar's right group, or over the battery and time of the HOME menu's header, which are hidden under them while a notice shows, as under the level indicator. Stacked notices go downward, `space2` apart, and share the width of the widest. A notice and the [level indicator](#level-indicator) never show together: while the indicator shows, it replaces the notices (they are hidden, their timers keep running), and they come back when it hides. Notices keep their place while a panel is open; over the HOME menu, which opens from the right, they cover its header. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
 
 Motion: in, fade and move down from `space3` above its place (`durationBase`, `easingEnter`); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
 
@@ -60,7 +60,7 @@ The interface changes these two values only in the [HOME menu](experience.md#the
 
 ### Level indicator
 
-Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the status bar's right group (battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
+Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the status bar's right group (Wi-Fi, battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
 
 It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its Volume and Brightness rows show the value and move instead.
 
@@ -76,7 +76,7 @@ It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its 
 | Sound | `toggle` at the new level, outside a game only; none while muted. |
 | Strings | Value: the number. Muted: "Muted". |
 
-Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `volume_up`, 3 s, shown during play.
+Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `volume_up`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown.
 
 | Output kind | String |
 |---|---|
@@ -207,6 +207,8 @@ Source: the compositor. The shell sees outputs as `wl_output` globals (with `xdg
 | Event | What happens | Feedback |
 |---|---|---|
 | Display connected, built-in panel present | The mode remembered for the display applies; External for a display never seen ([multi-screen.md](multi-screen.md#hotplug)). Home, the HOME menu, notices and a running game move to the primary output; the game is not paused ([Game continuity](multi-screen.md#game-continuity)). | Notice, info, `tv` icon: "Now showing on <display name>", 3 s, on the new primary |
+| Display disconnected and connected again during sleep or within 5 s of waking | Not a change: the mode is restored with no notice and no intermediate switch to the built-in panel ([multi-screen.md](multi-screen.md#hotplug)). | None |
+| Lid closed or opened, and the display that shows the picture changes | The mode of the [lid](multi-screen.md#lid) applies. With the lid closed and the last external display gone, the shell requests sleep instead. | The same notice, "Now showing on <display name>", 3 s |
 | Display connected, no built-in panel | The shell creates a `home` toplevel for it; it shows the companion view ([multi-screen.md](multi-screen.md)). The primary output does not change. | None |
 | Display disconnected, it was the primary, built-in panel present | The built-in panel comes back and is primary. The mode remembered for the display is kept. A running game moves with it and is not paused. | Notice, info, `tv` icon: "Now showing on this screen", 3 s |
 | Display disconnected, it was the primary, no built-in panel, another remains | The compositor names the remaining output primary. The HOME menu, notices and focus move to it; shell windows take the new size from the configure sequence and lay out again without animation. A running game moves with it and is not paused. | Notice, info, `tv` icon: "Now showing on <display name>", 3 s, on the new primary |

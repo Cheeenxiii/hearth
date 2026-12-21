@@ -92,7 +92,7 @@ Details:
 | Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` ([system event](navigation.md#system-events)) |
 | Sleep in the HOME menu or the power menu, or in the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the dialog stays until sleep starts |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
-| Lid closed with no external display connected, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep`. With an external display connected the lid does not sleep the console ([multi-screen.md](multi-screen.md#lid)) |
+| Lid closed with no external display connected, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep`. With an external display connected the lid does not sleep the console, and when the last external display disconnects with the lid closed the shell requests sleep ([multi-screen.md](multi-screen.md#lid)) |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
 
@@ -112,7 +112,7 @@ Details:
 
 **Sound.** `accept` when Sleep is chosen in a menu; nothing for the power key, nothing on wake.
 
-**Two screens.** Both outputs fade out and off together and come back together. A television on HDMI may report a disconnect and reconnect on wake; that goes through the ordinary [hotplug](multi-screen.md#hotplug), without a notice if the output returns within 5 s ([feedback.md](feedback.md#displays)).
+**Two screens.** Both outputs fade out and off together and come back together. A television on HDMI may report a disconnect and reconnect on wake; that is handled by [hotplug](multi-screen.md#hotplug), which treats an output that returns during sleep or within 5 s of waking as no change ([feedback.md](feedback.md#displays)).
 
 ## Idle
 

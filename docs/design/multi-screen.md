@@ -24,12 +24,13 @@ A display that connects or disconnects is handled like a console in a dock: no d
 
 - **Connect.** The mode remembered for that display applies. A display never seen before gets External: the new display becomes the primary output and the built-in panel turns off, in one atomic step ([Compositor contract](#compositor-contract)). Games and Home move to the new primary output.
 - **Disconnect.** When the display was the one in use, the built-in panel comes back and is primary. The mode remembered for the display is not changed by its removal, so the next connection applies it.
-- **Notice.** Either change shows one notice naming the display that is now primary: "Now showing on <display name>", or "Now showing on this screen" for the built-in panel ([feedback.md](feedback.md#displays)). A change the player makes with the Screen row shows no notice: the picture is the feedback.
+- **Return during sleep or wake.** An output that disappears and returns during sleep, or within 5 s of waking, is not a change: a television on HDMI may report a disconnect and reconnect on wake. Its mode is restored with no notice and no intermediate switch to the built-in panel. After those 5 s a disconnect is an ordinary one.
+- **Notice.** Either change shows one notice naming the display that is now primary: "Now showing on <display name>", or "Now showing on this screen" for the built-in panel ([feedback.md](feedback.md#displays)). A change the player makes with the Screen row shows no notice: the picture is the feedback. When the change also moves the audio output, only this notice shows: it implies that the audio moved ([feedback.md](feedback.md#volume)).
 - **Memory.** The mode is remembered per external display, keyed on the display's EDID identity: make, model and serial together. Two displays that report the same three values share one memory; this collision is accepted. A display that reports no EDID has no identity and is never remembered: External applies at each connection. The memory is part of the shell's settings struct.
 
 ## Lid
 
-With an external display connected, closing the lid disables the built-in panel: the mode is External while the lid is closed, whatever is remembered, and the lid does not put the device to sleep ([logind configuration](technical-needs.md#logind-configuration)). While the lid is closed `screen-choice` does not hold, so the Screen row is hidden; opening the lid applies the remembered mode again. The shell reads the lid from logind (`LidClosed`). With no external display connected, a closed lid sleeps the device as before ([lifecycle.md](lifecycle.md#sleep-and-wake)).
+With an external display connected, closing the lid disables the built-in panel: the mode is External while the lid is closed, whatever is remembered, and the lid does not put the device to sleep ([logind configuration](technical-needs.md#logind-configuration)). While the lid is closed `screen-choice` does not hold, so the Screen row is hidden; opening the lid applies the remembered mode again. The shell reads the lid from logind (`LidClosed`). With no external display connected, a closed lid sleeps the device as before ([lifecycle.md](lifecycle.md#sleep-and-wake)). When the lid is closed and the last external display disconnects, the shell does not enable the built-in panel: it requests sleep from logind (`Suspend`, [Power requests](navigation.md#system-events)), since logind decided nothing when the lid closed. A lid that closes or opens and changes which display shows the picture raises the same notice "Now showing on <display name>" as a hotplug ([Hotplug](#hotplug)). In Both, closing the lid turns the built-in panel off and the external display stays primary; opening it turns the panel on again in Both.
 
 ## Secondary output, home in the foreground
 
@@ -62,7 +63,7 @@ Controls: a T3 page (name in heading type) with one row per output, each a devic
 
 ## Compositor contract
 
-The boundary between the shell, which holds the policy, and the compositor, which holds the outputs ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml); agreed with the compositor team, [ADR 0026](../adr/0026-display-switching-without-dialogs.md)).
+The boundary between the shell, which holds the policy, and the compositor, which holds the outputs ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml); [ADR 0026](../adr/0026-display-switching-without-dialogs.md)).
 
 - **One atomic request.** `configure_outputs` carries the enabled outputs and the primary output together, and the compositor applies them in one atomic commit: turning the panel off and the external display on never takes two steps, so no frame shows with no output, or with both in a state the player did not choose. An event answers every request with the resulting enabled outputs and primary: the request's own values, or, when the compositor could not apply it, the previous state. A request that enables no output is refused the same way. `set_primary_output` is replaced by it.
 - **Built-in flag.** Each output carries a `built_in` flag, derived from the connector type (eDP, LVDS, DSI), with an override in the device profile for a machine whose panel the connector does not tell ([ADR 0009](../adr/0009-inputplumber-and-standard-hardware-knowledge.md): hardware knowledge is data, never code naming a machine).
@@ -70,16 +71,17 @@ The boundary between the shell, which holds the policy, and the compositor, whic
 - **Policy in the shell.** Hotplug policy, the per-display memory, the mode and the lid live in the shell. While the shell is bound the compositor changes nothing by itself. A shell that binds again applies its policy to the outputs as they are; the configuration the compositor holds survives a shell restart, as the primary output did ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
 - **No shell bound.** The compositor's default: a new external display becomes the primary output and the built-in panel stays on.
 
-### Game continuity
+## Game continuity
 
 A change of output never pauses a game and never ends it.
 
 - **One output at a time.** The game's toplevel is on the primary output only; nothing is mirrored.
 - **Last frame held.** The compositor keeps showing the game's last frame until the new output shows the game's first frame at its new size, so the picture never goes black. The game receives the new size through the usual configure sequence and keeps running.
 - **Audio.** Audio follows the active display through the shell's audio policy: the new primary display's audio becomes the output, except that headphones win: while headphones are the output, a display change leaves it alone ([feedback.md](feedback.md#volume)).
+- **Level cache.** The game host keeps the per-display level cache, so switching back to a display seen before is instant.
 - **Original screen.** The game's "Original screen" setting ([ADR 0024](../adr/0024-original-screen.md)) settles again from the new output's panel kind: built-in panel or television.
 
-### Open questions
+## Open questions
 
 - **Games through Proton that do not handle a resize.** A game that expects a fixed display size may not follow the new size of a change of output; whether it shows a wrong picture, stays on the old size or must restart is unverified. No Proton engine ships yet ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)).
 - **Gap on disconnect.** When the last enabled output disappears, the compositor lights nothing until the shell's request enables the built-in panel; whether the compositor enables the built-in panel itself at that moment, as its default does with no shell bound, is not agreed.
