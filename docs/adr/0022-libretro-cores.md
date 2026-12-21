@@ -54,7 +54,7 @@ Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.to
 - its Git source and the full commit it is built from;
 - its licence as an SPDX expression, covering what the build includes;
 - its build commands, and the options that leave out anything the licence rule refuses;
-- the path of the built library, and the licence files installed beside it.
+- the path of the built library, the licence files installed beside it, and the files compiled in whose licence could not be checked (`unverified`).
 
 `cargo xtask cores` reads the recipes. `check` verifies every SPDX expression against the licence rule and runs in CI on every change; `build` fetches each source at its commit and builds it. The image's build script and the CI job that tests the cores run the same `build`, so level 2 tests the libraries the image ships. The image installs each core at `/usr/lib/libretro/<core>_libretro.so`, its licence files under `/usr/share/licenses/<core>/`, listed in the open-source licences of About, and its engine manifest at `/usr/share/hearth/engines/<core>.toml`. A commit changes only by editing its recipe, and the tests of that core run on the change.
 
@@ -77,10 +77,11 @@ A core enters the image only with a level 2 test that runs it in `hearth-emu` wi
 - **Third-party homebrew as test games.** Their licences vary, they would need storing or downloading, and they exercise none of the host behaviour a test needs to check (saves, colours, geometry) in a way the test controls.
 
 ## Consequences
-- `cores/`, `cargo xtask cores` and a CI job that builds the cores and runs their level 2 tests. Its time is bounded by caching each built core under the hash of its recipe.
+- `cores/`, `cargo xtask cores` and a CI job that builds the cores and runs their level 2 tests. Its time is bounded by caching the built cores under the hash of the recipes, of the build code and of the lock file, and of the runner image.
 - The image's build gains the cores' build dependencies (a C and C++ toolchain, CMake), and its build time grows by a few minutes.
 - `hearth-emu` gains `--option`, and the engine manifest documents it.
-- Two files compiled into the cores carry no licence notice and are recorded as unverified in their recipes: Mesen's equaliser (`orfanidis_eq.h`) and BlastEm's LaserActive on-screen font (`osd_font.c`), derived from a font whose licence is not recorded. Each is cleared with its upstream, or left out of the build, before the first release.
+- Two files compiled into the cores carry no licence notice: Mesen's equaliser (`orfanidis_eq.h`, in Mesen and Mesen-S) and BlastEm's LaserActive on-screen font (`osd_font.c`), derived from a font whose licence is not recorded. A recipe lists such files under `unverified`, and `cargo xtask cores check` prints each as a warning. They are cleared with their upstream, or left out of the build, before the first release; the key is the record of what remains.
+- `build` refuses a core whose library links against anything but the C and C++ runtimes and the dynamic loader, so a library with a licence of its own cannot enter a core unlisted.
 - Each later system brings its recipe, manifest, library rows and level 2 test together.
 
 ## What would change this

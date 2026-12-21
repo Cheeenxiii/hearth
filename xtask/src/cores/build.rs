@@ -8,7 +8,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::{Core, LIBRARY_DIR, Recipe};
+use super::{Core, LIBRARY_DIR, Recipe, linked};
 use crate::{recreate_dir, repo_root, run_command};
 
 #[derive(clap::Args)]
@@ -35,6 +35,7 @@ pub fn run(args: &Args, cores: &[Core]) -> Result<()> {
         println!("== {}", core.name);
         let source = build_dir.join(&core.name);
         fetch(&core.recipe, &source)?;
+        check_files(&core.recipe, &source)?;
         build(&core.recipe, &source, jobs)?;
         install(core, &source, &args.destdir)?;
     }
@@ -71,6 +72,25 @@ fn fetch(recipe: &Recipe, source: &Path) -> Result<()> {
     git(&["checkout", "--quiet", "--detach", &recipe.commit])
 }
 
+/// Variables the toolchain reads from the environment. A core's build sets
+/// its own, so the caller's would make the library depend on who builds it.
+const TOOLCHAIN_VARIABLES: &[&str] = &[
+    "CC", "CXX", "CPP", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS",
+];
+
+/// Checks that the files the recipe names exist in the fetched source.
+fn check_files(recipe: &Recipe, source: &Path) -> Result<()> {
+    for file in recipe.license_files.iter().chain(&recipe.unverified) {
+        ensure!(
+            source.join(file).is_file(),
+            "the recipe names {}, which the source at {} does not have",
+            file.display(),
+            recipe.commit
+        );
+    }
+    Ok(())
+}
+
 fn build(recipe: &Recipe, source: &Path, jobs: usize) -> Result<()> {
     let jobs = jobs.to_string();
     for command in &recipe.build {
@@ -78,7 +98,12 @@ fn build(recipe: &Recipe, source: &Path, jobs: usize) -> Result<()> {
         let Some(program) = command.next() else {
             bail!("an empty build command");
         };
-        run_command(Command::new(program).args(command).current_dir(source))?;
+        let mut process = Command::new(program);
+        process.args(command).current_dir(source);
+        for variable in TOOLCHAIN_VARIABLES {
+            process.env_remove(variable);
+        }
+        run_command(&mut process)?;
     }
     Ok(())
 }
@@ -92,6 +117,7 @@ fn install(core: &Core, source: &Path, destdir: &Path) -> Result<()> {
         "the build succeeded but {} is missing",
         library.display()
     );
+    linked::check(&library)?;
     let root = destdir.join(LIBRARY_DIR.trim_start_matches('/'));
     copy(
         &library,

@@ -9,3 +9,4 @@ build = [
 ]
 output = "Libretro/mesen-s_libretro.so"
 license_files = ["LICENSE"]
+unverified = ["Utilities/orfanidis_eq.h"]

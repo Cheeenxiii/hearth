@@ -3,6 +3,7 @@
 
 mod build;
 mod license;
+mod linked;
 mod recipe;
 
 use std::fs;
@@ -33,6 +34,15 @@ pub fn run(args: &Args) -> Result<()> {
     let cores = Core::load_all(&repo_root().join("cores"))?;
     match &args.command {
         Command::Check => {
+            for core in &cores {
+                for file in &core.recipe.unverified {
+                    println!(
+                        "warning: {}: {} is compiled in and its licence is unverified",
+                        core.name,
+                        file.display()
+                    );
+                }
+            }
             println!("{} cores checked", cores.len());
             Ok(())
         }

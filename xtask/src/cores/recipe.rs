@@ -28,6 +28,11 @@ pub struct Recipe {
     pub output: PathBuf,
     /// Licence files installed beside the library, relative to the source directory.
     pub license_files: Vec<PathBuf>,
+    /// Files compiled in whose licence could not be checked, relative to the
+    /// source directory. The record of what is cleared or left out before a
+    /// release.
+    #[serde(default)]
+    pub unverified: Vec<PathBuf>,
 }
 
 fn systems<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<SystemId>, D::Error> {
@@ -69,7 +74,10 @@ impl Recipe {
             self.output.display()
         );
         ensure!(!self.license_files.is_empty(), "no licence file");
-        for path in std::iter::once(&self.output).chain(&self.license_files) {
+        for path in std::iter::once(&self.output)
+            .chain(&self.license_files)
+            .chain(&self.unverified)
+        {
             if !is_inside(path) {
                 bail!("{} is not a path inside the source", path.display());
             }
@@ -103,6 +111,7 @@ license = "MPL-2.0 AND BSD-3-Clause"
 build = [["make", "-j{jobs}"], ["strip", "core.so"]]
 output = "build/core.so"
 license_files = ["LICENSE", "third-party/LICENSE.txt"]
+unverified = ["src/font.c"]
 "#;
 
     fn error(text: &str) -> String {
@@ -118,6 +127,7 @@ license_files = ["LICENSE", "third-party/LICENSE.txt"]
         assert_eq!(recipe.build[0], ["make", "-j{jobs}"]);
         assert_eq!(recipe.output, Path::new("build/core.so"));
         assert_eq!(recipe.license_files.len(), 2);
+        assert_eq!(recipe.unverified, [Path::new("src/font.c")]);
         Ok(())
     }
 
@@ -176,6 +186,14 @@ license_files = ["LICENSE", "third-party/LICENSE.txt"]
         assert!(
             error(&RECIPE.replace("\"LICENSE\"", "\"../LICENSE\"")).contains("inside the source")
         );
+        assert!(error(&RECIPE.replace("src/font.c", "/etc/font.c")).contains("inside the source"));
+    }
+
+    #[test]
+    fn unverified_files_are_optional() -> Result<()> {
+        let recipe = RECIPE.replace("unverified = [\"src/font.c\"]\n", "");
+        assert!(Recipe::parse(&recipe)?.unverified.is_empty());
+        Ok(())
     }
 
     #[test]
