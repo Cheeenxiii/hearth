@@ -1,6 +1,7 @@
-# Every control of the gamepad once, with time for each report to travel
-# through InputPlumber.
-500 BTN_SOUTH 1
+# Every control of the gamepad once, after two seconds for the system to
+# take the new controller, with time for each report to travel through
+# InputPlumber.
+2000 BTN_SOUTH 1
 100 BTN_SOUTH 0
 200 BTN_EAST 1
 100 BTN_EAST 0

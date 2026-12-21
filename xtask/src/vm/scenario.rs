@@ -76,8 +76,9 @@ pub enum Scenario {
     SystemFailure,
     /// Every boot is asked for rescue mode, which restarts the machine, without a session.
     Rescue,
-    /// The compositor boots as in `boot`, a controller is plugged in, and InputPlumber
-    /// hands it to the compositor, which takes its input.
+    /// The compositor boots as in `boot`, a Bluetooth gamepad connects, and InputPlumber
+    /// hands it to the compositor, which sets its intercept mode. Whether the replayed
+    /// events reach a reader is left to the scenarios that run a game or the shell.
     Controller,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
