@@ -316,18 +316,15 @@ fn a_request_during_the_wait_for_placement_is_answered_after_it() -> anyhow::Res
             harness::OUTPUT_SIZE.0,
             harness::OUTPUT_SIZE.1
         ))?;
-        wait_until(
-            || game.log().contains("an output appeared"),
-            "the game to see the output",
-        )?;
-        game.show()?;
+        // Placed on the output it binds, the game reports ready and only
+        // then answers the request that waited.
+        game.wait_notification("READY=1")?;
         let state = paused
             .join()
             .map_err(|_| anyhow::anyhow!("the client thread panicked"))??;
         ensure!(state == "paused", "state {state}; log:\n{}", game.log());
         Ok(())
-    })?;
-    game.wait_notification("READY=1")
+    })
 }
 
 #[test]

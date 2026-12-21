@@ -282,7 +282,7 @@ impl Game {
         GameClient::connect(&self.socket)
     }
 
-    /// Has the shell show the game, which makes the compositor place it.
+    /// Has the shell show the game, as it does once the game is ready.
     pub fn show(&self) -> anyhow::Result<()> {
         lock(&self.shell).show_game(&self.instance_id)
     }

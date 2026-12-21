@@ -64,9 +64,7 @@ impl Events {
         };
         output.map_or(Screen::UNKNOWN, Screen::from_output)
     }
-}
 
-impl Events {
     fn bind_output(
         &mut self,
         registry: &wl_registry::WlRegistry,

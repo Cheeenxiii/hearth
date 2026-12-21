@@ -196,7 +196,7 @@ impl App {
             speed: 1.0,
             state: State::Running,
             played: Duration::ZERO,
-            running_since: Some(Instant::now()),
+            running_since: None,
             callback_pending: false,
             exit: None,
             publisher,
@@ -297,6 +297,7 @@ impl App {
             // EGL may have read the answer while the buffer was presented.
             self.after_dispatch();
         } else {
+            self.running_since = Some(Instant::now());
             self.emulate();
             self.present(true);
             if self.exit.is_none() {
@@ -314,6 +315,10 @@ impl App {
         else {
             return;
         };
+        if self.exit.is_some() {
+            return;
+        }
+        self.running_since = Some(Instant::now());
         // The first frame gives the settlement the picture to measure.
         self.emulate();
         self.host.window.settle(screen);
