@@ -257,7 +257,7 @@ Description: "Press buttons and move the sticks: each value changes when the con
 
 - Only events of this controller change the page; other controllers keep navigating.
 - B leaves (pressing it proves it works) and returns to the controller page. The hints are "HOME Menu" and "B Back", in that order (primary action last). This is the one screen where HOME has a hint, because B may be the button under test. For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
-- Controller disconnected while open: the test and the controller page close to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
+- Controller disconnected while open: the test and the controller page close ([opener gone](navigation.md#navigation-stack)), and the notice of [feedback.md](feedback.md#controllers) shows.
 - Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until it is built the page is not shipped. The compositor grants raw input only while no game is open ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)): with a game open, the controller page stays reachable and its "Test buttons" row is greyed ([controller page](#controller-page)).
 
 ### Headphones page
@@ -296,9 +296,9 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 | Row | Value | Action |
 |---|---|---|
-| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first" (A shows it as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([a list that empties](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `chevron_right` ([Unavailable elements](navigation.md#within-a-screen)) |
+| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first" (A shows it as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([opener gone](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `chevron_right` ([Unavailable elements](navigation.md#within-a-screen)) |
 | Saves | size | read-only |
-| Saves without a game `chevron_right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete. Deleting the last save closes the page ([a list that empties](navigation.md#navigation-stack)) |
+| Saves without a game `chevron_right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |
 | Free space | size | read-only |
 | (usage bar) | "<used> used of <total>" and a [ProgressBar](design-system.md#components) without percentage for used space, under the last row, so the first row sits at the same y as the first navigation row | — |

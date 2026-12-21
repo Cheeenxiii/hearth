@@ -253,6 +253,9 @@ LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP, closes_layers=True,
                      effect="the launch is cancelled and Asleep replaces it: waking shows the screen that launched "
                             "the game, tile focused")
 
+OPENER_GONE = event("opener-gone", "pop", effect="the page closes with the layers it opened; stable focus under it")
+
+
 HOME = [
     screen(ROOT, "T1", "experience.md#home", ret="opener", back="none", slots=True,
            back_reason="The root of the stack: nothing to go back to. Boundary feedback plays.",
@@ -268,9 +271,7 @@ HOME = [
                     press("R1", "", effect="next tab; focus on its first tile", hint_in="header"),
                     press("L2", "", effect="previous letter, or page when the sort is not by name"),
                     press("R2", "", effect="next letter, or page when the sort is not by name"),
-                    event("games-fit-row", "pop",
-                          effect="a removal leaves 12 games or fewer: the Library tile goes, and the library closes "
-                                 "with the layers it opened; Home's focus follows stable focus")]),
+                    OPENER_GONE]),
     layer("Game options", "T5", "content.md#game-options", ret="opener", back_hint="Close",
           actions=[accept("entry:Resume", "Choose", PLAYING, when="game-suspended", closes_layers=True),
                    accept("entry:Play", "Choose", "Launching", when=NO_GAME_SUSPENDED, closes_layers=True),
@@ -358,7 +359,6 @@ SETTINGS_ROWS = [
     ("System update", "Update page"), ("About", "About"), ("Factory reset", "Factory reset (explain)"),
 ]
 FORGET = accept("row:Forget this device", "Choose", "Forget device")
-LIST_EMPTIED = event("list-emptied", "pop", effect="the page closes; the row that opened it follows stable focus")
 
 
 def page(id, spec, *actions, template="T3", fresh="first", **kw):
@@ -387,13 +387,11 @@ SETTINGS = [
     page("Controller page", "content.md#controller-page",
          accept("row:Test buttons", "Choose", "Controller test", when="not game-open"),
          accept("row:Test buttons", "Choose", when="game-open", effect="greyed: notice Close <title> to test buttons"),
-         FORGET),
+         FORGET, OPENER_GONE),
     page("Controller test", "content.md#controller-test",
-         event("controller-disconnected", "pop-to:Settings",
-               effect="the controller page closes too; the Controllers section shows, stable focus; notice"),
          fresh="none", home_hint="HOME Menu",
          home_reason="B may be the broken button on this page, so HOME is hinted as the second way out."),
-    page("Headphones page", "content.md#headphones-page", FORGET),
+    page("Headphones page", "content.md#headphones-page", FORGET, OPENER_GONE),
     dialog("Forget device", "content.md#forget-a-device",
            accept("button:Forget", "Forget", "pop-to:Settings",
                   effect="forget the device; the dialog and the device page close; stable focus")),
@@ -414,12 +412,13 @@ SETTINGS = [
          template="T4"),
     dialog("Pairing (confirm)", "feedback.md#bluetooth-pairing", accept("button:Pair", "Pair", "pop", effect="pair")),
     dialog("Pairing (passkey)", "feedback.md#bluetooth-pairing"),
-    single_choice("Screen arrangement", "multi-screen.md#arrangement", "row:output", "make the output primary"),
+    single_choice("Screen arrangement", "multi-screen.md#arrangement", "row:output", "make the output primary",
+                  OPENER_GONE),
     page("Storage games", "content.md#storage",
          accept("row:game", "Choose", "Remove game", when="not game-suspended"),
          accept("row:game", "Choose", when="game-suspended", effect="notice Close <title> first"),
-         LIST_EMPTIED),
-    page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save"), LIST_EMPTIED),
+         OPENER_GONE),
+    page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save"), OPENER_GONE),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
     single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language",
                   *language_jump()),

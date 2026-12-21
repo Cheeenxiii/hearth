@@ -2,8 +2,9 @@
 
     python3 -B tools/navigation/check.py docs/design/navigation.toml [--doc docs/design/navigation.md]
 
-The sets below are those of navigation.md#schema: a change to one is a change to both. The
-invariants are numbered as in navigation.md#invariants. Exits with status 1 on any error.
+The sets below are those of navigation.md#schema, duplicated by hand: a change to one is a change to both. Only the
+list families of the `on` key (ROW_FAMILIES) are compared with the document, by invariant 13; every other enum and
+VERSION is not compared. The invariants are numbered as in navigation.md#invariants. Exits with status 1 on any error.
 """
 
 import argparse
@@ -18,7 +19,7 @@ TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing"}
 META_ID_LISTS = {"writes"}
 META = {"version", "sections"} | META_IDS | META_ID_LISTS
-VERSION = 12
+VERSION = 13
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
@@ -51,7 +52,7 @@ ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
 ROW_FAMILIES = {"controller", "drive", "game", "save", "language", "region", "city", "component", "size", "output",
                 "device-with-display", "keyboard", "gamepad", "audio-device"}
 LABEL = re.compile(r"^[A-Z]")
-TARGET_KEYWORDS = {"pop", "previous-step", "flow-opener", "pop-layers"}
+TARGET_KEYWORDS = {"pop", "flow-opener", "pop-layers"}
 FIRST_INCOMPLETE = "first-incomplete-step:"
 FIXED = "fixed:"
 HINT_IN = {"header"}
@@ -460,8 +461,7 @@ def check_nodes(gr, err, opener):
             err.add(i, "home = close belongs to the HOME menu, and only to it")
         if "home_hint" in n and not n.get("home_reason"):
             err.add(i, "home_hint without home_reason")
-        uses_previous = b == "previous-step" or any(a.get("target") == "previous-step" for a in gr.actions(i))
-        if uses_previous and gr.in_shell(i):
+        if b == "previous-step" and gr.in_shell(i):
             err.add(i, "previous-step in the shell")
         if n.get("editing"):
             check_editing(gr, err, i)
@@ -507,7 +507,7 @@ def check_action(gr, err, i, a):
         err.add(i, f"{t} names no flow with steps")
     if t == "pop-layers" and n["kind"] != "layer":
         err.add(i, "pop-layers on a node that is not a layer")
-    if t in ("flow-opener", "previous-step") and not n.get("flow"):
+    if t == "flow-opener" and not n.get("flow"):
         err.add(i, f"target {t} outside a flow")
     if (a.get("clears_stack") or a.get("closes_layers")) and t not in N:
         err.add(i, "clears_stack or closes_layers without a node target")
