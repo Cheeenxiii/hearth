@@ -78,13 +78,6 @@ pub mod ffi {
         CloseGame,
     }
 
-    /// The buttons of home's system row.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum SystemButton {
-        LibraryButton,
-    }
-
     /// A confirm dialog, over home or over the HOME menu.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -146,9 +139,8 @@ pub mod ffi {
         #[qproperty(bool, library_open, READ = library_open, NOTIFY = library_open_changed)]
         #[qproperty(QList_i32, recent_games, READ = recent_games, NOTIFY = recent_games_changed)]
         #[qproperty(i32, recent_focus, READ = recent_focus, NOTIFY = recent_focus_changed)]
-        #[qproperty(bool, system_row_focused, READ = system_row_focused, NOTIFY = system_row_focused_changed)]
-        #[qproperty(QList_i32, system_buttons, READ = system_buttons, CONSTANT)]
-        #[qproperty(i32, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
+        #[qproperty(i32, recent_slots, READ = recent_slots, NOTIFY = recent_slots_changed)]
+        #[qproperty(bool, library_tile, READ = library_tile, NOTIFY = library_tile_changed)]
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
@@ -170,18 +162,16 @@ pub mod ffi {
         fn screen(self: &ShellController) -> Screen;
         /// Whether home shows the library grid rather than the recent row.
         fn library_open(self: &ShellController) -> bool;
-        /// The games of the recent row, as library rows; the Library tile
-        /// follows them.
+        /// The games of the recent row, as library rows; empty slots
+        /// follow them.
         fn recent_games(self: &ShellController) -> QList_i32;
-        /// A position in the recent row; `recentGames.length` is the
-        /// Library tile.
+        /// A position in the recent row, of `recentSlots` elements.
         fn recent_focus(self: &ShellController) -> i32;
-        /// Whether the system row has the focus rather than the recent row.
-        fn system_row_focused(self: &ShellController) -> bool;
-        /// The buttons of the system row, as `SystemButton` values.
-        fn system_buttons(self: &ShellController) -> QList_i32;
-        /// A position in `systemButtons`.
-        fn system_focus(self: &ShellController) -> i32;
+        /// The elements of the recent row: its slots, then the Library
+        /// tile when there is one.
+        fn recent_slots(self: &ShellController) -> i32;
+        /// Whether the recent row ends with the Library tile.
+        fn library_tile(self: &ShellController) -> bool;
         fn library_focus(self: &ShellController) -> i32;
         /// The game A resumes; -1 for none.
         fn suspended_game(self: &ShellController) -> i32;
@@ -225,9 +215,9 @@ pub mod ffi {
         #[qsignal]
         fn recent_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
-        fn system_row_focused_changed(self: Pin<&mut ShellController>);
+        fn recent_slots_changed(self: Pin<&mut ShellController>);
         #[qsignal]
-        fn system_focus_changed(self: Pin<&mut ShellController>);
+        fn library_tile_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn library_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]

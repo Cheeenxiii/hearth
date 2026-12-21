@@ -27,9 +27,8 @@ use hearth_library::Game;
 use crate::library::key_hue;
 use crate::settings::UiScale;
 use crate::state::{
-    self, Confirm, ControllerEvent, Dialog, DialogButton, Effect, HomeRow, HomeView, Input,
-    MenuEntry, MenuOver, Milestone, NoticeKind, SYSTEM_BUTTONS, Screen, Shell, Subject,
-    SystemButton,
+    self, Confirm, ControllerEvent, Dialog, DialogButton, Effect, HomeView, Input, MenuEntry,
+    MenuOver, Milestone, NoticeKind, Screen, Shell, Subject,
 };
 use crate::supervisor::Command;
 
@@ -120,12 +119,12 @@ impl ShellController {
                 Self::recent_focus_changed,
             ),
             (
-                before.system_row_focused != after.system_row_focused,
-                Self::system_row_focused_changed,
+                before.recent_slots != after.recent_slots,
+                Self::recent_slots_changed,
             ),
             (
-                before.system_focus != after.system_focus,
-                Self::system_focus_changed,
+                before.library_tile != after.library_tile,
+                Self::library_tile_changed,
             ),
             (
                 before.library_focus != after.library_focus,
@@ -359,20 +358,12 @@ impl ShellController {
         self.view.recent_focus
     }
 
-    pub(crate) fn system_row_focused(&self) -> bool {
-        self.view.system_row_focused
+    pub(crate) fn recent_slots(&self) -> i32 {
+        self.view.recent_slots
     }
 
-    pub(crate) fn system_buttons(&self) -> QList<i32> {
-        let mut buttons = QList::default();
-        for button in SYSTEM_BUTTONS {
-            buttons.append(system_button(button).repr);
-        }
-        buttons
-    }
-
-    pub(crate) fn system_focus(&self) -> i32 {
-        self.view.system_focus
+    pub(crate) fn library_tile(&self) -> bool {
+        self.view.library_tile
     }
 
     pub(crate) fn library_focus(&self) -> i32 {
@@ -486,8 +477,8 @@ struct View {
     library_open: bool,
     recent_games: Vec<i32>,
     recent_focus: i32,
-    system_row_focused: bool,
-    system_focus: i32,
+    recent_slots: i32,
+    library_tile: bool,
     library_focus: i32,
     suspended_game: i32,
     session_game: i32,
@@ -514,12 +505,13 @@ impl View {
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over: MenuOver::Game,
+                over: MenuOver::Game | MenuOver::Launching { .. },
                 dialog,
             } => (None, dialog),
             Screen::Launching { .. } | Screen::Playing => (None, None),
         };
         let home = shell.home();
+        let recent = shell.recent();
         let menu_entries = shell.menu_entries();
         Self {
             screen: match screen {
@@ -529,10 +521,10 @@ impl View {
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
             },
             library_open: home.view == HomeView::Library,
-            recent_games: shell.recent().iter().copied().map(index).collect(),
+            recent_games: recent.games().iter().copied().map(index).collect(),
             recent_focus: index(home.recent_focus),
-            system_row_focused: home.row == HomeRow::System,
-            system_focus: index(home.system_focus),
+            recent_slots: index(recent.elements()),
+            library_tile: recent.library_tile(),
             library_focus: index(home.library_focus),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
@@ -616,12 +608,6 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
     }
 }
 
-fn system_button(button: SystemButton) -> ffi::SystemButton {
-    match button {
-        SystemButton::Library => ffi::SystemButton::LibraryButton,
-    }
-}
-
 fn notice_kind(kind: NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
@@ -686,12 +672,17 @@ mod tests {
         let home = View::of(&shell);
         assert!(home.screen == ffi::Screen::Home);
         assert!(!home.library_open);
-        assert_eq!(home.recent_games, []);
+        assert_eq!(home.recent_games, (0..12).collect::<Vec<_>>());
+        assert_eq!((home.recent_slots, home.library_tile), (13, true));
         assert_eq!(
             (home.session_game, home.spinner_game, home.dialog_target),
             (-1, -1, -1)
         );
 
+        for _ in 0..12 {
+            press(&mut shell, Action::Right);
+        }
+        assert_eq!(View::of(&shell).recent_focus, 12);
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Down);
         assert!(View::of(&shell).library_open);
@@ -727,11 +718,12 @@ mod tests {
                 ]
         );
         assert_eq!((menu.menu_focus, menu.session_game), (2, 6));
-        assert_eq!(menu.recent_games, [6]);
+        assert_eq!(menu.recent_games[..2], [6, 0]);
 
         shell.handle(0, Input::GameExited(Exit::GpuFailed));
         let ended = View::of(&shell);
-        assert!(ended.screen == ffi::Screen::Home);
+        assert!(ended.screen == ffi::Screen::HomeMenu);
+        assert!(!ended.menu_over_game);
         assert!(ended.menu_dialog == ffi::Dialog::NoDialog);
         assert!(ended.notices == [(ffi::NoticeKind::DisplayFailed, 6)]);
         Ok(())
@@ -742,9 +734,10 @@ mod tests {
         let mut shell = Shell::new(library(3)?);
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
-        press(&mut shell, Action::Down);
-        assert!(View::of(&shell).system_row_focused);
-        assert_eq!(View::of(&shell).system_focus, 0);
+        press(&mut shell, Action::Right);
+        let home = View::of(&shell);
+        assert_eq!(home.recent_slots, 12);
+        assert!(!home.library_tile);
         press(&mut shell, Action::Guide);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu);
@@ -752,8 +745,7 @@ mod tests {
         assert_eq!((menu.menu_entries.len(), menu.menu_focus), (0, -1));
 
         press(&mut shell, Action::Back);
-        press(&mut shell, Action::Up);
-        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Left);
         press(&mut shell, Action::Accept);
         shell.handle(
             0,
@@ -777,21 +769,12 @@ mod tests {
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Right);
-        press(&mut shell, Action::Accept);
-        press(&mut shell, Action::Right);
         press(&mut shell, Action::Guide);
         let menu = View::of(&shell);
         assert!(menu.home_dialog == ffi::Dialog::SwitchDialog);
         assert_eq!((menu.home_dialog_focus, menu.dialog_target), (1, 1));
         assert!(menu.menu_dialog == ffi::Dialog::NoDialog);
-        assert!(
-            menu.menu_entries
-                == [
-                    ffi::MenuEntry::Resume,
-                    ffi::MenuEntry::ReturnHome,
-                    ffi::MenuEntry::CloseGame,
-                ]
-        );
+        assert!(menu.menu_entries == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame]);
         assert_eq!(menu.menu_focus, 0);
         Ok(())
     }

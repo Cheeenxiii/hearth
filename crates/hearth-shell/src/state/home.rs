@@ -1,11 +1,10 @@
-//! Focus on the home screen: the recent row, the system row and the library
-//! grid.
+//! Home: the recent row and the library grid, and the focus on each.
 
 use super::Direction;
 
-/// Games in the recent row, the suspended one included; the Library tile
-/// follows them.
-pub const RECENT_GAMES: usize = 11;
+/// Slots of the recent row: games first, then empty slots. Past this many
+/// games, the Library tile follows them.
+pub const ROW_SLOTS: usize = 12;
 
 /// Which part of home shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -15,36 +14,65 @@ pub enum HomeView {
     Library,
 }
 
-/// The row of home's recent view that has the focus.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum HomeRow {
-    /// The recent games and the Library tile.
-    #[default]
-    Games,
-    /// The system buttons.
-    System,
-}
-
-/// A round button of the system row. Import and Settings join the row with
-/// their screens.
+/// An element of the recent row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SystemButton {
+pub enum Slot {
+    /// A game, by its library position.
+    Game(usize),
+    /// A slot with no game: focusable, nothing acts on it.
+    Empty,
+    /// The way into the library, past [`ROW_SLOTS`] games.
     Library,
 }
 
-/// The system row, in order.
-pub const SYSTEM_BUTTONS: [SystemButton; 1] = [SystemButton::Library];
+/// The recent row: [`ROW_SLOTS`] slots, the games first, then the Library
+/// tile when the console holds more games than the slots.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecentRow {
+    games: Vec<usize>,
+    library_tile: bool,
+}
+
+impl RecentRow {
+    /// The row of a library of `len` games, from its games in row order.
+    pub fn new(order: impl IntoIterator<Item = usize>, len: usize) -> Self {
+        Self {
+            games: order.into_iter().take(ROW_SLOTS).collect(),
+            library_tile: len > ROW_SLOTS,
+        }
+    }
+
+    /// The games, in order, before the empty slots or the Library tile.
+    pub fn games(&self) -> &[usize] {
+        &self.games
+    }
+
+    pub fn library_tile(&self) -> bool {
+        self.library_tile
+    }
+
+    /// The elements of the row: never fewer than [`ROW_SLOTS`].
+    pub fn elements(&self) -> usize {
+        ROW_SLOTS + usize::from(self.library_tile)
+    }
+
+    pub fn slot(&self, index: usize) -> Option<Slot> {
+        match self.games.get(index) {
+            Some(&game) => Some(Slot::Game(game)),
+            None if index == ROW_SLOTS && self.library_tile => Some(Slot::Library),
+            None if index < ROW_SLOTS => Some(Slot::Empty),
+            None => None,
+        }
+    }
+}
 
 /// The focus of each home container. Each one keeps its focus while the
 /// other shows, so that returning to it restores it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Home {
     pub view: HomeView,
-    pub row: HomeRow,
-    /// A position in the recent row; the row's length is the Library tile.
+    /// A position in the recent row.
     pub recent_focus: usize,
-    /// A position in [`SYSTEM_BUTTONS`].
-    pub system_focus: usize,
     /// A position in the library.
     pub library_focus: usize,
     /// Columns of the library grid, as the view lays it out.
@@ -55,41 +83,24 @@ impl Home {
     /// Shows the recent row with `focus` focused.
     pub fn show_recent(&mut self, focus: usize) {
         self.view = HomeView::Recent;
-        self.row = HomeRow::Games;
         self.recent_focus = focus;
     }
 
-    /// The focused system button, while the system row has the focus.
-    pub fn system_button(&self) -> Option<SystemButton> {
-        match self.row {
-            HomeRow::Games => None,
-            HomeRow::System => SYSTEM_BUTTONS.get(self.system_focus).copied(),
-        }
+    /// Opens the library on its first tile: leaving it by B discards its
+    /// focus.
+    pub fn open_library(&mut self) {
+        self.view = HomeView::Library;
+        self.library_focus = 0;
     }
 
-    /// Moves in the recent view: along the recent row of `games` games and
-    /// the Library tile, or along the system row under it; false at an
-    /// edge. Each row keeps its focus while the other has it.
-    pub fn move_recent(&mut self, direction: Direction, games: usize) -> bool {
-        match (self.row, direction) {
-            (HomeRow::Games, Direction::Down) => {
-                self.row = HomeRow::System;
-                true
-            }
-            (HomeRow::System, Direction::Up) => {
-                self.row = HomeRow::Games;
-                true
-            }
-            (HomeRow::Games, Direction::Left | Direction::Right) => {
-                let focus = step(self.recent_focus, direction, games + 1);
-                focus.inspect(|&focus| self.recent_focus = focus).is_some()
-            }
-            (HomeRow::System, Direction::Left | Direction::Right) => {
-                let focus = step(self.system_focus, direction, SYSTEM_BUTTONS.len());
-                focus.inspect(|&focus| self.system_focus = focus).is_some()
-            }
-            (HomeRow::Games, Direction::Up) | (HomeRow::System, Direction::Down) => false,
-        }
+    /// Moves along the recent row of `len` elements; false at an edge.
+    pub fn move_recent(&mut self, direction: Direction, len: usize) -> bool {
+        let next = match direction {
+            Direction::Left => self.recent_focus.checked_sub(1),
+            Direction::Right => Some(self.recent_focus + 1).filter(|&next| next < len),
+            Direction::Up | Direction::Down => None,
+        };
+        next.inspect(|&focus| self.recent_focus = focus).is_some()
     }
 
     /// Moves in the grid of a library of `len` games; false at an edge. Up
@@ -116,18 +127,9 @@ impl Home {
 
     /// Keeps both focuses on an existing element after the row or the
     /// library changed length.
-    pub fn clamp(&mut self, recent_games: usize, library_len: usize) {
-        self.recent_focus = self.recent_focus.min(recent_games);
+    pub fn clamp(&mut self, row_len: usize, library_len: usize) {
+        self.recent_focus = self.recent_focus.min(row_len.saturating_sub(1));
         self.library_focus = self.library_focus.min(library_len.saturating_sub(1));
-    }
-}
-
-/// The position next to `focus` in a row of `len` elements, if any.
-fn step(focus: usize, direction: Direction, len: usize) -> Option<usize> {
-    match direction {
-        Direction::Left => focus.checked_sub(1),
-        Direction::Right => Some(focus + 1).filter(|&next| next < len),
-        Direction::Up | Direction::Down => None,
     }
 }
 
@@ -136,29 +138,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_recent_row_ends_on_the_library_tile() {
-        let mut home = Home::default();
-        assert!(!home.move_recent(Direction::Left, 3));
-        assert!(!home.move_recent(Direction::Up, 3));
-        for _ in 0..3 {
-            assert!(home.move_recent(Direction::Right, 3));
-        }
-        assert_eq!(home.recent_focus, 3, "the Library tile");
-        assert!(!home.move_recent(Direction::Right, 3));
+    fn the_row_has_twelve_slots_games_first() {
+        let row = RecentRow::new([4, 1, 7], 3);
+        assert_eq!(row.elements(), ROW_SLOTS);
+        assert_eq!(row.slot(0), Some(Slot::Game(4)));
+        assert_eq!(row.slot(2), Some(Slot::Game(7)));
+        assert_eq!(row.slot(3), Some(Slot::Empty));
+        assert_eq!(row.slot(ROW_SLOTS - 1), Some(Slot::Empty));
+        assert_eq!(row.slot(ROW_SLOTS), None);
+        assert!(!row.library_tile());
     }
 
     #[test]
-    fn the_system_row_lies_under_the_recent_row_and_each_keeps_its_focus() {
+    fn an_empty_console_has_twelve_empty_slots() {
+        let row = RecentRow::new([], 0);
+        assert_eq!(row.elements(), ROW_SLOTS);
+        assert!((0..ROW_SLOTS).all(|index| row.slot(index) == Some(Slot::Empty)));
+    }
+
+    #[test]
+    fn twelve_games_fill_the_row_without_the_library_tile() {
+        let row = RecentRow::new(0..ROW_SLOTS, ROW_SLOTS);
+        assert_eq!(row.elements(), ROW_SLOTS);
+        assert!((0..ROW_SLOTS).all(|index| row.slot(index) == Some(Slot::Game(index))));
+        assert!(!row.library_tile());
+    }
+
+    #[test]
+    fn past_twelve_games_the_twelve_first_then_the_library_tile() {
+        let row = RecentRow::new(0..16, 16);
+        assert_eq!(row.elements(), ROW_SLOTS + 1);
+        assert_eq!(row.games(), (0..ROW_SLOTS).collect::<Vec<_>>());
+        assert_eq!(row.slot(ROW_SLOTS), Some(Slot::Library));
+        assert_eq!(row.slot(ROW_SLOTS + 1), None);
+    }
+
+    #[test]
+    fn the_recent_row_stops_at_its_ends() {
         let mut home = Home::default();
-        assert!(home.move_recent(Direction::Right, 3));
-        assert_eq!(home.system_button(), None);
-        assert!(home.move_recent(Direction::Down, 3));
-        assert_eq!(home.system_button(), Some(SystemButton::Library));
-        assert!(!home.move_recent(Direction::Down, 3));
-        assert!(!home.move_recent(Direction::Left, 3));
-        assert!(!home.move_recent(Direction::Right, 3));
-        assert!(home.move_recent(Direction::Up, 3));
-        assert_eq!((home.row, home.recent_focus), (HomeRow::Games, 1));
+        assert!(!home.move_recent(Direction::Left, ROW_SLOTS));
+        assert!(!home.move_recent(Direction::Up, ROW_SLOTS));
+        assert!(!home.move_recent(Direction::Down, ROW_SLOTS));
+        for _ in 1..ROW_SLOTS {
+            assert!(home.move_recent(Direction::Right, ROW_SLOTS));
+        }
+        assert_eq!(home.recent_focus, ROW_SLOTS - 1);
+        assert!(!home.move_recent(Direction::Right, ROW_SLOTS));
+    }
+
+    #[test]
+    fn the_library_opens_on_its_first_tile() {
+        let mut home = Home {
+            library_focus: 5,
+            ..Home::default()
+        };
+        home.open_library();
+        assert_eq!((home.view, home.library_focus), (HomeView::Library, 0));
     }
 
     #[test]
