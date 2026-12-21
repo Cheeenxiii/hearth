@@ -13,7 +13,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Power menu (Sleep, Restart, Power off) | T6 Dialog | [lifecycle.md](lifecycle.md#power-menu) | M1 |
 | Power off and restart, with a game running | Boot scene, kept until the session stops | [lifecycle.md](lifecycle.md#power-off-and-restart) | M1 |
 | Forced power off (long press) | none | [lifecycle.md](lifecycle.md#power-off-and-restart) | M1 |
-| System update from USB: found, confirm, apply, restart | T4 Stage, T6 Dialog | [lifecycle.md](lifecycle.md#update) | M2 |
+| System update from USB: found, apply, ready, stopped | T4 Stage | [lifecycle.md](lifecycle.md#update) | M2 |
 | Factory reset | T4 Stage, T6 Dialog | [lifecycle.md](lifecycle.md#factory-reset) | M2 |
 | Installation to an internal disk | T4 Stage | [lifecycle.md](lifecycle.md#installation) | M2 |
 | Shell restarted after a crash | none visible | [experience.md](experience.md#states-and-transitions) | M1 |

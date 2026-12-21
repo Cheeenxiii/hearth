@@ -10,7 +10,7 @@ layer. Edit it here, then regenerate and check:
 import argparse
 from dataclasses import dataclass, field, replace
 
-from check import IMPLIES, VERSION
+from check import VERSION, atoms, implied
 
 SHELL, FIRST_BOOT, INSTALLER = "shell", "first-boot", "installer"
 SETUP = [SHELL, FIRST_BOOT, INSTALLER]
@@ -220,19 +220,27 @@ BOOT = [
 def import_entry(on, hint, when=None, copying=True, effect=None, **kw):
     """Opening Import: the copy in progress, otherwise the state that the drives mounted lead to. `when` is a
     condition that the entry point adds, `effect` and `kw` what its action adds; `copying` is False where no
-    copy can run. A branch that `when` rules out is left out, and so is a condition that it implies."""
-    mounted = "drive-mounted" in IMPLIES.get(when, ())
+    copy can run. A branch that `when` contradicts is left out, and a branch condition that `when` implies is
+    not repeated."""
+    known = implied(when)
     idle = "not copy-running" if copying else None
 
     def enter(target, *conds, note=None):
-        cond = ", ".join(filter(None, [when, *conds]))
-        return accept(on, hint, target, when=cond, effect="; ".join(filter(None, [effect, note])) or None, **kw)
+        added = []
+        for cond in filter(None, conds):
+            (atom, value), = atoms(cond)
+            if known.get(atom, value) != value:
+                return []
+            if atom not in known:
+                added.append(cond)
+        return [accept(on, hint, target, when=", ".join(filter(None, [when, *added])),
+                       effect="; ".join(filter(None, [effect, note])) or None, **kw)]
 
-    return [*([enter("Import: Copy", "copy-running")] if copying else []),
-            *([] if mounted else [enter("Import: No drive", idle, "not drive-mounted")]),
-            enter("Import: Reading", idle, None if mounted else "drive-mounted", "not several-drives",
-                  note="when the scan of the drive has ended, its result replaces Reading at once"),
-            enter("Import: Several drives", idle, None if mounted else "drive-mounted", "several-drives")]
+    return [*(enter("Import: Copy", "copy-running") if copying else []),
+            *enter("Import: No drive", idle, "not drive-mounted"),
+            *enter("Import: Reading", idle, "drive-mounted", "not several-drives",
+                   note="when the scan of the drive has ended, its result replaces Reading at once"),
+            *enter("Import: Several drives", idle, "drive-mounted", "several-drives")]
 
 
 NO_GAME_SUSPENDED = "not game-suspended, not other-game-suspended"
@@ -384,7 +392,7 @@ SETTINGS = [
          accept("row:Test buttons", "Choose", when="game-open", effect="greyed: notice Close <title> to test buttons"),
          FORGET, OPENER_GONE),
     page("Controller test", "content.md#controller-test",
-         fresh="none", home_hint="HOME Menu",
+         fresh="none", home_hint="Menu",
          home_reason="B may be the broken button on this page, so HOME is hinted as the second way out."),
     page("Headphones page", "content.md#headphones-page", FORGET, OPENER_GONE),
     dialog("Forget device", "content.md#forget-a-device",

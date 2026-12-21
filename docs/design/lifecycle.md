@@ -203,7 +203,7 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | Applying | B | the screen that opened the update | the job continues; Settings > System > System update shows the bar |
 | Applying | job done | Ready, replacing Applying, while Applying is on the stack; otherwise the notice "The system update is ready: restart to finish" (Info class, 6 s) | record version <new> under `/var/lib/hearth/`; release the inhibitor |
 | Applying | drive removed, verification or write error | Stopped, replacing Applying, while Applying is on the stack. Otherwise the notice "The system update stopped, and this console is unchanged" (Failure class, 6 s) and, on Settings > System > System update, the status line "Update stopped" with its reason; Stopped never opens over a game or another screen | the inactive slot is left unused; release the inhibitor |
-| Ready | Restart | [Power off and restart](#power-off-and-restart) | request logind `Reboot`; greyed while an import copies ([Power off and restart](#power-off-and-restart)) |
+| Ready | Restart | [Power off and restart](#power-off-and-restart) | request logind `Reboot`; [greyed](navigation.md#within-a-screen) while an import copies ([Power off and restart](#power-off-and-restart)) |
 | Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row, which opens Ready again (with its warning about an open game) and never restarts directly |
 | Stopped | Close, B | the screen that opened the update | |
 
@@ -252,7 +252,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 |---|---|---|---|---|
 | Language | "Language" | as [First boot](#first-boot) step 1 | Language list; A on a language opens Choose, or No drive when no internal drive is large enough | A Choose |
 | Choose | "Install Hearth" | "Hearth will be installed on this console's internal storage. Everything on it will be erased, including any other system." | One row per internal drive large enough ("<model> · <size>", for example "Internal storage · 512 GB" when the model is unknown), then button "Install". Focus starts on the first drive row, or on "Install" when there is a single drive; that single drive row then shows its check in `textSecondary` and is not focusable | B Back, A Choose (a drive) or Install |
-| Choose, battery low (under 50 % and not charging) | "Install Hearth" | as Choose | "Install" greyed in `textDisabled`, still focusable, with the line "Connect the charger to install." in `textSecondary` beneath it; A on it shows the notice "Connect the charger to install" | B Back, A Install |
+| Choose, battery low (under 50 % and not charging) | "Install Hearth" | as Choose | "Install" greyed in `textDisabled`, still focusable, with the line "Connect the charger to install." in `textSecondary` beneath it; A on it shows the notice "Connect the charger to install" ([Unavailable elements](navigation.md#within-a-screen)) | B Back, A Install |
 | No drive | "Install Hearth" | "No internal storage large enough was found. Hearth needs at least 32 GB." (minimum unverified) | Button "Power off" | B Back, A Power off |
 | Confirm | T6 Dialog: "Erase <model>?" | "Everything on it will be deleted. This can't be undone." | "Cancel" (focused), "Erase and install" (danger) | B Cancel |
 | Installing | "Installing" | "Keep the USB drive connected and the console turned on." | Progress bar and percentage | none |

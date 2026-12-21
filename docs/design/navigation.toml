@@ -1001,7 +1001,7 @@ entry.return = "opener"
 back = "pop"
 home = "menu"
 home_reason = "B may be the broken button on this page, so HOME is hinted as the second way out."
-home_hint = "HOME Menu"
+home_hint = "Menu"
 
 [[node]]
 id = "Headphones page"

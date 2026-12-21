@@ -355,17 +355,17 @@ class Graph:
 
     def applies(self, g, i):
         """A global event applies to every node of its phases where its condition can hold, except
-        overlays, its own target, the nodes that handle the event with an action of their own, and, for an
-        event that opens a layer or a screen, a node whose `admits` does not name it."""
+        overlays, its own target, a node whose `admits` does not name an event that opens a layer or a screen,
+        and the places where the node handles the event with an action of its own: that action replaces the
+        global one only where its own condition holds."""
         n, t = self.nodes[i], g.get("target")
         if is_overlay(n) or i == t:
             return False
-        if any(a["button"] == "event:" + g["event"] for a in self.actions(i)):
-            return False
         if "admits" in n and t and not is_overlay(self.nodes[t]) and g["event"] not in n["admits"]:
             return False
-        return any(holds(g.get("when"), self.facts(i, p)) is not False
-                   for p in phases(n) if p in g["phases"])
+        own = [a for a in self.actions(i) if a["button"] == "event:" + g["event"]]
+        return any(holds(g.get("when"), f) is not False and all(holds(a.get("when"), f) is not True for a in own)
+                   for f in (self.facts(i, p) for p in phases(n) if p in g["phases"]))
 
     def system_layers(self):
         """The nodes that HOME or a global event opens over the place: they stay on top when a node's own

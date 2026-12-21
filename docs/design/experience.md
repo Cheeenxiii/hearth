@@ -167,7 +167,7 @@ A short press of the power key puts the console to sleep, or opens the power men
 
 ## States and transitions
 
-The state machine in `hearth-shell` implements this table. "Notice" means the notice above is shown on arrival.
+This table is the target that the state machine in `hearth-shell` implements; the current shell predates the new home and does not match it yet. "Notice" means the notice above is shown on arrival.
 
 | From | Event | To | Effects |
 |---|---|---|---|
