@@ -19,7 +19,9 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const SYSTEMS: &[SystemId] = &[SystemId::Gba, SystemId::Nes, SystemId::Snes, SystemId::Md];
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot decoded by the library";
+/// The headers of a 64 by 64 PNG image, all the library reads of a cover.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40\x08\x06\0\0\0\0\0\0\0\
+                     \0\0\0\0IDAT\0\0\0\0";
 
 struct Console {
     _dir: TempDir,
@@ -159,7 +161,7 @@ fn scan_finds_games_anywhere_and_lists_them_by_title() -> TestResult {
         .ok_or("interrupted")?;
     let titles: Vec<_> = contents.games.iter().map(Candidate::title).collect();
     assert_eq!(titles, ["advance wars", "Super Mario World"]);
-    assert_eq!(checked, 6);
+    assert_eq!(checked, 3);
     assert!(contents.refused.is_empty());
     assert!(contents.games.iter().all(|game| !game.already_on_console()));
     Ok(())
@@ -336,6 +338,196 @@ fn a_package_brings_its_title_and_cover() -> TestResult {
     assert_eq!(game.title, "Chrono Quest");
     assert_eq!(fs::read(game.cover.ok_or("cover")?)?, PNG);
     assert_eq!(fs::read(game.content)?, b"cq");
+    Ok(())
+}
+
+/// The headers of a square PNG image of `side` pixels.
+fn png(side: u32) -> Vec<u8> {
+    let mut bytes = PNG.to_vec();
+    bytes[16..20].copy_from_slice(&side.to_be_bytes());
+    bytes[20..24].copy_from_slice(&side.to_be_bytes());
+    bytes
+}
+
+/// The headers of a 64 by 48 baseline JPEG image.
+const JPEG: &[u8] =
+    b"\xff\xd8\xff\xe0\0\x04\0\0\xff\xc0\0\x0b\x08\0\x30\0\x40\x01\x01\x11\0\xff\xd9";
+
+#[test]
+fn images_beside_games_on_the_drive_are_their_covers() -> TestResult {
+    let console = Console::new()?;
+    console.put("roms/Zelda (USA).sfc", b"zelda")?;
+    console.put("roms/zelda (usa).PNG", PNG)?;
+    console.put("Metroid.gba", b"metroid")?;
+    console.put("Metroid.jpg", JPEG)?;
+    console.put("Metroid.txt", b"notes")?;
+    console.put("Plain.gba", b"plain")?;
+    console.put("roms/Plain.png", PNG)?;
+    console.put("Huge.nes", b"huge")?;
+    console.put("Huge.png", &png(4097))?;
+
+    let contents = console.scan()?;
+    let covers: Vec<_> = contents
+        .games
+        .iter()
+        .map(|game| (game.title(), game.read_cover()))
+        .collect();
+    assert_eq!(
+        covers,
+        [
+            ("Huge", None),
+            ("Metroid", Some(JPEG.to_vec())),
+            ("Plain", None),
+            ("Zelda", Some(PNG.to_vec())),
+        ]
+    );
+
+    let report = console.import(&contents.games)?;
+    assert_eq!(report.imported.len(), 4);
+    let cover = |rom: &[u8]| -> Result<Option<Vec<u8>>, Box<dyn std::error::Error>> {
+        let game = console.library.game(&id_of(rom))?.ok_or("not installed")?;
+        Ok(game.cover.map(fs::read).transpose()?)
+    };
+    assert_eq!(cover(b"zelda")?, Some(PNG.to_vec()));
+    assert_eq!(cover(b"metroid")?, Some(JPEG.to_vec()));
+    assert_eq!(cover(b"plain")?, None);
+    assert_eq!(cover(b"huge")?, None);
+    Ok(())
+}
+
+#[test]
+fn images_in_zip_archives_and_beside_them_are_covers() -> TestResult {
+    let console = Console::new()?;
+    let big = png(128);
+    console.put(
+        "collection.zip",
+        &zip(&[
+            ("Sonic (Europe).md", b"sonic"),
+            ("sonic (europe).png", PNG),
+            ("sub/Streets.gen", b"streets"),
+            ("Streets.png", PNG),
+        ])?,
+    )?;
+    console.put("collection.png", &big)?;
+    console.put("Ecco.zip", &zip(&[("rom/Ecco (USA).md", b"ecco")])?)?;
+    console.put("ecco.jpeg", JPEG)?;
+
+    let contents = console.scan()?;
+    let covers: Vec<_> = contents
+        .games
+        .iter()
+        .map(|game| (game.title(), game.read_cover()))
+        .collect();
+    assert_eq!(
+        covers,
+        [
+            ("Ecco", Some(JPEG.to_vec())),
+            ("Sonic", Some(PNG.to_vec())),
+            ("Streets", None),
+        ]
+    );
+    let report = console.import(&contents.games)?;
+    assert_eq!(report.imported.len(), 3);
+    let sonic = console.library.game(&id_of(b"sonic"))?.ok_or("sonic")?;
+    assert_eq!(fs::read(sonic.cover.ok_or("cover")?)?, PNG);
+    let ecco = console.library.game(&id_of(b"ecco"))?.ok_or("ecco")?;
+    assert_eq!(fs::read(ecco.cover.ok_or("cover")?)?, JPEG);
+    Ok(())
+}
+
+#[test]
+fn an_image_that_cannot_be_used_leaves_the_game_without_a_cover() -> TestResult {
+    let console = Console::new()?;
+    console.put(
+        "pair.zip",
+        &zip(&[
+            ("Sonic.md", b"sonic"),
+            ("Sonic.png", b"not an image"),
+            ("Streets.gen", b"streets"),
+        ])?,
+    )?;
+    console.put("pair.png", PNG)?;
+    console.put("Metroid.gba", b"metroid")?;
+    let image = console.put("Metroid.png", PNG)?;
+
+    let contents = console.scan()?;
+    assert!(
+        contents
+            .games
+            .iter()
+            .all(|game| game.title() == "Metroid" || game.read_cover().is_none())
+    );
+    fs::remove_file(image)?;
+    let report = console.import(&contents.games)?;
+    assert_eq!(report.imported.len(), 3);
+    for rom in [b"sonic".as_slice(), b"streets", b"metroid"] {
+        let game = console.library.game(&id_of(rom))?.ok_or("not installed")?;
+        assert_eq!(game.cover, None);
+    }
+    Ok(())
+}
+
+#[test]
+fn of_two_copies_of_a_game_the_one_with_an_image_is_listed() -> TestResult {
+    for folder in ["a", "z"] {
+        let console = Console::new()?;
+        console.put("a/Zelda.sfc", b"zelda")?;
+        console.put("z/Zelda.sfc", b"zelda")?;
+        console.put(&format!("{folder}/Zelda.png"), PNG)?;
+        let contents = console.scan()?;
+        assert_eq!(contents.games.len(), 1);
+        assert_eq!(contents.games[0].read_cover(), Some(PNG.to_vec()));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_package_cover_wins_over_the_image_beside_it() -> TestResult {
+    let console = Console::new()?;
+    let beside = png(256);
+    console.put(
+        "cq.hearth",
+        &package(MANIFEST, ("rom/cq.sfc", b"cq"), Some(("cover.png", PNG))),
+    )?;
+    console.put("cq.png", &beside)?;
+    let bare = MANIFEST
+        .replace("cover = \"cover.png\"\n", "")
+        .replace("Chrono Quest", "Bare");
+    console.put(
+        "bare.hearth",
+        &package(&bare, ("rom/cq.sfc", b"bare"), None),
+    )?;
+    console.put("bare.png", &beside)?;
+
+    let contents = console.scan()?;
+    assert_eq!(contents.games[0].title(), "Bare");
+    assert_eq!(contents.games[0].read_cover(), Some(beside.clone()));
+    assert_eq!(contents.games[1].read_cover(), Some(PNG.to_vec()));
+    console.import(&contents.games)?;
+    let cq = console.library.game(&id_of(b"cq"))?.ok_or("cq")?;
+    assert_eq!(fs::read(cq.cover.ok_or("cover")?)?, PNG);
+    let bare = console.library.game(&id_of(b"bare"))?.ok_or("bare")?;
+    assert_eq!(fs::read(bare.cover.ok_or("cover")?)?, beside);
+    Ok(())
+}
+
+#[test]
+fn an_animated_package_cover_is_damaged() -> TestResult {
+    let console = Console::new()?;
+    let mut animated = PNG[..33].to_vec();
+    animated.extend(b"\0\0\0\x08acTL\0\0\0\x02\0\0\0\0\0\0\0\0");
+    animated.extend(&PNG[33..]);
+    console.put(
+        "cq.hearth",
+        &package(
+            MANIFEST,
+            ("rom/cq.sfc", b"cq"),
+            Some(("cover.png", &animated)),
+        ),
+    )?;
+    let report = console.import_all()?;
+    assert_eq!(report.not_imported.len(), 1);
+    assert_eq!(report.not_imported[0].reason, Reason::Damaged);
     Ok(())
 }
 

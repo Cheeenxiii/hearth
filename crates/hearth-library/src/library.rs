@@ -26,7 +26,7 @@ use hearth_games::{GameId, SystemId};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use tracing::{info, warn};
 
-use crate::package::ArtFormat;
+use crate::cover::ArtFormat;
 
 /// Version of the database schema this version writes. Schema changes are additive (new
 /// tables, new columns with defaults), so that a version rolled back to reads and writes
