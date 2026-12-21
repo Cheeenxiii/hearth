@@ -19,6 +19,26 @@ Item {
 
     signal dismissed
 
+    onMappedChanged: {
+        if (mapped)
+            date.refresh();
+        else
+            midnight.stop();
+    }
+
+    function icon(entry) {
+        switch (entry) {
+        case Shell.Resume:
+            return "play_arrow";
+        case Shell.ReturnHome:
+            return "home";
+        case Shell.CloseGame:
+            return "close";
+        default:
+            return "";
+        }
+    }
+
     function label(entry) {
         switch (entry) {
         case Shell.Resume:
@@ -101,33 +121,30 @@ Item {
                 }
             }
 
-            // Without a game: the time and the date.
-            Column {
-                visible: root.game < 0
+            // Without a game: the date only, since the status bar shows the
+            // time. It is read when the menu maps, and again at midnight.
+            UiText {
+                id: date
 
-                Clock {
-                    metrics: metrics
-                    font.pixelSize: metrics.titleSize
+                function refresh() {
+                    const now = new Date();
+                    text = now.toLocaleDateString(Qt.locale(), Locale.LongFormat);
+                    const next = new Date(now);
+                    next.setHours(24, 0, 0, 0);
+                    midnight.interval = next - now;
+                    midnight.restart();
                 }
 
-                UiText {
-                    id: date
+                visible: root.game < 0
+                width: parent.width
+                metrics: metrics
+                textStyle: UiText.Heading
+                wrapMode: Text.Wrap
 
-                    function today() {
-                        return new Date().toLocaleDateString(Qt.locale(), Locale.LongFormat);
-                    }
+                Timer {
+                    id: midnight
 
-                    metrics: metrics
-                    textStyle: UiText.Caption
-                    color: Tokens.textSecondary
-                    text: today()
-
-                    Timer {
-                        interval: 60000
-                        repeat: true
-                        running: root.mapped
-                        onTriggered: date.text = date.today()
-                    }
+                    onTriggered: date.refresh()
                 }
             }
 
@@ -149,6 +166,7 @@ Item {
                         width: parent.width
                         metrics: metrics
                         text: root.label(modelData)
+                        icon: root.icon(modelData)
                         focused: index === root.shell.menuFocus
                         danger: modelData === Shell.CloseGame
                     }

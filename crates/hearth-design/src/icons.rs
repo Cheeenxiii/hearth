@@ -6,10 +6,19 @@
 //! image is decoded and tinted.
 
 /// Material Symbols names and their files.
-const ICONS: [(&str, &str); 3] = [
+const ICONS: [(&str, &str); 6] = [
+    (
+        "close",
+        include_str!("../assets/material-symbols/close.svg"),
+    ),
     (
         "grid_view",
         include_str!("../assets/material-symbols/grid_view.svg"),
+    ),
+    ("home", include_str!("../assets/material-symbols/home.svg")),
+    (
+        "play_arrow",
+        include_str!("../assets/material-symbols/play_arrow.svg"),
     ),
     (
         "progress_activity",

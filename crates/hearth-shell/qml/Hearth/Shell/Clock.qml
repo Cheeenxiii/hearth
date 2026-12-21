@@ -4,6 +4,10 @@ import QtQuick
 UiText {
     id: root
 
+    // The time is read every second, so it is right within a second of a
+    // wake or a change of the clock.
+    readonly property int readInterval: 1000
+
     function now() {
         return new Date().toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
     }
@@ -14,7 +18,7 @@ UiText {
     text: now()
 
     Timer {
-        interval: 1000
+        interval: root.readInterval
         repeat: true
         running: true
         onTriggered: root.text = root.now()
