@@ -240,9 +240,10 @@
       <description summary="choose who is player 1, 2 and so on">
         The listed controllers get the player numbers from 1, in the order
         given; controllers not listed follow in their present order, before
-        the built-in ones if the list ends with these. The array must hold whole ids, else the player_order error is posted. An id
-        that names no connected controller is ignored, as is the second
-        mention of an id. The compositor sends the player events that
+        the built-in ones if the list ends with these. The array must hold
+        whole ids, else the player_order error is posted. An id that names
+        no connected controller is ignored, as is the second mention of an
+        id. The compositor sends the player events that
         result, then controllers_done, and makes InputPlumber create the
         virtual gamepads again in that order, so that games number them the
         same way. InputPlumber stops the targets of each controller in turn
