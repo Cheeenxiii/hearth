@@ -16,7 +16,7 @@ Screen 0 on the primary output, screen 1 on the secondary, each scaled to fit. T
 
 ## One output
 
-A two-screen game alone on one output is shown side by side, as [`hearth-game-v1`](../../protocols/wayland/hearth-game-v1.xml) defines; scale and spacing are the compositor's. The HOME menu's "Screen layout" entry (M4) offers, once the protocol carries it ([open question 2](README.md#open-questions)):
+A two-screen game alone on one output is shown side by side, as [`hearth-game-v1`](../../protocols/wayland/hearth-game-v1.xml) defines; scale and spacing are the compositor's. The HOME menu's "Screen layout" row (M4), a value row that left and right cycle, offers, once the protocol carries it ([open question 2](README.md#open-questions)):
 
 | Layout | Description |
 |---|---|
@@ -29,4 +29,4 @@ A two-screen game alone on one output is shown side by side, as [`hearth-game-v1
 
 With two outputs, Settings > Display > Screen arrangement shows both outputs as rectangles in their logical arrangement and lets the user choose the primary one: the shell owns the setting and sends it to the compositor ([open question 4](README.md#open-questions), decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
 
-Controls: a T3 page (name in heading type) with one row per output, each a device row with the `tv` icon, the output's name as label and its size as value ("<name>", "1920 × 1080"), the current primary marked by `check` on the right. Focus starts on the current primary. A on another row makes it primary, at once (the HOME menu, notices and focus move to it as in [feedback.md](feedback.md#displays)); B returns to the Screen arrangement row. Hints: B Back, A Choose. The rectangles above are a picture and take no focus; every action is reachable with the rows.
+Controls: a T3 page (name in heading type) with one row per output, each a device row with the `tv` icon, the output's name as label and its size as value ("<name>", "1920 × 1080"), the current primary marked by `check` on the right. Focus starts on the first row ([navigation.md](navigation.md#focus-on-entry)). A on another row makes it primary, at once (the HOME menu, notices and focus move to it as in [feedback.md](feedback.md#displays)); B returns to the Screen arrangement row. Hints: B Back, A Choose. The rectangles above are a picture and take no focus; every action is reachable with the rows.

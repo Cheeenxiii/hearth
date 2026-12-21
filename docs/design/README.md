@@ -5,7 +5,9 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 | Document | Content |
 |---|---|
 | [experience.md](experience.md) | Principles (including the one place of each setting), screens, the HOME menu, user journeys, every visible state and transition |
-| [interaction.md](interaction.md) | Controller actions, focus model, navigation repeat, Back and the HOME menu on each screen |
+| [interaction.md](interaction.md) | Controller actions, button glyphs, navigation repeat |
+| [navigation.md](navigation.md) | The navigation model: button grammar, stack, focus on entry, layers, Back and HOME and their exceptions |
+| [navigation.toml](navigation.toml) | The navigation graph of every screen and layer, walked by the shell's tests |
 | [design-system.md](design-system.md) | Colour, type, spacing, components, motion, sound, accessibility; the names of the `Hearth.Design` QML tokens (M1) |
 | [templates.md](templates.md) | The seven screen templates and four layers every screen is built from |
 | [assets.md](assets.md) | Third-party typeface, icons, button glyphs and sounds, with sources and licences |

@@ -8,7 +8,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Power on to the first screen (firmware's picture or dark, then flat `bgBase`, then the boot scene) | Boot scene | [lifecycle.md](lifecycle.md#boot) | M0 |
 | Boot after an update, boot of the previous version after a failed update | Boot scene, notice | [lifecycle.md](lifecycle.md#boot) | M2 |
 | First boot: language, controller, date and time, display, first games | T4 Stage | [lifecycle.md](lifecycle.md#first-boot) | M5 |
-| Sleep (power key, menu, idle timer) and wake | Black, then the previous screen | [lifecycle.md](lifecycle.md#sleep-and-wake) | M1 |
+| Sleep (power key, menu, idle timer) and wake | Black, then the place that was there | [lifecycle.md](lifecycle.md#sleep-and-wake) | M1 |
 | Screen dimming and screen off when idle | Dimmed screen | [lifecycle.md](lifecycle.md#idle) | M1 |
 | Power menu (Sleep, Restart, Power off) | T6 Dialog | [lifecycle.md](lifecycle.md#power-menu) | M1 |
 | Power off and restart, with a game running | Boot scene, kept until the session stops | [lifecycle.md](lifecycle.md#power-off-and-restart) | M1 |
@@ -26,7 +26,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Controller connected, disconnected, low battery, player numbers | Notice | [feedback.md](feedback.md#controllers) | M1 |
 | No controller connected | No-controller layer over the current screen ([templates.md](templates.md#layers)) | [feedback.md](feedback.md#no-controller) | M1 |
 | Controller lost during a game | Notice, HOME menu and T6 Dialog | [feedback.md](feedback.md#controllers) | M1 |
-| Bluetooth pairing | T3 List, T4 Stage | [feedback.md](feedback.md#bluetooth-pairing) | M5 |
+| Bluetooth pairing, forgetting a paired device | T3 List, T4 Stage, T6 Dialog | [feedback.md](feedback.md#bluetooth-pairing) | M5 |
 | Display connected or disconnected | Notice | [feedback.md](feedback.md#displays) | M0, M4 |
 | USB drive inserted or removed | Notice | [feedback.md](feedback.md#usb-drives) | M3 |
 | Storage almost full, full | Notice, T4 Stage | [feedback.md](feedback.md#storage) | M3 |
@@ -40,7 +40,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Import from USB: detect, choose, copy, done, rejected files | T4 Stage, notice | [content.md](content.md#import) | M3 |
 | Remove a game | T6 Dialog | [content.md](content.md#remove-a-game) | M3 |
 | Settings: every section and page | T3 List | [content.md](content.md#settings) | M1 to M5 |
-| Controller test and button layout | T3 List | [content.md](content.md#controller-pages) | M1 |
+| Controller page, controller test, forget a device and button layout | T3 List, T6 Dialog | [content.md](content.md#controller-pages) | M1 |
 | Change player order | T4 Stage | [content.md](content.md#change-player-order) | M3 |
 | Storage usage | T3 List | [content.md](content.md#storage) | M3 |
 | About and legal notices | T3 List | [content.md](content.md#about) | M1 |

@@ -1,0 +1,1890 @@
+# Navigation graph of Hearth: every screen, step and layer. Model: navigation.md.
+# Schema and invariants: navigation.md#navigation-graph.
+
+[meta]
+version = 1
+root = "Home Recent"
+start = "Boot"
+back_exceptions = ["Boot", "No session", "Failure", "Home Recent", "Launching", "Playing", "Asleep", "Idle", "Shutting down", "First boot: Language", "Installer: Language", "Installer: Installing", "Installer: Done", "No-controller state", "Notice", "Level indicator", "Companion"]
+home_exceptions = ["Boot", "No session", "Failure", "Failure (confirm)", "Launching", "Asleep", "Idle", "Shutting down", "No-controller state", "Notice", "Level indicator", "Companion"]
+
+[[node]]
+id = "Boot"
+kind = "screen"
+template = "boot"
+phase = "boot"
+trigger = "event"
+event = "power on or restart"
+spec = "lifecycle.md#boot"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "No shell is on screen; presses are not queued."
+home = "none"
+home_reason = "No shell is on screen to draw the HOME menu."
+[[node.action]]
+button = "event:first-screen-ready"
+target = "Home Recent"
+hint = ""
+[[node.action]]
+button = "event:no-first-boot-record"
+target = "First boot: Language"
+hint = ""
+[[node.action]]
+button = "event:removable-boot"
+target = "Installer: Language"
+hint = ""
+[[node.action]]
+button = "event:restart-limit"
+target = "Failure"
+hint = ""
+[[node.action]]
+button = "event:no-session"
+target = "No session"
+hint = ""
+
+[[node]]
+id = "No session"
+kind = "screen"
+template = "plymouth"
+phase = "failure"
+trigger = "event"
+event = "no session can run"
+spec = "lifecycle.md#unrecoverable-failure"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "Only the power key is read."
+home = "none"
+home_reason = "No program that reads a controller runs."
+
+[[node]]
+id = "Failure"
+kind = "screen"
+template = "recovery"
+phase = "failure"
+trigger = "event"
+event = "shell start limit reached"
+spec = "lifecycle.md#unrecoverable-failure"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "none"
+back_reason = "The recovery client has no previous place."
+home = "none"
+home_reason = "The recovery client has no HOME menu."
+[[node.action]]
+button = "A"
+on = "row:Restart"
+target = "Shutting down"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Factory reset"
+target = "Failure (confirm)"
+hint = "Choose"
+
+[[node]]
+id = "Failure (confirm)"
+kind = "layer"
+template = "recovery"
+phase = "failure"
+spec = "lifecycle.md#unrecoverable-failure"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "none"
+home_reason = "The recovery client has no HOME menu."
+[[node.action]]
+button = "A"
+on = "button:Erase"
+target = "Shutting down"
+effect = "request factory reset"
+hint = "Erase"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Home Recent"
+kind = "screen"
+template = "T1"
+spec = "experience.md#home"
+entry.fresh = "first"
+entry.return = "opener"
+back = "none"
+back_reason = "Root of the stack: nothing to go back to. Boundary feedback plays."
+back_inner = "From the system row, B moves focus to the recent row."
+home = "menu"
+[[node.action]]
+button = "A"
+on = "game:not-suspended"
+target = "Launching"
+hint = "Play"
+[[node.action]]
+button = "A"
+on = "game:suspended"
+target = "Playing"
+hint = "Resume"
+[[node.action]]
+button = "A"
+on = "game:other-while-suspended"
+target = "Confirm (switch)"
+hint = "Play"
+[[node.action]]
+button = "A"
+on = "tile:Library"
+target = "Home Library"
+hint = "Open"
+[[node.action]]
+button = "A"
+on = "button:Library"
+target = "Home Library"
+hint = "Open"
+[[node.action]]
+button = "A"
+on = "button:Import"
+target = "Import: No drive"
+hint = "Open"
+[[node.action]]
+button = "A"
+on = "button:Settings"
+target = "Settings"
+hint = "Open"
+[[node.action]]
+button = "option"
+on = "game"
+target = "Game options"
+hint = "Options"
+[[node.action]]
+button = "event:power-key-short"
+target = "Asleep"
+hint = ""
+[[node.action]]
+button = "event:power-key-no-sleep"
+target = "Power menu"
+effect = "sleep is unavailable: open the power menu over this screen"
+hint = ""
+[[node.action]]
+button = "event:idle"
+target = "Idle"
+hint = ""
+[[node.action]]
+button = "event:no-controller"
+target = "No-controller state"
+hint = ""
+[[node.action]]
+button = "event:notice"
+target = "Notice"
+hint = ""
+[[node.action]]
+button = "event:level-key"
+target = "Level indicator"
+hint = ""
+[[node.action]]
+button = "event:secondary-output"
+target = "Companion"
+hint = ""
+[[node.action]]
+button = "event:battery-critical"
+target = "Battery critical"
+hint = ""
+[[node.action]]
+button = "event:controller-lost"
+target = "Controller lost"
+hint = ""
+[[node.action]]
+button = "event:new-display"
+target = "New display"
+hint = ""
+
+[[node]]
+id = "Home Library"
+kind = "screen"
+template = "T2"
+spec = "experience.md#library"
+entry.fresh = "first"
+entry.return = "same-game"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "game:not-suspended"
+target = "Launching"
+hint = "Play"
+[[node.action]]
+button = "A"
+on = "game:suspended"
+target = "Playing"
+hint = "Resume"
+[[node.action]]
+button = "A"
+on = "game:other-while-suspended"
+target = "Confirm (switch)"
+hint = "Play"
+[[node.action]]
+button = "option"
+on = "game"
+target = "Game options"
+hint = "Options"
+[[node.action]]
+button = "Y"
+target = "Sort and filter"
+hint = "Sort and filter"
+hint_in = "header"
+[[node.action]]
+button = "L1"
+effect = "previous tab"
+hint = ""
+hint_in = "header"
+[[node.action]]
+button = "R1"
+effect = "next tab"
+hint = ""
+hint_in = "header"
+[[node.action]]
+button = "L2"
+effect = "previous letter or page"
+hint = ""
+[[node.action]]
+button = "R2"
+effect = "next letter or page"
+hint = ""
+[[node.action]]
+button = "A"
+on = "button:How to prepare the drive"
+target = "Import help"
+hint = "Open"
+
+[[node]]
+id = "Game options"
+kind = "layer"
+template = "T5"
+spec = "content.md#game-options"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+back_hint = "Close"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "entry:Resume"
+target = "Playing"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Play"
+target = "Launching"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Play-while-suspended"
+target = "Confirm (switch)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Favourite"
+effect = "toggle favourite; the panel stays"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Game details"
+target = "Game details"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Close game"
+target = "Confirm (close)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Remove game"
+target = "Remove game"
+hint = "Choose"
+[[node.action]]
+button = "option"
+target = "pop"
+hint = ""
+
+[[node]]
+id = "Sort and filter"
+kind = "layer"
+template = "T5"
+spec = "content.md#sort-and-filter"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Close"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row"
+effect = "set sort, filter or platform; applied at once"
+hint = "Choose"
+[[node.action]]
+button = "Y"
+target = "pop"
+hint = ""
+
+[[node]]
+id = "Game details"
+kind = "screen"
+template = "T3"
+spec = "content.md#game-details"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Remove game"
+target = "Remove game"
+hint = "Choose"
+
+[[node]]
+id = "Remove game"
+kind = "layer"
+template = "T6"
+spec = "content.md#remove-a-game"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Remove"
+effect = "delete the game; close the dialog, the game details page and the game options panel together; focus follows stable focus on the grid or row"
+hint = "Remove"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Confirm (switch)"
+kind = "layer"
+template = "T6"
+spec = "experience.md#switch-games"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Close and play"
+target = "Launching"
+effect = "stop the suspended game, then start"
+hint = "Close and play"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Confirm (close)"
+kind = "layer"
+template = "T6"
+spec = "experience.md#close-a-game"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "close-all"
+home_else = "menu"
+[[node.action]]
+button = "A"
+on = "button:Close"
+target = "menu-underlay-or-home"
+effect = "stop the game"
+hint = "Close"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Launching"
+kind = "screen"
+template = "T1"
+flow = "Launch"
+spec = "experience.md#start-a-game"
+entry.fresh = "fixed:launched-tile"
+entry.return = "n/a"
+back = "none"
+back_reason = "A stray press must not cancel a quick launch, which takes under a second."
+home = "none"
+home_reason = "HOME is remembered and opens the HOME menu when the game maps."
+[[node.action]]
+button = "event:game-mapped"
+target = "Playing"
+hint = ""
+clears_stack = true
+[[node.action]]
+button = "event:one-second"
+target = "Launching (spinner)"
+hint = ""
+[[node.action]]
+button = "event:game-failed"
+target = "pop"
+effect = "return to the screen that launched the game, tile focused; notice"
+hint = ""
+
+[[node]]
+id = "Launching (spinner)"
+kind = "screen"
+template = "T1"
+flow = "Launch"
+spec = "experience.md#start-a-game"
+entry.fresh = "fixed:launched-tile"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "event:game-mapped"
+target = "Playing"
+hint = ""
+clears_stack = true
+[[node.action]]
+button = "event:game-failed"
+target = "pop"
+effect = "return to the screen that launched the game, tile focused; notice"
+hint = ""
+
+[[node]]
+id = "Playing"
+kind = "screen"
+template = "none"
+spec = "experience.md#states-and-transitions"
+entry.fresh = "n/a"
+entry.return = "n/a"
+back = "none"
+back_reason = "The game receives B."
+home = "menu"
+[[node.action]]
+button = "event:game-exited"
+target = "Home Recent"
+effect = "notice"
+hint = ""
+[[node.action]]
+button = "event:power-key-short"
+target = "Asleep"
+hint = ""
+
+[[node]]
+id = "HOME menu"
+kind = "layer"
+template = "T5"
+spec = "experience.md#the-home-menu"
+entry.fresh = "fixed:resume-or-volume"
+entry.return = "opener"
+back = "pop"
+home = "close"
+[[node.action]]
+button = "A"
+on = "entry:Resume"
+target = "Playing"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Home"
+target = "Home Recent"
+effect = "clear the stack to Home; an open game stays suspended"
+hint = "Choose"
+clears_stack = true
+[[node.action]]
+button = "A"
+on = "entry:Close game"
+target = "Confirm (close)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Power"
+target = "Power menu"
+hint = "Choose"
+[[node.action]]
+button = "left-right"
+on = "row:Screen layout"
+effect = "cycle the layouts of a two-screen game"
+hint = "Adjust"
+[[node.action]]
+button = "left-right"
+on = "row:Volume"
+effect = "change volume or brightness in 5 % steps"
+hint = "Adjust"
+[[node.action]]
+button = "left-right"
+on = "row:Brightness"
+effect = "change brightness in 5 % steps"
+hint = "Adjust"
+
+[[node]]
+id = "Power menu"
+kind = "layer"
+template = "T6"
+spec = "lifecycle.md#power-menu"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "pop"
+home = "close-all"
+home_else = "menu"
+[[node.action]]
+button = "A"
+on = "row:Sleep"
+target = "Asleep"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Restart"
+target = "Shutting down"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Power off"
+target = "Shutting down"
+hint = "Choose"
+
+[[node]]
+id = "Asleep"
+kind = "screen"
+template = "black"
+trigger = "event"
+event = "power key, power menu or idle timer"
+spec = "lifecycle.md#sleep-and-wake"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "Any input wakes the console and is swallowed."
+home = "none"
+home_reason = "Any input wakes the console and is swallowed."
+[[node.action]]
+button = "event:wake"
+target = "pop"
+effect = "show the screen that was there; over a paused game, the HOME menu with Resume focused"
+hint = ""
+
+[[node]]
+id = "Idle"
+kind = "screen"
+template = "none"
+trigger = "event"
+event = "idle timer"
+spec = "lifecycle.md#idle"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "Any input restores the screen and is swallowed."
+home = "none"
+home_reason = "Any input restores the screen and is swallowed."
+[[node.action]]
+button = "event:input"
+target = "pop"
+effect = "show the screen that was there"
+hint = ""
+[[node.action]]
+button = "event:sleep-timer"
+target = "Asleep"
+hint = ""
+
+[[node]]
+id = "Shutting down"
+kind = "screen"
+template = "boot"
+trigger = "event"
+event = "power off or restart chosen"
+spec = "lifecycle.md#power-off-and-restart"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "No effect once the sequence has started."
+home = "none"
+home_reason = "No shell is on screen to draw the HOME menu."
+[[node.action]]
+button = "event:restart"
+target = "Boot"
+hint = ""
+
+[[node]]
+id = "Settings"
+kind = "screen"
+template = "T3"
+spec = "content.md#settings"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+back_inner = "From the content column, B moves focus to the navigation column; B from the navigation column leaves Settings."
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Controller"
+target = "Controller page"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Button layout"
+target = "Button layout"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Change player order"
+target = "Change player order"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Pair a controller"
+target = "Pairing"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Pair headphones"
+target = "Pairing"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Headphones"
+target = "Headphones page"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Screen arrangement"
+target = "Screen arrangement"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Import games"
+target = "Import: No drive"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:How to prepare a USB drive"
+target = "Import help"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Games"
+target = "Storage games"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Saves without a game"
+target = "Storage saves"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Language"
+target = "Language page"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Time zone"
+target = "Time zone page"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Date and time"
+target = "Date and time page"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:System update"
+target = "Update page"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:About"
+target = "About"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Factory reset"
+target = "Factory reset (explain)"
+hint = "Choose"
+[[node.action]]
+button = "left-right"
+on = "row:value"
+effect = "change the value of the focused row"
+hint = "Adjust"
+[[node.action]]
+button = "A"
+on = "row:toggle"
+effect = "switch a toggle"
+hint = "Choose"
+
+[[node]]
+id = "Controller page"
+kind = "screen"
+template = "T3"
+spec = "content.md#controller-page"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Test buttons"
+target = "Controller test"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Forget this device"
+target = "Forget device"
+hint = "Choose"
+
+# B may be the broken button on this page, so HOME is hinted as the second way out.
+[[node]]
+id = "Controller test"
+kind = "screen"
+template = "T3"
+spec = "content.md#controller-test"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+home_hint = "HOME Menu"
+
+[[node]]
+id = "Headphones page"
+kind = "screen"
+template = "T3"
+spec = "content.md#headphones-page"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Forget this device"
+target = "Forget device"
+hint = "Choose"
+
+[[node]]
+id = "Forget device"
+kind = "layer"
+template = "T6"
+spec = "content.md#forget-a-device"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Forget"
+effect = "forget the device; close the dialog and the device page"
+hint = "Forget"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Button layout"
+kind = "screen"
+template = "T3"
+spec = "content.md#button-layout"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+
+[[node]]
+id = "Change player order"
+kind = "screen"
+template = "T4"
+spec = "content.md#change-player-order"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+
+[[node]]
+id = "Pairing"
+kind = "screen"
+template = "T4"
+spec = "feedback.md#bluetooth-pairing"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:device-with-display"
+target = "Pairing (confirm)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:keyboard"
+target = "Pairing (passkey)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:gamepad"
+effect = "pair, trust and connect"
+hint = "Choose"
+[[node.action]]
+button = "event:paired"
+target = "pop"
+effect = "return to the page the pairing was opened from, the new device focused"
+hint = ""
+
+[[node]]
+id = "Pairing (confirm)"
+kind = "layer"
+template = "T6"
+spec = "feedback.md#bluetooth-pairing"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Pair"
+target = "pop"
+effect = "pair"
+hint = "Pair"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Pairing (passkey)"
+kind = "layer"
+template = "T6"
+spec = "feedback.md#bluetooth-pairing"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Screen arrangement"
+kind = "screen"
+template = "T3"
+spec = "multi-screen.md#arrangement"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:output"
+effect = "make the output primary"
+hint = "Choose"
+
+[[node]]
+id = "Storage games"
+kind = "screen"
+template = "T3"
+spec = "content.md#storage"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:game"
+target = "Remove game"
+hint = "Choose"
+
+[[node]]
+id = "Storage saves"
+kind = "screen"
+template = "T3"
+spec = "content.md#storage"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:save"
+target = "Delete save"
+hint = "Choose"
+
+[[node]]
+id = "Delete save"
+kind = "layer"
+template = "T6"
+spec = "content.md#storage"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Delete"
+target = "pop"
+effect = "delete the save"
+hint = "Delete"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Language page"
+kind = "screen"
+template = "T3"
+spec = "content.md#language-and-region"
+entry.fresh = "current-value"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:language"
+target = "pop"
+effect = "apply the language"
+hint = "Choose"
+
+[[node]]
+id = "Time zone page"
+kind = "screen"
+template = "T3"
+spec = "content.md#language-and-region"
+entry.fresh = "current-value"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:zone"
+target = "pop"
+effect = "apply the zone"
+hint = "Choose"
+
+[[node]]
+id = "Date and time page"
+kind = "screen"
+template = "T3"
+spec = "content.md#language-and-region"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "pop"
+back_inner = "While a field is edited, B restores the previous value and ends editing."
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Date or Time"
+effect = "enter or leave field editing"
+hint = "Edit"
+
+[[node]]
+id = "Update page"
+kind = "screen"
+template = "T3"
+spec = "lifecycle.md#update"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Install version"
+target = "Update (found)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Restart"
+target = "Shutting down"
+hint = "Choose"
+
+[[node]]
+id = "About"
+kind = "screen"
+template = "T3"
+spec = "content.md#about"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Legal notices"
+target = "Legal notices"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Open-source licences"
+target = "Licences"
+hint = "Choose"
+
+[[node]]
+id = "Legal notices"
+kind = "screen"
+template = "T3"
+spec = "content.md#about"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "up-down"
+effect = "scroll by line"
+hint = ""
+[[node.action]]
+button = "L2"
+effect = "previous page"
+hint = "Page"
+[[node.action]]
+button = "R2"
+effect = "next page"
+hint = "Page"
+
+[[node]]
+id = "Licences"
+kind = "screen"
+template = "T3"
+spec = "content.md#about"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:component"
+target = "Licence text"
+hint = "Choose"
+[[node.action]]
+button = "L2"
+effect = "previous letter"
+hint = ""
+[[node.action]]
+button = "R2"
+effect = "next letter"
+hint = ""
+
+[[node]]
+id = "Licence text"
+kind = "screen"
+template = "T3"
+spec = "content.md#about"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "up-down"
+effect = "scroll by line"
+hint = ""
+[[node.action]]
+button = "L2"
+effect = "previous page"
+hint = "Page"
+[[node.action]]
+button = "R2"
+effect = "next page"
+hint = "Page"
+
+[[node]]
+id = "Factory reset (explain)"
+kind = "screen"
+template = "T4"
+spec = "lifecycle.md#factory-reset"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Erase everything"
+target = "Factory reset (confirm)"
+hint = "Erase everything"
+[[node.action]]
+button = "A"
+on = "button:Back"
+target = "pop"
+hint = "Back"
+
+[[node]]
+id = "Factory reset (confirm)"
+kind = "layer"
+template = "T6"
+spec = "lifecycle.md#factory-reset"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Erase"
+target = "Shutting down"
+effect = "request the reset, then restart"
+hint = "Erase"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Import: No drive"
+kind = "step"
+template = "T4"
+flow = "Import"
+spec = "content.md#import"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:How to prepare the drive"
+target = "Import help"
+hint = "Open"
+[[node.action]]
+button = "event:drive-present"
+target = "Import: Reading"
+hint = ""
+[[node.action]]
+button = "event:several-drives"
+target = "Import: Several drives"
+hint = ""
+
+[[node]]
+id = "Import: Reading"
+kind = "step"
+template = "T4"
+flow = "Import"
+spec = "content.md#import"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "event:scan-found"
+target = "Import: Choose"
+hint = ""
+[[node.action]]
+button = "event:scan-empty"
+target = "Import: Nothing found"
+hint = ""
+[[node.action]]
+button = "event:scan-unreadable"
+target = "Import: Unreadable"
+hint = ""
+
+[[node]]
+id = "Import: Unreadable"
+kind = "step"
+template = "T4"
+flow = "Import"
+spec = "content.md#import"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:How to prepare the drive"
+target = "Import help"
+hint = "Open"
+
+[[node]]
+id = "Import: Nothing found"
+kind = "step"
+template = "T4"
+flow = "Import"
+spec = "content.md#import"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:How to prepare the drive"
+target = "Import help"
+hint = "Open"
+
+[[node]]
+id = "Import: Several drives"
+kind = "step"
+template = "T4"
+flow = "Import"
+spec = "content.md#import"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:drive"
+target = "Import: Reading"
+hint = "Choose"
+
+[[node]]
+id = "Import: Choose"
+kind = "step"
+template = "T4"
+flow = "Import"
+step = 1
+spec = "content.md#import"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Import"
+target = "Import: Copy"
+hint = "Import"
+[[node.action]]
+button = "A"
+on = "row:game"
+effect = "toggle a game"
+hint = "Choose"
+[[node.action]]
+button = "event:not-enough-space"
+target = "Import: Not enough space"
+hint = ""
+
+[[node]]
+id = "Import: Not enough space"
+kind = "step"
+template = "T4"
+flow = "Import"
+spec = "content.md#import"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Manage storage"
+target = "Storage games"
+hint = "Choose"
+
+[[node]]
+id = "Import: Copy"
+kind = "step"
+template = "T4"
+flow = "Import"
+step = 2
+spec = "content.md#import"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Stop importing"
+target = "Stop importing"
+hint = "Stop"
+[[node.action]]
+button = "event:stop-confirmed"
+target = "Import: Done"
+hint = ""
+[[node.action]]
+button = "event:copy-done"
+target = "Import: Done"
+hint = ""
+[[node.action]]
+button = "event:drive-removed"
+target = "Import: Drive removed"
+hint = ""
+[[node.action]]
+button = "event:storage-full"
+target = "Import: Storage full"
+hint = ""
+
+[[node]]
+id = "Import: Done"
+kind = "step"
+template = "T4"
+flow = "Import"
+step = 3
+spec = "content.md#import"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Go to library"
+target = "Home Library"
+hint = "Go to library"
+clears_stack = true
+
+[[node]]
+id = "Import: Drive removed"
+kind = "step"
+template = "T4"
+flow = "Import"
+spec = "content.md#import"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Go to library"
+target = "Home Library"
+hint = "Go to library"
+clears_stack = true
+
+[[node]]
+id = "Import: Storage full"
+kind = "step"
+template = "T4"
+flow = "Import"
+spec = "content.md#import"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Manage storage"
+target = "Storage games"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "button:Go to library"
+target = "Home Library"
+hint = "Go to library"
+clears_stack = true
+
+[[node]]
+id = "Stop importing"
+kind = "layer"
+template = "T6"
+spec = "content.md#import"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Stop"
+target = "pop"
+effect = "discard the game being copied; the import shows Done"
+hint = "Stop"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Import help"
+kind = "screen"
+template = "T4"
+spec = "content.md#import-help"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+
+[[node]]
+id = "First boot: Language"
+kind = "step"
+template = "T4"
+phase = "first-boot"
+flow = "First boot"
+step = 1
+spec = "lifecycle.md#first-boot"
+entry.fresh = "current-value"
+entry.return = "current-value"
+back = "none"
+back_reason = "Root of the flow: no previous step exists."
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:language"
+target = "First boot: Controller"
+hint = "Choose"
+
+[[node]]
+id = "First boot: Controller"
+kind = "step"
+template = "T4"
+phase = "first-boot"
+flow = "First boot"
+step = 2
+spec = "lifecycle.md#first-boot"
+entry.fresh = "first"
+entry.return = "current-value"
+back = "previous-step"
+back_exception_if = "first shown step"
+back_exception_reason = "Language is skipped after a USB install, so this step is the first shown and has no previous step."
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:controller"
+target = "First boot: Date and time"
+hint = "Choose"
+
+[[node]]
+id = "First boot: Date and time"
+kind = "step"
+template = "T4"
+phase = "first-boot"
+flow = "First boot"
+step = 3
+spec = "lifecycle.md#first-boot"
+entry.fresh = "first"
+entry.return = "current-value"
+back = "previous-step"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Time zone"
+target = "First boot: Time zone"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Date or Time"
+effect = "enter or leave field editing"
+hint = "Edit"
+[[node.action]]
+button = "A"
+on = "button:Next"
+target = "First boot: Interface size"
+hint = "Next"
+
+[[node]]
+id = "First boot: Time zone"
+kind = "step"
+template = "T4"
+phase = "first-boot"
+spec = "lifecycle.md#first-boot"
+entry.fresh = "current-value"
+entry.return = "n/a"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:zone"
+target = "pop"
+effect = "apply the zone"
+hint = "Choose"
+[[node.action]]
+button = "L2"
+effect = "previous offset"
+hint = ""
+[[node.action]]
+button = "R2"
+effect = "next offset"
+hint = ""
+
+[[node]]
+id = "First boot: Interface size"
+kind = "step"
+template = "T4"
+phase = "first-boot"
+flow = "First boot"
+step = 4
+spec = "lifecycle.md#first-boot"
+entry.fresh = "current-value"
+entry.return = "current-value"
+back = "previous-step"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:size"
+target = "First boot: Your games"
+effect = "apply the size"
+hint = "Choose"
+
+[[node]]
+id = "First boot: Your games"
+kind = "step"
+template = "T4"
+phase = "first-boot"
+flow = "First boot"
+step = 5
+spec = "lifecycle.md#first-boot"
+entry.fresh = "primary-action"
+entry.return = "current-value"
+back = "previous-step"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Go to home"
+target = "Home Recent"
+effect = "finish first boot"
+hint = "Go to home"
+clears_stack = true
+[[node.action]]
+button = "A"
+on = "button:Import games"
+target = "Import: Choose"
+effect = "finish first boot; Import opens over Home"
+hint = "Import games"
+clears_stack = true
+[[node.action]]
+button = "A"
+on = "button:How to prepare the drive"
+target = "Import help"
+hint = "Open"
+
+[[node]]
+id = "Installer: Language"
+kind = "step"
+template = "T4"
+phase = "installer"
+flow = "Installer"
+step = 1
+spec = "lifecycle.md#installation"
+entry.fresh = "current-value"
+entry.return = "n/a"
+back = "none"
+back_reason = "Root of the flow: no previous step exists."
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:language"
+target = "Installer: Choose"
+hint = "Choose"
+[[node.action]]
+button = "event:no-internal-drive"
+target = "Installer: No drive"
+hint = ""
+
+[[node]]
+id = "Installer: Choose"
+kind = "step"
+template = "T4"
+phase = "installer"
+flow = "Installer"
+step = 2
+spec = "lifecycle.md#installation"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "previous-step"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Install"
+target = "Installer: Confirm"
+hint = "Install"
+[[node.action]]
+button = "A"
+on = "row:drive"
+effect = "select the drive"
+hint = "Choose"
+
+[[node]]
+id = "Installer: No drive"
+kind = "step"
+template = "T4"
+phase = "installer"
+flow = "Installer"
+spec = "lifecycle.md#installation"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "Installer: Language"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Power off"
+target = "Shutting down"
+hint = "Power off"
+
+[[node]]
+id = "Installer: Confirm"
+kind = "layer"
+template = "T6"
+phase = "installer"
+spec = "lifecycle.md#installation"
+entry.fresh = "safe-choice"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Erase and install"
+target = "Installer: Installing"
+hint = "Erase and install"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Installer: Installing"
+kind = "step"
+template = "T4"
+phase = "installer"
+flow = "Installer"
+step = 3
+spec = "lifecycle.md#installation"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "Writing is never interrupted by a press."
+home = "menu"
+[[node.action]]
+button = "event:install-done"
+target = "Installer: Done"
+hint = ""
+[[node.action]]
+button = "event:install-failed"
+target = "Installer: Failed"
+hint = ""
+
+[[node]]
+id = "Installer: Done"
+kind = "step"
+template = "T4"
+phase = "installer"
+flow = "Installer"
+spec = "lifecycle.md#installation"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "none"
+back_reason = "The installation is complete and the only forward action is Power off, which B must never trigger."
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Power off"
+target = "Shutting down"
+hint = "Power off"
+
+[[node]]
+id = "Installer: Failed"
+kind = "step"
+template = "T4"
+phase = "installer"
+flow = "Installer"
+spec = "lifecycle.md#installation"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "Installer: Choose"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Try again"
+target = "Installer: Installing"
+hint = "Try again"
+[[node.action]]
+button = "A"
+on = "button:Power off"
+target = "Shutting down"
+hint = "Power off"
+
+[[node]]
+id = "Update (found)"
+kind = "screen"
+template = "T4"
+flow = "Update"
+spec = "lifecycle.md#update"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Later"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Update"
+target = "Update (applying)"
+hint = "Update"
+[[node.action]]
+button = "A"
+on = "button:Later"
+target = "pop"
+hint = "Later"
+
+[[node]]
+id = "Update (applying)"
+kind = "screen"
+template = "T4"
+flow = "Update"
+spec = "lifecycle.md#update"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "flow-opener"
+home = "menu"
+[[node.action]]
+button = "event:job-done"
+target = "Update (ready)"
+hint = ""
+[[node.action]]
+button = "event:job-failed"
+target = "Update (stopped)"
+hint = ""
+
+[[node]]
+id = "Update (ready)"
+kind = "screen"
+template = "T4"
+flow = "Update"
+spec = "lifecycle.md#update"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+back_hint = "Later"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Restart"
+target = "Shutting down"
+hint = "Restart"
+[[node.action]]
+button = "A"
+on = "button:Later"
+target = "pop"
+hint = "Later"
+
+[[node]]
+id = "Update (stopped)"
+kind = "screen"
+template = "T4"
+flow = "Update"
+spec = "lifecycle.md#update"
+entry.fresh = "primary-action"
+entry.return = "n/a"
+back = "flow-opener"
+back_hint = "Close"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Close"
+target = "pop"
+hint = "Close"
+
+[[node]]
+id = "No-controller state"
+kind = "layer"
+template = "layer"
+trigger = "event"
+event = "no gamepad and no keyboard remain"
+spec = "feedback.md#no-controller"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "It closes by itself when a controller or a keyboard connects."
+home = "none"
+home_reason = "No input device exists to press HOME."
+
+[[node]]
+id = "Notice"
+kind = "layer"
+template = "layer"
+trigger = "event"
+event = "a system event"
+spec = "feedback.md#notice-rules"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "Notices take no input."
+home = "none"
+home_reason = "Notices take no input."
+
+[[node]]
+id = "Level indicator"
+kind = "layer"
+template = "layer"
+trigger = "event"
+event = "a volume or brightness key"
+spec = "feedback.md#level-indicator"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "The indicator takes no input."
+home = "none"
+home_reason = "The indicator takes no input."
+
+[[node]]
+id = "Controller lost"
+kind = "layer"
+template = "T6"
+trigger = "event"
+event = "a controller is lost during play"
+spec = "feedback.md#controller-lost-during-a-game"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "pop"
+home = "close-all"
+[[node.action]]
+button = "A"
+on = "button:Continue without it"
+target = "Playing"
+hint = "Continue without it"
+
+# B is the non-power button: Keep playing in a game, Not now elsewhere. Sleep stays focused.
+[[node]]
+id = "Battery critical"
+kind = "layer"
+template = "T6"
+trigger = "event"
+event = "UPower critical warning level"
+spec = "feedback.md#critical-battery"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Keep playing"
+home = "close-all"
+home_else = "menu"
+[[node.action]]
+button = "A"
+on = "button:Sleep"
+target = "Asleep"
+hint = "Sleep"
+[[node.action]]
+button = "A"
+on = "button:Keep playing"
+target = "pop"
+effect = "keep playing or dismiss"
+hint = "Keep playing"
+
+[[node]]
+id = "New display"
+kind = "layer"
+template = "T6"
+trigger = "event"
+event = "an output is connected"
+spec = "feedback.md#new-display-dialog"
+entry.fresh = "first"
+entry.return = "n/a"
+back = "pop"
+back_hint = "Close"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Keep this display"
+target = "pop"
+hint = "Keep this display"
+[[node.action]]
+button = "A"
+on = "button:Use the new display"
+target = "pop"
+effect = "make the new output primary"
+hint = "Use the new display"
+
+[[node]]
+id = "Companion"
+kind = "screen"
+template = "T7"
+trigger = "event"
+event = "a secondary output is connected"
+spec = "multi-screen.md"
+entry.fresh = "none"
+entry.return = "n/a"
+back = "none"
+back_reason = "Secondary outputs take no focus."
+home = "none"
+home_reason = "Secondary outputs take no input."

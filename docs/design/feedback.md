@@ -120,7 +120,7 @@ Low and critical each show once per discharge; charging resets them. All on the 
 2. A T6 Dialog opens (over the HOME menu in a game):
    - Title: "Battery almost empty"
    - Body, in a game: "The game is paused. Connect the charger, or the console will sleep in <s> s." Elsewhere: "Connect the charger, or the console will sleep in <s> s." The count starts at 60 and updates each second.
-   - Buttons: "Sleep" (focused), then "Keep playing" in a game or "Not now" elsewhere. B does nothing; HOME behaves as on any dialog over the HOME menu (resume, same as "Keep playing").
+   - Buttons: "Sleep" (focused), then "Keep playing" in a game or "Not now" elsewhere. B is the non-power choice, the same as "Keep playing" or "Not now", and Sleep stays focused; HOME behaves as on any dialog over the HOME menu (resume, same as "Keep playing"). On home, HOME opens the HOME menu over the dialog.
 3. At zero, or on "Sleep": logind `Suspend()`. On waking, if the battery is still critical and discharging, the dialog opens again with a new count.
 4. Charger connected while the dialog is open: the dialog closes, the "Charging" notice shows, the game stays paused in the HOME menu with Resume focused.
 5. "Keep playing" or "Not now": the dialog closes and does not return during this discharge; the per-percent notice replaces it.
@@ -177,13 +177,13 @@ Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboar
 | Status bar | Controllers (T4, [templates.md](templates.md#frame)) |
 | Left | Title "Pair a controller" or "Pair headphones". Body: "Hold the controller's pairing button until its light flashes quickly." or "Put the headphones in pairing mode." |
 | Right | Section "Controllers found" or "Headphones found"; one row per device, label the device's `Alias`, value its state; under the rows a spinner and "Searching…" in `textTertiary` |
-| Hints | B "Back", A "Pair"; A is hidden while a row is connecting |
+| Hints | B "Back", A "Choose"; A is hidden while a row is connecting |
 
 Behaviour:
 
 - On open: `Adapter1.Powered = true`, a discovery filter (`Transport: auto`), `StartDiscovery()`; `StopDiscovery()` on leaving.
 - Rows: devices with `Device1` not yet paired, filtered by `Icon` (`input-gaming`, `input-keyboard`; or `audio-headset`, `audio-headphones`, `audio-card`). Devices whose alias is only an address are hidden. New devices are appended, so rows never move under the focus.
-- A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`. Success returns to the page it came from with the new device focused; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
+- A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`. Success returns to the page it came from (Settings > Controllers or Sound) with the new device focused; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
 - Failure: value "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then press A." Focus stays.
 - **Gamepads pair without confirmation** ("Just Works", unverified: a gamepad has no display and no keyboard, so BlueZ should ask the agent nothing and the pairing complete on A on its row, or automatically in the [no-controller state](#no-controller) and in first boot step 2). A confirmation never stands between a player and a controller they cannot yet use.
 - `RequestConfirmation`: shown only for a device that can display a code (BlueZ asks for it only then): T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
@@ -192,7 +192,7 @@ Behaviour:
 - `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
 - `RequestAuthorization` from a device not being paired here: rejected. `AuthorizeService`: accepted for trusted devices only.
 - Nothing found after 30 s: the description reads "No controller found yet. Hold the pairing button until the light flashes quickly." The search continues.
-- Paired devices reconnect on their own when turned on (`Trusted`). Forgetting a device is on its page in Settings ([content.md](content.md#controllers)).
+- Paired devices reconnect on their own when turned on (`Trusted`). Forgetting a device is the row "Forget this device" on its page in Settings ([content.md](content.md#controller-page), [content.md](content.md#headphones-page)).
 
 Device names are shown as the device reports them; they name the player's hardware, not a game platform, and are the one place a brand may appear outside the game's details. Two screens: the stage is on the primary output; the secondary shows its companion. Sound: `accept` on A; `error` on failure.
 
@@ -203,7 +203,7 @@ Source: the compositor. The shell sees outputs as `wl_output` globals (with `xdg
 | Event | What happens | Feedback |
 |---|---|---|
 | Output connected, home in the foreground | The shell creates a `home` toplevel for it; it shows the companion view ([multi-screen.md](multi-screen.md)). | If the new output could be primary and no choice is remembered for it: T6 Dialog, below (M4). Otherwise none. |
-| Output connected during a game | Nothing moves. The new output shows its dimmed home. A two-screen game stays on its current output; the HOME menu's "Screen layout" offers both displays (M4). | Dialog deferred to the next time home or the HOME menu appears. |
+| Output connected during a game | Nothing moves. The new output shows its dimmed home. A two-screen game stays on its current output; the HOME menu's "Screen layout" row offers both displays (M4). | Dialog deferred to the next time home or the HOME menu appears. |
 | Secondary output disconnected, home | Its toplevel is destroyed. | None |
 | Secondary output disconnected, two-screen game using it | The compositor places screen 1 on the primary output. The shell maps the HOME menu and pauses. | Notice, info, `tv` icon: "Display disconnected", 3 s |
 | Primary output disconnected, another remains | The compositor names the remaining output primary. The HOME menu, notices and focus move to it; shell windows take the new size from the configure sequence and lay out again without animation. A running game moves with it and is paused (HOME menu mapped). | Notice, info: "Display disconnected", 3 s, on the new primary |
@@ -212,7 +212,7 @@ Source: the compositor. The shell sees outputs as `wl_output` globals (with `xdg
 
 ### New display dialog
 
-T6 Dialog on the primary output: title "Use the new display?", subtitle the output's description (make and model) when it has one, body "Home and games will show there. This display will show the time and the current game.", buttons "Keep this display" (focused) and "Use the new display". The choice is remembered per display (make, model and serial from the output description; uniqueness unverified) and applied without asking at the next connection, deferred like the dialog while a game runs. Sound: `notice`.
+T6 Dialog on the primary output: title "Use the new display?", subtitle the output's description (make and model) when it has one, body "Home and games will show there. This display will show the time and the current game.", buttons "Keep this display" (focused) and "Use the new display". The choice is remembered per display (make, model and serial from the output description; uniqueness unverified) and applied without asking at the next connection, deferred like the dialog while a game runs. B closes the dialog and keeps the current primary output; the question is asked again at the next connection. Sound: `notice`.
 
 ## USB drives
 

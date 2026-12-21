@@ -34,7 +34,7 @@ The family of the active controller, so that hints show the matching button glyp
 
 ### Raw input of one controller
 
-Button and axis events of a single controller, for the test page ([content.md](content.md#controller-page)). State: not in `hearth-shell-v1`; until it exists the page is not shipped.
+Button and axis events of a single controller, for the test page ([content.md](content.md#controller-test)). State: not in `hearth-shell-v1`; until it exists the page is not shipped.
 
 ### Mute and brightness keys
 
