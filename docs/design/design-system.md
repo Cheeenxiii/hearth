@@ -101,7 +101,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `meterHeight` | 12 | ProgressBar |
 | `tabPaddingX`, `tabPaddingY` | 26, 10 | Tabs |
 | `hintGlyphGap`, `hintGap` | 12, 36 | Hint bar |
-| `noticeHeight`, `noticeMaxWidth`, `levelIndicatorWidth` | 72, 960, 440 | Notice layer (placed at `marginTop`, right edge at W − `marginX`, where the level indicator also sits) and level indicator |
+| `noticeHeight`, `noticeMaxWidth`, `levelIndicatorWidth` | 72, 960, 440 | Notice layer (placed at `marginTop`, right edge at W − `marginX`, where the level indicator also sits, or at W − `overlayPanelWidth` − `space4` while the HOME menu is open) and level indicator |
 | `stepDot`, `stepDotActive` | 12, 36 | StepDots |
 | `scrollIndicatorWidth`, `scrollIndicatorRadius` | 4, 2 | ScrollIndicator bar width and corner radius |
 | `playerDot` | 32 | Numbered player dot in a controller notice |

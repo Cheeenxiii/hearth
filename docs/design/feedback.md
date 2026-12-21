@@ -76,7 +76,7 @@ It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its 
 | Sound | `toggle` at the new level, outside a game only; none while muted. |
 | Strings | Value: the number. Muted: "Muted". |
 
-Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `volume_up`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown. A change made with the Screen row shows neither notice: the player made it and sees it.
+Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `volume_up`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.
 
 | Output kind | String |
 |---|---|

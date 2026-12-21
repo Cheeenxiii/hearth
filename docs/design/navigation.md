@@ -331,6 +331,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `more-than-row` | The console holds more games than the recent row shows ([Home](experience.md#home)) |
 | `request-pending` | A power request of this node waits for logind's answer: logind has neither refused it nor started it ([Power requests](#system-events)) |
 | `screen-choice` | At least one external display is connected, the device has a built-in panel and its lid is not closed: the player can choose the display mode, which applies to the external display in use ([multi-screen.md](multi-screen.md#display-modes)) |
+| `picture-moved` | A display change moved the picture to another display, and no Screen row or Screen arrangement choice made it ([multi-screen.md](multi-screen.md#hotplug)) |
 | `connecting` | The device of the focused row is connecting ([feedback.md](feedback.md#bluetooth-pairing)) |
 
 Focus rules. Values of `entry.fresh`:

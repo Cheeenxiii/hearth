@@ -176,10 +176,9 @@ EVENTS = [
     GlobalEvent("notice", SETUP, target="Notice", effect="any other event that has a notice"),
     GlobalEvent("level-key", SETUP, target="Level indicator", when="not home-menu-open"),
     GlobalEvent("secondary-output", [SHELL], target="Companion", effect="an enabled output is not the primary"),
-    GlobalEvent("display-changed", SETUP, target="Notice",
-                effect="a display connects or disconnects, or the lid changes which display shows the picture: the "
-                       "remembered mode applies with no dialog and no pause; notice Now showing on <display name>, "
-                       "only when the picture moves to another display"),
+    GlobalEvent("display-changed", SETUP, target="Notice", when="picture-moved",
+                effect="a display connects or disconnects, or the lid changes which display shows the picture, and "
+                       "the picture moves: notice Now showing on <display name>"),
 ]
 
 BOOT = [
