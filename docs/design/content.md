@@ -27,7 +27,7 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 - **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games or fewer, since the Favourites tab cannot show then. Stored in the library database. M3.
 - **Game details**, the only row with `chevron_right`, opens [Game details](#game-details); B there returns to this panel with the row focused.
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
-- **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is [hidden](navigation.md#within-a-screen) while the game is suspended: a running game is closed first.
+- **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is [hidden](navigation.md#within-a-screen) while the game is suspended or closing: a running game is closed first.
 
 Focus starts on the first entry every time (Resume or Play). Resume clears the stack to Home ([Clearing](navigation.md#navigation-stack)); Play closes the panel first: a launch shows its spinner on the tile underneath. Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME: the HOME menu over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
 
@@ -71,7 +71,7 @@ Two columns. The left column runs from `marginX` to the horizontal centre and ho
 
 "Save" is the game's own save, kept by game id; save states do not exist before beta.
 
-**Manage rows** (navigation entries with icons; focus starts on the first): Remove game `delete` (danger row, [hidden](navigation.md#within-a-screen) while the game is suspended). With no manage row the page has nothing focusable and B returns to game options. Favourite is set only in [game options](#game-options). Remove opens [Remove a game](#remove-a-game); after removal, the dialog, this page and the game options panel close together, focus following [stable focus](navigation.md#navigation-stack) on the grid or row.
+**Manage rows** (navigation entries with icons; focus starts on the first): Remove game `delete` (danger row, [hidden](navigation.md#within-a-screen) while the game is suspended or [closing](navigation.md#end-of-a-game)). With no manage row the page has nothing focusable and B returns to game options. Favourite is set only in [game options](#game-options). Remove opens [Remove a game](#remove-a-game); after removal, the dialog, this page and the game options panel close together, focus following [stable focus](navigation.md#navigation-stack) on the grid or row.
 
 Hints: B Back; A Choose on a manage row. Back: B returns to game options with the row focused.
 
@@ -150,7 +150,7 @@ T6 Dialog over the panel or page that opened it. M3.
 - Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again."
 - Buttons: Cancel (focused), Remove (label in `danger`).
 - Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
-- Not offered for a suspended game: game options and game details have no Remove entry for it, and Settings > Storage greys its row ([Storage](#storage)).
+- Not offered for a suspended or [closing](navigation.md#end-of-a-game) game: game options and game details have no Remove entry for it, and Settings > Storage greys its row ([Storage](#storage)).
 - Back: B or Cancel returns to the panel or page with "Remove game" focused.
 
 Saves of removed games are listed in [Storage](#storage) ("Saves without a game") and can be deleted there.
@@ -243,7 +243,7 @@ Opened from a controller row. Heading "Controller <n>", in heading type. Rows, f
 - "Test buttons" `chevron_right`: opens the [controller test](#controller-test).
 - "Forget this device" (danger row, icon `delete`; shown for a paired Bluetooth controller): opens [Forget a device](#forget-a-device).
 
-B returns to the controller row. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice. M5 for "Forget this device".
+B returns to the controller row. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice; while the game is [closing](navigation.md#end-of-a-game), the line is "<title> is closing". M5 for "Forget this device".
 
 ### Controller test
 
@@ -297,7 +297,7 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 | Row | Value | Action |
 |---|---|---|
-| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first" (A shows it as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([opener gone](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `chevron_right` ([Unavailable elements](navigation.md#within-a-screen)) |
+| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first", or "<title> is closing" while it [closes](navigation.md#end-of-a-game) (A shows the line as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([opener gone](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `chevron_right` ([Unavailable elements](navigation.md#within-a-screen)) |
 | Saves | size | read-only |
 | Saves without a game `chevron_right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |

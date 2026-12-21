@@ -20,12 +20,12 @@ TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing"}
 META_ID_LISTS = {"writes"}
 META = {"version", "sections"} | META_IDS | META_ID_LISTS
-VERSION = 13
+VERSION = 14
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
         "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint", "editing",
-        "ended_by_events", "slots", "admits", "action"}
+        "ended_by_events", "slots", "ends_with_game", "admits", "action"}
 NODE_REQUIRED = {"id", "kind", "spec", "entry", "back", "home"}
 OVERLAY = {"id", "kind", "template", "phase", "trigger", "event", "spec", "entry", "action"}
 OVERLAY_REQUIRED = {"id", "kind", "spec", "entry", "trigger", "event"}
@@ -55,6 +55,7 @@ FIRST_INCOMPLETE = "first-incomplete-step:"
 FIXED = "fixed:"
 HINT_IN = {"header"}
 OVER = {"current", "home-menu-if-playing"}
+GAME_OPEN = {"game-open", "game-paused", "game-suspended", "other-game-suspended", "playing"}
 IMPLIES = {"drive-with-games": {"drive-mounted"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -74,8 +75,8 @@ IS = {
 }
 TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list of tables",
          "entry": "a table", "action": "a list of tables", "version": "a number", "step": "a number",
-         "editing": "true", "ended_by_events": "true", "slots": "true", "clears_stack": "true",
-         "closes_layers": "true", "on_return": "true",
+         "editing": "true", "ended_by_events": "true", "slots": "true", "ends_with_game": "true",
+         "clears_stack": "true", "closes_layers": "true", "on_return": "true",
          "phases": "a list of strings", "admits": "a list of strings",
          "phase": "a string or a list of strings", "sections": "a list of strings",
          **{k: "a list of strings" for k in META_ID_LISTS}}
@@ -504,6 +505,21 @@ def check_event_tables(gr, err):
         shared = set(g["phases"]) & set(h["phases"])
         if g["event"] == h["event"] and shared and compatible(g.get("when"), h.get("when")):
             err.add(f"global_event {g['event']}", "two tables share a phase under conditions that can both hold")
+
+
+def check_ends_with_game(gr, err):
+    """Invariant 11: `ends_with_game` is on exactly the layers that B closes and that open only under a condition on
+    an open game (GAME_OPEN)."""
+    conditions = {i: [] for i in gr.nodes}
+    for source in [*gr.events, *(a for i in gr.nodes for a in gr.actions(i))]:
+        if source.get("target") in conditions:
+            conditions[source["target"]].append({atom for atom, wanted in atoms(source.get("when")) if wanted})
+    for i, n in gr.nodes.items():
+        about_game = (n["kind"] == "layer" and n["back"] == "pop" and bool(conditions[i])
+                      and all(c & GAME_OPEN for c in conditions[i]))
+        if about_game != n.get("ends_with_game", False):
+            err.add(i, "ends_with_game " + ("missing: it opens only while a game is open" if about_game else
+                                            "on a node that is not a layer about the open game"))
 
 
 def check_overlay_targets(gr, err):
@@ -992,6 +1008,7 @@ def main():
         check_flows(gr, err)
         check_event_nodes(gr, err)
         check_event_tables(gr, err)
+        check_ends_with_game(gr, err)
         check_pop_to(gr, err, opener)
         check_reachability(gr, err)
         counts = check_back_chains(gr, err, opener, flow_opener)
