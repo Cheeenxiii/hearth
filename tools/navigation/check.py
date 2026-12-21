@@ -15,20 +15,21 @@ from pathlib import Path
 
 # Schema (navigation.md#schema).
 TOP = {"meta", "global_event", "node"}
-META_IDS = {"root", "start", "home_menu", "playing", "home_hint_node"}
+META_IDS = {"root", "start", "home_menu", "playing"}
 META_ID_LISTS = {"writes"}
 META = {"version", "sections"} | META_IDS | META_ID_LISTS
-VERSION = 10
+VERSION = 11
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
-        "input_held_when", "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint",
-        "editing", "ended_by_events", "admits", "action"}
+        "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint", "editing",
+        "ended_by_events", "slots", "admits", "action"}
 NODE_REQUIRED = {"id", "kind", "spec", "entry", "back", "home"}
 OVERLAY = {"id", "kind", "template", "phase", "trigger", "event", "spec", "entry", "action"}
 OVERLAY_REQUIRED = {"id", "kind", "spec", "entry", "trigger", "event"}
 ENTRY = {"fresh", "return"}
-ACTION = {"button", "on", "when", "target", "effect", "request", "hint", "hint_in", "clears_stack", "closes_layers"}
+ACTION = {"button", "on", "when", "target", "effect", "request", "hint", "hint_in", "clears_stack", "closes_layers",
+          "on_return"}
 ACTION_REQUIRED = {"button", "hint"}
 
 KIND = {"screen", "layer", "step", "overlay"}
@@ -50,11 +51,9 @@ ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
 ROW_FAMILIES = {"controller", "drive", "game", "save", "language", "region", "city", "component", "size", "output",
                 "device-with-display", "keyboard", "gamepad", "audio-device"}
 LABEL = re.compile(r"^[A-Z]")
-PENDING = "request-pending"
 TARGET_KEYWORDS = {"pop", "previous-step", "flow-opener", "pop-layers"}
 FIRST_INCOMPLETE = "first-incomplete-step:"
 FIXED = "fixed:"
-RETURN_TIME = "event:uncovered"
 HINT_IN = {"header"}
 OVER = {"current", "home-menu-if-playing"}
 CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "home-menu-open", "launching", "game-open",
@@ -62,7 +61,7 @@ CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "ho
               "sleep-available", "battery-low", "several-drives", "no-internal-drive", "drive-mounted",
               "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
               "focused-row-confirmed", "presser-focused", "long-list", "values-changed", "no-games", "more-than-row",
-              "request-pending", "connecting"}
+              "orphan-saves", "request-pending", "connecting"}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # Types of the keys (invariant 13), by name: a key absent here is a string.
@@ -77,7 +76,8 @@ IS = {
 }
 TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list of tables",
          "entry": "a table", "action": "a list of tables", "version": "a number", "step": "a number",
-         "editing": "true", "ended_by_events": "true", "clears_stack": "true", "closes_layers": "true",
+         "editing": "true", "ended_by_events": "true", "slots": "true", "clears_stack": "true",
+         "closes_layers": "true", "on_return": "true",
          "phases": "a list of strings", "admits": "a list of strings",
          "phase": "a string or a list of strings", "sections": "a list of strings",
          **{k: "a list of strings" for k in META_ID_LISTS}}
@@ -136,19 +136,24 @@ def is_overlay(n):
 
 
 def is_return_time(a):
-    return a["button"].startswith(RETURN_TIME)
+    return a.get("on_return") is True
+
+
+def holds_input(n):
+    """The node sends a power request, so B and HOME do nothing while it is pending."""
+    return any("request" in a for a in n.get("action", []))
 
 
 def back_exceptions(nodes):
     """The nodes whose B does nothing, always or under a condition (navigation.md#exceptions-to-b)."""
-    return {i for i, n in nodes.items() if n.get("back") == "none" or "input_held_when" in n}
+    return {i for i, n in nodes.items() if n.get("back") == "none" or holds_input(n)}
 
 
 def home_exceptions(nodes):
     """The nodes where HOME does not simply open the HOME menu: it does nothing, acts later, closes the node
     first, or is held (navigation.md#exceptions-to-home)."""
     return {i for i, n in nodes.items()
-            if n.get("home") in ("none", "deferred", "close-all", "replace") or "input_held_when" in n}
+            if n.get("home") in ("none", "deferred", "close-all", "replace") or holds_input(n)}
 
 
 # ---- schema: keys, required keys and values (invariants 9 and 13)
@@ -252,7 +257,6 @@ def check_node_schema(err, n):
             err.add(i, f"undocumented value entry.fresh = {fresh!r}")
         check_enum(err, i, "entry.return", entry.get("return"), RETURN)
     check_enum(err, i, "back", n.get("back"), BACK)
-    check_enum(err, i, "input_held_when", n.get("input_held_when"), {PENDING})
     check_enum(err, i, "home", n.get("home"), HOME)
     check_enum(err, i, "home_else", n.get("home_else"), HOME_ELSE)
     if n.get("step", 1) < 1:
@@ -415,7 +419,10 @@ class Graph:
 
 def check_nodes(gr, err, opener):
     """Invariants 2, 3, 6, 7, 8, 9 and 11."""
-    m, N = gr.meta, gr.nodes
+    N = gr.nodes
+    hinted = sorted(i for i, n in N.items() if "home_hint" in n)
+    if len(hinted) > 1:
+        err.add("home_hint", f"on {len(hinted)} nodes, at most one: {hinted}")
     check_overlay_targets(gr, err)
     covered = gr.covered(opener)
     opening = {g["event"] for g in gr.events if g.get("target") in gr.system_layers()}
@@ -443,8 +450,6 @@ def check_nodes(gr, err, opener):
         b, h = n["back"], n["home"]
         if b == "none" and not n.get("back_reason"):
             err.add(i, "back = none without back_reason")
-        if any("request" in a for a in gr.actions(i)) != (n.get("input_held_when") == PENDING):
-            err.add(i, f"a power request and input_held_when = {PENDING!r} go together")
         if b in ("flow-opener", "previous-step") and not n.get("flow"):
             err.add(i, f"back = {b} outside a flow")
         if h in ("none", "deferred") and not n.get("home_reason"):
@@ -453,8 +458,6 @@ def check_nodes(gr, err, opener):
             err.add(i, "home_else on a node whose home is not close-all")
         if (h == "close") != (i == gr.home_menu):
             err.add(i, "home = close belongs to the HOME menu, and only to it")
-        if ("home_hint" in n) != (i == m["home_hint_node"]):
-            err.add(i, "home_hint belongs to meta.home_hint_node, and only to it")
         if "home_hint" in n and not n.get("home_reason"):
             err.add(i, "home_hint without home_reason")
         uses_previous = b == "previous-step" or any(a.get("target") == "previous-step" for a in gr.actions(i))
@@ -496,8 +499,8 @@ def check_action(gr, err, i, a):
     on_kind, _, on_name = a.get("on", "").partition(":")
     if on_kind == "slot":
         err.add(i, f"{b} on slot: an empty slot has no action")
-    if i == gr.root and b in ("A", "option", "Y") and "on" not in a:
-        err.add(i, f"{b} without `on`: the root's recent row can hold an empty slot, which has no action")
+    if n.get("slots") and b in ("A", "option", "Y") and "on" not in a:
+        err.add(i, f"{b} without `on`: the row holds empty slots, which have no action")
     if on_name in gr.meta["sections"]:
         err.add(i, f"{b} on {a['on']}: the label is the name of a Settings section")
     if t and t.startswith(FIRST_INCOMPLETE) and not gr.resolve(t):
@@ -508,6 +511,8 @@ def check_action(gr, err, i, a):
         err.add(i, f"target {t} outside a flow")
     if (a.get("clears_stack") or a.get("closes_layers")) and t not in N:
         err.add(i, "clears_stack or closes_layers without a node target")
+    if a.get("on_return") and not is_event(a):
+        err.add(i, f"{b}: on_return goes with an event")
     if is_event(a):
         if hint:
             err.add(i, f"{b} has a hint")

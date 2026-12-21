@@ -97,7 +97,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
    | Header | The open game's art (`panelArt`), title, then two caption lines (`captionLine` high, `textSecondary`): "Played 12 h 40 min" and "Session 47 min" | A game is open (playing or suspended) |
    | Header | The date only ("Monday 21 December"), no time: the status bar shows it | No game is open, and the date is set (not during first boot before its date step) |
    | Resume (focused first), icon `play_arrow` | Back to the game | A game is open |
-   | Home, icon `home` | Clears the stack to Home: home's recent row shows, with an open game left suspended and first | The screen under the menu is not home's recent row, whether a game is open or not; never during a launch, first boot or the installer ([navigation.md](navigation.md#ways-back-and-exceptions)) |
+   | Home, icon `home` | Clears the stack to Home: home's recent row shows, with an open game left suspended and first | The menu is not over Home (`Home Recent`), whichever row is focused and whether a game is open or not; never during a launch, first boot or the installer ([navigation.md](navigation.md#ways-back-and-exceptions)) |
    | Screen layout, icon `vertical_split` | A value row: left and right cycle the layouts of [multi-screen.md](multi-screen.md#one-output) (M4) | A two-screen game is open |
    | Close game (danger), icon `close` | Opens the close dialog of [Close a game](#close-a-game) | A game is open |
    | Section header "Console" | A [SectionHeader](design-system.md#components) above the rows below, in place of a separator; no header "Game" above the game entries, the game header is the heading | Game entries are above it (a game is open) |
@@ -196,7 +196,7 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Playing | HOME or `quick` | HOME menu, Resume focused | map menu; `Pause()`; `FreezeUnit` (after 2 s at most) |
 | Playing | game exited without a request | Home Recent, the stack cleared, no game suspended | notice |
 | HOME menu, over a game | Resume, B, HOME, `quick` | Playing | thaw, `Resume()`, unmap menu after the slide |
-| HOME menu | Home, from any screen but home's recent row | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `show_home`; on `foreground`: unmap menu |
+| HOME menu | Home, over any screen but Home (`Home Recent`), whichever row is focused | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `show_home`; on `foreground`: unmap menu |
 | HOME menu, over another screen | Resume | Playing | `show_game`; on `foreground`: thaw, `Resume()`, unmap menu |
 | HOME menu | Close game | Confirm (close), over the menu | |
 | HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |

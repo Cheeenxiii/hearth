@@ -38,6 +38,7 @@ class Action:
     hint_in: str | None = None
     clears_stack: bool = False
     closes_layers: bool = False
+    on_return: bool = False
 
 
 @dataclass
@@ -65,7 +66,6 @@ class Node:
     flow: str | None = None
     step: int | None = None
     event: str | None = None
-    input_held_when: str | None = None
     back_reason: str | None = None
     back_hint: str | None = None
     back_inner: str | None = None
@@ -74,14 +74,15 @@ class Node:
     home_hint: str | None = None
     editing: bool = False
     ended_by_events: bool = False
+    slots: bool = False
     admits: list[str] | None = None
     actions: list[Action] = field(default_factory=list)
 
 
 def held(*actions):
-    """The A choices of a node that waits for logind's answer to a power request (`input_held_when = PENDING`):
-    each acts only while no request is pending, and is greyed, with no notice, while one is. The node lists
-    its other choices (those of a write in progress) outside."""
+    """The A choices of a node that sends a power request: each acts only while no request is pending, and is
+    greyed, with no notice, while one is. The node lists its other choices (those of a write in progress)
+    outside."""
     out = []
     for a in actions:
         out += [replace(a, when=", ".join(filter(None, [a.when, "not " + PENDING]))),
@@ -113,8 +114,6 @@ def dialog(id, spec, *actions, pending=False, **kw):
     """A T6 dialog that focuses its safe choice and closes with Cancel or B. A dialog that sends a power request
     holds B and HOME while it is pending (`pending`), and Cancel is held with its other choices."""
     kw.setdefault("back_hint", "Cancel")
-    if pending:
-        kw["input_held_when"] = PENDING
     return layer(id, "T6", spec, "safe-choice", actions=[*actions, *(held(CANCEL) if pending else [CANCEL])], **kw)
 
 
@@ -134,8 +133,8 @@ def text_page_keys(**kw):
 
 def request(on, hint, kind, when=None, effect=None):
     """A power request to logind (`sleep`, `power-off`, `restart` or `reset`): logind's prepare-for-sleep or
-    prepare-for-shutdown event shows the result. The node that sends it holds B and HOME until logind answers
-    (`input_held_when`), and lists its choices in `held`."""
+    prepare-for-shutdown event shows the result. The node that sends it holds B and HOME until logind answers,
+    and lists its choices in `held`."""
     return accept(on, hint, when=when, request=kind, effect=effect or "request " + kind.replace("-", " "))
 
 
@@ -201,7 +200,7 @@ BOOT = [
            phase="failure", event="no session can run",
            back_reason="Only the power key is read.", home_reason="No program that reads a controller runs."),
     screen("Failure", "recovery", "lifecycle.md#unrecoverable-failure", ret="opener", back="none", home="none",
-           phase="failure", event="shell-start-limit", input_held_when=PENDING,
+           phase="failure", event="shell-start-limit",
            back_reason="The recovery client has no previous place.",
            home_reason="The recovery client has no HOME menu.",
            actions=[*held(request("row:Restart", "Choose", "restart")),
@@ -210,7 +209,7 @@ BOOT = [
                     event("prepare-for-shutdown", SHUTTING_DOWN,
                           effect="no global event applies in the failure phase: the recovery client follows logind")]),
     Node("Failure (confirm)", "layer", "recovery", "lifecycle.md#unrecoverable-failure", "safe-choice", "none",
-         home="none", phase="failure", back_hint="Cancel", input_held_when=PENDING,
+         home="none", phase="failure", back_hint="Cancel",
          home_reason="The recovery client has no HOME menu.",
          actions=[*held(request("button:Erase", "Erase", "reset", effect="request the factory reset")),
                   event("request-refused", effect="the dialog stays"), *held(CANCEL)]),
@@ -245,7 +244,7 @@ LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP, closes_layers=True,
                             "the game, tile focused")
 
 HOME = [
-    screen(ROOT, "T1", "experience.md#home", ret="opener", back="none",
+    screen(ROOT, "T1", "experience.md#home", ret="opener", back="none", slots=True,
            back_reason="The root of the stack: nothing to go back to. Boundary feedback plays.",
            back_inner="From the system row, B moves focus to the recent row, with the hint Back.",
            actions=[*GAME_ACTIONS,
@@ -316,7 +315,6 @@ HOME = [
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
                          effect="change the brightness in 5 % steps")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
-          input_held_when=PENDING,
           actions=[*held(request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress",
                                  REQUEST_SLEEP),
                          request("row:Restart", "Choose", "restart", "not write-in-progress")),
@@ -346,7 +344,6 @@ SETTINGS_ROWS = [
     ("Pair headphones", "Pairing"), ("audio-device", "Headphones page"),
     ("Screen arrangement", "Screen arrangement"),
     ("How to prepare a USB drive", "Import help"),
-    ("Saves without a game", "Storage saves"),
     ("Language", "Language page"), ("Time zone", "Time zone: regions"), ("Date and time", "Date and time page"),
     ("System update", "Update page"), ("About", "About"), ("Factory reset", "Factory reset (explain)"),
 ]
@@ -372,6 +369,7 @@ SETTINGS = [
            actions=[accept("row:section", "Choose", effect="enter the content column, as right does"),
                     *(accept(f"row:{row}", "Choose", target) for row, target in SETTINGS_ROWS),
                     accept("row:Games on the console", "Choose", "Storage games", when="not no-games"),
+                    accept("row:Saves without a game", "Choose", "Storage saves", when="orphan-saves"),
                     *import_entry("row:Import games", "Choose"),
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *toggle("Turn on", "Turn off", effect="switch the setting")]),
@@ -484,7 +482,7 @@ IMPORT = [
                        effect="the drive is read again; the games imported are marked Already on the console")),
     import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN), GO_TO_HOME,
                  event("drive-removed", "Import: Drive removed"),
-                 event("uncovered-with-space", "Import: Choose", when="drive-mounted",
+                 event("space-freed", "Import: Choose", when="drive-mounted", on_return=True,
                        effect="return-time: Manage storage closes and the games not imported fit; Choose shows them "
                               "selected"),
                  fresh="first"),
@@ -551,20 +549,20 @@ INSTALLER_FLOW = [
                    accept("button:Install", "Install", "Installer: Confirm", when="not battery-low"),
                    accept("button:Install", "Install", when="battery-low", effect=CHARGER_NOTICE),
                    accept("row:drive", "Choose", when="several-drives", effect="select the drive")),
-    installer_step("No drive", 2, "primary-action", *POWER_OFF, input_held_when=PENDING),
+    installer_step("No drive", 2, "primary-action", *POWER_OFF),
     dialog("Installer: Confirm", "lifecycle.md#installation",
            accept("button:Erase and install", "Erase and install", "Installer: Installing", closes_layers=True),
            phase=INSTALLER),
     installer_step("Installing", 2, "none",
                    event("install-done", "Installer: Done"), event("install-failed", "Installer: Failed"),
                    back="none", back_reason="Writing is never interrupted by a press."),
-    installer_step("Done", 3, "primary-action", *POWER_OFF, input_held_when=PENDING, back="none",
+    installer_step("Done", 3, "primary-action", *POWER_OFF, back="none",
                    back_reason="The installation is complete and the only forward action is Power off, "
                                "which B must never trigger."),
     installer_step("Failed", 2, "primary-action",
                    *held(accept("button:Try again", "Try again", "Installer: Installing", when="not battery-low"),
                          accept("button:Try again", "Try again", when="battery-low", effect=CHARGER_NOTICE)),
-                   *POWER_OFF, input_held_when=PENDING),
+                   *POWER_OFF),
 ]
 
 LATER = accept("button:Later", "Later", "flow-opener")
@@ -588,7 +586,7 @@ UPDATE_FLOW = [
                  *held(request("button:Restart", "Restart", "restart", "not write-in-progress")),
                  event("request-refused", effect="notice The console couldn't restart"),
                  accept("button:Restart", "Restart", when="write-in-progress", effect=WAIT_NOTICE),
-                 *held(LATER), back_hint="Later", input_held_when=PENDING),
+                 *held(LATER), back_hint="Later"),
     update_state("stopped", "primary-action",
                  accept("button:Close", "Close", "flow-opener"), back_hint="Close"),
 ]
@@ -619,7 +617,7 @@ SYSTEM_LAYERS = [
                          effect="no gamepad and no keyboard remain: the no-controller state replaces the dialog"),
                    event("controller-reconnected", "pop", effect="the HOME menu stays, focus as it was; notice")]),
     layer("Battery critical", "T6", "feedback.md#critical-battery", "safe-choice", home="close-all", home_else="menu",
-          phase=SETUP, event="battery-critical", back_hint="Close", input_held_when=PENDING,
+          phase=SETUP, event="battery-critical", back_hint="Close",
           actions=[*held(request("button:Sleep", "Sleep", "sleep", "sleep-available, not write-in-progress",
                                  REQUEST_SLEEP),
                          request("button:Power off", "Power off", "power-off",
@@ -670,17 +668,18 @@ def action_lines(a):
     return table("[[node.action]]", [
         ("button", a.button), ("on", a.on), ("when", a.when), ("target", a.target), ("effect", a.effect),
         ("request", a.request), ("hint", a.hint), ("hint_in", a.hint_in), ("clears_stack", a.clears_stack),
-        ("closes_layers", a.closes_layers)])
+        ("closes_layers", a.closes_layers), ("on_return", a.on_return)])
 
 
 def node_lines(n):
     lines = table("[[node]]", [
         ("id", n.id), ("kind", n.kind), ("template", n.template), ("phase", n.phase), ("flow", n.flow),
         ("step", n.step), ("trigger", "event" if n.event else None), ("event", n.event), ("spec", n.spec),
-        ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back), ("input_held_when", n.input_held_when),
+        ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back),
         ("back_reason", n.back_reason), ("back_hint", n.back_hint), ("back_inner", n.back_inner), ("home", n.home),
         ("home_else", n.home_else), ("home_reason", n.home_reason), ("home_hint", n.home_hint),
-        ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("admits", n.admits)])
+        ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("slots", n.slots),
+        ("admits", n.admits)])
     for a in n.actions:
         lines += action_lines(a)
     return lines
@@ -689,7 +688,7 @@ def node_lines(n):
 def render():
     meta = table("[meta]", [
         ("version", VERSION), ("root", ROOT), ("start", START), ("home_menu", HOME_MENU), ("playing", PLAYING),
-        ("home_hint_node", next(n.id for n in NODES if n.home_hint)), ("writes", WRITES), ("sections", SECTIONS)])
+        ("writes", WRITES), ("sections", SECTIONS)])
     blocks = [HEADER + [""] + meta]
     blocks += [table("[[global_event]]", [
         ("event", g.event), ("phases", g.phases), ("when", g.when), ("target", g.target), ("over", g.over),
