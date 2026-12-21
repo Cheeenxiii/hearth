@@ -169,11 +169,14 @@ bool ShellHost::bind()
     if (!m_protocol->bindGlobal()) {
         return false;
     }
+    // The controller emits its signals from inside ShellController::handle,
+    // while the Rust side holds the controller mutably. Property
+    // notifications are direct: their receivers, the views' bindings, only
+    // read the properties the controller published before notifying.
     // Display effects are queued, so the protocol requests and window
-    // changes run after the controller has handled its input, in the order
-    // it emitted them. Property notifications, noticesChanged included, are
-    // direct: their receivers only read the view the controller published
-    // before notifying.
+    // changes run after handle has returned, in the order it emitted them:
+    // showing a window can dispatch Wayland events, whose handlers feed the
+    // controller, and must not re-enter it.
     connect(&m_controller, &ShellController::homeRequested, this,
             [this] { m_protocol->show_home(); }, Qt::QueuedConnection);
     connect(&m_controller, &ShellController::gameRequested, this,
@@ -181,7 +184,8 @@ bool ShellHost::bind()
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::menuRequested, this, &ShellHost::showMenu,
             Qt::QueuedConnection);
-    connect(&m_controller, &ShellController::noticesChanged, this, &ShellHost::showNotices);
+    connect(&m_controller, &ShellController::noticesRequested, this, &ShellHost::showNotices,
+            Qt::QueuedConnection);
     return true;
 }
 
@@ -271,16 +275,17 @@ void ShellHost::hideMenu()
     }
 }
 
-void ShellHost::showNotices()
+void ShellHost::showNotices(bool mapped)
 {
-    if (!m_controller.notices().isEmpty() && !m_notices.isVisible()) {
+    m_noticesMapped = mapped;
+    if (mapped) {
         showLayer(m_notices);
     }
 }
 
 void ShellHost::hideNotices()
 {
-    if (m_controller.notices().isEmpty()) {
+    if (!m_noticesMapped) {
         m_notices.hide();
     }
 }

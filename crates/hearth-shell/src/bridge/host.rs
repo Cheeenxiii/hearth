@@ -19,7 +19,9 @@ mod ffi {
         type ShellController = crate::bridge::controller::ShellController;
 
         /// The host keeps a reference to the controller, which must outlive
-        /// it.
+        /// it. It calls the controller from the Qt event loop only: its
+        /// slots on the controller's display effects are queued, so it never
+        /// re-enters `ShellController::handle`.
         #[rust_name = "new_shell_host"]
         unsafe fn newShellHost(controller: Pin<&mut ShellController>) -> UniquePtr<ShellHost>;
 
@@ -48,7 +50,10 @@ impl Host {
     /// Binds `hearth_shell_v1` for the controller.
     pub fn bind(mut controller: UniquePtr<ShellController>) -> Result<Self, HostError> {
         let pinned = controller.as_mut().ok_or(HostError::NoController)?;
-        // SAFETY: `Host` owns the controller and drops it after the host.
+        // SAFETY: `Host` owns the controller and drops it after the host,
+        // its fields being dropped in order. The host calls the controller
+        // only from the event loop, never while a call of the controller is
+        // under way (`ShellHost::bind` in cpp/shell_host.cpp).
         let host = unsafe { ffi::new_shell_host(pinned) };
         let mut this = Self { host, controller };
         if this.host.as_mut().is_some_and(|host| host.bind()) {

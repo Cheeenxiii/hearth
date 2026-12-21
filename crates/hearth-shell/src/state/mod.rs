@@ -14,6 +14,7 @@
 //! event naming the requested foreground. Whether the HOME menu is mapped
 //! follows from the screen: it is mapped on the `HomeMenu` screen, and after
 //! leaving it for another foreground until that foreground is in front.
+//! The notice layer is mapped while notices show.
 
 mod home;
 mod notices;
@@ -185,6 +186,10 @@ pub enum Effect {
     MapMenu,
     /// The HOME menu leaves once its panel has slid out.
     UnmapMenu,
+    /// Maps the notice layer, a `notice` toplevel.
+    MapNotices,
+    /// The notice layer leaves once its last notice has faded out.
+    UnmapNotices,
     /// Focus cannot move this way, or the press has nothing to do: the
     /// focused element nudges, in the direction pressed if any.
     Boundary(Option<Direction>),
@@ -408,6 +413,8 @@ pub struct Shell {
     menu_until: Option<Option<String>>,
     /// Whether the effects issued so far leave the HOME menu mapped.
     menu_mapped: bool,
+    /// Whether the effects issued so far leave the notice layer mapped.
+    notices_mapped: bool,
     /// The spinner on a launching tile, once shown.
     spinner_shown: Option<SpinnerShown>,
     notices: Notices,
@@ -435,6 +442,7 @@ impl Shell {
             wait: None,
             menu_until: None,
             menu_mapped: false,
+            notices_mapped: false,
             spinner_shown: None,
             notices: Notices::default(),
             held: None,
@@ -587,6 +595,15 @@ impl Shell {
         // their full time from then.
         if self.sleep != Sleep::Asleep {
             self.notices.show_waiting(self.now_ms);
+        }
+        let notices_wanted = !self.notices.as_slice().is_empty();
+        if notices_wanted != self.notices_mapped {
+            self.notices_mapped = notices_wanted;
+            effects.push(if notices_wanted {
+                Effect::MapNotices
+            } else {
+                Effect::UnmapNotices
+            });
         }
         self.home.clamp(self.recent().len(), self.library.len());
         effects

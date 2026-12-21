@@ -5,7 +5,8 @@
 //! game supervisor, goes through [`ShellController::handle`], which runs
 //! the returned effects in order: game and power effects go to the
 //! supervisor, display effects are signals that the C++ host
-//! (`cpp/shell_host.h`) turns into protocol requests and window changes.
+//! (`cpp/shell_host.h`) turns into protocol requests and window changes
+//! once `handle` has returned.
 //! The view reads read-only properties and the title list model, and holds
 //! no state of its own.
 
@@ -200,6 +201,8 @@ impl ShellController {
             }
             Effect::MapMenu => return self.menu_requested(true),
             Effect::UnmapMenu => return self.menu_requested(false),
+            Effect::MapNotices => return self.notices_requested(true),
+            Effect::UnmapNotices => return self.notices_requested(false),
             Effect::Boundary(direction) => return self.boundary_reached(ffi_direction(direction)),
         };
         if let Err(error) = self.commands.try_send(command) {

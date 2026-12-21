@@ -262,6 +262,9 @@ pub mod ffi {
         /// `Effect::MapMenu` (true) and `Effect::UnmapMenu` (false).
         #[qsignal]
         fn menu_requested(self: Pin<&mut ShellController>, mapped: bool);
+        /// `Effect::MapNotices` (true) and `Effect::UnmapNotices` (false).
+        #[qsignal]
+        fn notices_requested(self: Pin<&mut ShellController>, mapped: bool);
         /// The next `Input::Tick` is due in `delay_ms`.
         #[qsignal]
         fn tick_scheduled(self: Pin<&mut ShellController>, delay_ms: i32);

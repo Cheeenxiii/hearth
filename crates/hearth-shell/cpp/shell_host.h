@@ -20,7 +20,8 @@ class ShellProtocol;
 // The Qt side of the shell: the hearth_shell_v1 connection, the home,
 // HOME menu and notice windows, keyboard input and the tick timer. It holds no
 // application state; it forwards events to the controller and carries out
-// the display effects the controller signals.
+// the display effects the controller signals, once the controller has
+// returned from the input that caused them.
 class ShellHost : public QObject
 {
     Q_OBJECT
@@ -49,7 +50,7 @@ private:
     bool prepare(QQuickView &view, const char *component, std::uint32_t role);
     void setPrimaryOutput(::wl_output *output);
     void showMenu(bool mapped);
-    void showNotices();
+    void showNotices(bool mapped);
     void showLayer(QQuickView &layer);
 
     ShellController &m_controller;
@@ -62,8 +63,10 @@ private:
     QTimer m_tick;
     QPointer<QScreen> m_primary;
     bool m_loaded = false;
-    // As last requested; the window itself stays until the panel is out.
+    // As last requested; the windows stay until the panel is out and the
+    // last notice has faded.
     bool m_menuMapped = false;
+    bool m_noticesMapped = false;
 };
 
 std::unique_ptr<ShellHost> newShellHost(ShellController &controller);

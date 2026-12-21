@@ -506,7 +506,7 @@ fn a_game_that_ends_before_its_first_frame_returns_home_with_a_notice() -> TestR
     console.input(Input::GameStarted {
         instance: UNIT.into(),
     });
-    assert_eq!(console.end(Exit::Normal), []);
+    assert_eq!(console.end(Exit::Normal), [Effect::MapNotices]);
     assert_eq!(console.screen(), &home());
     assert_eq!(console.notices(), [(NoticeKind::StartFailed, 2)]);
     assert_eq!(
@@ -887,7 +887,7 @@ fn a_game_that_ends_under_the_menu_over_home_leaves_it_open() -> TestResult {
     console.press(Action::Accept);
     assert_eq!(
         console.exit(Exit::Crashed(Termination::Signal(9)), UNIT),
-        []
+        [Effect::MapNotices]
     );
     assert_eq!(
         console.screen(),
@@ -930,7 +930,7 @@ fn an_unrequested_end_during_play_returns_home_with_its_notice() -> TestResult {
     console.play(2, UNIT);
     assert_eq!(
         console.exit(Exit::Crashed(Termination::Signal(11)), UNIT),
-        [],
+        [Effect::MapNotices],
         "the compositor brings home back when the game disconnects"
     );
     assert_eq!(console.screen(), &home());
@@ -987,7 +987,7 @@ fn notices_last_six_seconds() -> TestResult {
     );
     console.wait(NOTICE_MS - 1);
     assert_eq!(console.notices().len(), 1);
-    console.wait(1);
+    assert_eq!(console.wait(1), [Effect::UnmapNotices]);
     assert_eq!(console.notices(), []);
     assert_eq!(console.shell.next_deadline_ms(), None);
     Ok(())
@@ -1011,7 +1011,10 @@ fn a_game_that_disconnects_returns_home_and_unmaps_the_menu() -> TestResult {
 fn a_game_lost_track_of_during_play_brings_home_to_the_front() -> TestResult {
     let mut console = Console::new(10)?;
     console.play(0, UNIT);
-    assert_eq!(console.input(Input::GameLost), [Effect::ShowHome]);
+    assert_eq!(
+        console.input(Input::GameLost),
+        [Effect::ShowHome, Effect::MapNotices]
+    );
     assert_eq!(console.screen(), &home());
     assert_eq!(console.shell.session_game(), None);
     assert_eq!(console.notices(), [(NoticeKind::Crashed, 0)]);
@@ -1033,7 +1036,7 @@ fn a_game_lost_track_of_during_play_brings_home_to_the_front() -> TestResult {
 fn a_game_lost_track_of_behind_home_leaves_home_as_it_is() -> TestResult {
     let mut console = Console::new(10)?;
     console.suspend(0, UNIT);
-    assert_eq!(console.input(Input::GameLost), []);
+    assert_eq!(console.input(Input::GameLost), [Effect::MapNotices]);
     assert_eq!(console.screen(), &home());
     assert_eq!(console.shell.suspended_game(), None);
     Ok(())
@@ -1046,7 +1049,12 @@ fn a_failed_pause_shows_home_and_stops_the_game() -> TestResult {
     console.press(Action::Guide);
     assert_eq!(
         console.input(Input::GameEffectFailed),
-        [Effect::ShowHome, Effect::StopGame, Effect::UnmapMenu]
+        [
+            Effect::ShowHome,
+            Effect::StopGame,
+            Effect::UnmapMenu,
+            Effect::MapNotices
+        ]
     );
     assert_eq!(console.screen(), &home());
     assert_eq!(console.notices(), [(NoticeKind::Unresponsive, 0)]);
@@ -1068,7 +1076,10 @@ fn a_game_that_cannot_save_ends_instead_of_pausing() -> TestResult {
         console.press(Action::Guide),
         [Effect::MapMenu, Effect::PauseGame]
     );
-    assert_eq!(console.exit(Exit::SaveFailed, UNIT), [Effect::UnmapMenu]);
+    assert_eq!(
+        console.exit(Exit::SaveFailed, UNIT),
+        [Effect::UnmapMenu, Effect::MapNotices]
+    );
     assert_eq!(console.screen(), &home());
     assert_eq!(console.shell.suspended_game(), None);
     assert_eq!(console.notices(), [(NoticeKind::SaveFailed, 0)]);
@@ -1084,7 +1095,7 @@ fn a_failed_resume_from_home_stops_the_game_without_showing_home_again() -> Test
     console.input(Input::Foreground(Some(UNIT.into())));
     assert_eq!(
         console.input(Input::GameEffectFailed),
-        [Effect::ShowHome, Effect::StopGame]
+        [Effect::ShowHome, Effect::StopGame, Effect::MapNotices]
     );
     console.input(Input::Foreground(None));
     assert_eq!(
@@ -1103,7 +1114,7 @@ fn a_failed_stop_keeps_the_game_suspended() -> TestResult {
     console.press(Action::Accept);
     console.press(Action::Right);
     console.press(Action::Accept);
-    assert_eq!(console.input(Input::GameStopFailed), []);
+    assert_eq!(console.input(Input::GameStopFailed), [Effect::MapNotices]);
     assert_eq!(console.screen(), &home());
     assert_eq!(console.shell.suspended_game(), Some(0));
     assert_eq!(console.notices(), [(NoticeKind::CloseFailed, 0)]);
@@ -1139,7 +1150,12 @@ fn sleep_pauses_the_game_under_the_menu_before_it_lets_the_system_sleep() -> Tes
     assert_eq!(console.notices().len(), 1);
     assert_eq!(
         console.input(Input::GoingToSleep),
-        [Effect::MapMenu, Effect::PauseGame, Effect::AllowSleep]
+        [
+            Effect::MapMenu,
+            Effect::PauseGame,
+            Effect::AllowSleep,
+            Effect::UnmapNotices
+        ]
     );
     assert_eq!(console.screen(), &menu_over_game());
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Resume));
@@ -1229,7 +1245,10 @@ fn a_notice_that_arrives_while_asleep_shows_on_waking() -> TestResult {
     console.wait(NOTICE_MS);
     assert_eq!(console.notices(), [], "it waits for the wake");
     assert_eq!(console.shell.next_deadline_ms(), None);
-    console.input(Input::Woke);
+    assert_eq!(
+        console.input(Input::Woke),
+        [Effect::DelaySleep, Effect::MapNotices]
+    );
     assert_eq!(console.notices(), [(NoticeKind::Crashed, 0)]);
     assert_eq!(
         console.shell.next_deadline_ms(),
@@ -1244,7 +1263,7 @@ fn a_refused_sleep_shows_its_notice() -> TestResult {
     let mut console = Console::new(10)?;
     console.input(Input::PowerKey { pressed: true });
     console.input(Input::PowerKey { pressed: false });
-    assert_eq!(console.input(Input::SleepFailed), []);
+    assert_eq!(console.input(Input::SleepFailed), [Effect::MapNotices]);
     let notices: Vec<_> = console
         .shell
         .notices()
