@@ -1,0 +1,402 @@
+//! Each level and each screen drawn on a headless OpenGL ES context, and the
+//! picture read back. The level 2 scenarios draw the level the GPU of the
+//! headless compositor is fast enough for; these draw them all.
+
+use std::ffi::c_void;
+
+use anyhow::Context as _;
+use glow::HasContext as _;
+use khronos_egl as egl;
+
+use super::*;
+use crate::video::rendering::{Lcd, Mask, Scanlines, Television};
+use crate::video::screen::Subpixel;
+
+/// `EGL_PLATFORM_SURFACELESS_MESA`.
+const PLATFORM_SURFACELESS: egl::Enum = 0x31DD;
+
+/// The game's frame: 256x240, one line of it is 5 pixels of the picture.
+const FRAME: (u32, u32) = (256, 240);
+const PICTURE: (u32, u32) = (1280, 1200);
+const LINE: u32 = 5;
+/// The output's pixels from the picture's left edge to the screen's.
+const ORIGIN_X: u32 = 7;
+
+struct Headless {
+    egl: egl::Instance<egl::Static>,
+    display: egl::Display,
+    context: egl::Context,
+    surface: egl::Surface,
+    gl: glow::Context,
+}
+
+impl Headless {
+    fn new() -> anyhow::Result<Headless> {
+        let egl = egl::Instance::new(egl::Static);
+        // SAFETY: the surfaceless platform takes no native display.
+        let display = unsafe {
+            egl.get_platform_display(
+                PLATFORM_SURFACELESS,
+                egl::DEFAULT_DISPLAY,
+                &[egl::ATTRIB_NONE],
+            )
+        }?;
+        egl.initialize(display)?;
+        egl.bind_api(egl::OPENGL_ES_API)?;
+        let config = egl
+            .choose_first_config(
+                display,
+                &[
+                    egl::SURFACE_TYPE,
+                    egl::PBUFFER_BIT,
+                    egl::RENDERABLE_TYPE,
+                    egl::OPENGL_ES3_BIT,
+                    egl::NONE,
+                ],
+            )?
+            .context("no configuration renders OpenGL ES 3 off screen")?;
+        let context = egl.create_context(
+            display,
+            config,
+            None,
+            &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE],
+        )?;
+        let surface = egl.create_pbuffer_surface(
+            display,
+            config,
+            &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE],
+        )?;
+        egl.make_current(display, Some(surface), Some(surface), Some(context))?;
+        // SAFETY: the context is current on this thread for the life of the
+        // value, and the loader returns its functions.
+        let gl = unsafe {
+            glow::Context::from_loader_function(|name| {
+                egl.get_proc_address(name)
+                    .map_or(std::ptr::null(), |f| f as *const c_void)
+            })
+        };
+        Ok(Headless {
+            egl,
+            display,
+            context,
+            surface,
+            gl,
+        })
+    }
+
+    /// A frame in the core's `XRGB8888` format.
+    fn frame(&self, pixel: impl Fn(u32, u32) -> [u8; 3]) -> anyhow::Result<Image> {
+        let mut bytes = Vec::new();
+        for y in 0..FRAME.1 {
+            for x in 0..FRAME.0 {
+                let [r, g, b] = pixel(x, y);
+                bytes.extend([b, g, r, 0]);
+            }
+        }
+        // SAFETY: the context is current and the objects are its own.
+        unsafe {
+            let texture = self.gl.create_texture().map_err(anyhow::Error::msg)?;
+            self.gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            self.gl.tex_storage_2d(
+                glow::TEXTURE_2D,
+                1,
+                glow::RGBA8,
+                FRAME.0 as i32,
+                FRAME.1 as i32,
+            );
+            self.gl.tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                0,
+                0,
+                FRAME.0 as i32,
+                FRAME.1 as i32,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&bytes)),
+            );
+            for parameter in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+                self.gl
+                    .tex_parameter_i32(glow::TEXTURE_2D, parameter, glow::NEAREST as i32);
+            }
+            Ok(Image {
+                texture,
+                size: FRAME,
+            })
+        }
+    }
+
+    /// Draws `frame` with `chain` and reads the picture back, top row first.
+    fn draw(
+        &self,
+        original: &mut Original,
+        frame: Image,
+        rendering: Rendering,
+    ) -> anyhow::Result<Picture> {
+        // SAFETY: the context is current and the objects are its own.
+        unsafe {
+            let vertex_array = self.gl.create_vertex_array().map_err(anyhow::Error::msg)?;
+            self.gl.bind_vertex_array(Some(vertex_array));
+            let placement = super::Picture {
+                size: PICTURE,
+                origin_x: ORIGIN_X,
+            };
+            let image = original.draw(&self.gl, frame, true, placement, rendering)?;
+            let framebuffer = self.gl.create_framebuffer().map_err(anyhow::Error::msg)?;
+            self.gl
+                .bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+            self.gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(image.texture),
+                0,
+            );
+            let mut bytes = vec![0u8; (PICTURE.0 * PICTURE.1 * 4) as usize];
+            self.gl.read_pixels(
+                0,
+                0,
+                PICTURE.0 as i32,
+                PICTURE.1 as i32,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut bytes)),
+            );
+            Ok(Picture { bytes })
+        }
+    }
+}
+
+impl Drop for Headless {
+    fn drop(&mut self) {
+        let _ = self.egl.make_current(self.display, None, None, None);
+        let _ = self.egl.destroy_surface(self.display, self.surface);
+        let _ = self.egl.destroy_context(self.display, self.context);
+        let _ = self.egl.terminate(self.display);
+    }
+}
+
+/// A picture read back: rows from the bottom, as the framebuffer has them.
+struct Picture {
+    bytes: Vec<u8>,
+}
+
+impl Picture {
+    fn pixel(&self, x: u32, y: u32) -> [f32; 3] {
+        let at = ((y * PICTURE.0 + x) * 4) as usize;
+        [self.bytes[at], self.bytes[at + 1], self.bytes[at + 2]].map(f32::from)
+    }
+
+    /// The mean of a channel over the columns of one row.
+    fn row(&self, y: u32, channel: usize, columns: std::ops::Range<u32>) -> f32 {
+        let sum: f32 = columns.clone().map(|x| self.pixel(x, y)[channel]).sum();
+        sum / columns.len() as f32
+    }
+
+    /// The channel along a row.
+    fn along(&self, y: u32, channel: usize, columns: std::ops::Range<u32>) -> Vec<f32> {
+        columns.map(|x| self.pixel(x, y)[channel]).collect()
+    }
+}
+
+fn television(level: Level, mask: Mask, scanlines: Scanlines) -> Rendering {
+    Rendering::Television(Television {
+        level,
+        mask,
+        scanlines,
+    })
+}
+
+fn original(headless: &Headless, level: Level) -> anyhow::Result<Original> {
+    Original::television(&headless.gl, PixelFormat::Xrgb8888, 1.0 / 3.0, level)
+}
+
+/// The rows in the middle of the picture, where no edge reaches.
+const MIDDLE: std::ops::Range<u32> = 400..800;
+/// Columns whose width is a whole number of periods of every mask.
+const COLUMNS: std::ops::Range<u32> = 300..900;
+
+#[test]
+fn every_level_draws_dark_scanlines_with_the_period_of_the_game_lines() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let frame = headless.frame(|_, _| [200, 200, 200])?;
+    for level in Level::ALL {
+        let mut chain = original(&headless, level)?;
+        let picture = headless.draw(
+            &mut chain,
+            frame,
+            television(level, Mask::None, Scanlines::Crisp),
+        )?;
+        let profile: Vec<f32> = MIDDLE.map(|y| picture.row(y, 1, COLUMNS)).collect();
+        let (low, high) = profile
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
+        assert!(high > 1.15 * low, "{level:?}: rows run {low} to {high}");
+        let middle = (low + high) / 2.0;
+        let starts: Vec<usize> = (1..profile.len())
+            .filter(|&i| profile[i] < middle && profile[i - 1] >= middle)
+            .collect();
+        assert!(starts.len() > 20, "{level:?}: {} dark rows", starts.len());
+        for pair in starts.windows(2) {
+            assert_eq!(pair[1] - pair[0], LINE as usize, "{level:?}: {starts:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_flat_colour_keeps_its_hue_and_its_brightness_through_composite_video() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    for (colour, name) in [([255, 0, 0], "red"), ([255, 255, 255], "white")] {
+        let frame = headless.frame(|_, _| colour)?;
+        for level in Level::ALL {
+            let mut chain = original(&headless, level)?;
+            let picture = headless.draw(
+                &mut chain,
+                frame,
+                television(level, Mask::None, Scanlines::Crisp),
+            )?;
+            // The brightest row of a scanline, as the beam draws it.
+            let [r, g, b] = (400..405u32)
+                .map(|y| [0, 1, 2].map(|channel| picture.row(y, channel, COLUMNS)))
+                .fold([0.0f32; 3], |best, row| {
+                    if row.iter().sum::<f32>() > best.iter().sum::<f32>() {
+                        row
+                    } else {
+                        best
+                    }
+                });
+            match name {
+                "red" => assert!(r > 150.0 && g < 60.0 && b < 60.0, "{level:?}: {r} {g} {b}"),
+                _ => assert!(
+                    [r, g, b].iter().all(|&c| c > 190.0)
+                        && r.max(g).max(b) - r.min(g).min(b) < 30.0,
+                    "{level:?}: {r} {g} {b}"
+                ),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `values` repeat with `period` and are not flat.
+fn repeats_with(values: &[f32], period: usize) -> bool {
+    let range = values.iter().cloned().fold(f32::MIN, f32::max)
+        - values.iter().cloned().fold(f32::MAX, f32::min);
+    range > 20.0
+        && values
+            .iter()
+            .zip(&values[period..])
+            .all(|(a, b)| (a - b).abs() < 0.1 * range)
+}
+
+#[test]
+fn the_mask_follows_the_decision_and_aligns_to_the_screen() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let frame = headless.frame(|_, _| [255, 0, 0])?;
+    for level in Level::ALL {
+        let mut chain = original(&headless, level)?;
+        // The row of a scanline's centre, where the beam is brightest.
+        let mut along = |mask| -> anyhow::Result<Vec<f32>> {
+            let picture =
+                headless.draw(&mut chain, frame, television(level, mask, Scanlines::Crisp))?;
+            let row = (400..405u32)
+                .max_by(|&a, &b| {
+                    picture
+                        .row(a, 0, COLUMNS)
+                        .total_cmp(&picture.row(b, 0, COLUMNS))
+                })
+                .context("no row")?;
+            Ok(picture.along(row, 0, COLUMNS))
+        };
+        let flat = along(Mask::None)?;
+        assert!(
+            !repeats_with(&flat, 6),
+            "{level:?}: a mask without one: {flat:?}"
+        );
+
+        let stripes = along(Mask::Stripes(2))?;
+        assert!(
+            repeats_with(&stripes, 6),
+            "{level:?}: stripes of 2: {stripes:?}"
+        );
+        assert!(
+            !repeats_with(&stripes, 3),
+            "{level:?}: stripes of 2: {stripes:?}"
+        );
+
+        // Red is lit where the stripe of red is: every third pixel from the
+        // screen's left edge, whatever the picture's.
+        for (order, lit) in [(Subpixel::HorizontalRgb, 0), (Subpixel::HorizontalBgr, 2)] {
+            let subpixels = along(Mask::Subpixels(order))?;
+            assert!(repeats_with(&subpixels, 3), "{level:?}: {subpixels:?}");
+            let brightest = (0..3)
+                .max_by(|&a, &b| subpixels[a].total_cmp(&subpixels[b]))
+                .context("no pixel")?;
+            let screen_x = (COLUMNS.start + brightest as u32 + ORIGIN_X) % 3;
+            assert_eq!(screen_x, lit, "{level:?}: {order:?}: {subpixels:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn soft_scanlines_are_less_deep_than_crisp_ones() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let frame = headless.frame(|_, _| [200, 200, 200])?;
+    for level in Level::ALL {
+        let mut chain = original(&headless, level)?;
+        let mut depth = |scanlines| -> anyhow::Result<f32> {
+            let picture =
+                headless.draw(&mut chain, frame, television(level, Mask::None, scanlines))?;
+            let profile: Vec<f32> = (400..405u32).map(|y| picture.row(y, 1, COLUMNS)).collect();
+            let high = profile.iter().cloned().fold(f32::MIN, f32::max);
+            let low = profile.iter().cloned().fold(f32::MAX, f32::min);
+            Ok(low / high)
+        };
+        let (crisp, soft) = (depth(Scanlines::Crisp)?, depth(Scanlines::Soft)?);
+        assert!(soft > crisp + 0.05, "{level:?}: crisp {crisp}, soft {soft}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let frame = headless.frame(|_, _| [255, 0, 0])?;
+    let mut chain = Original::lcd(&headless.gl, PixelFormat::Xrgb8888)?;
+    // 256 game pixels over 1280: five output pixels each.
+    let grid = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: true }))?;
+    let along = grid.along(600, 0, COLUMNS);
+    assert!(repeats_with(&along, 5), "{along:?}");
+    let plain = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: false }))?;
+    let along = plain.along(600, 0, COLUMNS);
+    assert!(!repeats_with(&along, 5), "{along:?}");
+    Ok(())
+}
+
+#[test]
+fn lcd_pixels_take_a_few_frames_to_change() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let white = headless.frame(|_, _| [255, 255, 255])?;
+    let black = headless.frame(|_, _| [0, 0, 0])?;
+    let mut chain = Original::lcd(&headless.gl, PixelFormat::Xrgb8888)?;
+    let rendering = Rendering::Lcd(Lcd { grid: false });
+    let first = headless.draw(&mut chain, white, rendering)?;
+    let settled = first.row(600, 1, COLUMNS);
+    let mut after = Vec::new();
+    for _ in 0..5 {
+        after.push(
+            headless
+                .draw(&mut chain, black, rendering)?
+                .row(600, 1, COLUMNS),
+        );
+    }
+    assert!(
+        after[0] > 0.2 * settled && after[0] < 0.8 * settled,
+        "{after:?}"
+    );
+    assert!(after.windows(2).all(|w| w[1] <= w[0]), "{after:?}");
+    assert!(after[4] < 0.02 * settled, "{after:?}");
+    Ok(())
+}

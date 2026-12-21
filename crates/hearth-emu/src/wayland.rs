@@ -6,10 +6,14 @@
 
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use calloop::generic::Generic;
 use calloop::{Interest, LoopHandle, Mode, PostAction};
+use rustix::event::{PollFd, PollFlags};
+use rustix::io::Errno;
+use rustix::time::Timespec;
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_callback, wl_compositor, wl_output, wl_registry, wl_surface};
@@ -52,9 +56,14 @@ impl Events {
         self.queue.drain(..)
     }
 
+    /// Whether the compositor has said which output the game is shown on.
+    pub fn has_entered(&self) -> bool {
+        self.entered.is_some()
+    }
+
     /// The output the game is shown on: the one its surface entered or, when
     /// the compositor has not said, the only one there is.
-    fn screen(&self) -> Screen {
+    pub fn screen(&self) -> Screen {
         let output = match (self.entered, self.outputs.as_slice()) {
             (Some(index), outputs) => outputs.get(index),
             (None, [only]) => Some(only),
@@ -166,16 +175,7 @@ impl Display {
             requested,
             serial,
         };
-        let screen = events.screen();
-        let window = Window::new(
-            &connection,
-            configured,
-            format,
-            geometry,
-            settings,
-            game,
-            screen,
-        )?;
+        let window = Window::new(&connection, configured, format, geometry, settings, game)?;
         Ok(Display {
             connection,
             queue,
@@ -283,6 +283,22 @@ impl Wayland {
             }
         }
         Ok(())
+    }
+
+    /// Waits until the connection has something to read, for at most
+    /// `timeout`; returns whether it has.
+    pub fn wait_readable(&self, timeout: Duration) -> anyhow::Result<bool> {
+        let backend = self.connection.backend();
+        let fd = backend.poll_fd();
+        let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+        let timeout = Timespec::try_from(timeout).context("the wait is too long")?;
+        loop {
+            match rustix::event::poll(&mut fds, Some(&timeout)) {
+                Ok(ready) => return Ok(ready > 0),
+                Err(Errno::INTR) => {}
+                Err(error) => return Err(error).context("cannot wait for the compositor"),
+            }
+        }
     }
 
     /// Dispatches queued events into [`Wayland::events`]; returns how many.

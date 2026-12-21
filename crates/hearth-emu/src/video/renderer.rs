@@ -11,7 +11,11 @@
 use anyhow::{Context as _, bail};
 use glow::HasContext as _;
 
+use std::time::Duration;
+
 use super::fill::Fill;
+use super::original::{self, Original, Probe};
+use super::rendering::{Inputs, Kind, Level, Rendering};
 use crate::libretro::{Frame, PixelFormat};
 use crate::video::layout::{self, Rect};
 use crate::video::{Picture, PictureSettings, Surround};
@@ -57,7 +61,7 @@ void main() {
 
 /// Decoding of one texel, per pixel format. 16-bit formats are uploaded as
 /// integers because OpenGL ES has no filterable layout for `0RGB1555`.
-fn texel_function(format: PixelFormat) -> &'static str {
+pub(super) fn texel_function(format: PixelFormat) -> &'static str {
     match format {
         PixelFormat::Xrgb8888 => {
             // Little-endian `XRGB8888` reaches the texture as B, G, R, X.
@@ -77,6 +81,38 @@ vec3 texel(ivec2 p) {
     uint v = texelFetch(frame, p, 0).r;
     return vec3(float((v >> 10u) & 31u), float((v >> 5u) & 31u), float(v & 31u)) / 31.0;
 }"
+        }
+    }
+}
+
+const BLIT_SHADER: &str = r"
+uniform sampler2D picture;
+in vec2 uv;
+out vec4 color;
+
+void main() {
+    color = vec4(texture(picture, uv).rgb, 1.0);
+}
+";
+
+/// Draws a texture that holds a finished picture, top row first, showing the
+/// centred `crop` fraction of it.
+#[derive(Clone, Copy)]
+struct Blit {
+    program: glow::Program,
+    crop: Option<glow::UniformLocation>,
+}
+
+impl Blit {
+    /// # Safety
+    /// The context is current.
+    unsafe fn draw(self, gl: &glow::Context, picture: original::Image, crop: (f32, f32)) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            gl.use_program(Some(self.program));
+            gl.bind_texture(glow::TEXTURE_2D, Some(picture.texture));
+            gl.uniform_2_f32(self.crop.as_ref(), crop.0, crop.1);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
     }
 }
@@ -129,6 +165,11 @@ impl Scene {
 pub struct Renderer {
     format: PixelFormat,
     scene: Scene,
+    blit: Blit,
+    /// The screen the game was made for, once settled.
+    original: Option<Original>,
+    /// Whether the core drew a frame since the picture was last drawn.
+    fresh: bool,
     vertex_array: glow::VertexArray,
     fill: Fill,
     texture: Option<Texture>,
@@ -153,6 +194,14 @@ impl Renderer {
             gl.use_program(Some(program));
             let frame = gl.get_uniform_location(program, "frame");
             gl.uniform_1_i32(frame.as_ref(), 0);
+            let blit = link(
+                gl,
+                VERTEX_SHADER,
+                &format!("#version 300 es\n{PRECISION}{BLIT_SHADER}"),
+            )?;
+            gl.use_program(Some(blit));
+            let picture = gl.get_uniform_location(blit, "picture");
+            gl.uniform_1_i32(picture.as_ref(), 0);
             Ok(Renderer {
                 format,
                 scene: Scene {
@@ -161,6 +210,12 @@ impl Renderer {
                     prescale: gl.get_uniform_location(program, "prescale"),
                     crop: gl.get_uniform_location(program, "crop"),
                 },
+                blit: Blit {
+                    program: blit,
+                    crop: gl.get_uniform_location(blit, "crop"),
+                },
+                original: None,
+                fresh: false,
                 vertex_array,
                 fill: Fill::new(gl)?,
                 texture: None,
@@ -216,7 +271,42 @@ impl Renderer {
             );
         }
         self.frame = Some((frame.width, frame.height));
+        self.fresh = true;
         Ok(())
+    }
+
+    /// The core's texture and the size of the frame it holds.
+    fn latest(&self) -> Option<original::Image> {
+        let (texture, size) = (self.texture.as_ref()?, self.frame?);
+        Some(original::Image {
+            texture: texture.texture,
+            size,
+        })
+    }
+
+    /// Builds the chain that draws the screen the game was made for, from
+    /// the frame uploaded last; returns the television's level, if it has
+    /// one. The previous chain, if any, is replaced.
+    pub fn settle(
+        &mut self,
+        gl: &glow::Context,
+        kind: Kind,
+        inputs: &Inputs,
+        picture: original::Picture,
+        frame_period: Duration,
+    ) -> anyhow::Result<Option<Level>> {
+        let frame = self.latest().context("the core has drawn no frame yet")?;
+        // SAFETY: the context is current and the objects are its own.
+        unsafe { gl.bind_vertex_array(Some(self.vertex_array)) };
+        let probe = Probe {
+            frame,
+            picture,
+            inputs,
+            frame_period,
+        };
+        let settled = original::settle(gl, self.format, kind, &probe)?;
+        self.original = Some(settled.original);
+        Ok(settled.level)
     }
 
     /// Draws the last uploaded frame in `picture`, on a `screen` of pixels
@@ -227,6 +317,7 @@ impl Renderer {
         screen: (u32, u32),
         picture: Rect,
         settings: PictureSettings,
+        rendering: Rendering,
     ) -> anyhow::Result<()> {
         // SAFETY: the context is current and the objects are its own.
         unsafe {
@@ -240,15 +331,36 @@ impl Renderer {
             if picture.width == 0 || picture.height == 0 {
                 return Ok(());
             }
-            let (texture, scene) = (texture.texture, self.scene);
+            let (texture, scene, blit) = (texture.texture, self.scene, self.blit);
             gl.bind_vertex_array(Some(self.vertex_array));
             gl.active_texture(glow::TEXTURE0);
+            let fresh = std::mem::take(&mut self.fresh);
+            let original = match (&mut self.original, settings.picture, rendering) {
+                (
+                    Some(original),
+                    Picture::Original,
+                    Rendering::Television(_) | Rendering::Lcd(_),
+                ) => {
+                    let frame = original::Image { texture, size };
+                    let placement = original::Picture {
+                        size: (picture.width, picture.height),
+                        origin_x: picture.x,
+                    };
+                    Some(original.draw(gl, frame, fresh, placement, rendering)?)
+                }
+                _ => None,
+            };
+            if original.is_some() {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                gl.viewport(0, 0, saturate(screen.0), saturate(screen.1));
+            }
             if settings.surround == Surround::Blurred
                 && (picture.width < screen.0 || picture.height < screen.1)
             {
                 let crop = layout::cover(screen, picture);
-                self.fill.draw(gl, screen, || {
-                    scene.draw(gl, texture, size, SOFT, crop);
+                self.fill.draw(gl, screen, || match original {
+                    Some(image) => blit.draw(gl, image, crop),
+                    None => scene.draw(gl, texture, size, SOFT, crop),
                 })?;
             }
             // GL counts rows from the bottom of the surface.
@@ -266,7 +378,10 @@ impl Renderer {
                 ),
                 Picture::Soft | Picture::Original => SOFT,
             };
-            scene.draw(gl, texture, size, prescale, (1.0, 1.0));
+            match original {
+                Some(image) => blit.draw(gl, image, (1.0, 1.0)),
+                None => scene.draw(gl, texture, size, prescale, (1.0, 1.0)),
+            }
         }
         Ok(())
     }

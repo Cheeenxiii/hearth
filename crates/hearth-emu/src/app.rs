@@ -11,8 +11,12 @@ use crate::input::{Gamepads, Motor};
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
-use crate::video::{PictureSettings, Window};
+use crate::video::{Picture, PictureSettings, Window};
 use crate::wayland::{Event, Wayland};
+
+/// How long the game host waits for the compositor to say which output the
+/// game is on before it settles with what it knows.
+const OUTPUT_WAIT: Duration = Duration::from_millis(500);
 
 /// How the process ends; the statuses of `protocols/engine-manifest.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,6 +248,47 @@ impl App {
         self.dispatch_wayland();
     }
 
+    /// Settles the "Original screen" rendering for a game that starts with
+    /// it chosen, once the game's first frame is drawn: the compositor says
+    /// which output the game is on when it maps the first buffer. Any other
+    /// game settles when it first switches to it.
+    pub fn settle_at_start(&mut self) {
+        if self.host.window.settings().picture != Picture::Original {
+            return;
+        }
+        self.wait_for_output();
+        self.host.window.settle(self.wayland.events.screen());
+    }
+
+    /// Dispatches what the compositor sends until it has said which output
+    /// the game is on, or `OUTPUT_WAIT` has passed.
+    fn wait_for_output(&mut self) {
+        let deadline = Instant::now() + OUTPUT_WAIT;
+        loop {
+            self.dispatch_wayland();
+            if self.wayland.events.has_entered() || self.exit.is_some() {
+                return;
+            }
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                tracing::warn!("the compositor did not say which output the game is on");
+                return;
+            };
+            let waited = self
+                .wayland
+                .flush()
+                .and_then(|()| self.wayland.wait_readable(left));
+            match waited {
+                Ok(true) => self.read_wayland(),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::error!("the compositor connection broke: {error:#}");
+                    self.connection_lost();
+                    return;
+                }
+            }
+        }
+    }
+
     /// Runs after every dispatch of the loop, before it sleeps: handles
     /// events read by others (EGL reads the connection while it waits for
     /// a buffer), then sends what is queued for the compositor.
@@ -418,6 +463,9 @@ impl App {
     fn change_picture(&mut self, change: impl FnOnce(&mut PictureSettings)) {
         let mut settings = self.host.window.settings();
         change(&mut settings);
+        if settings.picture == Picture::Original {
+            self.host.window.settle(self.wayland.events.screen());
+        }
         self.host.window.set_settings(settings);
         self.present_again();
     }
