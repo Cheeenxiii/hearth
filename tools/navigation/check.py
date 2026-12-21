@@ -18,7 +18,7 @@ TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing", "home_hint_node"}
 META_ID_LISTS = {"writes", "back_exceptions", "home_exceptions"}
 META = {"version"} | META_IDS | META_ID_LISTS
-VERSION = 7
+VERSION = 8
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
@@ -56,8 +56,8 @@ OVER = {"current", "home-menu-if-playing"}
 CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "home-menu-open", "launching", "game-open",
               "game-paused", "game-suspended", "other-game-suspended", "playing", "two-screen-game", "backlight",
               "sleep-available", "battery-low", "several-drives", "no-internal-drive", "drive-mounted",
-              "drive-with-games", "copy-running", "selection-fits", "update-stage-shown", "update-running",
-              "update-ready", "toggled-on", "focused-row-confirmed", "long-list", "values-changed"}
+              "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
+              "focused-row-confirmed", "long-list", "values-changed", "no-games", "more-than-row"}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # Types of the keys (invariant 13), by name: a key absent here is a string.
@@ -77,16 +77,15 @@ TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list 
          "phase": "a string or a list of strings", **{k: "a list of strings" for k in META_ID_LISTS}}
 
 # Hints by role (navigation.md#hints-by-role): the labels A may read on a focused element, by its `on`
-# value or its kind; a button reads its own label or "Open". Where the label follows the element's state,
-# the condition that names the state, the pairs of labels (state off, state on), and whether every node
-# names the state (a controller row has a state only where a node names it); the hints of a field being
-# edited.
+# value or its kind, where the label does not follow the element's state; a button reads its own label or
+# "Open". Where the label follows the element's state, the condition that names the state, the pairs of
+# labels (state off, state on), and whether every node names the state (a controller row has a state only
+# where a node names it); the hints of a field being edited.
 TOGGLE_VERBS = {"Turn on": "Turn off", "Include": "Exclude", "Add to favourites": "Remove from favourites"}
 STATE_HINTS = {"game": ("game-suspended", {"Play": "Resume"}, True),
                "row:toggle": ("toggled-on", TOGGLE_VERBS, True),
                "row:controller": ("focused-row-confirmed", {"Check": "Choose"}, False)}
-ROLE_HINTS = {"tile": {"Open"}, "entry": {"Choose"}, "row": {"Choose"}, "row:field": {"Edit"},
-              **{on: set(pairs) | set(pairs.values()) for on, (_, pairs, _) in STATE_HINTS.items()}}
+ROLE_HINTS = {"tile": {"Open"}, "entry": {"Choose"}, "row": {"Choose"}, "row:field": {"Edit"}}
 EDITING_HINTS = {"A": "Keep", "up-down": "Adjust"}
 EDITING_BACK_HINT = "Cancel"
 
@@ -230,7 +229,7 @@ def check_node_schema(err, n):
     check_keys(err, f"{i} entry", entry, ENTRY, ENTRY)
     if check_types(err, f"{i} entry", entry):
         fresh = entry.get("fresh", "")
-        fixed = fresh.startswith(FIXED) and all(fresh[len(FIXED):].split("|"))
+        fixed = fresh.startswith(FIXED) and all(map(valid_on, fresh[len(FIXED):].split("|")))
         if fresh not in FRESH and not fixed:
             err.add(i, f"undocumented value entry.fresh = {fresh!r}")
         check_enum(err, i, "entry.return", entry.get("return"), RETURN)
@@ -258,6 +257,30 @@ def check_node_schema(err, n):
             err.add(where, f"undocumented value on = {a['on']!r}")
         check_when(err, where, a.get("when"))
         check_enum(err, where, "hint_in", a.get("hint_in"), HINT_IN)
+
+
+def check_ids(d, err):
+    """Invariants 2 and 6, before the graph is built: every id of `[meta]` names a node, and every target
+    that is not a keyword names a node, each id of a `pop-to` included."""
+    ids, meta = {n["id"] for n in d.get("node", [])}, d["meta"]
+    for k in sorted(META_IDS):
+        if meta[k] not in ids:
+            err.add("meta", f"{k} names no node {meta[k]!r}")
+    for k in sorted(META_ID_LISTS):
+        for i in meta[k]:
+            if i not in ids:
+                err.add("meta", f"{k} names no node {i!r}")
+    for g in d.get("global_event", []):
+        if "target" in g and g["target"] not in ids:
+            err.add(f"global_event {g['event']}", f"target missing {g['target']}")
+    for n in d.get("node", []):
+        for a in n.get("action", []):
+            t = a.get("target")
+            if not t or t in TARGET_KEYWORDS or t.startswith(FIRST_INCOMPLETE):
+                continue
+            for x in pop_to_ids(t) or [t]:
+                if x not in ids:
+                    err.add(n["id"], f"target names no node {x!r}")
 
 
 # ---- the graph
@@ -373,16 +396,6 @@ class Graph:
 def check_nodes(gr, err, opener):
     """Invariants 2, 3, 6, 7, 8, 9 and 11."""
     m, N = gr.meta, gr.nodes
-    for k in sorted(META_IDS):
-        if m[k] not in N:
-            err.add("meta", f"{k} names no node {m[k]!r}")
-    for k in sorted(META_ID_LISTS):
-        for i in m[k]:
-            if i not in N:
-                err.add("meta", f"{k} names no node {i!r}")
-    for g in gr.events:
-        if "target" in g and g["target"] not in N:
-            err.add(f"global_event {g['event']}", f"target missing {g['target']}")
     check_overlay_targets(gr, err)
     covered = gr.covered(opener)
     opening = {g["event"] for g in gr.events if g.get("target") in gr.system_layers()}
@@ -459,16 +472,8 @@ def check_overlay(gr, err, i):
 def check_action(gr, err, i, a):
     n, N = gr.nodes[i], gr.nodes
     t, b, hint = a.get("target"), a["button"], a["hint"]
-    ids = pop_to_ids(t) if t else None
-    if ids is not None:
-        for x in ids:
-            if x not in N:
-                err.add(i, f"pop-to names no node {x!r}")
-    elif t and t.startswith(FIRST_INCOMPLETE):
-        if not gr.resolve(t):
-            err.add(i, f"{t} names no flow with steps")
-    elif t and t not in TARGET_KEYWORDS and t not in N:
-        err.add(i, f"target missing {t}")
+    if t and t.startswith(FIRST_INCOMPLETE) and not gr.resolve(t):
+        err.add(i, f"{t} names no flow with steps")
     if t == "pop-layers" and n["kind"] != "layer":
         err.add(i, "pop-layers on a node that is not a layer")
     if t in ("flow-opener", "previous-step") and not n.get("flow"):
@@ -488,8 +493,11 @@ def check_action(gr, err, i, a):
     if b in ("left-right", "up-down") and hint not in ("", "Adjust"):
         err.add(i, f"{b} hint {hint!r} is not Adjust")
     if b == "A" and "on" in a:
-        kind, _, name = a["on"].partition(":")
-        allowed = {name, "Open"} if kind == "button" else ROLE_HINTS.get(a["on"], ROLE_HINTS.get(kind, set()))
+        on = a["on"]
+        if on in STATE_HINTS and STATE_HINTS[on][0] in dict(atoms(a.get("when"))):
+            return  # the label follows the state: check_state_labels
+        kind, _, name = on.partition(":")
+        allowed = {name, "Open"} if kind == "button" else ROLE_HINTS.get(on, ROLE_HINTS.get(kind, set()))
         if hint not in allowed:
             err.add(i, f"A on {a['on']} reads {hint!r}, not one of {sorted(allowed)}")
 
@@ -583,8 +591,8 @@ def check_event_nodes(gr, err):
     """Invariants 1 and 11: a node opened by an event names it, and can be left."""
     for t in gr.event_targets:
         n = gr.nodes[t]
-        if not is_overlay(n) and n["back"] == "none" and not any(is_event(a) for a in gr.actions(t)):
-            err.add(t, "opened by a global event, with no B and no event that closes it")
+        if not is_overlay(n) and n["back"] == "none" and not leaves(gr, t):
+            err.add(t, "opened by a global event, with no B and no event with a target that closes it")
     event_action_targets = {a.get("target") for i in gr.nodes for a in gr.actions(i) if is_event(a)}
     for i, n in gr.nodes.items():
         if n.get("trigger") == "event" and i not in gr.event_targets and i not in event_action_targets:
@@ -874,6 +882,8 @@ def main():
     ids = [n.get("id") for n in d.get("node", [])]
     for i in sorted({i for i in ids if ids.count(i) > 1}):
         err.add(i, "duplicate id")
+    if not err:
+        check_ids(d, err)
     if not err:
         gr = Graph(d)
         md = (path.parent / "navigation.md").read_text(encoding="utf-8")

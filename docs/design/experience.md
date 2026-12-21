@@ -36,8 +36,8 @@ Interface strings quoted here are the English source text; translations live wit
 
 | Screen | Purpose | Shell state |
 |---|---|---|
-| Home, recent row | Resume or start a recent game; reach the library and system | `Home { view: Recent }` |
-| Home, library | All games, as a grid | `Home { view: Library }` |
+| Home, recent row | Resume or start a game; reach the library, import and settings | `Home { view: Recent }` |
+| Home, library | All games, as a grid, past 12 games | `Home { view: Library }` |
 | Game options | Actions on one game | T5 Panel over Home |
 | Confirm | Destructive or exclusive choice | dialog over the current screen |
 | Launching | From A on a tile to the game's first frame; the tile stays on home | `Launching { game }` |
@@ -53,23 +53,25 @@ Notices (errors, controllers, battery) never take focus; see [Notices](#notices)
 From top to bottom, on every output size:
 
 - **Status bar**: connected controllers on the left (one `sports_esports` icon, then one numbered dot each, in player order); battery and time on the right. Battery is hidden on devices without one.
-- **Hero**: the focused game's title in display type, with one line of context under it: the total play time ("Played 12 h 40 min"), followed by the date of the last session when the game is not suspended ("Played 31 h 05 min · Yesterday"). Play time always comes first. It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
-- **Recent row**: the suspended game first, with a "Paused" badge, then recently played games by last play date, at most 11, then the Library tile with the game count. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
-- **System row**: round buttons, centred: Library, Import (from M3), Settings. The focused button shows its label beneath.
+- **Hero**: empty with no game; otherwise the focused game's title in display type, with one line of context under it: the total play time ("Played 12 h 40 min"), followed by the date of the last session when the game is not suspended ("Played 31 h 05 min · Yesterday"). Play time always comes first. It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
+- **Recent row**: every game when the console holds 12 or fewer, with no Library tile; past 12, the 12 most recent, then the Library tile with the game count, which opens the [library](#library). Order: the suspended game first, with a "Paused" badge, then by most recent activity: the last play, or for a game never played the day it was added, so a game just imported comes first. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
+- **Empty slots**: the row always has 12 slots. Slots without a game are drawn as empty placeholders ([EmptySlot](design-system.md#components)) after the last game, so the row keeps its place and length with 0, 3 or 12 games. A placeholder is not focusable: focus moves over the games only, and the row scrolls with focus as it does for games. With no game the row holds 12 placeholders, the hero is empty and focus is on the Import button ([Focus on entry](navigation.md#focus-on-entry)).
+- **System row**: round buttons, centred: Import (from M3), Settings. The focused button shows its label beneath. The library has no button: the Library tile is its one way in.
 - **Hint bar**, bottom right.
+
+The row follows the Switch, whose HOME Menu shows the games in one row up to 12 and, past 12, adds an entry at its end that opens a grid of all of them ([Nintendo Everything](https://nintendoeverything.com/?p=474051), [My Nintendo News](https://mynintendonews.com/2017/03/10/switch-home-menu-changes-when-you-own-more-than-12-games/)). Empty slots fill a Switch row with fewer than 12 games ([GBAtemp](https://gbatemp.net/threads/i-have-three-blank-squares-when-i-scroll-right-on-my-switch.534390/)). The order of the row, whether focus can rest on an empty slot, and where focus starts with no game are not in these sources: unverified.
 
 A game without art gets a flat tile in its key colour with its title in heading type ([GameTile](design-system.md#components)). A game never shows its file name: its title comes from its package or the catalog, and otherwise from the file name without its extension, cleaned as [ADR 0018](../adr/0018-game-library.md) specifies (separators turned into spaces, bracketed and parenthesised tags such as `(USA)` and `[!]` removed, a trailing article such as `, The` put back in front).
 
 ## Library
 
-A grid under the status bar, which shows "Library" and the game count instead of controllers.
+A grid of every game, under the status bar, which shows "Library" and the game count instead of controllers. It exists only past 12 games, opened by the Library tile ([Home](#home)); when a removal leaves 12 games or fewer, it closes with the layers above it, and Home's focus follows [stable focus](navigation.md#navigation-stack).
 
 - **Tabs** (L1, R1): All, Favourites, Recently added, Two screens. A tab with no game is hidden; when only "All" remains, the tab bar is hidden. A tab change focuses the first tile of the new tab. Tabs are collections, never platforms.
 - **Sort and filter** (Y): a T5 Panel; its sections and values are in [content.md](content.md#sort-and-filter).
 - **Grid**: tiles of `libraryTile`, `libraryGapX` apart horizontally and `libraryGapY` vertically, which leaves room for the caption of the focused tile: its title (label type, one line, ellipsis) and a caption line ("Played 4 h 12 min" or "Never played"). The caption shows only under the focused tile; other tiles show their art alone. A tile without art keeps its title inside the tile, at the same bottom inset as the title of an art tile, so its caption holds only the play time line. The grid is left-aligned at `marginX`, like the title and the tabs. Columns n = floor((W − 2 × `marginX` + `libraryGapX`) / (`libraryTile` + `libraryGapX`)), which is 7 on 16:9 and 6 on 16:10; the tile width fills the row: (W − 2 × `marginX` − (n − 1) × `libraryGapX`) / n, so `libraryTile` is the minimum width (about 228.6 on 16:9, 240 on 16:10). The header (title, tabs and screen action) is opaque `bgBase` down to `space4` above the first visible row, then a `space4` fade, so nothing of a scrolled row shows between the tabs and the grid. The hint zone below `contentBottom` is opaque `bgBase`, with a `hintFade` fade above it; a [ScrollIndicator](design-system.md#components) shows when the grid overflows. Focused tile: ring only, no growth, so the grid never moves under the focus.
 - **Jump** (L2, R2): by letter when the sort is by name, by page otherwise, so with the default sort (last played) no letter shows ([content.md](content.md#sort-and-filter)). The library's hints are "Options" (menu button), "Back" and "Play", which is the hint limit of three; the jump is not hinted, and its indicator appears when it is used. The letter shows for 600 ms, centred on the grid, over a `bgBase` scrim at 40 % that covers the grid.
 - **Opening**: a fresh entry shows tab "All" with focus on the first tile in the current sort; returning from a panel or the game details restores the tile that opened it ([navigation.md](navigation.md#focus-on-entry)).
-- **Empty**: a T4 Stage with the `usb` icon (`emptyStateIcon`) above the title: "No games yet", one sentence on importing, the button "How to prepare the drive" opening a help page.
 
 ## Journeys
 
@@ -78,7 +80,7 @@ A grid under the status bar, which shows "Library" and the game count instead of
 1. A on a tile that is not the suspended game. If a game is suspended, the confirm dialog opens first (see [Switch games](#switch-games)).
 2. `Launching`: the launch happens where the tile is, on home or in the library. A launch from a layer (Play in the game options panel, "Close and play" in the switch dialog) closes the layers first, and the spinner shows on the tile underneath. The focused tile keeps its place and nothing else moves; on home the row shows no suspended game and no "Paused" badge, because a suspended game is closed before another launches ([Switch games](#switch-games)). The game unit starts at the same time.
 3. When the game maps its first toplevel (`game_mapped`), the shell sends `show_game`; the compositor cross-fades the screen to the game. The stack is cleared to Home at that moment (Playing), so Home shows the game first when the player returns.
-4. Before the spinner shows, B does nothing and HOME is deferred: if pressed, the HOME menu opens as soon as the game maps, or over the launching screen if the launch ends, so a quick launch is never cancelled by a stray press and HOME still answers. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B cancels: the game is stopped and the screen that launched it stays, the tile focused. HOME opens the HOME menu over that screen and the launch continues; if the menu is still open when the game maps, the shell pauses the game and the menu stays open over Playing, gaining its game entries with focus unchanged. While the spinner shows, the only hint is B Cancel.
+4. Before the spinner shows, B does nothing and HOME is [deferred](navigation.md#schema), so a quick launch is never cancelled by a stray press and HOME still answers. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B cancels: the game is stopped and the screen that launched it stays, the tile focused. HOME opens the HOME menu over that screen and the launch continues; if the menu is still open when the game maps, the shell pauses the game and the menu stays open over Playing, gaining its game entries with focus unchanged. While the spinner shows, the only hint is B Cancel.
 5. If the game exits or fails to start before mapping, the shell returns to the screen that launched it, the tile focused, with the matching notice ([Notices](#notices)).
 
 Target: under 1 s from A to the game's first frame on a supported device, so the spinner is the exception.
@@ -170,10 +172,12 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Home Recent | A on a game, nothing suspended | Launching | start game |
 | Home Recent | A on the suspended game | Playing | `show_game`; on `foreground`: thaw, `Resume()` |
 | Home Recent | A on another game, one suspended | Confirm (switch) | |
-| Home Recent | A on the Library tile or button | Home Library | |
+| Home Recent | A on the Library tile (past 12 games) | Home Library | |
+| Home Recent | A on Import | the Import state the drives lead to ([content.md](content.md#import)) | |
 | Home Recent | A on Settings | Settings | |
 | Home Library | A on a game | as Home Recent | |
-| Home Library | B | Home Recent, the Library tile or button that opened it focused | |
+| Home Library | B | Home Recent, the Library tile that opened it focused | |
+| Home Library, and layers over it | a removal leaves 12 games or fewer | Home Recent, stable focus | |
 | Home (any) | ≡ on a game | Game options | |
 | Game options | B | the screen it opened from | |
 | Game options | Close game | Confirm (close) | |
@@ -183,12 +187,12 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Confirm, from home | Cancel or B | the screen it opened from | |
 | Confirm, from the HOME menu | Cancel or B | HOME menu | |
 | Confirm, from the HOME menu over a game | HOME | Playing | thaw, `Resume()`, unmap menu |
-| Launching | game mapped | Playing, or HOME menu if HOME was pressed; the stack is cleared to Home | `show_game`; for the menu: map it, pause |
+| Launching, with or without its spinner | game mapped | Playing, the stack cleared to Home; then a [deferred](navigation.md#schema) HOME acts | `show_game`; for the menu: map it, pause |
 | Launching | 1 s elapsed | Launching (spinner on the tile) | |
 | Launching (spinner) | B | the screen that launched it, tile focused | stop game |
 | Launching (spinner) | HOME or `quick` | HOME menu over that screen | map menu; the launch continues |
 | Launching (spinner), HOME menu open | game mapped | HOME menu over Playing, with the game's entries; focus unchanged | pause the game |
-| Launching | game exited or failed to start | the screen that launched it, tile focused; the HOME menu over it if HOME was pressed | notice |
+| Launching, with or without its spinner | game exited or failed to start | the screen that launched it, tile focused; then a [deferred](navigation.md#schema) HOME acts | notice |
 | Playing | HOME or `quick` | HOME menu, Resume focused | map menu; `Pause()`; `FreezeUnit` (after 2 s at most) |
 | Playing | power key, short press | HOME menu, then sleep | map menu; pause; logind `Suspend` |
 | Playing | game exited without a request | Home Recent, the stack cleared, no game suspended | notice |

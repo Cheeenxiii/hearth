@@ -147,11 +147,12 @@ EVENTS = [
     GlobalEvent("battery-critical", SETUP, "Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("display-disconnected", [SHELL], HOME_MENU, "playing",
                 effect="a display the game uses disconnects: the game pauses; notice Display disconnected"),
-    GlobalEvent("drive-removed", [SHELL], "Notice",
-                effect="an import or update state on the stack acts with its own event:drive-removed action instead"),
-    GlobalEvent("update-ready", [SHELL], "Notice", "not update-stage-shown",
+    GlobalEvent("drive-removed", [SHELL],
+                effect="nothing shows; an import or update state on the stack acts with its own event:drive-removed "
+                       "action instead"),
+    GlobalEvent("update-ready", [SHELL], "Notice",
                 effect="Settings > System > System update shows Ready with its Restart row"),
-    GlobalEvent("update-stopped", [SHELL], "Notice", "not update-stage-shown",
+    GlobalEvent("update-stopped", [SHELL], "Notice",
                 effect="Settings > System > System update shows the status line Update stopped"),
     GlobalEvent("notice", SETUP, "Notice", effect="any other event that has a notice"),
     GlobalEvent("level-key", SETUP, "Level indicator", "not home-menu-open"),
@@ -219,10 +220,10 @@ LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP, closes_layers=True,
 HOME = [
     screen(ROOT, "T1", "experience.md#home", ret="opener", back="none",
            back_reason="The root of the stack: nothing to go back to. Boundary feedback plays.",
-           back_inner="From the system row, B moves focus to the recent row, with the hint Back.",
+           back_inner="From the system row, B moves focus to the recent row, with the hint Back; with no game, the "
+                      "recent row holds only empty slots, nothing to focus, and B does nothing there either.",
            actions=[*GAME_ACTIONS,
-                    accept("tile:Library", "Open", "Home Library"),
-                    accept("button:Library", "Open", "Home Library"),
+                    accept("tile:Library", "Open", "Home Library", when="more-than-row"),
                     *import_entry("button:Import", "Import"),
                     accept("button:Settings", "Open", "Settings")]),
     screen("Home Library", "T2", "experience.md#library", ret="opener",
@@ -232,7 +233,9 @@ HOME = [
                     press("R1", "", effect="next tab; focus on its first tile", hint_in="header"),
                     press("L2", "", effect="previous letter, or page when the sort is not by name"),
                     press("R2", "", effect="next letter, or page when the sort is not by name"),
-                    accept("button:How to prepare the drive", "Open", "Import help")]),
+                    event("games-fit-row", "pop",
+                          effect="a removal leaves 12 games or fewer: the Library tile goes, and the library closes "
+                                 "with the layers it opened; Home's focus follows stable focus")]),
     layer("Game options", "T5", "content.md#game-options", ret="opener", back_hint="Close",
           actions=[accept("entry:Resume", "Choose", PLAYING, when="game-suspended", closes_layers=True),
                    accept("entry:Play", "Choose", "Launching", when=NO_GAME_SUSPENDED, closes_layers=True),
@@ -260,15 +263,13 @@ HOME = [
            accept("button:Close", "Close", ROOT, when="game-paused", clears_stack=True, effect="stop the game"),
            accept("button:Close", "Close", "pop-layers", when="not game-paused", effect="stop the game"),
            home="close-all", home_else="menu"),
-    screen("Launching", None, "experience.md#start-a-game", "fixed:launched-tile", "fresh", back="none",
-           home="deferred",
+    screen("Launching", None, "experience.md#start-a-game", "fixed:game", "fresh", back="none", home="deferred",
            back_reason="A stray press must not cancel a quick launch, which takes under a second.",
-           home_reason="HOME acts once the game maps or the launch ends.",
-           actions=[event("game-mapped", PLAYING, clears_stack=True,
-                          effect="if HOME was pressed, the HOME menu opens over Playing"),
+           home_reason="A quick launch is never disturbed: HOME acts when the launch ends.",
+           actions=[event("game-mapped", PLAYING, clears_stack=True),
                     event("one-second", "Launching (spinner)"),
                     LAUNCH_FAILED, LAUNCH_SLEEP]),
-    screen("Launching (spinner)", None, "experience.md#start-a-game", "fixed:launched-tile", "fresh",
+    screen("Launching (spinner)", None, "experience.md#start-a-game", "fixed:game", "fresh",
            back_hint="Cancel",
            actions=[event("game-mapped", PLAYING, clears_stack=True), LAUNCH_FAILED, LAUNCH_SLEEP]),
     screen(PLAYING, "none", "experience.md#states-and-transitions", "none", "fresh", back="none",
@@ -288,9 +289,10 @@ HOME = [
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
                          effect="change the brightness in 5 % steps")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
-          actions=[accept("row:Sleep", "Choose", when="sleep-available", effect=REQUEST_SLEEP),
-                   accept("row:Restart", "Choose", effect="request restart"),
-                   accept("row:Power off", "Choose", effect="request power off"),
+          actions=[accept("row:Sleep", "Choose", when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
+                   accept("row:Restart", "Choose", when="not write-in-progress", effect="request restart"),
+                   accept("row:Restart", "Choose", when="write-in-progress", effect=WAIT_NOTICE),
+                   accept("row:Power off", "Choose", when="not write-in-progress", effect="request power off"),
                    event("request-refused", effect="the matching notice; the menu stays")]),
     screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", phase="sleep",
            event="prepare-for-sleep",
@@ -315,7 +317,7 @@ SETTINGS_ROWS = [
     ("Pair headphones", "Pairing"), ("audio-device", "Headphones page"),
     ("Screen arrangement", "Screen arrangement"),
     ("How to prepare a USB drive", "Import help"),
-    ("Games", "Storage games"), ("Saves without a game", "Storage saves"),
+    ("Saves without a game", "Storage saves"),
     ("Language", "Language page"), ("Time zone", "Time zone: regions"), ("Date and time", "Date and time page"),
     ("System update", "Update page"), ("About", "About"), ("Factory reset", "Factory reset (explain)"),
 ]
@@ -339,6 +341,7 @@ SETTINGS = [
                       "B from the navigation column leaves Settings.",
            actions=[accept("row:section", "Choose", effect="enter the content column, as right does"),
                     *(accept(f"row:{row}", "Choose", target) for row, target in SETTINGS_ROWS),
+                    accept("row:Games", "Choose", "Storage games", when="not no-games"),
                     *import_entry("row:Import games", "Choose"),
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *toggle("Turn on", "Turn off", effect="switch the setting")]),
@@ -366,13 +369,16 @@ SETTINGS = [
          event("paired", "pop",
                effect="the dialog it opened closes; the page that opened pairing returns with the new device's row as "
                       "its stored focus (stable-id)"),
+         event("pair-failed", effect="the dialog it opened closes; the device's row shows Couldn't connect, focused"),
          template="T4"),
     dialog("Pairing (confirm)", "feedback.md#bluetooth-pairing", accept("button:Pair", "Pair", "pop", effect="pair")),
     dialog("Pairing (passkey)", "feedback.md#bluetooth-pairing"),
     single_choice("Screen arrangement", "multi-screen.md#arrangement", "row:output", "make the output primary"),
     page("Storage games", "content.md#storage",
          accept("row:game", "Choose", "Remove game", when="not game-suspended"),
-         accept("row:game", "Choose", when="game-suspended", effect="notice Close <title> first")),
+         accept("row:game", "Choose", when="game-suspended", effect="notice Close <title> first"),
+         event("last-game-removed", "pop",
+               effect="the page closes; the Games row that opened it is read-only now, so stable focus applies")),
     page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save")),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
     single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language",
@@ -413,7 +419,7 @@ SETTINGS = [
 
 HELP = accept("button:How to prepare the drive", "Open", "Import help")
 DRIVE_REMOVED = event("drive-removed", "flow-opener", effect="notice USB drive removed")
-GO_TO_LIBRARY = accept("button:Go to library", "Go to library", "Home Library", clears_stack=True)
+GO_TO_HOME = accept("button:Go to home", "Go to home", ROOT, clears_stack=True)
 MANAGE_STORAGE = "row:Manage storage"
 
 
@@ -438,20 +444,22 @@ IMPORT = [
                  *toggle("Include", "Exclude", effect="include or exclude the game"),
                  DRIVE_REMOVED, step=1),
     import_state("Copy", accept("button:Stop importing", "Stop importing", "Stop importing"),
-                 event("stop-confirmed", "Import: Done"), event("copy-done", "Import: Done"),
+                 event("copy-done", "Import: Done"),
                  event("drive-removed", "Import: Drive removed"), event("storage-full", "Import: Storage full"),
                  step=2),
-    import_state("Done", GO_TO_LIBRARY, *text_page_keys(when="long-list"), step=3),
-    import_state("Drive removed", GO_TO_LIBRARY,
+    import_state("Done", GO_TO_HOME, *text_page_keys(when="long-list"), step=3),
+    import_state("Drive removed", GO_TO_HOME,
                  event("drive-present", "Import: Choose",
                        effect="the drive is read again; the games imported are marked Already on the console")),
-    import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games"), GO_TO_LIBRARY,
-                 event("uncovered-with-space", "Import: Choose",
+    import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games"), GO_TO_HOME,
+                 event("drive-removed", "Import: Drive removed"),
+                 event("uncovered-with-space", "Import: Choose", when="drive-mounted",
                        effect="return-time: Manage storage closes and the games not imported fit; Choose shows them "
                               "selected"),
                  fresh="first"),
     dialog("Stop importing", "content.md#import",
-           accept("button:Stop", "Stop", "pop", effect="discard the game being copied; the import shows Done")),
+           accept("button:Stop", "Stop", "Import: Done", closes_layers=True,
+                  effect="discard the game being copied; Done replaces Copy")),
     page("Import help", "content.md#import-help", template="T4", fresh="none", phase=[SHELL, FIRST_BOOT]),
 ]
 
@@ -485,6 +493,7 @@ FIRST_BOOT_FLOW = [
                     HELP),
 ]
 
+CHARGER_NOTICE = "notice Connect the charger to install"
 POWER_OFF = request("button:Power off", "Power off", "power off", "notice The console couldn't power off")
 
 
@@ -501,12 +510,12 @@ INSTALLER_FLOW = [
                    back="none", back_reason="The first step of the flow: no previous step exists."),
     installer_step("Choose", 2, "first",
                    accept("button:Install", "Install", "Installer: Confirm", when="not battery-low"),
-                   accept("button:Install", "Install", when="battery-low",
-                          effect="notice Connect the charger to install"),
+                   accept("button:Install", "Install", when="battery-low", effect=CHARGER_NOTICE),
                    accept("row:drive", "Choose", when="several-drives", effect="select the drive")),
     installer_step("No drive", 2, "primary-action", *POWER_OFF),
     dialog("Installer: Confirm", "lifecycle.md#installation",
-           accept("button:Erase and install", "Erase and install", "Installer: Installing"), phase=INSTALLER),
+           accept("button:Erase and install", "Erase and install", "Installer: Installing", closes_layers=True),
+           phase=INSTALLER),
     installer_step("Installing", 2, "none",
                    event("install-done", "Installer: Done"), event("install-failed", "Installer: Failed"),
                    back="none", back_reason="Writing is never interrupted by a press."),
@@ -514,7 +523,8 @@ INSTALLER_FLOW = [
                    back_reason="The installation is complete and the only forward action is Power off, "
                                "which B must never trigger."),
     installer_step("Failed", 2, "primary-action",
-                   accept("button:Try again", "Try again", "Installer: Installing"), *POWER_OFF),
+                   accept("button:Try again", "Try again", "Installer: Installing", when="not battery-low"),
+                   accept("button:Try again", "Try again", when="battery-low", effect=CHARGER_NOTICE), *POWER_OFF),
 ]
 
 LATER = accept("button:Later", "Later", "flow-opener")
@@ -531,8 +541,9 @@ UPDATE_FLOW = [
                  accept("button:Update", "Update", when="battery-low", effect="notice Connect the charger to update"),
                  LATER, DRIVE_REMOVED, back_hint="Later"),
     update_state("applying", "none",
-                 event("job-done", "Update (ready)"),
-                 event("job-failed", "Update (stopped)", effect="drive removed, verification or write error")),
+                 event("update-ready", "Update (ready)"),
+                 event("update-stopped", "Update (stopped)", effect="a verification or write error"),
+                 event("drive-removed", "Update (stopped)")),
     update_state("ready", "primary-action",
                  *request("button:Restart", "Restart", "restart", "notice The console couldn't restart",
                           when="not write-in-progress"),
@@ -561,7 +572,8 @@ SYSTEM_LAYERS = [
             "fades out 1.5 s after the last change", SETUP),
     layer("Controller lost", "T6", "feedback.md#controller-lost-during-a-game", home="close-all",
           event="controller-lost",
-          actions=[accept("button:Continue without it", "Continue without it", PLAYING, closes_layers=True),
+          actions=[accept("button:Continue without it", "Continue without it", PLAYING, when="game-paused",
+                          closes_layers=True),
                    event("no-controller", "No-controller state",
                          effect="no gamepad and no keyboard remain: the no-controller state replaces the dialog"),
                    event("controller-reconnected", "pop", effect="the HOME menu stays, focus as it was; notice")]),
