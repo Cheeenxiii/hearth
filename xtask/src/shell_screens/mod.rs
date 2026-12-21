@@ -2,10 +2,11 @@
 //! headless backend, captured at the output sizes the design targets, with
 //! geometric checks of home on the captures.
 //!
-//! For each size, a fresh compositor drives one virtual output and a fresh
-//! shell runs on it, against a library imported by `hearth-library` and two
-//! controllers of a fake InputPlumber on a private system bus, through
-//! which the buttons are pressed. The shell connects to the systemd user
+//! For each size, a fresh compositor drives one virtual output, beside which
+//! a display is connected for a while, and a fresh shell runs on it, against
+//! a library imported by `hearth-library` and two controllers of a fake
+//! InputPlumber on a private system bus, through which the buttons are
+//! pressed. The shell connects to the systemd user
 //! manager of the session bus, as it does in the image: the session bus
 //! must have one. It also gets a notification socket, on which it must
 //! report readiness once, as `hearth-shell.service` (`Type=notify`)

@@ -105,13 +105,14 @@ struct Gpu {
 /// A connector and the display on it.
 struct Connector {
     info: kms::Info,
-    /// The last EDID read from the display.
+    /// None when the display has given none yet.
     edid: Option<Vec<u8>>,
 }
 
-/// Whether a display took the place of another between two scans of its
-/// connector, which read these EDIDs. A display in standby may give none for
-/// a while: only another EDID tells.
+/// Whether the display of a connector is to be taken for another one, from
+/// the EDIDs of two scans. A display in standby may give none for a while,
+/// which tells nothing; the first EDID of one that gave none brings its modes
+/// and identity.
 fn is_swapped(before: Option<&[u8]>, now: Option<&[u8]>) -> bool {
     now.is_some() && before != now
 }
@@ -314,9 +315,7 @@ impl Drm {
                 }
             }
             UdevEvent::Changed { device_id } => {
-                // While another session owns the display, connectors cannot
-                // be lit; resuming rescans them.
-                if device_id == self.primary_node.dev_id() && self.session.is_active() {
+                if device_id == self.primary_node.dev_id() {
                     self.scan_connectors(hearth);
                 }
             }
@@ -454,7 +453,12 @@ impl Drm {
 
     /// Reports the displays that came and went since the last scan. A scan
     /// that finds none still has the core light one if it has none lit.
+    /// While another session has the display, connectors cannot be lit;
+    /// resuming scans them.
     fn scan_connectors(&mut self, hearth: &mut Hearth) {
+        if !self.is_active() {
+            return;
+        }
         let Some(gpu) = &mut self.gpu else {
             return;
         };
@@ -486,7 +490,9 @@ impl Drm {
                 .map(|index| before.swap_remove(index));
             match known {
                 Some(known) if !is_swapped(known.edid.as_deref(), connector.edid.as_deref()) => {
-                    connector.edid = known.edid;
+                    if connector.edid.is_none() {
+                        connector = known;
+                    }
                 }
                 known => {
                     gone.extend(known);
