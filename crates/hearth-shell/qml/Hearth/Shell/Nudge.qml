@@ -3,6 +3,8 @@ import Hearth.Design
 import Hearth.Shell
 
 // The boundary feedback: a short push in the direction pressed, and back.
+// A press with no direction (B where there is nowhere to go back to) pushes
+// down, like a key that gives way.
 Translate {
     id: root
 
@@ -11,7 +13,7 @@ Translate {
     function play(direction) {
         const distance = metrics.boundaryNudge;
         offset.to = direction === Shell.Up || direction === Shell.Left ? -distance : distance;
-        offset.property = direction === Shell.Up || direction === Shell.Down ? "y" : "x";
+        offset.property = direction === Shell.Left || direction === Shell.Right ? "x" : "y";
         root.x = 0;
         root.y = 0;
         push.restart();

@@ -98,7 +98,7 @@ Item {
                 name: cell.name
                 hue: cell.hue
                 paused: cell.index === root.shell.suspendedGame
-                spinner: cell.index === root.shell.launchGame && root.shell.spinner
+                spinner: cell.index === root.shell.spinnerGame
                 focused: cell.focused
             }
 

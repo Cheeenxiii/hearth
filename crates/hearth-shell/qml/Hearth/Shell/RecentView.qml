@@ -121,7 +121,7 @@ Item {
                     name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
                     hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
                     paused: slot.game >= 0 && slot.game === root.shell.suspendedGame
-                    spinner: slot.game >= 0 && slot.game === root.shell.launchGame && root.shell.spinner
+                    spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
                     focused: slot.focused
                 }
 

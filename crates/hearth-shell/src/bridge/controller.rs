@@ -120,7 +120,8 @@ pub mod ffi {
         Nintendo,
     }
 
-    /// The direction of a move that reached an edge.
+    /// The direction of a move that reached an edge; `InPlace` for a press
+    /// with nothing to do.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Direction {
@@ -128,6 +129,7 @@ pub mod ffi {
         Down,
         Left,
         Right,
+        InPlace,
     }
 
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
@@ -149,8 +151,7 @@ pub mod ffi {
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
-        #[qproperty(i32, launch_game, READ = launch_game, NOTIFY = launch_game_changed)]
-        #[qproperty(bool, spinner, READ = spinner, NOTIFY = spinner_changed)]
+        #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
         #[qproperty(Dialog, home_dialog, READ = home_dialog, NOTIFY = home_dialog_changed)]
         #[qproperty(i32, home_dialog_focus, READ = home_dialog_focus, NOTIFY = home_dialog_focus_changed)]
         #[qproperty(Dialog, menu_dialog, READ = menu_dialog, NOTIFY = menu_dialog_changed)]
@@ -183,9 +184,8 @@ pub mod ffi {
         fn suspended_game(self: &ShellController) -> i32;
         /// The game whose unit is alive, whatever it does; -1 for none.
         fn session_game(self: &ShellController) -> i32;
-        /// The game whose launch view home shows; -1 for none.
-        fn launch_game(self: &ShellController) -> i32;
-        fn spinner(self: &ShellController) -> bool;
+        /// The game whose tile shows the spinner; -1 for none.
+        fn spinner_game(self: &ShellController) -> i32;
         /// The dialog over home, kept under the HOME menu.
         fn home_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
@@ -226,9 +226,7 @@ pub mod ffi {
         #[qsignal]
         fn session_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
-        fn launch_game_changed(self: Pin<&mut ShellController>);
-        #[qsignal]
-        fn spinner_changed(self: Pin<&mut ShellController>);
+        fn spinner_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn home_dialog_changed(self: Pin<&mut ShellController>);
         #[qsignal]

@@ -94,7 +94,7 @@ impl ShellController {
 
     fn publish(mut self: Pin<&mut Self>, before: &View, after: &View) {
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 20] = [
+        let changes: [(bool, Notify); 19] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -129,10 +129,9 @@ impl ShellController {
                 Self::session_game_changed,
             ),
             (
-                before.launch_game != after.launch_game,
-                Self::launch_game_changed,
+                before.spinner_game != after.spinner_game,
+                Self::spinner_game_changed,
             ),
-            (before.spinner != after.spinner, Self::spinner_changed),
             (
                 before.home_dialog != after.home_dialog,
                 Self::home_dialog_changed,
@@ -339,12 +338,8 @@ impl ShellController {
         View::of(&self.shell).session_game
     }
 
-    pub(crate) fn launch_game(&self) -> i32 {
-        View::of(&self.shell).launch_game
-    }
-
-    pub(crate) fn spinner(&self) -> bool {
-        View::of(&self.shell).spinner
+    pub(crate) fn spinner_game(&self) -> i32 {
+        View::of(&self.shell).spinner_game
     }
 
     pub(crate) fn home_dialog(&self) -> ffi::Dialog {
@@ -435,8 +430,7 @@ struct View {
     library_focus: i32,
     suspended_game: i32,
     session_game: i32,
-    launch_game: i32,
-    spinner: bool,
+    spinner_game: i32,
     home_dialog: ffi::Dialog,
     home_dialog_focus: i32,
     menu_dialog: ffi::Dialog,
@@ -480,8 +474,7 @@ impl View {
             library_focus: index(home.library_focus),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
-            launch_game: optional_index(shell.launch_view()),
-            spinner: matches!(screen, Screen::Launching { spinner: true, .. }),
+            spinner_game: optional_index(shell.spinner_game()),
             home_dialog: dialog_kind(home_dialog),
             home_dialog_focus: dialog_focus(home_dialog),
             menu_dialog: dialog_kind(menu_dialog),
@@ -575,12 +568,13 @@ fn notice_kind(kind: NoticeKind) -> ffi::NoticeKind {
     }
 }
 
-fn ffi_direction(direction: state::Direction) -> ffi::Direction {
+fn ffi_direction(direction: Option<state::Direction>) -> ffi::Direction {
     match direction {
-        state::Direction::Up => ffi::Direction::Up,
-        state::Direction::Down => ffi::Direction::Down,
-        state::Direction::Left => ffi::Direction::Left,
-        state::Direction::Right => ffi::Direction::Right,
+        Some(state::Direction::Up) => ffi::Direction::Up,
+        Some(state::Direction::Down) => ffi::Direction::Down,
+        Some(state::Direction::Left) => ffi::Direction::Left,
+        Some(state::Direction::Right) => ffi::Direction::Right,
+        None => ffi::Direction::InPlace,
     }
 }
 
@@ -618,7 +612,7 @@ mod tests {
         assert!(!home.library_open);
         assert_eq!(home.recent_games, []);
         assert_eq!(
-            (home.session_game, home.launch_game, home.dialog_target),
+            (home.session_game, home.spinner_game, home.dialog_target),
             (-1, -1, -1)
         );
 
@@ -629,7 +623,7 @@ mod tests {
         press(&mut shell, Action::Accept);
         let launching = View::of(&shell);
         assert!(launching.screen == ffi::Screen::Launching);
-        assert_eq!(launching.launch_game, 6);
+        assert_eq!(launching.session_game, 6);
 
         shell.handle(
             0,

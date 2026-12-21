@@ -8,10 +8,12 @@
 //! is the specification.
 //!
 //! Game effects run one after the other on the game supervisor; display
-//! effects run at once on the compositor connection. Effects that the
+//! effects run at once on the compositor connection. Game effects that the
 //! design orders after a foreground change (resuming a game once it shows,
-//! unmapping the HOME menu and stopping a game once home shows) wait for the
-//! compositor's `foreground` event naming the requested foreground.
+//! stopping a game once home shows) wait for the compositor's `foreground`
+//! event naming the requested foreground. Whether the HOME menu is mapped
+//! follows from the screen: it is mapped on the `HomeMenu` screen, and after
+//! leaving it for another foreground until that foreground is in front.
 
 mod home;
 mod notices;
@@ -29,6 +31,8 @@ pub use notices::{MAX_NOTICES, NOTICE_MS, Notice, NoticeKind, Notices};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
+/// Once shown, the spinner stays at least this long.
+pub const SPINNER_MINIMUM_MS: u64 = 500;
 /// logind powers off on a power key press held this long
 /// (`HandlePowerKeyLongPress`); a shorter press puts the console to sleep.
 pub const POWER_LONG_PRESS_MS: u64 = 5000;
@@ -144,14 +148,9 @@ pub enum Effect {
     MapMenu,
     /// The HOME menu leaves once its panel has slid out.
     UnmapMenu,
-    /// Focus cannot move this way: the focused element nudges.
-    Boundary(Direction),
-}
-
-impl Effect {
-    fn concerns_the_game(&self) -> bool {
-        matches!(self, Self::PauseGame | Self::ResumeGame | Self::StopGame)
-    }
+    /// Focus cannot move this way, or the press has nothing to do: the
+    /// focused element nudges, in the direction pressed if any.
+    Boundary(Option<Direction>),
 }
 
 /// An entry of the HOME menu. Each one shows only where it applies
@@ -309,12 +308,20 @@ pub struct RecoveredGame {
     pub paused: bool,
 }
 
-/// A held direction and when it repeats next.
+/// A spinner that has shown on a game's tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SpinnerShown {
+    game: usize,
+    since_ms: u64,
+}
+
+/// A held direction and when it repeats next; never once it has reached
+/// an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Held {
     direction: Direction,
     pressed_ms: u64,
-    next_ms: u64,
+    next_ms: Option<u64>,
 }
 
 impl Held {
@@ -334,8 +341,6 @@ pub struct Shell {
     screen: Screen,
     /// The HOME menu's focused entry, kept while the menu leaves.
     menu_entry: MenuEntry,
-    /// The game whose launch view home shows, until home shows again.
-    launch_view: Option<usize>,
     session: Option<Session>,
     /// Instance ids of the games that have mapped a toplevel.
     mapped: HashSet<String>,
@@ -346,8 +351,13 @@ pub struct Shell {
     /// A recovered game, until the first `Foreground` is known.
     recovered: Option<RecoveredGame>,
     wait: Option<Wait>,
+    /// After leaving the HOME menu for another foreground, the menu stays
+    /// mapped until that foreground (`None` is home) is in front.
+    menu_until: Option<Option<String>>,
     /// Whether the effects issued so far leave the HOME menu mapped.
     menu_mapped: bool,
+    /// The spinner on a launching tile, once shown.
+    spinner_shown: Option<SpinnerShown>,
     notices: Notices,
     held: Option<Held>,
     /// HOME acts on a release that follows its press.
@@ -363,14 +373,15 @@ impl Shell {
             home: Home::default(),
             screen: Screen::HOME,
             menu_entry: MenuEntry::Resume,
-            launch_view: None,
             session: None,
             mapped: HashSet::new(),
             foreground: None,
             recovering: true,
             recovered: None,
             wait: None,
+            menu_until: None,
             menu_mapped: false,
+            spinner_shown: None,
             notices: Notices::default(),
             held: None,
             guide_pressed: false,
@@ -436,9 +447,24 @@ impl Shell {
         Some(self.menu_entry).filter(|entry| self.menu_entries().contains(entry))
     }
 
-    /// The game whose launch view home shows.
-    pub fn launch_view(&self) -> Option<usize> {
-        self.launch_view
+    /// The game whose tile shows the spinner: a launch that takes long, and
+    /// for `SPINNER_MINIMUM_MS` once its spinner has shown.
+    pub fn spinner_game(&self) -> Option<usize> {
+        match self.screen {
+            Screen::Launching {
+                game,
+                spinner: true,
+                ..
+            } => Some(game),
+            _ => self
+                .spinner_shown
+                .filter(|shown| self.now_ms < shown.since_ms + SPINNER_MINIMUM_MS)
+                .map(|shown| shown.game),
+        }
+    }
+
+    fn launching_with_spinner(&self) -> bool {
+        matches!(self.screen, Screen::Launching { spinner: true, .. })
     }
 
     /// The game whose unit is alive, whatever it is doing.
@@ -446,12 +472,13 @@ impl Shell {
         self.session.as_ref().map(|session| session.game)
     }
 
-    /// The game that runs or is paused and is not being closed: the one A
-    /// resumes.
+    /// The game that runs or is paused, has a toplevel to show and is not
+    /// being closed: the one A resumes.
     pub fn suspended_game(&self) -> Option<usize> {
         self.session
             .as_ref()
-            .filter(|session| session.instance.is_some() && session.stopping.is_none())
+            .filter(|session| session.stopping.is_none())
+            .filter(|_| self.shown_instance().is_some())
             .map(|session| session.game)
     }
 
@@ -470,7 +497,10 @@ impl Shell {
             _ => None,
         };
         [
-            self.held.map(|held| held.next_ms),
+            self.held.and_then(|held| held.next_ms),
+            self.spinner_shown
+                .filter(|_| !self.launching_with_spinner())
+                .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
             spinner,
             self.notices.next_expiry_ms(),
         ]
@@ -481,12 +511,16 @@ impl Shell {
 
     pub fn handle(&mut self, now_ms: u64, input: Input) -> Vec<Effect> {
         self.now_ms = now_ms;
-        let effects = self.dispatch(input);
-        for effect in &effects {
-            match effect {
-                Effect::MapMenu => self.menu_mapped = true,
-                Effect::UnmapMenu => self.menu_mapped = false,
-                _ => {}
+        let mut effects = self.dispatch(input);
+        let menu_wanted =
+            matches!(self.screen, Screen::HomeMenu { .. }) || self.menu_until.is_some();
+        if menu_wanted != self.menu_mapped {
+            self.menu_mapped = menu_wanted;
+            // The menu maps before anything else, so HOME answers at once.
+            if menu_wanted {
+                effects.insert(0, Effect::MapMenu);
+            } else {
+                effects.push(Effect::UnmapMenu);
             }
         }
         // A key held when the shell's window loses keyboard focus is never
@@ -510,10 +544,7 @@ impl Shell {
             }
             Input::Foreground(foreground) => self.foreground_changed(foreground),
             Input::GameMapped(instance) => self.game_mapped(instance),
-            Input::GameGone(instance) => {
-                self.mapped.remove(&instance);
-                Vec::new()
-            }
+            Input::GameGone(instance) => self.game_gone(instance),
             Input::Recovered(recovered) => {
                 self.recovering = false;
                 self.recovered = recovered;
@@ -545,7 +576,7 @@ impl Shell {
             self.held = Some(Held {
                 direction,
                 pressed_ms: self.now_ms,
-                next_ms: self.now_ms + REPEAT_DELAY_MS,
+                next_ms: Some(self.now_ms + REPEAT_DELAY_MS),
             });
         }
         self.act(action, false)
@@ -594,13 +625,21 @@ impl Shell {
     fn tick(&mut self) -> Vec<Effect> {
         self.notices.expire(self.now_ms);
         if let Screen::Launching {
+            game,
             spinner_at,
-            spinner,
+            spinner: spinner @ false,
             ..
         } = &mut self.screen
             && self.now_ms >= *spinner_at
         {
             *spinner = true;
+            self.spinner_shown = Some(SpinnerShown {
+                game: *game,
+                since_ms: self.now_ms,
+            });
+        }
+        if self.spinner_game().is_none() {
+            self.spinner_shown = None;
         }
         self.repeat()
     }
@@ -608,11 +647,14 @@ impl Shell {
     /// Repeats a held direction at most once per tick: after a stall, the
     /// focus does not jump by the missed repeats.
     fn repeat(&mut self) -> Vec<Effect> {
-        let Some(held) = self.held.filter(|held| held.next_ms <= self.now_ms) else {
+        let Some(held) = self
+            .held
+            .filter(|held| held.next_ms.is_some_and(|next| next <= self.now_ms))
+        else {
             return Vec::new();
         };
         self.held = Some(Held {
-            next_ms: self.now_ms + held.interval_at(self.now_ms),
+            next_ms: Some(self.now_ms + held.interval_at(self.now_ms)),
             ..held
         });
         let action = match held.direction {
@@ -640,9 +682,15 @@ impl Shell {
         }
     }
 
-    /// The edge feedback for a move that cannot happen; a held direction
-    /// stops at the edge without repeating it.
-    fn boundary(direction: Direction, repeat: bool) -> Vec<Effect> {
+    /// The edge feedback for a move that cannot happen, or for a press with
+    /// nothing to do. A held direction stops at the edge: it does not repeat
+    /// the feedback, and nothing repeats it until it is pressed again.
+    fn boundary(&mut self, direction: Option<Direction>, repeat: bool) -> Vec<Effect> {
+        if let Some(held) = &mut self.held
+            && Some(held.direction) == direction
+        {
+            held.next_ms = None;
+        }
         if repeat {
             Vec::new()
         } else {
@@ -659,7 +707,7 @@ impl Shell {
             return if moved {
                 Vec::new()
             } else {
-                Self::boundary(direction, repeat)
+                self.boundary(Some(direction), repeat)
             };
         }
         match (self.home.view, self.home.row, action) {
@@ -679,6 +727,7 @@ impl Shell {
                 }
                 Vec::new()
             }
+            (HomeView::Recent, HomeRow::Games, Action::Back) => self.boundary(None, false),
             (HomeView::Recent, HomeRow::System, Action::Back) => {
                 self.home.row = HomeRow::Games;
                 Vec::new()
@@ -711,7 +760,13 @@ impl Shell {
             self.launch(game);
             return Vec::new();
         }
-        if session.game == game {
+        let open = session.game;
+        if self.shown_instance().is_none() {
+            // The open game lost its toplevel and can never show again: it
+            // is replaced without asking.
+            return self.switch_to(game);
+        }
+        if open == game {
             return self.resume_from_home();
         }
         self.screen = Screen::Home {
@@ -727,7 +782,6 @@ impl Shell {
             spinner: false,
             home_pressed: false,
         };
-        self.launch_view = Some(game);
     }
 
     fn start(&mut self, game: usize) -> Vec<Effect> {
@@ -743,17 +797,23 @@ impl Shell {
     /// The suspended game shows first and resumes once it is in front: a
     /// game is never hidden while running.
     fn resume_from_home(&mut self) -> Vec<Effect> {
-        let Some(instance) = self
-            .session
-            .as_ref()
-            .and_then(|session| session.instance.clone())
-        else {
+        let Some(instance) = self.shown_instance() else {
             return Vec::new();
         };
         self.screen = Screen::Playing;
         let mut effects = self.wait_for(Some(instance.clone()), vec![Effect::ResumeGame]);
-        effects.push(Effect::ShowGame { instance });
+        effects.push(self.show_game(instance));
         effects
+    }
+
+    /// Asks for a game to come to the front. A menu waiting for another
+    /// foreground waits for this one instead: the compositor may never
+    /// report a foreground it was asked for and then left.
+    fn show_game(&mut self, instance: String) -> Effect {
+        if self.menu_until.is_some() {
+            self.menu_until = Some(Some(instance.clone()));
+        }
+        Effect::ShowGame { instance }
     }
 
     fn act_dialog(&mut self, action: Action, repeat: bool) -> Vec<Effect> {
@@ -782,7 +842,7 @@ impl Shell {
                 _ => self.open_menu_over_home(),
             },
             (_, _) => match action.direction() {
-                Some(direction) => Self::boundary(direction, repeat),
+                Some(direction) => self.boundary(Some(direction), repeat),
                 None => Vec::new(),
             },
         }
@@ -867,12 +927,12 @@ impl Shell {
                     }
                     None => action
                         .direction()
-                        .map(|direction| Self::boundary(direction, repeat))
+                        .map(|direction| self.boundary(Some(direction), repeat))
                         .unwrap_or_default(),
                 }
             }
-            Action::Left => Self::boundary(Direction::Left, repeat),
-            Action::Right => Self::boundary(Direction::Right, repeat),
+            Action::Left => self.boundary(Some(Direction::Left), repeat),
+            Action::Right => self.boundary(Some(Direction::Right), repeat),
             Action::Back | Action::Guide | Action::Quick => self.close_menu(over),
             Action::Accept => match index.map(|_| self.menu_entry) {
                 Some(MenuEntry::Resume) => self.resume_from_menu(over),
@@ -889,7 +949,7 @@ impl Shell {
         }
     }
 
-    /// HOME over home maps the menu over it, dialog included.
+    /// HOME over home opens the menu over it, dialog included.
     fn open_menu_over_home(&mut self) -> Vec<Effect> {
         let Screen::Home { dialog } = self.screen else {
             return Vec::new();
@@ -899,25 +959,27 @@ impl Shell {
             over: MenuOver::Home { dialog },
             dialog: None,
         };
-        vec![Effect::MapMenu]
+        Vec::new()
     }
 
-    /// HOME during play: the menu maps first, so HOME answers at once. A
-    /// game shown but not yet resumed stays paused.
+    /// HOME during play: the menu opens over the game, which pauses. A game
+    /// shown but not yet resumed stays paused.
     fn pause_to_menu(&mut self) -> Vec<Effect> {
         self.menu_entry = MenuEntry::Resume;
         self.screen = Screen::MENU_OVER_GAME;
-        let mut effects = vec![Effect::MapMenu];
-        let resume_pending = self
-            .wait
-            .as_ref()
-            .is_some_and(|wait| wait.effects.contains(&Effect::ResumeGame));
-        if resume_pending {
+        if self.resume_pending() {
             self.wait = None;
+            Vec::new()
         } else {
-            effects.push(Effect::PauseGame);
+            vec![Effect::PauseGame]
         }
-        effects
+    }
+
+    /// Whether a resume waits for the game to come to the front.
+    fn resume_pending(&self) -> bool {
+        self.wait
+            .as_ref()
+            .is_some_and(|wait| wait.effects.contains(&Effect::ResumeGame))
     }
 
     /// B, HOME or `quick` in the menu: the game under it resumes, or the
@@ -926,47 +988,49 @@ impl Shell {
         match over {
             MenuOver::Game => {
                 self.screen = Screen::Playing;
-                vec![Effect::ResumeGame, Effect::UnmapMenu]
+                vec![Effect::ResumeGame]
             }
             MenuOver::Home { dialog } => {
                 self.screen = Screen::Home { dialog };
-                vec![Effect::UnmapMenu]
+                Vec::new()
             }
         }
     }
 
     /// Over home, the game shows first and resumes once in front, and the
-    /// menu leaves with home.
+    /// menu leaves when it is.
     fn resume_from_menu(&mut self, over: MenuOver) -> Vec<Effect> {
-        let instance = self
-            .session
-            .as_ref()
-            .and_then(|session| session.instance.clone());
-        match (over, instance) {
+        match (over, self.shown_instance()) {
             (MenuOver::Game, _) => self.close_menu(over),
             (MenuOver::Home { .. }, Some(instance)) => {
                 self.screen = Screen::Playing;
-                let mut effects = self.wait_for(
-                    Some(instance.clone()),
-                    vec![Effect::ResumeGame, Effect::UnmapMenu],
-                );
-                effects.push(Effect::ShowGame { instance });
+                self.menu_until = Some(Some(instance.clone()));
+                let mut effects = self.wait_for(Some(instance.clone()), vec![Effect::ResumeGame]);
+                effects.push(self.show_game(instance));
                 effects
             }
             (MenuOver::Home { .. }, None) => Vec::new(),
         }
     }
 
-    /// The game stays paused, first in the recent row and focused.
+    /// The suspended game's instance, while it has a toplevel to show.
+    fn shown_instance(&self) -> Option<String> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.instance.clone())
+            .filter(|instance| self.mapped.contains(instance))
+    }
+
+    /// The game stays paused, first in the recent row and focused; over the
+    /// game, the menu leaves once home is in front.
     fn menu_home(&mut self, over: MenuOver) -> Vec<Effect> {
         self.enter_home(0);
         match over {
             MenuOver::Game => {
-                let mut effects = self.wait_for(None, vec![Effect::UnmapMenu]);
-                effects.push(Effect::ShowHome);
-                effects
+                self.menu_until = Some(None);
+                vec![Effect::ShowHome]
             }
-            MenuOver::Home { .. } => vec![Effect::UnmapMenu],
+            MenuOver::Home { .. } => Vec::new(),
         }
     }
 
@@ -980,13 +1044,14 @@ impl Shell {
         match over {
             MenuOver::Game => {
                 self.enter_home(0);
-                let mut effects = self.wait_for(None, vec![Effect::UnmapMenu, Effect::StopGame]);
+                self.menu_until = Some(None);
+                let mut effects = self.wait_for(None, vec![Effect::StopGame]);
                 effects.push(Effect::ShowHome);
                 effects
             }
             MenuOver::Home { .. } => {
                 self.screen = Screen::HOME;
-                vec![Effect::UnmapMenu, Effect::StopGame]
+                vec![Effect::StopGame]
             }
         }
     }
@@ -994,7 +1059,6 @@ impl Shell {
     fn enter_home(&mut self, recent_focus: usize) {
         self.screen = Screen::HOME;
         self.home.show_recent(recent_focus);
-        self.launch_view = None;
     }
 
     /// Holds `effects` until the compositor reports `foreground`. A wait it
@@ -1024,15 +1088,44 @@ impl Shell {
                     .unwrap_or_default(),
             );
         } else if foreground.is_none() && self.wait.is_none() && self.screen.shows_the_game() {
-            // Home came to the front without the shell asking: the game
-            // disconnected, and its exit report follows. While a game is
-            // awaited, home may still be reported from an earlier request;
-            // if that game is gone, its exit report ends the wait.
-            self.wait = None;
-            self.enter_home(0);
-            effects.extend(self.unmap_menu());
+            // Home came to the front without the shell asking. While a game
+            // is awaited, home may still be reported from an earlier
+            // request; if that game is gone, `GameGone` ends the wait.
+            effects.extend(self.game_hidden());
+        }
+        if self.menu_until.as_ref() == Some(&foreground) {
+            self.menu_until = None;
         }
         effects
+    }
+
+    fn game_gone(&mut self, instance: String) -> Vec<Effect> {
+        self.mapped.remove(&instance);
+        let is_session = self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.instance.as_ref() == Some(&instance));
+        if is_session && self.screen.shows_the_game() {
+            self.game_hidden()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The game in front, or awaited in front, went behind home without
+    /// the shell asking: its toplevel is gone, or the compositor showed
+    /// home. Home shows with the game suspended; a game that was running is
+    /// paused, so it never runs hidden, and a pending resume is dropped.
+    fn game_hidden(&mut self) -> Vec<Effect> {
+        let running = self.screen == Screen::Playing && !self.resume_pending();
+        self.wait = None;
+        self.menu_until = None;
+        self.enter_home(0);
+        if running {
+            vec![Effect::PauseGame]
+        } else {
+            Vec::new()
+        }
     }
 
     fn game_mapped(&mut self, instance: String) -> Vec<Effect> {
@@ -1081,12 +1174,12 @@ impl Shell {
         else {
             return Vec::new();
         };
-        let mut effects = vec![Effect::ShowGame { instance }];
+        let mut effects = vec![self.show_game(instance)];
         effects.extend(self.shown());
         if home_pressed {
             self.menu_entry = MenuEntry::Resume;
             self.screen = Screen::MENU_OVER_GAME;
-            effects.extend([Effect::MapMenu, Effect::PauseGame]);
+            effects.push(Effect::PauseGame);
         } else {
             self.screen = Screen::Playing;
         }
@@ -1137,7 +1230,6 @@ impl Shell {
             (true, true) => {
                 self.menu_entry = MenuEntry::Resume;
                 self.screen = Screen::MENU_OVER_GAME;
-                effects.push(Effect::MapMenu);
             }
             (false, true) => self.enter_home(0),
             (false, false) => {
@@ -1177,16 +1269,13 @@ impl Shell {
             return Vec::new();
         };
         let launching = self.is_launching(session.game);
-        // What waited for the foreground still runs, apart from game
-        // effects: the game is gone.
-        let mut effects: Vec<Effect> = self
-            .wait
-            .take()
-            .map(|wait| wait.effects)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|effect| !effect.concerns_the_game())
-            .collect();
+        // Nothing waits for a game that is gone, and it will not come to the
+        // front.
+        self.wait = None;
+        if matches!(self.menu_until, Some(Some(_))) {
+            self.menu_until = None;
+        }
+        let mut effects = Vec::new();
         match session.stopping {
             Some(AfterStop::Start(next)) => effects.extend(self.begin(next)),
             Some(AfterStop::Home) => {}
@@ -1218,10 +1307,6 @@ impl Shell {
             }
             Screen::Launching { .. } | Screen::Playing | Screen::HomeMenu { .. } => {}
         }
-        let menu_stays = matches!(self.screen, Screen::HomeMenu { .. });
-        if self.menu_mapped && !menu_stays && !effects.contains(&Effect::UnmapMenu) {
-            effects.push(Effect::UnmapMenu);
-        }
         effects
     }
 
@@ -1238,21 +1323,13 @@ impl Shell {
         session.stopping = Some(AfterStop::Home);
         self.notices
             .push(NoticeKind::Unresponsive, session.game, self.now_ms);
-        let mut effects: Vec<Effect> = self
-            .wait
-            .take()
-            .map(|wait| wait.effects)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|effect| !effect.concerns_the_game())
-            .collect();
+        self.wait = None;
+        self.menu_until = None;
+        let mut effects = Vec::new();
         if self.foreground != Some(None) {
             effects.push(Effect::ShowHome);
         }
         self.enter_home(0);
-        if self.menu_mapped && !effects.contains(&Effect::UnmapMenu) {
-            effects.push(Effect::UnmapMenu);
-        }
         effects.push(Effect::StopGame);
         effects
     }
@@ -1271,13 +1348,5 @@ impl Shell {
             self.enter_home(self.home.recent_focus);
         }
         Vec::new()
-    }
-
-    fn unmap_menu(&self) -> Vec<Effect> {
-        if self.menu_mapped {
-            vec![Effect::UnmapMenu]
-        } else {
-            Vec::new()
-        }
     }
 }
