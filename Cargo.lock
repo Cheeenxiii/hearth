@@ -1314,6 +1314,17 @@ dependencies = [
  "clap",
  "evdev",
  "rustix 1.1.6",
+ "serde_json",
+]
+
+[[package]]
+name = "hearth-test-library"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hearth-games",
+ "hearth-library",
 ]
 
 [[package]]

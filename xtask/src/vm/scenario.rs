@@ -50,10 +50,29 @@ pub const FAILURE_UNIT: &str = "hearth-vm-failure.service";
 /// machine restarts.
 const RESTARTED_BOOTS: usize = 2;
 
-/// System unit of the controller scenario, which replays a recording through a virtual
-/// gamepad, and the `SYSLOG_IDENTIFIER` it logs under.
+/// System unit of the scenarios that drive the console with a virtual gamepad, and the
+/// `SYSLOG_IDENTIFIER` it logs under.
 pub const GAMEPAD_UNIT: &str = "hearth-vm-gamepad.service";
 const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
+
+/// `SYSLOG_IDENTIFIER`s of the shell and of the game host, and what they log as a game
+/// starts, comes back to the front, and as the game host writes its save on its way out.
+const SHELL_IDENTIFIER: &str = "hearth-shell";
+const ENGINE_IDENTIFIER: &str = "hearth-emu";
+const GAME_LAUNCHED: &str = "game launched";
+const GAME_RESUMED: &str = "game resumed";
+const ENGINE_STARTING: &str = "starting";
+const ENGINE_EXITING: &str = "save written; exiting";
+
+/// Prefix of the transient user units of games.
+const GAME_UNIT_PREFIX: &str = "hearth-game-";
+
+/// What logind logs when the power key is held past its long press.
+const LOGIND_IDENTIFIER: &str = "systemd-logind";
+const POWER_KEY_LONG_PRESS: &str = "Power key pressed long.";
+
+/// Trips from the game to home and back in the round trips scenario.
+pub const ROUND_TRIPS: u32 = 50;
 
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
@@ -92,6 +111,16 @@ pub enum Scenario {
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
     Games,
+    /// From home, with a gamepad alone, the first game of the library starts and is played
+    /// for ten minutes with replayed input; then the power key is held, and the game writes
+    /// its save as the console powers off.
+    Play,
+    /// As `play`, but instead of playing, the player goes from the game to home and back
+    /// fifty times; the same game process carries on throughout.
+    RoundTrips,
+    /// As `play`, but the shell is killed during play: the game carries on, the shell comes
+    /// back once, and the player goes to home and back through it.
+    ShellKilled,
 }
 
 impl Scenario {
@@ -105,7 +134,15 @@ impl Scenario {
             Self::Controller => "controller",
             Self::Services => "services",
             Self::Games => "games",
+            Self::Play => "play",
+            Self::RoundTrips => "round-trips",
+            Self::ShellKilled => "shell-killed",
         }
+    }
+
+    /// Whether the scenario plays a game until the console powers off.
+    pub fn plays(self) -> bool {
+        matches!(self, Self::Play | Self::RoundTrips | Self::ShellKilled)
     }
 
     /// Whether every boot of the scenario ends before the session, so that the guest
@@ -171,6 +208,92 @@ pub struct Observations {
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
+    pub play: Play,
+}
+
+/// What the shell, the game host and logind reported of play.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Play {
+    pub games_launched: u32,
+    pub games_resumed: u32,
+    /// Game host processes that started, in order.
+    pub engines: Vec<u32>,
+    /// Game host processes that wrote their save and exited before the power key was
+    /// held, then after it.
+    pub exits_in_play: Vec<u32>,
+    pub exits_at_power_off: Vec<u32>,
+    /// logind saw the power key held past its long press.
+    pub power_off: bool,
+    /// A game unit failed.
+    pub game_unit_failed: bool,
+}
+
+impl Play {
+    fn record(&mut self, entry: &Entry) -> bool {
+        let identifier = entry.text("SYSLOG_IDENTIFIER");
+        let message = entry.text("MESSAGE");
+        let pid = entry.text("_PID").and_then(|pid| pid.parse::<u32>().ok());
+        match (identifier, message) {
+            (Some(SHELL_IDENTIFIER), Some(GAME_LAUNCHED)) => self.games_launched += 1,
+            (Some(SHELL_IDENTIFIER), Some(GAME_RESUMED)) => self.games_resumed += 1,
+            (Some(ENGINE_IDENTIFIER), Some(ENGINE_STARTING)) => self.engines.extend(pid),
+            (Some(ENGINE_IDENTIFIER), Some(ENGINE_EXITING)) => {
+                let exits = if self.power_off {
+                    &mut self.exits_at_power_off
+                } else {
+                    &mut self.exits_in_play
+                };
+                exits.extend(pid);
+            }
+            (Some(LOGIND_IDENTIFIER), Some(POWER_KEY_LONG_PRESS)) => self.power_off = true,
+            _ => {
+                let game_unit = entry
+                    .text("USER_UNIT")
+                    .is_some_and(|unit| unit.starts_with(GAME_UNIT_PREFIX));
+                if !(game_unit && entry.text("MESSAGE_ID") == Some(UNIT_FAILED_MESSAGE_ID)) {
+                    return false;
+                }
+                self.game_unit_failed = true;
+            }
+        }
+        true
+    }
+
+    /// Fails on what must not happen during play: a failed game unit, a game host that
+    /// exited, or more than one game host.
+    fn failure(&self) -> Option<String> {
+        if self.game_unit_failed {
+            return Some("a game unit failed".to_owned());
+        }
+        if let Some(pid) = self.exits_in_play.first() {
+            return Some(format!("game host {pid} exited during play"));
+        }
+        (self.engines.len() > 1).then(|| {
+            format!(
+                "{} game host processes started, expected one",
+                self.engines.len()
+            )
+        })
+    }
+
+    /// Checks, once the guest powered off, that the one game host wrote its save and
+    /// exited after the power key was held.
+    pub fn check_power_off(&self) -> Option<String> {
+        if let Some(failure) = self.failure() {
+            return Some(failure);
+        }
+        if !self.power_off {
+            return Some("logind did not report the power key's long press".to_owned());
+        }
+        match (self.engines.as_slice(), self.exits_at_power_off.as_slice()) {
+            ([engine], [exited]) if engine == exited => None,
+            _ => Some(format!(
+                "the game host did not write its save as the console powered off: \
+                 started {:?}, exited {:?}",
+                self.engines, self.exits_at_power_off
+            )),
+        }
+    }
 }
 
 /// What the user manager reported of a `Type=notify` user unit.
@@ -331,6 +454,7 @@ impl Observations {
                 GamepadEvent::Done => self.gamepad.done = true,
                 GamepadEvent::Failed => self.gamepad.failed = true,
             }
+        } else if self.play.record(entry) {
         } else if let Some(finished) = services_end(entry) {
             self.services.get_or_insert(finished);
         } else if let Some(message) = games_check_message(entry) {
@@ -445,29 +569,41 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
                 _ => Verdict::Pending,
             },
         },
-        Scenario::Boot => {
-            if let Some(core_dump) = observations.core_dumps.first() {
-                return Verdict::Failed(format!(
-                    "compositor process {} dumped core",
-                    core_dump.pid
-                ));
+        Scenario::Boot => session(observations, &complete, processes, 1),
+        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+            if observations.gamepad.failed {
+                return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
-            let (compositor, shell) = (&observations.compositor_unit, &observations.shell_unit);
-            for (unit, events) in [(COMPOSITOR_UNIT, compositor), (SHELL_UNIT, shell)] {
-                if events.failures > 0 || events.restarts > 0 {
-                    return Verdict::Failed(format!("{unit} failed or restarted"));
-                }
-                if events.starts > 1 {
-                    return Verdict::Failed(format!("{unit} started more than once"));
-                }
+            let play = &observations.play;
+            if let Some(failure) = play.failure() {
+                return Verdict::Failed(failure);
             }
-            if processes > 1 {
-                return Verdict::Failed("the compositor started more than once".to_owned());
+            if play.games_launched > 1 {
+                return Verdict::Failed("the game was launched more than once".to_owned());
             }
-            if complete.is_empty() || compositor.starts == 0 || shell.starts == 0 {
-                Verdict::Pending
+            let shell_starts = if scenario == Scenario::ShellKilled {
+                2
             } else {
-                Verdict::Passed
+                1
+            };
+            match session(observations, &complete, processes, shell_starts) {
+                Verdict::Passed => {
+                    let resumed = match scenario {
+                        Scenario::RoundTrips => ROUND_TRIPS,
+                        Scenario::ShellKilled => 1,
+                        _ => 0,
+                    };
+                    if observations.gamepad.done
+                        && play.games_launched == 1
+                        && play.engines.len() == 1
+                        && play.games_resumed >= resumed
+                    {
+                        Verdict::Passed
+                    } else {
+                        Verdict::Pending
+                    }
+                }
+                other => other,
             }
         }
         Scenario::InitrdFailure | Scenario::SystemFailure | Scenario::Rescue => {
@@ -524,6 +660,48 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
                 _ => Verdict::Failed("the compositor dumped core more than once".to_owned()),
             }
         }
+    }
+}
+
+/// Decides a session in which one compositor process showed every output and started
+/// once, and the shell started `shell_starts` times, each start after the first following
+/// one failure and one restart; nothing else may fail, restart or dump core.
+fn session(
+    observations: &Observations,
+    complete: &[u32],
+    processes: usize,
+    shell_starts: u32,
+) -> Verdict {
+    if let Some(core_dump) = observations.core_dumps.first() {
+        return Verdict::Failed(format!("compositor process {} dumped core", core_dump.pid));
+    }
+    let (compositor, shell) = (&observations.compositor_unit, &observations.shell_unit);
+    for (unit, events, starts) in [
+        (COMPOSITOR_UNIT, compositor, 1),
+        (SHELL_UNIT, shell, shell_starts),
+    ] {
+        if events.failures >= starts || events.restarts >= starts {
+            return Verdict::Failed(format!("{unit} failed or restarted"));
+        }
+        if events.starts > starts {
+            return Verdict::Failed(format!("{unit} started more than {}", times(starts)));
+        }
+    }
+    if processes > 1 {
+        return Verdict::Failed("the compositor started more than once".to_owned());
+    }
+    if complete.is_empty() || compositor.starts == 0 || shell.starts < shell_starts {
+        Verdict::Pending
+    } else {
+        Verdict::Passed
+    }
+}
+
+fn times(count: u32) -> String {
+    match count {
+        1 => "once".to_owned(),
+        2 => "twice".to_owned(),
+        _ => format!("{count} times"),
     }
 }
 
@@ -647,7 +825,7 @@ enum GamepadEvent {
 fn gamepad_event(entry: &Entry) -> Option<GamepadEvent> {
     if entry.text("_SYSTEMD_UNIT") == Some(GAMEPAD_UNIT)
         && entry.text("SYSLOG_IDENTIFIER") == Some(GAMEPAD_IDENTIFIER)
-        && entry.text("MESSAGE") == Some("replay done")
+        && entry.text("MESSAGE") == Some("done")
     {
         return Some(GamepadEvent::Done);
     }
@@ -1183,7 +1361,7 @@ mod tests {
         entry(&[
             ("_SYSTEMD_UNIT", GAMEPAD_UNIT),
             ("SYSLOG_IDENTIFIER", GAMEPAD_IDENTIFIER),
-            ("MESSAGE", "replay done"),
+            ("MESSAGE", "done"),
         ])
     }
 
@@ -1366,6 +1544,143 @@ mod tests {
                 compositor_dump(P2)
             ]),
             Verdict::Failed(reason) if reason.contains("more than once")
+        ));
+    }
+
+    fn logged(identifier: &str, pid: &str, message: &str) -> Entry {
+        entry(&[
+            ("SYSLOG_IDENTIFIER", identifier),
+            ("_PID", pid),
+            ("MESSAGE", message),
+        ])
+    }
+
+    const ENGINE: &str = "1200";
+
+    fn launched() -> Entry {
+        logged(SHELL_IDENTIFIER, "700", GAME_LAUNCHED)
+    }
+
+    fn resumed() -> Entry {
+        logged(SHELL_IDENTIFIER, "700", GAME_RESUMED)
+    }
+
+    fn engine(message: &str) -> Entry {
+        logged(ENGINE_IDENTIFIER, ENGINE, message)
+    }
+
+    fn long_press() -> Entry {
+        logged(LOGIND_IDENTIFIER, "400", POWER_KEY_LONG_PRESS)
+    }
+
+    /// A session that started the game and drove it to the end.
+    fn played(extra: Vec<Entry>) -> Vec<Entry> {
+        let mut entries = after_boot(vec![launched(), engine(ENGINE_STARTING)]);
+        entries.extend(extra);
+        entries
+    }
+
+    fn verdict(scenario: Scenario, entries: &[Entry]) -> Verdict {
+        evaluate(scenario, &outputs(), &observe(entries))
+    }
+
+    #[test]
+    fn play_passes_once_the_driver_is_done_with_one_game_host() {
+        assert_eq!(verdict(Scenario::Play, &played(vec![])), Verdict::Pending);
+        assert_eq!(
+            verdict(Scenario::Play, &played(vec![gamepad_done()])),
+            Verdict::Passed
+        );
+        assert_eq!(
+            verdict(Scenario::Play, &after_boot(vec![gamepad_done()])),
+            Verdict::Pending
+        );
+    }
+
+    #[test]
+    fn play_fails_on_an_exit_a_second_game_host_or_a_failed_game_unit() {
+        let second = logged(ENGINE_IDENTIFIER, "1300", ENGINE_STARTING);
+        let failed_unit = unit_event(
+            "hearth-game-0123456789abcdef0123456789abcdef.service",
+            UNIT_FAILED_MESSAGE_ID,
+            "",
+        );
+        for (extra, reason) in [
+            (engine(ENGINE_EXITING), "exited during play"),
+            (second, "2 game host processes"),
+            (failed_unit, "a game unit failed"),
+            (launched(), "launched more than once"),
+        ] {
+            assert!(matches!(
+                verdict(Scenario::Play, &played(vec![extra])),
+                Verdict::Failed(failure) if failure.contains(reason)
+            ));
+        }
+    }
+
+    #[test]
+    fn the_game_host_must_write_its_save_at_power_off() {
+        let at_power_off = observe(&played(vec![
+            gamepad_done(),
+            long_press(),
+            engine(ENGINE_EXITING),
+        ]));
+        assert_eq!(at_power_off.play.check_power_off(), None);
+        assert_eq!(
+            verdict(
+                Scenario::Play,
+                &played(vec![gamepad_done(), long_press(), engine(ENGINE_EXITING)])
+            ),
+            Verdict::Passed
+        );
+        let never_exited = observe(&played(vec![gamepad_done(), long_press()]));
+        assert!(never_exited.play.check_power_off().is_some());
+        let no_long_press = observe(&played(vec![gamepad_done()]));
+        assert!(no_long_press.play.check_power_off().is_some());
+    }
+
+    #[test]
+    fn round_trips_need_every_resume() {
+        let trips = |resumes: u32| {
+            let mut entries: Vec<Entry> = (0..resumes).map(|_| resumed()).collect();
+            entries.push(gamepad_done());
+            played(entries)
+        };
+        assert_eq!(
+            verdict(Scenario::RoundTrips, &trips(ROUND_TRIPS - 1)),
+            Verdict::Pending
+        );
+        assert_eq!(
+            verdict(Scenario::RoundTrips, &trips(ROUND_TRIPS)),
+            Verdict::Passed
+        );
+    }
+
+    #[test]
+    fn shell_killed_needs_the_shell_back_once() {
+        let killed = |extra: Vec<Entry>| {
+            let mut entries = vec![shell_failed(), shell_restarted(), resumed(), gamepad_done()];
+            entries.extend(extra);
+            played(entries)
+        };
+        assert_eq!(
+            verdict(Scenario::ShellKilled, &killed(vec![])),
+            Verdict::Pending
+        );
+        assert_eq!(
+            verdict(Scenario::ShellKilled, &killed(vec![shell_started()])),
+            Verdict::Passed
+        );
+        assert!(matches!(
+            verdict(
+                Scenario::ShellKilled,
+                &killed(vec![shell_started(), shell_failed(), shell_restarted()])
+            ),
+            Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
+        ));
+        assert!(matches!(
+            verdict(Scenario::Play, &played(vec![shell_failed()])),
+            Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
         ));
     }
 }

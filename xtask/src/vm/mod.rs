@@ -231,6 +231,9 @@ struct Summary<'a> {
     boots: &'a [Boot],
     /// Controllers the compositor saw connected.
     controllers_connected: u32,
+    /// What the shell, the game host and logind reported of play, in scenarios that play.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    play: Option<&'a scenario::Play>,
     passed: bool,
     failure: Option<String>,
 }
@@ -420,7 +423,13 @@ pub fn run(args: &Args) -> Result<()> {
         Verdict::Passed if args.scenario.ends_before_session() => None,
         Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
         Verdict::Passed => check_screenshots(&results, &outputs)
-            .or_else(|| check_collected(&results, &observations.core_dumps)),
+            .or_else(|| check_collected(&results, &observations.core_dumps))
+            .or_else(|| {
+                args.scenario
+                    .plays()
+                    .then(|| observations.play.check_power_off())
+                    .flatten()
+            }),
         Verdict::Failed(reason) => Some(reason),
         Verdict::Pending => Some("scenario did not complete".to_owned()),
     };
@@ -437,6 +446,7 @@ pub fn run(args: &Args) -> Result<()> {
         powered_off,
         boots: &observations.boots,
         controllers_connected: observations.controllers_connected,
+        play: args.scenario.plays().then_some(&observations.play),
         passed: failure.is_none(),
         failure,
     };

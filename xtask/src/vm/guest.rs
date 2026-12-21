@@ -7,7 +7,9 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
-use super::scenario::{FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_UNIT, SERVICES_UNIT, Scenario};
+use super::scenario::{
+    FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_UNIT, ROUND_TRIPS, SERVICES_UNIT, Scenario,
+};
 
 /// 9p mount tag of the results share exported by QEMU.
 pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
@@ -95,12 +97,25 @@ pub const GAMES_CHECK_BINARY: &str = "hearth-games-systemd";
 const GAMEPAD_BINARY: &str = "hearth-test-gamepad";
 const GAMEPAD_RECORDING: &str = "every-control.rec";
 
+/// Files the scenarios that play a game expect in the payload besides the virtual
+/// gamepad: the recording played in a loop, the tool that imports games into the
+/// library, built like the gamepad, and the games to import.
+const PLAY_RECORDING: &str = "play.rec";
+const LIBRARY_BINARY: &str = "hearth-test-library";
+pub const TEST_ROM: &str = "games/hearth-test.gba";
+
+/// Seconds of play in the play scenario.
+const PLAY_SECONDS: u32 = 600;
+
 /// The files `scenario` needs in the payload; a scenario that needs none takes no
 /// payload.
 pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
     match scenario {
         Scenario::Games => &[GAMES_CHECK_BINARY],
         Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
+        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+            &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
+        }
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -138,11 +153,37 @@ Type=oneshot
 ExecStart=/usr/bin/install -D --mode=0755 /run/payload/hearth-games-systemd /var/lib/hearth-vm/hearth-games-systemd
 ";
 
-/// System unit of the controller scenario: plugs a USB gamepad into the guest's dummy
-/// host controller once InputPlumber runs, and replays a recording through it.
-const GAMEPAD_UNIT_FILE: &str = "\
+/// System unit that imports the payload's games into the player's library, as the
+/// player, before the session starts.
+const LIBRARY_SERVICE: &str = "hearth-vm-library.service";
+
+const LIBRARY_SERVICE_UNIT: &str = "\
 [Unit]
-Description=Plug in a USB gamepad and replay a recording (VM controller scenario)
+Description=Import the VM test payload's games into the library
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/payload /var/lib/hearth
+Before=hearth-session.service
+
+[Service]
+Type=oneshot
+User=hearth
+ExecStart=/run/payload/hearth-test-library /run/payload/games
+";
+
+/// System unit of the scenarios that use a gamepad: plugs a USB gamepad into the guest's
+/// dummy host controller once InputPlumber runs, and replays a recording through it or
+/// drives the console with it. Play lasts minutes, so the start has no time limit.
+fn gamepad_unit(scenario: Scenario) -> String {
+    let mode = match scenario {
+        Scenario::Play => format!("play /run/payload/{PLAY_RECORDING} --seconds {PLAY_SECONDS}"),
+        Scenario::RoundTrips => format!("round-trips --count {ROUND_TRIPS}"),
+        Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
+        _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
+    };
+    format!(
+        "\
+[Unit]
+Description=Drive the console with a USB gamepad (VM {} scenario)
 ConditionPathExists=!/etc/initrd-release
 RequiresMountsFor=/run/payload /sys/kernel/config
 Wants=inputplumber.service
@@ -150,9 +191,13 @@ After=inputplumber.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=infinity
 ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
-ExecStart=/run/payload/hearth-test-gamepad /run/payload/every-control.rec
-";
+ExecStart=/run/payload/{GAMEPAD_BINARY} {mode}
+",
+        scenario.name()
+    )
+}
 
 /// User unit of the services scenario: does, as the shell will, what the player's session
 /// may do without a prompt, and checks that a USB drive cannot be mounted writable. It
@@ -246,7 +291,18 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
-                GAMEPAD_UNIT_FILE,
+                gamepad_unit(scenario),
+            ),
+        ]),
+        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{LIBRARY_SERVICE}"),
+                LIBRARY_SERVICE_UNIT,
+            ),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario),
             ),
         ]),
         Scenario::InitrdFailure | Scenario::SystemFailure => credentials.push(Credential::new(
@@ -293,6 +349,12 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         }
         Scenario::Controller => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
+        }
+        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={LIBRARY_SERVICE} systemd.wants={GAMEPAD_UNIT}"
+            );
         }
         Scenario::Boot | Scenario::Crash | Scenario::Services => {}
     }
@@ -455,9 +517,16 @@ mod tests {
         assert!(PAYLOAD_MOUNT_UNIT.contains(&format!("What={PAYLOAD_MOUNT_TAG}\n")));
         assert!(PAYLOAD_SERVICE_UNIT.contains(&format!("/run/payload/{GAMES_CHECK_BINARY} ")));
         assert!(services_unit().contains("\nWants=dev-disk-by\\x2dlabel-HEARTHUSB.device\n"));
-        assert!(GAMEPAD_UNIT_FILE.contains(&format!(
-            "ExecStart=/run/payload/{GAMEPAD_BINARY} /run/payload/{GAMEPAD_RECORDING}\n"
+        assert!(gamepad_unit(Scenario::Controller).contains(&format!(
+            "ExecStart=/run/payload/{GAMEPAD_BINARY} replay /run/payload/{GAMEPAD_RECORDING}\n"
         )));
+        assert!(gamepad_unit(Scenario::RoundTrips).contains(&format!(
+            "ExecStart=/run/payload/{GAMEPAD_BINARY} round-trips --count {ROUND_TRIPS}\n"
+        )));
+        assert!(LIBRARY_SERVICE_UNIT.contains(&format!(
+            "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/games\n"
+        )));
+        assert!(TEST_ROM.starts_with("games/"));
         assert!(
             GAMES_CHECK_UNIT_FILE.contains(&format!("SyslogIdentifier={GAMES_CHECK_IDENTIFIER}\n"))
         );
