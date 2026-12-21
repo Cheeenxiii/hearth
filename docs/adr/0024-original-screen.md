@@ -13,11 +13,13 @@ The free shaders of the emulation ecosystem are collected in [libretro/slang-sha
 
 | Shader | Use | Licence |
 |---|---|---|
-| crt-guest-advanced (full, HD and fast variants, NTSC passes) | television | GPL-2.0-or-later |
+| crt-guest-advanced (full, HD and fast variants) | television | GPL-2.0-or-later |
+| crt-guest-advanced NTSC encoding passes (`ntsc-pass1` to `ntsc-pass3`) | composite video | none stated |
+| cathode-retro | composite video signal and television, every file | MIT |
 | crt-lottes-fast | television, lowest cost | Unlicense |
 | crt-hyllian | television | MIT |
 | crt-beans, cathode-retro | television | MIT |
-| crt-royale | television | GPL-2.0-or-later |
+| crt-royale | television | GPL-2.0-or-later in some files, none stated in others (several passes, `bloom-approx`, `scanlines-horizontal-apply-mask`) |
 | crt-easymode, crt-aperture | television | "GPL" without a version |
 | Sony Megatron | television, HDR | none stated |
 | gba-color, gbc-color, nds-color, psp-color, dslite-color | handheld colours | public domain |
@@ -42,7 +44,7 @@ The game host owns the map from system id to screen, since it owns the picture. 
 
 | System | Screen | Rendering |
 |---|---|---|
-| `nes`, `snes`, `md` | NTSC television on composite video | crt-guest-advanced with its NTSC passes: composite blending, scanlines, phosphor mask, glow |
+| `nes`, `snes`, `md` | NTSC television on composite video | cathode-retro's composite signal (encode, artifacts, decode), then a television level from the ladder below |
 | `gba` | Game Boy Advance LCD, unlit | gba-color colours, LCD grid, response time |
 
 Later systems bring their row: Game Boy and Game Boy Color (authentic_gbc), DS and PSP (their colour shaders and grid), PlayStation and Nintendo 64 (television, composite). A system without a row draws "Original screen" as "Soft".
@@ -53,7 +55,17 @@ Composite blending is part of the television screen, not an option: the games of
 The game host settles the rendering once, before the game's first frame, and keeps it until the game ends: a look that changed during play would be a visible seam. It decides from three inputs:
 1. **Output pixels per game line**: the height of the drawn picture over the game's. A phosphor mask needs at least three output pixels per triad or it makes moiré; below that, the television keeps its scanlines, glow and composite blending and draws no mask. An LCD grid needs at least three output pixels per game pixel; below that, only the colours and the response time remain.
 2. **The output.** A connector named as a built-in panel (`eDP`, `DSI`, `LVDS`) is a screen seen from arm's length: scanlines are drawn softer. A mask is drawn aligned to subpixels only when the output reports a horizontal RGB or BGR order; otherwise each phosphor stripe spans at least two output pixels, so the subpixel order does not matter. A physical size of zero, or one that gives a pixel pitch outside 0.05 to 2 mm, is ignored. Size and subpixel order are taken in the panel's native orientation and turned by the output's transform.
-3. **The GPU.** Before the game is reported ready, the game host draws a few frames of each candidate level off screen and measures them with GPU timer queries. It keeps the richest level that takes less than a quarter of a frame: the full television, its HD variant, its fast variant, then crt-lottes-fast, which costs about as much as the plain picture. A GPU without timer queries gets the fast variant.
+3. **The GPU.** Before the game is reported ready, the game host draws a few frames of each candidate level off screen and measures them with GPU timer queries. It keeps the richest level that takes less than a quarter of a frame. A GPU without timer queries gets the fast level. Hearth runs on any hardware, so the ladder reaches as high as a desktop GPU allows; the player still makes one choice.
+
+| Level | Composite signal | Television |
+|---|---|---|
+| Reference | cathode-retro | cathode-retro's own screen: masks, screen texture, distortion-free |
+| Full | cathode-retro | crt-guest-advanced |
+| HD | cathode-retro | crt-guest-advanced HD |
+| Fast | cathode-retro | crt-guest-advanced fast |
+| Lightest | none | crt-lottes-fast, about the cost of the plain picture |
+
+The output the toplevel is on is the one its `wl_surface.enter` names; the compositor sends it when the game's first buffer is mapped, before the game is shown. The game host settles its rendering then, before it reports ready. Until the compositor sends `enter`, the game host takes the only output, or an unknown screen when there are several.
 
 Brightness: a mask darkens the picture. In SDR the mask strength and glow are set so that the picture's white stays close to the interface's white. HDR, which would restore the full brightness, waits for colour management in the compositor; it will come with its own record and needs only the output's image description from the compositor.
 
@@ -69,7 +81,8 @@ Level 2 captures the game's output on the headless engine for each value and eac
 - **Choosing per game or per system in settings**: one global choice, resolved per system by the game host, says the same thing without a screen per system.
 - **Adapting during play**: a look that changes mid-game is a seam.
 - **The compositor draws the effect**: the compositor does not see the game's own resolution or system, and ADR 0016 keeps everything inside the game's toplevel to the game host.
-- **crt-royale**: too heavy for a handheld PC GPU for its gain over crt-guest-advanced.
+- **crt-royale as the top level**: the level is welcome on strong GPUs, but several of its passes state no licence; cathode-retro, MIT throughout and a full simulation of the composite signal and the tube, takes that place.
+- **crt-guest-advanced's NTSC passes**: the passes that encode and decode the composite signal state no licence; cathode-retro's composite stage replaces them.
 - **Sony Megatron**: no licence is stated in its files; its idea of using HDR brightness is kept for the HDR record.
 
 ## Consequences
