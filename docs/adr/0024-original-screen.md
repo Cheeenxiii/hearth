@@ -1,0 +1,84 @@
+# 0024: "Original screen": the game host renders the screen each system was made for
+
+Status: accepted (2026-12-21). Amends [0016](0016-game-host-draws-around-the-picture.md): the setting "Sharpness" becomes "Picture", with a third value.
+
+## Context
+Games were drawn for the screens of their time. A home console's picture went through a cathode-ray television, usually by composite video, and its artists relied on it: scanlines round off pixels, the phosphor glow lights the dark, and the composite signal blends dithered patterns into transparency (waterfalls, shadows). A handheld's picture was a small LCD with its own colours, a visible pixel grid and slow pixels that blur what flickers. Shown as sharp squares on a modern panel, the same games look harsher than their authors intended.
+
+The project owner wants this rendering with few options, real quality, and automatic fit to the screen and to the machine's power, with no jargon. Hearth ships no art of its own; a shader is code that transforms the game's own picture, not art.
+
+[ADR 0016](0016-game-host-draws-around-the-picture.md) gives the game host everything inside the game's toplevel: scaling, filtering and what fills the bars. Its setting "Sharpness" (Sharp, Soft) already chooses how the game's pixels are drawn.
+
+The free shaders of the emulation ecosystem are collected in [libretro/slang-shaders](https://github.com/libretro/slang-shaders), which has no licence of its own: each file carries its own. Their headers, read on 2026-12-21:
+
+| Shader | Use | Licence |
+|---|---|---|
+| crt-guest-advanced (full, HD and fast variants, NTSC passes) | television | GPL-2.0-or-later |
+| crt-lottes-fast | television, lowest cost | Unlicense |
+| crt-hyllian | television | MIT |
+| crt-beans, cathode-retro | television | MIT |
+| crt-royale | television | GPL-2.0-or-later |
+| crt-easymode, crt-aperture | television | "GPL" without a version |
+| Sony Megatron | television, HDR | none stated |
+| gba-color, gbc-color, nds-color, psp-color, dslite-color | handheld colours | public domain |
+| authentic_gbc | Game Boy Color screen | CC0-1.0 |
+| lcd3x | handheld grid | public domain |
+| sameboy-lcd | handheld grid | MIT |
+| mGBA agb001, ags001 | Game Boy Advance screen, front-lit and back-lit | MPL-2.0 |
+| response-time | slow LCD pixels | GPL-2.0-or-later |
+| lcd-grid-v2 | handheld grid | none stated |
+
+The compositor renders SDR only and has no Wayland colour management. Its `wl_output` reports the physical size and the subpixel order the kernel gives: an eDP panel's own data, a television's EDID, which is often coarse or zero, and a subpixel order that is usually unknown for external displays. The output's name (`wl_output` version 4) names the connector.
+
+## Decision
+
+### What the player sees
+The setting "Sharpness" becomes "Picture", with three values: "Sharp", "Soft" and "Original screen". Help line: "Original screen shows each game as it looked on its console's own screen." No other setting is added, and no word of the rendering (shader, scanline, mask, grid) appears anywhere. The three values are exclusive ways to draw the same pixels, so one setting holds them; a separate switch would allow meaningless pairs. Like the other picture settings, a change applies to the paused game at once, so the player judges it on their own game. "Around the picture" and "Fill the screen" keep working with every value.
+
+The `{sharpness}` placeholder and the `Sharpness` property of `org.hearth.Game1` become `{picture}` and `Picture`, with values `sharp`, `soft` and `original`.
+
+### What "Original screen" is, per system
+The game host owns the map from system id to screen, since it owns the picture. v1:
+
+| System | Screen | Rendering |
+|---|---|---|
+| `nes`, `snes`, `md` | NTSC television on composite video | crt-guest-advanced with its NTSC passes: composite blending, scanlines, phosphor mask, glow |
+| `gba` | Game Boy Advance LCD, unlit | gba-color colours, LCD grid, response time |
+
+Later systems bring their row: Game Boy and Game Boy Color (authentic_gbc), DS and PSP (their colour shaders and grid), PlayStation and Nintendo 64 (television, composite). A system without a row draws "Original screen" as "Soft".
+
+Composite blending is part of the television screen, not an option: the games of these systems were drawn for it, and RGB-clean rendering is what "Sharp" and "Soft" already offer.
+
+### Fit to the screen and to the machine
+The game host settles the rendering once, before the game's first frame, and keeps it until the game ends: a look that changed during play would be a visible seam. It decides from three inputs:
+1. **Output pixels per game line**: the height of the drawn picture over the game's. A phosphor mask needs at least three output pixels per triad or it makes moiré; below that, the television keeps its scanlines, glow and composite blending and draws no mask. An LCD grid needs at least three output pixels per game pixel; below that, only the colours and the response time remain.
+2. **The output.** A connector named as a built-in panel (`eDP`, `DSI`, `LVDS`) is a screen seen from arm's length: scanlines are drawn softer. A mask is drawn aligned to subpixels only when the output reports a horizontal RGB or BGR order; otherwise each phosphor stripe spans at least two output pixels, so the subpixel order does not matter. A physical size of zero, or one that gives a pixel pitch outside 0.05 to 2 mm, is ignored. Size and subpixel order are taken in the panel's native orientation and turned by the output's transform.
+3. **The GPU.** Before the game is reported ready, the game host draws a few frames of each candidate level off screen and measures them with GPU timer queries. It keeps the richest level that takes less than a quarter of a frame: the full television, its HD variant, its fast variant, then crt-lottes-fast, which costs about as much as the plain picture. A GPU without timer queries gets the fast variant.
+
+Brightness: a mask darkens the picture. In SDR the mask strength and glow are set so that the picture's white stays close to the interface's white. HDR, which would restore the full brightness, waits for colour management in the compositor; it will come with its own record and needs only the output's image description from the compositor.
+
+### Code and licences
+The shaders are written for Vulkan (slang). `hearth-emu` draws with OpenGL ES 3, so each pass used is ported to GLSL ES, file by file, with its original copyright and licence kept in the file and recorded by REUSE. A ported shader is a derived work under its own licence; every licence above that is used is compatible with GPL-3.0-or-later. Shaders with no stated licence, or a GPL without a version, are not used. The rendering is a stage between the core's texture and the final draw, in the game host's GPU pipeline, with no copy through the CPU ([AGENTS.md](../../AGENTS.md), principle 8).
+
+### Tests
+Level 2 captures the game's output on the headless engine for each value and each screen: the television's scanline period matches the game's line height, the mask is absent below three output pixels per triad, the GBA grid appears at the expected scale, and the level chosen at start does not change during play. Level 1 tests the decision from its inputs (pixels per line, connector name, subpixel order, measured times). Hardware rendering and the thresholds are unverified until level 3 and a real device.
+
+## Alternatives rejected
+- **A list of filters, or settings per filter**: the project owner wants a minimal choice, and a list asks the player to judge rendering techniques.
+- **A separate "Classic screen" switch**: combinations with "Sharp" or "Soft" would mean nothing.
+- **Choosing per game or per system in settings**: one global choice, resolved per system by the game host, says the same thing without a screen per system.
+- **Adapting during play**: a look that changes mid-game is a seam.
+- **The compositor draws the effect**: the compositor does not see the game's own resolution or system, and ADR 0016 keeps everything inside the game's toplevel to the game host.
+- **crt-royale**: too heavy for a handheld PC GPU for its gain over crt-guest-advanced.
+- **Sony Megatron**: no licence is stated in its files; its idea of using HDR brightness is kept for the HDR record.
+
+## Consequences
+- `hearth-games`, the engine manifest and `org.hearth.Game1` rename sharpness to picture and gain the value `original`; the shell's setting is renamed.
+- `hearth-emu` gains a rendering stage, the ported shaders under `crates/hearth-emu/shaders/`, a start-up measurement of the GPU, and reads `wl_output` geometry, name and transform.
+- Start-up takes about 50 ms longer when "Original screen" is chosen.
+- The design documents (experience.md, content.md) change the setting's name, values and help line.
+
+## What would change this
+- Colour management in the compositor: HDR rendering of the television, in a new record.
+- A shader of the same quality at a lower cost, or a licence change upstream.
+- Level 3 or device captures showing the thresholds wrong: the numbers change, not the decision.
