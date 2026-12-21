@@ -69,7 +69,7 @@ pub struct Displays {
     /// Whether the shell object that exists has taken the output policy.
     policy_taken: bool,
     /// Displays that connected while no shell had the policy and could not
-    /// be lit, which the next change tries again.
+    /// be lit, which the next display that comes or goes has tried again.
     unlit: Vec<DisplayId>,
     /// Whether the last primary output was at level 0, or fading to it,
     /// when the last display went.
@@ -236,7 +236,9 @@ impl Hearth {
         for &id in &added {
             shell_protocol::send_display(self, id);
         }
-        added.append(&mut self.displays.unlit);
+        if changed {
+            added.append(&mut self.displays.unlit);
+        }
 
         let mut lit = Vec::new();
         let mut failed = Vec::new();
@@ -247,7 +249,7 @@ impl Hearth {
                 Err(id) => failed.push(id),
             }
         };
-        if !self.displays.policy_taken {
+        if changed && !self.displays.policy_taken {
             failed.retain(|id| added.contains(id));
             self.displays.unlit = failed;
         }

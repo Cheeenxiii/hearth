@@ -33,7 +33,10 @@ use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
 const SIZES: [(u32, u32); 4] = [(1280, 800), (1920, 1080), (2560, 1080), (1024, 768)];
-const OUTPUT: &str = "HDMI-A-1";
+const OUTPUT: &str = "eDP-1";
+/// The display connected while home shows, which home moves to and back.
+const DISPLAY: &str = "HDMI-A-1";
+const DISPLAY_SIZE: &str = "1920x1080";
 /// The Wayland socket the compositor creates in `XDG_RUNTIME_DIR`.
 const SOCKET_NAME: &str = "wayland-hearth";
 /// The interface language of the captures; its date is the design's.
@@ -127,8 +130,9 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Captures home, the scrolled recent row, the system row, the library
-    /// and the HOME menu, and returns what the layout checks found.
+    /// Captures home, home on a display while one is connected, the scrolled
+    /// recent row, the system row, the library and the HOME menu, and returns
+    /// what the layout checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -206,7 +210,7 @@ impl Session<'_> {
                 let path = self.out.join(format!("{}-{screen}.png", self.name));
                 let before = last.take();
                 let ready = |frame: &Frame| before.as_ref() != Some(frame) && shows(frame);
-                let frame = still_capture(&control, &path, &ready)
+                let frame = still_capture(&control, OUTPUT, &path, &ready)
                     .with_context(|| format!("waiting for {what}"))?;
                 last = Some(frame.clone());
                 Ok(frame)
@@ -222,6 +226,19 @@ impl Session<'_> {
         contract.read(&notify, &shell_log)?;
         failures.extend(contract.check());
         let at_home = contract;
+
+        command(&control, &format!("connect {DISPLAY}:{DISPLAY_SIZE}"))?;
+        let path = self.out.join(format!("{}-home-display.png", self.name));
+        let shows_home = |frame: &Frame| {
+            let layout = Home::new(frame);
+            layout.shows_home(frame) && layout.check_row(frame, 0, tiles).is_empty()
+        };
+        still_capture(&control, DISPLAY, &path, &shows_home)
+            .context("waiting for home on the display")?;
+        command(&control, &format!("disconnect {DISPLAY}"))?;
+        let path = self.out.join(format!("{}-home-back.png", self.name));
+        still_capture(&control, OUTPUT, &path, &shows_home)
+            .context("waiting for home back on the panel")?;
 
         plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
         for _ in 1..tiles {
@@ -351,15 +368,20 @@ impl Drop for Guard {
     }
 }
 
-/// Captures the output into `path` until `ready` holds and the frame stays
+/// Captures `output` into `path` until `ready` holds and the frame stays
 /// the same for `STILL` captures in a row, so that animations have ended.
-fn still_capture(control: &Path, path: &Path, ready: &dyn Fn(&Frame) -> bool) -> Result<Frame> {
+fn still_capture(
+    control: &Path,
+    output: &str,
+    path: &Path,
+    ready: &dyn Fn(&Frame) -> bool,
+) -> Result<Frame> {
     let deadline = Instant::now() + TIMEOUT;
     let mut previous: Option<Frame> = None;
     let mut same = 0;
     loop {
         thread::sleep(POLL);
-        command(control, &format!("capture {OUTPUT} {}", path.display()))?;
+        command(control, &format!("capture {output} {}", path.display()))?;
         let frame = Frame::read(path)?;
         if ready(&frame) && previous.as_ref() == Some(&frame) {
             same += 1;

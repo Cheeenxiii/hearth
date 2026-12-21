@@ -18,9 +18,10 @@
     Overlays and notices are always shown on the primary output, whatever
     output was requested. The size comes from the usual xdg configure
     sequence: the compositor sends the output's logical size. Outputs use an
-    integer wl_output scale. While a single-screen game is the foreground,
-    other outputs show their home, dimmed. A toplevel without a role is not
-    shown.
+    integer wl_output scale. A home that names no output follows the primary
+    output; one that names an output stays there while it exists. While a
+    single-screen game is the foreground, other outputs show their home,
+    dimmed. A toplevel without a role is not shown.
 
     A display is a connector with something plugged into it; it has a
     wl_output only while it is enabled. The compositor reports every display

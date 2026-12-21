@@ -105,14 +105,15 @@ struct Gpu {
 /// A connector and the display on it.
 struct Connector {
     info: kms::Info,
-    /// Tells the display from one that took its place between two scans.
+    /// The last EDID read from the display.
     edid: Option<Vec<u8>>,
 }
 
-impl Connector {
-    fn has_same_display(&self, other: &Connector) -> bool {
-        self.info.handle() == other.info.handle() && self.edid == other.edid
-    }
+/// Whether a display took the place of another between two scans of its
+/// connector, which read these EDIDs. A display in standby may give none for
+/// a while: only another EDID tells.
+fn is_swapped(before: Option<&[u8]>, now: Option<&[u8]>) -> bool {
+    now.is_some() && before != now
 }
 
 /// A connector driven by a CRTC.
@@ -475,21 +476,31 @@ impl Drm {
                 Connector { info, edid }
             })
             .collect();
-        let absent_from = |others: &[Connector], connector: &Connector| {
-            !others.iter().any(|o| o.has_same_display(connector))
-        };
-        let gone: Vec<String> = gpu
-            .connected
-            .iter()
-            .filter(|c| absent_from(&connected, c))
-            .map(|c| connector::name(&c.info))
-            .collect();
-        let new: Vec<Description> = connected
-            .iter()
-            .filter(|c| absent_from(&gpu.connected, c))
-            .map(|c| connector::describe(&gpu.card, &c.info, c.edid.as_deref()))
-            .collect();
-        gpu.connected = connected;
+        let mut before = std::mem::take(&mut gpu.connected);
+        let mut gone = Vec::new();
+        let mut new = Vec::new();
+        for mut connector in connected {
+            let known = before
+                .iter()
+                .position(|b| b.info.handle() == connector.info.handle())
+                .map(|index| before.swap_remove(index));
+            match known {
+                Some(known) if !is_swapped(known.edid.as_deref(), connector.edid.as_deref()) => {
+                    connector.edid = known.edid;
+                }
+                known => {
+                    gone.extend(known);
+                    new.push(connector::describe(
+                        &gpu.card,
+                        &connector.info,
+                        connector.edid.as_deref(),
+                    ));
+                }
+            }
+            gpu.connected.push(connector);
+        }
+        gone.extend(before);
+        let gone: Vec<String> = gone.iter().map(|c| connector::name(&c.info)).collect();
         hearth.displays_changed(self, &gone, new);
     }
 
@@ -805,5 +816,20 @@ fn keyboard_key(state: &mut State, event: &impl KeyboardKeyEvent<LibinputInputBa
             time_ms,
         };
         state.hearth.shell_input(input, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_another_edid_tells_a_swapped_display() {
+        let (first, second): (Option<&[u8]>, Option<&[u8]>) = (Some(&[1]), Some(&[2]));
+        assert!(is_swapped(first, second));
+        assert!(is_swapped(None, first));
+        assert!(!is_swapped(first, first));
+        assert!(!is_swapped(first, None));
+        assert!(!is_swapped(None, None));
     }
 }

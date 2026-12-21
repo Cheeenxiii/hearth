@@ -532,6 +532,23 @@ fn the_last_frame_retained_is_that_of_the_home_of_the_primary() -> anyhow::Resul
 }
 
 #[test]
+fn a_home_that_names_no_output_follows_the_primary() -> anyhow::Result<()> {
+    let compositor = start_handheld()?;
+    let mut shell = start_shell(&compositor)?;
+    let home = show_home(&mut shell)?;
+    compositor.control_ok(CONNECT_TV)?;
+    shell.wait_toplevel(&home, "home on the display", |t| {
+        t.size == TV_SIZE && t.is_activated()
+    })?;
+    capture_centre(&compositor, TV, opaque(HOME), 0)?;
+    compositor.control_ok(DISCONNECT_TV)?;
+    shell.wait_toplevel(&home, "home back on the panel", |t| {
+        t.size == PANEL_SIZE && t.is_activated()
+    })?;
+    compositor.check_alive()
+}
+
+#[test]
 fn a_display_swapped_on_its_connector_is_another_display() -> anyhow::Result<()> {
     let compositor = start_handheld()?;
     let mut shell = start_policy_shell(&compositor)?;
