@@ -23,7 +23,7 @@ A two-screen game alone on one output is shown side by side, as [`hearth-game-v1
 | Side by side | Both screens at the same scale (default on landscape outputs) |
 | Stacked | Screen 0 above screen 1 (default on portrait outputs) |
 | Large and small | Screen 0 large, screen 1 small in a corner |
-| One screen | Only one screen; a HOME menu entry swaps which |
+| Screen 0 only, screen 1 only | One screen at a time: these are two values of the row, so the row also chooses which screen shows |
 
 ## Arrangement
 

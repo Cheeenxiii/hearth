@@ -43,7 +43,7 @@ The record is then cleared. The notice appears on whatever screen is first (home
 
 **Confirming a boot** (M2). A new version boots on trial: systemd-boot counts attempts. When the shell shows the first frame of its first screen, which proves it can show one, it reports the boot as good, which ends the trial. Neither the boot scene, the recovery client nor the last-resort sentence confirms a boot. A trial boot that does not reach a first screen within 120 s restarts; after three failed attempts systemd-boot starts the previous version, which produces the second notice above. The player sees only the firmware's picture, a dark screen or the boot scene during these restarts, and nothing at all when the failure comes before the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 
-**Back, HOME.** No effect until the first screen; presses are not queued. HOME does not answer during boot, on the shown [failure screen](#unrecoverable-failure) or while the system shuts down, because no shell is on screen. While a game is being played after the shell failed, HOME is what brings the failure screen up ([Unrecoverable failure](#unrecoverable-failure)).
+**Back, HOME.** No effect until the first screen; presses are not queued ([Exceptions to B](navigation.md#exceptions-to-b), [Exceptions to HOME](navigation.md#exceptions-to-home)). While a game is being played after the shell failed, HOME is what brings the failure screen up ([Unrecoverable failure](#unrecoverable-failure)).
 
 ## First boot
 
@@ -59,20 +59,20 @@ The record is then cleared. The notice appears on whatever screen is first (home
 | 2 | "Your controller" | "Press [A glyph] to check that it responds" ([ButtonGlyph](design-system.md#components) of the confirm button, never a letter) | One row per connected controller: "Controller <n>" with a second line in caption type, `textSecondary`, the device name and its connection ("Xbox Wireless Controller · USB"), and the value "Responds" with a `check` icon in `success` once that controller's confirm button was pressed | A once the row shows the value |
 | 3 | "Date and time" | "This console works offline, so set its clock here." | Rows: "Time zone" `chevron_right`, "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
 | 4 | "Interface size" | "You can change it later in Settings > Display." (the ">" drawn as `chevron_right`, [content.md](content.md)) | Rows "Standard", "Large", "Larger", the current one with a `check` icon and focused | A on a size: applied at once, next step |
-| 5 | "Your games" | "Copy your games to a USB drive, then plug it into the console. Hearth offers to import them." | Buttons "How to prepare the drive" and "Go to home" (focused). When a drive holding games is connected, the focused button reads "Import <n> games" instead | A on Go to home: home, with the step-5 record written. A on Import <n> games: the same, then the import opens over home |
+| 5 | "Your games" | "Copy your games to a USB drive, then plug it into the console. Hearth offers to import them." | Buttons "How to prepare the drive" and "Go to home" (focused). When a drive holding games is connected, "Import <n> games" is added before "Go to home" and is focused instead | A on Go to home: home, with the step-5 record written. A on Import <n> games: the same, then the import opens over home |
 
 Details:
 
 - **Step 2, no controller.** If no gamepad and no keyboard is connected, the [no-controller state](feedback.md#no-controller) shows over the step, with its text "Connect a controller with a cable, or put a wireless one in pairing mode." While it shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When a controller or a keyboard connects, the state closes and the step shows its rows.
-- **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it replaces the rows with the list of zones, ordered by offset then city, focus on the current zone; A chooses and returns to the rows, B returns without change. L2 and R2 jump by offset.
+- **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it opens the time zone step, which replaces Date and time: the list of regions, then the region's cities, each focused on the current value, the same structure as [Settings](content.md#language-and-region). A on a city applies it and returns to Date and time with the Time zone row focused. B from the cities returns to the regions with the region focused; B from the regions returns to Date and time with the Time zone row focused, without change.
 - **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn in `textOnFocus` fill with `focusFill` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing. Hints while editing: the vertical D-pad glyph "Adjust", B "Cancel", A "Keep". The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
-- **Steps 1 and 4 are list steps** and behave alike: focus starts on the current value, A applies the choice and goes to the next step, and coming back with B restores the current value. Every step restores its current value when returned to.
+- **Steps 1 and 4 are list steps** and behave alike: focus starts on the current value, A applies the choice and goes to the next step, and coming back with B restores the current value. A step left by a row or a button focuses that element when returned to: Date and time focuses Next when B comes back from step 4, and the Time zone row when B comes back from the time zone step.
 - **Step 4.** The size applies at once to every output. It sets the same value as [Settings > Display > Interface size](content.md#display), which owns it.
-- **Step 5.** "How to prepare the drive" opens the same help page as the empty library ([content.md](content.md#import)). A on the step's primary button finishes first boot and clears the stack to Home. With a drive holding games connected, the button reads "Import <n> games" and opens the import's Choose state over home, so B there lands on home.
+- **Step 5.** "How to prepare the drive" opens the same help page as the empty library ([content.md](content.md#import)). A on "Go to home" or "Import <n> games" finishes first boot and clears the stack to Home. "Import <n> games" then opens the import's Choose state over home, so B there lands on home.
 
-**Back.** Previous step; nothing on the first step shown (boundary sound): step 1 normally, step 2 when a USB install already chose the language. Inside the time zone list or a field being edited, B leaves that first.
+**Back.** The previous step ([Navigation stack](navigation.md#navigation-stack)); where B does nothing, see [Exceptions to B](navigation.md#exceptions-to-b). In the city list B returns to the regions, and in a field being edited it ends editing first.
 
-**HOME.** The [HOME menu](experience.md#the-home-menu): Volume, Brightness and Power, with no game section. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body. The HOME menu has no "Console" header there, since no game entries are above it.
+**HOME.** The [HOME menu](experience.md#the-home-menu) with Volume, Brightness and Power only: no Home entry and no game entries. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body. The HOME menu has no "Console" header there, since no game entries are above it.
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
@@ -88,20 +88,20 @@ Details:
 
 | Trigger | Source |
 |---|---|
-| Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` |
-| Sleep in the power menu | the shell calls logind `Suspend` |
+| Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend`. A [system event](navigation.md#system-events): the layers over the screen close first, and during play the HOME menu opens and the game pauses first |
+| Sleep in the power menu or the critical battery dialog | the dialog and the layers under it close, then the shell calls logind `Suspend` |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
 | Lid closed, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep` |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
 
-1. If a game is playing: map the HOME menu with Resume focused, `Pause()`, then `FreezeUnit` (2 s at most, as for HOME). If a game is launching: stop it, as a cancelled launch.
+1. Every layer closes, except the HOME menu over a paused game. If a game is playing: map the HOME menu with Resume focused, `Pause()`, then `FreezeUnit` (2 s at most, as for HOME). If a game is launching: stop it, as a cancelled launch.
 2. Every output fades to black in `durationSlow` and turns off (compositor). Notices are withdrawn.
 3. The shell releases its delay inhibitor; the system suspends. logind's `InhibitDelayMaxSec` (5 s) bounds the whole sequence.
 
 **Waking**, on `PrepareForSleep(false)`:
 
-1. Every output turns on and fades from black in `durationSlow`, restoring the place that was there with the stack as it was: home, settings, a dialog, or, over a paused game, the HOME menu with Resume focused. The game stays paused until the player resumes it.
+1. Every output turns on and fades from black in `durationSlow`, restoring the screen that was there with the stack as it was (home, settings, a step), or, over a paused game, the HOME menu with Resume focused; no other layer is left. The game stays paused until the player resumes it.
 2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act.
 3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
 
@@ -146,7 +146,7 @@ A notice that appears while dimmed or off does not wake the screen. Battery crit
 
 Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot, the installer, devices that cannot sleep), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
-**Back.** Closes the menu; focus returns to the Power entry of the HOME menu, or to the screen it opened over. **HOME.** Over the HOME menu: closes the menu and the HOME menu under it; the game is resumed when it was in the foreground, otherwise the screen under the HOME menu returns. Opened by the power key: the HOME menu opens over it.
+**Back.** Closes the menu; focus returns to the Power entry of the HOME menu, or to the screen it opened over. **HOME.** [Exceptions to HOME](navigation.md#exceptions-to-home).
 
 **Sound.** `panel open` on open, `accept` on a button, `back` on B.
 
@@ -184,7 +184,7 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | State | Title | Body | Control group | Hints |
 |---|---|---|---|---|
 | Found | "System update" | "Version <new> is on the USB drive. This console has version <current>. Games, saves and settings are kept." | Buttons "Update" (focused) and "Later" | B Later, A Update |
-| Found, battery low (under 30 % and not charging) | "System update" | as Found | "Update" in `textDisabled` with the line "Connect the charger to update." in `textSecondary` beneath it; "Later" focused | B Later |
+| Found, battery low (under 30 % and not charging) | "System update" | as Found | "Update" greyed in `textDisabled`, still focusable, with the line "Connect the charger to update." in `textSecondary` beneath it; A on it shows the notice "Connect the charger to update" ([Greyed buttons](navigation.md#within-a-screen)); "Later" focused | B Later, A Update |
 | Applying | "Updating" | "Keep the USB drive connected until the update is ready." | Progress bar with the percentage beneath, in tabular figures | B Back |
 | Ready | "Update ready" | "Restart to finish. The console restarts with version <new>." With a game open, a second paragraph: "Restarting closes <title>. Progress since the game's last save will be lost." | Buttons "Restart" (focused) and "Later" | B Later, A Restart |
 | Stopped, drive removed | "Update stopped" | "The USB drive was removed. This console is unchanged." | Button "Close" (focused) | A Close |
@@ -201,9 +201,9 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | Applying | job progress | Applying | the bar follows the job's `Progress` (0 to 100); never estimated |
 | Applying | B | the screen that opened the update | the job continues; Settings > System > System update shows the bar |
 | Applying | job done | Ready (if the stage is shown), otherwise the notice "The system update is ready: restart to finish" (Info class, 6 s) | record version <new> under `/var/lib/hearth/`; release the inhibitor |
-| Applying | drive removed, verification or write error | Stopped (shown even if the player had left the stage) | the inactive slot is left unused; release the inhibitor |
+| Applying | drive removed, verification or write error | Stopped, replacing Applying, if the stage is shown. Otherwise the notice "The system update stopped, and this console is unchanged" (Failure class, 6 s) and, on Settings > System > System update, the status line "Update stopped" with its reason; Stopped never opens over a game or another screen | the inactive slot is left unused; release the inhibitor |
 | Ready | Restart | [Power off and restart](#power-off-and-restart) | logind `Reboot` |
-| Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row |
+| Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row, which opens Ready again (with its warning about an open game) and never restarts directly |
 | Stopped | Close, B | the screen that opened the update | |
 
 A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again.
@@ -250,8 +250,8 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 | State | Title | Body | Control group | Hints |
 |---|---|---|---|---|
 | Language | "Language" | as [First boot](#first-boot) step 1 | Language list | A Choose |
-| Choose | "Install Hearth" | "Hearth will be installed on this console's internal storage. Everything on it will be erased, including any other system." | One row per internal drive large enough ("<model> · <size>", for example "Internal storage · 512 GB" when the model is unknown), then button "Install". Focus starts on the first drive row, or on "Install" when there is a single drive; that single drive row then shows its check in `textSecondary` and is not focused | B Back, A Choose (a drive) or Install |
-| Choose, battery low (under 50 % and not charging) | "Install Hearth" | as Choose | "Install" in `textDisabled` with the line "Connect the charger to install." in `textSecondary` beneath it | B Back |
+| Choose | "Install Hearth" | "Hearth will be installed on this console's internal storage. Everything on it will be erased, including any other system." | One row per internal drive large enough ("<model> · <size>", for example "Internal storage · 512 GB" when the model is unknown), then button "Install". Focus starts on the first drive row, or on "Install" when there is a single drive; that single drive row then shows its check in `textSecondary` and is not focusable | B Back, A Choose (a drive) or Install |
+| Choose, battery low (under 50 % and not charging) | "Install Hearth" | as Choose | "Install" greyed in `textDisabled`, still focusable, with the line "Connect the charger to install." in `textSecondary` beneath it; A on it shows the notice "Connect the charger to install" | B Back, A Install |
 | No drive | "Install Hearth" | "No internal storage large enough was found. Hearth needs at least 32 GB." (minimum unverified) | Button "Power off" | B Back, A Power off |
 | Confirm | T6 Dialog: "Erase <model>?" | "Everything on it will be deleted. This can't be undone." | "Cancel" (focused), "Erase and install" (danger) | B Cancel |
 | Installing | "Installing" | "Keep the USB drive connected and the console turned on." | Progress bar and percentage | none |
@@ -262,7 +262,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 
-**Back.** Choose and No drive: back to Language. Failed: back to Choose. Installing: no way back: B does nothing, no hint shows, and writing is never interrupted by a press. Done: B does nothing and shows no hint, because the only forward action is Power off, which B never triggers. Done and Failed focus their first button. **HOME.** The HOME menu without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
+**Back.** Choose and No drive: back to Language, its current value focused. Failed: back to Choose, Install focused. Installing and Done: [Exceptions to B](navigation.md#exceptions-to-b). Done and Failed focus their first button. **HOME.** The HOME menu with Volume, Brightness and Power only, without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
 
 **Idle.** Dimming and screen off apply; sleep is blocked while Installing.
 

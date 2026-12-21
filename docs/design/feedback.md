@@ -116,14 +116,14 @@ Low and critical each show once per discharge; charging resets them. All on the 
 
 ### Critical battery
 
-1. In a game, the shell maps the HOME menu and pauses the game (`Pause()`, then `FreezeUnit`), so the cartridge save is written. On home, settings or first boot, nothing is paused.
+1. In a game, the shell maps the HOME menu and pauses the game (`Pause()`, then `FreezeUnit`), so the cartridge save is written. On home, settings, first boot or the installer, nothing is paused.
 2. A T6 Dialog opens (over the HOME menu in a game):
    - Title: "Battery almost empty"
    - Body, in a game: "The game is paused. Connect the charger, or the console will sleep in <s> s." Elsewhere: "Connect the charger, or the console will sleep in <s> s." The count starts at 60 and updates each second.
-   - Buttons: "Sleep" (focused), then "Keep playing" in a game or "Not now" elsewhere. B is the non-power choice, the same as "Keep playing" or "Not now", and Sleep stays focused; HOME behaves as on any dialog over the HOME menu (resume, same as "Keep playing"). On home, HOME opens the HOME menu over the dialog.
-3. At zero, or on "Sleep": logind `Suspend()`. On waking, if the battery is still critical and discharging, the dialog opens again with a new count.
+   - Buttons: "Sleep" (focused), then "Keep playing". "Keep playing" and B resume the game (Playing) when the dialog came from play; otherwise they close the dialog. Sleep stays focused. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
+3. At zero, or on "Sleep": the dialog and the layers under it close (over a game, the HOME menu stays), then logind `Suspend()`. On waking, if the battery is still critical and discharging, the dialog opens again with a new count.
 4. Charger connected while the dialog is open: the dialog closes, the "Charging" notice shows, the game stays paused in the HOME menu with Resume focused.
-5. "Keep playing" or "Not now": the dialog closes and does not return during this discharge; the per-percent notice replaces it.
+5. "Keep playing": the dialog does not return during this discharge; the per-percent notice replaces it.
 6. Where logind's `CanSuspend` is not `yes`, "sleep" becomes "power off" in the body and the button reads "Power off"; in a game the body adds "Progress since the game's last save will be lost."
 7. At UPower's action level (2 %), UPower powers off through logind (`CriticalPowerAction=PowerOff`). The shell holds a logind delay inhibitor (`shutdown:sleep`) for the whole session; on `PrepareForShutdown(true)` or `PrepareForSleep(true)` it pauses a running game (save written, 2 s at most), then releases the lock. The power-off sequence is in [lifecycle.md](lifecycle.md#power-off-and-restart).
 
@@ -160,7 +160,7 @@ When any player's controller disappears while the state is Playing, whatever the
 
 1. The shell maps the HOME menu and pauses the game as for HOME.
 2. A T6 Dialog opens over the HOME menu: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
-3. B returns to the HOME menu. HOME resumes the game.
+3. B returns to the HOME menu. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
 4. A controller taking the lost slot closes the dialog; the HOME menu stays with Resume focused and the "Controller <n> connected" notice shows.
 5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key always works.
 

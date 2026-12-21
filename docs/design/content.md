@@ -29,7 +29,7 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is absent while the game is suspended: a running game is closed first.
 
-Focus starts on the first entry every time (Resume or Play). Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME: the HOME menu over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
+Focus starts on the first entry every time (Resume or Play). Resume and Play close the panel first: a launch shows its spinner on the tile underneath ([Navigation stack](navigation.md#navigation-stack)). Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME: the HOME menu over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
 
 ## Sort and filter
 
@@ -104,9 +104,9 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Unreadable drive | "This USB drive can't be read" | "Prepare it on a computer as described in the help, then copy your games again." | Button "How to prepare the drive" | B Back, A Open |
 | Nothing found | "No games found" | "Hearth looks for games anywhere on the drive." | Button "How to prepare the drive" | B Back, A Open |
 | Several drives | "Choose a USB drive" | "Several USB drives are connected." | One row per drive: its label (or "USB drive" without one), value its size | B Back, A Choose |
-| Choose (step 1) | "<n> new games" | "On the USB drive “<label>”. Choose the games to copy to the console." then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, its cover at the start (`rowArt`, cropped square, radius `radiusSmall`; a game without a cover gets its key-colour tile with no title), then the title, size and a toggle right; games already on the console last, toggle off, value "Already on the console" | B Back, A Import / A Choose |
-| Not enough space | as Choose | Body adds, in `warning` with the `warning` icon: "Not enough space: <size> needed, <size> free. Turn off some games, or remove games from the console." | The button is replaced by a row "Manage storage" `chevron_right` | B Back, A Choose |
-| Copy (step 2) | "Importing games" | "Leave the drive plugged in until the end. You can go back home and play while games are copied." | Title of the game being copied (heading), "Game <i> of <k>", progress bar for the whole import, then one line: "<percent> % · <size> of <size>" at the start and, after 5 s of copying, "About <duration>" at the end, from the measured rate (for example "42 % · 540 MB of 1.3 GB", "About 2 min"); button "Stop importing" | B Back, A Stop |
+| Choose (step 1) | "<n> new games" | "On the USB drive “<label>”. Choose the games to copy to the console." then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, its cover at the start (`rowArt`, cropped square, radius `radiusSmall`; a game without a cover gets its key-colour tile with no title), then the title, size and a toggle right; games already on the console last, toggle off, value "Already on the console". A on a game row includes or excludes it | B Back, A Import <k> games, or Include / Exclude on a game row |
+| Not enough space | as Choose | Body adds, in `warning` with the `warning` icon: "Not enough space: <size> needed, <size> free. Turn off some games, or remove games from the console." | As Choose, with the button greyed ([Greyed buttons](navigation.md#within-a-screen): A on it shows the notice "Not enough space for these games") and a row "Manage storage" `chevron_right` under it. The button is enabled, and the state returns to Choose, once the selection fits | B Back (to Choose), A Import <k> games, Choose, or Include / Exclude |
+| Copy (step 2) | "Importing games" | "Leave the drive plugged in until the end. You can go back home and play while games are copied." | Title of the game being copied (heading), "Game <i> of <k>", progress bar for the whole import, then one line: "<percent> % · <size> of <size>" at the start and, after 5 s of copying, "About <duration>" at the end, from the measured rate (for example "42 % · 540 MB of 1.3 GB", "About 2 min"); button "Stop importing" | B Back, A Stop importing |
 | Done (step 3) | "<n> games imported" (or "No games imported") | "They are in your library. You can unplug the drive." | Button "Go to library" (focused); row "Already on the console" with "<n> games" when any; section "Not imported": one row per file, its file name left (ellipsis in the middle), the reason right | B Back, A Go to library |
 | Drive removed | "The USB drive was removed" | "<n> of <k> games were imported. Plug the drive back in to import the rest." | Button "Go to library" | B Back, A Go to library |
 | Storage full | "Storage is full" | "<n> of <k> games were imported. Remove games to make room." | Row "Manage storage" `chevron_right` (focused), then button "Go to library" | B Back, A Choose or Go to library |
@@ -125,9 +125,10 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Storage filled during the copy | "Not enough space" |
 
 - **Stop importing** never stops at once: it opens a T6 dialog, "Stop importing?", "Games already copied stay in your library.", buttons Cancel (focused), Stop. Stop discards the game being copied and shows Done.
+- **Drive removed before the copy** (Reading, Choose, Not enough space): the import closes to the screen it was opened from, with the notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)).
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. Plugging the drive back in returns to Choose, where the imported games are now "Already on the console".
 - **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
-- **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. No state returns to the one before it. HOME opens the HOME menu. "Manage storage" is a row wherever it appears.
+- **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. Not enough space is the one state that returns to the one before it: B shows Choose with the selection as the player left it. HOME opens the HOME menu. "Manage storage" is a row wherever it appears.
 
 ### Import help
 
@@ -210,11 +211,11 @@ See [Storage](#storage). M3.
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
 | Language `chevron_right` | Page: one row per shipped translation, each written in itself, `check` on the right of the current one | English until first boot exists (M5), then the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
-| Time zone `chevron_right` | Page: regions, then cities with their current offset ("Paris · UTC+1"), the cities of the current language first | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
-| Date and time `chevron_right` | Page: the date and time editor specified in [first boot step 3](lifecycle.md#first-boot) | — | "The console has no network, so the clock is set here." | M3 | systemd-timedated `SetTime` |
+| Time zone `chevron_right` | Page: a list of regions, then a list of the region's cities with their current offset ("Paris · UTC+1"), the cities of the current language first; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
+| Date and time `chevron_right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "The console has no network, so the clock is set here." | M3 | systemd-timedated `SetTime` |
 | Time format | 24-hour, 12-hour | from the language | — | M3 | shell |
 
-Each page in this section returns to its row with B. A list page (language, time zone) opens with focus on the current value; choosing a row applies it and returns. The interface changes language at once, without a restart.
+Each page in this section returns to its row with B. A list page (language, time zone regions and cities) opens with focus on the current value; choosing a language or a city applies it and returns to its row in this section. The interface changes language at once, without a restart.
 
 ### System
 
@@ -224,7 +225,6 @@ Each page in this section returns to its row with B. A list page (language, time
 | Reduced motion | Toggle, off | "Replaces slides with short fades." | M1 | shell |
 | *Software* (section) | | | | |
 | System update `chevron_right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one | "Update from a USB drive." | M2 | systemd-sysupdate |
-| Install on this device `chevron_right` † | Page, [lifecycle.md](lifecycle.md#installation) | shown when running from a USB drive | M2 | `hearth-install@` |
 | About `chevron_right` | [About](#about) | — | M1 | — |
 | *Reset* (section) | | | | |
 | Factory reset `chevron_right` | Page, [lifecycle.md](lifecycle.md#factory-reset), danger row | "Deletes games, saves and settings." | M2 | `/var` reset |
@@ -268,7 +268,7 @@ T6 Dialog over the controller page or the headphones page. M5. Title "Forget <na
 
 ### Change player order
 
-T4 Stage, status bar: controllers. Opened from the row "Change player order". Title "Change player order". Body: "Press A on the controller for player 1", then "Press A on the controller for player 2", and so on for each connected controller. The control group lists "Player 1", "Player 2" and so on, each with the name of the controller that took the slot once it has pressed A. After the last controller, the stage closes and returns to the row. Hints: B Back. B goes back to the row and keeps the previous order. Player numbers are otherwise those of [feedback.md](feedback.md#controllers).
+T4 Stage, status bar: controllers. Opened from the row "Change player order". Title "Change player order". Body: "Press A on the controller for player 1", then "Press A on the controller for player 2", and so on for each connected controller. The control group lists "Player 1", "Player 2" and so on, each with the name of the controller that took the slot once it has pressed A. A from each controller assigns it the next number. When every controller is assigned, the stage closes itself and returns to the row. Hints: B Back, A Assign. B goes back to the row and keeps the previous order. Player numbers are otherwise those of [feedback.md](feedback.md#controllers).
 
 ### Button layout
 

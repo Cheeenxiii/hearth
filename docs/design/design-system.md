@@ -24,7 +24,7 @@ Dark only, and neutral: a console is used in dim rooms and next to game art, so 
 | `textPrimary` | `#f2f3f5` | Text |
 | `textSecondary` | `#b3b6bc` | Values, secondary text |
 | `textTertiary` | `#9a9ea5` | Captions and section headers |
-| `textDisabled` | `#5a5d63` | Label of a button that cannot be pressed yet; never the only text that explains why |
+| `textDisabled` | `#5a5d63` | Label of a button that cannot act yet (still focusable); never the only text that explains why |
 | `accent` | `textPrimary` | The interface's only emphasis, white: toggles on, slider and progress fill, current step, player numbers, the "Paused" badge |
 | `textOnAccent` | `bgBase` | Text on `accent` |
 | `focusRing` | `#ffffff` | Focus ring |
@@ -47,7 +47,7 @@ Contrast of each text colour on the surfaces it is used on (WCAG 2 ratio; `bgOve
 
 On `focusFill` only `textOnFocus` and `dangerOnFocus` are used ([Row](#components)).
 
-`textDisabled` (2.9 on `bgBase`) marks a button that cannot be pressed yet, always next to a line in `textSecondary` that says why. Colour is never the only signal: focus also changes fill or adds a ring, and a destructive entry names its action and asks for confirmation.
+`textDisabled` (2.9 on `bgBase`) marks a button that cannot act yet (it stays focusable, and A on it shows the reason in a notice), always next to a line in `textSecondary` that says why. Colour is never the only signal: focus also changes fill or adds a ring, and a destructive entry names its action and asks for confirmation.
 
 ## Type
 

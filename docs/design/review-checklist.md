@@ -60,7 +60,7 @@ Language models converge on the most frequent choices in their training data, so
 35. Does a button mean something else on this screen than its meaning in the [button grammar](navigation.md#button-grammar)? One button, one meaning, everywhere; B never confirms, destroys, powers off or opens anything.
 36. Is there a dead end or a trap: a screen with no B way back that is not in the [list of exceptions](navigation.md#exceptions-to-b), or a focusable element that does nothing? Is the focus on entry the one of its [screen type](navigation.md#focus-on-entry)?
 37. Is a hint shown for an action nothing focused accepts, or an action that matters left without a hint? Hints are derived from the accepted actions, never written per screen: A reads "Choose" on a row and the button's label on a button ([navigation.md](navigation.md#button-grammar)).
-38. Does [navigation.toml](navigation.toml) describe this screen, and does its check still pass?
+38. Does [navigation.toml](navigation.toml) describe this screen, with its system events left to the [global events](navigation.md#system-events), and does its check still pass?
 
 ## Limits of this list
 
