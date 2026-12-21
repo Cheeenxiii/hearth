@@ -1,0 +1,354 @@
+//! The test games, one per system, written here from a few instructions of
+//! machine code. Each one reads its battery RAM at boot: when the signature
+//! is there it fills the screen with colour B, otherwise it writes the
+//! signature and fills the screen with colour A. No third-party game is
+//! stored or downloaded, and the test controls every byte the core sees.
+
+/// The bytes the games keep in their battery RAM.
+pub const SIGNATURE: &[u8; 4] = b"HRTH";
+
+/// A colour as the headless output shows it.
+pub type Rgb = [u8; 3];
+
+pub const BLACK: Rgb = [0, 0, 0];
+
+/// A test game and what it looks like to the test.
+pub struct Game {
+    /// Name of the game file; its extension tells the core the system.
+    pub file_name: &'static str,
+    pub rom: Vec<u8>,
+    /// The picture of a first run: colour A.
+    pub first: Rgb,
+    /// The picture of a run that finds the signature: colour B.
+    pub again: Rgb,
+    /// Where byte `i` of the signature is in the save memory the core
+    /// exposes.
+    pub signature_at: fn(usize) -> usize,
+}
+
+impl Game {
+    /// Whether the core's save memory holds the signature.
+    pub fn is_saved(&self, save_ram: &[u8]) -> bool {
+        SIGNATURE
+            .iter()
+            .enumerate()
+            .all(|(i, &byte)| save_ram.get((self.signature_at)(i)) == Some(&byte))
+    }
+}
+
+/// A NES game: iNES file, mapper 0 with one 16 KiB program bank at $C000,
+/// battery-backed RAM at $6000.
+///
+/// The colours are entries of the NES palette: $16 and $1A, which the core's
+/// default palette maps to #B53120 and #0C9300.
+pub fn nes() -> Game {
+    const RED: u8 = 0x16;
+    const GREEN: u8 = 0x1A;
+    // Addresses in the program, which starts at $C000.
+    const PAINT: u16 = 0xC036;
+    const SPIN: u16 = 0xC04E;
+    const SIGNATURE_AT: u16 = 0xC051;
+    let [paint_lo, paint_hi] = PAINT.to_le_bytes();
+    let [spin_lo, spin_hi] = SPIN.to_le_bytes();
+    let [sig_lo, sig_hi] = SIGNATURE_AT.to_le_bytes();
+
+    #[rustfmt::skip]
+    let program = [
+        &[0x78][..],                       // c000 sei
+        &[0xD8],                           // c001 cld
+        &[0xA2, 0xFF],                     // c002 ldx #$ff
+        &[0x9A],                           // c004 txs
+        &[0xA9, 0x00],                     // c005 lda #$00
+        &[0x8D, 0x00, 0x20],               // c007 sta $2000     ; no NMI
+        &[0x8D, 0x01, 0x20],               // c00a sta $2001     ; rendering off
+        &[0x2C, 0x02, 0x20],               // c00d wait1: bit $2002
+        &[0x10, 0xFB],                     // c010 bpl wait1     ; the PPU warms up
+        &[0x2C, 0x02, 0x20],               // c012 wait2: bit $2002
+        &[0x10, 0xFB],                     // c015 bpl wait2     ; for two vblanks
+        &[0xA2, 0x03],                     // c017 ldx #$03
+        &[0xBD, 0x00, 0x60],               // c019 check: lda $6000,x
+        &[0xDD, sig_lo, sig_hi],           // c01c cmp signature,x
+        &[0xD0, 0x08],                     // c01f bne fresh
+        &[0xCA],                           // c021 dex
+        &[0x10, 0xF5],                     // c022 bpl check
+        &[0xA0, GREEN],                    // c024 ldy #GREEN    ; saved: colour B
+        &[0x4C, paint_lo, paint_hi],       // c026 jmp paint
+        &[0xA2, 0x03],                     // c029 fresh: ldx #$03
+        &[0xBD, sig_lo, sig_hi],           // c02b write: lda signature,x
+        &[0x9D, 0x00, 0x60],               // c02e sta $6000,x
+        &[0xCA],                           // c031 dex
+        &[0x10, 0xF7],                     // c032 bpl write
+        &[0xA0, RED],                      // c034 ldy #RED      ; first run: colour A
+        &[0xA9, 0x3F],                     // c036 paint: lda #$3f
+        &[0x8D, 0x06, 0x20],               // c038 sta $2006
+        &[0xA9, 0x00],                     // c03b lda #$00
+        &[0x8D, 0x06, 0x20],               // c03d sta $2006     ; PPU address $3f00
+        &[0x8C, 0x07, 0x20],               // c040 sty $2007     ; the backdrop colour
+        &[0x8D, 0x06, 0x20],               // c043 sta $2006
+        &[0x8D, 0x06, 0x20],               // c046 sta $2006     ; PPU address $0000
+        &[0xA9, 0x0A],                     // c049 lda #$0a
+        &[0x8D, 0x01, 0x20],               // c04b sta $2001     ; background on
+        &[0x4C, spin_lo, spin_hi],         // c04e spin: jmp spin
+        SIGNATURE,                         // c051 signature
+    ]
+    .concat();
+
+    let mut program_bank = vec![0; 0x4000];
+    program_bank[..program.len()].copy_from_slice(&program);
+    // Interrupt vectors: NMI, reset and IRQ all start the program.
+    let [entry_lo, entry_hi] = 0xC000u16.to_le_bytes();
+    program_bank[0x3FFA..]
+        .copy_from_slice(&[entry_lo, entry_hi, entry_lo, entry_hi, entry_lo, entry_hi]);
+
+    let mut rom = Vec::from(*b"NES\x1A");
+    rom.extend_from_slice(&[
+        1,    // 16 KiB of program
+        1,    // 8 KiB of tiles, all blank: the picture is the backdrop
+        0x02, // battery-backed RAM
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]);
+    rom.extend_from_slice(&program_bank);
+    rom.extend_from_slice(&[0; 0x2000]);
+    Game {
+        file_name: "game.nes",
+        rom,
+        first: [0xB5, 0x31, 0x20],
+        again: [0x0C, 0x93, 0x00],
+        signature_at: |i| i,
+    }
+}
+
+/// A Super NES game: LoROM, 32 KiB, 2 KiB of battery-backed SRAM at $70:0000.
+///
+/// The backdrop colours are 15-bit BGR values whose components are 0 or 31,
+/// which the core shows as exactly 0 or 255.
+pub fn snes() -> Game {
+    const RED: u16 = 0x001F;
+    const BLUE: u16 = 0x7C00;
+    // Address in the program, which starts at $8000 of bank $00.
+    const SIGNATURE_AT: u16 = 0x804A;
+    let [sig_lo, sig_hi] = SIGNATURE_AT.to_le_bytes();
+    let [red_lo, red_hi] = RED.to_le_bytes();
+    let [blue_lo, blue_hi] = BLUE.to_le_bytes();
+
+    #[rustfmt::skip]
+    let program = [
+        &[0x78][..],                       // 8000 sei
+        &[0x18],                           // 8001 clc
+        &[0xFB],                           // 8002 xce           ; native mode, 8-bit registers
+        &[0xA9, 0x8F],                     // 8003 lda #$8f
+        &[0x8D, 0x00, 0x21],               // 8005 sta $2100     ; forced blank
+        &[0xA2, 0x03],                     // 8008 ldx #$03
+        &[0xBF, 0x00, 0x00, 0x70],         // 800a check: lda $700000,x
+        &[0xDF, sig_lo, sig_hi, 0x00],     // 800e cmp signature,x
+        &[0xD0, 0x09],                     // 8012 bne fresh
+        &[0xCA],                           // 8014 dex
+        &[0x10, 0xF3],                     // 8015 bpl check
+        &[0xA0, blue_lo],                  // 8017 ldy #<BLUE    ; saved: colour B
+        &[0xA2, blue_hi],                  // 8019 ldx #>BLUE
+        &[0x80, 0x11],                     // 801b bra paint
+        &[0xA2, 0x03],                     // 801d fresh: ldx #$03
+        &[0xBF, sig_lo, sig_hi, 0x00],     // 801f write: lda signature,x
+        &[0x9F, 0x00, 0x00, 0x70],         // 8023 sta $700000,x
+        &[0xCA],                           // 8027 dex
+        &[0x10, 0xF5],                     // 8028 bpl write
+        &[0xA0, red_lo],                   // 802a ldy #<RED     ; first run: colour A
+        &[0xA2, red_hi],                   // 802c ldx #>RED
+        &[0x9C, 0x21, 0x21],               // 802e paint: stz $2121  ; CGRAM address 0
+        &[0x8C, 0x22, 0x21],               // 8031 sty $2122
+        &[0x8E, 0x22, 0x21],               // 8034 stx $2122     ; the backdrop colour
+        &[0x9C, 0x2C, 0x21],               // 8037 stz $212c     ; no layer on the main screen
+        &[0x9C, 0x2D, 0x21],               // 803a stz $212d     ; nor on the sub screen
+        &[0x9C, 0x30, 0x21],               // 803d stz $2130     ; no colour math
+        &[0x9C, 0x31, 0x21],               // 8040 stz $2131
+        &[0xA9, 0x0F],                     // 8043 lda #$0f
+        &[0x8D, 0x00, 0x21],               // 8045 sta $2100     ; screen on, full brightness
+        &[0x80, 0xFE],                     // 8048 spin: bra spin
+        SIGNATURE,                         // 804a signature
+    ]
+    .concat();
+
+    let mut rom = vec![0; 0x8000];
+    rom[..program.len()].copy_from_slice(&program);
+    // Internal header at $ffc0 (file offset $7fc0).
+    let header = &mut rom[0x7FC0..0x8000];
+    header[..21].copy_from_slice(b"HEARTH TEST          ");
+    header[0x15] = 0x20; // LoROM, slow
+    header[0x16] = 0x02; // ROM, RAM and battery
+    header[0x17] = 0x05; // 32 KiB of ROM
+    header[0x18] = 0x01; // 2 KiB of RAM
+    header[0x19] = 0x01; // North America: NTSC
+    // Every vector, native and emulation (reset included), starts the
+    // program, which never enables interrupts.
+    for vector in [0x24, 0x26, 0x28, 0x2A, 0x2E, 0x34, 0x38, 0x3A, 0x3C, 0x3E] {
+        header[vector..vector + 2].copy_from_slice(&0x8000u16.to_le_bytes());
+    }
+    // The checksum covers the file with its own field counted as $ff,$ff,$00,$00.
+    header[0x1C..0x20].copy_from_slice(&[0xFF, 0xFF, 0x00, 0x00]);
+    let checksum = rom.iter().map(|&b| u32::from(b)).sum::<u32>() as u16;
+    let header = &mut rom[0x7FC0..0x8000];
+    header[0x1C..0x1E].copy_from_slice(&(!checksum).to_le_bytes());
+    header[0x1E..0x20].copy_from_slice(&checksum.to_le_bytes());
+    Game {
+        file_name: "game.sfc",
+        rom,
+        first: [0xFF, 0x00, 0x00],
+        again: [0x00, 0x00, 0xFF],
+        signature_at: |i| i,
+    }
+}
+
+/// A Game Boy Advance game: a cartridge header and ARM code at $08000000,
+/// with the "SRAM_V" library marker of games that keep a battery SRAM.
+///
+/// The backdrop colours are 15-bit BGR values whose components are 0 or 31,
+/// which the core's 5-6-5 output shows as exactly 0 or 255. mGBA's
+/// replacement BIOS skips the boot screen and does not check the Nintendo
+/// logo (left blank here): the core recognises a ROM by the branch at offset
+/// 0 and the fixed value $96 at $b2, and detects the save type from the
+/// first access to the SRAM region, whatever the marker.
+pub fn gba() -> Game {
+    #[rustfmt::skip]
+    let program: [u32; 25] = [
+        0xE3A0_140E, // 0c0 mov     r1, #0x0e000000   ; the SRAM
+        0xE5D1_2000, // 0c4 ldrb    r2, [r1]
+        0xE352_0048, // 0c8 cmp     r2, #'H'
+        0x05D1_2001, // 0cc ldreqb  r2, [r1, #1]
+        0x0352_0052, // 0d0 cmpeq   r2, #'R'
+        0x05D1_2002, // 0d4 ldreqb  r2, [r1, #2]
+        0x0352_0054, // 0d8 cmpeq   r2, #'T'
+        0x05D1_2003, // 0dc ldreqb  r2, [r1, #3]
+        0x0352_0048, // 0e0 cmpeq   r2, #'H'
+        0x03A0_3B1F, // 0e4 moveq   r3, #0x7c00       ; saved: colour B (blue)
+        0x13A0_301F, // 0e8 movne   r3, #0x1f         ; first run: colour A (red)
+        0x13A0_2048, // 0ec movne   r2, #'H'
+        0x15C1_2000, // 0f0 strneb  r2, [r1]
+        0x13A0_2052, // 0f4 movne   r2, #'R'
+        0x15C1_2001, // 0f8 strneb  r2, [r1, #1]
+        0x13A0_2054, // 0fc movne   r2, #'T'
+        0x15C1_2002, // 100 strneb  r2, [r1, #2]
+        0x13A0_2048, // 104 movne   r2, #'H'
+        0x15C1_2003, // 108 strneb  r2, [r1, #3]
+        0xE3A0_0405, // 10c mov     r0, #0x05000000   ; palette RAM
+        0xE1C0_30B0, // 110 strh    r3, [r0]          ; backdrop colour
+        0xE3A0_0404, // 114 mov     r0, #0x04000000   ; I/O registers
+        0xE3A0_2000, // 118 mov     r2, #0
+        0xE1C0_20B0, // 11c strh    r2, [r0]          ; DISPCNT: mode 0, no layer on
+        0xEAFF_FFFE, // 120 spin: b spin
+    ];
+
+    let mut rom = vec![0; 0x200];
+    // 0x00: b 0xc0
+    rom[..4].copy_from_slice(&0xEA00_002Eu32.to_le_bytes());
+    rom[0xA0..0xAC].copy_from_slice(b"HEARTH TEST\0");
+    rom[0xAC..0xB0].copy_from_slice(b"AHTE"); // game code
+    rom[0xB0..0xB2].copy_from_slice(b"00"); // maker code
+    rom[0xB2] = 0x96; // fixed value
+    // Complement check of the header bytes $a0..$bc.
+    let sum = rom[0xA0..0xBD]
+        .iter()
+        .fold(0u8, |sum, &b| sum.wrapping_add(b));
+    rom[0xBD] = 0u8.wrapping_sub(0x19).wrapping_sub(sum);
+    for (word, bytes) in program.iter().zip(rom[0xC0..].chunks_exact_mut(4)) {
+        bytes.copy_from_slice(&word.to_le_bytes());
+    }
+    rom[0x124..0x12E].copy_from_slice(b"SRAM_V113\0");
+    Game {
+        file_name: "game.gba",
+        rom,
+        first: [0xFF, 0x00, 0x00],
+        again: [0x00, 0x00, 0xFF],
+        signature_at: |i| i,
+    }
+}
+
+/// A Mega Drive game: a 1 KiB cartridge with the "SEGA" header, the "RA"
+/// declaration of 8 KiB of battery-backed SRAM on the odd bytes of
+/// $200000-$203fff, and 68000 code, for an NTSC console.
+///
+/// The backdrop colours are 9-bit BBBGGGRRR values whose components are 0 or
+/// 7, which the core shows as exactly 0 or 255.
+pub fn md() -> Game {
+    const RED: u16 = 0x000E;
+    const GREEN: u16 = 0x00E0;
+    let [green_hi, green_lo] = GREEN.to_be_bytes();
+    let [red_hi, red_lo] = RED.to_be_bytes();
+
+    #[rustfmt::skip]
+    let program = [
+        &[0x46, 0xFC, 0x27, 0x00][..],                               // 200 move.w #$2700, sr
+        &[0x10, 0x39, 0x00, 0xA1, 0x00, 0x01],                       // 204 move.b $a10001, d0   ; hardware version
+        &[0x02, 0x00, 0x00, 0x0F],                                   // 20a andi.b #$0f, d0
+        &[0x67, 0x0A],                                               // 20e beq.s no_tmss
+        &[0x23, 0xFC, 0x53, 0x45, 0x47, 0x41, 0x00, 0xA1, 0x40, 0x00], // 210 move.l #'SEGA', $a14000 ; unlock the VDP
+        &[0x33, 0xFC, 0x80, 0x04, 0x00, 0xC0, 0x00, 0x04],           // 21a no_tmss: move.w #$8004, $c00004 ; register 0
+        &[0x33, 0xFC, 0x81, 0x44, 0x00, 0xC0, 0x00, 0x04],           // 222 move.w #$8144, $c00004 ; register 1: display on
+        &[0x33, 0xFC, 0x8C, 0x81, 0x00, 0xC0, 0x00, 0x04],           // 22a move.w #$8c81, $c00004 ; register 12: 320 pixels wide
+        &[0x33, 0xFC, 0x8F, 0x02, 0x00, 0xC0, 0x00, 0x04],           // 232 move.w #$8f02, $c00004 ; register 15: auto-increment 2
+        &[0x13, 0xFC, 0x00, 0x01, 0x00, 0xA1, 0x30, 0xF1],           // 23a move.b #1, $a130f1   ; map the SRAM
+        &[0x41, 0xF9, 0x00, 0x20, 0x00, 0x01],                       // 242 lea $200001, a0
+        &[0x43, 0xFA, 0x00, 0x40],                                   // 248 lea signature(pc), a1
+        &[0x70, 0x03],                                               // 24c moveq #3, d0
+        &[0x14, 0x10],                                               // 24e check: move.b (a0), d2
+        &[0xB4, 0x19],                                               // 250 cmp.b (a1)+, d2
+        &[0x66, 0x0C],                                               // 252 bne fresh
+        &[0x54, 0x88],                                               // 254 addq.l #2, a0
+        &[0x51, 0xC8, 0xFF, 0xF6],                                   // 256 dbra d0, check
+        &[0x32, 0x3C, green_hi, green_lo],                           // 25a move.w #GREEN, d1  ; saved: colour B
+        &[0x60, 0x18],                                               // 25e bra paint
+        &[0x41, 0xF9, 0x00, 0x20, 0x00, 0x01],                       // 260 fresh: lea $200001, a0
+        &[0x43, 0xFA, 0x00, 0x22],                                   // 266 lea signature(pc), a1
+        &[0x70, 0x03],                                               // 26a moveq #3, d0
+        &[0x10, 0x99],                                               // 26c write: move.b (a1)+, (a0)
+        &[0x54, 0x88],                                               // 26e addq.l #2, a0
+        &[0x51, 0xC8, 0xFF, 0xFA],                                   // 270 dbra d0, write
+        &[0x32, 0x3C, red_hi, red_lo],                               // 274 move.w #RED, d1     ; first run: colour A
+        &[0x23, 0xFC, 0xC0, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x04], // 278 paint: move.l #$c0000000, $c00004 ; CRAM address 0
+        &[0x33, 0xC1, 0x00, 0xC0, 0x00, 0x00],                       // 282 move.w d1, $c00000  ; the backdrop colour
+        &[0x60, 0xFE],                                               // 288 spin: bra spin
+        SIGNATURE,                                                   // 28a signature
+    ]
+    .concat();
+
+    const SIZE: usize = 0x400;
+    let mut rom = vec![0; SIZE];
+    // Vectors: the stack pointer, then every exception starts the program.
+    rom[..4].copy_from_slice(&0x00FF_FE00u32.to_be_bytes());
+    for vector in rom[4..0x100].chunks_exact_mut(4) {
+        vector.copy_from_slice(&0x200u32.to_be_bytes());
+    }
+    let text = |rom: &mut [u8], at: usize, len: usize, text: &[u8]| {
+        rom[at..at + len].fill(b' ');
+        rom[at..at + text.len()].copy_from_slice(text);
+    };
+    text(&mut rom, 0x100, 16, b"SEGA MEGA DRIVE");
+    text(&mut rom, 0x110, 16, b"(C)HRTH 2026.DEC");
+    text(&mut rom, 0x120, 48, b"HEARTH TEST");
+    text(&mut rom, 0x150, 48, b"HEARTH TEST");
+    text(&mut rom, 0x180, 14, b"GM 00000000-00");
+    text(&mut rom, 0x190, 16, b"J");
+    rom[0x1A4..0x1A8].copy_from_slice(&(SIZE as u32 - 1).to_be_bytes()); // ROM end
+    rom[0x1A8..0x1AC].copy_from_slice(&0x00FF_0000u32.to_be_bytes()); // work RAM
+    rom[0x1AC..0x1B0].copy_from_slice(&0x00FF_FFFFu32.to_be_bytes());
+    // Backup RAM: "RA", battery-backed, on odd addresses.
+    rom[0x1B0..0x1B4].copy_from_slice(&[b'R', b'A', 0xF8, 0x20]);
+    rom[0x1B4..0x1B8].copy_from_slice(&0x0020_0001u32.to_be_bytes());
+    rom[0x1B8..0x1BC].copy_from_slice(&0x0020_3FFFu32.to_be_bytes());
+    text(&mut rom, 0x1BC, 12, b"");
+    text(&mut rom, 0x1C8, 40, b"");
+    text(&mut rom, 0x1F0, 16, b"U"); // North America: NTSC
+    rom[0x200..0x200 + program.len()].copy_from_slice(&program);
+    let checksum = rom[0x200..].chunks_exact(2).fold(0u16, |sum, word| {
+        sum.wrapping_add(u16::from_be_bytes([word[0], word[1]]))
+    });
+    rom[0x18E..0x190].copy_from_slice(&checksum.to_be_bytes());
+    Game {
+        file_name: "game.md",
+        rom,
+        first: [0xFF, 0x00, 0x00],
+        again: [0x00, 0xFF, 0x00],
+        // Only odd addresses are backed, so the save memory is 16 KiB with
+        // each byte of the SRAM at an odd offset.
+        signature_at: |i| 2 * i + 1,
+    }
+}
