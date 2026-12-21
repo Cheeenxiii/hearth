@@ -65,7 +65,7 @@ const ENGINE_STARTING: &str = "starting";
 const ENGINE_EXITING: &str = "save written; exiting";
 
 /// Prefix of the transient user units of games.
-const GAME_UNIT_PREFIX: &str = "hearth-game-";
+pub const GAME_UNIT_PREFIX: &str = "hearth-game-";
 
 /// What logind logs when the power key is held past its long press.
 const LOGIND_IDENTIFIER: &str = "systemd-logind";
@@ -520,9 +520,9 @@ pub enum Verdict {
 ///   the compositor saw a controller connected; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
 /// - Services passes once Boot passes and its unit finished; it fails if the unit failed.
-/// - Games passes once Boot passes and the game unit checks logged `done` with every check
-///   passed; it fails on any failed or blocked check, an `error` line or a failure of the
-///   checks' unit.
+/// - Games passes once the compositor booted as in Boot, with the shell masked, and the
+///   game unit checks logged `done` with every check passed; it fails on any failed or
+///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
 ///
 /// All fail on a first frame on an output the VM does not have or at the wrong size.
 /// A passing verdict holds only for the entries seen so far: the caller keeps watching
@@ -534,7 +534,7 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
     };
     let processes = observations.runs.len();
     match scenario {
-        Scenario::Games => match evaluate(Scenario::Boot, outputs, observations) {
+        Scenario::Games => match session(observations, &complete, processes, 0) {
             Verdict::Passed => observations.games.verdict(),
             Verdict::Pending => match observations.games.verdict() {
                 failed @ Verdict::Failed(_) => failed,
@@ -665,7 +665,8 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
 
 /// Decides a session in which one compositor process showed every output and started
 /// once, and the shell started `shell_starts` times, each start after the first following
-/// one failure and one restart; nothing else may fail, restart or dump core.
+/// one failure and one restart; nothing else may fail, restart or dump core. A session
+/// without the shell has `shell_starts` 0.
 fn session(
     observations: &Observations,
     complete: &[u32],
@@ -680,11 +681,15 @@ fn session(
         (COMPOSITOR_UNIT, compositor, 1),
         (SHELL_UNIT, shell, shell_starts),
     ] {
-        if events.failures >= starts || events.restarts >= starts {
+        let allowed = starts.saturating_sub(1);
+        if events.failures > allowed || events.restarts > allowed {
             return Verdict::Failed(format!("{unit} failed or restarted"));
         }
         if events.starts > starts {
-            return Verdict::Failed(format!("{unit} started more than {}", times(starts)));
+            return Verdict::Failed(match starts {
+                0 => format!("{unit} started"),
+                _ => format!("{unit} started more than {}", times(starts)),
+            });
         }
     }
     if processes > 1 {
@@ -972,6 +977,13 @@ mod tests {
         ])
     }
 
+    /// `entries` after a boot of the games scenario, whose shell is masked.
+    fn booted_without_shell(entries: Vec<Entry>) -> Vec<Entry> {
+        let mut booted = vec![frame_1(P1), frame_2(P1), started()];
+        booted.extend(entries);
+        booted
+    }
+
     /// `entries` after a boot that passes.
     fn after_boot(entries: Vec<Entry>) -> Vec<Entry> {
         let mut booted = vec![frame_1(P1), frame_2(P1), started(), shell_started()];
@@ -989,8 +1001,14 @@ mod tests {
             ]
         };
         assert_eq!(games(&checks()), Verdict::Pending);
-        assert_eq!(games(&after_boot(Vec::new())), Verdict::Pending);
-        assert_eq!(games(&after_boot(checks())), Verdict::Passed);
+        assert_eq!(games(&booted_without_shell(Vec::new())), Verdict::Pending);
+        assert_eq!(games(&booted_without_shell(checks())), Verdict::Passed);
+        let mut with_shell = checks();
+        with_shell.push(shell_started());
+        assert!(matches!(
+            games(&booted_without_shell(with_shell)),
+            Verdict::Failed(reason) if reason == "hearth-shell.service started"
+        ));
     }
 
     #[test]
@@ -1013,10 +1031,10 @@ mod tests {
             "done passed=0 failed=0 blocked=0",
             "done passed=1 failed=1 blocked=0",
         ] {
-            let entries = after_boot(vec![check("check=start result=pass"), check(done)]);
+            let entries = booted_without_shell(vec![check("check=start result=pass"), check(done)]);
             assert!(matches!(games(&entries), Verdict::Failed(_)), "{done}");
         }
-        let entries = after_boot(vec![check("done passed=1")]);
+        let entries = booted_without_shell(vec![check("done passed=1")]);
         assert!(matches!(
             games(&entries),
             Verdict::Failed(reason) if reason.contains("unreadable line")

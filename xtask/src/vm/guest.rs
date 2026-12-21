@@ -8,7 +8,7 @@ use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
 use super::scenario::{
-    FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_UNIT, ROUND_TRIPS, SERVICES_UNIT, Scenario,
+    FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -44,14 +44,15 @@ RemainAfterExit=yes
 ExecStop=-/usr/bin/cp --recursive --no-preserve=ownership /var/lib/systemd/coredump /run/hearthvm/
 ";
 
-/// User unit of the crash scenario: aborts the compositor from outside once it is ready.
+/// User unit of the crash scenario: aborts the compositor from outside once the session
+/// is up, the shell ready on it.
 const CRASH_SERVICE: &str = "hearth-vm-crash.service";
 
 const CRASH_SERVICE_UNIT: &str = "\
 [Unit]
-Description=Abort the compositor once it is ready (VM crash scenario)
-After=hearth-compositor.service
-Requisite=hearth-compositor.service
+Description=Abort the compositor once the session is up (VM crash scenario)
+After=hearth-compositor.service hearth-shell.service
+Requisite=hearth-compositor.service hearth-shell.service
 
 [Service]
 Type=oneshot
@@ -322,9 +323,15 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
                     format!("systemd.extra-unit.{PAYLOAD_SERVICE}"),
                     PAYLOAD_SERVICE_UNIT,
                 ),
+                // The checks drive game units as the shell does, so the shell, which
+                // would take over the units they start, is masked.
                 Credential::new(
                     "tmpfiles.extra",
-                    session_unit_tmpfiles(GAMES_CHECK_UNIT, GAMES_CHECK_UNIT_FILE),
+                    [
+                        session_unit_tmpfiles(GAMES_CHECK_UNIT, GAMES_CHECK_UNIT_FILE),
+                        format!("L {RUNTIME_USER_UNITS}/{SHELL_UNIT} - - - - /dev/null\n"),
+                    ]
+                    .concat(),
                 ),
             ]);
         }
