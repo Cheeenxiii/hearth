@@ -87,6 +87,8 @@ pub struct Hearth {
     pub stage: Stage,
     /// Ends the running transition when its time is up.
     pub transition_timer: Option<RegistrationToken>,
+    /// Ends the running dimming fade when its time is up.
+    pub dim_timer: Option<RegistrationToken>,
     /// The shell's `hearth_shell_v1` object, while it exists.
     pub shell: Option<HearthShellV1>,
     /// The surface that should have keyboard focus; applied after each
@@ -259,6 +261,7 @@ impl Hearth {
             games: HashMap::new(),
             stage: Stage::new(Instant::now()),
             transition_timer: None,
+            dim_timer: None,
             shell: None,
             keyboard_focus: None,
             controller_focus,
@@ -615,10 +618,9 @@ impl Hearth {
         self.entry(output).is_some_and(|e| e.level.is_on())
     }
 
-    /// The level `output` shows now.
-    pub fn output_level(&self, output: &Output) -> f32 {
-        self.entry(output)
-            .map_or(1.0, |e| e.level.value(Instant::now()))
+    /// The level `output` shows at `now`.
+    pub fn output_level(&self, output: &Output, now: Instant) -> f32 {
+        self.entry(output).map_or(1.0, |e| e.level.value(now))
     }
 
     /// The outputs whose level is not settled at 1, with the level each is
@@ -734,8 +736,7 @@ impl Hearth {
     }
 
     /// Redraws the outputs whose level still moves.
-    fn queue_redraw_fading_outputs(&mut self) {
-        let now = Instant::now();
+    fn queue_redraw_fading_outputs(&mut self, now: Instant) {
         let fading: Vec<Output> = self
             .outputs
             .iter()
@@ -812,6 +813,11 @@ impl State {
 
     fn redraw_queued_outputs(&mut self) {
         self.hearth.redraw_scheduled = false;
+        // One instant for the whole pass: the layers, the output levels
+        // and whether a level still fades after the frames are all read at
+        // it, so a fade ending in between cannot leave its last frame
+        // unfinished with nothing to draw the next.
+        let now = Instant::now();
         let queued: Vec<Output> = self
             .hearth
             .outputs
@@ -824,10 +830,10 @@ impl State {
                 continue;
             };
             let black = self.hearth.output_awaits_off(&output);
-            let layers = self.hearth.output_layers(&output);
+            let layers = self.hearth.output_layers(&output, now);
             let outcome = self
                 .backend
-                .render(&mut self.hearth, &output, frame, &layers);
+                .render(&mut self.hearth, &output, frame, &layers, now);
             if black
                 && matches!(outcome, Ok(RenderOutcome::NoDamage))
                 && self.turn_off_output(&output)
@@ -863,10 +869,14 @@ impl State {
             }
             self.hearth.send_frame_callbacks(&output, &layers);
         }
-        if self.hearth.stage.is_animating(Instant::now()) {
-            self.hearth.queue_redraw_all();
+        // While the display is not ours nothing is drawn, so nothing is
+        // queued again; the backend queues a redraw on its return.
+        if self.backend.is_active() {
+            if self.hearth.stage.is_animating() {
+                self.hearth.queue_redraw_all();
+            }
+            self.hearth.queue_redraw_fading_outputs(now);
         }
-        self.hearth.queue_redraw_fading_outputs();
     }
 
     /// Runs after every dispatch of the event loop: moves keyboard focus

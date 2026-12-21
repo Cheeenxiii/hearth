@@ -9,6 +9,8 @@ pub mod control;
 pub mod drm;
 pub mod headless;
 
+use std::time::Instant;
+
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -43,10 +45,19 @@ impl Backend {
         output: &Output,
         frame: FrameId,
         layers: &[Layer],
+        now: Instant,
     ) -> anyhow::Result<RenderOutcome> {
         match self {
-            Backend::Drm(drm) => drm.render(hearth, output, frame, layers),
-            Backend::Headless(headless) => headless.render(hearth, output, frame, layers),
+            Backend::Drm(drm) => drm.render(hearth, output, frame, layers, now),
+            Backend::Headless(headless) => headless.render(hearth, output, frame, layers, now),
+        }
+    }
+
+    /// Whether the display is ours; while it is not, `render` draws nothing.
+    pub fn is_active(&self) -> bool {
+        match self {
+            Backend::Drm(drm) => drm.is_active(),
+            Backend::Headless(_) => true,
         }
     }
 
