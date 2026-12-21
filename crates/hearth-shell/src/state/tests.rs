@@ -943,6 +943,7 @@ fn an_unrequested_end_during_play_returns_home_with_its_notice() -> TestResult {
 
     console.play(4, UNIT);
     console.input(Input::GameLost);
+    console.input(Input::Foreground(None));
     console.input(Input::GameGone(UNIT.into()));
     assert_eq!(console.notices()[0], (NoticeKind::Crashed, 4));
 
@@ -1003,6 +1004,38 @@ fn a_game_that_disconnects_returns_home_and_unmaps_the_menu() -> TestResult {
     );
     assert_eq!(console.input(Input::Foreground(None)), []);
     assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
+fn a_game_lost_track_of_during_play_brings_home_to_the_front() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.play(0, UNIT);
+    assert_eq!(console.input(Input::GameLost), [Effect::ShowHome]);
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.shell.session_game(), None);
+    assert_eq!(console.notices(), [(NoticeKind::Crashed, 0)]);
+    assert_eq!(console.input(Input::Foreground(None)), []);
+
+    console.input(Input::GameGone(UNIT.into()));
+    console.play(1, OTHER_UNIT);
+    console.press(Action::Guide);
+    assert_eq!(
+        console.input(Input::GameLost),
+        [Effect::ShowHome, Effect::UnmapMenu]
+    );
+    console.input(Input::Foreground(None));
+    assert_eq!(console.input(Input::GameLost), [], "no game left");
+    Ok(())
+}
+
+#[test]
+fn a_game_lost_track_of_behind_home_leaves_home_as_it_is() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.suspend(0, UNIT);
+    assert_eq!(console.input(Input::GameLost), []);
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.shell.suspended_game(), None);
     Ok(())
 }
 
@@ -1349,6 +1382,30 @@ fn the_grid_follows_the_columns_the_view_lays_out() -> TestResult {
     console.press(Action::Accept);
     console.press(Action::Down);
     assert_eq!(console.shell.home().library_focus, 5);
+    Ok(())
+}
+
+#[test]
+fn no_game_starts_before_the_recovered_one_is_adopted() -> TestResult {
+    let mut shell = Shell::new(library(10)?);
+    shell.handle(
+        0,
+        Input::Recovered(Some(RecoveredGame {
+            game: 2,
+            instance: UNIT.into(),
+            paused: true,
+        })),
+    );
+    shell.handle(0, Input::Pressed(Action::Accept));
+    assert_eq!(shell.home().view, HomeView::Library);
+    assert_eq!(shell.handle(0, Input::Pressed(Action::Accept)), []);
+    assert_eq!(shell.session_game(), None);
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    assert_eq!(
+        shell.handle(0, Input::Foreground(None)),
+        [Effect::GameShown]
+    );
+    assert_eq!(shell.suspended_game(), Some(2));
     Ok(())
 }
 

@@ -125,8 +125,8 @@ pub enum Input {
     /// `hearth_shell_v1.game_gone`.
     GameGone(String),
     /// On startup, once: the game that survived a shell restart, if any.
-    /// Arrives before or after the first `Foreground`; until it does, no
-    /// game effect is issued.
+    /// Arrives before or after the first `Foreground`; until it does, and
+    /// until the game it names is adopted, no game is started.
     Recovered(Option<RecoveredGame>),
     /// The library's record of a game after a session of it ended; arrives
     /// before the end is reported.
@@ -144,7 +144,8 @@ pub enum Input {
     GameStopFailed,
     /// The game ended, by itself or after `StopGame`.
     GameExited(Exit),
-    /// The supervisor can no longer watch the game unit.
+    /// The supervisor can no longer watch the game unit; it tried to stop
+    /// it.
     GameLost,
     /// logind's `PrepareForSleep(true)`: the system is about to suspend.
     GoingToSleep,
@@ -396,7 +397,8 @@ pub struct Shell {
     mapped: HashSet<String>,
     /// The last `Foreground`, once one has arrived.
     foreground: Option<Option<String>>,
-    /// Until `Recovered` arrives, games cannot be started.
+    /// Until `Recovered` arrives, and the game it names is adopted, games
+    /// cannot be started.
     recovering: bool,
     /// A recovered game, until the first `Foreground` is known.
     recovered: Option<RecoveredGame>,
@@ -604,7 +606,7 @@ impl Shell {
             Input::GameMapped(instance) => self.game_mapped(instance),
             Input::GameGone(instance) => self.game_gone(instance),
             Input::Recovered(recovered) => {
-                self.recovering = false;
+                self.recovering = recovered.is_some();
                 self.recovered = recovered;
                 self.adopt()
             }
@@ -629,7 +631,7 @@ impl Shell {
                     .push(NoticeKind::SleepFailed, Subject::Console, self.now_ms);
                 Vec::new()
             }
-            Input::GameLost => self.ended(None),
+            Input::GameLost => self.lost(),
         }
     }
 
@@ -1298,6 +1300,7 @@ impl Shell {
         else {
             return Vec::new();
         };
+        self.recovering = false;
         let mapped = self.mapped.contains(&instance);
         let in_front = self.foreground.as_ref() == Some(&Some(instance.clone()));
         self.session = Some(Session::new(game, Some(instance)));
@@ -1395,6 +1398,19 @@ impl Shell {
                 *dialog = None;
             }
             Screen::Launching { .. } | Screen::Playing | Screen::HomeMenu { .. } => {}
+        }
+        effects
+    }
+
+    /// The supervisor lost track of the game, which may still show: home
+    /// is brought to the front, as after a failed pause or resume.
+    fn lost(&mut self) -> Vec<Effect> {
+        if self.session.is_none() {
+            return Vec::new();
+        }
+        let mut effects = self.ended(None);
+        if self.foreground != Some(None) {
+            effects.push(Effect::ShowHome);
         }
         effects
     }

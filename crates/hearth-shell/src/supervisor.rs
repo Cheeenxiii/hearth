@@ -8,8 +8,10 @@
 //! by the game's exit if the game ended instead, otherwise, like a resume,
 //! only when it fails; a stop by the game's exit, or by `GameStopFailed`.
 //! A stop that finds no game is not answered: the game already ended by
-//! itself, and that exit was reported. A game's end is preceded by
-//! `Played`, its record in the library, once its session is recorded.
+//! itself, and that exit was reported. A game whose end can no longer be
+//! watched is stopped if it can be, then reported as `GameLost`. A game's
+//! end is preceded by `Played`, its record in the library, once its session
+//! is recorded.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -208,6 +210,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                         Ok(exit) => Input::GameExited(exit),
                         Err(error) => {
                             error!(%error, "lost track of the game unit");
+                            self.stop_lost().await;
                             Input::GameLost
                         }
                     };
@@ -299,6 +302,18 @@ impl<R: Fn(Input)> Supervisor<R> {
                     }
                 }
             }
+        }
+    }
+
+    /// Stops the game whose end can no longer be watched, so that it does
+    /// not run on unseen once forgotten.
+    async fn stop_lost(&self) {
+        let Some(game) = &self.current else {
+            return;
+        };
+        match game.stop().await {
+            Ok(exit) => info!(unit = %game.unit(), ?exit, "stopped the game lost track of"),
+            Err(error) => error!(unit = %game.unit(), %error, "cannot stop the game lost track of"),
         }
     }
 
