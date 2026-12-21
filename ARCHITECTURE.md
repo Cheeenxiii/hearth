@@ -1,6 +1,6 @@
 # Architecture
 
-The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). No component is built yet: every section, component and directory below is marked with the milestone that delivers it.
+The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; only `hearth-compositor` exists so far.
 
 ## Processes (M0, M0b, M1)
 
@@ -16,7 +16,16 @@ The shell and the game are both Wayland clients of the compositor, which alone t
 
 ## Session (M0)
 
-Autologin opens a logind session through `PAMName=`; the session starts a user target, which orders `hearth-compositor.service` before `hearth-shell.service`. The compositor takes the seat through libseat and reads input devices other than controllers (keyboard, touch, volume keys) through libinput. It applies panel orientation, read from the DRM connector, and output layout before accepting any client.
+Autologin opens a logind session through `PAMName=`; the session starts a user target, which orders `hearth-compositor.service` before `hearth-shell.service`. The compositor takes the seat through libseat and reads input devices other than controllers through libinput: keyboards (M0), touch (M4) and volume keys (M1). It applies panel orientation, read from the DRM connector, and output layout before accepting any client.
+
+## Compositor contract (M0)
+
+- **Socket**: `$XDG_RUNTIME_DIR/wayland-hearth`, created once the outputs present at startup carry their mode and panel transform. Client units set `WAYLAND_DISPLAY=wayland-hearth`.
+- **Service**: `READY=1` once the socket listens and every output shows its first frame; `WATCHDOG=1` every half `WatchdogSec=`, withheld while an output has had a frame to show for more than one second without showing it (unverified: no level 2 scenario can stall a frame; the VM fault tests will); `STOPPING=1` on SIGTERM. A panic aborts, so systemd-coredump records it (unverified until the level 3 crash scenario).
+- **Journal**: `first-frame output=<name> <W>x<H>` for each output, hot-plugged ones included, with the size clients see (a Steam Deck LCD panel reads `1280x800`).
+- **Globals**: `wl_compositor`, `wl_subcompositor`, `wl_shm`, `linux-dmabuf` (DRM engine), `wl_output` with `xdg-output`, `xdg_wm_base`, and a `wl_seat` with a keyboard only. Toplevels are shown fullscreen on the primary output, the first connected one; popups are dismissed.
+- **DRM engine** (unverified: it has not run yet; level 3 exercises it): the seat's primary GPU through libseat, the preferred mode of every connected connector, its `panel orientation` property as the output transform, connector hot-plug, session pause and resume.
+- **Headless engine**, a display backend rather than a test hook: the session never starts it, and it is reachable only with `--headless`. `hearth-compositor --headless --output NAME:WIDTHxHEIGHT[:ORIENTATION] --control PATH`, where the size is the panel's native mode and the orientation one of `normal`, `upside-down`, `left-side-up`, `right-side-up`. The control socket takes one command per line and answers `ok` or `error MESSAGE`: `connect SPEC`, `disconnect NAME`, `capture NAME PATH` (the last frame as scanned out, as an RGBA PNG).
 
 ## Games (M1; dual screen M4)
 
@@ -46,7 +55,7 @@ mkosi on a date-pinned Arch snapshot, built under `image/` (M0) ([0001](docs/adr
 Four levels; the judge is the assembled product ([0005](docs/adr/0005-four-level-cloud-validation.md)). No milestone depends on a real machine.
 
 1. **Logic**: unit, property and fuzz tests; UI state on a virtual clock. Anywhere, in seconds.
-2. **Assembled product**: real binaries on the compositor's headless engine (virtual outputs of any size and orientation, hot-plug, exact frame capture), Mesa software rendering, replayed input. Runs in an agent container.
+2. **Assembled product**: real binaries on the compositor's headless engine (virtual outputs of any size and orientation, hot-plug, exact frame capture), Pixman rendering; replayed input from M1. Runs in an agent container.
 3. **Image in a VM**: the real image under QEMU (`cargo xtask vm`) with hardware twins from `tests/twins/` (DMI strings, panel; uhid controllers M1) and injected faults as each milestone adds the feature (killed processes M0-M1, power loss during update M2, USB removal during import M3). Runs in CI.
 4. **Real hardware**: a self-test USB drive (M5), used exceptionally; results in [`docs/hardware-log.md`](docs/hardware-log.md).
 

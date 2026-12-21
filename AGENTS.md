@@ -31,19 +31,17 @@ Working rules for agents and humans.
 
 ## Verification
 
-Current:
-
 ```sh
 reuse lint
-```
-
-Once the Cargo workspace and the image land (M0):
-
-```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked   # levels 1 and 2
 cargo deny check
+```
+
+Once the image lands (M0):
+
+```sh
 cargo xtask image                 # CI only
 cargo xtask vm                    # level 3; CI only (no KVM in agent containers)
 ```

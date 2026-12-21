@@ -1,0 +1,278 @@
+//! Virtual outputs rendered in memory.
+//!
+//! Each virtual output stands for a connector with a panel: a mode, a panel
+//! orientation reported as the kernel would, and a framebuffer. Frames are
+//! rendered with Pixman, so captures are exact and identical on every
+//! machine. A control socket plugs and unplugs outputs and captures their
+//! framebuffers.
+
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::Path;
+use std::str::FromStr;
+use std::time::Duration;
+
+use anyhow::Context;
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::damage::OutputDamageTracker;
+use smithay::backend::renderer::pixman::PixmanRenderer;
+use smithay::backend::renderer::{Bind, ExportMem};
+use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::pixman::{FormatCode, Image};
+use smithay::utils::{Physical, Rectangle, Size};
+
+use crate::backend::RenderOutcome;
+use crate::orientation::PanelOrientation;
+use crate::scene::{self, BACKDROP};
+use crate::state::{FrameId, Hearth};
+
+/// Refresh rate of virtual outputs, in mHz.
+const REFRESH_MHZ: i32 = 60_000;
+
+/// A virtual connector: `NAME:WIDTHxHEIGHT[:PANEL-ORIENTATION]`, where the
+/// size is the panel's native mode, before any rotation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VirtualOutputSpec {
+    pub name: String,
+    pub mode: Size<i32, Physical>,
+    pub orientation: PanelOrientation,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SpecError {
+    #[error("expected NAME:WIDTHxHEIGHT[:ORIENTATION], got `{0}`")]
+    Syntax(String),
+    #[error("invalid size `{0}`: expected two positive integers such as 1920x1080")]
+    Size(String),
+    #[error(transparent)]
+    Orientation(#[from] crate::orientation::UnknownOrientation),
+}
+
+impl FromStr for VirtualOutputSpec {
+    type Err = SpecError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let mut parts = s.split(':');
+        let (Some(name), Some(size)) = (parts.next(), parts.next()) else {
+            return Err(SpecError::Syntax(s.to_owned()));
+        };
+        let orientation = parts
+            .next()
+            .map(str::parse)
+            .transpose()?
+            .unwrap_or_default();
+        if name.is_empty() || name.contains(char::is_whitespace) || parts.next().is_some() {
+            return Err(SpecError::Syntax(s.to_owned()));
+        }
+        let invalid_size = || SpecError::Size(size.to_owned());
+        let (w, h) = size.split_once('x').ok_or_else(invalid_size)?;
+        let w: i32 = w.parse().map_err(|_| invalid_size())?;
+        let h: i32 = h.parse().map_err(|_| invalid_size())?;
+        if w <= 0 || h <= 0 {
+            return Err(invalid_size());
+        }
+        Ok(VirtualOutputSpec {
+            name: name.to_owned(),
+            mode: Size::from((w, h)),
+            orientation,
+        })
+    }
+}
+
+pub struct Headless {
+    renderer: PixmanRenderer,
+    outputs: Vec<VirtualOutput>,
+}
+
+struct VirtualOutput {
+    output: Output,
+    framebuffer: Image<'static, 'static>,
+    damage_tracker: OutputDamageTracker,
+    /// Whether the framebuffer holds a frame, so its content survives as
+    /// the base of the next one.
+    has_frame: bool,
+}
+
+impl Headless {
+    pub fn new() -> anyhow::Result<Headless> {
+        Ok(Headless {
+            renderer: PixmanRenderer::new().context("cannot create the Pixman renderer")?,
+            outputs: Vec::new(),
+        })
+    }
+
+    /// Plugs a virtual output. Its panel orientation is applied before the
+    /// output is announced, as for a real connector.
+    pub fn connect(&mut self, hearth: &mut Hearth, spec: &VirtualOutputSpec) -> anyhow::Result<()> {
+        if self.outputs.iter().any(|v| v.output.name() == spec.name) {
+            anyhow::bail!("output {} is already connected", spec.name);
+        }
+        let framebuffer = Image::new(
+            FormatCode::X8R8G8B8,
+            spec.mode.w as usize,
+            spec.mode.h as usize,
+            true,
+        )
+        .with_context(|| {
+            format!(
+                "cannot allocate a {}x{} framebuffer",
+                spec.mode.w, spec.mode.h
+            )
+        })?;
+
+        let output = Output::new(
+            spec.name.clone(),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Hearth".into(),
+                model: "Virtual output".into(),
+            },
+        );
+        let mode = Mode {
+            size: spec.mode,
+            refresh: REFRESH_MHZ,
+        };
+        output.add_mode(mode);
+        output.set_preferred(mode);
+        output.change_current_state(
+            Some(mode),
+            Some(spec.orientation.transform()),
+            Some(Scale::Integer(1)),
+            None,
+        );
+
+        self.outputs.push(VirtualOutput {
+            damage_tracker: OutputDamageTracker::from_output(&output),
+            output: output.clone(),
+            framebuffer,
+            has_frame: false,
+        });
+        hearth.add_output(output);
+        Ok(())
+    }
+
+    /// Unplugs a virtual output.
+    pub fn disconnect(&mut self, hearth: &mut Hearth, name: &str) -> anyhow::Result<()> {
+        let index = self
+            .outputs
+            .iter()
+            .position(|v| v.output.name() == name)
+            .with_context(|| format!("no output named {name}"))?;
+        let virtual_output = self.outputs.remove(index);
+        hearth.remove_output(&virtual_output.output);
+        Ok(())
+    }
+
+    pub fn render(
+        &mut self,
+        hearth: &mut Hearth,
+        output: &Output,
+        frame: FrameId,
+    ) -> anyhow::Result<RenderOutcome> {
+        let virtual_output = self
+            .outputs
+            .iter_mut()
+            .find(|v| &v.output == output)
+            .context("render requested for an unknown output")?;
+        let image = hearth
+            .compositor_image(output)
+            .context("output has no compositor image")?;
+        let elements = scene::output_elements(&mut self.renderer, &hearth.space, output, image);
+
+        let age = usize::from(virtual_output.has_frame);
+        let mut framebuffer = self.renderer.bind(&mut virtual_output.framebuffer)?;
+        let result = virtual_output.damage_tracker.render_output(
+            &mut self.renderer,
+            &mut framebuffer,
+            age,
+            &elements,
+            BACKDROP,
+        )?;
+        if result.damage.is_none() {
+            return Ok(RenderOutcome::NoDamage);
+        }
+        virtual_output.has_frame = true;
+
+        let output = output.clone();
+        hearth
+            .loop_handle
+            .insert_source(
+                Timer::from_duration(Duration::from_micros(1_000_000_000 / REFRESH_MHZ as u64)),
+                move |_, _, state| {
+                    state.hearth.frame_done(&output, frame, true);
+                    TimeoutAction::Drop
+                },
+            )
+            .map_err(|e| e.error)?;
+        Ok(RenderOutcome::Submitted)
+    }
+
+    /// Writes the last frame of `name`, as scanned out (panel orientation
+    /// included), to `path` as an 8-bit RGBA PNG.
+    pub fn capture(&mut self, name: &str, path: &Path) -> anyhow::Result<()> {
+        let virtual_output = self
+            .outputs
+            .iter_mut()
+            .find(|v| v.output.name() == name)
+            .with_context(|| format!("no output named {name}"))?;
+        anyhow::ensure!(
+            virtual_output.has_frame,
+            "output {name} has not shown a frame yet"
+        );
+
+        let width = virtual_output.framebuffer.width();
+        let height = virtual_output.framebuffer.height();
+        let region = Rectangle::from_size((width as i32, height as i32).into());
+        let framebuffer = self.renderer.bind(&mut virtual_output.framebuffer)?;
+        let mapping = self
+            .renderer
+            .copy_framebuffer(&framebuffer, region, Fourcc::Abgr8888)?;
+        let pixels = self.renderer.map_texture(&mapping)?;
+
+        let file =
+            File::create(path).with_context(|| format!("cannot create {}", path.display()))?;
+        let mut encoder = png::Encoder::new(BufWriter::new(file), width as u32, height as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(pixels)?;
+        writer.finish()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_specs() -> Result<(), SpecError> {
+        let spec: VirtualOutputSpec = "eDP-1:800x1280:right-side-up".parse()?;
+        assert_eq!(spec.name, "eDP-1");
+        assert_eq!((spec.mode.w, spec.mode.h), (800, 1280));
+        assert_eq!(spec.orientation, PanelOrientation::RightSideUp);
+
+        let spec: VirtualOutputSpec = "HDMI-A-1:1920x1080".parse()?;
+        assert_eq!(spec.orientation, PanelOrientation::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_malformed_specs() {
+        for spec in [
+            "",
+            "eDP-1",
+            ":800x600",
+            "eDP-1:800",
+            "eDP-1:0x600",
+            "eDP-1:-800x600",
+            "eDP-1:800x600:sideways",
+            "eDP-1:800x600:normal:extra",
+            "e DP:800x600",
+        ] {
+            assert!(spec.parse::<VirtualOutputSpec>().is_err(), "{spec}");
+        }
+    }
+}
