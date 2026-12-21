@@ -333,7 +333,7 @@ HOME = [
                           effect="the game cannot go on, though its unit may still run: a pause or resume failed, its "
                                  "picture is gone, the supervisor lost it, or home came to the front unasked. The "
                                  "shell makes sure that the unit ends; notice")]),
-    layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:entry:Resume|row:Volume", "opener", home="close",
+    layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:entry:Resume|entry:Home|row:Volume", "opener", home="close",
           phase=SETUP, back_hint="Close",
           actions=[*held(
               request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
@@ -349,7 +349,7 @@ HOME = [
                    press("left-right", "Adjust", on="row:Volume", effect="change the volume in 5 % steps"),
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
                          effect="change the brightness in 5 % steps"),
-                   press("left-right", "Adjust", on="row:Screen layout", when="two-screens-one-output",
+                   press("left-right", "Adjust", on="row:Layout", when="two-screens-one-output",
                          effect="cycle the layouts of the two-screen game, including which screen shows"),
                    event("request-refused", effect="the matching notice; the menu stays")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
