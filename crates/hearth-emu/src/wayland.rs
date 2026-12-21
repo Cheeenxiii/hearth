@@ -4,6 +4,9 @@
 //! after each dispatch, so the same queue serves the startup, before the
 //! game host exists, and the game.
 
+mod outputs;
+
+use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 
@@ -16,11 +19,10 @@ use wayland_client::protocol::{wl_callback, wl_compositor, wl_output, wl_registr
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
+use self::outputs::Outputs;
 use crate::app::App;
 use crate::libretro::{Geometry, PixelFormat};
-use crate::video::{
-    Cache, Configured, Game, OutputGeometry, PictureSettings, Screen, Window, WindowError,
-};
+use crate::video::{Cache, Configured, Game, PictureSettings, Screen, Window, WindowError};
 
 /// The newest `wl_output` this client understands: version 4 names the
 /// connector.
@@ -35,34 +37,38 @@ pub enum Event {
     Configure(u32),
     /// The frame callback fired: the compositor wants the next frame.
     FrameDone,
-    /// The compositor placed the game on an output, shown by this screen.
-    Entered(Screen),
+    /// The compositor placed the game on an output, or the screen it is shown
+    /// on changed: another output, one that went away, or a new geometry of
+    /// it. [`Events::screen`] has the screen.
+    ScreenChanged,
 }
 
 #[derive(Debug, Default)]
 pub struct Events {
-    queue: Vec<Event>,
-    /// What each bound `wl_output` reported, by the index that is its user
-    /// data.
-    outputs: Vec<OutputGeometry>,
-    /// The output the toplevel's surface entered, if the compositor said.
-    entered: Option<usize>,
+    queue: VecDeque<Event>,
+    outputs: Outputs<wl_output::WlOutput>,
 }
 
 impl Events {
-    pub fn drain(&mut self) -> std::vec::Drain<'_, Event> {
+    pub fn drain(&mut self) -> std::collections::vec_deque::Drain<'_, Event> {
         self.queue.drain(..)
+    }
+
+    /// The oldest event not handled yet.
+    pub fn pop(&mut self) -> Option<Event> {
+        self.queue.pop_front()
     }
 
     /// The output the game is shown on: the one its surface entered or, when
     /// the compositor has not said, the only one there is.
     pub fn screen(&self) -> Screen {
-        let output = match (self.entered, self.outputs.as_slice()) {
-            (Some(index), outputs) => outputs.get(index),
-            (None, [only]) => Some(only),
-            (None, _) => None,
-        };
-        output.map_or(Screen::UNKNOWN, Screen::from_output)
+        self.outputs.screen()
+    }
+
+    fn screen_changed(&mut self, changed: bool) {
+        if changed {
+            self.queue.push_back(Event::ScreenChanged);
+        }
     }
 
     fn bind_output(
@@ -72,14 +78,26 @@ impl Events {
         version: u32,
         handle: &QueueHandle<Events>,
     ) {
-        let index = self.outputs.len();
-        self.outputs.push(OutputGeometry::default());
-        registry.bind::<wl_output::WlOutput, _, _>(
+        let output = registry.bind::<wl_output::WlOutput, _, _>(
             name,
             version.min(OUTPUT_VERSION),
             handle,
-            index,
+            name,
         );
+        self.outputs.add(name, output);
+    }
+
+    /// Forgets an output that went away, and releases it where the protocol
+    /// allows.
+    fn remove_output(&mut self, name: u32) {
+        let Some(output) = self.outputs.remove(name) else {
+            return;
+        };
+        if output.version() >= wl_output::REQ_RELEASE_SINCE {
+            output.release();
+        }
+        let changed = self.outputs.changed();
+        self.screen_changed(changed);
     }
 }
 
@@ -173,7 +191,7 @@ impl Display {
                         );
                     }
                     Event::Configure(s) => serial = Some(s),
-                    Event::FrameDone | Event::Entered(_) => {}
+                    Event::FrameDone | Event::ScreenChanged => {}
                 }
             }
             if let Some(serial) = serial {
@@ -317,7 +335,8 @@ impl Wayland {
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Events {
     /// Binds an output that appears later, so that a game that started with
-    /// no display can still be placed on one that is connected afterwards.
+    /// no display can still be placed on one that is connected afterwards,
+    /// and drops one that goes away.
     fn event(
         events: &mut Events,
         registry: &wl_registry::WlRegistry,
@@ -326,15 +345,20 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Events {
         _: &Connection,
         handle: &QueueHandle<Events>,
     ) {
-        if let wl_registry::Event::Global {
-            name,
-            interface,
-            version,
-        } = event
-            && interface == wl_output::WlOutput::interface().name
-        {
-            tracing::info!("an output appeared");
-            events.bind_output(registry, name, version, handle);
+        match event {
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } if interface == wl_output::WlOutput::interface().name => {
+                tracing::info!("an output appeared");
+                events.bind_output(registry, name, version, handle);
+            }
+            wl_registry::Event::GlobalRemove { name } if events.outputs.contains(name) => {
+                tracing::info!("an output disappeared");
+                events.remove_output(name);
+            }
+            _ => {}
         }
     }
 }
@@ -351,9 +375,8 @@ impl Dispatch<wl_surface::WlSurface, ()> for Events {
         _: &QueueHandle<Events>,
     ) {
         if let wl_surface::Event::Enter { output } = event {
-            events.entered = output.data::<usize>().copied();
-            let screen = events.screen();
-            events.queue.push(Event::Entered(screen));
+            let changed = events.outputs.enter(output.data::<u32>().copied());
+            events.screen_changed(changed);
         }
     }
 }
@@ -376,16 +399,16 @@ fn bind_outputs(
     }
 }
 
-impl Dispatch<wl_output::WlOutput, usize> for Events {
+impl Dispatch<wl_output::WlOutput, u32> for Events {
     fn event(
         events: &mut Events,
         _: &wl_output::WlOutput,
         event: wl_output::Event,
-        index: &usize,
+        name: &u32,
         _: &Connection,
         _: &QueueHandle<Events>,
     ) {
-        let Some(output) = events.outputs.get_mut(*index) else {
+        let Some(output) = events.outputs.geometry_mut(*name) else {
             return;
         };
         match event {
@@ -398,6 +421,11 @@ impl Dispatch<wl_output::WlOutput, usize> for Events {
                 output.transform = transform.into_result().ok();
             }
             wl_output::Event::Name { name } => output.name = Some(name),
+            // The end of a change of the output: what it said applies now.
+            wl_output::Event::Done => {
+                let changed = events.outputs.changed();
+                events.screen_changed(changed);
+            }
             _ => {}
         }
     }
@@ -428,7 +456,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Events {
         _: &QueueHandle<Events>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
-            events.queue.push(Event::Configure(serial));
+            events.queue.push_back(Event::Configure(serial));
         }
     }
 }
@@ -444,7 +472,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Events {
     ) {
         match event {
             xdg_toplevel::Event::Configure { width, height, .. } => {
-                events.queue.push(Event::Size(width, height));
+                events.queue.push_back(Event::Size(width, height));
             }
             // The game's life belongs to the shell, through its unit.
             xdg_toplevel::Event::Close => tracing::info!("the compositor asked to close"),
@@ -463,7 +491,7 @@ impl Dispatch<wl_callback::WlCallback, ()> for Events {
         _: &QueueHandle<Events>,
     ) {
         if let wl_callback::Event::Done { .. } = event {
-            events.queue.push(Event::FrameDone);
+            events.queue.push_back(Event::FrameDone);
         }
     }
 }

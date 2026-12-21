@@ -198,16 +198,30 @@ impl Session {
     }
 
     pub fn capture(&self) -> anyhow::Result<Frame> {
+        self.capture_output(OUTPUT)
+    }
+
+    /// What the output `output` last showed.
+    pub fn capture_output(&self, output: &str) -> anyhow::Result<Frame> {
         let path = self.dir.path().join("capture.png");
-        self.control(&format!("capture {OUTPUT} {}", path.display()))?;
+        self.control(&format!("capture {output} {}", path.display()))?;
         Frame::read(&path)
     }
 
     /// Captures until `accept` holds.
     pub fn capture_until(&self, accept: impl Fn(&Frame) -> bool) -> anyhow::Result<Frame> {
+        self.capture_output_until(OUTPUT, accept)
+    }
+
+    /// Captures `output` until `accept` holds.
+    pub fn capture_output_until(
+        &self,
+        output: &str,
+        accept: impl Fn(&Frame) -> bool,
+    ) -> anyhow::Result<Frame> {
         let deadline = Instant::now() + TIMEOUT;
         loop {
-            let frame = self.capture()?;
+            let frame = self.capture_output(output)?;
             if accept(&frame) {
                 return Ok(frame);
             }
@@ -286,6 +300,12 @@ impl Game {
         GameClient::connect(&self.socket)
     }
 
+    /// Has the shell make `connector`'s output the primary one, which is
+    /// where the game is shown.
+    pub fn move_to(&self, connector: &str) -> anyhow::Result<()> {
+        lock(&self.shell).set_primary_output(connector)
+    }
+
     /// Has the shell show the game, as it does once the game is ready.
     pub fn show(&self) -> anyhow::Result<()> {
         lock(&self.shell).show_game(&self.instance_id)
@@ -362,6 +382,7 @@ pub fn wait_until(mut condition: impl FnMut() -> bool, what: &str) -> anyhow::Re
 }
 
 /// A captured framebuffer, 8-bit RGBA.
+#[derive(PartialEq)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
