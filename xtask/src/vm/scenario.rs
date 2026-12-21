@@ -50,7 +50,7 @@ pub enum Scenario {
     Boot,
     /// The compositor is aborted once ready, dumps core, restarts and shows every output again.
     Crash,
-    /// Mounting /usr fails in the initrd; every boot enters emergency mode and restarts
+    /// Mounting /usr fails in the initrd, on an invalid mount option; every boot enters emergency mode and restarts
     /// the machine, without a session.
     InitrdFailure,
     /// A local file system fails to mount after the initrd; every boot enters emergency

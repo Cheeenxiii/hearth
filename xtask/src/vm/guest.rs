@@ -129,9 +129,12 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
 
 /// Extra kernel command line arguments, handed to systemd-stub.
 pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
-    let mut cmdline = format!("console=ttyS0 systemd.wants={RESULTS_SERVICE}");
+    // The serial console is the last console, so boot status goes there and not
+    // to the screen.
+    let mut cmdline =
+        format!("console=ttyS0 systemd.show_status=true systemd.wants={RESULTS_SERVICE}");
     match scenario {
-        Scenario::InitrdFailure => cmdline.push_str(" mount.usrfstype=hearth-invalid"),
+        Scenario::InitrdFailure => cmdline.push_str(" mount.usrflags=hearth-invalid"),
         Scenario::SystemFailure => {
             let _ = write!(cmdline, " systemd.wants={FAILURE_SERVICE}");
         }
@@ -198,7 +201,7 @@ mod tests {
         ];
         assert_eq!(
             kernel_cmdline(Scenario::Boot, &outputs),
-            "console=ttyS0 systemd.wants=hearth-vm-results.service \
+            "console=ttyS0 systemd.show_status=true systemd.wants=hearth-vm-results.service \
              video=Virtual-1:panel_orientation=right_side_up"
         );
         assert!(!kernel_cmdline(Scenario::Boot, &outputs[1..]).contains("video="));
@@ -207,7 +210,7 @@ mod tests {
     #[test]
     fn kernel_cmdline_makes_boot_fail_only_in_failure_scenarios() {
         let outputs = [parse("Virtual-1=1920x1080")];
-        assert!(kernel_cmdline(Scenario::InitrdFailure, &outputs).contains(" mount.usrfstype="));
+        assert!(kernel_cmdline(Scenario::InitrdFailure, &outputs).contains(" mount.usrflags="));
         assert!(
             kernel_cmdline(Scenario::SystemFailure, &outputs)
                 .contains(" systemd.wants=hearth-vm-failure.service")
@@ -215,7 +218,7 @@ mod tests {
         for scenario in [Scenario::Boot, Scenario::Crash] {
             let cmdline = kernel_cmdline(scenario, &outputs);
             assert!(
-                !cmdline.contains("fstype") && !cmdline.contains("failure"),
+                !cmdline.contains("usrflags") && !cmdline.contains("failure"),
                 "{cmdline}"
             );
         }
