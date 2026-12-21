@@ -24,7 +24,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Brightness change | Level indicator, HOME menu row | [feedback.md](feedback.md#volume-and-brightness) | M1 |
 | Battery low, critical, charging started, charged | Notice | [feedback.md](feedback.md#battery) | M1 |
 | Controller connected, disconnected, low battery, player numbers | Notice | [feedback.md](feedback.md#controllers) | M1 |
-| No controller connected | T4 Stage over the current screen | [feedback.md](feedback.md#no-controller) | M1 |
+| No controller connected | No-controller layer over the current screen ([templates.md](templates.md#layers)) | [feedback.md](feedback.md#no-controller) | M1 |
 | Controller lost during a game | Notice, HOME menu and T6 Dialog | [feedback.md](feedback.md#controllers) | M1 |
 | Bluetooth pairing | T3 List, T4 Stage | [feedback.md](feedback.md#bluetooth-pairing) | M5 |
 | Display connected or disconnected | Notice | [feedback.md](feedback.md#displays) | M0, M4 |

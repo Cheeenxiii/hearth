@@ -27,7 +27,7 @@
 7. **The controller is enough.** Every journey, from first boot to factory reset, completes with a controller alone: no step needs a keyboard, a mouse, a touch screen or another device, and no journey asks for text. A keyboard, where one is connected, is an alternative for the same actions and never the only way. A program that Hearth starts outside its own interface, such as a game or a third-party client, is launched only once its controller path is known. Three exceptions, all outside the interface, are the whole list; other documents refer to it:
    - (a) Preparing a USB drive on a computer: games, a system update, the installer.
    - (b) The firmware, before Hearth's first frame, including choosing the boot device for the installer, which uses the device's own key, taken from its manufacturer's documentation ([lifecycle.md](lifecycle.md#installation)).
-   - (c) The power key where no controller can answer: the failure screen with no paired controller, the last-resort boot sentence and a forced power off.
+   - (c) The power key where no controller can answer: powering the console on, waking it where controller wake is unavailable ([lifecycle.md](lifecycle.md#sleep-and-wake)), the failure screen with no paired controller, the last-resort boot sentence and a forced power off.
    With no device that can drive the interface, the shell shows the [no-controller state](feedback.md#no-controller), so a console with none says what to do.
 
 ## Screens
@@ -151,8 +151,8 @@ A failure notice is shown only for an exit the shell did not request: a game the
 | Display connection lost (status 6) | "<title> was closed when the display restarted, and its save was kept" | 6 s |
 | Save failed at the end of the game (status 7) | "<title> was closed because its progress couldn't be saved, perhaps because storage is full" | 6 s |
 | Content unreadable | "<title> can't be read and may be damaged" | 6 s |
-| Display failure | "<title> couldn't display its picture." | 6 s |
-| Start failed | "<title> couldn't start." | 6 s |
+| Display failure | "<title> couldn't display its picture" | 6 s |
+| Start failed | "<title> couldn't start" | 6 s |
 
 Volume, battery and controller notices are in [feedback.md](feedback.md).
 
@@ -199,6 +199,8 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Home, Settings | power key, short press | asleep; same screen on waking | logind `Suspend` |
 | Settings | B from navigation | Home Recent | |
 | First boot | HOME | HOME menu, its power menu without Sleep | |
+| Any screen, or Playing | no gamepad and no keyboard, 5 s after the shell's first frame or waking | No-controller state, over the screen | over a game: pause the game first, as for the HOME menu |
+| No-controller state | a gamepad or keyboard connects | the screen, or the paused game, as it was | unmap the state |
 
 "HOME menu" in the table is the state `HomeMenu`. HOME over a panel or a dialog opens the menu above it, and closing the menu returns to them; the one exception is a dialog over the HOME menu itself, where HOME closes both and resumes the game when it was in the foreground, or returns to the screen under the menu otherwise.
 

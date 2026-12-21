@@ -6,7 +6,7 @@ How the shell reports hardware and system events: notices, the level indicator, 
 
 ### Anatomy
 
-A notice is the [Notice component](design-system.md#components) on the notice layer, its sentence in `textPrimary`. A controller notice shows the player's numbered dot (`accent`, player number, 32 units across) instead of an icon; the dot or icon sits in an `iconSize` box, so the sentences of all notices start at the same x. Text wraps to at most two lines; strings are written to fit one line in English at 1728 units.
+A notice is the [Notice component](design-system.md#components) on the notice layer, its sentence in `textPrimary`. A controller notice shows the player's numbered dot (`accent`, player number, `playerDot` across) instead of an icon; the dot or icon sits in an `iconSize` box, so the sentences of all notices start at the same x. A notice is one sentence with no final full stop. Text wraps to at most two lines; strings are written to fit one line in English at 1728 units.
 
 | Tone | Icon colour | Use |
 |---|---|---|
@@ -146,12 +146,12 @@ Low battery shows once per controller per connection.
 
 ### No controller
 
-Whenever no device can drive the interface (no gamepad and no keyboard), and after the same 5 s grace as controller notices, so that controllers reconnecting at boot or after waking never flash it, the no-controller state shows over the current screen on the primary output: home, the library, Settings, a first-boot step, the installer, an update. It is a [layer of its own](templates.md#layers), drawn with T4's text column geometry but not a T4 screen. The text column holds the title "No controller" and the body "Connect a controller with a cable, or put a wireless one in pairing mode."; the control column is empty and there are no hints. It takes focus, so nothing under it acts, and it closes by itself as soon as a controller or a keyboard answers. A game that was running is paused first, as the HOME menu does, and stays paused under it.
+Whenever no device can drive the interface (no gamepad and no keyboard), and after the same 5 s grace as controller notices, counted from the shell's first frame (first boot and the installer have no home frame) and from waking, so that controllers reconnecting at boot or after waking never flash it, the no-controller state shows over the current screen on the primary output: home, the library, Settings, a first-boot step, the installer, an update. It is a [layer of its own](templates.md#layers), drawn with T4's text column geometry but not a T4 screen. The text column holds the title "No controller" and the body "Connect a controller with a cable, or put a wireless one in pairing mode."; the control column is empty and there are no hints. It takes focus, so nothing under it acts, and it closes by itself as soon as a controller or a keyboard answers. A game that was running is paused first, as the HOME menu does, and stays paused under it.
 
 - **Listening.** While the state shows, the automatic pairing of [first boot step 2](lifecycle.md#first-boot) is active, whatever screen is under it: the adapter is powered and discovering, and the first gamepad found in pairing mode is paired without a question ([Bluetooth pairing](#bluetooth-pairing)). A wired controller needs nothing; it connects as it is plugged in.
 - **What counts.** A gamepad or a keyboard. With a keyboard connected and no gamepad, the interface works normally in the keyboard-only mode of [ADR 0011](../adr/0011-input-focus-in-the-compositor.md) and the state does not show; a keyboard that connects closes it, like a controller.
 - **Handhelds.** Built-in controls are a gamepad connected from boot, so the state never shows on them.
-- **During a game.** The loss of the last gamepad pauses the game and maps the HOME menu as in [Controller lost during a game](#controller-lost-during-a-game); the no-controller state replaces that section's dialog. When a controller connects the state closes and the HOME menu stays with Resume focused.
+- **During a game.** The loss of the last gamepad pauses the game and maps the HOME menu as in [Controller lost during a game](#controller-lost-during-a-game). With no gamepad and no keyboard left, the no-controller state replaces that section's dialog; with a keyboard connected, the dialog stays. When a controller connects the state closes and the HOME menu stays with Resume focused.
 - **Installer.** The installer shows the same state ([lifecycle.md](lifecycle.md#installation)); the automatic pairing is its only way to pair.
 
 ### Controller lost during a game
@@ -162,7 +162,7 @@ When any player's controller disappears while the state is Playing, whatever the
 2. A T6 Dialog opens over the HOME menu: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
 3. B returns to the HOME menu. HOME resumes the game.
 4. A controller taking the lost slot closes the dialog; the HOME menu stays with Resume focused and the "Controller <n> connected" notice shows.
-5. If no gamepad remains, the [no-controller state](#no-controller) replaces the dialog, and any controller that connects closes it. The power key always works.
+5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key always works.
 
 Outside Playing (home, settings, the HOME menu), a disconnection is a notice only. Sound: `error` with the dialog.
 
@@ -221,7 +221,7 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 | Event | Layer | String | Duration |
 |---|---|---|---|
 | Drive mounted | Nothing opens. The result of the scan is one Info notice, owned by [content.md](content.md#drive-events-notice-layer): games found, nothing found, or an update found | | |
-| Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read." | 6 s |
+| Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read" | 6 s |
 | Drive removed while an import or update screen shows it, before copying starts | The screen closes to the one it opened from; notice, info, `usb` icon | "USB drive removed" | 3 s |
 | Drive removed otherwise | none | | |
 
@@ -242,7 +242,7 @@ Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/l
 | Crossed into full | Notice, warning, `hard_drive` icon | "Storage full: remove games in Settings to free space" | 6 s | yes | deferred |
 | Import that does not fit | T4 Stage of [content.md](content.md#import) | | | | |
 | Save failed for lack of space | Notice, danger, `hard_drive` icon | "Couldn't save <title>: storage is full, so keep the game open and free some space" | 6 s | yes | yes |
-| Save failed, other cause | Notice, danger | "<title> couldn't save." | 6 s | yes | yes |
+| Save failed, other cause | Notice, danger | "<title> couldn't save" | 6 s | yes | yes |
 
 Almost full and full show once per boot and each time free space crosses the threshold downward. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
 

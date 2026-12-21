@@ -29,7 +29,7 @@ Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph compon
 - **Containers** (the recent row, the system row, a grid, a list, a dialog's buttons) remember their last focused child. Entering a container restores it; entering for the first time picks the child nearest to the element focus came from, along the axis of movement.
 - **No wrap-around.** At an edge the focused element nudges by `boundaryNudge` in the direction pressed and back (`durationFast`), and the boundary sound plays. A held direction stops at the edge without repeating the nudge.
 - **Grids** keep the column on up and down. Down from a column with no item in the last row goes to the last item.
-- **Lists** in panels move one row at a time; the list scrolls so the focused row keeps one row of context above and below it.
+- **Lists** in panels move one row at a time; the list scrolls by whole rows so the focused row keeps one row of context above and below it, and a panel header's opaque edge never cuts a row: the row above is fully inside the fade band or out of view.
 - **Stable focus.** When the focused element disappears (a game removed, a tab emptied), focus goes to the next element, otherwise to the previous one, otherwise to the container's parent.
 - **Modal layers** (panel, dialog) take focus on open and give it back, unchanged, on close. Only the top layer shows focus: a layer under a dialog draws its focused element in the unfocused style.
 - **Destructive choices** default to the safe button (Cancel).

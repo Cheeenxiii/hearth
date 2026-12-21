@@ -7,7 +7,7 @@ Shared rules:
 - **Settings pages.** A row ending with `chevron_right` opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type at `contentTop`, its rows from `contentTop` + `headingLine` + `space4`. B returns to the row that opened it. HOME opens the HOME menu from every screen in this document ([interaction.md](interaction.md#back-and-home)), the controller test included (HOME is not tested; see [Controller page](#controller-page)).
 - **Read-only rows** (a label and a value) are not focusable. A column whose rows are all read-only keeps focus in the navigation column; right does nothing there and plays the boundary sound.
 - **Unavailable rows are hidden**, never disabled ([templates.md](templates.md#rules)): a row exists only when its value or action applies on this device (no audio output choice with a single output, no Brightness row in the HOME menu without a backlight).
-- **Lists** longer than the column scroll as in [interaction.md](interaction.md#focus); no scrollbar in T3 and T4, except the import list, which shows the [ScrollIndicator](design-system.md#components). A list that scrolls under the panel's hints or the hint bar (sort and filter, the import list) has a `panelFade` fade above that area. A panel scrolls by whole rows ([Panel](design-system.md#components)).
+- **Lists** longer than the column scroll as in [interaction.md](interaction.md#focus); no scrollbar in T3 and T4, except the import list, which shows the [ScrollIndicator](design-system.md#components). A list that scrolls under the hint bar (the import list) has a `hintFade` fade above it; one that scrolls under a panel's hints (sort and filter) has a `panelFade` fade above them. A panel scrolls by whole rows ([Panel](design-system.md#components)).
 
 ## Game options
 
@@ -146,7 +146,7 @@ T6 Dialog over the panel or page that opened it. M3.
 - Art, title "Remove <title>?", subtitle the size on the console.
 - Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again."
 - Buttons: Cancel (focused), Remove (label in `danger`).
-- Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog and the panel close; the tile disappears and focus follows [stable focus](interaction.md#focus). No notice on success; on failure: notice "<title> couldn't be removed." 6 s.
+- Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog and the panel close; the tile disappears and focus follows [stable focus](interaction.md#focus). No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
 - Not offered for a suspended game.
 - Back: B or Cancel returns to the panel or page with "Remove game" focused.
 
@@ -247,7 +247,6 @@ Description: "Press buttons and move the sticks: each value changes when the con
 - B leaves (pressing it proves it works) and returns to the controller row. The hints are "HOME Menu" and "B Back", in that order (primary action last). For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
 - Controller disconnected while open: the page returns to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
 - Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until then the page is not shipped.
-
 
 ### Change player order
 

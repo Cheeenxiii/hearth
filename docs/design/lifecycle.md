@@ -36,7 +36,7 @@ Targets, all unverified: under 15 s from the power button to the first screen on
 
 | Booted version | Notice | Sound |
 |---|---|---|
-| The recorded version | "Updated to version <new>." (`check` icon, tone `success`, 3 s) | `notice`, after `boot` |
+| The recorded version | "Updated to version <new>" (`check` icon, tone `success`, 3 s) | `notice`, after `boot` |
 | Older than the recorded version | "The update to version <new> didn't start, so this console is back on version <current>" (`warning` icon, tone `warning`, 6 s) | `notice`, after `boot` |
 
 The record is then cleared. The notice appears on whatever screen is first (home or first boot), on the primary output.
@@ -104,7 +104,7 @@ Details:
 2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act.
 3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
 
-**Failure.** If logind refuses or the kernel returns at once, the outputs fade back in and the notice "The console couldn't go to sleep." shows (Failure class: tone `danger`, 6 s, `error` sound). If the shell holds a block inhibitor (a write in progress), the power key shows "The console can't sleep until the update is finished." or "…until the installation is finished." (Info class, 6 s) and does nothing else.
+**Failure.** If logind refuses or the kernel returns at once, the outputs fade back in and the notice "The console couldn't go to sleep" shows (Failure class: tone `danger`, 6 s, `error` sound). If the shell holds a block inhibitor (a write in progress), the power key shows "The console can't sleep until the update is finished" or "…until the installation is finished" (Info class, 6 s) and does nothing else.
 
 **Wake sources.** HOME on a paired controller wakes the console where the hardware allows it; this is the target for every supported controller, so that a console in a dock needs no reach for the power key. Whether it works depends on the device and its connection (Bluetooth wake from the adapter, USB remote wake from a wired controller), and is unverified on every device until tested on it. The power key always wakes the console and is the fallback; on laptops, opening the lid wakes it too. The HOME press that wakes is the first action after waking and is swallowed (step 2 of Waking), so it does not also open the HOME menu.
 
@@ -143,7 +143,7 @@ A notice that appears while dimmed or off does not wake the screen. Battery crit
 | Rows | "Sleep" (`bedtime`, focused), "Restart" (`restart_alt`), "Power off" (`power_settings_new`). Without sleep: "Restart" (focused), "Power off" |
 | Warning, a game open (paused or suspended) | A caption line under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
 
-Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
+Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot, the installer, devices that cannot sleep), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
 **Back.** Closes the menu; focus returns to the Power entry of the HOME menu. **HOME.** Closes the menu and the HOME menu under it; the game is resumed when it was in the foreground, otherwise the screen under the HOME menu returns.
 
@@ -151,7 +151,7 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 **Two screens.** The dialog is on the primary output; secondary outputs keep their companion.
 
-**Failure.** If logind refuses, the notice "The console couldn't power off." or "The console couldn't restart." (Failure class: tone `danger`, 6 s, `error` sound).
+**Failure.** If logind refuses, the notice "The console couldn't power off" or "The console couldn't restart" (Failure class: tone `danger`, 6 s, `error` sound).
 
 ## Power off and restart
 
@@ -232,7 +232,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 **Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel. **HOME.** Explain and Confirm: the HOME menu.
 
-**Failure.** If the request unit fails, the dialog closes and the notice "The console couldn't be reset." shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
+**Failure.** If the request unit fails, the dialog closes and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
 
 **Sound.** `accept`, `back`; the danger button plays `accept` like any other.
 
