@@ -3,7 +3,8 @@
 //! Not part of `cargo test`: it needs a user service manager with cgroup delegation and
 //! unprivileged user namespaces, and runs from a path a sandboxed unit can execute (outside
 //! `/home`). CI runs `level2`, which serves a stand-in for the compositor's security context
-//! manager; the VM scenario runs `run` against the real compositor.
+//! manager; the VM scenario runs `run` against the real compositor. Both take a directory
+//! standing for the player data, inside which the run keeps its content and saves.
 //!
 //! Each check logs `check=<name> result=pass|fail|blocked[ detail=<text>]`, then the run logs
 //! `done passed=<n> failed=<n> blocked=<n>`.
@@ -32,9 +33,13 @@ enum Mode {
         player_data: PathBuf,
     },
     /// Runs the checks against the compositor named by `WAYLAND_DISPLAY`.
-    Run { player_data: PathBuf },
+    Run {
+        /// As for `level2`.
+        player_data: PathBuf,
+    },
     /// Starts one probe game and exits without stopping it, as a crashing shell would.
     StartAndLeave {
+        /// As for `level2`.
         player_data: PathBuf,
         /// Directory of the run's content and saves, inside `player_data`.
         root: PathBuf,

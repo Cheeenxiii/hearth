@@ -21,7 +21,9 @@ use zbus::{Connection, OwnedObjectPath};
 use crate::control::{Game1Proxy, SaveError};
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
-use crate::unit::{ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan};
+use crate::unit::{
+    ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan, player_data_is_apart,
+};
 use crate::{Engine, Exit, GameId, PictureSettings, SystemId};
 
 /// Time a cooperative engine has to acknowledge `Pause` or `Resume`.
@@ -109,23 +111,25 @@ struct Shared {
 impl Games {
     /// Connects to the user's service manager on the session bus. `player_data` is the
     /// directory of the player's data (`/var/lib/hearth` on the console): every game unit sees
-    /// it empty but for its own content and save directory, bound back in.
+    /// it empty but for its own content and save directory, bound back in. It must be a
+    /// normalized absolute UTF-8 path other than `/`, apart from the runtime directory,
+    /// `/run`, `/dev`, `/proc` and `/sys`; otherwise [`Error::InvalidPath`].
     pub async fn connect(player_data: &Path) -> Result<Self> {
-        let player_data = absolute_utf8(player_data)?.trim_end_matches('/');
-        if player_data.is_empty() {
-            return Err(Error::InvalidPath(PathBuf::from("/")));
-        }
-        let player_data = player_data.to_owned();
         let runtime_dir = env::var_os("XDG_RUNTIME_DIR")
             .and_then(|dir| dir.into_string().ok())
             .filter(|dir| Path::new(dir).is_absolute())
             .ok_or(Error::NoRuntimeDir)?;
+        let runtime_dir = runtime_dir.trim_end_matches('/').to_owned();
+        let player_data = absolute_utf8(player_data)?.trim_end_matches('/').to_owned();
+        if !player_data_is_apart(&player_data, &runtime_dir) {
+            return Err(Error::InvalidPath(player_data.into()));
+        }
         let bus = Connection::session().await?;
         let manager = ManagerProxy::new(&bus).await?;
         manager.subscribe().await?;
         Ok(Self(Arc::new(Shared {
             manager,
-            paths: RuntimePaths::new(runtime_dir.trim_end_matches('/').to_owned(), player_data),
+            paths: RuntimePaths::new(runtime_dir, player_data),
             exclusive: async_lock::Mutex::new(()),
         })))
     }
