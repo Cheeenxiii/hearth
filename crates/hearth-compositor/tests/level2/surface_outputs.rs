@@ -192,6 +192,32 @@ fn a_surface_taken_out_of_the_tree_leaves_its_output() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_surface_moved_to_another_toplevel_stays_on_its_output() -> anyhow::Result<()> {
+    let compositor = start_two_outputs()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_outputs()?;
+    let first = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let second = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let child = game
+        .client
+        .add_subsurface(&first, (10, 10, 100, 100), GAME_B)?;
+    let child = game
+        .client
+        .move_subsurface(child, &second, (10, 10, 100, 100), GAME_B)?;
+    game.client.destroy_toplevel(&first)?;
+    game.client.roundtrip()?;
+    ensure!(
+        game.client.output_events(&child.surface) == [enter(FIRST)],
+        "events: {:?}",
+        game.client.output_events(&child.surface)
+    );
+    Ok(())
+}
+
+#[test]
 fn a_subsurface_past_the_placement_does_not_enter_the_next_output() -> anyhow::Result<()> {
     let compositor = start_two_outputs()?;
     let mut shell = start_shell(&compositor)?;

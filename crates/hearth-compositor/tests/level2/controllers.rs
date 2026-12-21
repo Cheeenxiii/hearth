@@ -27,6 +27,11 @@ const TESTED_MODE: u32 = 1;
 /// before the compositor has attached that target.
 const REPORT_RETRY: Duration = Duration::from_millis(50);
 
+/// After this time, the compositor has asked again for a listing that failed
+/// and still awaits it: it does so one second after the failure, and waits
+/// two. The fake answers one call at a time, so it cannot tell.
+const LISTING_RETRY: Duration = Duration::from_secs(2);
+
 /// A compositor on a private system bus with a fake InputPlumber.
 struct Rig {
     compositor: Compositor,
@@ -1178,23 +1183,22 @@ fn an_input_held_while_the_debug_target_is_replaced_is_released() -> anyhow::Res
 }
 
 #[test]
-fn a_stream_started_again_at_the_path_of_the_first_target_creates_one_target() -> anyhow::Result<()>
-{
-    let rig = Rig::start(2)?;
+fn a_controller_announced_while_a_failed_listing_is_made_again_is_found() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
     let mut shell = rig.shell()?;
-    shell.start_input(0)?;
-    shell.roundtrip()?;
-    wait_for_report(&mut shell, &rig, Button::South)?;
-    shell.destroy_input()?;
-    shell.roundtrip()?;
-    rig.plumber.wait_no_debug_targets()?;
+    wait_players(&mut shell, &[(0, 1)])?;
 
-    shell.start_input(0)?;
-    shell.roundtrip()?;
-    wait_for_report(&mut shell, &rig, Button::East)?;
-    bridge_round_trip(&rig, &mut shell, 1)?;
-    assert_eq!(rig.plumber.debug_targets_created(), 2);
-    Ok(())
+    rig.plumber.restart_holding_listing()?;
+    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.announce_replug(0)?;
+    rig.compositor
+        .wait_log("cannot list InputPlumber devices")?;
+    wait_players(&mut shell, &[(1, 1)])?;
+
+    std::thread::sleep(LISTING_RETRY);
+    rig.plumber.announce_device_missing_from_listing()?;
+    rig.plumber.release_listing();
+    wait_players(&mut shell, &[(1, 1), (2, 2)])
 }
 
 #[test]

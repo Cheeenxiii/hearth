@@ -719,6 +719,19 @@ impl Client {
         })
     }
 
+    /// Makes a child of another toplevel a child of `parent`, whose old
+    /// parent is not committed.
+    pub fn move_subsurface(
+        &mut self,
+        child: Subsurface,
+        parent: &Window,
+        rect: (i32, i32, i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<Subsurface> {
+        child.subsurface.destroy();
+        self.attach_subsurface(child.surface, parent, rect, rgb)
+    }
+
     /// Destroys the subsurface role of a child of `parent`, whose surface
     /// lives on, and commits the parent.
     pub fn detach_subsurface(

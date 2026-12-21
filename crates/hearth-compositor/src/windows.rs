@@ -117,9 +117,7 @@ impl Hearth {
             return;
         };
         let removed = self.toplevels.remove(index);
-        for output in self.layout_outputs() {
-            removed.surfaces.iter().for_each(|s| output.leave(s));
-        }
+        self.leave_all_outputs(&removed.surfaces);
         self.arrange();
     }
 
@@ -373,11 +371,7 @@ impl Hearth {
             return;
         };
         let surfaces = surface_tree(root);
-        for surface in &toplevel.surfaces {
-            if !surfaces.contains(surface) && !self.is_in_a_toplevel(surface) {
-                self.layout_outputs().for_each(|o| o.leave(surface));
-            }
-        }
+        self.leave_all_outputs(&toplevel.surfaces);
         let shown = toplevel.placement.filter(|_| {
             toplevel.mapped && (toplevel.kind != ClientKind::Shell || self.shell_bound())
         });
@@ -396,6 +390,14 @@ impl Hearth {
             output_update(output, Some(region), root);
         }
         self.toplevels[index].surfaces = surfaces;
+    }
+
+    /// Has those of `surfaces` that are in no toplevel's tree any more leave
+    /// their output.
+    fn leave_all_outputs(&self, surfaces: &[WlSurface]) {
+        for surface in surfaces.iter().filter(|s| !self.is_in_a_toplevel(s)) {
+            self.layout_outputs().for_each(|o| o.leave(surface));
+        }
     }
 
     /// Whether `surface` is in the tree of some toplevel.

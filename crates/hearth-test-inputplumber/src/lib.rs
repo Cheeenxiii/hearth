@@ -1042,11 +1042,6 @@ impl FakeInputPlumber {
         self.shared.lock().resume_held = false;
     }
 
-    /// How many debug targets have been created, stopped or not.
-    pub fn debug_targets_created(&self) -> u32 {
-        self.shared.lock().next_debug_target
-    }
-
     /// Waits until `count` debug targets have been created, stopped or not.
     pub fn wait_debug_targets_created(&self, count: u32) -> anyhow::Result<()> {
         self.wait_until(
