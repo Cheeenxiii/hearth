@@ -145,6 +145,9 @@ impl Dispatch<HearthShellV1, ()> for State {
                     );
                 }
             }
+            // No controller is reported yet (ADR 0019 is not built), so no
+            // id names one, and ids that name no controller are ignored.
+            hearth_shell_v1::Request::SetPlayerOrder { .. } => {}
         }
     }
 

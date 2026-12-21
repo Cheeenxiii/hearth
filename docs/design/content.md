@@ -244,7 +244,7 @@ Description: "Press buttons and move the sticks: each value changes when the con
 - Only events of this controller change the page; other controllers keep navigating.
 - B leaves (pressing it proves it works) and returns to the controller row. HOME opens the HOME menu. Every other button only lights its glyph.
 - Controller disconnected while open: the page returns to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
-- Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until then the page is not shipped.
+- Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until it is built the page is not shipped. The compositor grants raw input only while no game is open ([ADR 0019](../adr/0019-controllers-in-the-shell-protocol.md)): with a game open, a controller row has no chevron and opens nothing.
 
 Hints: B Back.
 

@@ -18,9 +18,17 @@ use `wl_keyboard`.
   reports `BTN_SOUTH` and `ABS_X`, followed with inotify on `/dev/input`. The
   sandbox has no network namespace access, so udev monitor messages never
   reach the engine.
-- **Players**: player 1 is the oldest connected gamepad, player 2 the next,
-  and so on; a disconnected player's slot is given to the next gamepad that
-  appears.
+- **Players**: gamepads found together are taken in ascending event number,
+  the others as they appear; each takes the lowest free player slot, and a
+  disconnected player's slot is given to the next gamepad that appears.
+  Engines receive no other order. The compositor owns the player order the
+  shell shows and lets the player change
+  ([ADR 0019](../docs/adr/0019-controllers-in-the-shell-protocol.md)): it has
+  InputPlumber create the virtual gamepads in that order, so the rule above
+  yields it, as it does in a native game. When the order changes, every
+  gamepad disappears and the gamepads appear again in the new order; an
+  engine frozen meanwhile applies the removals and the additions in the
+  order they happened when it resumes, and so numbers the players anew.
 - **Force feedback**: a game's rumble is played on the player's virtual
   gamepad as one `FF_RUMBLE` effect (strong and weak magnitudes, no length,
   stopped when both are zero), uploaded when the game first asks for it. The
