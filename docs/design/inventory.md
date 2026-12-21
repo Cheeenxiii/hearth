@@ -17,7 +17,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Factory reset | T4 Stage, T6 Dialog | [lifecycle.md](lifecycle.md#factory-reset) | M2 |
 | Installation to an internal disk | T4 Stage | [lifecycle.md](lifecycle.md#installation) | M2 |
 | Shell restarted after a crash | none visible | [experience.md](experience.md#states-and-transitions) | M1 |
-| Unrecoverable shell failure (restart loop) | Failure screen (`hearth-recovery`) | [lifecycle.md](lifecycle.md#unrecoverable-failure) | M1 |
+| Unrecoverable shell failure (restart loop) | Failure screen (`hearth-recovery`) | [lifecycle.md](lifecycle.md#unrecoverable-failure) | M2 |
 | No session can run | Flat `bgBase` and one English sentence (Plymouth) | [lifecycle.md](lifecycle.md#unrecoverable-failure) | M2 |
 | **System feedback** | | | |
 | Volume change and mute | Level indicator, HOME menu row | [feedback.md](feedback.md#volume-and-brightness) | M1 |
