@@ -7,6 +7,7 @@
 //! it. A start is answered by `GameStarted` or `GameStartFailed`; a pause
 //! by the game's exit if the game ended instead, otherwise, like a resume,
 //! only when it fails; a stop by the game's exit, or by `GameStopFailed`.
+//! A kill is answered by the game's exit alone.
 //! A stop that finds no game is not answered: the game already ended by
 //! itself, and that exit was reported. A game whose end can no longer be
 //! watched is stopped if it can be, then reported as `GameLost`. A game's
@@ -34,6 +35,8 @@ pub enum Command {
     Pause,
     Resume,
     Stop,
+    /// Kills the unit of a game whose stop failed.
+    Kill,
     /// The game came to the front: its session counts as play.
     Shown,
     /// logind `Suspend`, where logind can suspend.
@@ -286,6 +289,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.delay_sleep().await;
                 false
             }
+            Command::Kill => {
+                self.kill().await;
+                false
+            }
             Command::Stop => {
                 let Some(game) = &self.current else {
                     return false;
@@ -302,6 +309,17 @@ impl<R: Fn(Input)> Supervisor<R> {
                     }
                 }
             }
+        }
+    }
+
+    /// Has systemd kill the game's unit, whose end is then reported like any
+    /// other.
+    async fn kill(&self) {
+        let Some(game) = &self.current else {
+            return;
+        };
+        if let Err(error) = game.kill().await {
+            error!(unit = %game.unit(), %error, "cannot kill the game");
         }
     }
 

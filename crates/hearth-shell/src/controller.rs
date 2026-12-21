@@ -196,6 +196,7 @@ impl ShellController {
             Effect::PauseGame => Command::Pause,
             Effect::ResumeGame => Command::Resume,
             Effect::StopGame => Command::Stop,
+            Effect::KillGame => Command::Kill,
             Effect::GameShown => Command::Shown,
             Effect::Suspend => Command::Suspend,
             Effect::AllowSleep => Command::AllowSleep,

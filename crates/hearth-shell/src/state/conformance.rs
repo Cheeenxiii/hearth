@@ -13,7 +13,7 @@
 //! `entry.fresh` on a fresh entry, on its `entry.return` on a return, and
 //! stays where it was otherwise. Nodes the shell does not implement yet are
 //! never reached, and are not failures. An event the graph does not know is
-//! one, unless it is a known gap of the graph ([`KNOWN_GAPS`]).
+//! one.
 //!
 //! The walk stops at a number of inputs other than moves, which it takes
 //! in any number: the combinations of a session, the order of the recent
@@ -79,38 +79,6 @@ const LAUNCHING_SPINNER: &str = "Launching (spinner)";
 const CONFIRM_SWITCH: &str = "Confirm (switch)";
 const CONFIRM_CLOSE: &str = "Confirm (close)";
 
-/// Something that happens to a game and that the graph has no event for:
-/// listed for the design's next graph revision. Until then the walk holds
-/// the shell to the design's rule for it ([`Expect::gap`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Gap {
-    SuspendedGameEnded,
-    ToplevelGone,
-    HomeUnasked,
-    GameLost,
-    ControlFailed,
-    StopFailed,
-}
-
-/// Every gap, and what it is. One the walk no longer meets is to be removed.
-const KNOWN_GAPS: [(Gap, &str); 6] = [
-    (
-        Gap::SuspendedGameEnded,
-        "a suspended game ends by itself, off the stack",
-    ),
-    (
-        Gap::ToplevelGone,
-        "the game's toplevel goes while its unit runs",
-    ),
-    (
-        Gap::HomeUnasked,
-        "home comes to the front without the shell asking",
-    ),
-    (Gap::GameLost, "the supervisor loses track of the game"),
-    (Gap::ControlFailed, "a pause or a resume fails"),
-    (Gap::StopFailed, "a stop fails"),
-];
-
 type Error = Box<dyn std::error::Error>;
 
 /// The parts of the graph the walk reads.
@@ -128,6 +96,7 @@ struct Node {
     back: String,
     home: String,
     home_else: Option<String>,
+    ends_with_game: bool,
     fresh: String,
     back_to: String,
     actions: Vec<Edge>,
@@ -251,6 +220,7 @@ impl Graph {
                     back: string(node, "back").unwrap_or_default(),
                     home: string(node, "home").unwrap_or_default(),
                     home_else: string(node, "home_else"),
+                    ends_with_game: flag(node, "ends_with_game"),
                     fresh: required(entry, "fresh")?,
                     back_to: required(entry, "return")?,
                     actions,
@@ -489,6 +459,7 @@ struct Outcome {
 }
 
 /// What the graph allows after an input, from the stack `stack`.
+#[derive(Clone, Copy)]
 struct Expect<'a> {
     graph: &'a Graph,
     stack: &'a [Entry],
@@ -751,30 +722,42 @@ impl Expect<'_> {
         self.with(stack, Entered::Fresh)
     }
 
-    /// The design's rule for what the graph has no event for. A failed stop
-    /// moves nothing, but ends the launch that waited for it. Any other gap
-    /// is the end of the game: where the game or its launch is on the
-    /// stack, it follows the path of a game that ends by itself; elsewhere
-    /// the stack stays, and the dialogs about the game close.
-    fn gap(&self, gap: Gap) -> Result<Outcome, String> {
-        if gap == Gap::StopFailed {
-            return Ok(self.event(&["game-failed"])?.unwrap_or_else(|| self.same()));
-        }
-        if let Some(outcome) = self.event(&["game-exited", "game-failed"])? {
-            return Ok(outcome);
-        }
-        let stack: Vec<Entry> = self
-            .stack
-            .iter()
-            .filter(|entry| ![CONFIRM_SWITCH, CONFIRM_CLOSE].contains(&entry.node.as_str()))
-            .cloned()
-            .collect();
-        let entered = if stack.last().map(|top| top.node.as_str()) == Some(self.top()) {
-            Entered::Same
-        } else {
-            Entered::Return
+    /// Where `happening`, which `symbol` is in the graph, leads.
+    fn outcome(&self, happening: Happening, symbol: Symbol) -> Result<Outcome, String> {
+        let unknown = |name: &dyn std::fmt::Debug| {
+            format!("the graph has no event {name:?} on `{}`", self.top())
         };
-        Ok(self.with(stack, entered))
+        match (happening, symbol) {
+            (Happening::Press, Symbol::A) => self.accept(),
+            (Happening::Press, Symbol::B) => self.back(),
+            (Happening::Press, Symbol::Home) => self.home(),
+            (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
+            (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
+            (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
+        }
+    }
+
+    /// As [`Expect::event`], for the end of a game that the player did not
+    /// ask for: the dialogs about the game close first, without acting.
+    fn game_end(&self, names: &[&str]) -> Result<Option<Outcome>, String> {
+        let mut stack = Vec::new();
+        for entry in self.stack {
+            if !self.graph.node(&entry.node)?.ends_with_game {
+                stack.push(entry.clone());
+            }
+        }
+        let under = Expect {
+            stack: &stack,
+            ..*self
+        };
+        let dialog_closed = under.top() != self.top();
+        Ok(under.event(names)?.map(|outcome| Outcome {
+            entered: match outcome.entered {
+                Entered::Same if dialog_closed => Entered::Return,
+                entered => entered,
+            },
+            ..outcome
+        }))
     }
 
     /// The node at `position` acts on its event: the layers it opened close,
@@ -893,9 +876,25 @@ struct Unit {
     game: usize,
     started: bool,
     toplevel: Toplevel,
+    /// Whether the game came to the front once.
+    shown: bool,
     stop_requested: bool,
+    /// Whether the game failed: it is closing, its stop asked for or not.
+    failed: bool,
+    killed: bool,
     /// Whether a pause or a resume was asked for, and may still fail.
     controlled: bool,
+}
+
+impl Unit {
+    fn closing(&self) -> bool {
+        self.stop_requested || self.failed
+    }
+
+    /// Whether a failed stop leaves a game to resume: one the player closed.
+    fn resumable(&self) -> bool {
+        self.shown && !self.failed && self.toplevel == Toplevel::Mapped
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -916,13 +915,21 @@ impl World {
                         game: *game,
                         started: false,
                         toplevel: Toplevel::Unmapped,
+                        shown: false,
                         stop_requested: false,
+                        failed: false,
+                        killed: false,
                         controlled: false,
                     });
                 }
                 Effect::StopGame => {
                     if let Some(unit) = &mut self.unit {
                         unit.stop_requested = true;
+                    }
+                }
+                Effect::KillGame => {
+                    if let Some(unit) = &mut self.unit {
+                        unit.killed = true;
                     }
                 }
                 Effect::PauseGame | Effect::ResumeGame => {
@@ -937,14 +944,12 @@ impl World {
         }
     }
 
-    /// The game open: its unit runs, it has a toplevel to show, and nobody
-    /// asked for its stop.
+    /// The game open: its unit runs, it has a toplevel to show, and it is
+    /// not closing.
     fn open(&self) -> Option<usize> {
         self.unit
             .as_ref()
-            .filter(|unit| {
-                unit.started && unit.toplevel == Toplevel::Mapped && !unit.stop_requested
-            })
+            .filter(|unit| unit.started && unit.toplevel == Toplevel::Mapped && !unit.closing())
             .map(|unit| unit.game)
     }
 }
@@ -999,7 +1004,7 @@ const SYMBOLS: [Symbol; 20] = [
 ];
 
 /// What a symbol is in the graph.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Hash)]
 enum Happening {
     /// A button.
     Press,
@@ -1007,8 +1012,9 @@ enum Happening {
     Unseen,
     /// A system event, by its names in the graph.
     Event(&'static [&'static str]),
-    /// A system event that may be a gap of the graph.
-    EventOrGap(&'static [&'static str], Gap),
+    /// The end of a game that the player did not ask for, by its name in the
+    /// graph.
+    GameEnd(&'static str),
 }
 
 /// A state of the walk: the shell, the world around it and the graph's
@@ -1022,6 +1028,8 @@ struct State {
     world: World,
     stack: Vec<Entry>,
     home_pending: bool,
+    /// What happened to the game while asleep: it acts on waking.
+    asleep: Vec<Happening>,
 }
 
 impl State {
@@ -1048,9 +1056,13 @@ impl State {
             notices: _,
             controllers,
             held,
+            // Past, once `feed` returns.
+            accept_from_ms: _,
             guide_pressed,
             power_pressed,
             sleep,
+            // Follow from the world and from `State::asleep`.
+            asleep_reports: _,
             now_ms: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
@@ -1070,6 +1082,13 @@ impl State {
         {
             *at = 0;
         }
+        let mut session = session.clone();
+        if let Some(session) = &mut session {
+            session.stop_at = session.stop_at.map(|_| 0);
+            if let Some(AfterStop::Start { by, .. }) = &mut session.stopping {
+                *by = 0;
+            }
+        }
         let sleep = match sleep {
             Sleep::Woken { .. } => Sleep::Woken {
                 swallow_until_ms: 0,
@@ -1081,7 +1100,7 @@ impl State {
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
         (guide_pressed, power_pressed).hash(&mut hasher);
-        (&self.world, &self.stack, self.home_pending).hash(&mut hasher);
+        (&self.world, &self.stack, self.home_pending, &self.asleep).hash(&mut hasher);
         hasher.finish()
     }
 
@@ -1148,18 +1167,44 @@ impl State {
     /// What the game's first toplevel is to the graph: the launch's end,
     /// once the shell also knows the unit. A game being stopped never comes
     /// to the front, nor one whose launch was cancelled and stop failed.
-    fn launched(&self) -> Happening {
-        let launching = self.on_stack(LAUNCHING) || self.on_stack(LAUNCHING_SPINNER);
-        if launching && self.world.open().is_some() {
+    fn launched(&mut self) -> Happening {
+        if self.launching() && self.world.open().is_some() {
+            if let Some(unit) = &mut self.world.unit {
+                unit.shown = true;
+            }
             Happening::Event(&["game-mapped"])
         } else {
             Happening::Unseen
         }
     }
 
+    fn launching(&self) -> bool {
+        self.on_stack(LAUNCHING) || self.on_stack(LAUNCHING_SPINNER)
+    }
+
+    /// What the end of the game is to the graph, `in_front` being its event
+    /// in the foreground.
+    fn game_end(&self, in_front: &'static str) -> Happening {
+        if self.launching() {
+            Happening::GameEnd("game-failed")
+        } else if self.on_stack("Playing") {
+            Happening::GameEnd(in_front)
+        } else {
+            Happening::GameEnd("suspended-game-ended")
+        }
+    }
+
     /// Feeds `symbol` to the shell, if it can happen now, and returns what
-    /// it is in the graph.
+    /// it is in the graph. The next press comes once A is not swallowed.
     fn feed(&mut self, symbol: Symbol) -> Option<Happening> {
+        let happening = self.take(symbol)?;
+        if let Some(from) = self.shell.accept_from_ms {
+            self.now = self.now.max(from);
+        }
+        Some(happening)
+    }
+
+    fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
         match symbol {
             Symbol::A => self.press(Action::Accept),
@@ -1180,9 +1225,14 @@ impl State {
                         ..
                     } if at <= self.now
                 );
+                let wait_over = self.shell.session.as_ref().is_some_and(|session| {
+                    matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
+                });
                 self.handle(Input::Tick);
                 return Some(if spinner_due {
                     Happening::Event(&["one-second"])
+                } else if wait_over {
+                    Happening::Event(&["game-failed"])
                 } else {
                     Happening::Unseen
                 });
@@ -1213,17 +1263,27 @@ impl State {
                 self.now += WAKE_SWALLOW_MS;
                 return Some(Happening::Event(&["wake"]));
             }
-            _ => return self.feed_unit(symbol),
+            _ => {
+                let happening = self.feed_unit(symbol)?;
+                return Some(if asleep {
+                    self.asleep.push(happening);
+                    Happening::Unseen
+                } else {
+                    happening
+                });
+            }
         }
         Some(Happening::Press)
     }
 
-    /// As [`State::feed`], for what happens to the game unit.
+    /// As [`State::take`], for what happens to the game unit.
     fn feed_unit(&mut self, symbol: Symbol) -> Option<Happening> {
+        let failed = self.game_end("game-failed");
+        let exited = self.game_end("game-exited");
         let current = self.world.unit.as_mut()?;
         let unit = current.clone();
-        let unless_stopping = |happening| {
-            if unit.stop_requested {
+        let unless_closing = |happening| {
+            if unit.closing() {
                 Happening::Unseen
             } else {
                 happening
@@ -1247,46 +1307,46 @@ impl State {
             Symbol::StartFailed if !unit.started && unit.toplevel == Toplevel::Unmapped => {
                 self.world.unit = None;
                 self.handle(Input::GameStartFailed(None));
-                Some(unless_stopping(Happening::Event(&["game-failed"])))
+                Some(unless_closing(failed))
             }
             Symbol::Exited if unit.started => {
-                let happening = unless_stopping(Happening::EventOrGap(
-                    &["game-exited", "game-failed"],
-                    Gap::SuspendedGameEnded,
-                ));
+                let happening = unless_closing(exited);
                 self.unit_ended(unit, Input::GameExited(Exit::Normal));
                 Some(happening)
             }
             Symbol::ToplevelGone if unit.started && unit.toplevel == Toplevel::Mapped => {
                 current.toplevel = Toplevel::Gone;
-                let happening = unless_stopping(Happening::EventOrGap(&[], Gap::ToplevelGone));
+                current.failed |= !unit.stop_requested;
+                let happening = unless_closing(failed);
                 self.toplevel_gone(unit.name);
                 Some(happening)
             }
             Symbol::HomeUnasked if self.world.foreground.as_ref() == Some(&unit.name) => {
+                current.failed |= !unit.stop_requested;
+                let happening = unless_closing(failed);
                 self.report_foreground(None);
-                Some(unless_stopping(Happening::EventOrGap(
-                    &[],
-                    Gap::HomeUnasked,
-                )))
+                Some(happening)
             }
             Symbol::Lost if unit.started => {
-                let happening = unless_stopping(Happening::EventOrGap(&[], Gap::GameLost));
+                let happening = unless_closing(failed);
                 self.unit_ended(unit, Input::GameLost);
                 Some(happening)
             }
             Symbol::ControlFailed if unit.controlled => {
                 current.controlled = false;
+                current.failed |= !unit.stop_requested;
+                let happening = unless_closing(failed);
                 self.handle(Input::GameEffectFailed);
-                Some(unless_stopping(Happening::EventOrGap(
-                    &[],
-                    Gap::ControlFailed,
-                )))
+                Some(happening)
             }
-            Symbol::StopFailed if unit.started && unit.stop_requested => {
-                current.stop_requested = false;
+            Symbol::StopFailed if unit.started && unit.stop_requested && !unit.killed => {
+                current.stop_requested = !unit.resumable();
                 self.handle(Input::GameStopFailed);
-                Some(Happening::EventOrGap(&[], Gap::StopFailed))
+                Some(if unit.resumable() {
+                    Happening::Event(&["stop-failed"])
+                } else {
+                    Happening::Unseen
+                })
             }
             _ => None,
         }
@@ -1297,8 +1357,6 @@ impl State {
 struct Walk {
     states: usize,
     nodes: HashSet<&'static str>,
-    /// The gaps of the graph met.
-    gaps: HashSet<Gap>,
     failures: Vec<String>,
 }
 
@@ -1335,12 +1393,12 @@ fn walk(
         sessions: 0,
         world: World::default(),
         home_pending: false,
+        asleep: Vec::new(),
     };
     let first = view(&home.shell);
     let mut result = Walk {
         states: 0,
         nodes: HashSet::from([first.node]),
-        gaps: HashSet::new(),
         failures: Vec::new(),
     };
     if let Err(error) = graph
@@ -1449,22 +1507,24 @@ fn step(
             expect.top()
         ));
     }
-    let outcome = match (happening, symbol) {
-        (Happening::Press, Symbol::A) => expect.accept()?,
-        (Happening::Press, Symbol::B) => expect.back()?,
-        (Happening::Press, Symbol::Home) => expect.home()?,
-        (Happening::Press | Happening::Unseen, _) => expect.same(),
-        (Happening::Event(names), _) => expect
-            .event(names)?
-            .ok_or_else(|| format!("the graph has no event {names:?} on `{}`", before.node))?,
-        (Happening::EventOrGap(names, gap), _) => match expect.event(names)? {
-            Some(outcome) => outcome,
-            None => {
-                walk.gaps.insert(gap);
-                expect.gap(gap)?
+    let mut outcome = expect.outcome(happening, symbol)?;
+    if symbol == Symbol::Wake {
+        for happening in next.asleep.drain(..) {
+            let later = Expect {
+                stack: &outcome.stack,
+                home_pending: outcome.home_pending,
+                ..expect
             }
-        },
-    };
+            .outcome(happening, symbol)?;
+            outcome = Outcome {
+                entered: match later.entered {
+                    Entered::Same => outcome.entered,
+                    entered => entered,
+                },
+                ..later
+            };
+        }
+    }
     let after = view(&next.shell);
     let node = graph.node(after.node)?;
     let mut stack = outcome.stack;
@@ -1479,6 +1539,10 @@ fn step(
         })?;
     match outcome.entered {
         Entered::Fresh => check_fresh(&node.fresh, &after),
+        // A HOME menu left by sleep shows as if opened anew.
+        Entered::Return if symbol == Symbol::Wake && after.node == graph.home_menu => {
+            check_fresh(&node.fresh, &after)
+        }
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
         Entered::Return => check_return(&node.back_to, &node.fresh, &after, top.focus.as_deref()),
         Entered::Same if matches!(symbol, Symbol::Move(_)) => Ok(()),
@@ -1500,13 +1564,11 @@ fn step(
 fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
     let graph = Graph::parse(GRAPH)?;
     let mut implemented = BTreeSet::new();
-    let mut gaps = HashSet::new();
     let mut failures = Vec::new();
     for (games, starts, depth) in WALKS {
         let walk = walk(&graph, games, starts, depth)?;
         println!("{games} games: {} states", walk.states);
         implemented.extend(walk.nodes);
-        gaps.extend(walk.gaps);
         failures.extend(
             walk.failures
                 .into_iter()
@@ -1519,14 +1581,6 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
         graph.nodes.len(),
         implemented.into_iter().collect::<Vec<_>>().join(", ")
     );
-    for (gap, what) in KNOWN_GAPS {
-        if gaps.remove(&gap) {
-            println!("known gap of the graph: {what}");
-        } else {
-            failures.push(format!("not a gap of the graph any more: {what}"));
-        }
-    }
-    failures.extend(gaps.iter().map(|gap| format!("unknown gap {gap:?}")));
     assert!(
         failures.is_empty(),
         "{} departures from the graph, the first:\n{}",
