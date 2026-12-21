@@ -144,9 +144,9 @@ exits with status 6.
 A game unit reaches only what it needs: it cannot open the compositor's main
 socket, the session or system bus, the network, another process's files
 through `/proc`, or any user file but its content and saves. The
-`hearth-games` systemd checks verify this in CI against a stock systemd user
-manager; on Hearth's image it is unverified until the level 3 scenario
-passes. A missing GPU, input directory or sound server
+`hearth-games` systemd checks verify this in CI, against a stock systemd user
+manager and, in the VM `games` scenario, on Hearth's image against its
+compositor. A missing GPU, input directory or sound server
 does not stop the unit from starting: the engine reports it through its exit
 status. Paths are absolute: systemd does not expand specifiers such as `%t` in
 properties passed to `StartTransientUnit`, so the shell substitutes
