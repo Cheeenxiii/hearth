@@ -12,7 +12,7 @@ Status: accepted (2026-12-21)
 ## Alternatives rejected
 - **Generator and checker in Rust, in `xtask` or a crate**: the graph would be checked only after a Rust build, and a documentation change would wait for it. The checker also reads Markdown tables, which no Rust crate of the project does.
 - **Writing the TOML by hand**: the file repeats conditions and shared actions across eighty nodes; a generator states each once.
-- **Re-implementing the invariants in the shell's tests**: two implementations of one rule drift in the spirit of [AGENTS.md](../../AGENTS.md) principle 7.
+- **Re-implementing the invariants in the shell's tests**: two implementations of one rule drift; [AGENTS.md](../../AGENTS.md) principle 7 treats a duplicate as a defect.
 
 ## Consequences
 - CI runs `check.py`, and `gen.py` followed by `diff` to prove the file is up to date ([AGENTS.md](../../AGENTS.md#verification)).

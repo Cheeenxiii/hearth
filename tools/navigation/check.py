@@ -63,7 +63,7 @@ CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "ho
               "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
               "focused-row-confirmed", "presser-focused", "long-list", "values-changed", "no-games", "more-than-row",
               "orphan-saves", "request-pending", "connecting", "section-has-focusable-row", "read-drive",
-              "copy-drive", "import-on-stack"}
+              "import-on-stack"}
 IMPLIES = {"drive-with-games": {"drive-mounted"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -332,6 +332,16 @@ class Graph:
                     elif not is_event(a) and not a.get("closes_layers"):
                         self.direct[t].add(i)
 
+        self.import_nodes = self.only_opened_by({i for i, n in self.nodes.items() if n.get("flow") == "Import"})
+
+    def only_opened_by(self, members):
+        """The members, and the nodes that only members and such nodes open: where the members are on the stack."""
+        while True:
+            more = {i for i, p in self.pred.items() if p and p <= members and i not in members}
+            if not more:
+                return members
+            members = members | more
+
     def actions(self, i):
         return self.nodes[i].get("action", [])
 
@@ -346,7 +356,7 @@ class Graph:
         """What the node and the phase decide about the conditions of navigation.md#schema."""
         f = {"first-boot": phase == "first-boot", "installer": phase == "installer",
              "playing": i == self.playing, "home-menu-open": i == self.home_menu}
-        if self.nodes[i].get("flow") == "Import":
+        if i in self.import_nodes:
             f["import-on-stack"] = True
         if i in self.meta["writes"]:
             f["write-in-progress"] = True
@@ -373,8 +383,7 @@ class Graph:
             free = [name for name in names if name not in facts]
             for values in itertools.product((True, False), repeat=len(free)):
                 case = {**facts, **dict(zip(free, values))}
-                if (all(case.get(other, True) for atom, on in case.items() if on for other in IMPLIES.get(atom, ()))
-                        and holds(g.get("when"), case) and not any(holds(when, case) for when in own)):
+                if consistent(case) and holds(g.get("when"), case) and not any(holds(when, case) for when in own):
                     return True
         return False
 
@@ -481,6 +490,14 @@ def check_nodes(gr, err, opener):
         check_hint_count(gr, err, i)
 
 
+def check_event_tables(gr, err):
+    """Invariant 11: two tables of one event that share a phase have conditions that cannot both hold."""
+    for g, h in itertools.combinations(gr.events, 2):
+        shared = set(g["phases"]) & set(h["phases"])
+        if g["event"] == h["event"] and shared and compatible(g.get("when"), h.get("when")):
+            err.add(f"global_event {g['event']}", "two tables share a phase under conditions that can both hold")
+
+
 def check_overlay_targets(gr, err):
     """Invariant 11: an event that shows an overlay ends nothing: it closes no layer, clears no stack, and
     leaves a `replace` node as it is."""
@@ -555,6 +572,11 @@ def implied(when):
             for other in IMPLIES.get(atom, ()):
                 facts.setdefault(other, True)
     return facts
+
+
+def consistent(case):
+    """A case (atom -> value) agrees with IMPLIES: no positive atom lacks an atom that it implies."""
+    return all(case.get(other, True) for atom, on in case.items() if on for other in IMPLIES.get(atom, ()))
 
 
 def compatible(when, other):
@@ -958,6 +980,7 @@ def main():
         check_families(gr, err, md)
         check_flows(gr, err)
         check_event_nodes(gr, err)
+        check_event_tables(gr, err)
         check_pop_to(gr, err, opener)
         check_reachability(gr, err)
         counts = check_back_chains(gr, err, opener, flow_opener)

@@ -165,9 +165,9 @@ EVENTS = [
     GlobalEvent("display-disconnected", [SHELL], target=HOME_MENU, when="playing",
                 effect="a display the game uses disconnects: the game pauses; notice Display disconnected"),
     GlobalEvent("drive-removed", [SHELL],
-                effect="nothing shows; an import or update state on the stack acts with its own event:drive-removed "
+                effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
                        "action instead"),
-    GlobalEvent("drive-removed", [SHELL], target="Notice", when="copy-running, copy-drive, not import-on-stack",
+    GlobalEvent("copy-drive-removed", [SHELL], target="Notice", when="not import-on-stack",
                 effect="the copy stops as when the drive is removed mid-copy; "
                        "notice USB drive removed · <n> of <total> games imported"),
     GlobalEvent("update-ready", [SHELL], target="Notice",

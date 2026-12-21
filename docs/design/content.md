@@ -88,8 +88,8 @@ Entry points: Home > Import (system row), Settings > Games > Import games, and f
 | Drive inserted, games found | "USB drive connected · <n> games to import" | 6 s |
 | Drive inserted, nothing importable | "USB drive connected · no games found" | 6 s |
 | Drive inserted, update newer than the running version found | "Version <v> is on the USB drive, ready to install from Settings > System" ([update](lifecycle.md#update)) | 6 s |
-| Drive removed during a copy, import not on screen | "USB drive removed · <n> of <total> games imported" | 6 s |
-| Copy finished, import not on screen | "<n> games imported" (followed by "· <k> not imported" when some failed) | 6 s |
+| The drive of a running copy removed, Import off the stack | "USB drive removed · <n> of <total> games imported" | 6 s |
+| Copy finished, Import off the stack | "<n> games imported" (followed by "· <k> not imported" when some failed) | 6 s |
 
 All are Info notices with the `usb` icon ([feedback.md](feedback.md#notice-rules)). Outside Import, whatever is on screen, a drive opens nothing: it shows its notice, and the player goes to Home > Import or Settings. On Import's No drive, a drive that mounts replaces the state with Reading, or Several drives when more than one is mounted, without a notice. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
 

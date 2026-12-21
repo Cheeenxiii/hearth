@@ -88,12 +88,12 @@ effect = "a display the game uses disconnects: the game pauses; notice Display d
 [[global_event]]
 event = "drive-removed"
 phases = ["shell"]
-effect = "nothing shows; an import or update state on the stack acts with its own event:drive-removed action instead"
+effect = "nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed action instead"
 
 [[global_event]]
-event = "drive-removed"
+event = "copy-drive-removed"
 phases = ["shell"]
-when = "copy-running, copy-drive, not import-on-stack"
+when = "not import-on-stack"
 target = "Notice"
 effect = "the copy stops as when the drive is removed mid-copy; notice USB drive removed · <n> of <total> games imported"
 
