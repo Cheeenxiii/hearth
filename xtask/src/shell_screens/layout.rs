@@ -1,8 +1,10 @@
-//! Geometric checks of home on a capture, from the sizes of
+//! Geometric checks on the captures, from the sizes of
 //! `docs/design/design-system.md` and the layout rules of
-//! `docs/design/templates.md` and `experience.md`. Each check samples
-//! points that are flat colour whatever the art: mid-height of the recent
-//! row, inside a tile and in the gap before it.
+//! `docs/design/templates.md` and `experience.md`, written out here rather
+//! than read from `Metrics` so that the captures are checked against the
+//! design, not against the code that draws them. Each check samples points
+//! that are flat colour whatever the art: mid-height of the recent row,
+//! inside a tile and in the gap before it.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -10,26 +12,57 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 
-/// `bgBase`, the screen background.
+/// `bgBase`, the screen background: design-system.md, "Colour".
 const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
 
-// Sizes in design units (`Metrics`).
+// Sizes in design units, from design-system.md, "Sizes", but where noted.
+/// `marginX`.
 const MARGIN_X: f64 = 64.0;
+/// `marginTop`.
 const MARGIN_TOP: f64 = 40.0;
+/// `statusBarHeight`.
 const STATUS_BAR_HEIGHT: f64 = 48.0;
+/// `homeTile`.
 const HOME_TILE: f64 = 304.0;
+/// `homeTileGap`.
 const HOME_TILE_GAP: f64 = 28.0;
+/// `homeRowGap`.
 const HOME_ROW_GAP: f64 = 74.0;
+/// `systemRowBottom`.
 const SYSTEM_ROW_BOTTOM: f64 = 146.0;
+/// `systemButton`.
 const SYSTEM_BUTTON: f64 = 88.0;
-const SPACE4: f64 = 16.0;
+/// `space2`: the gaps of the controllers in the status bar, which the
+/// design leaves to `ControllerStatus.qml`.
+const SPACE2: f64 = 8.0;
+/// `space4`: the label under a focused system button (design-system.md,
+/// "Components", SystemButton, places the label beneath it; the gap is
+/// `SystemButton.qml`'s).
+const SPACE4: f64 = 24.0;
+/// `space6`: from the status bar to the library grid, `LibraryView.qml`'s
+/// gap until the T2 header of templates.md, "Templates", is built.
+const SPACE6: f64 = 48.0;
+/// The line of label type: design-system.md, "Type".
 const LABEL_LINE: f64 = 28.0;
+/// `iconSize`.
 const ICON_SIZE: f64 = 34.0;
+/// `playerDot`.
+const PLAYER_DOT: f64 = 32.0;
+/// `radiusLarge`, the corner of a tile.
+const RADIUS_LARGE: f64 = 22.0;
+/// `overlayPanelWidth`, the HOME menu's panel.
+const OVERLAY_PANEL_WIDTH: f64 = 480.0;
+/// `panelPaddingX`.
+const PANEL_PADDING_X: f64 = 32.0;
+
+/// The stand-in controllers, each a player dot in the status bar.
+const CONTROLLERS: usize = 2;
 
 /// Pixels inside an edge where a sample no longer touches its antialiasing.
 const INSET: f64 = 3.0;
 
 /// A capture, 8-bit RGBA.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Frame {
     width: u32,
     height: u32,
@@ -171,19 +204,46 @@ impl Home {
         }
     }
 
-    /// The controllers stand at the left of the status bar.
+    /// The controllers stand at the left of the status bar: the controller
+    /// icon, then one player dot for each stand-in controller, and no more.
     pub fn check_controllers(&self, frame: &Frame) -> Vec<String> {
         let top = self.px(MARGIN_TOP);
         let left = self.px(MARGIN_X);
-        if frame.draws_in(
+        let mut failures = Vec::new();
+        if !frame.draws_in(
             left,
             top,
             left + self.px(ICON_SIZE),
             top + self.px(STATUS_BAR_HEIGHT),
         ) {
-            Vec::new()
-        } else {
-            vec!["no controller at the left of the status bar".to_owned()]
+            failures.push("no controller icon at the left of the status bar".to_owned());
         }
+        let middle = top + self.px(STATUS_BAR_HEIGHT) / 2.0;
+        for dot in 0..=CONTROLLERS {
+            let dot_left = left + self.px(ICON_SIZE + SPACE2 + dot as f64 * (PLAYER_DOT + SPACE2));
+            // Left of the number, inside the dot.
+            let x = dot_left + self.px(PLAYER_DOT * 0.2);
+            let drawn = frame.is_background(x, middle) == Some(false);
+            match (dot < CONTROLLERS, drawn) {
+                (true, false) => failures.push(format!("no player dot {} at x = {x:.0}", dot + 1)),
+                (false, true) => failures.push(format!("more than {CONTROLLERS} player dots")),
+                _ => {}
+            }
+        }
+        failures
+    }
+
+    /// Whether the library is open: its grid's first cell is drawn under
+    /// the status bar, where home has nothing.
+    pub fn shows_library(&self, frame: &Frame) -> bool {
+        let top = self.px(MARGIN_TOP + STATUS_BAR_HEIGHT + SPACE6 + RADIUS_LARGE);
+        frame.is_background(self.px(MARGIN_X + RADIUS_LARGE), top) == Some(false)
+    }
+
+    /// Whether the HOME menu shows: its panel's padding, right of its
+    /// content, is not the screen background.
+    pub fn shows_menu(&self, frame: &Frame) -> bool {
+        let x = self.px(OVERLAY_PANEL_WIDTH - PANEL_PADDING_X / 2.0);
+        frame.is_background(x, self.height / 2.0) == Some(false)
     }
 }

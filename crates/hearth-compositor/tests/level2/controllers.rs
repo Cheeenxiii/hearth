@@ -13,9 +13,9 @@ use crate::client::{
 };
 use crate::debug_report::{capabilities, report};
 use crate::harness::Compositor;
-use crate::inputplumber::{FakeInputPlumber, SystemBus};
 use crate::protocols::hearth_shell::hearth_controller_v1;
 use crate::scenario::{GAME_ENGINE, connect_game, show_home, start_shell};
+use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 
 /// `InterceptMode` while the shell has focus, and for the controller whose
 /// raw input is read.

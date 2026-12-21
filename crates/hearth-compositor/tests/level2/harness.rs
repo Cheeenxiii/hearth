@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail, ensure};
 use tempfile::TempDir;
 
-use crate::inputplumber::SystemBus;
+use hearth_test_inputplumber::SystemBus;
 
 /// Upper bound for anything the compositor is asked to do.
 pub const TIMEOUT: Duration = Duration::from_secs(10);

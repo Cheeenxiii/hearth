@@ -1173,6 +1173,7 @@ dependencies = [
  "calloop",
  "clap",
  "futures-lite",
+ "hearth-test-inputplumber",
  "png",
  "rustix 1.1.6",
  "sd-notify",
@@ -1317,6 +1318,15 @@ dependencies = [
  "clap",
  "evdev",
  "rustix 1.1.6",
+]
+
+[[package]]
+name = "hearth-test-inputplumber"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "zbus 5.19.0",
 ]
 
 [[package]]
@@ -3290,12 +3300,12 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "async-io",
  "base64",
  "clap",
  "goblin",
  "hearth-games",
  "hearth-library",
+ "hearth-test-inputplumber",
  "png",
  "serde",
  "serde_json",
@@ -3303,7 +3313,6 @@ dependencies = [
  "tempfile",
  "toml",
  "vsock",
- "zbus 6.8.0",
 ]
 
 [[package]]
