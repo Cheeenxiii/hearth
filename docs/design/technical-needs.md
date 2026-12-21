@@ -40,9 +40,9 @@ Button and axis events of a single controller, for the test page ([content.md](c
 
 `system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0019](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified).
 
-### Primary output choice
+### Output configuration
 
-A request carrying the player's choice of primary output ([feedback.md](feedback.md#displays), [multi-screen.md](multi-screen.md#arrangement)). State: `hearth_shell_v1.set_primary_output`, sent by the shell after every bind; the compositor keeps it across shell restarts until that output is disconnected ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
+One atomic request carrying the enabled outputs and the primary output, an event answering it, a built-in flag and an EDID identity on every output ([multi-screen.md](multi-screen.md#compositor-contract), [feedback.md](feedback.md#displays)). State: decided by [ADR 0026](../adr/0026-display-switching-without-dialogs.md), agreed with the compositor team; to implement: `hearth_shell_v1.configure_outputs`, replacing `set_primary_output` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)), and the `built_in` and identity properties of an output. The compositor keeps the configuration across shell restarts until an enabled output is disconnected. Unverified: the atomic KMS commit that turns a panel off and an external display on at once, on each driver.
 
 ### Screen layout request
 
@@ -94,7 +94,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### logind configuration
 
-`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: in the image (`logind.conf.d/50-hearth.conf`); every level 3 scenario ends by holding the power key, which proves logind's long press handling; the short press, the suspend key and the lid are unverified until level 4.
+`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `HandleLidSwitchDocked=ignore` (a closed lid does not sleep the console while an external display is connected, [multi-screen.md](multi-screen.md#lid); logind counts a system with more than one display as docked, unverified on the image), `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: in the image (`logind.conf.d/50-hearth.conf`); every level 3 scenario ends by holding the power key, which proves logind's long press handling; the short press, the suspend key and the lid (with and without an external display) are unverified until level 4.
 
 ### Backlight
 

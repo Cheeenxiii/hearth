@@ -6,7 +6,7 @@ The QML module `Hearth.Design`, in the `hearth-design` crate shared by the shell
 
 ## Units and scaling
 
-Sizes are designed on a 1080-line screen. Each window creates `Metrics { viewHeight: height; uiScale: <setting> }` and every size is multiplied by `unit = viewHeight / 1080 × uiScale`. A 7-inch 1280x800 panel at arm's length and a 55-inch 1080p television at couch distance cover about the same visual angle, so the same layout serves both; the width varies with the aspect ratio (1728 units on 16:10, 1920 on 16:9, 1440 on 4:3) and layouts flow horizontally. Vertically, screens are anchored from the bottom (hint bar, then system row, then recent row) and the hero sits above the recent row, so a larger interface size takes space from the empty top first: at Larger (1.3) a 1080-line screen is 831 units high and the home screen still fits. `uiScale` is the "Interface size" setting, owned by the shell's settings: Standard 1.0, Large 1.15, Larger 1.3. Type sizes are rounded to whole pixels; the smallest, caption, is 14 px on a 1280x800 panel.
+Sizes are designed on a 1080-line screen. Each window creates `Metrics { viewHeight: height; uiScale: <setting> }` and every size is multiplied by `unit = viewHeight / 1080 × uiScale`. A 7-inch 1280x800 panel at arm's length and a 55-inch 1080p television at couch distance cover about the same visual angle, so the same layout serves both; the width varies with the aspect ratio (1728 units on 16:10, 1920 on 16:9, 1440 on 4:3) and layouts flow horizontally. Vertically, screens are anchored from the bottom (hint bar, then system row, then recent row) and the title of the focused tile sits above the recent row, so a larger interface size takes space from the empty top first: at Larger (1.3) a 1080-line screen is 831 units high and the home screen still fits. `uiScale` is the "Interface size" setting, owned by the shell's settings: Standard 1.0, Large 1.15, Larger 1.3. Type sizes are rounded to whole pixels; the smallest, caption, is 14 px on a 1280x800 panel.
 
 ## Colour
 
@@ -18,7 +18,8 @@ Dark only, and neutral: a console is used in dim rooms and next to game art, so 
 | `bgRaised` | `#18191c` | Large surfaces on the background |
 | `bgElevated` | `#222428` | Dialogs, notices, system buttons at rest, selected navigation row |
 | `bgOverlay` | `#18191c`, opaque | The HOME menu and other panels |
-| `scrim` | `#000000` at 60 % | Drawn by the shell behind dialogs and behind the panels it opens itself (game options, sort and filter); the HOME menu is dimmed under by the compositor instead. The scrim and the surface colours alone separate a layer from what is under it: nothing in Hearth casts a shadow |
+| `scrim` | `#000000` at 60 % | Drawn by the shell behind dialogs and behind the panels it opens itself (game options, sort and filter); the HOME menu is dimmed under by the compositor with `scrimLight` instead. The scrim and the surface colours alone separate a layer from what is under it: nothing in Hearth casts a shadow |
+| `scrimLight` | `#000000` at 30 % | The lighter dim the compositor draws over every output under the HOME menu, so that the paused game stays recognisable |
 | `stroke`, `strokeStrong` | white at 8 %, 16 % | Outlines, the T3 divider, slider tracks |
 | `textPrimary` | `#f2f3f5` | Text |
 | `textSecondary` | `#b3b6bc` | Values, secondary text |
@@ -54,7 +55,7 @@ Atkinson Hyperlegible Next for Latin scripts, chosen for legibility at a distanc
 
 | Style | Size / line (units) | Weight | Use |
 |---|---|---|---|
-| display | 64 / 72 | bold | Hero title, first boot titles |
+| display | 64 / 72 | bold | First boot titles, the companion's title |
 | title | 40 / 48 | bold | Screen titles, dialog titles |
 | heading | 34 / 42 | bold | Panel titles, settings page names, generated tile titles |
 | body | 26 / 34 | regular | Rows, body text |
@@ -93,7 +94,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `settingsNavWidth`, `descriptionBottom` | 470, 100 | Section list of T3 List; distance of the focused entry's description from the bottom |
 | `contentTop`, `contentBottom`, `hintFade` | 132, 980, 40 | Vertical band of the content between the status bar and the hint bar (y from the top); fade above `contentBottom` where scrolling content meets the hint zone |
 | `stageTextWidth`, `stageControlWidth`, `stageControlOffset` | 720, 640, 32 | T4 Stage: width of the text column; maximum width of the control column; its offset from the horizontal centre |
-| `statusBarHeight`, `clockSize` | 48, 26 | Status bar |
+| `statusBarHeight`, `clockSize` | 48, 26 | Status bar; the HOME menu's header row |
 | `toggleWidth`, `toggleHeight` | 64, 36 | Toggle |
 | `sliderTrack`, `sliderKnob`, `sliderValueWidth` | 8, 28, 64 | Slider and level indicator track; width of the right-aligned value of a level row or a controller test row |
 | `controlTrack` | 240 | Fixed width of the bar of a controller test row |
@@ -129,13 +130,13 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 | **ProgressBar** | Track `meterHeight` high in `strokeStrong`, fully rounded, fill `accent`, no knob; when it reports a share, the percentage beneath in label type, `textSecondary`, tabular figures (update, installation, import); the storage bar shows no percentage. |
 | **Button** | Height `buttonHeight`, pill, label type in bold, label centred, horizontal padding `buttonPadding`, at least `buttonMinWidth` wide; buttons stacked with other buttons are all `buttonStackWidth` wide. A secondary button's fill is `stroke`; focused as Row. |
 | **Dialog** | Width `dialogWidth`, radius `radiusDialog`, padding `space6`, `bgElevated`, over `scrim`; art `dialogArt`, title, body in `textSecondary`, buttons from the body's x across the content width (two buttons: (content − `space3`) / 2 each; one button: the whole width), safe button focused. |
-| **Panel** | Full height, `overlayPanelWidth` from the left, `bgOverlay`, padding `panelPaddingX` by `panelPaddingY`. Header: the game's art at `panelArt` when the panel is about a game, title in heading type (the game's title, the date, or the panel's name, as "Sort and filter"), then up to two meta lines (play time first, then the last session), each `captionLine` high in caption type, `textSecondary`. Under the header, while the list scrolls, a fade in `bgOverlay` is fully opaque at the header's bottom edge and transparent `panelFade` below it, so a row under the header is never hard-clipped. The list scrolls as in [navigation.md](navigation.md#within-a-screen). The focused row stays at least `panelFade` + `space4` above the panel's hints. The panel's hints sit inside it, bottom left, at `panelPaddingX` from the left and `marginBottom` from the bottom; the screen's hint bar is hidden while a panel is open. No footer. |
+| **Panel** | Full height, `overlayPanelWidth` from the left (the HOME menu: from the right), `bgOverlay`, padding `panelPaddingX` by `panelPaddingY`. Header: the game's art at `panelArt` when the panel is about a game, title in heading type (the game's title or the panel's name, as "Sort and filter"), then up to two meta lines (play time first, then the last session), each `captionLine` high in caption type, `textSecondary`. Under the header, while the list scrolls, a fade in `bgOverlay` is fully opaque at the header's bottom edge and transparent `panelFade` below it, so a row under the header is never hard-clipped. The list scrolls as in [navigation.md](navigation.md#within-a-screen). The focused row stays at least `panelFade` + `space4` above the panel's hints. The panel's hints sit inside it, bottom left, at `panelPaddingX` from the left and `marginBottom` from the bottom (the HOME menu: one bottom row, the display-mode icon at the left and the hints right-aligned); the screen's hint bar is hidden while a panel is open. No footer. |
 | **Tabs** | Label type; pill with `tabPaddingX`, `tabPaddingY`; the active tab is a `bgElevated` pill with its label in bold `textPrimary` (the style of the selected Settings section), the others a regular `textSecondary` label with no pill; L and R glyphs at the ends. A tab never takes focus and never uses `focusFill`: only the focused element does. |
 | **ButtonGlyph** | The [Kenney Input Prompts](assets.md) image for the button on the active controller family, `glyphSize` high. Until the family is known ([open question 1](README.md#open-questions)) the generic set is used. |
 | **HintBar** | Bottom right at `marginBottom`; a ButtonGlyph, `hintGlyphGap`, its label in label type; `hintGap` between hints; primary action last. At most three hints (a hint is one label, so "L2 R2 Page" counts as one; a screen that already shows three leaves a fourth action unhinted). One glyph per button: L2 and R2 are two glyphs. Directional hints use the D-pad glyph (horizontal or vertical variant), never arrow characters. A hint never names an action without a focused target ([interaction.md](interaction.md#button-glyphs)). |
 | **Notice** | Bar, radius `radiusMedium`, `bgElevated`, `noticeHeight` high, at most `noticeMaxWidth` wide, notices stacked together sharing the width of the widest; a status icon at `iconSize` in the tone's colour, in an `iconSize`-wide box so that the sentences align, then one sentence in label type. Top right of the primary output at `marginTop`, the level indicator's place; stacked notices go downward `space2` apart. Rules and placement in [feedback.md](feedback.md#notice-rules). While a notice shows, the status bar's right group under it is hidden, as under the level indicator. |
 | **LevelIndicator** | Bar `levelIndicatorWidth` by `noticeHeight`, `bgElevated`: icon, a track (`sliderTrack`, `strokeStrong`, `accent` fill, no knob), the value in label type. Rules in [feedback.md](feedback.md#volume-and-brightness). |
-| **StatusBar** | `statusBarHeight` at `marginTop`; controllers left (one `sports_esports` icon, then the numbered player dots), battery and time right in label type, time at `clockSize` bold in proportional figures. Dimmed, not hidden, while a panel is open. |
+| **StatusBar** | `statusBarHeight` at `marginTop`; the screen's title left where the template has one (none on Home); on the right, in label type, the Wi-Fi icon (only while connected), the battery and the time, the time at `clockSize` bold in proportional figures. Dimmed, not hidden, while a panel is open; the HOME menu covers its right group with the same time and battery in its own header, at the same place. |
 | **Spinner** | The Material Symbols `progress_activity` icon at `iconSize`, `textSecondary`, one turn per `spinnerPeriod`; once shown, it stays at least 500 ms, a timer of the Rust state. On a launching tile it is drawn in `textPrimary` over `scrim` covering the tile, so it reads on any art. |
 | **ScrollIndicator** | A bar `scrollIndicatorWidth` wide, radius `scrollIndicatorRadius`: track `stroke`, thumb `textTertiary`, thumb length proportional to the visible part of the list. Shown only when a list overflows, `space4` to the right of the list it scrolls; in the library grid (T2) and the import list (T4). |
 | **Jump letter** | `jumpLetter` square, `bgOverlay`, display type, centred on the grid. While it shows (600 ms), a `bgBase` scrim at 40 % covers the grid under it. |
@@ -150,12 +151,16 @@ Material Symbols Rounded, weight 400, unfilled, grade 0, at `iconSize` (`iconRow
 |---|---|
 | Library; Settings > Games | `grid_view` |
 | Import | `usb` |
-| Controllers (status bar, Settings section) | `sports_esports` |
+| Controllers (Home's bottom left, Settings section) | `sports_esports` |
+| Wi-Fi connected (status area) | `wifi` |
+| Display mode: External, This screen, Both | `tv`, `stay_current_landscape`, `devices` |
 | Settings; Settings > System | `settings` |
 | HOME menu: Resume; game options: Play | `play_arrow` |
 | HOME menu: Home | `home` |
 | HOME menu: Screen layout | `vertical_split` |
+| HOME menu: Screen | the icon of the current display mode |
 | HOME menu: Close game | `close` |
+| HOME menu: Sleep | `bedtime` |
 | HOME menu: Power | `power_settings_new` |
 | Power menu: Sleep, Restart, Power off | `bedtime`, `restart_alt`, `power_settings_new` |
 | Game options: Favourite, Game details, Remove game | `star`, `info`, `delete` |

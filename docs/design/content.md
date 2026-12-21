@@ -13,7 +13,7 @@ Shared rules:
 
 T5 Panel from the left (`overlayPanelWidth`), opened with ≡ on a game tile in the recent row or the library grid; not on the Library tile. The screen under it stays visible; its hint bar is hidden and the panel's hints show inside the panel, bottom left.
 
-Header: art (`panelArt`), title in heading type, then two caption lines (`captionLine` high, `textSecondary`), play time first: "Played <duration>" and "Last played <date>" ("Played 31 h 05 min", "Last played 28 November"), or the single line "Never played". No platform.
+Header: art (`panelArt`), title in heading type, then two caption lines (`captionLine` high, `textSecondary`), play time first (Home does not show it): "Played <duration>" and "Last played <date>" ("Played 31 h 05 min", "Last played 28 November"), or the single line "Never played". No platform.
 
 Entries are navigation entries with icons from the [icon table](design-system.md#icons), top to bottom:
 
@@ -171,7 +171,8 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 | Around the picture | Black bars, Blurred picture | Black bars | "What fills the screen around the picture when its shape differs from the screen's." | M1 polish | as above |
 | Fill the screen | Toggle | Off | "Stretches the picture to the whole screen." | M1 polish | as above |
 | *Screens* (section) † | | | | | |
-| Screen arrangement `chevron_right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown with two outputs | M4 | compositor |
+| Screen † | External, This screen, Both | External for a display never seen | "Chooses which screens are on while an external display is connected." (hidden unless `screen-choice`: an external display is connected, the device has a built-in panel and its lid is open); the same setting as the HOME menu's Screen row, remembered per display ([multi-screen.md](multi-screen.md#display-modes)) | M4 | shell |
+| Screen arrangement † `chevron_right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown on a device with no built-in panel and two or more outputs | M4 | compositor |
 
 The three "Game picture" settings are global; the picture itself is described in [experience.md](experience.md#the-game-picture).
 

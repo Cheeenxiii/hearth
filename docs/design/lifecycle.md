@@ -73,7 +73,7 @@ Details:
 
 **Back.** The previous step ([Navigation stack](navigation.md#navigation-stack)), also when first boot started later in the sequence (after a USB install, or resumed); on Language B does nothing ([Exceptions to B](navigation.md#exceptions-to-b)). In the city list B returns to the regions, and in a field being edited it ends editing first.
 
-**HOME.** The [HOME menu](experience.md#the-home-menu) with Volume, Brightness and Power only: no Home entry and no game entries. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body. The HOME menu has no "Console" header there, since no game entries are above it.
+**HOME.** The [HOME menu](experience.md#the-home-menu) with Volume, Brightness, Screen (with `screen-choice`) and Power only: no Home entry and no game entries. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body.
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
@@ -90,9 +90,9 @@ Details:
 | Trigger | Source |
 |---|---|
 | Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` ([system event](navigation.md#system-events)) |
-| Sleep in the power menu or the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the dialog stays until sleep starts |
+| Sleep in the HOME menu or the power menu, or in the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the dialog stays until sleep starts |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
-| Lid closed, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep` |
+| Lid closed with no external display connected, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep`. With an external display connected the lid does not sleep the console ([multi-screen.md](multi-screen.md#lid)) |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
 
@@ -112,7 +112,7 @@ Details:
 
 **Sound.** `accept` when Sleep is chosen in a menu; nothing for the power key, nothing on wake.
 
-**Two screens.** Both outputs fade out and off together and come back together. A television on HDMI may report a disconnect and reconnect on wake; that goes through the ordinary display hot-plug, without a notice if the output returns within 5 s ([feedback.md](feedback.md#displays)).
+**Two screens.** Both outputs fade out and off together and come back together. A television on HDMI may report a disconnect and reconnect on wake; that goes through the ordinary [hotplug](multi-screen.md#hotplug), without a notice if the output returns within 5 s ([feedback.md](feedback.md#displays)).
 
 ## Idle
 
@@ -135,7 +135,7 @@ A notice that appears while dimmed or off does not wake the screen; a system eve
 
 ## Power menu
 
-**Trigger.** A on Power in the [HOME menu](experience.md#the-home-menu); the power key's short press where sleep is unavailable (it opens over the current screen). It never opens while a write is in progress ([System events](navigation.md#system-events)). These are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
+**Trigger.** A on Power in the [HOME menu](experience.md#the-home-menu); the power key's short press where sleep is unavailable (it opens over the current screen). It never opens while a write is in progress ([System events](navigation.md#system-events)). With the HOME menu's Sleep entry, these are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
 
 **Template.** T6 Dialog over the current screen, on the primary output; from the HOME menu, it opens over the menu, which keeps Power as its focused entry and draws it unfocused. No art. The body is a vertical list of Rows at `rowHeight`, each with an icon, and there is no button row.
 
