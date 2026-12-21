@@ -77,7 +77,7 @@ pub(crate) enum Arg {
     Content,
     System,
     SaveDir,
-    Sharpness,
+    Picture,
     Surround,
     FillScreen,
     Vibration,
@@ -89,7 +89,7 @@ impl Arg {
             "{content}" => Self::Content,
             "{system}" => Self::System,
             "{save_dir}" => Self::SaveDir,
-            "{sharpness}" => Self::Sharpness,
+            "{picture}" => Self::Picture,
             "{surround}" => Self::Surround,
             "{fill_screen}" => Self::FillScreen,
             "{vibration}" => Self::Vibration,
@@ -101,22 +101,25 @@ impl Arg {
     }
 }
 
-/// How the picture is filtered when it is scaled.
+/// How the game's pixels are drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Sharpness {
+pub enum Picture {
     /// Sharp-bilinear: crisp pixels at any size.
     #[default]
     Sharp,
     /// Plain bilinear.
     Soft,
+    /// The screen the game's system was made for.
+    Original,
 }
 
-impl Sharpness {
-    /// The value of the `{sharpness}` placeholder.
+impl Picture {
+    /// The value of the `{picture}` placeholder.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Sharp => "sharp",
             Self::Soft => "soft",
+            Self::Original => "original",
         }
     }
 }
@@ -143,7 +146,7 @@ impl Surround {
 /// The shell's picture settings, which games start with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct PictureSettings {
-    pub sharpness: Sharpness,
+    pub picture: Picture,
     pub surround: Surround,
     /// Whether the picture is stretched to the whole screen.
     pub fill_screen: bool,
@@ -284,7 +287,7 @@ impl Engine {
             Arg::Content => content.to_owned(),
             Arg::System => system.as_str().to_owned(),
             Arg::SaveDir => save_dir.to_owned(),
-            Arg::Sharpness => picture.sharpness.as_str().to_owned(),
+            Arg::Picture => picture.picture.as_str().to_owned(),
             Arg::Surround => picture.surround.as_str().to_owned(),
             Arg::FillScreen => picture.fill_screen.to_string(),
             Arg::Vibration => vibration.to_string(),
@@ -720,12 +723,12 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
     fn command_substitutes_the_picture_settings() -> TestResult {
         let engine = Engine::parse(
             "e",
-            "systems = [\"gba\"]\nexec = [\"/bin/e\", \"{sharpness}\", \"{surround}\", \"{fill_screen}\"]\n",
+            "systems = [\"gba\"]\nexec = [\"/bin/e\", \"{picture}\", \"{surround}\", \"{fill_screen}\"]\n",
         )?;
         let defaults = engine.command(SystemId::Gba, "/g", "/s", PictureSettings::default(), true);
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
         let chosen = PictureSettings {
-            sharpness: Sharpness::Soft,
+            picture: Picture::Soft,
             surround: Surround::Blurred,
             fill_screen: true,
         };

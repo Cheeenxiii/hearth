@@ -2,26 +2,29 @@
 
 use clap::ValueEnum;
 
-/// How the picture is filtered when it is scaled.
+/// How the game's pixels are drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
-pub enum Sharpness {
+pub enum Picture {
     /// Sharp-bilinear: each source pixel stays a solid block.
     #[default]
     Sharp,
     /// Plain bilinear.
     Soft,
+    /// The screen the game's system was made for.
+    Original,
 }
 
-impl Sharpness {
+impl Picture {
     pub fn as_str(self) -> &'static str {
         match self {
-            Sharpness::Sharp => "sharp",
-            Sharpness::Soft => "soft",
+            Picture::Sharp => "sharp",
+            Picture::Soft => "soft",
+            Picture::Original => "original",
         }
     }
 
-    pub fn parse(value: &str) -> Option<Sharpness> {
-        Sharpness::from_str(value, false).ok()
+    pub fn parse(value: &str) -> Option<Picture> {
+        Picture::from_str(value, false).ok()
     }
 }
 
@@ -50,7 +53,7 @@ impl Surround {
 /// The three options; their defaults are those of the design.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PictureSettings {
-    pub sharpness: Sharpness,
+    pub picture: Picture,
     pub surround: Surround,
     /// Whether the picture is stretched to the whole toplevel.
     pub fill_screen: bool,
@@ -62,8 +65,8 @@ mod tests {
 
     #[test]
     fn names_round_trip() {
-        for value in [Sharpness::Sharp, Sharpness::Soft] {
-            assert_eq!(Sharpness::parse(value.as_str()), Some(value));
+        for value in [Picture::Sharp, Picture::Soft, Picture::Original] {
+            assert_eq!(Picture::parse(value.as_str()), Some(value));
         }
         for value in [Surround::Black, Surround::Blurred] {
             assert_eq!(Surround::parse(value.as_str()), Some(value));
@@ -72,8 +75,8 @@ mod tests {
 
     #[test]
     fn other_names_are_refused() {
-        assert_eq!(Sharpness::parse("Sharp"), None);
-        assert_eq!(Sharpness::parse(""), None);
+        assert_eq!(Picture::parse("Sharp"), None);
+        assert_eq!(Picture::parse(""), None);
         assert_eq!(Surround::parse("blur"), None);
     }
 }

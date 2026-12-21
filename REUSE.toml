@@ -1,8 +1,10 @@
 version = 1
 
+# Files that carry their own SPDX tags, as the shaders ported from
+# libretro/slang-shaders do (ADR 0024), keep them.
 [[annotations]]
 path = ["**"]
-precedence = "aggregate"
+precedence = "closest"
 SPDX-FileCopyrightText = "2026 The Hearth Authors"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 

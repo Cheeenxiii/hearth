@@ -99,6 +99,8 @@ pub struct Config<'a> {
     pub results: &'a ResultsDir,
     /// Directory shared read-only with the guest as its test payload.
     pub payload: Option<&'a Path>,
+    /// Disk image plugged in as a removable USB drive.
+    pub usb_drive: Option<&'a Path>,
     pub dmi: Option<&'a Dmi>,
     pub guest_cid: u32,
     pub outputs: &'a [Output],
@@ -194,6 +196,20 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
                  id=payload",
                 escape(&payload.display().to_string())
             ),
+        );
+    }
+    if let Some(drive) = config.usb_drive {
+        push("-device", "qemu-xhci,id=usb".to_owned());
+        push(
+            "-drive",
+            format!(
+                "if=none,id=usb-drive,format=raw,file={}",
+                escape(&drive.display().to_string())
+            ),
+        );
+        push(
+            "-device",
+            "usb-storage,bus=usb.0,drive=usb-drive,removable=on".to_owned(),
         );
     }
     if let Some(dmi) = config.dmi {
@@ -298,6 +314,7 @@ mod tests {
             firmware_code: Path::new("/fw/OVMF_CODE.fd"),
             results: &results,
             payload: Some(Path::new("/out/payload")),
+            usb_drive: None,
             dmi: Some(&dmi),
             guest_cid: 1234,
             outputs: &outputs,
@@ -379,6 +396,7 @@ mod tests {
             firmware_code: Path::new("/fw"),
             results: &results,
             payload: None,
+            usb_drive: None,
             dmi: None,
             guest_cid: 3,
             outputs: &[parse("Virtual-1=1280x800")],

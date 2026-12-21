@@ -121,6 +121,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gamepad.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
 
+      - name: "VM: the session sets the time zone and mounts a USB drive read-only"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario services --label services
+
       - name: "VM: game units"
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.checks.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 300

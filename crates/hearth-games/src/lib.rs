@@ -19,8 +19,8 @@ pub use control::SaveError;
 pub use games::{Error, Game, GameEvent, GameState, Games, Launch, PausedSave, Recovered, Result};
 pub use id::{GameId, InvalidGameId};
 pub use manifest::{
-    ENGINES_DIR, Engine, Engines, ManifestError, PictureSettings, RefusedManifest, SaveMedium,
-    Sharpness, Surround, SystemId, SystemSaves, UnknownSystem,
+    ENGINES_DIR, Engine, Engines, ManifestError, Picture, PictureSettings, RefusedManifest,
+    SaveMedium, Surround, SystemId, SystemSaves, UnknownSystem,
 };
 pub use security_context::SecurityContextError;
 pub use unit::{Exit, Termination, UnitName};

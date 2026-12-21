@@ -164,7 +164,7 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 | Screen off after | 1 min, 2 min, 5 min, 10 min, 30 min, Never | 5 min | "The screen dims, then turns off when the console isn't used. Any button wakes it." | M1 | shell, [lifecycle.md](lifecycle.md#idle) |
 | Sleep after † | 10 min, 30 min, 1 h, Never | 30 min | "The console goes to sleep when it isn't used. A paused game stays paused." (hidden where the device cannot sleep) | M1 | shell, lifecycle.md |
 | *Game picture* (section) | | | | | |
-| Sharpness | Sharp, Soft | Sharp | "Sharp keeps every pixel crisp. Soft smooths the picture." | M1 polish | shell; applied by the game host ([technical-needs.md](technical-needs.md#picture-settings)) |
+| Picture | Sharp, Soft, Original screen | Sharp | "Sharp keeps every pixel crisp. Soft smooths the picture. Original screen shows each game as it looked on its console's own screen." | M1 polish | shell; applied by the game host ([technical-needs.md](technical-needs.md#picture-settings)) |
 | Around the picture | Black bars, Blurred picture | Black bars | "What fills the screen around the picture when its shape differs from the screen's." | M1 polish | as above |
 | Fill the screen | Toggle | Off | "Stretches the picture to the whole screen." | M1 polish | as above |
 | *Screens* (section) † | | | | | |
