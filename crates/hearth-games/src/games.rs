@@ -1,0 +1,778 @@
+//! Starting, pausing, stopping and recovering game units.
+
+use std::collections::HashSet;
+use std::env;
+use std::fs;
+use std::io;
+use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::pin::pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use async_lock::OnceCell;
+use futures_util::future::{self, Either};
+use futures_util::stream::{self, BoxStream, SelectAll};
+use futures_util::{FutureExt, Stream, StreamExt};
+use zbus::proxy::CacheProperties;
+use zbus::{Connection, OwnedObjectPath};
+
+use crate::control::Game1Proxy;
+use crate::security_context::{SecurityContext, SecurityContextError};
+use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
+use crate::unit::{ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan};
+use crate::{Engine, Exit, GameId, SystemId};
+
+/// Time a cooperative engine has to acknowledge `Pause` or `Resume`.
+const COOPERATION_BUDGET: Duration = Duration::from_secs(2);
+
+/// D-Bus error systemd returns for a unit that is not loaded.
+const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
+
+/// D-Bus error systemd returns to `Unref` from a client that holds no reference.
+const NOT_REFERENCED: &str = "org.freedesktop.systemd1.NotReferenced";
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("XDG_RUNTIME_DIR is not set to an absolute UTF-8 path")]
+    NoRuntimeDir,
+    #[error("D-Bus: {0}")]
+    Bus(#[from] zbus::Error),
+    #[error("the service manager closed the connection")]
+    ManagerGone,
+    #[error("game unit {0} is still loaded")]
+    Busy(UnitName),
+    #[error("engine {engine} does not run system {system}")]
+    UnsupportedSystem { engine: String, system: SystemId },
+    #[error("{0} is not an absolute UTF-8 path")]
+    InvalidPath(PathBuf),
+    #[error(transparent)]
+    SecurityContext(#[from] SecurityContextError),
+    #[error("I/O: {0}")]
+    Io(#[from] io::Error),
+    #[error("the game ended before it was ready: {0:?}")]
+    StartFailed(Exit),
+    #[error("game unit {0} lacks {ENV_GAME} or {ENV_ENGINE}")]
+    ForeignUnit(UnitName),
+    #[error("the engine of {0} did not accept a control connection within {COOPERATION_BUDGET:?}")]
+    ControlTimeout(UnitName),
+}
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// What to start.
+#[derive(Clone, Copy, Debug)]
+pub struct Launch<'a> {
+    pub engine: &'a Engine,
+    pub system: SystemId,
+    pub game: GameId,
+    /// Absolute path of the content file.
+    pub content: &'a Path,
+    /// Absolute directory for the game's cartridge saves, which must exist.
+    pub save_dir: &'a Path,
+}
+
+/// A game unit found by [`Games::recover`].
+#[derive(Debug)]
+pub enum Recovered {
+    /// The game runs, or is paused and frozen.
+    Running(Game),
+    /// The unit ended while no shell watched it.
+    Exited {
+        game: GameId,
+        engine: String,
+        exit: Exit,
+    },
+}
+
+/// The user's service manager, through which games start. Clones share one connection;
+/// `start` and `recover` run one at a time.
+#[derive(Clone, Debug)]
+pub struct Games(Arc<Shared>);
+
+#[derive(Debug)]
+struct Shared {
+    manager: ManagerProxy<'static>,
+    paths: RuntimePaths,
+    exclusive: async_lock::Mutex<()>,
+}
+
+impl Games {
+    /// Connects to the user's service manager on the session bus.
+    pub async fn connect() -> Result<Self> {
+        let runtime_dir = env::var_os("XDG_RUNTIME_DIR")
+            .and_then(|dir| dir.into_string().ok())
+            .filter(|dir| Path::new(dir).is_absolute())
+            .ok_or(Error::NoRuntimeDir)?;
+        let bus = Connection::session().await?;
+        let manager = ManagerProxy::new(&bus).await?;
+        manager.subscribe().await?;
+        Ok(Self(Arc::new(Shared {
+            manager,
+            paths: RuntimePaths::new(runtime_dir.trim_end_matches('/').to_owned()),
+            exclusive: async_lock::Mutex::new(()),
+        })))
+    }
+
+    /// Starts a game. Returns once the engine is ready and its control socket connected.
+    /// Refused while another game unit is loaded. A unit whose start fails is stopped
+    /// before this returns; if the future is dropped, the unit is stopped in the
+    /// background, and `start` answers `Busy` until it has ended.
+    pub async fn start(&self, launch: Launch<'_>) -> Result<Game> {
+        let Launch {
+            engine,
+            system,
+            game,
+            content,
+            save_dir,
+        } = launch;
+        if !engine.systems().contains(&system) {
+            return Err(Error::UnsupportedSystem {
+                engine: engine.id().to_owned(),
+                system,
+            });
+        }
+        let content = absolute_utf8(content)?;
+        let save_dir = absolute_utf8(save_dir)?;
+
+        let _exclusive = self.0.exclusive.lock().await;
+        if let Some((loaded, _)) = self.loaded_units().await?.into_iter().next() {
+            return Err(Error::Busy(loaded));
+        }
+
+        let unit = UnitName::generate();
+        let paths = &self.0.paths;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(paths.wayland_dir())?;
+        let security_context = {
+            let socket = paths.wayland_socket(&unit);
+            let app_id = engine.id().to_owned();
+            let instance_id = unit.as_str().to_owned();
+            blocking::unblock(move || {
+                SecurityContext::create(Path::new(&socket), &app_id, &instance_id)
+            })
+            .await?
+        };
+        let properties = UnitPlan {
+            unit: &unit,
+            program: engine.program(),
+            command: engine.command(system, content, save_dir),
+            game,
+            engine: engine.id(),
+            content,
+            save_dir,
+            paths,
+        }
+        .properties();
+
+        let manager = &self.0.manager;
+        let mut jobs = manager.receive_job_removed().await?;
+        let mut abandoned = AbandonedStart {
+            games: self.clone(),
+            unit: Some(unit.clone()),
+        };
+        let job = match manager
+            .start_transient_unit(unit.as_str(), "fail", &properties, &[])
+            .await
+        {
+            Ok(job) => job,
+            Err(error) => {
+                abandoned.unit = None;
+                return Err(error.into());
+            }
+        };
+        let started = async {
+            loop {
+                let signal = jobs.next().await.ok_or(Error::ManagerGone)?;
+                if signal.args()?.job == job {
+                    break;
+                }
+            }
+            let path = manager.load_unit(unit.as_str()).await?;
+            let handle =
+                UnitHandle::open(manager, unit.clone(), path, Some(security_context)).await?;
+            match handle.settle().await? {
+                Settled::Active => Game::attach(handle, game, engine.id().to_owned(), paths).await,
+                Settled::Exited(exit) => Err(Error::StartFailed(exit)),
+            }
+        }
+        .await;
+        match &started {
+            Ok(_) => tracing::info!(%unit, %game, engine = engine.id(), "game started"),
+            Err(Error::StartFailed(_)) => {}
+            Err(error) => {
+                tracing::error!(%unit, "game start failed, stopping its unit: {error}");
+                if let Err(stop_error) = self.stop_and_release(&unit).await {
+                    tracing::error!(%unit, "cannot stop the unit of a failed start: {stop_error}");
+                }
+            }
+        }
+        abandoned.unit = None;
+        started
+    }
+
+    /// Finds the game units left by a previous shell. Units that are starting or stopping
+    /// are waited for; ended units are read, then released. A frozen game is thawed for as
+    /// long as it takes to connect to it and ask it to pause, then frozen again. A unit
+    /// that cannot be recovered is stopped.
+    pub async fn recover(&self) -> Result<Vec<Recovered>> {
+        let _exclusive = self.0.exclusive.lock().await;
+        let paths = &self.0.paths;
+        let mut recovered = Vec::new();
+        let mut live = HashSet::new();
+        for (unit, path) in self.loaded_units().await? {
+            let socket = paths.wayland_socket(&unit);
+            live.insert(PathBuf::from(&socket));
+            match self.recover_one(unit.clone(), path, socket).await {
+                Ok(Some(game)) => recovered.push(game),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!(%unit, "cannot recover a game unit, stopping it: {error}");
+                    if let Err(error) = self.stop_and_release(&unit).await {
+                        tracing::error!(%unit, "cannot stop the unit: {error}");
+                    }
+                }
+            }
+        }
+        if let Err(error) = remove_stale_sockets(Path::new(&paths.wayland_dir()), &live) {
+            tracing::warn!("cannot remove stale game sockets: {error}");
+        }
+        Ok(recovered)
+    }
+
+    /// Recovers one listed unit; `None` if it was collected after it was listed.
+    async fn recover_one(
+        &self,
+        unit: UnitName,
+        path: OwnedObjectPath,
+        socket: String,
+    ) -> Result<Option<Recovered>> {
+        let manager = &self.0.manager;
+        let context = SecurityContext::adopt(socket.into());
+        let handle = UnitHandle::open(manager, unit, path, Some(context)).await?;
+        handle.unit.add_ref().await?;
+        if handle.unit.load_state().await? == "not-found" {
+            handle.release().await?;
+            return Ok(None);
+        }
+        let (game, engine) = handle.identity().await?;
+        let paths = &self.0.paths;
+        Ok(Some(match handle.settle().await? {
+            Settled::Exited(exit) => Recovered::Exited { game, engine, exit },
+            Settled::Active if handle.frozen().await? => {
+                manager.thaw_unit(handle.name.as_str()).await?;
+                let game = Game::attach(handle, game, engine, paths).await?;
+                game.pause().await?;
+                Recovered::Running(game)
+            }
+            Settled::Active => Recovered::Running(Game::attach(handle, game, engine, paths).await?),
+        }))
+    }
+
+    /// Game units that are not inactive, with their object paths.
+    async fn loaded_units(&self) -> Result<Vec<(UnitName, OwnedObjectPath)>> {
+        Ok(self
+            .0
+            .manager
+            .list_units_by_patterns(&[], &[PATTERN])
+            .await?
+            .into_iter()
+            .filter(|unit| unit.3 != "inactive")
+            .filter_map(|unit| Some((UnitName::parse(&unit.0)?, unit.6)))
+            .collect())
+    }
+
+    /// Stops a unit no [`Game`] owns, waits until it has ended and releases it.
+    async fn stop_and_release(&self, unit: &UnitName) -> Result<()> {
+        let manager = &self.0.manager;
+        let path = manager.load_unit(unit.as_str()).await?;
+        let handle = UnitHandle::open(manager, unit.clone(), path, None).await?;
+        if handle.frozen().await? {
+            ignore_unloaded(manager.thaw_unit(unit.as_str()).await)?;
+        }
+        ignore_unloaded(manager.stop_unit(unit.as_str(), "replace").await)?;
+        handle.ended().await?;
+        Ok(())
+    }
+}
+
+/// Stops the unit of a `start` that did not return a [`Game`] because its future was
+/// dropped. The library has no executor of its own, so the stop runs on a blocking thread.
+struct AbandonedStart {
+    games: Games,
+    unit: Option<UnitName>,
+}
+
+impl Drop for AbandonedStart {
+    fn drop(&mut self) {
+        if let Some(unit) = self.unit.take() {
+            tracing::warn!(%unit, "game start abandoned, stopping its unit");
+            let games = self.games.clone();
+            blocking::unblock(move || {
+                if let Err(error) = zbus::block_on(games.stop_and_release(&unit)) {
+                    tracing::error!(%unit, "cannot stop the unit of an abandoned start: {error}");
+                }
+            })
+            .detach();
+        }
+    }
+}
+
+/// Accepts normalized absolute UTF-8 paths: systemd refuses bind mounts of others.
+fn absolute_utf8(path: &Path) -> Result<&str> {
+    path.to_str()
+        .filter(|text| {
+            text.starts_with('/')
+                && !text.contains("//")
+                && !text
+                    .split('/')
+                    .any(|component| component == "." || component == "..")
+        })
+        .ok_or_else(|| Error::InvalidPath(path.to_owned()))
+}
+
+/// Removes security context sockets left by games that ended while no shell ran.
+fn remove_stale_sockets(dir: &Path, live: &HashSet<PathBuf>) -> io::Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let path = entry?.path();
+        let is_context_socket = path
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_suffix(".wayland"))
+            .and_then(UnitName::parse)
+            .is_some();
+        if is_context_socket && !live.contains(&path) {
+            match fs::remove_file(&path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Where a unit came to rest.
+enum Settled {
+    Active,
+    Exited(Exit),
+}
+
+/// A loaded game unit, kept loaded by a reference of this client until its exit is read.
+#[derive(Debug)]
+struct UnitHandle {
+    name: UnitName,
+    manager: ManagerProxy<'static>,
+    /// Cached: its property streams wake the waits below.
+    watch: UnitProxy<'static>,
+    /// Uncached: decisions read the service manager's current state, not a cache that a
+    /// `PropertiesChanged` signal may not have updated yet.
+    unit: UnitProxy<'static>,
+    service: ServiceProxy<'static>,
+    security_context: Mutex<Option<SecurityContext>>,
+    exit: OnceCell<Exit>,
+    released: OnceCell<()>,
+}
+
+impl UnitHandle {
+    async fn open(
+        manager: &ManagerProxy<'static>,
+        name: UnitName,
+        path: OwnedObjectPath,
+        security_context: Option<SecurityContext>,
+    ) -> Result<Self> {
+        let bus = manager.inner().connection();
+        let watch = UnitProxy::builder(bus)
+            .path(path.clone())
+            .cache_properties(CacheProperties::Yes)
+            .build()
+            .await?;
+        let unit = UnitProxy::builder(bus)
+            .path(path.clone())
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await?;
+        let service = ServiceProxy::builder(bus)
+            .path(path)
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await?;
+        Ok(Self {
+            name,
+            manager: manager.clone(),
+            watch,
+            unit,
+            service,
+            security_context: Mutex::new(security_context),
+            exit: OnceCell::new(),
+            released: OnceCell::new(),
+        })
+    }
+
+    /// The game and engine ids the unit was started with.
+    async fn identity(&self) -> Result<(GameId, String)> {
+        let environment = self.service.environment().await?;
+        let value = |key: &str| {
+            environment
+                .iter()
+                .find_map(|entry| entry.strip_prefix(key)?.strip_prefix('='))
+        };
+        let game = value(ENV_GAME).and_then(|game| game.parse().ok());
+        let engine = value(ENV_ENGINE);
+        match (game, engine) {
+            (Some(game), Some(engine)) => Ok((game, engine.to_owned())),
+            _ => Err(Error::ForeignUnit(self.name.clone())),
+        }
+    }
+
+    /// Waits until the unit's active state satisfies `done`, and returns it.
+    async fn wait_active_state(&self, done: impl Fn(&str) -> bool) -> Result<String> {
+        let mut changes = self.watch.receive_active_state_changed().await;
+        loop {
+            let state = self.unit.active_state().await?;
+            if done(&state) {
+                return Ok(state);
+            }
+            changes.next().await.ok_or(Error::ManagerGone)?;
+        }
+    }
+
+    /// Waits until the unit is active, or has ended.
+    async fn settle(&self) -> Result<Settled> {
+        let state = self
+            .wait_active_state(|state| !matches!(state, "activating" | "deactivating"))
+            .await?;
+        match state.as_str() {
+            "inactive" | "failed" => Ok(Settled::Exited(self.exit().await?)),
+            _ => Ok(Settled::Active),
+        }
+    }
+
+    /// Waits until the unit has ended.
+    async fn ended(&self) -> Result<Exit> {
+        if self.exit.get().is_some() {
+            return self.exit().await;
+        }
+        self.wait_active_state(|state| matches!(state, "inactive" | "failed"))
+            .await?;
+        self.exit().await
+    }
+
+    /// How the ended unit's main process terminated, read once, then the unit is released.
+    async fn exit(&self) -> Result<Exit> {
+        let exit = *self
+            .exit
+            .get_or_try_init(|| async {
+                let exit = Exit::of_main_process(
+                    self.service.exec_main_code().await?,
+                    self.service.exec_main_status().await?,
+                );
+                tracing::info!(unit = %self.name, ?exit, "game ended");
+                Ok::<_, Error>(exit)
+            })
+            .await?;
+        self.release().await?;
+        Ok(exit)
+    }
+
+    /// Drops this client's reference on the ended unit, resets it if it failed, and removes
+    /// its security context. Idempotent.
+    async fn release(&self) -> Result<()> {
+        self.released
+            .get_or_try_init(|| async {
+                if self.unit.active_state().await? == "failed" {
+                    ignore_unloaded(self.manager.reset_failed_unit(self.name.as_str()).await)?;
+                }
+                match self.unit.remove_ref().await {
+                    Err(zbus::Error::MethodError(name, _, _))
+                        if name.as_str() == NOT_REFERENCED => {}
+                    result => ignore_unloaded(result)?,
+                }
+                self.security_context
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take();
+                Ok::<_, Error>(())
+            })
+            .await
+            .copied()
+    }
+
+    async fn frozen(&self) -> Result<bool> {
+        Ok(is_frozen(&self.unit.freezer_state().await?))
+    }
+}
+
+/// Freezer states that mean the unit's processes do not run, including the
+/// `*-by-parent` states of systemd 256 and later.
+fn is_frozen(freezer_state: &str) -> bool {
+    freezer_state.starts_with("frozen") || freezer_state.starts_with("freezing")
+}
+
+/// Treats "the unit is not loaded" as success: the unit already ended.
+fn ignore_unloaded(result: zbus::Result<impl Sized>) -> zbus::Result<()> {
+    match result {
+        Ok(_) => Ok(()),
+        Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == NO_SUCH_UNIT => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether a game's processes run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GameState {
+    Running,
+    /// Paused: the unit's cgroup is frozen.
+    Frozen,
+}
+
+impl GameState {
+    fn of(freezer_state: &str) -> Self {
+        if is_frozen(freezer_state) {
+            Self::Frozen
+        } else {
+            Self::Running
+        }
+    }
+}
+
+/// A change reported by [`Game::events`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GameEvent {
+    State(GameState),
+    /// Seconds of emulation, pauses excluded; updated on every pause.
+    PlayTime(u64),
+    /// The unit ended; the stream ends after this event.
+    Exited(Exit),
+}
+
+/// A game unit and the engine's control connection. Clones share the unit.
+#[derive(Clone, Debug)]
+pub struct Game(Arc<GameInner>);
+
+#[derive(Debug)]
+struct GameInner {
+    unit: UnitHandle,
+    game: GameId,
+    engine: String,
+    control: Game1Proxy<'static>,
+    /// Pause, resume and stop each read the freezer state, then act on it.
+    operation: async_lock::Mutex<()>,
+}
+
+impl Game {
+    /// Connects to the engine of a running, thawed unit, within the cooperation budget.
+    async fn attach(
+        unit: UnitHandle,
+        game: GameId,
+        engine: String,
+        paths: &RuntimePaths,
+    ) -> Result<Self> {
+        let socket = paths.control_socket(&unit.name);
+        let connect = async {
+            let stream = blocking::unblock(move || UnixStream::connect(socket)).await?;
+            let connection = zbus::connection::Builder::unix_stream(stream)
+                .p2p()
+                .build()
+                .await?;
+            Ok::<_, Error>(Game1Proxy::new(&connection).await?)
+        };
+        let budget = async_io::Timer::after(COOPERATION_BUDGET);
+        let control = match future::select(pin!(connect), budget).await {
+            Either::Left((control, _)) => control?,
+            Either::Right(_) => return Err(Error::ControlTimeout(unit.name.clone())),
+        };
+        Ok(Self(Arc::new(GameInner {
+            unit,
+            game,
+            engine,
+            control,
+            operation: async_lock::Mutex::new(()),
+        })))
+    }
+
+    /// The unit's name, also the instance id of the game's Wayland security context.
+    pub fn unit(&self) -> &UnitName {
+        &self.0.unit.name
+    }
+
+    pub fn id(&self) -> GameId {
+        self.0.game
+    }
+
+    pub fn engine(&self) -> &str {
+        &self.0.engine
+    }
+
+    pub async fn state(&self) -> Result<GameState> {
+        Ok(GameState::of(&self.0.unit.unit.freezer_state().await?))
+    }
+
+    /// Pauses in two phases: `Pause` within 2 s if the engine cooperates, then the unit's
+    /// cgroup is frozen whatever the engine did.
+    pub async fn pause(&self) -> Result<()> {
+        let _operation = self.0.operation.lock().await;
+        let unit = &self.0.unit;
+        if unit.frozen().await? {
+            return Ok(());
+        }
+        cooperate("Pause", unit, self.0.control.pause()).await;
+        unit.manager.freeze_unit(unit.name.as_str()).await?;
+        Ok(())
+    }
+
+    /// Thaws the unit, then asks the engine to resume within 2 s.
+    pub async fn resume(&self) -> Result<()> {
+        let _operation = self.0.operation.lock().await;
+        let unit = &self.0.unit;
+        if unit.frozen().await? {
+            unit.manager.thaw_unit(unit.name.as_str()).await?;
+        }
+        cooperate("Resume", unit, self.0.control.resume()).await;
+        Ok(())
+    }
+
+    /// Stops the unit and waits until it has ended. The engine gets SIGTERM and 5 s to
+    /// write its save; systemd then kills every process left in the unit.
+    pub async fn stop(&self) -> Result<Exit> {
+        let _operation = self.0.operation.lock().await;
+        let unit = &self.0.unit;
+        if unit.frozen().await? {
+            ignore_unloaded(unit.manager.thaw_unit(unit.name.as_str()).await)?;
+        }
+        ignore_unloaded(unit.manager.stop_unit(unit.name.as_str(), "replace").await)?;
+        unit.ended().await
+    }
+
+    /// Waits until the unit ends by itself.
+    pub async fn ended(&self) -> Result<Exit> {
+        self.0.unit.ended().await
+    }
+
+    /// The current state first, then changes of state and play time, then the exit.
+    pub async fn events(&self) -> Result<impl Stream<Item = Result<GameEvent>> + Send + use<>> {
+        enum Change {
+            Freezer,
+            PlayTime(u64),
+        }
+
+        let mut changes: SelectAll<BoxStream<'static, zbus::Result<Change>>> = SelectAll::new();
+        changes.push(
+            self.0
+                .unit
+                .watch
+                .receive_freezer_state_changed()
+                .await
+                .map(|_| Ok(Change::Freezer))
+                .boxed(),
+        );
+        changes.push(
+            self.0
+                .control
+                .receive_play_time_changed()
+                .await
+                .then(|change| async move { change.get().await.map(Change::PlayTime) })
+                .boxed(),
+        );
+        let state = self.state().await?;
+        let game = self.clone();
+        let ended = async move { game.ended().await }.boxed();
+
+        struct Events {
+            game: Game,
+            changes: SelectAll<BoxStream<'static, zbus::Result<Change>>>,
+            ended: Option<future::BoxFuture<'static, Result<Exit>>>,
+            state: GameState,
+        }
+
+        let events = stream::unfold(
+            Events {
+                game: self.clone(),
+                changes,
+                ended: Some(ended),
+                state,
+            },
+            |mut events| async move {
+                loop {
+                    let ended = events.ended.as_mut()?;
+                    let change = if events.changes.is_empty() {
+                        Either::Left(ended.await)
+                    } else {
+                        match future::select(ended, pin!(events.changes.next())).await {
+                            Either::Left((exit, _)) => Either::Left(exit),
+                            Either::Right((change, _)) => Either::Right(change),
+                        }
+                    };
+                    let change = match change {
+                        Either::Left(exit) => {
+                            events.ended = None;
+                            return Some((exit.map(GameEvent::Exited), events));
+                        }
+                        Either::Right(None) => continue,
+                        Either::Right(Some(Err(error))) => {
+                            return Some((Err(error.into()), events));
+                        }
+                        Either::Right(Some(Ok(change))) => change,
+                    };
+                    match change {
+                        Change::PlayTime(seconds) => {
+                            return Some((Ok(GameEvent::PlayTime(seconds)), events));
+                        }
+                        Change::Freezer => match events.game.state().await {
+                            Ok(state) if state == events.state => {}
+                            Ok(state) => {
+                                events.state = state;
+                                return Some((Ok(GameEvent::State(state)), events));
+                            }
+                            Err(error) => return Some((Err(error), events)),
+                        },
+                    }
+                }
+            },
+        );
+        Ok(stream::once(future::ready(Ok(GameEvent::State(state)))).chain(events))
+    }
+}
+
+/// Calls the engine within the cooperation budget; a late or failed answer is logged.
+async fn cooperate(method: &str, unit: &UnitHandle, call: impl Future<Output = zbus::Result<()>>) {
+    let budget = async_io::Timer::after(COOPERATION_BUDGET);
+    match future::select(pin!(call), budget).await {
+        Either::Left((Ok(()), _)) => {}
+        Either::Left((Err(error), _)) => {
+            tracing::warn!(unit = %unit.name, "{method} failed: {error}");
+        }
+        Either::Right(_) => {
+            tracing::warn!(unit = %unit.name, "{method} not acknowledged within {COOPERATION_BUDGET:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_normalized_absolute_paths_are_accepted() {
+        for accepted in ["/games/a.gba", "/home/player/Saves/$Money", "/a b/c"] {
+            assert!(absolute_utf8(Path::new(accepted)).is_ok(), "{accepted}");
+        }
+        for refused in [
+            "games/a.gba",
+            "/a/./b",
+            "/a/.",
+            "/a/../b",
+            "//a",
+            "/a//b",
+            "",
+        ] {
+            assert!(absolute_utf8(Path::new(refused)).is_err(), "{refused}");
+        }
+    }
+}

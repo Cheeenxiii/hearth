@@ -55,25 +55,38 @@ Any other status, or a signal, is a crash.
 
 ## Starting a game
 
+The shell drives game units through the `hearth-games` library.
+
 1. The shell creates a Wayland security context (`wp_security_context_v1`)
    with sandbox engine `org.hearth`, app id the engine id, and instance id
-   the unit name, listening on `$XDG_RUNTIME_DIR/hearth/<unit name>.wayland`.
-   It keeps the context's `close_fd` open until the unit is inactive, then
-   deletes the socket.
+   the unit name, listening on `$XDG_RUNTIME_DIR/hearth-games/<unit name>.wayland`.
+   It keeps the context's `close_fd` open until the unit has ended, or until
+   it stops tracking the game, then deletes the socket.
 2. It calls `Manager.Subscribe`, then starts a transient user unit with
    `org.freedesktop.systemd1.Manager.StartTransientUnit`, named
    `hearth-game-<uuid>.service`, mode `fail`, and waits for `JobRemoved` of
    the returned job. Unit properties:
-   - `ExecStart`: the manifest command, placeholders replaced;
-   - `Type=exec`, `KillMode=mixed`, `TimeoutStopSec=5`, `Slice=hearth-games.slice`;
-     the default `CollectMode=inactive`, so a failed unit stays loaded until the
-     shell has read its status;
+   - `ExecStartEx`: the manifest command, placeholders replaced, with the
+     `no-env-expand` flag, so a `$` in a content path reaches the engine
+     unchanged;
+   - `Type=notify`, `NotifyAccess=main`, `KillMode=mixed`,
+     `TimeoutStartSec=60`, `TimeoutStopSec=5`, `Slice=hearth-games.slice`;
+   - `AddRef=yes`: the unit stays loaded, with its exit status, until the
+     shell has read it and calls `Unref` (and `ResetFailedUnit` if it failed),
+     or until the shell leaves the bus;
    - `RuntimeDirectory=<unit name>` for the control socket;
    - `Environment`: `WAYLAND_DISPLAY=<absolute path of the security context
      socket>`, `HEARTH_GAME=<game id>`, `HEARTH_ENGINE=<engine id>`;
    - the sandbox below.
-3. The shell connects to `$XDG_RUNTIME_DIR/<unit name>/game.sock` when it
-   appears.
+3. The engine listens on `$RUNTIME_DIRECTORY/game.sock`, then sends `READY=1`
+   through `NOTIFY_SOCKET`. The start job therefore completes once the control
+   socket accepts connections, and the shell connects to it within 2 s. A
+   start that fails, or that the shell abandons, stops the unit.
+
+The engine is PID 1 of its own PID namespace: it installs a SIGTERM handler,
+since the default action does not apply to PID 1, and reaps any process it
+starts. On SIGTERM it sends `STOPPING=1`, writes its save and exits with
+status 0.
 
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
@@ -81,21 +94,29 @@ exits with status 6.
 
 ## Sandbox
 
-A game unit reaches only what it needs. Target set, to be verified in M1 by a
-VM test that a game process cannot open the compositor's main socket, the
-session or system bus, the network, or another user file. Paths are absolute:
-systemd does not expand specifiers such as `%t` in properties passed to
-`StartTransientUnit`, so the shell substitutes `$XDG_RUNTIME_DIR` itself.
+A game unit reaches only what it needs: it cannot open the compositor's main
+socket, the session or system bus, the network, another process's files
+through `/proc`, or any user file but its content and saves. The
+`hearth-games` systemd checks verify this in CI against a stock systemd user
+manager; on Hearth's image it is unverified until the level 3 scenario
+passes. A missing GPU, input directory or sound server
+does not stop the unit from starting: the engine reports it through its exit
+status. Paths are absolute: systemd does not expand specifiers such as `%t` in
+properties passed to `StartTransientUnit`, so the shell substitutes
+`$XDG_RUNTIME_DIR` itself. Content and save paths must be UTF-8.
 
 | Resource | Access |
 |---|---|
-| User namespace | `PrivateUsers=yes`, which user units need for the options below |
+| User namespace | `PrivateUsers=yes`, which user units need for the options below; the image must not restrict unprivileged user namespaces |
+| Processes | its own only (`PrivatePIDs=yes`, systemd 257 or later): `/proc` shows no other process, so no other mount namespace is reachable through `/proc/<pid>/root` |
 | `/usr` | read-only (`ProtectSystem=strict`) |
+| `/tmp`, `/var/tmp` | private (`PrivateTmp=yes`) |
+| System V IPC, POSIX message queues | private (`PrivateIPC=yes`) |
+| `/run` | empty (`TemporaryFileSystem=`), which hides the session and system buses and every system socket; only the entries listed under `$XDG_RUNTIME_DIR` are bound back in |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
-| `$XDG_RUNTIME_DIR` | empty (`TemporaryFileSystem=`), with three entries bound in: the security context socket, `pipewire-0` and the unit's runtime directory |
-| `/dev` | pseudo-devices (`PrivateDevices=yes`) plus `/dev/dri` and `/dev/input` (`BindPaths=`) |
-| System bus | none (`InaccessiblePaths=/run/dbus`) |
+| `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
+| `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/dri` and `/dev/input` (`BindPaths=` and `DeviceAllow=char-drm rw`, `char-input rw`; GPU and controller access from the sandbox unverified until level 3) |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |
 | Home directory | none (`ProtectHome=tmpfs`) |
 
@@ -103,9 +124,13 @@ systemd does not expand specifiers such as `%t` in properties passed to
 
 The unit is the only record of a running game. The shell lists units with
 `ListUnitsByPatterns([], ["hearth-game-*.service"])` and keeps every one that
-is not `inactive`. For each, it reads `HEARTH_GAME` and `HEARTH_ENGINE` from
-the service's `Environment` property and its pause state from `FreezerState`,
-and reconnects to its control socket. A failed unit gives its
-`ExecMainStatus`/`ExecMainCode`, after which the shell calls `ResetFailedUnit`.
-The compositor resends `game_mapped` and `foreground` on bind. A stopping
-unit is waited for before a new game starts.
+is not `inactive`, taking a reference on each with `Ref`. For each, it reads
+`HEARTH_GAME` and `HEARTH_ENGINE` from the service's `Environment` property
+and waits for a starting or stopping unit to settle. A unit that has ended
+gives its `ExecMainCode`/`ExecMainStatus` and is released; a unit that ended
+with status 0 while no shell held a reference has been collected and is not
+reported. A running unit
+gets its control socket reconnected; a frozen one is thawed for as long as it
+takes to reconnect and call `Pause`, then frozen again. A unit that cannot be
+recovered is stopped. Security context sockets of units that are gone are
+deleted. The compositor resends `game_mapped` and `foreground` on bind.

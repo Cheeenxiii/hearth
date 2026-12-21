@@ -1,0 +1,524 @@
+//! Game units: names, the properties of `StartTransientUnit` and exit statuses.
+
+use std::fmt;
+
+use zbus::Variant;
+
+use crate::GameId;
+
+const PREFIX: &str = "hearth-game-";
+const SUFFIX: &str = ".service";
+
+/// Pattern of every game unit, for `ListUnitsByPatterns`.
+pub(crate) const PATTERN: &str = "hearth-game-*.service";
+
+/// Slice of every game unit.
+const SLICE: &str = "hearth-games.slice";
+
+/// Time the engine has to load its content and report ready.
+const START_TIMEOUT_USEC: u64 = 60_000_000;
+
+/// Time the engine has to write its save after SIGTERM before systemd kills the unit.
+const STOP_TIMEOUT_USEC: u64 = 5_000_000;
+
+/// `MS_REC`: bind mounts in the sandbox are recursive, like systemd's own `BindPaths=`.
+const MS_REC: u64 = 1 << 14;
+
+/// Name of a game unit, `hearth-game-<uuid>.service`. It is also the instance id of the
+/// game's Wayland security context.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct UnitName(String);
+
+impl UnitName {
+    pub(crate) fn generate() -> Self {
+        Self(format!("{PREFIX}{}{SUFFIX}", uuid::Uuid::new_v4().simple()))
+    }
+
+    /// Accepts a name of the game unit form.
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        let uuid = name.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+        uuid::Uuid::try_parse(uuid).ok()?;
+        Some(Self(name.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for UnitName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Paths of a game unit under the user's runtime directory. They are strings because they
+/// go into unit properties, and the runtime directory is checked to be UTF-8.
+#[derive(Clone, Debug)]
+pub(crate) struct RuntimePaths {
+    runtime_dir: String,
+}
+
+impl RuntimePaths {
+    /// `runtime_dir` is absolute, without a trailing slash.
+    pub(crate) fn new(runtime_dir: String) -> Self {
+        Self { runtime_dir }
+    }
+
+    /// Directory of the security context sockets.
+    pub(crate) fn wayland_dir(&self) -> String {
+        format!("{}/hearth-games", self.runtime_dir)
+    }
+
+    /// Listening socket of the unit's Wayland security context.
+    pub(crate) fn wayland_socket(&self, unit: &UnitName) -> String {
+        format!("{}/{unit}.wayland", self.wayland_dir())
+    }
+
+    /// The unit's `RuntimeDirectory=`.
+    pub(crate) fn unit_dir(&self, unit: &UnitName) -> String {
+        format!("{}/{unit}", self.runtime_dir)
+    }
+
+    /// The engine's `org.hearth.Game1` socket.
+    pub(crate) fn control_socket(&self, unit: &UnitName) -> String {
+        format!("{}/game.sock", self.unit_dir(unit))
+    }
+
+    fn pipewire_socket(&self) -> String {
+        format!("{}/pipewire-0", self.runtime_dir)
+    }
+
+    /// Directories a game sees empty: `/run`, which holds the runtime directory and every
+    /// system socket, and `/dev/shm`, which `PrivateDevices=` shares with the host. Only
+    /// entries bound back in are visible.
+    fn emptied(&self) -> impl Iterator<Item = String> {
+        let outside_run = self.runtime_dir != "/run" && !self.runtime_dir.starts_with("/run/");
+        ["/run".to_owned(), "/dev/shm".to_owned()]
+            .into_iter()
+            .chain(outside_run.then(|| self.runtime_dir.clone()))
+    }
+
+    /// The service manager's notification socket, which `Type=notify` needs.
+    fn notify_socket(&self) -> String {
+        format!("{}/systemd/notify", self.runtime_dir)
+    }
+}
+
+/// Everything a game unit is started from.
+pub(crate) struct UnitPlan<'a> {
+    pub unit: &'a UnitName,
+    pub program: &'a str,
+    /// The command line, program first.
+    pub command: Vec<String>,
+    pub game: GameId,
+    pub engine: &'a str,
+    pub content: &'a str,
+    pub save_dir: &'a str,
+    pub paths: &'a RuntimePaths,
+}
+
+pub(crate) const ENV_GAME: &str = "HEARTH_GAME";
+pub(crate) const ENV_ENGINE: &str = "HEARTH_ENGINE";
+
+impl UnitPlan<'_> {
+    /// Properties for `StartTransientUnit`, as `protocols/engine-manifest.md` lists them.
+    pub(crate) fn properties(&self) -> Vec<(&'static str, Variant<'static>)> {
+        let bind = |path: &str| (path.to_owned(), path.to_owned(), false, MS_REC);
+        // Absent on a machine without a GPU, controllers or sound server; the engine then
+        // reports what it lacks through its exit status instead of the unit failing to set up.
+        let bind_optional = |path: &str| (path.to_owned(), path.to_owned(), true, MS_REC);
+        let wayland_socket = self.paths.wayland_socket(self.unit);
+        // Arguments are content paths: systemd must not expand `$` in them.
+        let exec = vec![(
+            self.program.to_owned(),
+            self.command.clone(),
+            vec!["no-env-expand".to_owned()],
+        )];
+        vec![
+            (
+                "Description",
+                Variant::from(format!("Hearth game {}", self.game)),
+            ),
+            ("ExecStartEx", Variant::from(exec)),
+            ("Type", Variant::from("notify")),
+            ("NotifyAccess", Variant::from("main")),
+            ("KillMode", Variant::from("mixed")),
+            ("TimeoutStartUSec", Variant::from(START_TIMEOUT_USEC)),
+            ("TimeoutStopUSec", Variant::from(STOP_TIMEOUT_USEC)),
+            ("Slice", Variant::from(SLICE)),
+            ("AddRef", Variant::from(true)),
+            (
+                "RuntimeDirectory",
+                Variant::from(vec![self.unit.as_str().to_owned()]),
+            ),
+            (
+                "Environment",
+                Variant::from(vec![
+                    format!("WAYLAND_DISPLAY={wayland_socket}"),
+                    format!("{ENV_GAME}={}", self.game),
+                    format!("{ENV_ENGINE}={}", self.engine),
+                ]),
+            ),
+            ("PrivateUsers", Variant::from(true)),
+            ("PrivateIPC", Variant::from(true)),
+            ("PrivatePIDs", Variant::from("yes")),
+            ("PrivateTmp", Variant::from(true)),
+            ("ProtectSystem", Variant::from("strict")),
+            ("ProtectHome", Variant::from("tmpfs")),
+            ("PrivateDevices", Variant::from(true)),
+            ("PrivateNetwork", Variant::from(true)),
+            (
+                "RestrictAddressFamilies",
+                Variant::from((true, vec!["AF_UNIX".to_owned()])),
+            ),
+            (
+                "TemporaryFileSystem",
+                Variant::from(
+                    self.paths
+                        .emptied()
+                        .map(|path| (path, String::new()))
+                        .collect::<Vec<_>>(),
+                ),
+            ),
+            ("BindReadOnlyPaths", Variant::from(vec![bind(self.content)])),
+            (
+                "BindPaths",
+                Variant::from(vec![
+                    bind(self.save_dir),
+                    bind(&wayland_socket),
+                    bind(&self.paths.notify_socket()),
+                    bind(&self.paths.unit_dir(self.unit)),
+                    bind_optional(&self.paths.pipewire_socket()),
+                    bind_optional("/dev/dri"),
+                    bind_optional("/dev/input"),
+                ]),
+            ),
+            (
+                "DeviceAllow",
+                Variant::from(vec![
+                    ("char-drm".to_owned(), "rw".to_owned()),
+                    ("char-input".to_owned(), "rw".to_owned()),
+                ]),
+            ),
+        ]
+    }
+}
+
+/// How a game unit ended, from its main process.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Exit {
+    /// Status 0: normal exit, save written.
+    Normal,
+    /// Status 2: content unreadable or not recognized.
+    ContentUnreadable,
+    /// Status 4: GPU or EGL initialization failed.
+    GpuFailed,
+    /// Status 6: Wayland connection lost, save written.
+    DisplayLost,
+    /// Any other status, or a signal.
+    Crashed(Termination),
+}
+
+/// How the main process of a crashed unit terminated.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Termination {
+    Status(i32),
+    Signal(i32),
+    /// No main process status was recorded.
+    Unknown,
+}
+
+/// `si_code` values systemd reports in `ExecMainCode`.
+const CLD_EXITED: i32 = 1;
+const CLD_KILLED: i32 = 2;
+const CLD_DUMPED: i32 = 3;
+
+impl Exit {
+    /// Classifies a failed unit from its `ExecMainCode` and `ExecMainStatus`.
+    pub(crate) fn of_main_process(code: i32, status: i32) -> Self {
+        match (code, status) {
+            (CLD_EXITED, 0) => Self::Normal,
+            (CLD_EXITED, 2) => Self::ContentUnreadable,
+            (CLD_EXITED, 4) => Self::GpuFailed,
+            (CLD_EXITED, 6) => Self::DisplayLost,
+            (CLD_EXITED, status) => Self::Crashed(Termination::Status(status)),
+            (CLD_KILLED | CLD_DUMPED, signal) => Self::Crashed(Termination::Signal(signal)),
+            _ => Self::Crashed(Termination::Unknown),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    const GAME: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    #[test]
+    fn generated_names_have_the_unit_form() {
+        let unit = UnitName::generate();
+        let name = unit.as_str();
+        assert!(name.starts_with("hearth-game-"));
+        assert!(name.ends_with(".service"));
+        assert_eq!(name.len(), "hearth-game-".len() + 32 + ".service".len());
+        assert_eq!(unit.to_string(), name);
+        assert_eq!(UnitName::parse(name), Some(unit));
+        assert_ne!(UnitName::generate(), UnitName::generate());
+    }
+
+    #[test]
+    fn parse_rejects_other_names() {
+        let uuid = "0123456789abcdef0123456789abcdef";
+        for name in [
+            "",
+            "dbus.service",
+            "hearth-game-.service",
+            "hearth-game-nope.service",
+            &format!("hearth-game-{uuid}"),
+            &format!("{uuid}.service"),
+            &format!("other-{uuid}.service"),
+            &format!("hearth-game-{uuid}.socket"),
+        ] {
+            assert_eq!(UnitName::parse(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn exit_statuses_are_classified() {
+        assert_eq!(Exit::of_main_process(CLD_EXITED, 0), Exit::Normal);
+        assert_eq!(
+            Exit::of_main_process(CLD_EXITED, 2),
+            Exit::ContentUnreadable
+        );
+        assert_eq!(Exit::of_main_process(CLD_EXITED, 4), Exit::GpuFailed);
+        assert_eq!(Exit::of_main_process(CLD_EXITED, 6), Exit::DisplayLost);
+    }
+
+    #[test]
+    fn other_statuses_are_crashes() {
+        for status in [1, 3, 5, 7, 127, 255] {
+            assert_eq!(
+                Exit::of_main_process(CLD_EXITED, status),
+                Exit::Crashed(Termination::Status(status))
+            );
+        }
+    }
+
+    #[test]
+    fn signals_are_crashes_whatever_the_number() {
+        for code in [CLD_KILLED, CLD_DUMPED] {
+            for signal in [2, 4, 6, 9, 11] {
+                assert_eq!(
+                    Exit::of_main_process(code, signal),
+                    Exit::Crashed(Termination::Signal(signal)),
+                    "code {code}, signal {signal}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_code_is_a_crash_without_cause() {
+        for code in [0, 4, 5, 6, -1] {
+            assert_eq!(
+                Exit::of_main_process(code, 0),
+                Exit::Crashed(Termination::Unknown),
+                "code {code}"
+            );
+        }
+    }
+
+    struct Fixture {
+        unit: UnitName,
+        paths: RuntimePaths,
+        content: String,
+        save_dir: String,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            Self {
+                unit: UnitName::generate(),
+                paths: RuntimePaths::new("/run/user/1000".into()),
+                content: "/games/a.gba".into(),
+                save_dir: "/saves/a".into(),
+            }
+        }
+
+        fn properties(
+            &self,
+        ) -> Result<Vec<(&'static str, Variant<'static>)>, Box<dyn std::error::Error>> {
+            let plan = UnitPlan {
+                unit: &self.unit,
+                program: "/usr/bin/hearth-emu",
+                command: vec!["/usr/bin/hearth-emu".to_owned(), "/games/a.gba".to_owned()],
+                game: GAME.parse()?,
+                engine: "hearth-emu",
+                content: &self.content,
+                save_dir: &self.save_dir,
+                paths: &self.paths,
+            };
+            Ok(plan.properties())
+        }
+    }
+
+    fn find<'a>(
+        properties: &'a [(&'static str, Variant<'static>)],
+        name: &str,
+    ) -> Result<&'a Variant<'static>, String> {
+        properties
+            .iter()
+            .find(|(property, _)| *property == name)
+            .map(|(_, value)| value)
+            .ok_or_else(|| format!("missing property {name}"))
+    }
+
+    #[test]
+    fn property_names_are_unique() -> TestResult {
+        let properties = Fixture::new().properties()?;
+        let names: HashSet<_> = properties.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names.len(), properties.len());
+        Ok(())
+    }
+
+    #[test]
+    fn property_signatures_match_systemd() -> TestResult {
+        let properties = Fixture::new().properties()?;
+        let expected = [
+            ("Description", "s"),
+            ("ExecStartEx", "a(sasas)"),
+            ("Type", "s"),
+            ("NotifyAccess", "s"),
+            ("KillMode", "s"),
+            ("TimeoutStartUSec", "t"),
+            ("TimeoutStopUSec", "t"),
+            ("Slice", "s"),
+            ("AddRef", "b"),
+            ("RuntimeDirectory", "as"),
+            ("Environment", "as"),
+            ("PrivateUsers", "b"),
+            ("PrivatePIDs", "s"),
+            ("PrivateIPC", "b"),
+            ("PrivateTmp", "b"),
+            ("ProtectSystem", "s"),
+            ("ProtectHome", "s"),
+            ("PrivateDevices", "b"),
+            ("PrivateNetwork", "b"),
+            ("RestrictAddressFamilies", "(bas)"),
+            ("TemporaryFileSystem", "a(ss)"),
+            ("BindReadOnlyPaths", "a(ssbt)"),
+            ("BindPaths", "a(ssbt)"),
+            ("DeviceAllow", "a(ss)"),
+        ];
+        for (name, signature) in expected {
+            let value = find(&properties, name)?;
+            assert_eq!(value.value_signature().to_string(), signature, "{name}");
+        }
+        assert_eq!(properties.len(), expected.len());
+        Ok(())
+    }
+
+    fn bind(path: &str) -> Variant<'static> {
+        Variant::from((path.to_owned(), path.to_owned(), false, MS_REC))
+    }
+
+    fn elements<'a>(
+        properties: &'a [(&'static str, Variant<'static>)],
+        name: &str,
+    ) -> Result<&'a [Variant<'static>], String> {
+        match find(properties, name)? {
+            Variant::Array(array) => Ok(array.inner()),
+            other => Err(format!("{name} is not an array: {other:?}")),
+        }
+    }
+
+    #[test]
+    fn exec_start_runs_the_command() -> TestResult {
+        let properties = Fixture::new().properties()?;
+        let command = vec!["/usr/bin/hearth-emu".to_owned(), "/games/a.gba".to_owned()];
+        let expected = Variant::from(vec![(
+            "/usr/bin/hearth-emu".to_owned(),
+            command,
+            vec!["no-env-expand".to_owned()],
+        )]);
+        assert_eq!(find(&properties, "ExecStartEx")?, &expected);
+        Ok(())
+    }
+
+    #[test]
+    fn environment_names_the_game_engine_and_display() -> TestResult {
+        let fixture = Fixture::new();
+        let properties = fixture.properties()?;
+        let expected = Variant::from(vec![
+            format!(
+                "WAYLAND_DISPLAY=/run/user/1000/hearth-games/{}.wayland",
+                fixture.unit
+            ),
+            format!("HEARTH_GAME={GAME}"),
+            "HEARTH_ENGINE=hearth-emu".to_owned(),
+        ]);
+        assert_eq!(find(&properties, "Environment")?, &expected);
+        Ok(())
+    }
+
+    #[test]
+    fn bind_paths_hold_the_unit_sockets_and_directories() -> TestResult {
+        let fixture = Fixture::new();
+        let properties = fixture.properties()?;
+        let binds = elements(&properties, "BindPaths")?;
+        for expected in [
+            format!("/run/user/1000/{}", fixture.unit),
+            format!("/run/user/1000/hearth-games/{}.wayland", fixture.unit),
+            "/saves/a".to_owned(),
+            "/run/user/1000/systemd/notify".to_owned(),
+        ] {
+            assert!(binds.contains(&bind(&expected)), "{expected} not bound");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn content_is_bound_read_only_and_not_writable() -> TestResult {
+        let properties = Fixture::new().properties()?;
+        assert_eq!(
+            elements(&properties, "BindReadOnlyPaths")?,
+            [bind("/games/a.gba")]
+        );
+        assert!(!elements(&properties, "BindPaths")?.contains(&bind("/games/a.gba")));
+        Ok(())
+    }
+
+    #[test]
+    fn runtime_directory_is_emptied_and_the_unit_owns_its_own() -> TestResult {
+        let fixture = Fixture::new();
+        let properties = fixture.properties()?;
+        assert_eq!(
+            find(&properties, "TemporaryFileSystem")?,
+            &Variant::from(vec![
+                ("/run".to_owned(), String::new()),
+                ("/dev/shm".to_owned(), String::new()),
+            ])
+        );
+        assert_eq!(
+            find(&properties, "RuntimeDirectory")?,
+            &Variant::from(vec![fixture.unit.to_string()])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn runtime_paths_nest_under_the_runtime_directory() {
+        let paths = RuntimePaths::new("/run/user/1000".into());
+        let unit = UnitName::generate();
+        assert_eq!(paths.wayland_dir(), "/run/user/1000/hearth-games");
+        assert_eq!(
+            paths.control_socket(&unit),
+            format!("/run/user/1000/{unit}/game.sock")
+        );
+    }
+}

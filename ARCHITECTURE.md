@@ -1,6 +1,6 @@
 # Architecture
 
-The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; only `hearth-compositor` exists so far.
+The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; only `hearth-compositor` and `hearth-games` exist so far.
 
 ## Processes (M0, M1)
 
@@ -29,7 +29,7 @@ Autologin opens a logind session through `PAMName=`; the session starts a user t
 
 ## Games (M1; dual screen M4)
 
-A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)).
+A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). The shell starts, pauses, stops and recovers game units through the `hearth-games` library (M1). In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)).
 
 Pause has two phases: cooperative (the host finishes the frame, corks and discards its audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). A host that does not acknowledge within 2 s gets the second phase only.
 

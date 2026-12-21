@@ -1,0 +1,233 @@
+//! The probe engine: a stand-in for `hearth-emu` that checks its own sandbox.
+//!
+//! It writes one line per check to `<save dir>/sandbox-report` before it reports ready, then
+//! serves `org.hearth.Game1` on `$RUNTIME_DIRECTORY/game.sock` like a real engine.
+
+use std::fs::{self, File};
+use std::io::Write as _;
+use std::net::UdpSocket;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+use std::{env, process, thread};
+
+use signal_hook::consts::{SIGTERM, SIGUSR1};
+use zbus::object_server::SignalEmitter;
+use zbus::{Guid, interface};
+
+pub const REPORT: &str = "sandbox-report";
+
+/// Written to the save directory when `Pause` is received.
+pub const PAUSE_RECEIVED: &str = "pause-received";
+
+#[derive(clap::Args, Debug)]
+pub struct Options {
+    /// Never answer `Pause`.
+    #[arg(long)]
+    ignore_pause: bool,
+    /// Ignore SIGTERM, and start a child that ignores it too.
+    #[arg(long)]
+    stubborn: bool,
+    /// Exit with this status before reporting ready.
+    #[arg(long)]
+    exit: Option<i32>,
+    /// Wait this long before reporting ready, like an engine loading large content.
+    #[arg(long, default_value_t = 0)]
+    ready_delay_ms: u64,
+    /// A socket the sandbox must hide.
+    #[arg(long)]
+    forbid_socket: Vec<PathBuf>,
+    /// A file the sandbox must hide.
+    #[arg(long)]
+    forbid_file: Vec<PathBuf>,
+    #[arg(long)]
+    system: String,
+    #[arg(long)]
+    save_dir: PathBuf,
+    content: PathBuf,
+}
+
+pub fn run(options: Options) -> anyhow::Result<()> {
+    write_report(&options)?;
+    if let Some(status) = options.exit {
+        process::exit(status);
+    }
+
+    let runtime_dir = env::var_os("RUNTIME_DIRECTORY")
+        .ok_or_else(|| anyhow::anyhow!("RUNTIME_DIRECTORY unset"))?;
+    let listener = UnixListener::bind(Path::new(&runtime_dir).join("game.sock"))?;
+    let cooperate = !options.ignore_pause;
+    let pause_received = options.save_dir.join(PAUSE_RECEIVED);
+    thread::spawn(move || serve(listener, cooperate, pause_received));
+
+    // SIGUSR1 stands for the loss of the Wayland connection: exit with status 6.
+    let mut signals = signal_hook::iterator::Signals::new([SIGUSR1])?;
+    if options.stubborn {
+        signal_hook::flag::register(SIGTERM, Arc::new(AtomicBool::new(false)))?;
+        Command::new(env::current_exe()?)
+            .arg("stubborn-child")
+            .spawn()?;
+    } else {
+        signals.add_signal(SIGTERM)?;
+    }
+    thread::spawn(move || {
+        if let Some(signal) = signals.forever().next() {
+            if signal == SIGTERM {
+                // Best effort, like a real engine: systemd does not require it.
+                sd_notify::notify(&[sd_notify::NotifyState::Stopping]).ok();
+                process::exit(0);
+            }
+            process::exit(6);
+        }
+    });
+
+    thread::sleep(std::time::Duration::from_millis(options.ready_delay_ms));
+    sd_notify::notify(&[sd_notify::NotifyState::Ready])?;
+    loop {
+        thread::park();
+    }
+}
+
+/// A process that outlives SIGTERM: only the unit's final SIGKILL ends it.
+pub fn stubborn_child() -> anyhow::Result<()> {
+    signal_hook::flag::register(SIGTERM, Arc::new(AtomicBool::new(false)))?;
+    loop {
+        thread::park();
+    }
+}
+
+fn write_report(options: &Options) -> anyhow::Result<()> {
+    let mut checks: Vec<(String, Result<(), String>)> = Vec::new();
+    let mut check = |name: String, outcome: Result<(), String>| checks.push((name, outcome));
+    let hidden = |result: std::io::Result<()>| match result {
+        Ok(()) => Err("reachable".to_owned()),
+        Err(_) => Ok(()),
+    };
+    let reachable = |result: std::io::Result<()>| result.map_err(|error| error.to_string());
+
+    for socket in &options.forbid_socket {
+        check(
+            format!("hidden:{}", socket.display()),
+            hidden(UnixStream::connect(socket).map(drop)),
+        );
+    }
+    for file in &options.forbid_file {
+        check(
+            format!("hidden:{}", file.display()),
+            hidden(File::open(file).map(drop)),
+        );
+    }
+    check(
+        "no-ipv4".to_owned(),
+        hidden(UdpSocket::bind("127.0.0.1:0").map(drop)),
+    );
+    check(
+        "no-ipv6".to_owned(),
+        hidden(UdpSocket::bind("[::1]:0").map(drop)),
+    );
+    check(
+        "save-dir-writable".to_owned(),
+        reachable(fs::write(options.save_dir.join("written"), b"save")),
+    );
+    check(
+        "content-readable".to_owned(),
+        reachable(fs::read(&options.content).map(drop)),
+    );
+    check(
+        "display-reachable".to_owned(),
+        match env::var_os("WAYLAND_DISPLAY") {
+            Some(display) => reachable(UnixStream::connect(display).map(drop)),
+            None => Err("WAYLAND_DISPLAY unset".to_owned()),
+        },
+    );
+    check(
+        "system-argument".to_owned(),
+        if options.system == "gba" {
+            Ok(())
+        } else {
+            Err(options.system.clone())
+        },
+    );
+
+    let mut report = File::create(options.save_dir.join(REPORT))?;
+    for (name, outcome) in checks {
+        match outcome {
+            Ok(()) => writeln!(report, "{name} pass")?,
+            Err(detail) => writeln!(report, "{name} fail {detail}")?,
+        }
+    }
+    report.sync_all()?;
+    Ok(())
+}
+
+fn serve(listener: UnixListener, cooperate: bool, pause_received: PathBuf) {
+    let started = Instant::now();
+    let mut connections = Vec::new();
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { continue };
+        let game = Game1 {
+            paused: false,
+            cooperate,
+            started,
+            pause_received: pause_received.clone(),
+        };
+        let connection = zbus::block_on(
+            zbus::connection::Builder::unix_stream(stream)
+                .server(Guid::generate())
+                .p2p()
+                .serve_at("/org/hearth/Game1", game)
+                .build(),
+        );
+        match connection {
+            Ok(connection) => connections.push(connection),
+            Err(error) => eprintln!("control connection refused: {error}"),
+        }
+    }
+}
+
+struct Game1 {
+    paused: bool,
+    cooperate: bool,
+    started: Instant,
+    pause_received: PathBuf,
+}
+
+#[interface(name = "org.hearth.Game1")]
+impl Game1 {
+    async fn pause(
+        &mut self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<()> {
+        fs::write(&self.pause_received, b"")
+            .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))?;
+        if !self.cooperate {
+            std::future::pending::<()>().await;
+        }
+        self.paused = true;
+        self.state_changed(&emitter).await?;
+        self.play_time_changed(&emitter).await?;
+        Ok(())
+    }
+
+    async fn resume(
+        &mut self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<()> {
+        self.paused = false;
+        self.state_changed(&emitter).await?;
+        Ok(())
+    }
+
+    #[zbus(property)]
+    fn state(&self) -> &str {
+        if self.paused { "paused" } else { "running" }
+    }
+
+    #[zbus(property)]
+    fn play_time(&self) -> u64 {
+        self.started.elapsed().as_secs()
+    }
+}

@@ -1,0 +1,604 @@
+//! Engine manifests: `/usr/share/hearth/engines/<id>.toml`.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use serde::Deserialize;
+
+/// Directory of the engine manifests shipped by the image.
+pub const ENGINES_DIR: &str = "/usr/share/hearth/engines";
+
+/// A system Hearth runs games for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum SystemId {
+    Gba,
+    Nes,
+    Snes,
+    Md,
+    Ps1,
+    Nds,
+    N3ds,
+}
+
+impl SystemId {
+    pub const ALL: [Self; 7] = [
+        Self::Gba,
+        Self::Nes,
+        Self::Snes,
+        Self::Md,
+        Self::Ps1,
+        Self::Nds,
+        Self::N3ds,
+    ];
+
+    /// The id used in manifests and in the `{system}` placeholder.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Gba => "gba",
+            Self::Nes => "nes",
+            Self::Snes => "snes",
+            Self::Md => "md",
+            Self::Ps1 => "ps1",
+            Self::Nds => "nds",
+            Self::N3ds => "3ds",
+        }
+    }
+}
+
+impl fmt::Display for SystemId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
+#[error("unknown system id {0:?}")]
+pub struct UnknownSystem(pub String);
+
+impl FromStr for SystemId {
+    type Err = UnknownSystem;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|system| system.as_str() == s)
+            .ok_or_else(|| UnknownSystem(s.to_owned()))
+    }
+}
+
+/// One argument of an engine's command line.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Arg {
+    Literal(String),
+    Content,
+    System,
+    SaveDir,
+}
+
+impl Arg {
+    fn parse(arg: String) -> Result<Self, ManifestError> {
+        Ok(match arg.as_str() {
+            "{content}" => Self::Content,
+            "{system}" => Self::System,
+            "{save_dir}" => Self::SaveDir,
+            _ if arg.starts_with('{') && arg.ends_with('}') => {
+                return Err(ManifestError::UnknownPlaceholder(arg));
+            }
+            _ => Self::Literal(arg),
+        })
+    }
+}
+
+/// An engine, as described by its manifest.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Engine {
+    id: String,
+    systems: Vec<SystemId>,
+    /// Absolute path of the program, `exec[0]`.
+    program: String,
+    /// `exec[1..]`.
+    args: Vec<Arg>,
+}
+
+impl Engine {
+    /// Parses the manifest of engine `id`.
+    pub fn parse(id: &str, manifest: &str) -> Result<Self, ManifestError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            systems: Vec<String>,
+            exec: Vec<String>,
+        }
+
+        if !is_engine_id(id) {
+            return Err(ManifestError::InvalidId(id.to_owned()));
+        }
+        let raw: Raw =
+            toml::from_str(manifest).map_err(|error| ManifestError::Syntax(error.to_string()))?;
+        if raw.systems.is_empty() {
+            return Err(ManifestError::NoSystem);
+        }
+        let mut systems = Vec::with_capacity(raw.systems.len());
+        for system in raw.systems {
+            let system = system.parse().map_err(ManifestError::UnknownSystem)?;
+            if systems.contains(&system) {
+                return Err(ManifestError::RepeatedSystem(system));
+            }
+            systems.push(system);
+        }
+        let mut exec = raw.exec.into_iter().map(Arg::parse);
+        let program = match exec.next().transpose()? {
+            None => return Err(ManifestError::EmptyExec),
+            Some(Arg::Literal(program)) if Path::new(&program).is_absolute() => program,
+            Some(_) => return Err(ManifestError::RelativeProgram),
+        };
+        Ok(Self {
+            id: id.to_owned(),
+            systems,
+            program,
+            args: exec.collect::<Result<_, _>>()?,
+        })
+    }
+
+    /// The engine id: the manifest's file stem.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn systems(&self) -> &[SystemId] {
+        &self.systems
+    }
+
+    /// Absolute path of the engine's program.
+    pub(crate) fn program(&self) -> &str {
+        &self.program
+    }
+
+    /// The command line for one game, program first, placeholders replaced.
+    pub(crate) fn command(&self, system: SystemId, content: &str, save_dir: &str) -> Vec<String> {
+        let args = self.args.iter().map(|arg| match arg {
+            Arg::Literal(arg) => arg.clone(),
+            Arg::Content => content.to_owned(),
+            Arg::System => system.as_str().to_owned(),
+            Arg::SaveDir => save_dir.to_owned(),
+        });
+        std::iter::once(self.program.clone()).chain(args).collect()
+    }
+}
+
+/// Engine ids name units' app id and the journal; keep them to a portable set.
+fn is_engine_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
+pub enum ManifestError {
+    #[error("invalid engine id {0:?}: lowercase letters, digits and '-' only")]
+    InvalidId(String),
+    #[error("{0}")]
+    Syntax(String),
+    #[error("no system listed")]
+    NoSystem,
+    #[error(transparent)]
+    UnknownSystem(UnknownSystem),
+    #[error("system {0} listed twice")]
+    RepeatedSystem(SystemId),
+    #[error("unknown placeholder {0}")]
+    UnknownPlaceholder(String),
+    #[error("empty exec")]
+    EmptyExec,
+    #[error("the program, first in exec, is not an absolute path")]
+    RelativeProgram,
+    #[error("system {system} is also claimed by engine {other}")]
+    SystemClaimedTwice { system: SystemId, other: String },
+    #[error("unreadable: {0}")]
+    Unreadable(String),
+}
+
+/// A manifest the shell refused.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RefusedManifest {
+    pub path: PathBuf,
+    pub error: ManifestError,
+}
+
+/// The engines of the image, by the systems they run.
+#[derive(Clone, Default, Debug)]
+pub struct Engines {
+    by_system: HashMap<SystemId, Engine>,
+    refused: Vec<RefusedManifest>,
+}
+
+impl Engines {
+    /// Loads every `*.toml` manifest in `dir`. A manifest that does not parse, or that
+    /// claims a system another manifest claims, is refused and logged; the others load.
+    pub fn load(dir: &Path) -> io::Result<Self> {
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "toml")
+            {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+        let mut parsed = Vec::with_capacity(paths.len());
+        let mut refused = Vec::new();
+        for path in paths {
+            match load_one(&path) {
+                Ok(engine) => parsed.push((path, engine)),
+                Err(error) => refused.push(RefusedManifest { path, error }),
+            }
+        }
+        let engines = Self::from_parsed(parsed, refused);
+        for manifest in &engines.refused {
+            tracing::error!(path = %manifest.path.display(), "engine manifest refused: {}", manifest.error);
+        }
+        Ok(engines)
+    }
+
+    fn from_parsed(parsed: Vec<(PathBuf, Engine)>, mut refused: Vec<RefusedManifest>) -> Self {
+        let mut claims: HashMap<SystemId, Vec<usize>> = HashMap::new();
+        for (index, (_, engine)) in parsed.iter().enumerate() {
+            for &system in &engine.systems {
+                claims.entry(system).or_default().push(index);
+            }
+        }
+        let mut conflict: Vec<Option<ManifestError>> = vec![None; parsed.len()];
+        for (&system, claimants) in &claims {
+            for &index in claimants {
+                if let Some(&other) = claimants.iter().find(|&&other| other != index) {
+                    conflict[index].get_or_insert(ManifestError::SystemClaimedTwice {
+                        system,
+                        other: parsed[other].1.id.clone(),
+                    });
+                }
+            }
+        }
+        let mut by_system = HashMap::new();
+        for ((path, engine), conflict) in parsed.into_iter().zip(conflict) {
+            match conflict {
+                Some(error) => refused.push(RefusedManifest { path, error }),
+                None => {
+                    for &system in &engine.systems {
+                        by_system.insert(system, engine.clone());
+                    }
+                }
+            }
+        }
+        refused.sort_by(|a, b| a.path.cmp(&b.path));
+        Self { by_system, refused }
+    }
+
+    /// The engine that runs `system`, if one was accepted.
+    pub fn for_system(&self, system: SystemId) -> Option<&Engine> {
+        self.by_system.get(&system)
+    }
+
+    /// The manifests refused at load time, by path.
+    pub fn refused(&self) -> &[RefusedManifest] {
+        &self.refused
+    }
+}
+
+fn load_one(path: &Path) -> Result<Engine, ManifestError> {
+    let id = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .ok_or_else(|| ManifestError::InvalidId(path.display().to_string()))?;
+    let manifest =
+        fs::read_to_string(path).map_err(|error| ManifestError::Unreadable(error.to_string()))?;
+    Engine::parse(id, manifest.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    const EXAMPLE: &str = r#"
+systems = ["gba"]
+exec = ["/usr/bin/hearth-emu", "--system", "{system}", "--save-dir", "{save_dir}", "{content}"]
+"#;
+
+    fn write(dir: &Path, name: &str, contents: &str) -> io::Result<()> {
+        fs::write(dir.join(name), contents)
+    }
+
+    fn manifest(systems: &str) -> String {
+        format!("systems = [{systems}]\nexec = [\"/usr/bin/engine\"]\n")
+    }
+
+    #[test]
+    fn system_ids_round_trip() -> TestResult {
+        let expected = ["gba", "nes", "snes", "md", "ps1", "nds", "3ds"];
+        assert_eq!(SystemId::ALL.map(SystemId::as_str), expected);
+        for system in SystemId::ALL {
+            assert_eq!(system.as_str().parse::<SystemId>()?, system);
+            assert_eq!(system.to_string(), system.as_str());
+        }
+        assert_eq!("3ds".parse::<SystemId>()?, SystemId::N3ds);
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_system_id_is_rejected() {
+        assert_eq!(
+            "GBA".parse::<SystemId>(),
+            Err(UnknownSystem("GBA".to_owned()))
+        );
+        assert!("".parse::<SystemId>().is_err());
+    }
+
+    #[test]
+    fn parses_the_example_manifest() -> TestResult {
+        let engine = Engine::parse("hearth-emu", EXAMPLE)?;
+        assert_eq!(engine.id(), "hearth-emu");
+        assert_eq!(engine.systems(), [SystemId::Gba]);
+        let command = engine.command(SystemId::Gba, "/games/a.gba", "/saves/a");
+        assert_eq!(
+            command,
+            [
+                "/usr/bin/hearth-emu",
+                "--system",
+                "gba",
+                "--save-dir",
+                "/saves/a",
+                "/games/a.gba"
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn parses_a_manifest_with_a_core() -> TestResult {
+        let engine = Engine::parse(
+            "retro",
+            r#"
+systems = ["nes", "snes", "3ds"]
+exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "{content}"]
+"#,
+        )?;
+        assert_eq!(
+            engine.systems(),
+            [SystemId::Nes, SystemId::Snes, SystemId::N3ds]
+        );
+        let command = engine.command(SystemId::Nes, "/g.nes", "/s");
+        assert_eq!(
+            command,
+            [
+                "/usr/bin/hearth-emu",
+                "--core",
+                "/usr/lib/libretro/mgba_libretro.so",
+                "/g.nes"
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_an_unknown_key() {
+        let manifest = format!("{EXAMPLE}extra = 1\n");
+        assert!(matches!(
+            Engine::parse("e", &manifest),
+            Err(ManifestError::Syntax(_))
+        ));
+    }
+
+    #[test]
+    fn refuses_malformed_toml() {
+        assert!(matches!(
+            Engine::parse("e", "systems = ["),
+            Err(ManifestError::Syntax(_))
+        ));
+    }
+
+    #[test]
+    fn refuses_an_unknown_system() {
+        assert_eq!(
+            Engine::parse("e", &manifest("\"gba\", \"saturn\"")),
+            Err(ManifestError::UnknownSystem(UnknownSystem(
+                "saturn".to_owned()
+            )))
+        );
+    }
+
+    #[test]
+    fn refuses_a_repeated_system() {
+        assert_eq!(
+            Engine::parse("e", &manifest("\"gba\", \"nes\", \"gba\"")),
+            Err(ManifestError::RepeatedSystem(SystemId::Gba))
+        );
+    }
+
+    #[test]
+    fn refuses_no_system() {
+        assert_eq!(
+            Engine::parse("e", &manifest("")),
+            Err(ManifestError::NoSystem)
+        );
+    }
+
+    #[test]
+    fn refuses_an_empty_exec() {
+        assert_eq!(
+            Engine::parse("e", "systems = [\"gba\"]\nexec = []\n"),
+            Err(ManifestError::EmptyExec)
+        );
+    }
+
+    #[test]
+    fn refuses_a_relative_program() {
+        for program in ["hearth-emu", "./hearth-emu", "{content}"] {
+            let manifest = format!("systems = [\"gba\"]\nexec = [\"{program}\"]\n");
+            assert_eq!(
+                Engine::parse("e", &manifest),
+                Err(ManifestError::RelativeProgram),
+                "{program}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_an_unknown_placeholder() {
+        let manifest = "systems = [\"gba\"]\nexec = [\"/bin/e\", \"{foo}\"]\n";
+        assert_eq!(
+            Engine::parse("e", manifest),
+            Err(ManifestError::UnknownPlaceholder("{foo}".to_owned()))
+        );
+    }
+
+    #[test]
+    fn refuses_an_invalid_engine_id() {
+        for id in ["", "Emu", "a_b", "a.b", "a/b", "é"] {
+            assert_eq!(
+                Engine::parse(id, EXAMPLE),
+                Err(ManifestError::InvalidId(id.to_owned())),
+                "{id:?}"
+            );
+        }
+        assert!(Engine::parse("hearth-emu-2", EXAMPLE).is_ok());
+    }
+
+    #[test]
+    fn passes_an_argument_that_only_contains_a_placeholder_unchanged() -> TestResult {
+        let engine = Engine::parse(
+            "e",
+            "systems = [\"gba\"]\nexec = [\"/bin/e\", \"--x={content}\", \"{content}\"]\n",
+        )?;
+        let command = engine.command(SystemId::Gba, "/g.gba", "/s");
+        assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
+        Ok(())
+    }
+
+    #[test]
+    fn command_substitutes_every_placeholder() -> TestResult {
+        let engine = Engine::parse(
+            "e",
+            "systems = [\"nds\"]\nexec = [\"/bin/e\", \"{system}\", \"{save_dir}\", \"{content}\"]\n",
+        )?;
+        let command = engine.command(SystemId::Nds, "/games/a b.nds", "/saves/x");
+        assert_eq!(command, ["/bin/e", "nds", "/saves/x", "/games/a b.nds"]);
+        Ok(())
+    }
+
+    #[test]
+    fn load_ignores_files_that_are_not_toml() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        write(dir.path(), "a.toml", &manifest("\"gba\""))?;
+        write(dir.path(), "b.txt", "not a manifest")?;
+        write(dir.path(), "c.toml.bak", "not a manifest")?;
+        write(dir.path(), "README", "not a manifest")?;
+        let engines = Engines::load(dir.path())?;
+        assert!(engines.refused().is_empty());
+        assert_eq!(engines.for_system(SystemId::Gba).map(Engine::id), Some("a"));
+        Ok(())
+    }
+
+    #[test]
+    fn load_fails_when_the_directory_is_missing() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        assert!(Engines::load(&dir.path().join("absent")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn load_refuses_a_broken_manifest_and_keeps_the_others() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        write(dir.path(), "good.toml", &manifest("\"gba\""))?;
+        write(dir.path(), "broken.toml", "systems = [\"gba\"]\n")?;
+        let engines = Engines::load(dir.path())?;
+        assert_eq!(
+            engines.for_system(SystemId::Gba).map(Engine::id),
+            Some("good")
+        );
+        let [refused] = engines.refused() else {
+            return Err("expected exactly one refused manifest".into());
+        };
+        assert_eq!(refused.path, dir.path().join("broken.toml"));
+        assert!(matches!(refused.error, ManifestError::Syntax(_)));
+        Ok(())
+    }
+
+    #[test]
+    fn load_refuses_both_manifests_claiming_the_same_system() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        write(dir.path(), "one.toml", &manifest("\"gba\", \"nes\""))?;
+        write(dir.path(), "two.toml", &manifest("\"gba\""))?;
+        write(dir.path(), "three.toml", &manifest("\"md\""))?;
+        let engines = Engines::load(dir.path())?;
+
+        assert!(engines.for_system(SystemId::Gba).is_none());
+        assert!(engines.for_system(SystemId::Nes).is_none());
+        assert_eq!(
+            engines.for_system(SystemId::Md).map(Engine::id),
+            Some("three")
+        );
+        assert_eq!(
+            engines.refused(),
+            [
+                RefusedManifest {
+                    path: dir.path().join("one.toml"),
+                    error: ManifestError::SystemClaimedTwice {
+                        system: SystemId::Gba,
+                        other: "two".to_owned(),
+                    },
+                },
+                RefusedManifest {
+                    path: dir.path().join("two.toml"),
+                    error: ManifestError::SystemClaimedTwice {
+                        system: SystemId::Gba,
+                        other: "one".to_owned(),
+                    },
+                },
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn load_sorts_refused_manifests_by_path() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        write(dir.path(), "m-broken.toml", "")?;
+        write(dir.path(), "a-dup.toml", &manifest("\"gba\""))?;
+        write(dir.path(), "z-dup.toml", &manifest("\"gba\""))?;
+        write(dir.path(), "b-broken.toml", "")?;
+        let engines = Engines::load(dir.path())?;
+        let names: Vec<_> = engines
+            .refused()
+            .iter()
+            .filter_map(|refused| refused.path.file_name()?.to_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["a-dup.toml", "b-broken.toml", "m-broken.toml", "z-dup.toml"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn load_refuses_a_manifest_whose_stem_is_not_an_engine_id() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        write(dir.path(), "Bad_Name.toml", &manifest("\"gba\""))?;
+        let engines = Engines::load(dir.path())?;
+        assert!(engines.for_system(SystemId::Gba).is_none());
+        assert!(matches!(
+            engines.refused(),
+            [RefusedManifest {
+                error: ManifestError::InvalidId(_),
+                ..
+            }]
+        ));
+        Ok(())
+    }
+}

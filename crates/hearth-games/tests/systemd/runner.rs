@@ -1,0 +1,749 @@
+//! The checks, run as the shell would run games.
+
+use std::collections::HashMap;
+use std::fmt::Display;
+use std::fs;
+use std::future::Future;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::pin::pin;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use std::{env, process};
+
+use futures_util::future::{self, Either};
+use futures_util::{Stream, StreamExt};
+use hearth_games::{
+    Engine, Error, Exit, Game, GameEvent, GameId, GameState, Games, Launch, Recovered, SystemId,
+    Termination, UnitName,
+};
+use zbus::{Connection, proxy};
+
+use crate::engine::{PAUSE_RECEIVED, REPORT};
+
+pub const ENGINE_ID: &str = "probe";
+
+/// Checks the probe engine reports besides one `hidden:<path>` per target.
+const PROBE_CHECKS: [&str; 5] = [
+    "no-ipv4",
+    "no-ipv6",
+    "save-dir-writable",
+    "content-readable",
+    "display-reachable",
+];
+
+/// Something outside the sandbox that the probe engine must not reach.
+enum Target {
+    Socket(PathBuf),
+    File(PathBuf),
+}
+
+impl Target {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Socket(path) | Self::File(path) => path,
+        }
+    }
+
+    /// Whether this process, outside the sandbox, reaches it: a target that is not there
+    /// to begin with proves nothing.
+    fn reachable(&self) -> bool {
+        match self {
+            Self::Socket(path) => UnixStream::connect(path).is_ok(),
+            Self::File(path) => fs::File::open(path).is_ok(),
+        }
+    }
+}
+
+/// The targets present on this machine, and the files planted to serve as targets.
+fn sandbox_targets() -> anyhow::Result<(Vec<Target>, Vec<tempfile::NamedTempFile>)> {
+    let runtime_dir = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap_or_default());
+    let home = PathBuf::from(env::var_os("HOME").unwrap_or_default());
+    let planted = vec![
+        tempfile::Builder::new()
+            .prefix("hearth-games-planted-")
+            .tempfile_in(env::temp_dir())?,
+        tempfile::Builder::new()
+            .prefix("hearth-games-planted-")
+            .tempfile_in("/dev/shm")?,
+        tempfile::Builder::new()
+            .prefix(".hearth-games-planted-")
+            .tempfile_in(&home)?,
+    ];
+    // Another process's root directory is the way around mount namespaces: this one's,
+    // and the user service manager's.
+    let mut roots = vec![PathBuf::from(format!("/proc/{}/root", process::id()))];
+    if let Some(pid) = user_manager_pid() {
+        roots.push(PathBuf::from(format!("/proc/{pid}/root")));
+    }
+
+    let bus = runtime_dir.join("bus");
+    let mut sockets = vec![
+        runtime_dir.join("wayland-hearth"),
+        bus.clone(),
+        PathBuf::from("/run/dbus/system_bus_socket"),
+        PathBuf::from("/run/systemd/resolve/io.systemd.Resolve"),
+    ];
+    if let Some(display) = env::var_os("WAYLAND_DISPLAY") {
+        sockets.push(runtime_dir.join(display));
+    }
+    sockets.extend(roots.iter().map(|root| reroot(root, &bus)));
+    let mut files: Vec<PathBuf> = planted.iter().map(|file| file.path().to_owned()).collect();
+    for root in &roots {
+        files.extend(planted.iter().map(|file| reroot(root, file.path())));
+    }
+
+    let mut targets = Vec::new();
+    for target in sockets
+        .into_iter()
+        .map(Target::Socket)
+        .chain(files.into_iter().map(Target::File))
+    {
+        if target.reachable() {
+            targets.push(target);
+        } else {
+            println!("target={} absent", target.path().display());
+        }
+    }
+    Ok((targets, planted))
+}
+
+/// The main process of `user@<uid>.service`.
+fn user_manager_pid() -> Option<u32> {
+    let uid = rustix::process::getuid().as_raw();
+    let output = Command::new("systemctl")
+        .args([
+            "show",
+            "--property=MainPID",
+            "--value",
+            &format!("user@{uid}.service"),
+        ])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse()
+        .ok()
+        .filter(|&pid| pid != 0)
+}
+
+#[proxy(
+    interface = "org.freedesktop.systemd1.Manager",
+    default_service = "org.freedesktop.systemd1",
+    default_path = "/org/freedesktop/systemd1"
+)]
+trait Manager {
+    fn load_unit(&self, name: &str) -> zbus::Result<zbus::OwnedObjectPath>;
+}
+
+#[proxy(
+    interface = "org.freedesktop.systemd1.Unit",
+    default_service = "org.freedesktop.systemd1"
+)]
+trait Unit {
+    #[zbus(property)]
+    fn active_state(&self) -> zbus::Result<String>;
+}
+
+#[proxy(
+    interface = "org.freedesktop.systemd1.Service",
+    default_service = "org.freedesktop.systemd1"
+)]
+trait Service {
+    #[zbus(property)]
+    fn control_group(&self) -> zbus::Result<String>;
+}
+
+type Outcome = Result<(), String>;
+
+fn fail(detail: impl Display) -> String {
+    detail.to_string()
+}
+
+/// Everything a run shares.
+struct Run {
+    games: Games,
+    bus: Connection,
+    exe: PathBuf,
+    /// Under `$HOME`, like the shell's content and saves, so the sandbox has to bind them
+    /// back into the home directory it hides.
+    root: PathBuf,
+    _owned_root: Option<tempfile::TempDir>,
+    content: PathBuf,
+    game: GameId,
+    /// What the probe engine must not reach.
+    targets: Vec<Target>,
+    _planted: Vec<tempfile::NamedTempFile>,
+    save_dirs: HashMap<UnitName, PathBuf>,
+    launches: usize,
+    passed: usize,
+    failed: usize,
+    blocked: usize,
+}
+
+pub fn run() -> anyhow::Result<bool> {
+    zbus::block_on(async {
+        let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME unset"))?);
+        let root = tempfile::Builder::new()
+            .prefix(".hearth-games-")
+            .tempdir_in(home)?;
+        let mut run = Run::new(root.path().to_owned(), Some(root), true).await?;
+        run.cooperative().await;
+        run.uncooperative().await;
+        run.stubborn().await;
+        run.failed_start().await;
+        run.abandoned_start().await;
+        run.recovery().await;
+        println!(
+            "done passed={} failed={} blocked={}",
+            run.passed, run.failed, run.blocked
+        );
+        Ok(run.failed == 0 && run.blocked == 0)
+    })
+}
+
+/// Starts one game under `root` and exits without running any destructor, like a
+/// crashing shell.
+pub fn start_and_leave(root: PathBuf, options: Vec<String>) -> anyhow::Result<bool> {
+    zbus::block_on(async {
+        let mut run = Run::new(root, None, false).await?;
+        let options: Vec<_> = options.iter().map(String::as_str).collect();
+        let game = run.start(&options).await?;
+        println!("{}", game.unit());
+        process::exit(0)
+    })
+}
+
+impl Run {
+    /// `probe_sandbox` plants the files the sandbox must hide and lists what the probe
+    /// engine checks; a run that leaves through `process::exit` does without.
+    async fn new(
+        root: PathBuf,
+        owned_root: Option<tempfile::TempDir>,
+        probe_sandbox: bool,
+    ) -> anyhow::Result<Self> {
+        let games = Games::connect().await?;
+        let bus = Connection::session().await?;
+        let exe = env::current_exe()?;
+        let content = root.join("game.gba");
+        if !content.exists() {
+            fs::write(&content, b"probe content")?;
+        }
+        let game = GameId::of_file(&content)?;
+        let (targets, planted) = if probe_sandbox {
+            sandbox_targets()?
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        Ok(Self {
+            games,
+            bus,
+            exe,
+            root,
+            _owned_root: owned_root,
+            content,
+            game,
+            targets,
+            _planted: planted,
+            save_dirs: HashMap::new(),
+            launches: 0,
+            passed: 0,
+            failed: 0,
+            blocked: 0,
+        })
+    }
+
+    fn record(&mut self, name: &str, outcome: Outcome) {
+        match outcome {
+            Ok(()) => {
+                self.passed += 1;
+                println!("check={name} result=pass");
+            }
+            Err(detail) => {
+                self.failed += 1;
+                println!("check={name} result=fail detail={detail}");
+            }
+        }
+    }
+
+    fn block(&mut self, names: &[&str]) {
+        for name in names {
+            self.blocked += 1;
+            println!("check={name} result=blocked");
+        }
+    }
+
+    fn engine(&self, options: &[&str]) -> anyhow::Result<Engine> {
+        let mut exec = vec![self.exe.display().to_string(), "engine".to_owned()];
+        exec.extend(options.iter().map(|option| (*option).to_owned()));
+        for target in &self.targets {
+            let flag = match target {
+                Target::Socket(_) => "--forbid-socket",
+                Target::File(_) => "--forbid-file",
+            };
+            exec.extend([flag.to_owned(), target.path().display().to_string()]);
+        }
+        exec.extend(
+            [
+                "--system",
+                "{system}",
+                "--save-dir",
+                "{save_dir}",
+                "{content}",
+            ]
+            .map(str::to_owned),
+        );
+        let manifest = format!("systems = [\"gba\"]\nexec = {exec:?}\n");
+        Ok(Engine::parse(ENGINE_ID, &manifest)?)
+    }
+
+    async fn start(&mut self, options: &[&str]) -> anyhow::Result<Game> {
+        let engine = self.engine(options)?;
+        self.launches += 1;
+        let save_dir = self
+            .root
+            .join(format!("save-{}-{}", process::id(), self.launches));
+        fs::create_dir(&save_dir)?;
+        let launch = Launch {
+            engine: &engine,
+            system: SystemId::Gba,
+            game: self.game,
+            content: &self.content,
+            save_dir: &save_dir,
+        };
+        let game = self.games.start(launch).await?;
+        self.save_dirs.insert(game.unit().clone(), save_dir);
+        Ok(game)
+    }
+
+    /// Stops every game unit a failed check left behind, so the next group starts clean.
+    fn clean_up(&self) {
+        for args in [
+            &["stop", "hearth-game-*.service"][..],
+            &["reset-failed", "hearth-game-*.service"],
+        ] {
+            let status = Command::new("systemctl").arg("--user").args(args).status();
+            if !status.is_ok_and(|status| status.success()) {
+                println!("cleanup systemctl {args:?} failed");
+            }
+        }
+    }
+
+    async fn control_group(&self, unit: &UnitName) -> Result<PathBuf, String> {
+        let path = ManagerProxy::new(&self.bus)
+            .await
+            .map_err(fail)?
+            .load_unit(unit.as_str())
+            .await
+            .map_err(fail)?;
+        let service = ServiceProxy::builder(&self.bus)
+            .path(path)
+            .build()
+            .await
+            .map_err(fail)?;
+        let cgroup = service.control_group().await.map_err(fail)?;
+        Ok(PathBuf::from(format!("/sys/fs/cgroup{cgroup}")))
+    }
+
+    async fn frozen(&self, game: &Game) -> Result<bool, String> {
+        let events =
+            fs::read_to_string(self.control_group(game.unit()).await?.join("cgroup.events"))
+                .map_err(fail)?;
+        Ok(events.lines().any(|line| line == "frozen 1"))
+    }
+
+    async fn expect_state(&self, game: &Game, expected: GameState) -> Outcome {
+        let state = game.state().await.map_err(fail)?;
+        let frozen = self.frozen(game).await?;
+        if state != expected {
+            return Err(format!("state {state:?}, expected {expected:?}"));
+        }
+        if frozen != (expected == GameState::Frozen) {
+            return Err(format!("cgroup frozen={frozen} in state {state:?}"));
+        }
+        Ok(())
+    }
+
+    fn no_unit_left(&self) -> Outcome {
+        let output = Command::new("systemctl")
+            .args([
+                "--user",
+                "list-units",
+                "--all",
+                "--plain",
+                "--no-legend",
+                "hearth-game-*.service",
+            ])
+            .output()
+            .map_err(fail)?;
+        let listed = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        if listed.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("units left: {listed}"))
+        }
+    }
+
+    /// Reads the probe's sandbox report into one check per line.
+    fn sandbox_report(&mut self, game: &Game) {
+        let report = self
+            .save_dirs
+            .get(game.unit())
+            .map(|dir| fs::read_to_string(dir.join(REPORT)));
+        let report = match report {
+            Some(Ok(report)) => report,
+            Some(Err(error)) => return self.record("sandbox-report", Err(fail(error))),
+            None => return self.record("sandbox-report", Err("no save directory".to_owned())),
+        };
+        let mut expected: Vec<String> = self
+            .targets
+            .iter()
+            .map(|target| format!("hidden:{}", target.path().display()))
+            .chain(PROBE_CHECKS.iter().map(|&name| name.to_owned()))
+            .collect();
+        for line in report.lines() {
+            let mut fields = line.splitn(3, ' ');
+            let name = fields.next().unwrap_or_default();
+            expected.retain(|expected| expected != name);
+            let outcome = match (fields.next(), fields.next()) {
+                (Some("pass"), _) => Ok(()),
+                (_, detail) => Err(detail.unwrap_or("malformed report line").to_owned()),
+            };
+            self.record(&format!("sandbox:{name}"), outcome);
+        }
+        for missing in expected {
+            self.record(
+                &format!("sandbox:{missing}"),
+                Err("not in the report".to_owned()),
+            );
+        }
+    }
+
+    async fn stop_normally(&self, game: &Game) -> Outcome {
+        match within(Duration::from_secs(7), game.stop())
+            .await?
+            .map_err(fail)?
+        {
+            Exit::Normal => self.no_unit_left(),
+            exit => Err(format!("exit {exit:?}")),
+        }
+    }
+
+    async fn cooperative(&mut self) {
+        let game = match self.start(&[]).await {
+            Ok(game) => game,
+            Err(error) => {
+                self.record("start", Err(fail(error)));
+                self.block(&[
+                    "sandbox-report",
+                    "busy",
+                    "events",
+                    "pause",
+                    "resume",
+                    "stop",
+                ]);
+                return self.clean_up();
+            }
+        };
+        let started = self.expect_state(&game, GameState::Running).await;
+        self.record("start", started);
+        self.sandbox_report(&game);
+
+        let busy = match self.start(&[]).await {
+            Err(error) => match error.downcast_ref::<Error>() {
+                Some(Error::Busy(unit)) if unit == game.unit() => Ok(()),
+                _ => Err(fail(error)),
+            },
+            Ok(other) => Err(format!("a second game started: {}", other.unit())),
+        };
+        self.record("busy", busy);
+
+        let mut events = match game.events().await {
+            Ok(events) => Box::pin(events),
+            Err(error) => {
+                self.record("events", Err(fail(error)));
+                self.block(&["pause", "resume"]);
+                let stopped = self.stop_normally(&game).await;
+                self.record("stop", stopped);
+                return self.clean_up();
+            }
+        };
+        let first = next_event(&mut events).await;
+        self.record(
+            "events",
+            match first {
+                Ok(GameEvent::State(GameState::Running)) => Ok(()),
+                other => Err(format!("first event {other:?}")),
+            },
+        );
+
+        let save_dir = self.save_dirs.get(game.unit()).cloned().unwrap_or_default();
+        let paused = async {
+            game.pause().await.map_err(fail)?;
+            if !save_dir.join(PAUSE_RECEIVED).exists() {
+                return Err("the engine never received Pause".to_owned());
+            }
+            self.expect_state(&game, GameState::Frozen).await?;
+            // Pause announces the play time, then the unit freezes, in either order here.
+            let mut play_time = false;
+            let mut frozen = false;
+            while !(play_time && frozen) {
+                match next_event(&mut events).await? {
+                    GameEvent::PlayTime(_) => play_time = true,
+                    GameEvent::State(GameState::Frozen) => frozen = true,
+                    event => return Err(format!("unexpected event {event:?} after pause")),
+                }
+            }
+            Ok(())
+        }
+        .await;
+        self.record("pause", paused);
+
+        let resumed = async {
+            game.resume().await.map_err(fail)?;
+            self.expect_state(&game, GameState::Running).await?;
+            wait_event(&mut events, GameEvent::State(GameState::Running)).await
+        }
+        .await;
+        self.record("resume", resumed);
+
+        let socket = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap_or_default())
+            .join("hearth-games")
+            .join(format!("{}.wayland", game.unit()));
+        let stopped = async {
+            self.stop_normally(&game).await?;
+            wait_event(&mut events, GameEvent::Exited(Exit::Normal)).await?;
+            if socket.exists() {
+                return Err(format!("{} left behind", socket.display()));
+            }
+            Ok(())
+        }
+        .await;
+        self.record("stop", stopped);
+        self.clean_up();
+    }
+
+    async fn uncooperative(&mut self) {
+        let game = match self.start(&["--ignore-pause"]).await {
+            Ok(game) => game,
+            Err(error) => {
+                self.record("pause-forced", Err(fail(error)));
+                self.block(&["stop-frozen"]);
+                return self.clean_up();
+            }
+        };
+        let forced = async {
+            let begun = Instant::now();
+            game.pause().await.map_err(fail)?;
+            let elapsed = begun.elapsed();
+            if !(Duration::from_secs(2)..Duration::from_secs(4)).contains(&elapsed) {
+                return Err(format!("frozen after {elapsed:?}"));
+            }
+            self.expect_state(&game, GameState::Frozen).await
+        }
+        .await;
+        self.record("pause-forced", forced);
+        let stopped = self.stop_normally(&game).await;
+        self.record("stop-frozen", stopped);
+        self.clean_up();
+    }
+
+    async fn stubborn(&mut self) {
+        let stopped = async {
+            let game = self.start(&["--stubborn"]).await.map_err(fail)?;
+            let cgroup = self.control_group(game.unit()).await?;
+            let begun = Instant::now();
+            let exit = within(Duration::from_secs(10), game.stop())
+                .await?
+                .map_err(fail)?;
+            let elapsed = begun.elapsed();
+            if exit != Exit::Crashed(Termination::Signal(9)) {
+                return Err(format!("exit {exit:?}"));
+            }
+            if !(Duration::from_secs(5)..Duration::from_secs(8)).contains(&elapsed) {
+                return Err(format!("stopped after {elapsed:?}"));
+            }
+            // The cgroup goes away only once every process in it has exited.
+            if cgroup.exists() {
+                return Err(format!("{} still exists", cgroup.display()));
+            }
+            self.no_unit_left()
+        }
+        .await;
+        self.record("stop-guaranteed", stopped);
+        self.clean_up();
+    }
+
+    async fn abandoned_start(&mut self) {
+        let outcome = async {
+            let start = self.start(&["--ready-delay-ms", "3000"]);
+            if within(Duration::from_secs(1), start).await.is_ok() {
+                return Err("the start finished before it was abandoned".to_owned());
+            }
+            // The unit is stopped in the background; give it the stop timeout and more.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                match self.no_unit_left() {
+                    Ok(()) => return Ok(()),
+                    Err(detail) if Instant::now() > deadline => return Err(detail),
+                    Err(_) => async_io::Timer::after(Duration::from_millis(200)).await,
+                };
+            }
+        }
+        .await;
+        self.record("start-abandoned", outcome);
+        self.clean_up();
+    }
+
+    async fn failed_start(&mut self) {
+        let outcome = match self.start(&["--exit", "2"]).await {
+            Err(error) => match error.downcast_ref::<Error>() {
+                Some(Error::StartFailed(Exit::ContentUnreadable)) => self.no_unit_left(),
+                _ => Err(fail(error)),
+            },
+            Ok(game) => Err(format!("{} started", game.unit())),
+        };
+        self.record("start-failed", outcome);
+        self.clean_up();
+    }
+
+    /// Starts a game from a process that then exits like a crashed shell; returns its unit.
+    fn start_elsewhere(&self, options: &[&str]) -> Result<String, String> {
+        let output = Command::new(&self.exe)
+            .arg("start-and-leave")
+            .arg(&self.root)
+            .args(options)
+            .stderr(Stdio::inherit())
+            .output()
+            .map_err(fail)?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        match stdout.lines().last() {
+            Some(unit) if output.status.success() => Ok(unit.to_owned()),
+            _ => Err(format!("start-and-leave failed: {}", stdout.trim())),
+        }
+    }
+
+    async fn recover_single(&self, unit: &str) -> Result<Game, String> {
+        match self.games.recover().await.map_err(fail)?.as_slice() {
+            [Recovered::Running(game)]
+                if game.unit().as_str() == unit && game.id() == self.game =>
+            {
+                Ok(game.clone())
+            }
+            other => Err(format!("recovered {other:?}")),
+        }
+    }
+
+    async fn recovery(&mut self) {
+        let running = async {
+            let unit = self.start_elsewhere(&[])?;
+            let game = self.recover_single(&unit).await?;
+            self.expect_state(&game, GameState::Running).await?;
+            self.stop_normally(&game).await
+        }
+        .await;
+        self.record("recover-running", running);
+        self.clean_up();
+
+        let frozen = async {
+            let unit = self.start_elsewhere(&[])?;
+            systemctl(&["freeze", &unit])?;
+            let game = within(Duration::from_secs(5), self.recover_single(&unit)).await??;
+            self.expect_state(&game, GameState::Frozen).await?;
+            self.stop_normally(&game).await
+        }
+        .await;
+        self.record("recover-frozen", frozen);
+        self.clean_up();
+
+        let exited = async {
+            let unit = self.start_elsewhere(&[])?;
+            systemctl(&["kill", "--kill-whom=main", "--signal=SIGUSR1", &unit])?;
+            self.wait_failed(&unit).await?;
+            match self.games.recover().await.map_err(fail)?.as_slice() {
+                [
+                    Recovered::Exited {
+                        game,
+                        engine,
+                        exit: Exit::DisplayLost,
+                    },
+                ] if *game == self.game && engine == ENGINE_ID => self.no_unit_left(),
+                other => Err(format!("recovered {other:?}")),
+            }
+        }
+        .await;
+        self.record("recover-exited", exited);
+        self.clean_up();
+    }
+
+    async fn wait_failed(&self, unit: &str) -> Outcome {
+        let path = ManagerProxy::new(&self.bus)
+            .await
+            .map_err(fail)?
+            .load_unit(unit)
+            .await
+            .map_err(fail)?;
+        let proxy = UnitProxy::builder(&self.bus)
+            .path(path)
+            .build()
+            .await
+            .map_err(fail)?;
+        let mut states = proxy.receive_active_state_changed().await;
+        within(Duration::from_secs(5), async {
+            while let Some(state) = states.next().await {
+                if state.get().await.map_err(fail)? == "failed" {
+                    return Ok(());
+                }
+            }
+            Err("state stream ended".to_owned())
+        })
+        .await?
+    }
+}
+
+fn reroot(root: &Path, path: &Path) -> PathBuf {
+    root.join(path.strip_prefix("/").unwrap_or(path))
+}
+
+fn systemctl(args: &[&str]) -> Outcome {
+    let status = Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .status()
+        .map_err(fail)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("systemctl {args:?}: {status}"))
+    }
+}
+
+async fn next_event(
+    events: &mut (impl Stream<Item = hearth_games::Result<GameEvent>> + Unpin),
+) -> Result<GameEvent, String> {
+    match within(Duration::from_secs(3), events.next()).await? {
+        Some(event) => event.map_err(fail),
+        None => Err("the event stream ended".to_owned()),
+    }
+}
+
+/// Skips events until `expected`; play time updates may come first.
+async fn wait_event(
+    events: &mut (impl Stream<Item = hearth_games::Result<GameEvent>> + Unpin),
+    expected: GameEvent,
+) -> Outcome {
+    loop {
+        match next_event(events).await? {
+            event if event == expected => return Ok(()),
+            GameEvent::PlayTime(_) => {}
+            event => return Err(format!("event {event:?} while waiting for {expected:?}")),
+        }
+    }
+}
+
+async fn within<T>(limit: Duration, work: impl Future<Output = T>) -> Result<T, String> {
+    match future::select(pin!(work), async_io::Timer::after(limit)).await {
+        Either::Left((value, _)) => Ok(value),
+        Either::Right(_) => Err(format!("timed out after {limit:?}")),
+    }
+}

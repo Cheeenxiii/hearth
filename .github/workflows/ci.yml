@@ -48,6 +48,43 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
+  games-systemd:
+    name: Game units under a systemd user manager
+    if: github.event_name != 'schedule'
+    # PrivatePIDs= needs systemd 257 or later.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --package hearth-games --test systemd --locked -- -D warnings
+      - name: Build the checks
+        run: |
+          executable=$(cargo test --package hearth-games --test systemd --locked --no-run --message-format=json \
+            | jq --raw-output 'select(.profile.test and .target.name == "systemd") | .executable')
+          # Game units cannot execute from /home, which their sandbox replaces.
+          sudo install -D --mode=0755 "$executable" /usr/local/libexec/hearth-games-systemd
+      - name: Start a user service manager
+        run: |
+          # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y dbus-user-session
+          sudo loginctl enable-linger "$USER"
+          timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
+      - name: Run the checks
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          /usr/local/libexec/hearth-games-systemd level2
+      - name: Show the journal of the game units
+        if: failure()
+        run: |
+          systemctl --version
+          journalctl --user --no-pager --since=-30min --unit='hearth-game-*'
+
   dependencies:
     name: Dependency policy
     if: github.event_name != 'schedule'
