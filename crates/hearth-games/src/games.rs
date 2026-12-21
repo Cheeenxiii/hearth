@@ -53,6 +53,8 @@ pub enum Error {
     Io(#[from] io::Error),
     #[error("the game ended before it was ready: {0:?}")]
     StartFailed(Exit),
+    #[error("the game ended: {0:?}")]
+    Ended(Exit),
     #[error("game unit {0} lacks {ENV_GAME} or {ENV_ENGINE}")]
     ForeignUnit(UnitName),
     #[error("the engine of {0} did not accept a control connection within {COOPERATION_BUDGET:?}")]
@@ -265,8 +267,15 @@ impl Games {
             Settled::Active if handle.frozen().await? => {
                 manager.thaw_unit(handle.name.as_str()).await?;
                 let game = Game::attach(handle, game, engine, paths).await?;
-                game.pause().await?;
-                Recovered::Running(game)
+                match game.pause().await {
+                    Ok(()) => Recovered::Running(game),
+                    Err(Error::Ended(exit)) => Recovered::Exited {
+                        game: game.id(),
+                        engine: game.engine().to_owned(),
+                        exit,
+                    },
+                    Err(error) => return Err(error),
+                }
             }
             Settled::Active => Recovered::Running(Game::attach(handle, game, engine, paths).await?),
         }))
@@ -615,15 +624,43 @@ impl Game {
     }
 
     /// Pauses in two phases: `Pause` within 2 s if the engine cooperates, then the unit's
-    /// cgroup is frozen whatever the engine did.
+    /// cgroup is frozen whatever the engine did. Fails with [`Error::Ended`] if the game
+    /// ended instead, as an engine that cannot write its save does.
     pub async fn pause(&self) -> Result<()> {
         let _operation = self.0.operation.lock().await;
         let unit = &self.0.unit;
         if unit.frozen().await? {
             return Ok(());
         }
-        cooperate("Pause", unit, self.0.control.pause()).await;
-        unit.manager.freeze_unit(unit.name.as_str()).await?;
+        // An engine that cannot write its save exits instead of answering `Pause`: a
+        // failed call waits for that exit, within the same budget.
+        let acknowledged = async {
+            if let Err(error) = self.0.control.pause().await {
+                tracing::warn!(unit = %unit.name, "Pause failed: {error}");
+                future::pending::<()>().await;
+            }
+        };
+        let budget = async_io::Timer::after(COOPERATION_BUDGET);
+        let acknowledged = pin!(acknowledged);
+        let ended = pin!(unit.ended());
+        let cooperation = future::select(acknowledged, budget);
+        match future::select(cooperation, ended).await {
+            Either::Left((Either::Left(_), _)) => {}
+            Either::Left((Either::Right(_), _)) => {
+                tracing::warn!(unit = %unit.name, "Pause not acknowledged within {COOPERATION_BUDGET:?}");
+            }
+            Either::Right((exit, _)) => return Err(Error::Ended(exit?)),
+        }
+        if let Err(error) = unit.manager.freeze_unit(unit.name.as_str()).await {
+            // The engine ended just after the budget: report that, not the refused freeze.
+            if matches!(
+                unit.unit.active_state().await?.as_str(),
+                "inactive" | "failed"
+            ) {
+                return Err(Error::Ended(unit.exit().await?));
+            }
+            return Err(error.into());
+        }
         Ok(())
     }
 

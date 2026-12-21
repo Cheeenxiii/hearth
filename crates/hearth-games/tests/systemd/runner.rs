@@ -191,6 +191,7 @@ pub fn run() -> anyhow::Result<bool> {
         run.cooperative().await;
         run.uncooperative().await;
         run.stubborn().await;
+        run.failed_save().await;
         run.failed_start().await;
         run.abandoned_start().await;
         run.recovery().await;
@@ -595,6 +596,19 @@ impl Run {
         self.clean_up();
     }
 
+    async fn failed_save(&mut self) {
+        let outcome = async {
+            let game = self.start(&["--fail-save"]).await.map_err(fail)?;
+            match within(Duration::from_secs(4), game.pause()).await? {
+                Err(Error::Ended(Exit::SaveFailed)) => self.no_unit_left(),
+                other => Err(format!("pause gave {other:?}")),
+            }
+        }
+        .await;
+        self.record("pause-save-failed", outcome);
+        self.clean_up();
+    }
+
     async fn failed_start(&mut self) {
         let outcome = match self.start(&["--exit", "2"]).await {
             Err(error) => match error.downcast_ref::<Error>() {
@@ -654,6 +668,27 @@ impl Run {
         }
         .await;
         self.record("recover-frozen", frozen);
+        self.clean_up();
+
+        let save_failed = async {
+            let unit = self.start_elsewhere(&["--fail-save"])?;
+            systemctl(&["freeze", &unit])?;
+            match within(Duration::from_secs(5), self.games.recover())
+                .await?
+                .map_err(fail)?
+                .as_slice()
+            {
+                [
+                    Recovered::Exited {
+                        exit: Exit::SaveFailed,
+                        ..
+                    },
+                ] => self.no_unit_left(),
+                other => Err(format!("recovered {other:?}")),
+            }
+        }
+        .await;
+        self.record("recover-frozen-save-failed", save_failed);
         self.clean_up();
 
         let exited = async {

@@ -28,6 +28,9 @@ pub struct Options {
     /// Never answer `Pause`.
     #[arg(long)]
     ignore_pause: bool,
+    /// Exit with status 7 on `Pause`, as an engine that cannot write its save.
+    #[arg(long)]
+    fail_save: bool,
     /// Ignore SIGTERM, and start a child that ignores it too.
     #[arg(long)]
     stubborn: bool,
@@ -59,7 +62,11 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     let runtime_dir = env::var_os("RUNTIME_DIRECTORY")
         .ok_or_else(|| anyhow::anyhow!("RUNTIME_DIRECTORY unset"))?;
     let listener = UnixListener::bind(Path::new(&runtime_dir).join("game.sock"))?;
-    let cooperate = !options.ignore_pause;
+    let cooperate = match (options.ignore_pause, options.fail_save) {
+        (true, _) => Cooperation::Ignore,
+        (false, true) => Cooperation::FailSave,
+        (false, false) => Cooperation::Answer,
+    };
     let pause_received = options.save_dir.join(PAUSE_RECEIVED);
     thread::spawn(move || serve(listener, cooperate, pause_received));
 
@@ -163,7 +170,7 @@ fn write_report(options: &Options) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn serve(listener: UnixListener, cooperate: bool, pause_received: PathBuf) {
+fn serve(listener: UnixListener, cooperate: Cooperation, pause_received: PathBuf) {
     let started = Instant::now();
     let mut connections = Vec::new();
     for stream in listener.incoming() {
@@ -188,9 +195,17 @@ fn serve(listener: UnixListener, cooperate: bool, pause_received: PathBuf) {
     }
 }
 
+/// How the probe answers `Pause`.
+#[derive(Clone, Copy)]
+enum Cooperation {
+    Answer,
+    Ignore,
+    FailSave,
+}
+
 struct Game1 {
     paused: bool,
-    cooperate: bool,
+    cooperate: Cooperation,
     started: Instant,
     pause_received: PathBuf,
 }
@@ -203,8 +218,10 @@ impl Game1 {
     ) -> zbus::fdo::Result<()> {
         fs::write(&self.pause_received, b"")
             .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))?;
-        if !self.cooperate {
-            std::future::pending::<()>().await;
+        match self.cooperate {
+            Cooperation::Answer => {}
+            Cooperation::Ignore => std::future::pending::<()>().await,
+            Cooperation::FailSave => process::exit(7),
         }
         self.paused = true;
         self.state_changed(&emitter).await?;
