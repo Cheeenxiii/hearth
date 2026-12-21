@@ -107,8 +107,15 @@ struct Shared {
 }
 
 impl Games {
-    /// Connects to the user's service manager on the session bus.
-    pub async fn connect() -> Result<Self> {
+    /// Connects to the user's service manager on the session bus. `player_data` is the
+    /// directory of the player's data (`/var/lib/hearth` on the console): every game unit sees
+    /// it empty but for its own content and save directory, bound back in.
+    pub async fn connect(player_data: &Path) -> Result<Self> {
+        let player_data = absolute_utf8(player_data)?.trim_end_matches('/');
+        if player_data.is_empty() {
+            return Err(Error::InvalidPath(PathBuf::from("/")));
+        }
+        let player_data = player_data.to_owned();
         let runtime_dir = env::var_os("XDG_RUNTIME_DIR")
             .and_then(|dir| dir.into_string().ok())
             .filter(|dir| Path::new(dir).is_absolute())
@@ -118,7 +125,7 @@ impl Games {
         manager.subscribe().await?;
         Ok(Self(Arc::new(Shared {
             manager,
-            paths: RuntimePaths::new(runtime_dir.trim_end_matches('/').to_owned()),
+            paths: RuntimePaths::new(runtime_dir.trim_end_matches('/').to_owned(), player_data),
             exclusive: async_lock::Mutex::new(()),
         })))
     }

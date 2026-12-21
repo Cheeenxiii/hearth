@@ -26,12 +26,17 @@ struct Cli {
 #[derive(Subcommand)]
 enum Mode {
     /// Serves a stand-in security context manager, then runs the checks against it.
-    Level2,
+    Level2 {
+        /// Stands for `/var/lib/hearth`: an existing directory outside `/home`, `/tmp`,
+        /// `/var/tmp` and `/run`, writable by the user.
+        player_data: PathBuf,
+    },
     /// Runs the checks against the compositor named by `WAYLAND_DISPLAY`.
-    Run,
+    Run { player_data: PathBuf },
     /// Starts one probe game and exits without stopping it, as a crashing shell would.
     StartAndLeave {
-        /// Directory of the run's content and saves.
+        player_data: PathBuf,
+        /// Directory of the run's content and saves, inside `player_data`.
         root: PathBuf,
         /// Probe engine options, passed through.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -45,9 +50,13 @@ enum Mode {
 
 fn main() -> ExitCode {
     let outcome = match Cli::parse().command {
-        Mode::Level2 => level2(),
-        Mode::Run => runner::run(),
-        Mode::StartAndLeave { root, options } => runner::start_and_leave(root, options),
+        Mode::Level2 { player_data } => level2(&player_data),
+        Mode::Run { player_data } => runner::run(player_data),
+        Mode::StartAndLeave {
+            player_data,
+            root,
+            options,
+        } => runner::start_and_leave(player_data, root, options),
         Mode::Engine(options) => engine::run(options).map(|()| true),
         Mode::StubbornChild => engine::stubborn_child().map(|()| true),
     };
@@ -64,7 +73,7 @@ fn main() -> ExitCode {
 /// Socket name of the stand-in compositor, under `$XDG_RUNTIME_DIR`.
 const LEVEL2_DISPLAY: &str = "wayland-hearth-level2";
 
-fn level2() -> anyhow::Result<bool> {
+fn level2(player_data: &std::path::Path) -> anyhow::Result<bool> {
     let runtime_dir = PathBuf::from(
         std::env::var_os("XDG_RUNTIME_DIR")
             .ok_or_else(|| anyhow::anyhow!("XDG_RUNTIME_DIR unset"))?,
@@ -73,6 +82,7 @@ fn level2() -> anyhow::Result<bool> {
     let contexts = compositor::spawn(&socket)?;
     let passed = Command::new(std::env::current_exe()?)
         .arg("run")
+        .arg(player_data)
         .env("WAYLAND_DISPLAY", &socket)
         .status()?
         .success();

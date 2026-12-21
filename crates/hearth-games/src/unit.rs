@@ -52,17 +52,22 @@ impl fmt::Display for UnitName {
     }
 }
 
-/// Paths of a game unit under the user's runtime directory. They are strings because they
-/// go into unit properties, and the runtime directory is checked to be UTF-8.
+/// Paths a game unit is set up from: its own under the user's runtime directory, and the
+/// player data it must not see. They are strings because they go into unit properties, and
+/// both directories are checked to be UTF-8.
 #[derive(Clone, Debug)]
 pub(crate) struct RuntimePaths {
     runtime_dir: String,
+    player_data: String,
 }
 
 impl RuntimePaths {
-    /// `runtime_dir` is absolute, without a trailing slash.
-    pub(crate) fn new(runtime_dir: String) -> Self {
-        Self { runtime_dir }
+    /// Both directories are absolute, without a trailing slash.
+    pub(crate) fn new(runtime_dir: String, player_data: String) -> Self {
+        Self {
+            runtime_dir,
+            player_data,
+        }
     }
 
     /// Directory of the security context sockets.
@@ -90,13 +95,15 @@ impl RuntimePaths {
     }
 
     /// Directories a game sees empty: `/run`, which holds the runtime directory and every
-    /// system socket, and `/dev/shm`, which `PrivateDevices=` shares with the host. Only
-    /// entries bound back in are visible.
+    /// system socket; `/dev/shm`, which `PrivateDevices=` shares with the host; and the
+    /// player data, which holds other games' saves and the library. Only entries bound back
+    /// in are visible.
     fn emptied(&self) -> impl Iterator<Item = String> {
         let outside_run = self.runtime_dir != "/run" && !self.runtime_dir.starts_with("/run/");
         ["/run".to_owned(), "/dev/shm".to_owned()]
             .into_iter()
             .chain(outside_run.then(|| self.runtime_dir.clone()))
+            .chain([self.player_data.clone()])
     }
 
     /// The service manager's notification socket, which `Type=notify` needs.
@@ -348,7 +355,7 @@ mod tests {
         fn new() -> Self {
             Self {
                 unit: UnitName::generate(),
-                paths: RuntimePaths::new("/run/user/1000".into()),
+                paths: RuntimePaths::new("/run/user/1000".into(), "/var/lib/hearth".into()),
                 content: "/games/a.gba".into(),
                 save_dir: "/saves/a".into(),
             }
@@ -498,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn runtime_directory_is_emptied_and_the_unit_owns_its_own() -> TestResult {
+    fn runtime_directory_and_player_data_are_emptied_and_the_unit_owns_its_own() -> TestResult {
         let fixture = Fixture::new();
         let properties = fixture.properties()?;
         assert_eq!(
@@ -506,6 +513,7 @@ mod tests {
             &Variant::from(vec![
                 ("/run".to_owned(), String::new()),
                 ("/dev/shm".to_owned(), String::new()),
+                ("/var/lib/hearth".to_owned(), String::new()),
             ])
         );
         assert_eq!(
@@ -517,7 +525,7 @@ mod tests {
 
     #[test]
     fn runtime_paths_nest_under_the_runtime_directory() {
-        let paths = RuntimePaths::new("/run/user/1000".into());
+        let paths = RuntimePaths::new("/run/user/1000".into(), "/var/lib/hearth".into());
         let unit = UnitName::generate();
         assert_eq!(paths.wayland_dir(), "/run/user/1000/hearth-games");
         assert_eq!(
