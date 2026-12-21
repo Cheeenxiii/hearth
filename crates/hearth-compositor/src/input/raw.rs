@@ -183,6 +183,29 @@ impl State {
         }
     }
 
+    /// The changes from this state to the state at rest.
+    fn into_rest(self) -> Vec<RawEvent> {
+        match self {
+            State::Button { button, pressed } => pressed
+                .then_some(RawEvent::Button {
+                    button,
+                    pressed: false,
+                })
+                .into_iter()
+                .collect(),
+            State::Stick { x, y, raw } => [x, y]
+                .into_iter()
+                .zip(raw)
+                .filter(|&(_, raw)| raw != STICK_CENTER)
+                .map(|(axis, _)| RawEvent::Axis { axis, value: 0.0 })
+                .collect(),
+            State::Trigger { axis, raw } => (raw != 0)
+                .then_some(RawEvent::Axis { axis, value: 0.0 })
+                .into_iter()
+                .collect(),
+        }
+    }
+
     /// Bytes the value takes in the data.
     fn len(&self) -> usize {
         match self {
@@ -278,6 +301,16 @@ impl RawDecoder {
             input.update(data, &mut events);
         }
         events
+    }
+
+    /// The changes that bring every input back to rest, for a target that is
+    /// gone: the one that replaces it starts at rest and reports no release
+    /// of what was held on the first.
+    pub fn into_rest(self) -> Vec<RawEvent> {
+        self.inputs
+            .into_iter()
+            .flat_map(|input| input.state.into_rest())
+            .collect()
     }
 }
 
@@ -399,6 +432,36 @@ mod tests {
             data[4..6].copy_from_slice(&STICK_CENTER.to_le_bytes());
             data[6..8].copy_from_slice(&STICK_CENTER.to_le_bytes());
         })
+    }
+
+    #[test]
+    fn a_target_that_goes_brings_only_what_is_held_back_to_rest() {
+        let mut decoder = decoder(&gamepad_capabilities());
+        decoder.decode(&at_rest());
+        assert_eq!(decoder.clone().into_rest(), []);
+
+        let mut held = at_rest();
+        held[DATA_START + 2..DATA_START + 4].copy_from_slice(&u16::MAX.to_le_bytes());
+        held[DATA_START + 8] = 255;
+        held[DATA_START + 10] = 0b001;
+        decoder.decode(&held);
+        assert_eq!(
+            decoder.into_rest(),
+            [
+                RawEvent::Axis {
+                    axis: Axis::LeftY,
+                    value: 0.0
+                },
+                RawEvent::Axis {
+                    axis: Axis::L2,
+                    value: 0.0
+                },
+                RawEvent::Button {
+                    button: Button::South,
+                    pressed: false
+                },
+            ]
+        );
     }
 
     #[test]

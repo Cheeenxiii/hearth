@@ -1,4 +1,4 @@
-//! The level of an output's picture (ADR 0019): from 1 (normal) to 0
+//! The level of an output's picture (ADR 0017): from 1 (normal) to 0
 //! (black), reached by a linear fade of the length the shell asks for. At 0
 //! the output is turned off once the fade has ended and a black frame is on
 //! screen, unless that failed since the last request; any level above 0

@@ -22,10 +22,15 @@ use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 const SHELL_MODE: u32 = 3;
 const TESTED_MODE: u32 = 1;
 
-/// How often a controller that is listened to again sends its report: the
-/// compositor reads the capabilities of a debug target it takes over after
-/// the target's first report.
+/// How often a controller sends its report again until the shell receives
+/// it: the fake may announce a target's capabilities, and send the report,
+/// before the compositor has attached that target.
 const REPORT_RETRY: Duration = Duration::from_millis(50);
+
+/// After this time, the compositor has asked again for a listing that failed
+/// and still awaits it: it does so one second after the failure, and waits
+/// two. The fake answers one call at a time, so it cannot tell.
+const LISTING_RETRY: Duration = Duration::from_secs(2);
 
 /// A compositor on a private system bus with a fake InputPlumber.
 struct Rig {
@@ -917,8 +922,8 @@ fn the_stream_survives_a_reorder() -> anyhow::Result<()> {
     let mut shell = rig.shell()?;
     shell.start_input(0)?;
     shell.roundtrip()?;
-    let first = rig.plumber.debug_targets_of(0);
     rig.plumber.wait_debug_target(0)?;
+    let first = rig.plumber.debug_targets_of(0);
 
     rig.plumber.write_order(&[1, 0])?;
     rig.plumber.wait_order(&[1, 0])?;
@@ -1125,6 +1130,115 @@ fn a_device_is_a_controller_once_it_has_a_gamepad_target() -> anyhow::Result<()>
 fn a_debug_target_left_by_an_earlier_compositor_is_stopped() -> anyhow::Result<()> {
     let rig = Rig::start_with(1, |plumber| plumber.leave_debug_target().map(drop))?;
     rig.plumber.wait_no_debug_targets()
+}
+
+#[test]
+fn a_controller_replugged_before_the_listing_is_answered_is_announced() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1)])?;
+
+    rig.plumber.restart_holding_listing()?;
+    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.announce_replug(0)?;
+    rig.plumber.release_listing();
+
+    shell.wait_for("the replugged controller", |state| {
+        is_consistent(&state.shell_events)
+            && matches!(players(&state.shell_events)[..], [(id, 1)] if id > 0)
+    })
+}
+
+#[test]
+fn controllers_are_found_after_a_failed_read_of_the_order() -> anyhow::Result<()> {
+    let rig = Rig::start_with(1, |plumber| {
+        plumber.fail_order_read();
+        Ok(())
+    })?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1)])?;
+    rig.compositor.wait_log("cannot read the gamepad order")
+}
+
+#[test]
+fn an_input_held_while_the_debug_target_is_replaced_is_released() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    rig.plumber.wait_order(&[0, 1])?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    wait_for_report(&mut shell, &rig, Button::South)?;
+
+    rig.plumber.write_order(&[1, 0])?;
+    let released = InputEvent::Button {
+        button: Button::South,
+        pressed: false,
+    };
+    shell.wait_for("the held button to be released", |state| {
+        state.input_events.contains(&released)
+    })?;
+    rig.plumber.wait_order(&[1, 0])?;
+    wait_for_report(&mut shell, &rig, Button::East)?;
+    end_stream_leaving_nothing(&mut shell, &rig)
+}
+
+#[test]
+fn a_controller_announced_while_a_failed_listing_is_made_again_is_found() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1)])?;
+
+    rig.plumber.restart_holding_listing()?;
+    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.announce_replug(0)?;
+    rig.compositor
+        .wait_log("cannot list InputPlumber devices")?;
+    wait_players(&mut shell, &[(1, 1)])?;
+
+    std::thread::sleep(LISTING_RETRY);
+    rig.plumber.announce_device_missing_from_listing()?;
+    rig.plumber.release_listing();
+    wait_players(&mut shell, &[(1, 1), (2, 2)])
+}
+
+#[test]
+fn a_debug_target_created_after_the_stream_gave_up_is_stopped() -> anyhow::Result<()> {
+    let rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    rig.plumber.hold_creation_replies();
+    shell.start_input(0)?;
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })?;
+
+    rig.plumber.release_creation_replies();
+    rig.plumber.wait_no_debug_targets()
+}
+
+#[test]
+fn a_debug_target_created_at_resume_is_stopped_while_another_controller_streams()
+-> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    rig.plumber.wait_order(&[0, 1])?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+    let first = rig.plumber.debug_targets_of(0);
+
+    rig.plumber.hold_resume();
+    rig.plumber.write_order(&[0])?;
+    rig.plumber.wait_suspended(0)?;
+    rig.plumber.wait_replaced_debug_target(0, &first)?;
+    shell.destroy_input()?;
+    rig.plumber.wait_no_debug_targets()?;
+    shell.start_input(1)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(1)?;
+
+    rig.plumber.release_resume();
+    rig.plumber.wait_debug_targets_created(4)?;
+    rig.plumber.wait_debug_targets_on(1, 1)
 }
 
 fn action(action: Action, pressed: bool) -> ShellEvent {

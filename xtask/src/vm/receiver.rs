@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use vsock::{VMADDR_CID_ANY, VsockListener};
 
 use super::journal::{Entry, ExportReader, Record};
-use super::scenario::COMPOSITOR_UNIT;
+use super::scenario::{COMPOSITOR_UNIT, GAME_UNIT_PREFIX, GAMEPAD_UNIT, SHELL_UNIT};
 
 /// `VMADDR_PORT_ANY`: binding to it lets the kernel pick a free port.
 const VMADDR_PORT_ANY: u32 = u32::MAX;
@@ -228,13 +228,14 @@ impl JournalFiles {
 }
 
 /// Most entries a failure excerpt keeps.
-const EXCERPT_ENTRIES: usize = 60;
+const EXCERPT_ENTRIES: usize = 100;
 
 /// Highest `PRIORITY` an entry needs to appear in the excerpt: `err` (3) or more severe.
 const EXCERPT_PRIORITY: u8 = 3;
 
-/// The latest journal entries worth showing when a scenario fails: those of the
-/// compositor unit and those of priority `err` or more severe.
+/// The latest journal entries worth showing when a scenario fails: those of Hearth's
+/// session units and of the gamepad that drives them, and those of priority `err` or
+/// more severe.
 #[derive(Default)]
 pub struct Excerpt {
     lines: VecDeque<String>,
@@ -267,17 +268,24 @@ impl Excerpt {
     }
 }
 
-/// Whether `entry` concerns the compositor unit, as `journalctl --user-unit` matches
-/// it, or has priority `err` or more severe.
+/// Whether `entry` concerns the compositor, the shell or a game unit, as
+/// `journalctl --user-unit` matches them, or the gamepad's unit, or has priority `err`
+/// or more severe.
 fn is_relevant(entry: &Entry) -> bool {
-    let compositor = ["_SYSTEMD_USER_UNIT", "USER_UNIT", "COREDUMP_USER_UNIT"]
+    let session = ["_SYSTEMD_USER_UNIT", "USER_UNIT", "COREDUMP_USER_UNIT"]
         .iter()
-        .any(|field| entry.text(field) == Some(COMPOSITOR_UNIT));
+        .filter_map(|field| entry.text(field))
+        .any(|unit| {
+            unit == COMPOSITOR_UNIT || unit == SHELL_UNIT || unit.starts_with(GAME_UNIT_PREFIX)
+        });
+    let gamepad = ["_SYSTEMD_UNIT", "UNIT"]
+        .iter()
+        .any(|field| entry.text(field) == Some(GAMEPAD_UNIT));
     let severe = entry
         .text("PRIORITY")
         .and_then(|priority| priority.parse::<u8>().ok())
         .is_some_and(|priority| priority <= EXCERPT_PRIORITY);
-    compositor || severe
+    session || gamepad || severe
 }
 
 /// `<identifier>[<pid>]: <message>`, as journalctl prints it, for entries with a message.
@@ -327,20 +335,20 @@ mod tests {
     }
 
     #[test]
-    fn excerpt_keeps_compositor_and_error_entries() {
+    fn excerpt_keeps_session_gamepad_and_error_entries() {
         let mut excerpt = Excerpt::default();
         for fields in [
             [("_SYSTEMD_USER_UNIT", COMPOSITOR_UNIT), ("PRIORITY", "6")],
             [("USER_UNIT", COMPOSITOR_UNIT), ("PRIORITY", "5")],
             [("COREDUMP_USER_UNIT", COMPOSITOR_UNIT), ("PRIORITY", "2")],
+            [("_SYSTEMD_USER_UNIT", SHELL_UNIT), ("PRIORITY", "6")],
             [
-                ("_SYSTEMD_USER_UNIT", "hearth-shell.service"),
-                ("PRIORITY", "3"),
+                ("_SYSTEMD_USER_UNIT", "hearth-game-0123.service"),
+                ("PRIORITY", "6"),
             ],
-            [
-                ("_SYSTEMD_USER_UNIT", "hearth-shell.service"),
-                ("PRIORITY", "4"),
-            ],
+            [("_SYSTEMD_UNIT", GAMEPAD_UNIT), ("PRIORITY", "6")],
+            [("_SYSTEMD_UNIT", "pipewire.service"), ("PRIORITY", "3")],
+            [("_SYSTEMD_UNIT", "pipewire.service"), ("PRIORITY", "4")],
             [
                 ("_SYSTEMD_UNIT", "systemd-logind.service"),
                 ("PRIORITY", "x"),
@@ -358,6 +366,9 @@ mod tests {
                 "app: USER_UNIT",
                 "app: COREDUMP_USER_UNIT",
                 "app: _SYSTEMD_USER_UNIT",
+                "app: _SYSTEMD_USER_UNIT",
+                "app: _SYSTEMD_UNIT",
+                "app: _SYSTEMD_UNIT",
             ]
         );
         assert_eq!(excerpt.omitted(), 0);

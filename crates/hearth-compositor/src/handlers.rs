@@ -17,9 +17,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, Resource};
 use smithay::utils::Serial;
 use smithay::wayland::buffer::BufferHandler;
-use smithay::wayland::compositor::{
-    CompositorClientState, CompositorHandler, CompositorState, get_parent,
-};
+use smithay::wayland::compositor::{CompositorClientState, CompositorHandler, CompositorState};
 use smithay::wayland::dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier};
 use smithay::wayland::output::OutputHandler;
 use smithay::wayland::security_context::{
@@ -37,7 +35,7 @@ use smithay::{
 use crate::accept::Resilient;
 use crate::shell_protocol;
 use crate::state::{ClientState, State};
-use crate::windows::ClientKind;
+use crate::windows::{ClientKind, root_surface};
 
 impl CompositorHandler for State {
     fn compositor_state(&mut self) -> &mut CompositorState {
@@ -54,11 +52,8 @@ impl CompositorHandler for State {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
 
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
-        self.hearth.toplevel_committed(&root);
+        let root = root_surface(surface);
+        self.hearth.toplevel_committed(&root, surface);
         self.snapshot_home(&root);
     }
 }

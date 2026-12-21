@@ -457,12 +457,16 @@ impl Drm {
                 | DrmScanEvent::Disconnected { crtc: None, .. } => {}
             }
         }
-        let unlit: Vec<(connector::Info, crtc::Handle)> = gpu
+        let mut unlit: Vec<(connector::Info, crtc::Handle)> = gpu
             .scanner
             .crtcs()
             .filter(|(_, crtc)| !gpu.surfaces.contains_key(crtc))
             .map(|(connector, crtc)| (connector.clone(), crtc))
             .collect();
+        // The scanner lists connectors in no fixed order. Those found
+        // together are lit in the kernel's, so that the outputs come in the
+        // same order at every start.
+        unlit.sort_by_key(|(connector, _)| u32::from(connector.handle()));
         for (connector, crtc) in unlit {
             if let Err(error) = gpu.connector_connected(hearth, &connector, crtc) {
                 tracing::error!("cannot light {}: {error:#}", connector_name(&connector));

@@ -84,6 +84,7 @@ fn an_overlay_dims_the_foreground_game() -> anyhow::Result<()> {
     capture_centre(&compositor, OUTPUT, opaque(GAME_A), 0)?;
 
     let overlay = show_overlay(&mut shell)?;
+    compositor.wait_log("dimming fade ended dimmed=true")?;
     capture_centre(
         &compositor,
         OUTPUT,
@@ -97,6 +98,7 @@ fn an_overlay_dims_the_foreground_game() -> anyhow::Result<()> {
         .wait_toplevel(&window, "the game to lose focus", |t| !t.is_activated())?;
 
     shell.unmap(&overlay)?;
+    compositor.wait_log("dimming fade ended dimmed=false")?;
     capture_centre(&compositor, OUTPUT, opaque(GAME_A), 0)?;
     game.client
         .wait_toplevel(&window, "the game to be activated again", |t| {
