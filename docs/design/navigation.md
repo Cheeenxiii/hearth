@@ -143,7 +143,7 @@ A system event applies to every node of its phases under one rule; no screen lis
 | Update ready or stopped, the update stage not on the stack | Shell | Notice, and the status on Settings > System > System update ([lifecycle.md](lifecycle.md#update)) | Its duration |
 | Any other event with a notice | Shell, first boot, installer | Notice ([feedback.md](feedback.md#notice-rules)) | Its duration |
 | Volume or brightness key (not while the HOME menu is open) | Shell, first boot, installer | Level indicator ([feedback.md](feedback.md#level-indicator)) | 1.5 s after the last change |
-| Secondary output enabled | Shell | Companion, on that output ([multi-screen.md](multi-screen.md)) | The output is disabled or disconnected |
+| An enabled output is not the primary | Shell | Companion, on that output ([multi-screen.md](multi-screen.md)) | The output is disabled or disconnected, or becomes the primary |
 | A display connects or disconnects, or the lid changes which display shows the picture, and the picture moves | Shell, first boot, installer | Notice "Now showing on <display name>"; the mode applies with no dialog and no pause ([multi-screen.md](multi-screen.md#hotplug)) | Its duration |
 
 The long press of the power key is logind's and powers off from any state ([lifecycle.md](lifecycle.md#power-off-and-restart)).

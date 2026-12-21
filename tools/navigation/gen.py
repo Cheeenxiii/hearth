@@ -175,7 +175,7 @@ EVENTS = [
                 effect="Settings > System > System update shows the status line Update stopped"),
     GlobalEvent("notice", SETUP, target="Notice", effect="any other event that has a notice"),
     GlobalEvent("level-key", SETUP, target="Level indicator", when="not home-menu-open"),
-    GlobalEvent("secondary-output", [SHELL], target="Companion", effect="a secondary output is enabled"),
+    GlobalEvent("secondary-output", [SHELL], target="Companion", effect="an enabled output is not the primary"),
     GlobalEvent("display-changed", SETUP, target="Notice",
                 effect="a display connects or disconnects, or the lid changes which display shows the picture: the "
                        "remembered mode applies with no dialog and no pause; notice Now showing on <display name>, "
@@ -660,8 +660,8 @@ SYSTEM_LAYERS = [
                    event("request-refused", effect="the matching notice; the dialog stays"),
                    event("charger-connected", "pop",
                          effect="Charging notice; the place under it shows, focus as it was")]),
-    overlay("Companion", "T7", "multi-screen.md", "secondary-output", "secondary-output-off",
-            "the output is disabled or disconnected: the companion's toplevel is destroyed"),
+    overlay("Companion", "T7", "multi-screen.md", "secondary-output", "secondary-output-gone",
+            "the output is disabled or disconnected, or becomes the primary: the companion is withdrawn"),
 ]
 
 NODES = [*BOOT, *HOME, *SETTINGS, *IMPORT, *FIRST_BOOT_FLOW, *INSTALLER_FLOW, *UPDATE_FLOW, *SYSTEM_LAYERS]
