@@ -1,6 +1,15 @@
-// The player chooses the console's language in the shell.
+// What the player's session does without a prompt: the language, the clock and
+// the time zone from the shell's settings, and mounting a USB drive, which
+// udisks2 does read-only (/etc/udisks2/mount_options.conf).
+var hearthActions = [
+    "org.freedesktop.locale1.set-locale",
+    "org.freedesktop.timedate1.set-time",
+    "org.freedesktop.timedate1.set-timezone",
+    "org.freedesktop.udisks2.filesystem-mount",
+];
+
 polkit.addRule(function (action, subject) {
-    if (action.id === "org.freedesktop.locale1.set-locale" &&
+    if (hearthActions.indexOf(action.id) >= 0 &&
         subject.user === "hearth" && subject.local && subject.active) {
         return polkit.Result.YES;
     }

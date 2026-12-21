@@ -51,6 +51,9 @@ const CONSOLE_TAIL_LINES: usize = 40;
 /// Virtual size of the disk overlay; systemd-repart creates the root partition in it on first boot.
 const DISK_SIZE: &str = "8G";
 
+/// Size in KiB of the services scenario's USB drive, a FAT file system.
+const USB_DRIVE_KIB: &str = "65536";
+
 #[derive(clap::Args)]
 pub struct Args {
     /// Disk image to boot [default: out/image/prod/hearth.raw]
@@ -148,6 +151,11 @@ impl ResultsDir {
     /// Core dumps the guest exported during shutdown.
     fn guest_core_dumps(&self) -> PathBuf {
         self.guest().join("coredump")
+    }
+
+    /// Removable USB drive of the services scenario.
+    fn usb_drive(&self) -> PathBuf {
+        self.0.join("usb-drive.img")
     }
 
     fn screenshot(&self, output: &Output) -> PathBuf {
@@ -304,6 +312,15 @@ pub fn run(args: &Args) -> Result<()> {
             .arg(results.disk())
             .arg(DISK_SIZE),
     )?;
+    let usb_drive = (args.scenario == Scenario::Services).then(|| results.usb_drive());
+    if let Some(drive) = &usb_drive {
+        run_command(
+            Command::new("mkfs.fat")
+                .args(["-C", "-n", guest::USB_DRIVE_LABEL])
+                .arg(drive)
+                .arg(USB_DRIVE_KIB),
+        )?;
+    }
 
     // Listen before QEMU starts: journald connects as soon as the initrd runs.
     let guest_cid = random::guest_cid()?;
@@ -320,6 +337,7 @@ pub fn run(args: &Args) -> Result<()> {
         firmware_code: &firmware.code,
         results: &results,
         payload: payload.as_deref(),
+        usb_drive: usb_drive.as_deref(),
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
         guest_cid,
         outputs: &outputs,

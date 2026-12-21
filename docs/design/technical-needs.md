@@ -94,7 +94,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### logind configuration
 
-`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth-shell-v1` and [ADR 0011](../adr/0011-input-focus-in-the-compositor.md) assume the power key settings; none is written.
+`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: in the image (`logind.conf.d/50-hearth.conf`); the keys and the lid are unverified until level 4.
 
 ### Backlight
 
@@ -106,15 +106,15 @@ WirePlumber keeps one level per output device, and PipeWire's default sink chang
 
 ### Battery thresholds
 
-UPower's `WarningLevel` thresholds are set in `/etc/UPower/UPower.conf`: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: not written in the image.
+UPower's `WarningLevel` thresholds are set in `/etc/UPower/UPower.conf`: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: in the image; unverified, since the VM twins have no battery.
 
 ### USB mounting
 
-udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: the polkit rule is not written; unverified.
+udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: in the image: `/etc/udisks2/mount_options.conf` makes read-only the default and the only choice, and the polkit rule lets the session mount without a prompt; the level 3 services scenario mounts a USB drive from the session and checks that a writable mount is refused.
 
 ### Time and time zone
 
-The shell sets the clock and the time zone through timedated (`SetTime`, `SetTimezone`) without a prompt ([lifecycle.md](lifecycle.md#first-boot), [content.md](content.md#settings)). State: the polkit rule is not written.
+The shell sets the clock and the time zone through timedated (`SetTime`, `SetTimezone`) without a prompt ([lifecycle.md](lifecycle.md#first-boot), [content.md](content.md#settings)). State: the polkit rule is in the image; the level 3 services scenario sets the time zone from the session.
 
 ### Interface language
 
@@ -122,7 +122,7 @@ The interface language is the system locale: the shell sets it through localed (
 
 ### Bluetooth
 
-BlueZ runs on the system bus; the shell registers one agent and drives discovery and pairing ([feedback.md](feedback.md#bluetooth-pairing)). The first gamepad-class device in pairing mode is paired without a question while the first-boot controller step shows ([lifecycle.md](lifecycle.md#first-boot)). State: not specified beyond the design; unverified.
+BlueZ runs on the system bus; the shell registers one agent and drives discovery and pairing ([feedback.md](feedback.md#bluetooth-pairing)). The first gamepad-class device in pairing mode is paired without a question while the first-boot controller step shows ([lifecycle.md](lifecycle.md#first-boot)). State: BlueZ is in the image and starts when an adapter appears; the agent and pairing are not specified beyond the design and are unverified, since the VM twins have no adapter.
 
 ### Update source
 
@@ -146,11 +146,11 @@ The shell reads `LoaderDevicePartUUID` (readable by the session user, unverified
 
 ### polkit rules
 
-For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-install@*.service`, `hearth-update@*.service`, `hearth-factory-reset.service` and the boot-confirmation unit; `org.freedesktop.sysupdate1` update actions if that path is used ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)). State: not written.
+For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-install@*.service`, `hearth-update@*.service`, `hearth-factory-reset.service` and the boot-confirmation unit; `org.freedesktop.sysupdate1` update actions if that path is used; udisks2 `filesystem-mount` for USB drives ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)). State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds the timedated, localed and udisks2 rules; the unit rules wait for their units.
 
 ### Log size
 
-journald keeps the shell's and the game host's logs under a size limit, so that logs never take the space of games and saves; no screen shows them ([content.md](content.md#storage), [review-checklist.md](review-checklist.md)). State: not written.
+journald keeps the shell's and the game host's logs under a size limit, so that logs never take the space of games and saves; no screen shows them ([content.md](content.md#storage), [review-checklist.md](review-checklist.md)). State: in the image: persistent logs, at most 256 MB.
 
 ## Library and packages
 
