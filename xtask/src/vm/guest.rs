@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
-use super::scenario::{FAILURE_UNIT, GAMES_CHECK_UNIT, Scenario};
+use super::scenario::{FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_UNIT, Scenario};
 
 /// 9p mount tag of the results share exported by QEMU.
 pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
@@ -87,6 +87,25 @@ pub const PAYLOAD_MOUNT_TAG: &str = "hearth-payload";
 /// built from the same Arch snapshot as the image.
 pub const GAMES_CHECK_BINARY: &str = "hearth-games-systemd";
 
+/// Files the controller scenario expects in the payload: the virtual gamepad, built from
+/// the same Arch snapshot as the image, and the recording it replays.
+const GAMEPAD_BINARY: &str = "hearth-test-gamepad";
+const GAMEPAD_RECORDING: &str = "every-control.rec";
+
+/// The files `scenario` needs in the payload; a scenario that needs none takes no
+/// payload.
+pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
+    match scenario {
+        Scenario::Games => &[GAMES_CHECK_BINARY],
+        Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
+        Scenario::Boot
+        | Scenario::Crash
+        | Scenario::InitrdFailure
+        | Scenario::SystemFailure
+        | Scenario::Rescue => &[],
+    }
+}
+
 const PAYLOAD_MOUNT_UNIT: &str = "\
 [Unit]
 Description=Hearth VM test payload share
@@ -113,6 +132,20 @@ Before=hearth-session.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/install -D --mode=0755 /run/payload/hearth-games-systemd /var/lib/hearth-vm/hearth-games-systemd
+";
+
+/// System unit of the controller scenario: plugs in a virtual gamepad once InputPlumber
+/// runs and replays a recording through it.
+const GAMEPAD_UNIT_FILE: &str = "\
+[Unit]
+Description=Plug in a controller and replay a recording (VM controller scenario)
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/payload
+After=inputplumber.service
+
+[Service]
+Type=oneshot
+ExecStart=/run/payload/hearth-test-gamepad /run/payload/every-control.rec
 ";
 
 /// User unit of the games scenario: runs the checks against the compositor once it is
@@ -173,6 +206,13 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
     ];
     match scenario {
         Scenario::Boot | Scenario::Rescue => {}
+        Scenario::Controller => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                GAMEPAD_UNIT_FILE,
+            ),
+        ]),
         Scenario::InitrdFailure | Scenario::SystemFailure => credentials.push(Credential::new(
             format!("systemd.extra-unit.{FAILURE_UNIT}"),
             failure_unit(scenario),
@@ -214,6 +254,9 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Rescue => cmdline.push_str(" systemd.unit=rescue.target"),
         Scenario::Games => {
             let _ = write!(cmdline, " systemd.wants={PAYLOAD_SERVICE}");
+        }
+        Scenario::Controller => {
+            let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
         Scenario::Boot | Scenario::Crash => {}
     }
@@ -375,6 +418,9 @@ mod tests {
         );
         assert!(PAYLOAD_MOUNT_UNIT.contains(&format!("What={PAYLOAD_MOUNT_TAG}\n")));
         assert!(PAYLOAD_SERVICE_UNIT.contains(&format!("/run/payload/{GAMES_CHECK_BINARY} ")));
+        assert!(GAMEPAD_UNIT_FILE.contains(&format!(
+            "ExecStart=/run/payload/{GAMEPAD_BINARY} /run/payload/{GAMEPAD_RECORDING}\n"
+        )));
         assert!(
             GAMES_CHECK_UNIT_FILE.contains(&format!("SyslogIdentifier={GAMES_CHECK_IDENTIFIER}\n"))
         );

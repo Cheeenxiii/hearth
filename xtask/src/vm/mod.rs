@@ -69,9 +69,9 @@ pub struct Args {
     /// Scenario that decides whether the run passes.
     #[arg(long, value_enum, default_value_t = Scenario::Boot)]
     scenario: Scenario,
-    /// Directory shared read-only with the guest; the games scenario needs the
-    /// `hearth-games` systemd checks in it, built for the image.
-    #[arg(long, value_name = "DIR", required_if_eq("scenario", "games"))]
+    /// Directory shared read-only with the guest; the games and controller scenarios
+    /// need their test programs in it, built for the image.
+    #[arg(long, value_name = "DIR")]
     payload: Option<PathBuf>,
     /// Seconds to wait for the scenario [default: 120 with KVM, 600 without]
     #[arg(long, value_name = "SECS")]
@@ -217,6 +217,8 @@ struct Summary<'a> {
     powered_off: bool,
     /// What the system manager reported in each boot.
     boots: &'a [Boot],
+    /// Controllers the compositor saw connected.
+    controllers_connected: u32,
     passed: bool,
     failure: Option<String>,
 }
@@ -252,14 +254,23 @@ pub fn run(args: &Args) -> Result<()> {
         .map(std::path::absolute)
         .transpose()
         .context("invalid payload path")?;
-    if let Some(payload) = &payload {
-        if args.scenario != Scenario::Games {
-            bail!("--payload is only used by the games scenario");
+    let needed = guest::payload_files(args.scenario);
+    match &payload {
+        None if !needed.is_empty() => {
+            bail!("the {} scenario needs --payload", args.scenario.name());
         }
-        let checks = payload.join(guest::GAMES_CHECK_BINARY);
-        if !checks.is_file() {
-            bail!("{} not found in the payload", checks.display());
+        Some(_) if needed.is_empty() => {
+            bail!("the {} scenario takes no payload", args.scenario.name());
         }
+        Some(payload) => {
+            for file in needed {
+                let path = payload.join(file);
+                if !path.is_file() {
+                    bail!("{} not found in the payload", path.display());
+                }
+            }
+        }
+        None => {}
     }
     let results = args.results.clone().unwrap_or_else(|| {
         let label = args.label.as_deref().or(args.twin.as_deref());
@@ -403,6 +414,7 @@ pub fn run(args: &Args) -> Result<()> {
         screenshots,
         powered_off,
         boots: &observations.boots,
+        controllers_connected: observations.controllers_connected,
         passed: failure.is_none(),
         failure,
     };

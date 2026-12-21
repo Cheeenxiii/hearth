@@ -47,6 +47,16 @@ pub const FAILURE_UNIT: &str = "hearth-vm-failure.service";
 /// machine restarts.
 const RESTARTED_BOOTS: usize = 2;
 
+/// System unit of the controller scenario, which replays a recording through a virtual
+/// gamepad, and the `SYSLOG_IDENTIFIER` it logs under.
+pub const GAMEPAD_UNIT: &str = "hearth-vm-gamepad.service";
+const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
+
+/// What the compositor logs when InputPlumber announces a controller, and when it
+/// cannot take a controller's input away from games.
+const CONTROLLER_CONNECTED: &str = "controller connected";
+const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
+
 /// User unit of the games scenario, and the `SYSLOG_IDENTIFIER` it logs its checks under.
 pub const GAMES_CHECK_UNIT: &str = "hearth-vm-games.service";
 pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
@@ -66,6 +76,9 @@ pub enum Scenario {
     SystemFailure,
     /// Every boot is asked for rescue mode, which restarts the machine, without a session.
     Rescue,
+    /// The compositor boots as in `boot`, a controller is plugged in, and InputPlumber
+    /// hands it to the compositor, which takes its input.
+    Controller,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
     Games,
@@ -79,6 +92,7 @@ impl Scenario {
             Self::InitrdFailure => "initrd-failure",
             Self::SystemFailure => "system-failure",
             Self::Rescue => "rescue",
+            Self::Controller => "controller",
             Self::Games => "games",
         }
     }
@@ -140,6 +154,18 @@ pub struct Observations {
     pub boots: Vec<Boot>,
     /// Results of the `hearth-games` checks.
     pub games: GameChecks,
+    /// Controllers the compositor saw connected.
+    pub controllers_connected: u32,
+    /// Times the compositor could not set a controller's intercept mode.
+    pub intercept_mode_refusals: u32,
+    pub gamepad: GamepadReplay,
+}
+
+/// How the replay of the controller scenario went.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GamepadReplay {
+    pub done: bool,
+    pub failed: bool,
 }
 
 /// What the system manager reported in one boot.
@@ -254,6 +280,17 @@ impl Observations {
                 SystemEvent::EmergencyMode => boot.emergency_mode = true,
                 SystemEvent::RescueMode => boot.rescue_mode = true,
             }
+        } else if let Some(message) = compositor_message(entry) {
+            if message == CONTROLLER_CONNECTED {
+                self.controllers_connected += 1;
+            } else if message == INTERCEPT_MODE_REFUSED {
+                self.intercept_mode_refusals += 1;
+            }
+        } else if let Some(event) = gamepad_event(entry) {
+            match event {
+                GamepadEvent::Done => self.gamepad.done = true,
+                GamepadEvent::Failed => self.gamepad.failed = true,
+            }
         } else if let Some(message) = games_check_message(entry) {
             self.games.record(message);
         } else if games_check_failed(entry) {
@@ -317,6 +354,9 @@ pub enum Verdict {
 /// - Initrd and system failure pass once two boots each logged the failure of the
 ///   injected unit and entered emergency mode; rescue passes once two boots entered
 ///   rescue mode. All three fail if a compositor process starts.
+/// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
+///   the compositor saw a controller connected; it fails if the replay fails or the
+///   compositor cannot set a controller's intercept mode.
 /// - Games passes once Boot passes and the game unit checks logged `done` with every check
 ///   passed; it fails on any failed or blocked check, an `error` line or a failure of the
 ///   checks' unit.
@@ -339,6 +379,25 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
             },
             failed @ Verdict::Failed(_) => failed,
         },
+        Scenario::Controller => {
+            if observations.gamepad.failed {
+                return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
+            }
+            if observations.intercept_mode_refusals > 0 {
+                return Verdict::Failed(
+                    "the compositor could not set a controller's intercept mode".to_owned(),
+                );
+            }
+            match evaluate(Scenario::Boot, outputs, observations) {
+                Verdict::Passed
+                    if observations.gamepad.done && observations.controllers_connected > 0 =>
+                {
+                    Verdict::Passed
+                }
+                Verdict::Passed | Verdict::Pending => Verdict::Pending,
+                failed @ Verdict::Failed(_) => failed,
+            }
+        }
         Scenario::Boot => {
             if let Some(core_dump) = observations.core_dumps.first() {
                 return Verdict::Failed(format!(
@@ -446,13 +505,8 @@ fn check_run(outputs: &[Output], frames: &[FirstFrame]) -> Result<bool, String> 
 /// The compositor process and first frame of an entry of the compositor unit whose whole
 /// message is `first-frame output=<connector> <W>x<H>`.
 fn first_frame(entry: &Entry) -> Option<(u32, FirstFrame)> {
-    if entry.text("_SYSTEMD_USER_UNIT")? != COMPOSITOR_UNIT
-        || entry.text("SYSLOG_IDENTIFIER")? != COMPOSITOR_IDENTIFIER
-    {
-        return None;
-    }
+    let message = compositor_message(entry)?.strip_prefix(FIRST_FRAME_PREFIX)?;
     let pid = entry.text("_PID")?.parse().ok()?;
-    let message = entry.text("MESSAGE")?.strip_prefix(FIRST_FRAME_PREFIX)?;
     let (output, size) = message.split_once(' ')?;
     let (width, height) = size.split_once('x')?;
     if output.is_empty() || output.contains(char::is_whitespace) {
@@ -512,6 +566,37 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent)> {
         _ => return None,
     };
     Some((entry.text("_BOOT_ID")?, event))
+}
+
+/// The message of an entry the compositor logged.
+fn compositor_message(entry: &Entry) -> Option<&str> {
+    if entry.text("_SYSTEMD_USER_UNIT")? != COMPOSITOR_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != COMPOSITOR_IDENTIFIER
+    {
+        return None;
+    }
+    entry.text("MESSAGE")
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum GamepadEvent {
+    Done,
+    Failed,
+}
+
+/// What an entry reports of the virtual gamepad's replay: its end, or the failure of
+/// its unit.
+fn gamepad_event(entry: &Entry) -> Option<GamepadEvent> {
+    if entry.text("_SYSTEMD_UNIT") == Some(GAMEPAD_UNIT)
+        && entry.text("SYSLOG_IDENTIFIER") == Some(GAMEPAD_IDENTIFIER)
+        && entry.text("MESSAGE") == Some("replay done")
+    {
+        return Some(GamepadEvent::Done);
+    }
+    (entry.text("_PID")? == "1"
+        && entry.text("UNIT")? == GAMEPAD_UNIT
+        && entry.text("MESSAGE_ID")? == UNIT_FAILED_MESSAGE_ID)
+        .then_some(GamepadEvent::Failed)
 }
 
 /// The message of an entry logged by the game unit checks.
@@ -980,6 +1065,49 @@ mod tests {
             compositor_dump(P2),
         ];
         assert_eq!(crash(&wrong_process), Verdict::Pending);
+    }
+
+    fn gamepad_done() -> Entry {
+        entry(&[
+            ("_SYSTEMD_UNIT", GAMEPAD_UNIT),
+            ("SYSLOG_IDENTIFIER", GAMEPAD_IDENTIFIER),
+            ("MESSAGE", "replay done"),
+        ])
+    }
+
+    #[test]
+    fn controller_passes_once_the_compositor_saw_the_replayed_gamepad() {
+        let controller =
+            |entries: &[Entry]| evaluate(Scenario::Controller, &outputs(), &observe(entries));
+        let booted = |more: Vec<Entry>| -> Vec<Entry> {
+            let mut entries = vec![frame_1(P1), frame_2(P1), started()];
+            entries.extend(more);
+            entries
+        };
+        let connected = || compositor(P1, CONTROLLER_CONNECTED);
+        assert_eq!(controller(&booted(vec![])), Verdict::Pending);
+        assert_eq!(controller(&booted(vec![gamepad_done()])), Verdict::Pending);
+        assert_eq!(
+            controller(&booted(vec![connected(), gamepad_done()])),
+            Verdict::Passed
+        );
+        assert!(matches!(
+            controller(&booted(vec![
+                connected(),
+                compositor(P1, INTERCEPT_MODE_REFUSED),
+                gamepad_done()
+            ])),
+            Verdict::Failed(reason) if reason.contains("intercept mode")
+        ));
+        let replay_failed = entry(&[
+            ("_PID", "1"),
+            ("UNIT", GAMEPAD_UNIT),
+            ("MESSAGE_ID", UNIT_FAILED_MESSAGE_ID),
+        ]);
+        assert!(matches!(
+            controller(&[replay_failed]),
+            Verdict::Failed(reason) if reason.contains(GAMEPAD_UNIT)
+        ));
     }
 
     fn system_unit(pid: &str, boot_id: &str, unit: &str, message_id: &str) -> Entry {
