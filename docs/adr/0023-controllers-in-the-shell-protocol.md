@@ -41,7 +41,7 @@ How games number gamepads, read in their sources: SDL (`src/joystick/linux/SDL_s
 ## Consequences
 - The compositor reads and follows one more property, writes it, and decodes the debug target's report: it now parses one InputPlumber format, pinned with the image's snapshot. The image puts the session user in the `inputplumber` group.
 - Connecting a second controller at home re-creates the virtual gamepads once; nothing reads them then.
-- The controller page is offered only while no game is open ([content.md](../design/content.md#controller-page)).
+- The controller test page is offered only while no game is open; the controller page itself stays ([content.md](../design/content.md#controller-page)).
 - With two games connected, a game started while a number is free counts the controllers present and may disagree with the shell until the last game ends.
 - As read, a write of `GamepadOrder` does not update the list InputPlumber uses to resume devices after sleep, nor the one it extends at the next connection, so the virtual gamepads may come back from sleep in the old order and the property may read the written list. Hearth reports this upstream and pins a version with the fix; until then the order after sleep is unverified.
 - As read, InputPlumber has two defects in its debug reports that the decoder does not work around, and Hearth reports them upstream. Its default data report is zeroed, so a stick it has not heard from yet reads as `-1.0` on both axes until it moves. Its bool clear uses an XOR, so a release that arrives twice sets the bit again and the button reads as pressed.

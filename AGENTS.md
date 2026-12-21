@@ -42,6 +42,8 @@ cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
 cargo xtask shell-screens   # captures of the shell under the headless compositor; needs a systemd user manager on the session bus
+python3 -B tools/navigation/check.py docs/design/navigation.toml
+python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
 ```
 
 Once the image lands (M0):

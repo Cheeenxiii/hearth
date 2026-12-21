@@ -2,6 +2,7 @@
 //! context it creates, and are shown when it makes them the foreground
 //! (`protocols/wayland/hearth-shell-v1.xml`).
 
+use std::collections::BTreeMap;
 use std::os::fd::AsFd as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -43,10 +44,52 @@ use self::protocol::hearth_shell_v1;
 /// The sandbox engine of game security contexts.
 const SANDBOX_ENGINE: &str = "org.hearth";
 
+/// The newest `wl_output` the shell binds: version 4 names the connector.
+const OUTPUT_VERSION: u32 = 4;
+
 #[derive(Default)]
 struct State {
     /// The instance id of the last foreground event; empty for home.
     foreground: Option<String>,
+    /// The outputs the compositor has, by registry name.
+    outputs: BTreeMap<u32, Output>,
+}
+
+struct Output {
+    proxy: wl_output::WlOutput,
+    /// The connector, once the compositor said.
+    connector: Option<String>,
+}
+
+impl State {
+    fn bind_output(
+        &mut self,
+        registry: &wl_registry::WlRegistry,
+        name: u32,
+        version: u32,
+        handle: &QueueHandle<State>,
+    ) {
+        let proxy = registry.bind::<wl_output::WlOutput, _, _>(
+            name,
+            version.min(OUTPUT_VERSION),
+            handle,
+            name,
+        );
+        self.outputs.insert(
+            name,
+            Output {
+                proxy,
+                connector: None,
+            },
+        );
+    }
+
+    fn output(&self, connector: &str) -> Option<&wl_output::WlOutput> {
+        self.outputs
+            .values()
+            .find(|output| output.connector.as_deref() == Some(connector))
+            .map(|output| &output.proxy)
+    }
 }
 
 /// A connection to the compositor as the shell.
@@ -85,13 +128,9 @@ impl Shell {
                 .map(|global| (global.name, global.version))
                 .collect()
         });
+        let mut state = State::default();
         for (name, version) in outputs {
-            globals.registry().bind::<wl_output::WlOutput, _, _>(
-                name,
-                version.min(4),
-                &queue.handle(),
-                (),
-            );
+            state.bind_output(globals.registry(), name, version, &queue.handle());
         }
         let shell = globals.bind(&queue.handle(), 1..=1, ())?;
         let mut shell = Shell {
@@ -99,7 +138,7 @@ impl Shell {
             queue,
             globals,
             shell,
-            state: State::default(),
+            state,
         };
         shell.wait("the first foreground event", |state| {
             state.foreground.is_some()
@@ -138,6 +177,17 @@ impl Shell {
         self.wait(&format!("{instance_id} in the foreground"), |state| {
             state.foreground.as_deref() == Some(instance_id)
         })
+    }
+
+    /// Makes the output with this connector name the primary one, which is
+    /// where the compositor places the game's screen 0, once it is known.
+    pub fn set_primary_output(&mut self, connector: &str) -> anyhow::Result<()> {
+        self.wait(&format!("the output {connector}"), |state| {
+            state.output(connector).is_some()
+        })?;
+        self.shell.set_primary_output(self.state.output(connector));
+        self.connection.flush()?;
+        Ok(())
     }
 
     fn wait(&mut self, what: &str, done: impl Fn(&State) -> bool) -> anyhow::Result<()> {
@@ -188,27 +238,45 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for State {
     }
 }
 
-impl Dispatch<wl_output::WlOutput, ()> for State {
+impl Dispatch<wl_output::WlOutput, u32> for State {
     fn event(
-        _: &mut State,
+        state: &mut State,
         _: &wl_output::WlOutput,
-        _: wl_output::Event,
-        _: &(),
+        event: wl_output::Event,
+        name: &u32,
         _: &Connection,
         _: &QueueHandle<State>,
     ) {
+        if let wl_output::Event::Name { name: connector } = event
+            && let Some(output) = state.outputs.get_mut(name)
+        {
+            output.connector = Some(connector);
+        }
     }
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     fn event(
-        _: &mut State,
-        _: &wl_registry::WlRegistry,
-        _: wl_registry::Event,
+        state: &mut State,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
         _: &GlobalListContents,
         _: &Connection,
-        _: &QueueHandle<State>,
+        handle: &QueueHandle<State>,
     ) {
+        match event {
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } if interface == wl_output::WlOutput::interface().name => {
+                state.bind_output(registry, name, version, handle);
+            }
+            wl_registry::Event::GlobalRemove { name } => {
+                state.outputs.remove(&name);
+            }
+            _ => {}
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 # 0017: Retained frames across shell restarts, output power from the shell
 
-Status: accepted (2026-12-21). Answers the technical needs "Retained frame across a shell restart", "Output power and dimming" and "Mute and brightness keys" of the [design](../design/technical-needs.md).
+Status: accepted (2026-12-21), amended by [0026](0026-display-switching-without-dialogs.md) (the level of a newly enabled output). Answers the technical needs "Retained frame across a shell restart", "Output power and dimming" and "Mute and brightness keys" of the [design](../design/technical-needs.md).
 
 ## Context
 - A shell restart must be invisible ([lifecycle.md](../design/lifecycle.md#unrecoverable-failure)): while `hearth-shell.service` restarts, the screen keeps the shell's last picture and a foreground game keeps running. When the shell's client disconnects, Wayland destroys its surfaces and releases its buffers, so the compositor holds no live surface to show.

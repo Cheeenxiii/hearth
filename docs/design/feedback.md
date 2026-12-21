@@ -19,7 +19,7 @@ A notice is the [Notice component](design-system.md#components) on the notice la
 
 | Class | Examples | Duration | Sound, outside a game |
 |---|---|---|---|
-| Info | Controller connected, USB drive connected, display disconnected | 3 s (6 s for two-part sentences) | `notice` |
+| Info | Controller connected, USB drive connected, display changed | 3 s (6 s for two-part sentences) | `notice` |
 | Warning | Battery low, controller battery low, storage almost full | 6 s | `notice` |
 | Failure | Save failed, game crashed and the other notices of [experience.md](experience.md#notices) | 6 s | `error` |
 | Interrupting | Battery critical, controller lost during a game | T6 Dialog or HOME menu, until answered | `error` with the dialog |
@@ -31,12 +31,12 @@ Durations are timers of the Rust state, counted from the moment the notice is on
 - At most three notices, newest on top, `space2` apart (stacked downward from `marginTop`). Failure notices go above info and warning notices whatever their age.
 - A fourth notice removes the oldest info notice at once (fade, `durationFast`). If the three visible are warnings or failures, the new notice waits; a waiting info notice is dropped once its own duration has passed.
 - Each notice has a key: its kind and subject (a controller slot, a drive, a game, the battery). A notice whose key is visible replaces the text in place (cross-fade, `durationFast`), restarts the timer, and plays no sound. "Controller 2 disconnected" then "Controller 2 connected" therefore show as one notice.
-- For 5 s after the first home frame and after waking, controller connection notices are not shown: controllers reconnecting then are expected. The status bar shows them.
+- For 5 s after the first home frame and after waking, controller connection notices are not shown: controllers reconnecting then are expected. The controllers at the bottom left of Home show them.
 - On sleep, every notice and the level indicator are withdrawn; deferred notices are kept. After a shell restart nothing is re-shown except the critical battery dialog, whose condition is evaluated again.
 
 ### Placement
 
-Top right of the primary output, at the level indicator's place: top `marginTop`, right edge at W − `marginX`, over the status bar's right group, which is hidden under them while a notice shows, as under the level indicator. Stacked notices go downward, `space2` apart, and share the width of the widest. A notice and the [level indicator](#level-indicator) never show together: while the indicator shows, it replaces the notices (they are hidden, their timers keep running), and they come back when it hides. Panels open from the left and never reach the right edge, so notices keep their place while one is open. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
+Top right of the primary output, at the level indicator's place: top `marginTop`, right edge at W − `marginX`, over the status bar's right group, which is hidden under them while a notice shows, as under the level indicator. While the HOME menu is open, notices stack to the left of the panel instead, their right edge at W − `overlayPanelWidth` − `space4` and their width at most the space between `marginX` and that edge: they never cover the menu. Stacked notices go downward, `space2` apart, and share the width of the widest. A notice and the [level indicator](#level-indicator) never show together: while the indicator shows, it replaces the notices (they are hidden, their timers keep running), and they come back when it hides. Notices keep their place while a panel opened from the left is open. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
 
 Motion: in, fade and move down from `space3` above its place (`durationBase`, `easingEnter`); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
 
@@ -46,13 +46,13 @@ A notice is shown during play when it concerns the play itself; housekeeping is 
 
 | Shown during play (silent) | Deferred to the next time home or the HOME menu appears | Dropped during play |
 |---|---|---|
-| Level indicator, battery low and almost empty, controller connected, disconnected and low battery, audio output changed, USB drive connected, save failed | Storage almost full, storage full, new display dialog | Charging, battery charged |
+| Level indicator, battery low and almost empty, controller connected, disconnected and low battery, audio output changed, display changed, USB drive connected, save failed | Storage almost full, storage full | Charging, battery charged |
 
 A deferred notice is dropped if its condition no longer holds when it would show. Deferred notices show once, in event order, after the HOME menu's slide or the home transition ends.
 
 ### What never interrupts
 
-Notices never take focus, never dim the screen and never pause a game. Three events pause a running game without the player asking, each by mapping the HOME menu and pausing as for HOME ([experience.md](experience.md#the-home-menu)): battery critical, any player's controller lost during play (no setting turns this off), and a change of output that moves the game's picture. Nothing else opens a dialog or takes focus while a game is in the foreground.
+Notices never take focus, never dim the screen and never pause a game. Two events pause a running game without the player asking, each by mapping the HOME menu and pausing as for HOME ([experience.md](experience.md#the-home-menu)): battery critical, and any player's controller lost during play (no setting turns this off). A change of display never pauses ([multi-screen.md](multi-screen.md#game-continuity)). Nothing else opens a dialog or takes focus while a game is in the foreground.
 
 ## Volume and brightness
 
@@ -60,7 +60,7 @@ The interface changes these two values only in the [HOME menu](experience.md#the
 
 ### Level indicator
 
-Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the status bar's right group (battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
+Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the status bar's right group (Wi-Fi, battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
 
 It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its Volume and Brightness rows show the value and move instead.
 
@@ -76,7 +76,7 @@ It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its 
 | Sound | `toggle` at the new level, outside a game only; none while muted. |
 | Strings | Value: the number. Muted: "Muted". |
 
-Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `volume_up`, 3 s, shown during play.
+Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `volume_up`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.
 
 | Output kind | String |
 |---|---|
@@ -92,7 +92,7 @@ Telling the kinds apart from PipeWire node properties (`device.form-factor`, por
 | | |
 |---|---|
 | Source | Brightness keys where the device has them, as `system_key` `brightness_up`, `brightness_down` ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)); otherwise only the HOME menu changes it. |
-| Device | The backlight of the primary output's panel, under `/sys/class/backlight/` (read). Matching a backlight to an output when there are several is unverified. Outputs without a backlight (televisions, monitors): the keys do nothing and the Brightness row is hidden. A secondary built-in panel follows the same percentage (M4, unverified). |
+| Device | The backlight of the enabled built-in panel, primary or not, under `/sys/class/backlight/` (read). Without an enabled built-in panel that has a backlight, the keys do nothing and the Brightness row is hidden. Matching a backlight to a panel when there are several is unverified; several enabled built-in panels follow the same percentage (M4, unverified). |
 | Write | logind `org.freedesktop.login1.Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat without root. Restored at boot by `systemd-backlight@.service`. |
 | Steps | 5 % steps, 5 to 100: the panel is never turned off by brightness. Raw value `max(1, round(max_brightness × (p/100)²))`, unverified on real panels. Repeat as volume. |
 | Limits, sound | As volume. |
@@ -102,13 +102,13 @@ Telling the kinds apart from PipeWire node properties (`device.form-factor`, por
 
 Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/etc/UPower/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` and never compares percentages itself. Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
 
-Status bar: battery icon filled in five steps, then the percentage; icon `battery_alert` in `warning` at low and in `danger` at critical, `battery_charging_full` while charging.
+Status area: battery icon filled in five steps, then the percentage; icon `battery_alert` in `warning` at low and in `danger` at critical, `battery_charging_full` while charging.
 
 | Event (UPower) | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
 | `WarningLevel` low (15 %), discharging | Notice, warning, `battery_alert` icon | "Battery low: <p> %" | 6 s | yes | yes |
 | `WarningLevel` critical (5 %), discharging | T6 Dialog, see below | | until answered | yes | pauses the game |
-| Each further percent after "Keep playing" | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
+| Each further percent after the dialog was closed | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
 | `State` charging or pending-charge, from discharging | Notice, success, `battery_charging_full` icon | "Charging: <p> %" | 3 s | yes | dropped |
 | `State` fully-charged | Notice, success | "Battery charged" | 3 s | yes | dropped |
 
@@ -116,16 +116,20 @@ Low and critical each show once per discharge; charging resets them. All on the 
 
 ### Critical battery
 
-1. In a game, the shell maps the HOME menu and pauses the game (`Pause()`, then `FreezeUnit`), so the cartridge save is written. On home, settings or first boot, nothing is paused.
-2. A T6 Dialog opens (over the HOME menu in a game):
-   - Title: "Battery almost empty"
-   - Body, in a game: "The game is paused. Connect the charger, or the console will sleep in <s> s." Elsewhere: "Connect the charger, or the console will sleep in <s> s." The count starts at 60 and updates each second.
-   - Buttons: "Sleep" (focused), then "Keep playing" in a game or "Not now" elsewhere. B does nothing; HOME behaves as on any dialog over the HOME menu (resume, same as "Keep playing").
-3. At zero, or on "Sleep": logind `Suspend()`. On waking, if the battery is still critical and discharging, the dialog opens again with a new count.
-4. Charger connected while the dialog is open: the dialog closes, the "Charging" notice shows, the game stays paused in the HOME menu with Resume focused.
-5. "Keep playing" or "Not now": the dialog closes and does not return during this discharge; the per-percent notice replaces it.
-6. Where logind's `CanSuspend` is not `yes`, "sleep" becomes "power off" in the body and the button reads "Power off"; in a game the body adds "Progress since the game's last save will be lost."
-7. At UPower's action level (2 %), UPower powers off through logind (`CriticalPowerAction=PowerOff`). The shell holds a logind delay inhibitor (`shutdown:sleep`) for the whole session; on `PrepareForShutdown(true)` or `PrepareForSleep(true)` it pauses a running game (save written, 2 s at most), then releases the lock. The power-off sequence is in [lifecycle.md](lifecycle.md#power-off-and-restart).
+1. In a game, the shell maps the HOME menu and pauses the game (`Pause()`, then `FreezeUnit`), so the cartridge save is written. On home, settings, first boot or the installer, nothing is paused.
+2. A T6 Dialog opens (over the HOME menu in a game), titled "Battery almost empty". Its body and buttons depend on the situation; focus is on the safe choice:
+
+   | Situation | Body | Buttons |
+   |---|---|---|
+   | Sleep available | In a game: "The game is paused. Connect the charger, or the console will sleep in <s> s." Elsewhere: "Connect the charger, or the console will sleep in <s> s." | "Sleep" (focused), then "Keep playing" when a game is paused under the dialog, otherwise "Close" |
+   | Sleep unavailable (first boot, the installer, devices that cannot sleep) | As above with "power off" for "sleep"; in a game it adds "Progress since the game's last save will be lost." | "Power off", then "Keep playing" or "Close" (focused): the safe choice |
+   | A write in progress ([System events](navigation.md#system-events)) | "Connect the charger now." | "OK" (focused) |
+
+   The count starts at 60 and updates each second. A game is paused under the dialog when a game is running and the HOME menu was mapped by this event or was already open over it. "Keep playing" closes the layers and resumes the game (Playing); "Close" and "OK" close the dialog. B closes the dialog only, one level, like [Controller lost](#controller-lost-during-a-game): over a game, the HOME menu stays. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
+3. At zero, or on "Sleep" or "Power off": the shell requests sleep from logind, or power off where sleep is unavailable; when sleep starts, the layers close as [Closing layers](navigation.md#navigation-stack) states. If logind refuses, the dialog stays and the notice "The console couldn't go to sleep" or "The console couldn't power off" shows ([lifecycle.md](lifecycle.md#sleep-and-wake)). On waking, if the battery is still critical and discharging, the dialog opens again with a new count. During a write there is no count.
+4. Charger connected while the dialog is open: the dialog closes and the "Charging" notice shows; the place under the dialog shows, focus as it was (over a game, the HOME menu, the game paused).
+5. Once the dialog is closed without sleeping, it does not return during this discharge; the per-percent notice replaces it.
+6. At UPower's action level (2 %), UPower powers off through logind (`CriticalPowerAction=PowerOff`), during a write too. The shell holds a logind delay inhibitor (`shutdown:sleep`) for the whole session; on `PrepareForShutdown(true)` or `PrepareForSleep(true)` it pauses a running game (save written, 2 s at most), then releases the lock. The power-off sequence is in [lifecycle.md](lifecycle.md#power-off-and-restart).
 
 Sound: `error` when the dialog opens.
 
@@ -133,7 +137,7 @@ Sound: `error` when the dialog opens.
 
 Source: the compositor, the only InputPlumber client, reports controllers to the shell ([technical-needs.md](technical-needs.md#controller-list-and-player-order)). Controller batteries come from UPower devices of type gaming input, matched to a controller through the device path the compositor reports (unverified).
 
-Player numbers are the compositor's ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)) and games follow them ([engine input](../../protocols/engine-input.md)): a controller takes the lowest free number, so player 1 is the oldest connected gamepad; during a game a freed number goes to the next gamepad that appears, and outside a game the numbers are closed up. A handheld's built-in controls are connected from boot and are player 1. The status bar on home shows one `sports_esports` icon, then one numbered dot per player, in order. The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
+Player numbers are the compositor's ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)) and games follow them ([engine input](../../protocols/engine-input.md)): a controller takes the lowest free number, so player 1 is the oldest connected gamepad; during a game a freed number goes to the next gamepad that appears, and outside a game the numbers are closed up. A handheld's built-in controls are connected from boot and are player 1. Home shows, at the bottom left, one `sports_esports` icon, then one numbered dot per player, in order ([Home](experience.md#home)). The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
 
 | Event | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
@@ -146,12 +150,12 @@ Low battery shows once per controller per connection.
 
 ### No controller
 
-Whenever no device can drive the interface (no gamepad and no keyboard), and after the same 5 s grace as controller notices, counted from the shell's first frame (first boot and the installer have no home frame) and from waking, so that controllers reconnecting at boot or after waking never flash it, the no-controller state shows over the current screen on the primary output: home, the library, Settings, a first-boot step, the installer, an update. It is a [layer of its own](templates.md#layers), drawn with T4's text column geometry but not a T4 screen. The text column holds the title "No controller" and the body "Connect a controller with a cable, or put a wireless one in pairing mode."; the control column is empty and there are no hints. It takes focus, so nothing under it acts, and it closes by itself as soon as a controller or a keyboard answers. A game that was running is paused first, as the HOME menu does, and stays paused under it.
+Whenever no device can drive the interface (no gamepad and no keyboard), and after the same 5 s grace as controller notices, counted from the shell's first frame (first boot and the installer have no home frame) and from waking, so that controllers reconnecting at boot or after waking never flash it, the no-controller state shows over the current screen on the primary output: home, the library, Settings, a first-boot step, the installer, an update. It is a [layer of its own](templates.md#layers), drawn with T4's text column geometry but not a T4 screen. The text column holds the title "No controller" and the body "Connect a controller with a cable, or put a wireless one in pairing mode."; the control column is empty and there are no hints. It takes every input, so nothing under it acts, and it closes by itself as soon as a controller or a keyboard answers. A game that was running is paused first, as the HOME menu does, and stays paused under it.
 
 - **Listening.** While the state shows, the automatic pairing of [first boot step 2](lifecycle.md#first-boot) is active, whatever screen is under it: the adapter is powered and discovering, and the first gamepad found in pairing mode is paired without a question ([Bluetooth pairing](#bluetooth-pairing)). A wired controller needs nothing; it connects as it is plugged in.
 - **What counts.** A gamepad or a keyboard. With a keyboard connected and no gamepad, the interface works normally in the keyboard-only mode of [ADR 0011](../adr/0011-input-focus-in-the-compositor.md) and the state does not show; a keyboard that connects closes it, like a controller.
 - **Handhelds.** Built-in controls are a gamepad connected from boot, so the state never shows on them.
-- **During a game.** The loss of the last gamepad pauses the game and maps the HOME menu as in [Controller lost during a game](#controller-lost-during-a-game). With no gamepad and no keyboard left, the no-controller state replaces that section's dialog; with a keyboard connected, the dialog stays. When a controller connects the state closes and the HOME menu stays with Resume focused.
+- **During a game.** The loss of the last gamepad pauses the game and maps the HOME menu as in [Controller lost during a game](#controller-lost-during-a-game). With no gamepad and no keyboard left, the no-controller state replaces that section's dialog; with a keyboard connected, the dialog stays. When a controller connects the state closes and the HOME menu stays, focus as it was.
 - **Installer.** The installer shows the same state ([lifecycle.md](lifecycle.md#installation)); the automatic pairing is its only way to pair.
 
 ### Controller lost during a game
@@ -160,9 +164,9 @@ When any player's controller disappears while the state is Playing, whatever the
 
 1. The shell maps the HOME menu and pauses the game as for HOME.
 2. A T6 Dialog opens over the HOME menu: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
-3. B returns to the HOME menu. HOME resumes the game.
-4. A controller taking the lost slot closes the dialog; the HOME menu stays with Resume focused and the "Controller <n> connected" notice shows.
-5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key always works.
+3. B returns to the HOME menu. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
+4. A controller taking the lost slot closes the dialog; the HOME menu stays, focus as it was, and the "Controller <n> connected" notice shows.
+5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key still requests sleep, and its long press powers off; a power menu does not open over the no-controller state ([Idle and the no-controller state](navigation.md#system-events)).
 
 Outside Playing (home, settings, the HOME menu), a disconnection is a notice only. Sound: `error` with the dialog.
 
@@ -177,42 +181,43 @@ Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboar
 | Status bar | Controllers (T4, [templates.md](templates.md#frame)) |
 | Left | Title "Pair a controller" or "Pair headphones". Body: "Hold the controller's pairing button until its light flashes quickly." or "Put the headphones in pairing mode." |
 | Right | Section "Controllers found" or "Headphones found"; one row per device, label the device's `Alias`, value its state; under the rows a spinner and "Searching…" in `textTertiary` |
-| Hints | B "Back", A "Pair"; A is hidden while a row is connecting |
+| Hints | B "Back", A "Choose"; a row that is connecting is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Connecting…", and A on it shows that notice |
 
 Behaviour:
 
 - On open: `Adapter1.Powered = true`, a discovery filter (`Transport: auto`), `StartDiscovery()`; `StopDiscovery()` on leaving.
 - Rows: devices with `Device1` not yet paired, filtered by `Icon` (`input-gaming`, `input-keyboard`; or `audio-headset`, `audio-headphones`, `audio-card`). Devices whose alias is only an address are hidden. New devices are appended, so rows never move under the focus.
-- A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`. Success returns to the page it came from with the new device focused; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
-- Failure: value "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then press A." Focus stays.
+- A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`. Success returns to the page it came from (Settings > Controllers or Sound) with the new device focused; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
+- Failure: a pairing dialog closes; the row's value reads "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then press A." Focus stays.
 - **Gamepads pair without confirmation** ("Just Works", unverified: a gamepad has no display and no keyboard, so BlueZ should ask the agent nothing and the pairing complete on A on its row, or automatically in the [no-controller state](#no-controller) and in first boot step 2). A confirmation never stands between a player and a controller they cannot yet use.
 - `RequestConfirmation`: shown only for a device that can display a code (BlueZ asks for it only then): T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
-- `DisplayPasskey` (keyboards): T6 Dialog "Type <code> on the keyboard, then press Enter.", button "Cancel"; it closes on success.
+- `DisplayPasskey` (keyboards): T6 Dialog "Type <code> on the keyboard, then press Enter.", button "Cancel"; on success it closes with the pairing list, and the page that opened pairing returns as above ([Navigation stack](navigation.md#navigation-stack)).
 - Every pairing dialog focuses Cancel, and B cancels it.
 - `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
 - `RequestAuthorization` from a device not being paired here: rejected. `AuthorizeService`: accepted for trusted devices only.
 - Nothing found after 30 s: the description reads "No controller found yet. Hold the pairing button until the light flashes quickly." The search continues.
-- Paired devices reconnect on their own when turned on (`Trusted`). Forgetting a device is on its page in Settings ([content.md](content.md#controllers)).
+- Paired devices reconnect on their own when turned on (`Trusted`). Forgetting a device is the row "Forget this device" on its page in Settings ([content.md](content.md#controller-page), [content.md](content.md#headphones-page)).
 
 Device names are shown as the device reports them; they name the player's hardware, not a game platform, and are the one place a brand may appear outside the game's details. Two screens: the stage is on the primary output; the secondary shows its companion. Sound: `accept` on A; `error` on failure.
 
 ## Displays
 
-Source: the compositor. The shell sees outputs as `wl_output` globals (with `xdg-output` names and descriptions) and the primary as `hearth_shell_v1.primary_output`. In M0 and M1 the primary is the first connected output; choosing it needs a request (open question 4 in [README.md](README.md#open-questions), [technical-needs.md](technical-needs.md#primary-output-choice)).
+Source: the compositor. The shell sees every connected output, enabled or not, as an output object of `hearth_shell_v1` with its built-in flag, identity and enabled state, the enabled ones also as `wl_output` globals (with `xdg-output` names and descriptions), and the primary as `hearth_shell_v1.primary_output`. The shell chooses the enabled outputs and the primary with one request ([Compositor contract](multi-screen.md#compositor-contract)); the compositor itself [keeps a connected output enabled and primary](multi-screen.md#compositor-contract) when the shell has not. Connecting a display is like docking a console: no dialog, no question and no pause, whatever is on screen.
 
 | Event | What happens | Feedback |
 |---|---|---|
-| Output connected, home in the foreground | The shell creates a `home` toplevel for it; it shows the companion view ([multi-screen.md](multi-screen.md)). | If the new output could be primary and no choice is remembered for it: T6 Dialog, below (M4). Otherwise none. |
-| Output connected during a game | Nothing moves. The new output shows its dimmed home. A two-screen game stays on its current output; the HOME menu's "Screen layout" offers both displays (M4). | Dialog deferred to the next time home or the HOME menu appears. |
-| Secondary output disconnected, home | Its toplevel is destroyed. | None |
-| Secondary output disconnected, two-screen game using it | The compositor places screen 1 on the primary output. The shell maps the HOME menu and pauses. | Notice, info, `tv` icon: "Display disconnected", 3 s |
-| Primary output disconnected, another remains | The compositor names the remaining output primary. The HOME menu, notices and focus move to it; shell windows take the new size from the configure sequence and lay out again without animation. A running game moves with it and is paused (HOME menu mapped). | Notice, info: "Display disconnected", 3 s, on the new primary |
-| Last output disconnected | A running game is paused (state `HomeMenu`); nothing is drawn. When an output returns, it shows the HOME menu with Resume focused. | None. Compositor behaviour with no output is unverified. |
+| Display connected, built-in panel present | The mode remembered for the display applies to it, which becomes the external display in use; other external displays stay off; External for a display never seen ([multi-screen.md](multi-screen.md#hotplug)). When the picture moves, Home, the HOME menu, notices and a running game move to the primary output; the game is not paused ([Game continuity](multi-screen.md#game-continuity)). | The picture moves: notice, info, `tv` icon: "Now showing on <display name>", 3 s, on the new primary. The remembered mode leaves the picture where it was (for example This screen): none |
+| Display disconnected, then the same output connected again during sleep or within 5 s of waking | The disconnect applied at once; the return restores what the output had (its remembered mode, or, without a built-in panel, its place as primary, whether chosen or not), accepting one brief switch ([multi-screen.md](multi-screen.md#hotplug)). The 5 s window is a timer of the shell's Rust state. | None for the return, which withdraws the notice of the disconnect |
+| Lid closed or opened, and the display that shows the picture changes | The mode of the [lid](multi-screen.md#lid) applies. The lid's sleep is logind's, never the shell's. | The same notice, "Now showing on <display name>", 3 s |
+| Display connected, no built-in panel | The shell enables it and creates a `home` toplevel for it. If it is the primary chosen in [Screen arrangement](multi-screen.md#arrangement), it becomes primary again, and Home, the HOME menu, notices and a running game move to it; otherwise the primary stays and the new output shows the companion view ([multi-screen.md](multi-screen.md)). | The picture moves: notice, info, `tv` icon: "Now showing on <display name>", 3 s, on the new primary. Otherwise none |
+| Display disconnected, it was the primary, built-in panel present | The compositor makes the built-in panel primary at once, enabling it if it was off, and reports it; the shell then applies its policy. The mode remembered for the display is kept. A running game moves with it and is not paused. | Notice, info, `tv` icon: "Now showing on this screen", 3 s |
+| Display disconnected, it was the primary, no built-in panel, another remains | The compositor makes the first enabled output primary and reports it. The HOME menu, notices and focus move to it; shell windows take the new size from the configure sequence and lay out again without animation. A running game moves with it and is not paused. | Notice, info, `tv` icon: "Now showing on <display name>", 3 s, on the new primary |
+| Secondary output disabled, disconnected or made primary | Its companion is withdrawn. The toplevel of a disabled or disconnected output is destroyed, and a two-screen game that used it continues on the primary output ([multi-screen.md](multi-screen.md#one-output)). | None |
+| Last output disconnected (only without a built-in panel) | A running game is not paused: it keeps running unseen, and nothing is drawn. This is accepted for the reason a docked handheld console keeps running when its television is unplugged: reconnecting resumes the picture, and the HOME button works on the next output. When an output returns, it shows what was on screen. Compositor behaviour with no output is unverified. | None |
+| `configure_outputs` refused | The outputs stay as they were. The Screen row returns to the mode in effect, and no mode or chosen primary is stored. | Notice, failure, danger, `tv` icon: "The console couldn't switch screens", 6 s |
 | Output mode or size changed | Shell windows lay out again without animation. | None |
 
-### New display dialog
-
-T6 Dialog on the primary output: title "Use the new display?", subtitle the output's description (make and model) when it has one, body "Home and games will show there. This display will show the time and the current game.", buttons "Keep this display" (focused) and "Use the new display". The choice is remembered per display (make, model and serial from the output description; uniqueness unverified) and applied without asking at the next connection, deferred like the dialog while a game runs. Sound: `notice`.
+The notice names the display as it reports itself (the make and model of its identity) and, for the built-in panel, says "this screen"; with no make and model it reads "Now showing on the external display", and never shows a connector name. It is one sentence with no final full stop ([Anatomy](#anatomy)). All display notices share one key, so the latest replaces the text in place and a quick unplug and replug shows one notice. The notice shows only when the picture moves to another display: the player's own change with the Screen row shows none, nor does a connection that leaves the picture where it was.
 
 ## USB drives
 
@@ -222,8 +227,7 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 |---|---|---|---|
 | Drive mounted | Nothing opens. The result of the scan is one Info notice, owned by [content.md](content.md#drive-events-notice-layer): games found, nothing found, or an update found | | |
 | Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read" | 6 s |
-| Drive removed while an import or update screen shows it, before copying starts | The screen closes to the one it opened from; notice, info, `usb` icon | "USB drive removed" | 3 s |
-| Drive removed otherwise | none | | |
+| Drive removed | A node on the stack that reads the drive acts by its own rule ([Events of a node](navigation.md#navigation-stack)): Import before the copy and Update found close with the notice, info, `usb` icon; Copy and Storage full → Drive removed; Applying → Stopped. The copy's own notice is [content.md](content.md#import)'s | "USB drive removed" | 3 s |
 
 A drive with several partitions gives one notice, keyed by the drive. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).
 
