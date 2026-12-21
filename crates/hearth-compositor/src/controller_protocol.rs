@@ -1,0 +1,335 @@
+//! `hearth_controller_v1` and `hearth_controller_input_v1`: the controllers
+//! the shell is told of, their player numbers and the raw input of one of
+//! them (ADR 0019).
+
+use smithay::reexports::wayland_server::backend::ClientId;
+use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
+
+use crate::input::controllers::{ConnectionType, ControllerId, Delta};
+use crate::input::inputplumber::Event;
+use crate::input::raw::{Axis, Button, RawEvent};
+use crate::protocols::hearth_shell::hearth_controller_input_v1::{self, HearthControllerInputV1};
+use crate::protocols::hearth_shell::hearth_controller_v1::{self, HearthControllerV1};
+use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
+use crate::state::{Hearth, State};
+
+const VERSION: u32 = 1;
+
+/// The controller a `hearth_controller_v1` object stands for.
+#[derive(Debug, Clone, Copy)]
+pub struct ControllerData {
+    id: ControllerId,
+}
+
+/// The raw input stream of one controller, while it exists.
+#[derive(Debug)]
+pub struct InputStream {
+    controller: ControllerId,
+    /// The composite device the stream reads.
+    device: String,
+    object: HearthControllerInputV1,
+}
+
+impl Hearth {
+    /// Tells the shell, on bind, of every controller in player order, then
+    /// that they are consistent.
+    pub fn bind_controllers(&mut self, shell: &HearthShellV1) {
+        let listing: Vec<_> = self.controllers.listing().collect();
+        for (id, number) in listing {
+            if let Some(controller) = self.create_controller(shell, id) {
+                controller.player(number);
+                if self.controllers.active() == Some(id) {
+                    controller.active();
+                }
+            }
+        }
+        shell.controllers_done();
+    }
+
+    /// Takes what the bridge reports.
+    pub fn bridge_event(&mut self, event: Event) {
+        match event {
+            Event::Controllers { removed, added } => {
+                let deltas = self.controllers.update(&removed, added);
+                self.apply(deltas);
+            }
+            Event::Input(event) => self.shell_input(event.input, event.source),
+            Event::Raw {
+                device,
+                event,
+                time_ms,
+            } => self.send_raw_input(&device, event, time_ms),
+            Event::InputFailed { device } => {
+                if self
+                    .input_stream
+                    .as_ref()
+                    .is_some_and(|stream| stream.device == device)
+                {
+                    self.end_input(true);
+                }
+            }
+        }
+    }
+
+    /// The shell chose who is player 1, 2 and so on.
+    pub fn set_player_order(&mut self, ids: &[ControllerId]) {
+        let deltas = self.controllers.set_order(ids);
+        self.apply(deltas);
+    }
+
+    /// The set of connected games changed. A game's input must never be the
+    /// shell's, so a raw input stream ends when one connects.
+    pub fn games_changed(&mut self) {
+        let deltas = self.controllers.games_changed(self.games.len());
+        self.apply(deltas);
+        if !self.games.is_empty() {
+            self.end_input(true);
+        }
+    }
+
+    /// The input of the controller at `device` reached the shell: the shell
+    /// is told which controller it is, if it is another one than before.
+    pub fn controller_used(&mut self, device: &str) {
+        if let Some(delta) = self.controllers.activate(device) {
+            self.apply(vec![delta]);
+        }
+    }
+
+    /// Carries out the changes the registry reports.
+    fn apply(&mut self, deltas: Vec<Delta>) {
+        for delta in deltas {
+            match delta {
+                Delta::Added(id) => {
+                    if let Some(info) = self.controllers.info(id) {
+                        tracing::info!(id, name = %info.name, "controller registered");
+                    }
+                    if let Some(shell) = self.shell.clone() {
+                        self.create_controller(&shell, id);
+                    }
+                }
+                Delta::Removed(id) => {
+                    tracing::info!(id, "controller removed");
+                    if self
+                        .input_stream
+                        .as_ref()
+                        .is_some_and(|stream| stream.controller == id)
+                    {
+                        self.end_input(true);
+                    }
+                    if let Some(controller) = self.controller_objects.get(&id) {
+                        controller.removed();
+                    }
+                }
+                Delta::Player { id, number } => {
+                    if let Some(controller) = self.controller_objects.get(&id) {
+                        controller.player(number);
+                    }
+                }
+                Delta::Active(id) => {
+                    if let Some(controller) = self.controller_objects.get(&id) {
+                        controller.active();
+                    }
+                }
+                Delta::Done => {
+                    if let Some(shell) = &self.shell {
+                        shell.controllers_done();
+                    }
+                }
+                Delta::WriteOrder(paths) => self.inputplumber.set_order(paths),
+            }
+        }
+    }
+
+    /// Creates the object of controller `id` for `shell` and sends its
+    /// name, connection and device.
+    fn create_controller(
+        &mut self,
+        shell: &HearthShellV1,
+        id: ControllerId,
+    ) -> Option<HearthControllerV1> {
+        let info = self.controllers.info(id)?;
+        let client = shell.client()?;
+        let controller = client
+            .create_resource::<HearthControllerV1, _, State>(
+                &self.display_handle,
+                shell.version().min(VERSION),
+                ControllerData { id },
+            )
+            .inspect_err(|error| tracing::warn!(%error, "cannot create a controller object"))
+            .ok()?;
+        shell.controller(&controller, id);
+        controller.name(info.name.clone());
+        controller.connection(protocol_connection(info.connection));
+        controller.device(info.syspath.clone());
+        self.controller_objects.insert(id, controller.clone());
+        Some(controller)
+    }
+
+    /// The shell asked for the raw input of controller `id`.
+    fn start_input(
+        &mut self,
+        controller: &HearthControllerV1,
+        id: ControllerId,
+        input: HearthControllerInputV1,
+    ) {
+        if self.input_stream.is_some() {
+            controller.post_error(
+                hearth_controller_v1::Error::InputActive,
+                "a hearth_controller_input_v1 object already exists",
+            );
+            return;
+        }
+        let device = match self.controllers.info(id) {
+            Some(info) if self.games.is_empty() => info.path.clone(),
+            _ => {
+                input.ended();
+                return;
+            }
+        };
+        self.controllers.stream_started();
+        self.inputplumber.start_input(device.clone());
+        self.input_stream = Some(InputStream {
+            controller: id,
+            device,
+            object: input,
+        });
+    }
+
+    /// Ends the raw input stream, telling the shell if `notify`; the
+    /// controller sends actions again, and writes of the order that waited
+    /// for the stream follow.
+    pub fn end_input(&mut self, notify: bool) {
+        let Some(stream) = self.input_stream.take() else {
+            return;
+        };
+        if notify {
+            stream.object.ended();
+        }
+        self.inputplumber.stop_input();
+        let deltas = self.controllers.stream_ended();
+        self.apply(deltas);
+    }
+
+    fn send_raw_input(&self, device: &str, event: RawEvent, time_ms: u32) {
+        let Some(input) = self
+            .input_stream
+            .as_ref()
+            .filter(|stream| stream.device == device)
+            .map(|stream| &stream.object)
+        else {
+            return;
+        };
+        match event {
+            RawEvent::Button { button, pressed } => {
+                let state = if pressed {
+                    hearth_shell_v1::State::Pressed
+                } else {
+                    hearth_shell_v1::State::Released
+                };
+                input.button(protocol_button(button), state, time_ms);
+            }
+            RawEvent::Axis { axis, value } => {
+                input.axis(protocol_axis(axis), value, time_ms);
+            }
+        }
+    }
+}
+
+impl Dispatch<HearthControllerV1, ControllerData> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        controller: &HearthControllerV1,
+        request: hearth_controller_v1::Request,
+        data: &ControllerData,
+        _handle: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            hearth_controller_v1::Request::Destroy => {}
+            hearth_controller_v1::Request::StartInput { input } => {
+                let input = data_init.init(input, ());
+                state.hearth.start_input(controller, data.id, input);
+            }
+        }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        _client: ClientId,
+        controller: &HearthControllerV1,
+        data: &ControllerData,
+    ) {
+        if state.hearth.controller_objects.get(&data.id) == Some(controller) {
+            state.hearth.controller_objects.remove(&data.id);
+        }
+    }
+}
+
+impl Dispatch<HearthControllerInputV1, ()> for State {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _input: &HearthControllerInputV1,
+        request: hearth_controller_input_v1::Request,
+        _data: &(),
+        _handle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            hearth_controller_input_v1::Request::Destroy => {}
+        }
+    }
+
+    fn destroyed(state: &mut Self, _client: ClientId, input: &HearthControllerInputV1, _data: &()) {
+        if state
+            .hearth
+            .input_stream
+            .as_ref()
+            .is_some_and(|stream| stream.object == *input)
+        {
+            state.hearth.end_input(false);
+        }
+    }
+}
+
+fn protocol_connection(connection: ConnectionType) -> hearth_controller_v1::ConnectionType {
+    match connection {
+        ConnectionType::Unknown => hearth_controller_v1::ConnectionType::Unknown,
+        ConnectionType::BuiltIn => hearth_controller_v1::ConnectionType::BuiltIn,
+        ConnectionType::Usb => hearth_controller_v1::ConnectionType::Usb,
+        ConnectionType::Bluetooth => hearth_controller_v1::ConnectionType::Bluetooth,
+    }
+}
+
+fn protocol_button(button: Button) -> hearth_controller_input_v1::Button {
+    use hearth_controller_input_v1::Button as Protocol;
+    match button {
+        Button::South => Protocol::South,
+        Button::East => Protocol::East,
+        Button::North => Protocol::North,
+        Button::West => Protocol::West,
+        Button::L1 => Protocol::L1,
+        Button::R1 => Protocol::R1,
+        Button::L3 => Protocol::L3,
+        Button::R3 => Protocol::R3,
+        Button::Select => Protocol::Select,
+        Button::Start => Protocol::Start,
+        Button::DpadUp => Protocol::DpadUp,
+        Button::DpadDown => Protocol::DpadDown,
+        Button::DpadLeft => Protocol::DpadLeft,
+        Button::DpadRight => Protocol::DpadRight,
+    }
+}
+
+fn protocol_axis(axis: Axis) -> hearth_controller_input_v1::Axis {
+    use hearth_controller_input_v1::Axis as Protocol;
+    match axis {
+        Axis::LeftX => Protocol::LeftX,
+        Axis::LeftY => Protocol::LeftY,
+        Axis::RightX => Protocol::RightX,
+        Axis::RightY => Protocol::RightY,
+        Axis::L2 => Protocol::L2,
+        Axis::R2 => Protocol::R2,
+    }
+}

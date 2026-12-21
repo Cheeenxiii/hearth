@@ -12,6 +12,7 @@ use smithay::reexports::wayland_server::{
 };
 use smithay::wayland::compositor::with_states;
 
+use crate::input::controllers::ControllerId;
 use crate::input::{ButtonLabels, ShellInput, SystemKey, UiAction};
 use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
 use crate::stage::Foreground;
@@ -73,6 +74,7 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
             send_primary_output_to(&shell, primary);
         }
         shell.button_labels(protocol_labels(state.hearth.button_labels));
+        state.hearth.bind_controllers(&shell);
         for (output, level) in state.hearth.unsettled_levels() {
             send_output_level_to(&shell, output, level);
         }
@@ -145,9 +147,13 @@ impl Dispatch<HearthShellV1, ()> for State {
                     );
                 }
             }
-            // No controller is reported yet (ADR 0019 is not built), so no
-            // id names one, and ids that name no controller are ignored.
-            hearth_shell_v1::Request::SetPlayerOrder { .. } => {}
+            hearth_shell_v1::Request::SetPlayerOrder { controllers } => {
+                let ids: Vec<ControllerId> = controllers
+                    .chunks_exact(size_of::<ControllerId>())
+                    .filter_map(|id| id.try_into().ok().map(ControllerId::from_ne_bytes))
+                    .collect();
+                state.hearth.set_player_order(&ids);
+            }
         }
     }
 
@@ -161,6 +167,8 @@ impl Dispatch<HearthShellV1, ()> for State {
             tracing::info!("shell gone");
             state.hearth.shell = None;
             state.hearth.shell_pressed.clear();
+            state.hearth.controller_objects.clear();
+            state.hearth.end_input(false);
             state.restore_output_levels();
             state.hearth.arrange();
         }
