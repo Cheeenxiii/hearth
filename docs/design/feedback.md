@@ -6,7 +6,7 @@ How the shell reports hardware and system events: notices, the level indicator, 
 
 ### Anatomy
 
-A notice is the [Notice component](design-system.md#components) on the notice layer, its sentence in `textPrimary`. A controller notice shows the player's numbered dot (`accent`, player number) instead of an icon. Text wraps to at most two lines; strings are written to fit one line in English at 1728 units.
+A notice is the [Notice component](design-system.md#components) on the notice layer, its sentence in `textPrimary`. A controller notice shows the player's numbered dot (`accent`, player number, `playerDot` across) instead of an icon; the dot or icon sits in an `iconSize` box, so the sentences of all notices start at the same x. A notice is one sentence with no final full stop. Text wraps to at most two lines; strings are written to fit one line in English at `noticeMaxWidth`.
 
 | Tone | Icon colour | Use |
 |---|---|---|
@@ -28,7 +28,7 @@ Durations are timers of the Rust state, counted from the moment the notice is on
 
 ### Stacking and queueing
 
-- At most three notices, newest on top, `space2` apart. Failure notices go above info and warning notices whatever their age.
+- At most three notices, newest on top, `space2` apart (stacked downward from `marginTop`). Failure notices go above info and warning notices whatever their age.
 - A fourth notice removes the oldest info notice at once (fade, `durationFast`). If the three visible are warnings or failures, the new notice waits; a waiting info notice is dropped once its own duration has passed.
 - Each notice has a key: its kind and subject (a controller slot, a drive, a game, the battery). A notice whose key is visible replaces the text in place (cross-fade, `durationFast`), restarts the timer, and plays no sound. "Controller 2 disconnected" then "Controller 2 connected" therefore show as one notice.
 - For 5 s after the first home frame and after waking, controller connection notices are not shown: controllers reconnecting then are expected. The status bar shows them.
@@ -36,9 +36,9 @@ Durations are timers of the Rust state, counted from the moment the notice is on
 
 ### Placement
 
-Top centre of the primary output at `marginTop`. While a side panel is open (the HOME menu, game options), notices centre on the part of the output to the right of the panel, which opens from the left. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
+Top right of the primary output, at the level indicator's place: top `marginTop`, right edge at W − `marginX`, over the status bar's right group, which is hidden under them while a notice shows, as under the level indicator. Stacked notices go downward, `space2` apart, and share the width of the widest. A notice and the [level indicator](#level-indicator) never show together: while the indicator shows, it replaces the notices (they are hidden, their timers keep running), and they come back when it hides. Panels open from the left and never reach the right edge, so notices keep their place while one is open. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
 
-Motion: in, fade and move down from `space3` above (`durationBase`, `easingEnter`); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
+Motion: in, fade and move down from `space3` above its place (`durationBase`, `easingEnter`); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
 
 ### During a game
 
@@ -60,7 +60,7 @@ The interface changes these two values only in the [HOME menu](experience.md#the
 
 ### Level indicator
 
-Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`. It never takes focus. It sits over the status bar's right group (battery, time), which is hidden under it while the indicator is shown. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
+Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the status bar's right group (battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
 
 It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its Volume and Brightness rows show the value and move instead.
 
@@ -133,7 +133,7 @@ Sound: `error` when the dialog opens.
 
 Source: the compositor, the only InputPlumber client, reports controllers to the shell ([technical-needs.md](technical-needs.md#controller-list-and-player-order)). Controller batteries come from UPower devices of type gaming input, matched to a controller through the device path the compositor reports (unverified).
 
-Player numbers follow [engine input](../../protocols/engine-input.md): player 1 is the oldest connected gamepad, and a freed slot goes to the next gamepad that appears. A handheld's built-in controls are connected from boot and are player 1. The status bar on home shows one numbered dot per player, in order. The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
+Player numbers follow [engine input](../../protocols/engine-input.md): player 1 is the oldest connected gamepad, and a freed slot goes to the next gamepad that appears. A handheld's built-in controls are connected from boot and are player 1. The status bar on home shows one `sports_esports` icon, then one numbered dot per player, in order. The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
 
 | Event | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
@@ -144,6 +144,16 @@ Player numbers follow [engine input](../../protocols/engine-input.md): player 1 
 
 Low battery shows once per controller per connection.
 
+### No controller
+
+Whenever no device can drive the interface (no gamepad and no keyboard), and after the same 5 s grace as controller notices, counted from the shell's first frame (first boot and the installer have no home frame) and from waking, so that controllers reconnecting at boot or after waking never flash it, the no-controller state shows over the current screen on the primary output: home, the library, Settings, a first-boot step, the installer, an update. It is a [layer of its own](templates.md#layers), drawn with T4's text column geometry but not a T4 screen. The text column holds the title "No controller" and the body "Connect a controller with a cable, or put a wireless one in pairing mode."; the control column is empty and there are no hints. It takes focus, so nothing under it acts, and it closes by itself as soon as a controller or a keyboard answers. A game that was running is paused first, as the HOME menu does, and stays paused under it.
+
+- **Listening.** While the state shows, the automatic pairing of [first boot step 2](lifecycle.md#first-boot) is active, whatever screen is under it: the adapter is powered and discovering, and the first gamepad found in pairing mode is paired without a question ([Bluetooth pairing](#bluetooth-pairing)). A wired controller needs nothing; it connects as it is plugged in.
+- **What counts.** A gamepad or a keyboard. With a keyboard connected and no gamepad, the interface works normally in the keyboard-only mode of [ADR 0011](../adr/0011-input-focus-in-the-compositor.md) and the state does not show; a keyboard that connects closes it, like a controller.
+- **Handhelds.** Built-in controls are a gamepad connected from boot, so the state never shows on them.
+- **During a game.** The loss of the last gamepad pauses the game and maps the HOME menu as in [Controller lost during a game](#controller-lost-during-a-game). With no gamepad and no keyboard left, the no-controller state replaces that section's dialog; with a keyboard connected, the dialog stays. When a controller connects the state closes and the HOME menu stays with Resume focused.
+- **Installer.** The installer shows the same state ([lifecycle.md](lifecycle.md#installation)); the automatic pairing is its only way to pair.
+
 ### Controller lost during a game
 
 When any player's controller disappears while the state is Playing, whatever the cause (out of battery, turned off, out of range, unplugged):
@@ -152,7 +162,7 @@ When any player's controller disappears while the state is Playing, whatever the
 2. A T6 Dialog opens over the HOME menu: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
 3. B returns to the HOME menu. HOME resumes the game.
 4. A controller taking the lost slot closes the dialog; the HOME menu stays with Resume focused and the "Controller <n> connected" notice shows.
-5. If no input device remains, the dialog waits. Any controller or keyboard that connects can answer it; the power key still works.
+5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key always works.
 
 Outside Playing (home, settings, the HOME menu), a disconnection is a notice only. Sound: `error` with the dialog.
 
@@ -167,7 +177,7 @@ Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboar
 | Status bar | Controllers (T4, [templates.md](templates.md#frame)) |
 | Left | Title "Pair a controller" or "Pair headphones". Body: "Hold the controller's pairing button until its light flashes quickly." or "Put the headphones in pairing mode." |
 | Right | Section "Controllers found" or "Headphones found"; one row per device, label the device's `Alias`, value its state; under the rows a spinner and "Searching…" in `textTertiary` |
-| Hints | B "Back", A "Pair" |
+| Hints | B "Back", A "Pair"; A is hidden while a row is connecting |
 
 Behaviour:
 
@@ -175,8 +185,10 @@ Behaviour:
 - Rows: devices with `Device1` not yet paired, filtered by `Icon` (`input-gaming`, `input-keyboard`; or `audio-headset`, `audio-headphones`, `audio-card`). Devices whose alias is only an address are hidden. New devices are appended, so rows never move under the focus.
 - A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`. Success returns to the page it came from with the new device focused; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
 - Failure: value "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then press A." Focus stays.
-- `RequestConfirmation`: T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
+- **Gamepads pair without confirmation** ("Just Works", unverified: a gamepad has no display and no keyboard, so BlueZ should ask the agent nothing and the pairing complete on A on its row, or automatically in the [no-controller state](#no-controller) and in first boot step 2). A confirmation never stands between a player and a controller they cannot yet use.
+- `RequestConfirmation`: shown only for a device that can display a code (BlueZ asks for it only then): T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
 - `DisplayPasskey` (keyboards): T6 Dialog "Type <code> on the keyboard, then press Enter.", button "Cancel"; it closes on success.
+- Every pairing dialog focuses Cancel, and B cancels it.
 - `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
 - `RequestAuthorization` from a device not being paired here: rejected. `AuthorizeService`: accepted for trusted devices only.
 - Nothing found after 30 s: the description reads "No controller found yet. Hold the pairing button until the light flashes quickly." The search continues.
@@ -209,7 +221,7 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 | Event | Layer | String | Duration |
 |---|---|---|---|
 | Drive mounted | Nothing opens. The result of the scan is one Info notice, owned by [content.md](content.md#drive-events-notice-layer): games found, nothing found, or an update found | | |
-| Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read." | 6 s |
+| Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read" | 6 s |
 | Drive removed while an import or update screen shows it, before copying starts | The screen closes to the one it opened from; notice, info, `usb` icon | "USB drive removed" | 3 s |
 | Drive removed otherwise | none | | |
 
@@ -227,10 +239,10 @@ Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/l
 | Event | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
 | Crossed into almost full | Notice, warning, `hard_drive` icon | "Storage almost full: <size> left" | 6 s | yes | deferred |
-| Crossed into full | Notice, warning, `hard_drive` icon | "Storage full. Remove games in Settings to free space." | 6 s | yes | deferred |
+| Crossed into full | Notice, warning, `hard_drive` icon | "Storage full: remove games in Settings to free space" | 6 s | yes | deferred |
 | Import that does not fit | T4 Stage of [content.md](content.md#import) | | | | |
-| Save failed for lack of space | Notice, danger, `hard_drive` icon | "Couldn't save <title>: storage is full. Keep the game open and free some space." | 6 s | yes | yes |
-| Save failed, other cause | Notice, danger | "<title> couldn't save." | 6 s | yes | yes |
+| Save failed for lack of space | Notice, danger, `hard_drive` icon | "Couldn't save <title>: storage is full, so keep the game open and free some space" | 6 s | yes | yes |
+| Save failed, other cause | Notice, danger | "<title> couldn't save" | 6 s | yes | yes |
 
 Almost full and full show once per boot and each time free space crosses the threshold downward. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
 

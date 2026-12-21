@@ -10,7 +10,7 @@
 3. **One obvious action.** Every screen has one focused element, and A does the expected thing to it.
 4. **Nothing waits for the user to understand the system.** No loading screen without progress, no error code, no dialog that asks a technical question.
 5. **Console, not desktop** ([AGENTS.md](../../AGENTS.md)): no cursor, no window, no black frame, and HOME always answers (during first boot it opens the HOME menu without Sleep, so the console can always be powered off). The exceptions: HOME does not answer during [boot](lifecycle.md#boot), on the [failure screen](lifecycle.md#unrecoverable-failure) or while the system [shuts down](lifecycle.md#power-off-and-restart); the screen is black while [asleep](lifecycle.md#sleep-and-wake) and during a forced power off.
-6. **One place per setting.** Every setting can be changed in exactly one place in the interface. Any other place may only link to it, with a row that opens that page, and never shows its own control. The hardware keys (volume, brightness, power) are not places of the interface. The setup steps of [first boot](lifecycle.md#first-boot) and of the [installer](lifecycle.md#installation) set a value once, as the initial setup flow, and are not a second place. A status (battery, time in the status bar and in the HOME menu footer) is not a setting. The places:
+6. **One place per setting.** Every setting can be changed in exactly one place in the interface. Any other place may only link to it, with a row that opens that page, and never shows its own control. The hardware keys (volume, brightness, power) are not places of the interface. The setup steps of [first boot](lifecycle.md#first-boot) and of the [installer](lifecycle.md#installation) set a value once, as the initial setup flow, and are not a second place. A status (battery and time in the status bar) is not a setting. The places:
 
    | Setting | Its one place |
    |---|---|
@@ -23,6 +23,12 @@
    | Screen layout of an open two-screen game | HOME menu |
    | Favourite | Game options panel |
    | Sort | Sort and filter panel |
+
+7. **The controller is enough.** Every journey, from first boot to factory reset, completes with a controller alone: no step needs a keyboard, a mouse, a touch screen or another device, and no journey asks for text. A keyboard, where one is connected, is an alternative for the same actions and never the only way. A program that Hearth starts outside its own interface, such as a game or a third-party client, is launched only once its controller path is known. Three exceptions, all outside the interface, are the whole list; other documents refer to it:
+   - (a) Preparing a USB drive on a computer: games, a system update, the installer.
+   - (b) The firmware, before Hearth's first frame, including choosing the boot device for the installer, which uses the device's own key, taken from its manufacturer's documentation ([lifecycle.md](lifecycle.md#installation)).
+   - (c) The power key where no controller can answer: powering the console on, waking it where controller wake is unavailable ([lifecycle.md](lifecycle.md#sleep-and-wake)), the failure screen with no paired controller, the last-resort boot sentence and a forced power off.
+   With no device that can drive the interface, the shell shows the [no-controller state](feedback.md#no-controller), so a console with none says what to do.
 
 ## Screens
 
@@ -46,8 +52,8 @@ Notices (errors, controllers, battery) never take focus; see [Notices](#notices)
 
 From top to bottom, on every output size:
 
-- **Status bar**: connected controllers on the left (one numbered dot each, in player order); battery and time on the right. Battery is hidden on devices without one.
-- **Hero**: the focused game's title in display type, with one line of context under it: the total play time ("Played 12 h 40 min"), preceded by the date of the last session when the game is not suspended ("Yesterday · Played 12 h 40 min"). It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
+- **Status bar**: connected controllers on the left (one `sports_esports` icon, then one numbered dot each, in player order); battery and time on the right. Battery is hidden on devices without one.
+- **Hero**: the focused game's title in display type, with one line of context under it: the total play time ("Played 12 h 40 min"), followed by the date of the last session when the game is not suspended ("Played 31 h 05 min · Yesterday"). Play time always comes first. It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
 - **Recent row**: the suspended game first, with a "Paused" badge, then recently played games by last play date, at most 11, then the Library tile with the game count. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
 - **System row**: round buttons, centred: Library, Import (from M3), Settings. The focused button shows its label beneath.
 - **Hint bar**, bottom right.
@@ -60,43 +66,45 @@ A grid under the status bar, which shows "Library" and the game count instead of
 
 - **Tabs** (L1, R1): All, Favourites, Recently added, Two screens. A tab with no game is hidden; when only "All" remains, the tab bar is hidden. Tabs are collections, never platforms.
 - **Sort and filter** (Y): a T5 Panel; its sections and values are in [content.md](content.md#sort-and-filter).
-- **Grid**: tiles of `libraryTile`, `libraryGapX` apart horizontally and `libraryGapY` vertically, which leaves room for the title (label type, one line, ellipsis) and a caption ("Played 4 h 12 min" or "Never played"). Columns: as many as fit between the `marginX` margins (6 on 16:9 and 16:10). Focused tile: ring only, no growth, so the grid never moves under the focus.
-- **Jump** (L2, R2): by letter or by page, depending on the sort ([content.md](content.md#sort-and-filter)). The letter shows for 600 ms next to the scrollbar.
-- **Empty**: text and one button, no icon: "No games yet", one sentence on importing, the button "How to prepare the drive" opening a help page.
+- **Grid**: tiles of `libraryTile`, `libraryGapX` apart horizontally and `libraryGapY` vertically, which leaves room for the caption of the focused tile: its title (label type, one line, ellipsis) and a caption line ("Played 4 h 12 min" or "Never played"). The caption shows only under the focused tile; other tiles show their art alone. A tile without art keeps its title inside the tile, at the same bottom inset as the title of an art tile, so its caption holds only the play time line. The grid is left-aligned at `marginX`, like the title and the tabs. Columns n = floor((W − 2 × `marginX` + `libraryGapX`) / (`libraryTile` + `libraryGapX`)), which is 7 on 16:9 and 6 on 16:10; the tile width fills the row: (W − 2 × `marginX` − (n − 1) × `libraryGapX`) / n, so `libraryTile` is the minimum width (about 228.6 on 16:9, 240 on 16:10). The header (title, tabs and screen action) is opaque `bgBase` down to `space4` above the first visible row, then a `space4` fade, so nothing of a scrolled row shows between the tabs and the grid. The hint zone below `contentBottom` is opaque `bgBase`, with a `hintFade` fade above it; a [ScrollIndicator](design-system.md#components) shows when the grid overflows. Focused tile: ring only, no growth, so the grid never moves under the focus.
+- **Jump** (L2, R2): by letter when the sort is by name, by page otherwise, so with the default sort (last played) no letter shows ([content.md](content.md#sort-and-filter)). The library's hints are "Options" (menu button), "Back" and "Play", which is the hint limit of three; the jump is not hinted, and its indicator appears when it is used. The letter shows for 600 ms, centred on the grid, over a `bgBase` scrim at 40 % that covers the grid.
+- **Empty**: a T4 Stage with the `usb` icon (`emptyStateIcon`) above the title: "No games yet", one sentence on importing, the button "How to prepare the drive" opening a help page.
 
 ## Journeys
 
 ### Start a game
 
 1. A on a tile that is not the suspended game. If a game is suspended, the confirm dialog opens first (see [Switch games](#switch-games)).
-2. `Launching`: the focused tile keeps its place on home and nothing else moves. The game unit starts at the same time.
+2. `Launching`: the focused tile keeps its place on home and nothing else moves; the row shows no suspended game and no "Paused" badge, because a suspended game is closed before another launches ([Switch games](#switch-games)). The game unit starts at the same time.
 3. When the game maps its first toplevel (`game_mapped`), the shell sends `show_game`; the compositor cross-fades home to game.
-4. Before the spinner shows, B does nothing and HOME is remembered: if pressed, the HOME menu opens as soon as the game maps, so a quick launch is never cancelled by a stray press and HOME still answers. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B or HOME cancels: the game is stopped and home stays.
+4. Before the spinner shows, B does nothing and HOME is remembered: if pressed, the HOME menu opens as soon as the game maps, so a quick launch is never cancelled by a stray press and HOME still answers. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B or HOME cancels: the game is stopped and home stays. While the spinner shows, the only hint is B Cancel.
 5. If the game exits before mapping, the shell returns home with the matching notice ([Notices](#notices)).
 
 Target: under 1 s from A to the game's first frame on a supported device, so the spinner is the exception.
 
 ### The HOME menu
 
-HOME (a short press) opens the HOME menu on every screen except while a game is launching ([Start a game](#start-a-game): remembered before the spinner, cancels the launch after it): in a game, on home, in the library, in Settings, over a panel or a dialog, and during first boot. The device's quick button (`quick`) opens the same menu ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); unverified until the image runs the Steam Deck controller twin). There is no long press of HOME and no second menu. HOME, B or `quick` closes it. It is a T5 Panel from the left (`overlayPanelWidth`) on the primary output. Interaction rules are in [interaction.md](interaction.md#back-and-home).
+HOME (a short press) opens the HOME menu on every screen except while a game is launching ([Start a game](#start-a-game): remembered before the spinner, cancels the launch after it): in a game, on home, in the library, in Settings, over a panel or a dialog, and during first boot. The device's quick button (`quick`) opens the same menu ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); unverified until the image runs the Steam Deck controller twin). There is no long press of HOME and no second menu. HOME, B or `quick` closes it. It is a T5 Panel from the left (`overlayPanelWidth`) on the primary output; its hints show inside the panel and the status bar under it stays, dimmed. Interaction rules are in [interaction.md](interaction.md#back-and-home).
 
 1. **Opening over a game.** The shell maps the HOME menu, then pauses the game as [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml) orders it (`Pause()`, then `FreezeUnit`, after 2 s at most), so HOME answers at once. The compositor dims the game; the panel slides in from the left (`durationBase`, `easingEnter`). Over any other screen, the shell only maps the panel: nothing is paused, and the screen under it stays visible and dimmed.
 2. **Contents**, top to bottom:
 
    | Part | Content | Shown |
    |---|---|---|
-   | Header | The open game's art, title, this session's play time and the total | A game is open (playing or suspended) |
-   | Header | The time and the date | No game is open |
-   | Resume (focused first) | Back to the game | A game is open |
-   | Home | Leaves the game suspended and shows home | A game is open, unless home's recent row is already on screen |
-   | Screen layout | The layouts of [multi-screen.md](multi-screen.md#one-output) (M4) | A two-screen game is open |
-   | Close game (danger) | Opens the close dialog of [Close a game](#close-a-game) | A game is open |
-   | Volume | Slider row, left and right in 5 % steps | Always |
-   | Brightness | Slider row, left and right in 5 % steps | Only on an output with a backlight |
-   | Power | Opens the power menu, a T6 Dialog ([lifecycle.md](lifecycle.md#power-menu)) | Always |
-   | Footer | Battery and time, as status; no setting | Always |
+   | Header | The open game's art (`panelArt`), title, then two caption lines (`captionLine` high, `textSecondary`): "Played 12 h 40 min" and "Session 47 min" | A game is open (playing or suspended) |
+   | Header | The date only ("Monday 21 December"), no time: the status bar shows it | No game is open, and the date is set (not during first boot before its date step) |
+   | Resume (focused first), icon `play_arrow` | Back to the game | A game is open |
+   | Home, icon `home` | Leaves the game suspended and shows home | A game is open, unless home's recent row is already on screen |
+   | Screen layout, icon `vertical_split` | The layouts of [multi-screen.md](multi-screen.md#one-output) (M4) | A two-screen game is open |
+   | Close game (danger), icon `close` | Opens the close dialog of [Close a game](#close-a-game) | A game is open |
+   | Section header "Console" | A [SectionHeader](design-system.md#components) above the rows below, in place of a separator; no header "Game" above the game entries, the game header is the heading | Game entries are above it (a game is open) |
+   | Volume | Level row, icon `volume_up` (`volume_off` when muted), left and right in 5 % steps | Always |
+   | Brightness | Level row, icon `brightness_medium`, left and right in 5 % steps | Only on an output with a backlight |
+   | Power, icon `power_settings_new` | Opens the power menu, a T6 Dialog ([lifecycle.md](lifecycle.md#power-menu)) | Always |
 
-   Focus starts on Resume when a game is open, otherwise on Volume. Volume and Brightness are the only controls of these two values in the interface; the hardware keys also change them and show the [level indicator](feedback.md#volume-and-brightness), which is hidden while this menu is open. During first boot the menu shows Volume, Brightness and Power without Sleep ([lifecycle.md](lifecycle.md#first-boot)).
+   The menu has no footer: the status bar under it shows battery and time.
+
+   Focus starts on Resume when a game is open, otherwise on Volume. Volume and Brightness are the only controls of these two values in the interface; the hardware keys also change them and show the [level indicator](feedback.md#volume-and-brightness), which is hidden while this menu is open. During first boot the menu shows Volume, Brightness and Power, without a "Console" header and, before the date step, without a header at all (the panel starts with its rows); its power menu has no Sleep ([lifecycle.md](lifecycle.md#first-boot)).
 3. **Closing over a game.** Resume, B, HOME or `quick`: the panel slides out (`durationBase`, `easingExit`) while the shell thaws the unit and calls `Resume()`; the menu is unmapped when the slide ends. Over any other screen, closing only unmaps the panel and the game, if one is suspended, stays suspended.
 4. **Resume over another screen.** The shell sends `show_game`, and on the `foreground` event thaws the unit and calls `Resume()`; the menu is unmapped on that event.
 5. **Home.** The shell sends `show_home`; once the `foreground` event confirms home, it unmaps the menu. The game stays paused, first in the recent row, focused.
@@ -119,9 +127,9 @@ Five steps on a T4 Stage, the first at the first screen after an installation or
 
 ### Settings
 
-A navigation column (`settingsNavWidth`) and a content column. Sections: Display, Sound, Controllers, Games, Storage, Language and region, System. Up and down move within a column; right enters content. B returns to the navigation column; left does too, except on a row whose value left adjusts. B from the navigation column returns home.
+A navigation column (`settingsNavWidth`; each section has an icon, see [content.md](content.md#settings)) and a content column whose rows run to W − `marginX`. Sections: Display, Sound, Controllers, Games, Storage, Language and region, System. Up and down move within a column; right enters content. B returns to the navigation column; left does too, except on a row whose value left adjusts. B from the navigation column returns home.
 
-Rows: label on the left, value on the right. Value rows cycle with left and right (the value shows `chevron_left` and `chevron_right` when focused); toggles switch with A; sliders move with left and right in 5 % steps; rows that open a page show a `chevron_right`. A row's description, if any, shows under the list while it is focused. Changes apply immediately: there is no Save.
+Rows: label on the left, value on the right. Value rows cycle with left and right (the value shows `chevron_left` and `chevron_right` when focused); toggles switch with A; sliders move with left and right in 5 % steps; rows that open a page end with a `chevron_right` ([Row](design-system.md#components)). A row's description, if any, shows pinned `descriptionBottom` from the bottom, at the start of the content column, while the row is focused. Changes apply immediately: there is no Save.
 
 ## The game picture
 
@@ -133,20 +141,20 @@ One global setting group, Settings > Display > "Game picture" ([content.md](cont
 
 ## Notices
 
-Notices are drawn on the notice layer, top centre of the primary output, and never take focus. Anatomy, stacking, durations and sounds are specified in [feedback.md](feedback.md#notice-rules). Notices for game exits and the shell's other game events:
+Notices are drawn on the notice layer, top right of the primary output, and never take focus. Anatomy, stacking, durations and sounds are specified in [feedback.md](feedback.md#notice-rules). Notices for game exits and the shell's other game events:
 
 A failure notice is shown only for an exit the shell did not request: a game the player closed or cancelled, even one systemd had to kill after `TimeoutStopSec`, ends silently.
 
 | Event | Text | Duration |
 |---|---|---|
-| Game crashed | "<title> stopped unexpectedly. Your last save is safe." (a save is durable within 5 s of the game writing it, [ADR 0013](../adr/0013-game-saves.md)) | 6 s |
-| Display connection lost (status 6) | "<title> was closed when the display restarted. Its save was kept." | 6 s |
-| Save failed at the end of the game (status 7) | "<title> was closed because its progress couldn't be saved. Storage may be full." | 6 s |
-| Content unreadable | "<title> can't be read. The file may be damaged." | 6 s |
-| Display failure | "<title> couldn't display its picture." | 6 s |
-| Start failed | "<title> couldn't start." | 6 s |
-| Pause or resume failed: the game stopped answering and the shell closed it | "<title> stopped responding and was closed." | 6 s |
-| Close failed: the game is still open | "<title> couldn't be closed." | 6 s |
+| Game crashed | "<title> stopped unexpectedly, and your last save is safe" (a save is durable within 5 s of the game writing it, [ADR 0013](../adr/0013-game-saves.md)) | 6 s |
+| Display connection lost (status 6) | "<title> was closed when the display restarted, and its save was kept" | 6 s |
+| Save failed at the end of the game (status 7) | "<title> was closed because its progress couldn't be saved, perhaps because storage is full" | 6 s |
+| Content unreadable | "<title> can't be read and may be damaged" | 6 s |
+| Display failure | "<title> couldn't display its picture" | 6 s |
+| Start failed | "<title> couldn't start" | 6 s |
+| Pause or resume failed: the game stopped answering and the shell closed it | "<title> stopped responding and was closed" | 6 s |
+| Close failed: the game is still open | "<title> couldn't be closed" | 6 s |
 
 Volume, battery and controller notices are in [feedback.md](feedback.md).
 
@@ -183,17 +191,19 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Playing | HOME or `quick` | HOME menu, Resume focused | map menu; `Pause()`; `FreezeUnit` (after 2 s at most) |
 | Playing | logind `PrepareForSleep(true)` (power key, idle, lid) | HOME menu, Resume focused | map menu; pause; release the sleep inhibitor ([lifecycle.md](lifecycle.md#sleep-and-wake)) |
 | Launching | logind `PrepareForSleep(true)` | Home Recent | stop game; release the sleep inhibitor |
-| Playing | game exited without a request | Home Recent | notice |
+| Playing | game exited without a request | Home Recent, no game suspended | notice |
 | HOME menu, over a game | Resume, B, HOME, `quick` | Playing | thaw, `Resume()`, unmap menu after the slide |
 | HOME menu | Home | Home Recent, game suspended and focused | `show_home`; on `foreground`: unmap menu |
 | HOME menu, over another screen | Resume | Playing | `show_game`; on `foreground`: thaw, `Resume()`, unmap menu |
 | HOME menu | Close game | Confirm (close), over the menu | |
-| HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu | |
+| HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |
 | HOME menu, over another screen | B, HOME, `quick` | the screen it opened from | unmap menu |
 | Home, Library, Settings, First boot, and panels and dialogs over them | HOME or `quick` | HOME menu over the screen | map menu |
-| Any | power key, short press | the same screen until logind announces the sleep | logind `Suspend`; a refusal shows "The console couldn't go to sleep." |
+| Any | power key, short press | the same screen until logind announces the sleep | logind `Suspend`; a refusal shows "The console couldn't go to sleep" |
 | Settings | B from navigation | Home Recent | |
 | First boot | HOME | HOME menu, its power menu without Sleep | |
+| Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the shell's first frame or of waking) | No-controller state, over the screen | over a game: map the HOME menu and pause the game first, as for HOME |
+| No-controller state | a gamepad or keyboard connects | the screen as it was; over a game, the HOME menu with Resume focused | unmap the state |
 
 "HOME menu" in the table is the state `HomeMenu`. HOME over a panel or a dialog opens the menu above it, and closing the menu returns to them; the one exception is a dialog over the HOME menu itself, where HOME closes both and resumes the game when it was in the foreground, or returns to the screen under the menu otherwise.
 

@@ -10,6 +10,8 @@ pub const CATALOG_DIR: &str = "/usr/share/hearth/catalog";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
+    /// The player's data, which game units see only their own part of.
+    pub data: PathBuf,
     /// Engine manifests (`protocols/engine-manifest.md`).
     pub engines: PathBuf,
     /// The game library (`hearth-library`).
@@ -25,6 +27,7 @@ impl Paths {
     /// player data under `data`, normally `/var/lib/hearth`.
     pub fn new(engines: PathBuf, catalog: PathBuf, data: &Path) -> Self {
         Self {
+            data: data.to_owned(),
             engines,
             library: data.join("library"),
             catalog,

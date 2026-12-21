@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::ResultsDir;
-use super::guest::{Credential, RESULTS_MOUNT_TAG};
+use super::guest::{Credential, PAYLOAD_MOUNT_TAG, RESULTS_MOUNT_TAG};
 use super::output::Output;
 use super::twin::Dmi;
 
@@ -97,6 +97,8 @@ pub struct Config<'a> {
     pub cpus: u32,
     pub firmware_code: &'a Path,
     pub results: &'a ResultsDir,
+    /// Directory shared read-only with the guest as its test payload.
+    pub payload: Option<&'a Path>,
     pub dmi: Option<&'a Dmi>,
     pub guest_cid: u32,
     pub outputs: &'a [Output],
@@ -178,6 +180,16 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
             escape(&results.guest().display().to_string())
         ),
     );
+    if let Some(payload) = config.payload {
+        push(
+            "-virtfs",
+            format!(
+                "local,path={},mount_tag={PAYLOAD_MOUNT_TAG},security_model=none,readonly=on,\
+                 id=payload",
+                escape(&payload.display().to_string())
+            ),
+        );
+    }
     if let Some(dmi) = config.dmi {
         push(
             "-smbios",
@@ -279,6 +291,7 @@ mod tests {
             cpus: 2,
             firmware_code: Path::new("/fw/OVMF_CODE.fd"),
             results: &results,
+            payload: Some(Path::new("/out/payload")),
             dmi: Some(&dmi),
             guest_cid: 1234,
             outputs: &outputs,
@@ -321,8 +334,12 @@ mod tests {
         );
         assert_eq!(
             option_values(&args, "-virtfs"),
-            ["local,path=/out/vm/boot/guest,mount_tag=hearth-results,\
-                 security_model=none,id=results"]
+            [
+                "local,path=/out/vm/boot/guest,mount_tag=hearth-results,\
+                 security_model=none,id=results",
+                "local,path=/out/payload,mount_tag=hearth-payload,\
+                 security_model=none,readonly=on,id=payload",
+            ]
         );
         assert_eq!(
             option_values(&args, "-smbios"),
@@ -346,6 +363,7 @@ mod tests {
             cpus: 1,
             firmware_code: Path::new("/fw"),
             results: &results,
+            payload: None,
             dmi: None,
             guest_cid: 3,
             outputs: &[parse("Virtual-1=1280x800")],
@@ -363,6 +381,7 @@ mod tests {
                 "vhost-vsock-pci,guest-cid=3",
             ]
         );
+        assert_eq!(option_values(&args, "-virtfs").len(), 1);
         assert!(
             option_values(&args, "-smbios")
                 .iter()

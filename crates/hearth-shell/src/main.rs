@@ -157,6 +157,8 @@ async fn open(
     let games = blocking::unblock(move || reader.games())
         .await
         .context("cannot read the library")?;
-    let systemd = Games::connect().await.context("cannot reach systemd")?;
+    let systemd = Games::connect(&paths.data)
+        .await
+        .context("cannot reach systemd")?;
     Ok((systemd, store, Library::playable(games, engines)))
 }

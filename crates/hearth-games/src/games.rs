@@ -21,7 +21,9 @@ use zbus::{Connection, OwnedObjectPath};
 use crate::control::{Game1Proxy, SaveError};
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
-use crate::unit::{ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan};
+use crate::unit::{
+    ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan, player_data_is_apart,
+};
 use crate::{Engine, Exit, GameId, PictureSettings, SystemId};
 
 /// Time a cooperative engine has to acknowledge `Pause` or `Resume`.
@@ -84,7 +86,8 @@ pub struct Launch<'a> {
 pub enum Recovered {
     /// The game runs.
     Running(Game),
-    /// The game was frozen: it has been thawed to reconnect, then paused again.
+    /// The game was paused: frozen, or paused by its engine in a unit left thawed. It has
+    /// been paused again, and frozen.
     Paused(Game, PausedSave),
     /// The unit ended while no shell watched it.
     Exited {
@@ -107,18 +110,27 @@ struct Shared {
 }
 
 impl Games {
-    /// Connects to the user's service manager on the session bus.
-    pub async fn connect() -> Result<Self> {
+    /// Connects to the user's service manager on the session bus. `player_data` is the
+    /// directory of the player's data (`/var/lib/hearth` on the console): every game unit sees
+    /// it empty but for its own content and save directory, bound back in. It must be a
+    /// normalized absolute UTF-8 path other than `/`, apart from the runtime directory,
+    /// `/run`, `/dev`, `/proc` and `/sys`; otherwise [`Error::InvalidPath`].
+    pub async fn connect(player_data: &Path) -> Result<Self> {
         let runtime_dir = env::var_os("XDG_RUNTIME_DIR")
             .and_then(|dir| dir.into_string().ok())
             .filter(|dir| Path::new(dir).is_absolute())
             .ok_or(Error::NoRuntimeDir)?;
+        let runtime_dir = runtime_dir.trim_end_matches('/').to_owned();
+        let player_data = absolute_utf8(player_data)?.trim_end_matches('/').to_owned();
+        if !player_data_is_apart(&player_data, &runtime_dir) {
+            return Err(Error::InvalidPath(player_data.into()));
+        }
         let bus = Connection::session().await?;
         let manager = ManagerProxy::new(&bus).await?;
         manager.subscribe().await?;
         Ok(Self(Arc::new(Shared {
             manager,
-            paths: RuntimePaths::new(runtime_dir.trim_end_matches('/').to_owned()),
+            paths: RuntimePaths::new(runtime_dir, player_data),
             exclusive: async_lock::Mutex::new(()),
         })))
     }
@@ -226,8 +238,10 @@ impl Games {
 
     /// Finds the game units left by a previous shell. Units that are starting or stopping
     /// are waited for; ended units are read, then released. A frozen game is thawed for as
-    /// long as it takes to connect to it and ask it to pause, then frozen again. A unit
-    /// that cannot be recovered is stopped.
+    /// long as it takes to connect to it and ask it to pause, then frozen again. A running
+    /// game whose engine reports itself paused, or does not answer, is paused again and
+    /// frozen. Each step has the 2 s cooperation budget, so one unit can take about 6 s. A
+    /// unit that cannot be recovered is stopped.
     pub async fn recover(&self) -> Result<Vec<Recovered>> {
         let _exclusive = self.0.exclusive.lock().await;
         let paths = &self.0.paths;
@@ -272,10 +286,20 @@ impl Games {
         let paths = &self.0.paths;
         Ok(Some(match handle.settle().await? {
             Settled::Exited(exit) => Recovered::Exited { game, engine, exit },
-            Settled::Active if handle.frozen().await? => {
+            Settled::Active => {
                 // A frozen engine cannot accept the control connection.
-                manager.thaw_unit(handle.name.as_str()).await?;
+                let frozen = handle.frozen().await?;
+                if frozen {
+                    manager.thaw_unit(handle.name.as_str()).await?;
+                }
                 let game = Game::attach(handle, game, engine, paths).await?;
+                // A shell that ended between `Pause` and the freeze left the engine paused
+                // in a thawed unit: that game is paused too, as is one whose engine does
+                // not say, which `pause` then freezes whatever the engine does.
+                let paused = frozen || game.engine_paused().await != Some(false);
+                if !paused {
+                    return Ok(Some(Recovered::Running(game)));
+                }
                 match game.pause().await {
                     Ok(save) => Recovered::Paused(game, save),
                     Err(Error::Ended(exit)) => Recovered::Exited {
@@ -286,7 +310,6 @@ impl Games {
                     Err(error) => return Err(error),
                 }
             }
-            Settled::Active => Recovered::Running(Game::attach(handle, game, engine, paths).await?),
         }))
     }
 
@@ -651,6 +674,23 @@ impl Game {
 
     pub fn engine(&self) -> &str {
         &self.0.engine
+    }
+
+    /// Whether the engine reports itself paused, read within the cooperation budget; `None`
+    /// if it did not answer.
+    async fn engine_paused(&self) -> Option<bool> {
+        let budget = async_io::Timer::after(COOPERATION_BUDGET);
+        match future::select(pin!(self.0.control.state()), budget).await {
+            Either::Left((Ok(state), _)) => Some(state == "paused"),
+            Either::Left((Err(error), _)) => {
+                tracing::warn!(unit = %self.0.unit.name, "State failed: {error}");
+                None
+            }
+            Either::Right(_) => {
+                tracing::warn!(unit = %self.0.unit.name, "State not read within {COOPERATION_BUDGET:?}");
+                None
+            }
+        }
     }
 
     pub async fn state(&self) -> Result<GameState> {

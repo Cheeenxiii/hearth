@@ -56,7 +56,9 @@ impl Target {
 }
 
 /// The targets present on this machine, and the files planted to serve as targets.
-fn sandbox_targets() -> anyhow::Result<(Vec<Target>, Vec<tempfile::NamedTempFile>)> {
+fn sandbox_targets(
+    player_data: &Path,
+) -> anyhow::Result<(Vec<Target>, Vec<tempfile::NamedTempFile>)> {
     let runtime_dir = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap_or_default());
     let home = PathBuf::from(env::var_os("HOME").unwrap_or_default());
     let planted = vec![
@@ -69,6 +71,10 @@ fn sandbox_targets() -> anyhow::Result<(Vec<Target>, Vec<tempfile::NamedTempFile
         tempfile::Builder::new()
             .prefix(".hearth-games-planted-")
             .tempfile_in(&home)?,
+        // Stands for another game's save and the library database.
+        tempfile::Builder::new()
+            .prefix("hearth-games-planted-")
+            .tempfile_in(player_data)?,
     ];
     // Another process's root directory is the way around mount namespaces: this one's,
     // and the user service manager's.
@@ -154,6 +160,15 @@ trait Service {
     fn control_group(&self) -> zbus::Result<String>;
 }
 
+#[proxy(
+    interface = "org.hearth.Game1",
+    default_service = "org.hearth.Game1",
+    default_path = "/org/hearth/Game1"
+)]
+trait Game1 {
+    fn pause(&self) -> zbus::Result<()>;
+}
+
 type Outcome = Result<(), String>;
 
 fn fail(detail: impl Display) -> String {
@@ -165,8 +180,9 @@ struct Run {
     games: Games,
     bus: Connection,
     exe: PathBuf,
-    /// Under `$HOME`, like the shell's content and saves, so the sandbox has to bind them
-    /// back into the home directory it hides.
+    /// Inside the player data, like the shell's content and saves, so the sandbox has to
+    /// bind them back into the directory it hides.
+    player_data: PathBuf,
     root: PathBuf,
     _owned_root: Option<tempfile::TempDir>,
     content: PathBuf,
@@ -181,13 +197,12 @@ struct Run {
     blocked: usize,
 }
 
-pub fn run() -> anyhow::Result<bool> {
+pub fn run(player_data: PathBuf) -> anyhow::Result<bool> {
     zbus::block_on(async {
-        let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME unset"))?);
         let root = tempfile::Builder::new()
-            .prefix(".hearth-games-")
-            .tempdir_in(home)?;
-        let mut run = Run::new(root.path().to_owned(), Some(root), true).await?;
+            .prefix("hearth-games-")
+            .tempdir_in(&player_data)?;
+        let mut run = Run::new(player_data, root.path().to_owned(), Some(root), true).await?;
         run.cooperative().await;
         run.uncooperative().await;
         run.stubborn().await;
@@ -205,9 +220,13 @@ pub fn run() -> anyhow::Result<bool> {
 
 /// Starts one game under `root` and exits without running any destructor, like a
 /// crashing shell.
-pub fn start_and_leave(root: PathBuf, options: Vec<String>) -> anyhow::Result<bool> {
+pub fn start_and_leave(
+    player_data: PathBuf,
+    root: PathBuf,
+    options: Vec<String>,
+) -> anyhow::Result<bool> {
     zbus::block_on(async {
-        let mut run = Run::new(root, None, false).await?;
+        let mut run = Run::new(player_data, root, None, false).await?;
         let options: Vec<_> = options.iter().map(String::as_str).collect();
         let game = run.start(&options).await?;
         println!("{}", game.unit());
@@ -219,11 +238,12 @@ impl Run {
     /// `probe_sandbox` plants the files the sandbox must hide and lists what the probe
     /// engine checks; a run that leaves through `process::exit` does without.
     async fn new(
+        player_data: PathBuf,
         root: PathBuf,
         owned_root: Option<tempfile::TempDir>,
         probe_sandbox: bool,
     ) -> anyhow::Result<Self> {
-        let games = Games::connect().await?;
+        let games = Games::connect(&player_data).await?;
         let bus = Connection::session().await?;
         let exe = env::current_exe()?;
         let content = root.join("game.gba");
@@ -232,7 +252,7 @@ impl Run {
         }
         let game = GameId::of_file(&content)?;
         let (targets, planted) = if probe_sandbox {
-            sandbox_targets()?
+            sandbox_targets(&player_data)?
         } else {
             (Vec::new(), Vec::new())
         };
@@ -240,6 +260,7 @@ impl Run {
             games,
             bus,
             exe,
+            player_data,
             root,
             _owned_root: owned_root,
             content,
@@ -654,6 +675,7 @@ impl Run {
     fn start_elsewhere(&self, options: &[&str]) -> Result<String, String> {
         let output = Command::new(&self.exe)
             .arg("start-and-leave")
+            .arg(&self.player_data)
             .arg(&self.root)
             .args(options)
             .stderr(Stdio::inherit())
@@ -702,6 +724,19 @@ impl Run {
         }
         .await;
         self.record("recover-frozen", frozen);
+        self.clean_up();
+
+        let paused = async {
+            let unit = self.start_elsewhere(&[])?;
+            // As a shell that ended between `Pause` and the freeze leaves it.
+            pause_engine(&unit).await?;
+            let recover = self.recover_single(&unit, Some(PausedSave::Written));
+            let game = within(Duration::from_secs(5), recover).await??;
+            self.expect_state(&game, GameState::Frozen).await?;
+            self.stop_normally(&game).await
+        }
+        .await;
+        self.record("recover-paused", paused);
         self.clean_up();
 
         let save_failed = async {
@@ -822,4 +857,23 @@ async fn wait_save(
             _ => {}
         }
     }
+}
+
+/// Calls `Pause` on the engine of `unit` over its control socket, without freezing it.
+async fn pause_engine(unit: &str) -> Outcome {
+    let socket = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap_or_default())
+        .join(unit)
+        .join("game.sock");
+    let stream = UnixStream::connect(&socket).map_err(fail)?;
+    let connection = zbus::connection::Builder::unix_stream(stream)
+        .p2p()
+        .build()
+        .await
+        .map_err(fail)?;
+    Game1Proxy::new(&connection)
+        .await
+        .map_err(fail)?
+        .pause()
+        .await
+        .map_err(fail)
 }

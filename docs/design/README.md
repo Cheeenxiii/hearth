@@ -7,7 +7,7 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 | [experience.md](experience.md) | Principles (including the one place of each setting), screens, the HOME menu, user journeys, every visible state and transition |
 | [interaction.md](interaction.md) | Controller actions, focus model, navigation repeat, Back and the HOME menu on each screen |
 | [design-system.md](design-system.md) | Colour, type, spacing, components, motion, sound, accessibility; the names of the `Hearth.Design` QML tokens (M1) |
-| [templates.md](templates.md) | The seven screen templates and three layers every screen is built from |
+| [templates.md](templates.md) | The seven screen templates and four layers every screen is built from |
 | [assets.md](assets.md) | Third-party typeface, icons, button glyphs and sounds, with sources and licences |
 | [multi-screen.md](multi-screen.md) | Secondary outputs, two-screen games, layouts |
 | [inventory.md](inventory.md) | Every visible and audible moment, with its template and the document that specifies it |
@@ -32,3 +32,4 @@ Each needs a decision outside the shell before the feature it blocks:
 7. **Atomic saves** (M1). The crash notice promises the last save is intact. Decided in [ADR 0013](../adr/0013-game-saves.md): `hearth-emu` keeps two generations, each written, synced and renamed into place, durable within 5 s of the game writing it and before `Pause()` returns.
 8. **Boot splash before the compositor.** Decided in [ADR 0014](../adr/0014-no-splash-before-the-compositor.md): nothing draws before the compositor or after it. The firmware's picture or a dark screen shows until the compositor's first frame, a flat `bgBase`; the wordmark arrives with the shell's boot scene.
 9. **Text drawn without the shell.** Decided in [ADR 0015](../adr/0015-text-is-a-client-surface.md): the compositor draws no text. The shell's first frame is the boot scene, the compositor keeps the shell's last frame while none is bound, a separate recovery client shows the failure screens, and Plymouth shows one English sentence when no session can start. [lifecycle.md](lifecycle.md#unrecoverable-failure) and [technical-needs.md](technical-needs.md#failure-screen) follow that record.
+10. **On-screen keyboard.** Needed by the first journey that asks for text (accounts, Wi-Fi, developer mode under [ADR 0020](../adr/0020-offline-first-and-player-engines.md)); no journey asks for text today ([principle 7](experience.md#principles)).

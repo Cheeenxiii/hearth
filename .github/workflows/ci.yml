@@ -94,7 +94,9 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          /usr/local/libexec/hearth-games-systemd level2
+          # Stands for /var/lib/hearth, which game units see empty but for their own files.
+          sudo install -d --owner="$USER" /var/lib/hearth-games-check
+          /usr/local/libexec/hearth-games-systemd level2 /var/lib/hearth-games-check
       - name: Show the journal of the game units
         if: failure()
         run: |

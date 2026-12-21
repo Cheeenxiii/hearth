@@ -1,31 +1,31 @@
 # Content and settings
 
-Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 ("1.4 GB", "384 KB"). Durations follow experience.md ("12 h 40 min"). Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one.
+Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 ("1.4 GB", "384 KB"). Durations are written in hours and minutes with a space around the unit, the minutes after an hour in two digits: "12 h 40 min", "1 h 02 min", and "47 min" under an hour. This is the only duration format in the interface. In a string, ">" between names of a settings path ("Settings > Display") is drawn as an inline `chevron_right` icon. Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one. Where a date is the subject of a header, it is written in full with the weekday: "Monday 21 December".
 
 Shared rules:
 
-- **Settings pages.** A row with a chevron (`chevron_right`) opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type. B returns to the row that opened it. HOME opens the HOME menu from every screen in this document ([interaction.md](interaction.md#back-and-home)), the controller test included (HOME is not tested).
+- **Settings pages.** A row ending with `chevron_right` opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type at `contentTop`, its rows from `contentTop` + `headingLine` + `space4`. B returns to the row that opened it. HOME opens the HOME menu from every screen in this document ([interaction.md](interaction.md#back-and-home)), the controller test included (HOME is not tested; see [Controller page](#controller-page)).
 - **Read-only rows** (a label and a value) are not focusable. A column whose rows are all read-only keeps focus in the navigation column; right does nothing there and plays the boundary sound.
 - **Unavailable rows are hidden**, never disabled ([templates.md](templates.md#rules)): a row exists only when its value or action applies on this device (no audio output choice with a single output, no Brightness row in the HOME menu without a backlight).
-- **Lists** longer than the column scroll as in [interaction.md](interaction.md#focus); no scrollbar in T3 and T4.
+- **Lists** longer than the column scroll as in [interaction.md](interaction.md#focus); no scrollbar in T3 and T4, except the import list, which shows the [ScrollIndicator](design-system.md#components). A list that scrolls under the hint bar (the import list) has a `hintFade` fade above it; one that scrolls under a panel's hints (sort and filter) has a `panelFade` fade above them. A panel scrolls by whole rows ([Panel](design-system.md#components)).
 
 ## Game options
 
-T5 Panel from the left (`overlayPanelWidth`), opened with ≡ on a game tile in the recent row or the library grid; not on the Library tile. The screen under it stays visible; its hint bar is replaced by the panel's.
+T5 Panel from the left (`overlayPanelWidth`), opened with ≡ on a game tile in the recent row or the library grid; not on the Library tile. The screen under it stays visible; its hint bar is hidden and the panel's hints show inside the panel, bottom left.
 
-Header: art (`dialogArt`), title in heading type, "Played <duration>" or "Never played", then "Last played <date>" when played. No platform.
+Header: art (`panelArt`), title in heading type, then two caption lines (`captionLine` high, `textSecondary`), play time first: "Played <duration>" and "Last played <date>" ("Played 31 h 05 min", "Last played 28 November"), or the single line "Never played". No platform.
 
-Entries, top to bottom:
+Entries are navigation entries with icons from the [icon table](design-system.md#icons), top to bottom:
 
 | Game state | Entries | Milestone |
 |---|---|---|
-| Suspended (paused) | Resume · Favourite · Game details › · separator · Close game (danger) | M1 (Resume, Close game); M3 (others) |
-| Not running, nothing suspended | Play · Favourite · Game details › · separator · Remove game (danger) | M1 (Play); M3 (others) |
-| Not running, another game suspended | Play · Favourite · Game details › · separator · Remove game (danger) | as above |
+| Suspended (paused) | Resume `play_arrow` · Favourite `star` · Game details `info` with `chevron_right` · Close game `close` (danger), after a `space4` gap | M1 (Resume, Close game); M3 (others) |
+| Not running, nothing suspended | Play `play_arrow` · Favourite `star` · Game details `info` with `chevron_right` · Remove game `delete` (danger), after a `space4` gap | M1 (Play); M3 (others) |
+| Not running, another game suspended | Play `play_arrow` · Favourite `star` · Game details `info` with `chevron_right` · Remove game `delete` (danger), after a `space4` gap | as above |
 
 - **Resume** and **Play** do what A does on the tile ([experience.md](experience.md#journeys)); Play on a game while another is suspended opens the switch dialog.
 - **Favourite**: a toggle row; A switches it, the panel stays open, the Favourites tab appears or disappears behind it. Stored in the library database. M3.
-- **Game details** opens [Game details](#game-details); B there returns to this panel with the row focused.
+- **Game details**, the only row with `chevron_right`, opens [Game details](#game-details); B there returns to this panel with the row focused.
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is absent while the game is suspended: a running game is closed first.
 
@@ -33,18 +33,18 @@ Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile
 
 ## Sort and filter
 
-T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3.
+T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3. Each section header shows the current value as a caption ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled.
 
 | Section | Rows | Control | Default |
 |---|---|---|---|
-| Sort by | Last played · Name · Play time | One choice; check mark on the chosen row; A chooses | Last played |
-| Filter | Never played | Toggle | Off |
-| Original platform | All · then one row per platform that has at least one game, in alphabetical order | One choice; check mark | All |
-| — | Reset (after a separator) | A restores the defaults; shown only when a value differs from its default | — |
+| Sort by | Last played · Name · Play time | One choice; A chooses | Last played |
+| Filter | Never played | Toggle row; A switches | Off |
+| Original platform | All · then one row per platform that has at least one game, in alphabetical order | One choice | All |
+| — | Reset (last, after the sections) | A restores the defaults; shown only when a value differs from its default | — |
 
 - The original platform section exists only when the library holds games of two platforms or more. It is the last section and the only place outside game details where platform names appear ([experience.md](experience.md#principles)). Names are the plain product names of the system table, translated where the product had a regional name (unverified: list of names and the regional rule, such as "Mega Drive" or "Genesis", needs a decision).
 - Changes apply at once; the grid updates behind the panel without moving the focused game if it is still shown, otherwise focus goes to the first tile.
-- Footer: "<n> games shown".
+- The count "<n> games shown" is a caption line at the end of the list, after the last section and Reset.
 - The status bar count reads "<n> of <total> games" while a filter is active, "<total> games" otherwise.
 - The sort persists across restarts (shell settings). Filters reset when the player leaves the library.
 - Jump (L2, R2) moves by letter when sorted by name, by page otherwise.
@@ -54,11 +54,11 @@ Hints: B Close, A Choose. Back: B closes the panel. HOME: the HOME menu over the
 
 ## Game details
 
-T3 List. Status bar title: "Game details". Opened from game options. M3.
+T3 List without a navigation column. Status bar title: "Game details". Opened from game options. M3.
 
-Navigation column: **Information**, **Manage**.
+Two columns. The left column runs from `marginX` to the horizontal centre and holds, top to bottom, a header block (the title in title type, laid out in its own direction, the text starting at the same x as the row text, `marginX` + `rowPadding`), the information rows (read-only, not focusable), then the manage rows. All rows are `rowHeight` high. On the right, the game's art is shown large in its own aspect ratio, radius `radiusLarge`, from x = W / 2 + `space5` to W − `marginX`, its top at `contentTop`; a game without art gets the flat key-colour tile of [GameTile](design-system.md#components) at the same size. There is no Play row: Play is in [game options](#game-options).
 
-**Information** (read-only rows; focus stays in the navigation column). The content column starts with T3's content header line: the art (`dialogArt`) and the title in title type, laid out in the title's own direction:
+**Information** rows:
 
 | Row | Value | Absent when |
 |---|---|---|
@@ -71,9 +71,9 @@ Navigation column: **Information**, **Manage**.
 
 "Save" is the game's own save, kept by game id; save states do not exist before beta.
 
-**Manage**: Remove game (danger row, absent while the game is suspended). Favourite is set only in [game options](#game-options). Remove opens [Remove a game](#remove-a-game); after removal, B leads back to the screen under the panel, focus following [stable focus](interaction.md#focus).
+**Manage rows** (navigation entries with icons; focus starts on the first): Remove game `delete` (danger row, absent while the game is suspended). With no manage row the page has nothing focusable and B returns to game options. Favourite is set only in [game options](#game-options). Remove opens [Remove a game](#remove-a-game); after removal, B leads back to the screen under the panel, focus following [stable focus](interaction.md#focus).
 
-Hints: B Back; A Choose on the Manage row. Back: content column to navigation column; navigation column to game options.
+Hints: B Back; A Choose on a manage row. Back: B returns to game options with the row focused.
 
 ## Import
 
@@ -85,15 +85,17 @@ Entry points: Home > Import (system row), Settings > Games > Import games. Inser
 
 | Event | Text | Duration |
 |---|---|---|
-| Drive inserted, games found | "USB drive connected: <n> games to import from Home" | 6 s |
-| Drive inserted, nothing importable | "USB drive connected. No games found on it." | 6 s |
-| Drive inserted, update newer than the running version found | "Version <v> is on the USB drive. Install it from Settings > System." ([update](lifecycle.md#update)) | 6 s |
+| Drive inserted, games found | "USB drive connected · <n> games to import" | 6 s |
+| Drive inserted, nothing importable | "USB drive connected · no games found" | 6 s |
+| Drive inserted, update newer than the running version found | "Version <v> is on the USB drive, ready to install from Settings > System" ([update](lifecycle.md#update)) | 6 s |
 | Drive removed during a copy, import not on screen | "USB drive removed · <n> of <total> games imported" | 6 s |
 | Copy finished, import not on screen | "<n> games imported" (followed by "· <k> not imported" when some failed) | 6 s |
 
 All are Info notices with the `usb` icon ([feedback.md](feedback.md#notice-rules)). Whatever is on screen, a drive opens nothing: the player goes to Home > Import or Settings. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
 
 ### States
+
+The states "No drive", "Unreadable drive" and "Nothing found" are empty states: the `usb` icon (`emptyStateIcon`, `textSecondary`) above the title.
 
 | State | Title | Body | Control group | Hints |
 |---|---|---|---|---|
@@ -103,9 +105,9 @@ All are Info notices with the `usb` icon ([feedback.md](feedback.md#notice-rules
 | Nothing found | "No games found" | "Hearth looks for games anywhere on the drive." | Button "How to prepare the drive" | B Back, A Open |
 | Several drives | "Choose a USB drive" | "Several USB drives are connected." | One row per drive: its label (or "USB drive" without one), value its size | B Back, A Choose |
 | Choose (step 1) | "<n> new games" | "On the USB drive “<label>”. Choose the games to copy to the console." then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, title left, size and a toggle right; games already on the console last, toggle off, value "Already on the console" | B Back, A Import / A Choose |
-| Not enough space | as Choose | Body adds, in `warning` with the `warning` icon: "Not enough space: <size> needed, <size> free. Turn off some games, or remove games from the console." | The button is replaced by a row "Manage storage" › | B Back, A Open |
-| Copy (step 2) | "Importing games" | "Leave the drive plugged in until the end. You can go back home and play while games are copied." | Title of the game being copied (heading), "Game <i> of <k>", progress bar for the whole import, "<size> of <size>" and, after 5 s of copying, "About <duration>" from the measured rate; button "Stop importing" | B Home, A Stop |
-| Done (step 3) | "<n> games imported" (or "No games imported") | "They are in your library. You can unplug the USB drive." | Button "Go to library" (focused); row "Already on the console" with "<n> games" when any; section "Not imported": one row per file, its file name left (ellipsis in the middle), the reason right | B Home, A Open |
+| Not enough space | as Choose | Body adds, in `warning` with the `warning` icon: "Not enough space: <size> needed, <size> free. Turn off some games, or remove games from the console." | The button is replaced by a row "Manage storage" `chevron_right` | B Back, A Open |
+| Copy (step 2) | "Importing games" | "Leave the drive plugged in until the end. You can go back home and play while games are copied." | Title of the game being copied (heading), "Game <i> of <k>", progress bar for the whole import, then one line: "<percent> % · <size> of <size>" at the start and, after 5 s of copying, "About <duration>" at the end, from the measured rate (for example "42 % · 540 MB of 1.3 GB", "About 2 min"); button "Stop importing" | B Home, A Stop |
+| Done (step 3) | "<n> games imported" (or "No games imported") | "They are in your library. You can unplug the drive." | Button "Go to library" (focused); row "Already on the console" with "<n> games" when any; section "Not imported": one row per file, its file name left (ellipsis in the middle), the reason right | B Home, A Open |
 | Drive removed | "The USB drive was removed" | "<n> of <k> games were imported. Plug the drive back in to import the rest." | Button "Go to library" | B Home, A Open |
 | Storage full | "Storage is full" | "<n> of <k> games were imported. Remove games to make room." | Buttons "Manage storage", "Go to library" | B Home, A Open |
 
@@ -122,7 +124,7 @@ All are Info notices with the `usb` icon ([feedback.md](feedback.md#notice-rules
 | Read error on the drive | "Couldn't be read" |
 | Storage filled during the copy | "Not enough space" |
 
-- **Stop importing** opens a T6 dialog: "Stop importing?", "Games already copied stay in your library.", buttons Cancel (focused), Stop. Stop discards the game being copied and shows Done.
+- **Stop importing** never stops at once: it opens a T6 dialog, "Stop importing?", "Games already copied stay in your library.", buttons Cancel (focused), Stop. Stop discards the game being copied and shows Done.
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. Plugging the drive back in returns to Choose, where the imported games are now "Already on the console".
 - **Leaving during the copy**: B goes home; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
 - **Back**: B from No drive, Reading, Choose and the error states returns to the screen Import was opened from; B from Copy, Done and Drive removed goes home. HOME opens the HOME menu.
@@ -144,7 +146,7 @@ T6 Dialog over the panel or page that opened it. M3.
 - Art, title "Remove <title>?", subtitle the size on the console.
 - Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again."
 - Buttons: Cancel (focused), Remove (label in `danger`).
-- Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog and the panel close; the tile disappears and focus follows [stable focus](interaction.md#focus). No notice on success; on failure: notice "<title> couldn't be removed." 6 s.
+- Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog and the panel close; the tile disappears and focus follows [stable focus](interaction.md#focus). No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
 - Not offered for a suspended game.
 - Back: B or Cancel returns to the panel or page with "Remove game" focused.
 
@@ -152,13 +154,13 @@ Saves of removed games are listed in [Storage](#storage) ("Saves without a game"
 
 ## Settings
 
-T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). Every value applies immediately. Volume and brightness are not here: they are set in the [HOME menu](experience.md#the-home-menu). Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Rows marked † appear only when the condition in their description holds.
+T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). The navigation column lists the sections with their icons: Display `tv`, Sound `volume_up`, Controllers `sports_esports`, Games `grid_view`, Storage `hard_drive`, Language and region `language`, System `settings`. Every value applies immediately. Volume and brightness are not here: they are set in the [HOME menu](experience.md#the-home-menu). Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Rows marked † appear only when the condition in their description holds.
 
 ### Display
 
 | Row | Control and values | Default | Description under the row | Milestone | Owner |
 |---|---|---|---|---|---|
-| Interface size | Standard, Large, Larger | Standard | "Makes text and controls larger on every screen." | M1 | shell (`uiScale`) |
+| Interface size | Standard, Large, Larger | Standard | "Makes text and controls larger on all screens." | M1 | shell (`uiScale`) |
 | Screen off after | 1 min, 2 min, 5 min, 10 min, 30 min, Never | 5 min | "The screen dims, then turns off when the console isn't used. Any button wakes it." | M1 | shell, [lifecycle.md](lifecycle.md#idle) |
 | Sleep after † | 10 min, 30 min, 1 h, Never | 30 min | "The console goes to sleep when it isn't used. A paused game stays paused." (hidden where the device cannot sleep) | M1 | shell, lifecycle.md |
 | *Game picture* (section) | | | | | |
@@ -166,7 +168,7 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 | Around the picture | Black bars, Blurred picture | Black bars | "What fills the screen around the picture when its shape differs from the screen's." | M1 polish | as above |
 | Fill the screen | Toggle | Off | "Stretches the picture to the whole screen." | M1 polish | as above |
 | *Screens* (section) † | | | | | |
-| Screen arrangement › | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown with two outputs | M4 | compositor |
+| Screen arrangement `chevron_right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown with two outputs | M4 | compositor |
 
 The three "Game picture" settings are global; the picture itself is described in [experience.md](experience.md#the-game-picture).
 
@@ -181,12 +183,12 @@ The three "Game picture" settings are global; the picture itself is described in
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| *Connected* (section) | One row per controller: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), › | — | "Test its buttons." | M1 | InputPlumber (name, player order), UPower (battery) |
+| *Connected* (section) | One row per controller: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `chevron_right` | — | "Test its buttons." | M1 | InputPlumber (name, player order), UPower (battery) |
 | No controller | Read-only text "No controller connected." | — | — | M1 | — |
-| Button layout › | Page | — | "Which button does what in menus." | M1 | — |
+| Button layout `chevron_right` | Page | — | "Which button does what in menus." | M1 | — |
 | Vibration | Toggle | On | "Lets games make controllers vibrate." | M3, unverified ([technical-needs.md](technical-needs.md#rumble)) | shell; game host |
 | Change player order † | Opens [Change player order](#change-player-order); shown with two controllers or more | — | "Choose which controller is player 1, 2 and so on." | M3, unverified ([technical-needs.md](technical-needs.md#player-order-request)) | compositor |
-| Pair a controller › | Page, [feedback.md](feedback.md#bluetooth-pairing) | — | — | M5 | BlueZ |
+| Pair a controller `chevron_right` | Page, [feedback.md](feedback.md#bluetooth-pairing) | — | — | M5 | BlueZ |
 
 See [Controller pages](#controller-pages) for the controller page and button layout.
 
@@ -194,8 +196,8 @@ See [Controller pages](#controller-pages) for the controller page and button lay
 
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
-| Import games › | Opens [Import](#import) | "Copy games from a USB drive." | M3 | shell |
-| How to prepare a USB drive › | Opens [Import help](#import-help) | — | M3 | shell |
+| Import games `chevron_right` | Opens [Import](#import) | "Copy games from a USB drive." | M3 | shell |
+| How to prepare a USB drive `chevron_right` | Opens [Import help](#import-help) | — | M3 | shell |
 
 ### Storage section
 
@@ -205,9 +207,9 @@ See [Storage](#storage). M3.
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| Language › | Page: one row per shipped translation, each written in itself, check mark on the current one | English until first boot exists (M5), then the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
-| Time zone › | Page: regions, then cities with their current offset ("Paris · UTC+1"), the cities of the current language first | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
-| Date and time › | Page: the date and time editor specified in [first boot step 3](lifecycle.md#first-boot) | — | "The console has no network, so the clock is set here." | M3 | systemd-timedated `SetTime` |
+| Language `chevron_right` | Page: one row per shipped translation, each written in itself, `check` on the right of the current one | English until first boot exists (M5), then the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
+| Time zone `chevron_right` | Page: regions, then cities with their current offset ("Paris · UTC+1"), the cities of the current language first | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
+| Date and time `chevron_right` | Page: the date and time editor specified in [first boot step 3](lifecycle.md#first-boot) | — | "The console has no network, so the clock is set here." | M3 | systemd-timedated `SetTime` |
 | Time format | 24-hour, 12-hour | from the language | — | M3 | shell |
 
 Each page in this section returns to its row with B; choosing a row in a list page (language, time zone) applies it and returns. The interface changes language at once, without a restart.
@@ -217,14 +219,14 @@ Each page in this section returns to its row with B; choosing a row in a list pa
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
 | *Accessibility* (section) | | | | |
-| Interface size › | Opens [Display](#display) at its "Interface size" row; the setting lives only there | — | M1 | shell |
+| Interface size `chevron_right` | Opens [Display](#display) at its "Interface size" row; the setting lives only there | — | M1 | shell |
 | Reduced motion | Toggle, off | "Replaces slides with short fades." | M1 | shell |
 | *Software* (section) | | | | |
-| System update › | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one | "Update from a USB drive." | M2 | systemd-sysupdate |
-| Install on this device › † | Page, [lifecycle.md](lifecycle.md#installation) | shown when running from a USB drive | M2 | `hearth-install@` |
-| About › | [About](#about) | — | M1 | — |
+| System update `chevron_right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one | "Update from a USB drive." | M2 | systemd-sysupdate |
+| Install on this device `chevron_right` † | Page, [lifecycle.md](lifecycle.md#installation) | shown when running from a USB drive | M2 | `hearth-install@` |
+| About `chevron_right` | [About](#about) | — | M1 | — |
 | *Reset* (section) | | | | |
-| Factory reset › | Page, [lifecycle.md](lifecycle.md#factory-reset), danger row | "Deletes games, saves and settings." | M2 | `/var` reset |
+| Factory reset `chevron_right` | Page, [lifecycle.md](lifecycle.md#factory-reset), danger row | "Deletes games, saves and settings." | M2 | `/var` reset |
 
 ## Controller pages
 
@@ -232,21 +234,19 @@ Pages of Settings > Controllers. T3. M1.
 
 ### Controller page
 
-Opened from a controller row. Heading "Controller <n> · Test buttons". Content, top to bottom, start-aligned in the content column:
+Opened from a controller row. Heading "Controller <n> · Test buttons", in heading type. Content, top to bottom, start-aligned in the content column:
 
 - A wrapping line of [ButtonGlyph](design-system.md#components) images, one for every button: D-pad up, down, left and right; A, B, X, Y; L, R, L3, R3; menu; view. Each is shown at rest in `bgElevated` with `textSecondary`, and lit (`focusFill`) while held.
-- Rows "L2" and "R2", each with a ProgressBar without percentage and the value in percent.
+- Rows "L2" and "R2", each with a ProgressBar without percentage, `controlTrack` wide, and the value in percent in a `sliderValueWidth` box, right-aligned, in tabular figures.
 - Rows "Left stick" and "Right stick", with the values "X <n> · Y <n>" in tabular figures.
-- A line with the controller's name and battery.
+- A caption line `space4` under the last row: "<controller name> · <battery>" ("8BitDo Pro 2 · 80 %").
 
 Description: "Press buttons and move the sticks: each value changes when the controller reports it."
 
 - Only events of this controller change the page; other controllers keep navigating.
-- B leaves (pressing it proves it works) and returns to the controller row. HOME opens the HOME menu. Every other button only lights its glyph.
+- B leaves (pressing it proves it works) and returns to the controller row. The hints are "HOME Menu" and "B Back", in that order (primary action last). For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
 - Controller disconnected while open: the page returns to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
 - Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until then the page is not shipped.
-
-Hints: B Back.
 
 ### Change player order
 
@@ -264,7 +264,7 @@ Heading "Button layout". Content: each button's [ButtonGlyph](design-system.md#c
 | Menu | "Options of the selected game" |
 | Home | "Open the HOME menu." |
 | L, R | "Previous and next tab" |
-| L2, R2 | "Jump by letter or page in the library" |
+| L2, R2 | "Jump by letter or by page in the library" |
 
 Unverified: this page restates [interaction.md](interaction.md#button-glyphs), and must change with open question 1 of [README.md](README.md#open-questions) (the glyph set for the controller family).
 
@@ -276,12 +276,12 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 | Row | Value | Action |
 |---|---|---|
-| (header line) | "<used> used of <total>", then a [ProgressBar](design-system.md#components) without percentage for used space | — |
-| Games › | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game); description "Games, largest first. Choose one to remove it." |
+| Games `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game); description "Games, largest first. Choose one to remove it." |
 | Saves | size | read-only |
-| Saves without a game › † | "<n> · <size>" (shown when any) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete |
+| Saves without a game `chevron_right` † | "<n> saves · <size>" (shown when any) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |
 | Free space | size | read-only |
+| (usage bar) | "<used> used of <total>" and a [ProgressBar](design-system.md#components) without percentage for used space, under the last row, so the first row sits at the same y as the first navigation row | — |
 
 - While sizes are measured, values read "Calculating…"; the bar appears with the first measurement. The page never blocks.
 - **Almost full** (threshold in [feedback.md](feedback.md#storage)): a line in `warning` with the `warning` icon under the bar, "Storage is almost full. Remove games you no longer play." Full: "Storage is full. Games can't save until you make room." (unverified: what a game does when its save write fails needs a game host answer).
@@ -302,10 +302,10 @@ Settings > System > About. T3. M1.
 
 Section "Legal information":
 
-- **Legal notices ›**: a text page with Hearth's copyright, warranty disclaimer and the statement that product names belong to their owners and that Hearth is not affiliated with them. Text to be written by the project owner (unverified).
-- **Open-source licences ›** (description "The licence text of each open-source component of the console."): a list of every component of the image, name left, licence identifier right ("Qt · LGPL-3.0-only"), alphabetical; L2 and R2 jump by letter. A opens the component's licence text.
+- **Legal notices** `chevron_right`: a text page with Hearth's copyright, warranty disclaimer and the statement that product names belong to their owners and that Hearth is not affiliated with them. Text to be written by the project owner (unverified).
+- **Open-source licences** `chevron_right` (description "The licence text of each open-source component of the console."): a list of every component of the image, name left, licence identifier right ("Qt · LGPL-3.0-only"), alphabetical; L2 and R2 jump by letter. A opens the component's licence text.
 
-Text pages (legal notices, a licence): body type, at most `readingWidth` wide, in the content column. Up and down scroll by one line with the [navigation repeat](interaction.md#navigation-repeat), L2 and R2 by a page; the scroll uses the spring tokens. Hints: B Back, L2 R2 Page.
+Paragraphs (descriptions, body text, text pages such as legal notices and a licence) are in body type and at most `readingWidth` wide, from the start of the content column; rows are not limited. Up and down scroll by one line with the [navigation repeat](interaction.md#navigation-repeat), L2 and R2 by a page; the scroll uses the spring tokens. Hints: B Back, the L2 and R2 glyphs "Page".
 
 The licence list names components, emulator cores included, by their project names. This is a legal obligation and one of the deliberate exceptions to checklist item 26 ([experience.md](experience.md#principles)); it is reachable only from About.
 
