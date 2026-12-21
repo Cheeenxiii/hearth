@@ -167,6 +167,7 @@ When any player's controller disappears while the state is Playing, whatever the
 3. B returns to the HOME menu. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
 4. A controller taking the lost slot closes the dialog; the HOME menu stays, focus as it was, and the "Controller <n> connected" notice shows.
 5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key still requests sleep, and its long press powers off; a power menu does not open over the no-controller state ([Idle and the no-controller state](navigation.md#system-events)).
+6. If the game ends under the dialog, the dialog closes and the HOME menu stays over Home ([End of a game](navigation.md#end-of-a-game)).
 
 Outside Playing (home, settings, the HOME menu), a disconnection is a notice only. Sound: `error` with the dialog.
 
