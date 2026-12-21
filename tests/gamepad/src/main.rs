@@ -1,48 +1,103 @@
-//! Replays a controller recording through a USB gamepad.
+//! Drives the console through a USB gamepad, for level 3 scenarios.
 //!
 //! The gamepad is a USB gadget on the guest's dummy host controller with the
 //! descriptors of a wired Xbox 360 controller, so the kernel's xpad driver
 //! binds it and InputPlumber takes it exactly as they take that controller
-//! plugged into a USB port (see `gadget.rs`). Level 3 scenarios use it to
-//! drive the console with a controller alone.
+//! plugged into a USB port (see `gadget.rs`). It either replays a recording,
+//! or plays a scenario that waits for what the shell and the game host log
+//! before each next step (see `drive.rs`).
 
+mod controller;
+mod drive;
 mod gadget;
+mod journal;
 mod recording;
 mod xpad;
 
-use std::{fs, path::PathBuf, thread, time::Instant};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 
-use crate::{gadget::Gadget, recording::Recording, xpad::Pad};
+use crate::controller::Controller;
+use crate::drive::Driver;
+use crate::recording::Recording;
 
 #[derive(Parser)]
 struct Args {
-    /// Recording to replay; see `recording.rs` for the format.
-    recording: PathBuf,
+    #[command(subcommand)]
+    command: Mode,
+}
+
+#[derive(Subcommand)]
+enum Mode {
+    /// Plugs the gamepad in and replays a recording once.
+    Replay {
+        /// See `recording.rs` for the format.
+        recording: PathBuf,
+    },
+    /// Starts the first game and plays it with a recording replayed in a loop.
+    Play {
+        recording: PathBuf,
+        /// How long to play.
+        #[arg(long, value_parser = parse_seconds)]
+        seconds: Duration,
+    },
+    /// Starts the first game, goes from it to home and back, with
+    /// pictures of the first trip, then plays on.
+    RoundTrips {
+        recording: PathBuf,
+        #[arg(long)]
+        count: u32,
+    },
+    /// Starts the first game, kills the shell during play, plays on, and goes
+    /// to home and back through the new shell.
+    KillShell { recording: PathBuf },
 }
 
 fn main() -> Result<()> {
-    let args = Args::parse();
-    let text = fs::read_to_string(&args.recording)
-        .with_context(|| format!("reading {}", args.recording.display()))?;
-    let recording =
-        Recording::parse(&text).with_context(|| format!("parsing {}", args.recording.display()))?;
-
-    let mut gadget = Gadget::connect().context("connecting the USB gamepad")?;
-    let mut pad = Pad::default();
-    let mut deadline = Instant::now();
-    for step in recording.steps() {
-        deadline += step.delay;
-        thread::sleep(deadline.saturating_duration_since(Instant::now()));
-        for event in &step.events {
-            pad.apply(event);
+    match Args::parse().command {
+        Mode::Replay { recording } => {
+            Controller::connect()?.replay(&read(&recording)?)?;
         }
-        gadget
-            .send(&pad.report())
-            .context("sending an input report")?;
+        Mode::Play { recording, seconds } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start()?;
+            driver.launch_first_game()?;
+            driver.play(&recording, seconds)?;
+        }
+        Mode::RoundTrips { recording, count } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start()?;
+            driver.launch_first_game()?;
+            driver.round_trip_with_pictures()?;
+            for _ in 1..count {
+                driver.round_trip()?;
+            }
+            println!("{count} round trips");
+            driver.replay(&recording)?;
+        }
+        Mode::KillShell { recording } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start()?;
+            driver.launch_first_game()?;
+            driver.replay(&recording)?;
+            driver.kill_shell()?;
+            driver.replay(&recording)?;
+            driver.round_trip()?;
+        }
     }
-    println!("replay done");
+    println!("done");
     Ok(())
+}
+
+fn read(path: &Path) -> Result<Recording> {
+    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    Recording::parse(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+fn parse_seconds(text: &str) -> Result<Duration, std::num::ParseIntError> {
+    text.parse().map(Duration::from_secs)
 }

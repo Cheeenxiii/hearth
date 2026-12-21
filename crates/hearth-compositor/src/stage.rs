@@ -130,6 +130,11 @@ impl Stage {
         self.dim.set(mapped, now)
     }
 
+    /// Whether an overlay is mapped, which the dimming layer follows.
+    pub fn overlay_mapped(&self) -> bool {
+        self.dim.target
+    }
+
     /// Ends the running dimming fade, when its time is up.
     pub fn end_dim(&mut self) {
         self.dim.ended = true;
@@ -144,6 +149,13 @@ impl Stage {
     /// Whether a cross-fade runs; its completion reports the foreground.
     pub fn in_transition(&self) -> bool {
         self.transition.is_some()
+    }
+
+    /// How long the running cross-fade still lasts.
+    pub fn transition_left(&self, now: Instant) -> Duration {
+        self.transition.as_ref().map_or(Duration::ZERO, |t| {
+            (t.started + TRANSITION).saturating_duration_since(now)
+        })
     }
 
     /// Whether something still moves, so outputs must be redrawn.
@@ -216,8 +228,19 @@ impl Stage {
         if self.foreground == foreground {
             return Request::Unchanged;
         }
+        // A return to where the running cross-fade comes from runs it
+        // backwards from where it is: the curve is symmetric, so swapping
+        // the foregrounds and the progress leaves the picture unchanged. A
+        // change to a third foreground fades from the one that was coming.
+        let started = match &self.transition {
+            Some(running) if running.from == foreground => {
+                let left = 1.0 - progress(running.started, now, TRANSITION);
+                now.checked_sub(TRANSITION.mul_f32(left)).unwrap_or(now)
+            }
+            _ => now,
+        };
         let from = std::mem::replace(&mut self.foreground, foreground);
-        self.transition = Some(Transition { from, started: now });
+        self.transition = Some(Transition { from, started });
         Request::Started
     }
 }
@@ -295,6 +318,23 @@ mod tests {
         assert_eq!(stage.game_gone("b", start), Request::Ignored);
         assert_eq!(stage.game_gone("a", start + TRANSITION), Request::Started);
         assert_eq!(stage.foreground(), &Foreground::Home);
+    }
+
+    #[test]
+    fn a_return_mid_fade_runs_it_backwards() {
+        let start = Instant::now();
+        let mut stage = Stage::new(start);
+        stage.show_game("a", true, true, start);
+        let back = start + TRANSITION.mul_f32(0.4);
+        let shown = stage.crossfade(back).map_or(0.0, |c| c.progress);
+        assert_eq!(stage.show_home(back), Request::Started);
+
+        let fade = stage.crossfade(back);
+        assert!(fade.is_some_and(|c| c.from == &game("a")));
+        let home = stage.crossfade(back).map_or(0.0, |c| c.progress);
+        assert!((home - (1.0 - shown)).abs() < 1e-3);
+        let left = stage.transition_left(back).as_secs_f32();
+        assert!((left - TRANSITION.as_secs_f32() * 0.4).abs() < 1e-3);
     }
 
     #[test]

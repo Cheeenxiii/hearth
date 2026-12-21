@@ -1,0 +1,194 @@
+//! Drives the console with the gamepad alone, as a player would, waiting
+//! for what the shell and the game host log before each next press.
+
+use std::path::Path;
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+
+use crate::controller::{Controller, Press};
+use crate::journal::{Event, Journal};
+use crate::recording::Recording;
+
+const HOME_SHOWN: Event = shell("home shown");
+const GAME_LAUNCHED: Event = shell("game launched");
+const GAME_RESUMED: Event = shell("game resumed");
+const SHELL_READY: Event = shell("ready");
+const ENGINE_PAUSED: Event = engine("paused");
+const ENGINE_RESUMED: Event = engine("resumed");
+
+const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
+
+/// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
+/// input went before.
+const INPUT_TO_GAME: Event = compositor("intercept mode set", &[GAMEPAD_NAME, ("F_MODE", "1")]);
+const INPUT_TO_SHELL: Event = compositor("intercept mode set", &[GAMEPAD_NAME, ("F_MODE", "3")]);
+
+/// The compositor logs the name InputPlumber gives each controller; another one, such as a
+/// handheld's own, may be there at the same time.
+const GAMEPAD_NAME: (&str, &str) = ("F_NAME", "Microsoft X-Box 360 pad");
+
+const fn shell(message: &'static str) -> Event {
+    Event {
+        identifier: "hearth-shell",
+        message,
+        fields: &[],
+    }
+}
+
+const fn engine(message: &'static str) -> Event {
+    Event {
+        identifier: "hearth-emu",
+        message,
+        fields: &[],
+    }
+}
+
+const fn compositor(
+    message: &'static str,
+    fields: &'static [(&'static str, &'static str)],
+) -> Event {
+    Event {
+        identifier: "hearth-compositor",
+        message,
+        fields,
+    }
+}
+
+/// Waits from power on, on an emulated machine without hardware acceleration.
+const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
+/// Waits for a step the shell or the game host takes on a press.
+const STEP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Longer than any transition of the shell, so that a picture shows a screen at rest.
+const REST_TIME: Duration = Duration::from_secs(2);
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Directory shared with the harness, which creates `captured-<name>` there once it has
+/// taken the picture that `capture <name>` asked for.
+const RESULTS_DIR: &str = "/run/hearthvm";
+
+pub struct Driver {
+    controller: Controller,
+    journal: Journal,
+}
+
+impl Driver {
+    /// Waits for home, then plugs the gamepad in and waits until the shell
+    /// can be driven with it.
+    pub fn start() -> Result<Self> {
+        let mut journal = Journal::follow()?;
+        journal.wait(&[HOME_SHOWN], BOOT_TIMEOUT)?;
+        let mut driver = Self {
+            controller: Controller::connect()?,
+            journal,
+        };
+        driver.wait(&[GAMEPAD_REGISTERED, INPUT_TO_SHELL])?;
+        Ok(driver)
+    }
+
+    /// Starts the first game of the library from an empty recent row: A on the
+    /// Library tile, then A on the first game.
+    pub fn launch_first_game(&mut self) -> Result<()> {
+        self.controller.press(Press::A)?;
+        self.controller.press(Press::A)?;
+        self.wait(&[GAME_LAUNCHED, INPUT_TO_GAME])?;
+        println!("game launched");
+        Ok(())
+    }
+
+    /// Replays `recording` over and over for `length`, then to its end.
+    pub fn play(&mut self, recording: &Recording, length: Duration) -> Result<()> {
+        let end = Instant::now() + length;
+        while Instant::now() < end {
+            self.controller.replay(recording)?;
+        }
+        println!("played for {}s", length.as_secs());
+        Ok(())
+    }
+
+    /// From the game to home and back.
+    pub fn round_trip(&mut self) -> Result<()> {
+        self.open_menu()?;
+        self.go_home()?;
+        self.resume_game()
+    }
+
+    /// As `round_trip`, with a picture of each screen on the way.
+    pub fn round_trip_with_pictures(&mut self) -> Result<()> {
+        self.capture("game")?;
+        self.open_menu()?;
+        self.capture("home-menu")?;
+        self.go_home()?;
+        self.capture("home")?;
+        self.resume_game()
+    }
+
+    /// HOME opens the menu over the paused game.
+    fn open_menu(&mut self) -> Result<()> {
+        self.controller.press(Press::Home)?;
+        self.wait(&[ENGINE_PAUSED, INPUT_TO_SHELL])
+    }
+
+    /// Down to Home in the menu, then A.
+    fn go_home(&mut self) -> Result<()> {
+        self.controller.press(Press::Down)?;
+        self.controller.press(Press::A)?;
+        self.wait(&[HOME_SHOWN])
+    }
+
+    /// A on the suspended game, which has the focus when home shows.
+    fn resume_game(&mut self) -> Result<()> {
+        self.controller.press(Press::A)?;
+        self.wait(&[GAME_RESUMED, ENGINE_RESUMED, INPUT_TO_GAME])
+    }
+
+    /// Has the harness take a picture of the screen, once at rest, under `name`.
+    fn capture(&mut self, name: &str) -> Result<()> {
+        thread::sleep(REST_TIME);
+        println!("capture {name}");
+        let captured = Path::new(RESULTS_DIR).join(format!("captured-{name}"));
+        let deadline = Instant::now() + STEP_TIMEOUT;
+        while !captured.exists() {
+            if Instant::now() >= deadline {
+                bail!("the harness took no picture of {name} within {STEP_TIMEOUT:?}");
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
+        Ok(())
+    }
+
+    /// Replays `recording` once.
+    pub fn replay(&mut self, recording: &Recording) -> Result<()> {
+        self.controller.replay(recording)
+    }
+
+    /// Waits for `events`, saying so first, so that the journal shows where a failed drive
+    /// stopped.
+    fn wait(&mut self, events: &[Event]) -> Result<()> {
+        let messages: Vec<&str> = events.iter().map(|event| event.message).collect();
+        println!("waiting for: {}", messages.join(", "));
+        self.journal.wait(events, STEP_TIMEOUT)
+    }
+
+    /// Kills the shell as a crash would, and waits for its replacement.
+    pub fn kill_shell(&mut self) -> Result<()> {
+        let status = Command::new("systemctl")
+            .args([
+                "--user",
+                "--machine=hearth@.host",
+                "kill",
+                "--signal=SIGKILL",
+                "hearth-shell.service",
+            ])
+            .status()
+            .context("running systemctl")?;
+        if !status.success() {
+            bail!("killing the shell failed with {status}");
+        }
+        println!("shell killed");
+        self.wait(&[SHELL_READY])
+    }
+}

@@ -74,7 +74,7 @@ fn is_the_tone(samples: &[f32]) -> bool {
 /// The frame after which the test core's save in the newest generation of
 /// the container in `save_dir` was taken, if that save is complete.
 fn saved_frame(save_dir: &Path) -> Option<u32> {
-    let data = harness::saved_ram(save_dir)?;
+    let data = hearth_test_save::saved_ram(save_dir)?;
     if data.len() != SAVE_SIZE {
         return None;
     }

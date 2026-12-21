@@ -112,7 +112,7 @@ pub struct Hearth {
     /// earlier ones.
     pub next_input_stream: u64,
     /// The last frame of the home toplevel of each output, shown after the
-    /// shell's client disconnected (ADR 0019); at most one per output.
+    /// shell's client disconnected (ADR 0017); at most one per output.
     pub retained_frames: Vec<RetainedFrame>,
     last_toplevel: ToplevelId,
     last_mapping: u64,

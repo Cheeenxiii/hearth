@@ -1,4 +1,4 @@
-//! Output levels (ADR 0019): the shell dims outputs, turns them off and on,
+//! Output levels (ADR 0017): the shell dims outputs, turns them off and on,
 //! and a destroyed shell object leaves every output at level 1.
 
 use std::time::{Duration, Instant};
