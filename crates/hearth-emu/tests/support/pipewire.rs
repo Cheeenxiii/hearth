@@ -57,7 +57,7 @@ impl PipeWire {
             "pipewire",
             &[
                 "--config",
-                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/level2/pipewire.conf"),
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/pipewire.conf"),
             ],
         )?;
         graph.wait_until(
