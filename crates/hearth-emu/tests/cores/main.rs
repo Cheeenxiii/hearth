@@ -18,10 +18,11 @@ mod layout;
 #[path = "../support/mod.rs"]
 mod support;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, ensure};
+use hearth_games::Engine;
 use rustix::process::Signal;
 
 use crate::games::{BLACK, Game, Rgb};
@@ -34,11 +35,10 @@ static SERIAL: Mutex<()> = Mutex::new(());
 /// A core, the system it runs and what the engine manifest passes to the
 /// game host for it.
 struct Core {
-    /// File stem of the library: `<name>_libretro.so`.
+    /// File stem of the library: `<name>_libretro.so`, and the name of the
+    /// core's directory under `cores/`.
     name: &'static str,
     system: &'static str,
-    /// The `--option` arguments of the core's engine manifest.
-    options: &'static [&'static str],
     game: fn() -> Game,
     /// Display aspect ratio the core reports for its picture.
     aspect: f32,
@@ -47,12 +47,6 @@ struct Core {
 const MESEN: Core = Core {
     name: "mesen",
     system: "nes",
-    options: &[
-        "mesen_overscan_up=8px",
-        "mesen_overscan_down=8px",
-        "mesen_hdpacks=disabled",
-        "mesen_controllerturbospeed=Disabled",
-    ],
     game: games::nes,
     // 8:7 pixels, 256x224 of them once the overscan is cropped.
     aspect: 128.0 / 105.0 * 240.0 / 224.0,
@@ -61,11 +55,6 @@ const MESEN: Core = Core {
 const MESEN_S: Core = Core {
     name: "mesen-s",
     system: "snes",
-    options: &[
-        "mesen-s_overscan_vertical=8px",
-        "mesen-s_blend_high_res=enabled",
-        "mesen-s_hle_coprocessor=enabled",
-    ],
     game: games::snes,
     aspect: 1.306_122,
 };
@@ -73,7 +62,6 @@ const MESEN_S: Core = Core {
 const MGBA: Core = Core {
     name: "mgba",
     system: "gba",
-    options: &[],
     game: games::gba,
     aspect: 240.0 / 160.0,
 };
@@ -81,7 +69,6 @@ const MGBA: Core = Core {
 const BLASTEM: Core = Core {
     name: "blastem",
     system: "md",
-    options: &[],
     game: games::md,
     aspect: 1.306_122_7,
 };
@@ -92,6 +79,23 @@ fn core_library(name: &str) -> anyhow::Result<PathBuf> {
     let library = PathBuf::from(directory).join(format!("{name}_libretro.so"));
     ensure!(library.is_file(), "{} is missing", library.display());
     Ok(library)
+}
+
+/// The `--option` values of the core's engine manifest, `cores/<name>/engine.toml`:
+/// the ones the shell passes to the game host.
+fn manifest_options(name: &str) -> anyhow::Result<Vec<String>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../cores")
+        .join(name)
+        .join("engine.toml");
+    let manifest = std::fs::read_to_string(&path)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    let engine = Engine::parse(name, &manifest).with_context(|| path.display().to_string())?;
+    Ok(engine
+        .flag_values("--option")
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Where the picture is on the output, and the bars around it.
@@ -159,6 +163,7 @@ impl Picture {
 fn run(core: &Core) -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let library = core_library(core.name)?;
+    let options = manifest_options(core.name)?;
     let game = (core.game)();
     let picture = Picture::on_output(core.aspect);
     let session = Session::start()?;
@@ -168,10 +173,9 @@ fn run(core: &Core) -> anyhow::Result<()> {
         system: core.system,
         file_name: game.file_name,
         content: &game.rom,
-        options: &core
-            .options
+        options: &options
             .iter()
-            .flat_map(|o| ["--option", o])
+            .flat_map(|option| ["--option", option.as_str()])
             .collect::<Vec<_>>(),
     };
 

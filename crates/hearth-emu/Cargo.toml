@@ -35,6 +35,7 @@ wayland-protocols = { version = "0.32", features = ["client"] }
 zbus = { version = "6", features = ["p2p"] }
 
 [dev-dependencies]
+hearth-games = { path = "../hearth-games" }
 png = "0.18"
 rustix = { version = "1", features = ["event", "process"] }
 tempfile.workspace = true
