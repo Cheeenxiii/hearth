@@ -22,7 +22,7 @@ Rules that hold for every moment below:
 | Element | Value |
 |---|---|
 | Background | `bgBase`, full output, every output |
-| Wordmark | The [Wordmark](design-system.md#components) (the word "Hearth", bold, `wordmarkSize`, `textPrimary`), centred horizontally and vertically on each output, after panel orientation is applied |
+| Wordmark | The [Wordmark](design-system.md#components) (the word "Hearth", `wordmarkSize`, `textPrimary`), centred horizontally and vertically on each output, after panel orientation is applied |
 | Anything else | Nothing: no version, no tagline, no spinner, no progress, no text |
 | Minimum time | None. A shell whose first screen is ready when its first frame is due shows that screen instead, and the wordmark is never held |
 | Exit | The shell cross-fades the first screen over it in `durationSlow`, on each output separately |
@@ -57,8 +57,8 @@ The record is then cleared. The notice appears on whatever screen is first (home
 |---|---|---|---|---|
 | 1 | "Language" | "Choose the language of the console. You can change it later in Settings." | List of languages, each written in itself. Focus starts on the language matching the firmware's or the keyboard's locale if known, otherwise English. Focus moves apply nothing | A on a language: applied at once, next step |
 | 2 | "Your controller" | "Press [A glyph] to check that it responds" ([ButtonGlyph](design-system.md#components) of the confirm button, never a letter) | One row per connected controller: "Controller <n>" with a second line in caption type, `textSecondary`, the device name and its connection ("Xbox Wireless Controller · USB"), and the value "Responds" with a `check` icon in `success` once that controller's confirm button was pressed | A from the controller whose focused row shows the value |
-| 3 | "Date and time" | "This console works offline, so set its clock here." | Rows: "Time zone" `chevron_right`, "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
-| 4 | "Interface size" | "You can change it later in Settings > Display." (the ">" drawn as `chevron_right`, [content.md](content.md)) | Rows "Standard", "Large", "Larger", the current one with a `check` icon and focused | A on a size: applied at once, next step |
+| 3 | "Date and time" | "This console works offline, so set its clock here." | Rows: "Time zone" `caret-right`, "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
+| 4 | "Interface size" | "You can change it later in Settings > Display." (the ">" drawn as `caret-right`, [content.md](content.md)) | Rows "Standard", "Large", "Larger", the current one with a `check` icon and focused | A on a size: applied at once, next step |
 | 5 | "Your games" | "Copy your games to a USB drive, then plug it into the console. Hearth offers to import them." | Buttons "How to prepare the drive" and "Go to home" (focused). When a drive holding games is connected, "Import <n> games" (n is the sum of the new games over the connected drives) is added before "Go to home" and is focused instead | A on Go to home: home, with the step-5 record written. A on Import <n> games: the same, then Import opens over home ([content.md](content.md#import)) |
 
 Details:
@@ -66,7 +66,7 @@ Details:
 - **Step 2, checking.** A from any controller marks that controller's row "Responds" and moves focus to it; A again from the controller whose row is focused and responds goes to the next step. The hint follows the focused row: "Check" until it shows "Responds", then "Choose".
 - **Step 2, no controller.** If no gamepad and no keyboard is connected, the [no-controller state](feedback.md#no-controller) shows over the step, with its text "Connect a controller with a cable, or put a wireless one in pairing mode." While it shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When a controller or a keyboard connects, the state closes and the step shows its rows.
 - **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it opens the list of regions over Date and time, then A on a region the region's cities, each focused on the current value: the same two pages as in [Settings](content.md#language-and-region), shown without the Settings navigation column, with the same letter jump in the cities. A on a city applies it and closes both lists, Date and time showing with the Time zone row focused. B from the cities returns to the regions with the region focused; B from the regions returns to Date and time with the Time zone row focused, without change.
-- **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn in `textOnFocus` fill with `focusFill` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing ([hints](navigation.md#button-grammar)). The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
+- **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn with a `focusFill` fill and `textOnFocus` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing ([hints](navigation.md#button-grammar)). The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
 - **Steps 1 and 4 are list steps** and behave alike: focus starts on the current value, A applies the choice and goes to the next step, and coming back with B restores the current value. A step left by a row or a button focuses that element when returned to: Date and time focuses Next when B comes back from step 4, and the Time zone row when the time zone lists close.
 - **Step 4.** The size applies at once to every output. It sets the same value as [Settings > Display > Interface size](content.md#display), which owns it.
 - **Step 5.** "How to prepare the drive" opens the same help page as Import ([content.md](content.md#import-help)). A on "Go to home" or "Import <n> games" finishes first boot and clears the stack to Home. "Import <n> games" then opens Import over home ([entry points](content.md#import)), so B there lands on home.
@@ -142,8 +142,8 @@ A notice that appears while dimmed or off does not wake the screen; a system eve
 | Part | Text |
 |---|---|
 | Title | "Power" |
-| Rows | "Sleep" (`bedtime`, focused), "Restart" (`restart_alt`), "Power off" (`power_settings_new`). Without sleep: "Restart" (focused), "Power off" |
-| Warning, a game open (paused or suspended) | A caption line under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
+| Rows | "Sleep" (`moon`, focused), "Restart" (`arrow-clockwise`), "Power off" (`power`). Without sleep: "Restart" (focused), "Power off" |
+| Warning, a game open (paused or suspended) | A line in label type, `textSecondary`, under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
 
 Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot, the installer, devices that cannot sleep), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
@@ -217,7 +217,7 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 ## Factory reset
 
-**Trigger.** Settings > System > "Factory reset" (a danger row), or the failure screen ([Unrecoverable failure](#unrecoverable-failure)).
+**Trigger.** Settings > System > "Factory reset", or the failure screen ([Unrecoverable failure](#unrecoverable-failure)).
 
 **Mechanism.** A factory reset empties `/var`: the shell requests it through a polkit-authorized system unit, then restarts; at the next boot systemd-repart re-creates the `/var` partition (`FactoryReset=yes`), and first boot runs. The system version does not change.
 
@@ -225,8 +225,8 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 | Step | Template | Text |
 |---|---|---|
-| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." Control group: button "Back" (focused), then below it button "Erase everything" (danger colour) |
-| Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" (danger) |
+| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." Control group: button "Back" (focused), then below it button "Erase everything" |
+| Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
 | Restart | Boot scene | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
 | After | T4 Stage | [First boot](#first-boot), step 1 |
 
@@ -236,7 +236,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 **Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
 
-**Sound.** `accept`, `back`; the danger button plays `accept` like any other.
+**Sound.** `accept`, `back`; every button plays `accept`.
 
 **Two screens.** Explain and Confirm on the primary output; secondary outputs keep their companion; then the boot scene everywhere.
 
@@ -254,7 +254,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 | Choose | "Install Hearth" | "Hearth will be installed on this console's internal storage. Everything on it will be erased, including any other system." | One row per internal drive large enough ("<model> · <size>", for example "Internal storage · 512 GB" when the model is unknown), then button "Install". Focus starts on the first drive row, or on "Install" when there is a single drive; that single drive row then shows its check in `textSecondary` and is not focusable | B Back, A Choose (a drive) or Install |
 | Choose, battery low (under 50 % and not charging) | "Install Hearth" | as Choose | "Install" greyed in `textDisabled`, still focusable, with the line "Connect the charger to install." in `textSecondary` beneath it; A on it shows the notice "Connect the charger to install" ([Unavailable elements](navigation.md#within-a-screen)) | B Back, A Install |
 | No drive | "Install Hearth" | "No internal storage large enough was found. Hearth needs at least 32 GB." (minimum unverified) | Button "Power off" | B Back, A Power off |
-| Confirm | T6 Dialog: "Erase <model>?" | "Everything on it will be deleted. This can't be undone." | "Cancel" (focused), "Erase and install" (danger) | B Cancel |
+| Confirm | T6 Dialog: "Erase <model>?" | "Everything on it will be deleted. This can't be undone." | "Cancel" (focused), "Erase and install" | B Cancel |
 | Installing | "Installing" | "Keep the USB drive connected and the console turned on." | Progress bar and percentage | none |
 | Done | "Installation complete" | "Power off the console, remove the USB drive, then turn the console on." | Button "Power off" (focused) | A Power off |
 | Failed | "Installation failed" | "The internal storage couldn't be written." | Buttons "Try again" (focused), "Power off"; with the battery low, "Try again" is greyed as "Install" in Choose | B Back, A Try again |
@@ -282,7 +282,7 @@ While a game is being played, the recovery client shows nothing and the player k
 | Screen | Content (centred under the wordmark, `bootMessageWidth` wide) | Hints (bottom right) |
 |---|---|---|
 | Failure | Title "The console couldn't start". Body "Restart it. If this keeps happening, a factory reset erases all data and may fix it." Below it, a list of rows: "Restart" (focused) and "Factory reset" | A "Choose" |
-| Confirm | A T6 Dialog over the failure screen. Title "Erase everything?". Body "Games, saves and settings will be deleted. This can't be undone." Buttons "Cancel" (focused) and "Erase" (danger) | B "Cancel" |
+| Confirm | A T6 Dialog over the failure screen. Title "Erase everything?". Body "Games, saves and settings will be deleted. This can't be undone." Buttons "Cancel" (focused) and "Erase" | B "Cancel" |
 
 The wordmark moves up by half the text block's height so wordmark and text together are centred. The screen follows the button grammar: up and down move between the rows and A acts on the focused row. Restart restarts through logind. Factory reset opens Confirm with Cancel focused, B cancels it until Erase has sent its request ([Power requests](navigation.md#system-events)), and Erase requests the factory reset and restarts. The erase needs a move to Factory reset, a press of A, a move to Erase and a second press of A, so repeated presses of A cannot erase anything. Y has no meaning. Once the screen is shown, HOME, the power key's short press and every other action do nothing; the long press powers off (exception (c) of [principle 7](experience.md#principles)). No sound.
 

@@ -20,7 +20,7 @@ Language models converge on the most frequent choices in their training data, so
 
 8. Is the typeface a default chosen for being safe (Inter, Roboto, Arial, system UI) rather than for a stated reason?
 9. Are there uppercase, letter-spaced "eyebrow" labels above headings, decorative numbering, or monospace used for non-code text?
-10. Are weights and sizes used without a hierarchy (thin oversized headlines, random bold or italic words)?
+10. Is any text or icon below the [smallest sizes](design-system.md#smallest-sizes), or are weights and sizes used without a hierarchy (thin oversized headlines, random bold or italic words)?
 
 ### Layout and components
 
