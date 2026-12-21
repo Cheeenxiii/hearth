@@ -68,6 +68,7 @@ impl Sound {
 
         let (mut heard, mut interruptions, mut swing) = (0, 0, 0);
         let mut last_rise = None;
+        let mut previous = 0;
         let mut start = 0;
         let mut block = [0; BLOCK_SAMPLES * 2];
         while read_block(&mut wav, &mut block)? {
@@ -80,8 +81,9 @@ impl Sound {
             swing = swing.max(high - low);
             if high - low >= MIN_SWING {
                 let middle = i32::midpoint(low, high);
-                for (index, pair) in samples.windows(2).enumerate() {
-                    if pair[0] > middle || pair[1] <= middle {
+                for (index, &sample) in samples.iter().enumerate() {
+                    let before = std::mem::replace(&mut previous, sample);
+                    if before > middle || sample <= middle {
                         continue;
                     }
                     let rise = start + index;
@@ -95,6 +97,7 @@ impl Sound {
                     last_rise = Some(rise);
                 }
             }
+            previous = samples[BLOCK_SAMPLES - 1];
             start += BLOCK_SAMPLES;
         }
         Ok(Self {
@@ -169,6 +172,15 @@ mod tests {
                 swing: 200,
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_tone_of_any_phase_is_heard_whole() -> Result<()> {
+        for frequency in [437, 441, 443, 877, 883] {
+            let sound = sound(&[(frequency, 60_100)])?;
+            assert_eq!((sound.heard_seconds, sound.interruptions), (60, 0));
+        }
         Ok(())
     }
 

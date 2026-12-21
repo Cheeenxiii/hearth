@@ -200,7 +200,8 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     // check below detects sound played after Pause() returned for longer than
     // the latency between Pause() returning and the sound stopping, plus the
     // latency of the restart after Resume(), minus one block. Time the
-    // recorder lost may have been part of the silence.
+    // recorder lost may have been part of the silence; a longer loss could
+    // hide sound that was played.
     let ms = Duration::from_millis;
     let block = ms(10);
     let (silence_start, silence_end) = capture
@@ -215,6 +216,11 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
         "the silence ends at {silence_end:?}, less than 500 ms before the end of the recording"
     );
     let paused_for = resumed_at.duration_since(paused_at);
+    ensure!(
+        capture.lost() < ms(400),
+        "the recording lost {:?}, too much to judge the pause",
+        capture.lost()
+    );
     ensure!(
         silence_end - silence_start + capture.lost() + block >= paused_for,
         "sound while paused: the silence lasts {:?}, the pause {paused_for:?}, \
