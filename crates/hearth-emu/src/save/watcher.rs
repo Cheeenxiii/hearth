@@ -26,27 +26,31 @@ const MASK: WatchMask = WatchMask::CLOSE_WRITE
     .union(WatchMask::ONLYDIR);
 
 /// The watcher, as seen from the rest of the engine.
+#[derive(Clone, Debug)]
 pub struct Watch {
     failed: Arc<AtomicBool>,
 }
 
 impl Watch {
     /// Whether a file the core wrote may not have reached the storage: a
-    /// sync failed, or the watcher stopped. A failed sync is never retried,
-    /// since a second one can succeed without the data.
+    /// sync failed, or the watcher stopped. This lasts until the game ends:
+    /// a failed sync is never retried, since a second one can succeed
+    /// without the data.
     pub fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
     }
 }
 
 /// Starts watching `dir` and every directory created under it.
-pub fn watch(dir: &Path) -> anyhow::Result<Watch> {
+/// `failed_sender` is sent a message when [`Watch::failed`] becomes true.
+pub fn watch(dir: &Path, failed_sender: calloop::channel::Sender<()>) -> anyhow::Result<Watch> {
     let inotify = Inotify::init().context("cannot create an inotify instance")?;
     let failed = Arc::new(AtomicBool::new(false));
     let mut watcher = Watcher {
         inotify,
         dirs: HashMap::new(),
         failed: Arc::clone(&failed),
+        failed_sender,
     };
     watcher.add_tree(dir)?;
     thread::Builder::new()
@@ -60,6 +64,7 @@ struct Watcher {
     inotify: Inotify,
     dirs: HashMap<WatchDescriptor, PathBuf>,
     failed: Arc<AtomicBool>,
+    failed_sender: calloop::channel::Sender<()>,
 }
 
 impl Watcher {
@@ -81,7 +86,10 @@ impl Watcher {
     }
 
     fn fail(&self) {
-        self.failed.store(true, Ordering::Release);
+        if !self.failed.swap(true, Ordering::AcqRel) {
+            // The receiver is gone only when the engine is exiting.
+            let _ = self.failed_sender.send(());
+        }
     }
 
     fn run(mut self) {

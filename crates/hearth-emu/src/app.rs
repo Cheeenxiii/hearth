@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use calloop::{LoopSignal, PostAction};
 
 use crate::audio::Audio;
-use crate::control::{Command, Request, State, Status};
+use crate::control::{Command, Publisher, Request, State, Status};
 use crate::input::Gamepads;
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, Timing};
 use crate::pacing::Pacing;
@@ -23,7 +23,7 @@ pub enum Exit {
     Gpu,
     /// The compositor connection broke; the save is written.
     WaylandLost,
-    /// The game's save cannot be written.
+    /// The game ended and its save could not be written.
     SaveFailed,
 }
 
@@ -140,6 +140,7 @@ pub struct App {
     /// A frame callback has been requested and not delivered yet.
     callback_pending: bool,
     exit: Option<Exit>,
+    publisher: Publisher,
 }
 
 impl App {
@@ -150,6 +151,7 @@ impl App {
         wayland: Wayland,
         loop_signal: LoopSignal,
         timing: Timing,
+        publisher: Publisher,
     ) -> App {
         App {
             core,
@@ -165,17 +167,25 @@ impl App {
             running_since: Some(Instant::now()),
             callback_pending: false,
             exit: None,
+            publisher,
         }
     }
 
+    /// The play time is the one at the last pause: it is updated on
+    /// pauses only.
     fn status(&self) -> Status {
-        let running = self
-            .running_since
-            .map_or(Duration::ZERO, |since| since.elapsed());
         Status {
             state: self.state,
-            play_time: self.played + running,
+            play_time: self.played,
+            save_error: self.saves.error(),
         }
+    }
+
+    /// The save writer found out that the saves are, or are no longer, on
+    /// the storage. Only `SaveError` is announced: the play time is updated
+    /// on pauses.
+    pub fn save_health_changed(&self) {
+        self.publisher.publish_save_error(self.saves.error());
     }
 
     /// Ends the loop; the caller writes the save and exits with `exit`.
@@ -277,36 +287,27 @@ impl App {
         Ok(exit)
     }
 
-    /// Obeys a control request and answers it. A request the engine cannot
-    /// obey is never answered: the engine exits with the status that says
-    /// why, and the call ends with the connection. Once the engine is
-    /// exiting, no request is obeyed: a pause after a failed save must not
-    /// report success.
+    /// Obeys a control request and answers it. Once the engine is exiting,
+    /// no request is obeyed and none is answered: a pause must not report
+    /// success while the game is ending.
     pub fn control(&mut self, request: Request) {
         if self.exit.is_some() {
             return;
         }
-        let obeyed = match request.command() {
+        match request.command() {
             Command::Pause => self.pause(),
-            Command::Resume => {
-                self.resume();
-                Ok(())
-            }
-        };
-        match obeyed {
-            Ok(()) => request.reply(self.status()),
-            Err(error) => {
-                tracing::error!("cannot write the save at pause: {error:#}");
-                self.stop(Exit::SaveFailed);
-            }
+            Command::Resume => self.resume(),
         }
+        request.reply(self.status());
     }
 
-    /// Stops between two frames: the current one is always finished. Fails
-    /// when the save cannot be made durable, which a pause promises.
-    fn pause(&mut self) -> anyhow::Result<()> {
+    /// Stops between two frames: the current one is always finished. The
+    /// game stays paused when its save cannot be made durable; the status
+    /// then says why, and pausing again tries again.
+    fn pause(&mut self) {
         if self.state == State::Paused {
-            return Ok(());
+            self.write_save_at_pause();
+            return;
         }
         self.state = State::Paused;
         if let Some(since) = self.running_since.take() {
@@ -315,9 +316,14 @@ impl App {
         if let Err(error) = self.host.audio.pause() {
             tracing::error!("cannot pause the audio: {error:#}");
         }
-        self.saves.flush(media(&self.core))?;
+        self.write_save_at_pause();
         tracing::info!("paused");
-        Ok(())
+    }
+
+    fn write_save_at_pause(&mut self) {
+        if let Err(error) = self.saves.flush(media(&self.core)) {
+            tracing::error!("cannot write the save at pause: {error:#}");
+        }
     }
 
     fn resume(&mut self) {

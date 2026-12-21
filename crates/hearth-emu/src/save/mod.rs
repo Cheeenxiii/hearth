@@ -13,8 +13,9 @@ mod container;
 mod policy;
 mod watcher;
 
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 
 use anyhow::Context as _;
@@ -36,6 +37,63 @@ impl<'a> Media<'a> {
             Medium::SaveRam => self.save_ram,
             Medium::Rtc => self.rtc,
         }
+    }
+}
+
+/// Why the game's save is not on the storage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveError {
+    /// The storage is full or the quota is used up.
+    NoSpace,
+    /// Any other cause.
+    Failed,
+}
+
+impl SaveError {
+    /// Classifies a failure by the I/O errors in its chain.
+    fn of(error: &anyhow::Error) -> SaveError {
+        let no_space = error
+            .chain()
+            .filter_map(|cause| cause.downcast_ref::<io::Error>())
+            .any(|cause| matches!(cause.raw_os_error(), Some(libc::ENOSPC | libc::EDQUOT)));
+        if no_space {
+            SaveError::NoSpace
+        } else {
+            SaveError::Failed
+        }
+    }
+}
+
+/// Whether the saves are on the storage, as the writer thread and the
+/// watcher last found out; `None` while every save so far is.
+#[derive(Clone, Debug)]
+struct Health {
+    current: Arc<Mutex<Option<SaveError>>>,
+    watch: watcher::Watch,
+    /// Told on every change, so that the main loop can announce it.
+    changed: calloop::channel::Sender<()>,
+}
+
+impl Health {
+    fn get(&self) -> Option<SaveError> {
+        self.lock()
+            .or(self.watch.failed().then_some(SaveError::Failed))
+    }
+
+    fn set(&self, new: Option<SaveError>) {
+        let old = std::mem::replace(&mut *self.lock(), new);
+        if old != new {
+            // The receiver is gone only when the engine is exiting.
+            let _ = self.changed.send(());
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<SaveError>> {
+        // Nothing panics while holding the lock (a panic aborts the
+        // process), so poisoning cannot be observed.
+        self.current
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -75,28 +133,42 @@ enum Job {
 /// exists, durably, and is watched, and the last commit is read.
 pub struct SaveDirectory {
     writer: Writer,
+    health: Health,
     loaded: Snapshot,
 }
 
 impl SaveDirectory {
-    pub fn open(save_dir: &Path) -> anyhow::Result<SaveDirectory> {
+    /// `changed` is sent a message whenever [`Saves::error`] changes.
+    pub fn open(
+        save_dir: &Path,
+        changed: calloop::channel::Sender<()>,
+    ) -> anyhow::Result<SaveDirectory> {
         let core_dir = core_directory(save_dir);
         std::fs::create_dir_all(&core_dir)
             .with_context(|| format!("cannot create {}", core_dir.display()))?;
         watcher::sync_dir(save_dir)?;
         let store = container::Store::open(save_dir)?;
         let loaded = store.current().cloned().unwrap_or_default();
-        let watch = watcher::watch(&core_dir)?;
+        let watch = watcher::watch(&core_dir, changed.clone())?;
         let (jobs, receiver) = mpsc::channel();
+        let health = Health {
+            current: Arc::new(Mutex::new(None)),
+            watch: watch.clone(),
+            changed,
+        };
         let thread = thread::Builder::new()
             .name("save-writer".into())
-            .spawn(move || write(store, &core_dir, &watch, &receiver))
+            .spawn({
+                let health = health.clone();
+                move || write(store, &core_dir, &watch, &health, &receiver)
+            })
             .context("cannot start the save writer")?;
         Ok(SaveDirectory {
             writer: Writer {
                 jobs: Some(jobs),
                 thread: Some(thread),
             },
+            health,
             loaded,
         })
     }
@@ -116,6 +188,7 @@ impl SaveDirectory {
             seen,
             policy,
             writer: self.writer,
+            health: self.health,
         }
     }
 }
@@ -125,9 +198,17 @@ pub struct Saves {
     seen: Seen,
     policy: Box<dyn CommitPolicy>,
     writer: Writer,
+    health: Health,
 }
 
 impl Saves {
+    /// Why the last attempt to write the saves failed; `None` when every
+    /// save so far is on the storage. A failed commit is retried with the
+    /// next commit or flush.
+    pub fn error(&self) -> Option<SaveError> {
+        self.health.get()
+    }
+
     /// Called after every emulated frame.
     pub fn frame(&mut self, media: Media<'_>) {
         let changed = self.seen.update(media);
@@ -194,18 +275,23 @@ fn write(
     mut store: container::Store,
     core_dir: &Path,
     watch: &watcher::Watch,
+    health: &Health,
     jobs: &mpsc::Receiver<Job>,
 ) {
     // A failed commit is kept and retried with the next job, so the newest
     // media always win and a flush reports the failure.
     let mut failed: Option<(Snapshot, anyhow::Error)> = None;
+    // Why the files the core wrote may not be on the storage: kept until a
+    // sync of them succeeds, whatever commits happen meanwhile.
+    let mut unsynced: Option<SaveError> = None;
     while let Ok(job) = jobs.recv() {
-        match job {
+        let reply = match job {
             Job::Commit(snapshot) => {
                 failed = store.commit(&snapshot).err().map(|error| {
                     tracing::error!("cannot commit the game's save: {error:#}");
                     (snapshot, error)
                 });
+                None
             }
             Job::Flush(done) => {
                 if let Some((snapshot, _)) = failed.take() {
@@ -216,12 +302,26 @@ fn write(
                     None if watch.failed() => Err(anyhow::anyhow!(
                         "a file the core wrote may not have reached the storage"
                     )),
-                    None => watcher::sync_tree(core_dir),
+                    None => {
+                        let synced = watcher::sync_tree(core_dir);
+                        unsynced = synced.as_ref().err().map(SaveError::of);
+                        synced
+                    }
                 };
-                let _ = done.send(result);
+                Some((done, result))
             }
+        };
+        health.set(state(failed.as_ref().map(|(_, error)| error), unsynced));
+        if let Some((done, result)) = reply {
+            let _ = done.send(result);
         }
     }
+}
+
+/// What the writer reports after a job: the failure of the commit, else the
+/// failure of the last sync of the core's files.
+fn state(commit: Option<&anyhow::Error>, unsynced: Option<SaveError>) -> Option<SaveError> {
+    commit.map(SaveError::of).or(unsynced)
 }
 
 #[cfg(test)]
@@ -235,6 +335,11 @@ mod tests {
         }
     }
 
+    fn open(save_dir: &Path) -> anyhow::Result<SaveDirectory> {
+        let (changed, _) = calloop::channel::channel();
+        SaveDirectory::open(save_dir, changed)
+    }
+
     fn start(directory: SaveDirectory, save_ram: &[u8]) -> Saves {
         directory.start(media(save_ram), Box::new(SettleOrDeadline::new(60.0)))
     }
@@ -242,12 +347,12 @@ mod tests {
     #[test]
     fn a_flushed_save_is_loaded_back() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let directory = SaveDirectory::open(dir.path())?;
+        let directory = open(dir.path())?;
         assert_eq!(directory.loaded(), &Snapshot::default());
         let mut saves = start(directory, &[0; 16]);
         saves.flush(media(&[5; 16]))?;
         drop(saves);
-        let directory = SaveDirectory::open(dir.path())?;
+        let directory = open(dir.path())?;
         assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&[5; 16][..]));
         Ok(())
     }
@@ -255,7 +360,7 @@ mod tests {
     #[test]
     fn nothing_is_written_before_the_game_writes() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut saves = start(SaveDirectory::open(dir.path())?, &[0; 16]);
+        let mut saves = start(open(dir.path())?, &[0; 16]);
         for _ in 0..1000 {
             saves.frame(media(&[0; 16]));
         }
@@ -268,14 +373,76 @@ mod tests {
     #[test]
     fn a_save_during_play_is_committed_without_a_flush() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut saves = start(SaveDirectory::open(dir.path())?, &[0; 16]);
+        let mut saves = start(open(dir.path())?, &[0; 16]);
         for _ in 0..=30 {
             saves.frame(media(&[9; 16]));
         }
         // Dropping joins the writer, which has the commit queued.
         drop(saves);
-        let directory = SaveDirectory::open(dir.path())?;
+        let directory = open(dir.path())?;
         assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&[9; 16][..]));
+        Ok(())
+    }
+
+    fn os_error(code: i32) -> anyhow::Error {
+        anyhow::Error::new(io::Error::from_raw_os_error(code))
+    }
+
+    #[test]
+    fn a_full_storage_or_quota_is_no_space_through_any_context() {
+        for code in [libc::ENOSPC, libc::EDQUOT] {
+            let error = os_error(code)
+                .context("cannot write the generation")
+                .context("cannot commit");
+            assert_eq!(SaveError::of(&error), SaveError::NoSpace);
+        }
+    }
+
+    #[test]
+    fn any_other_cause_is_a_failure() {
+        assert_eq!(SaveError::of(&os_error(libc::EIO)), SaveError::Failed);
+        assert_eq!(
+            SaveError::of(&anyhow::anyhow!("no space left on device")),
+            SaveError::Failed
+        );
+    }
+
+    #[test]
+    fn a_failed_sync_of_the_core_files_outlives_the_commits_after_it() {
+        let commit = anyhow::anyhow!("cannot commit");
+        assert_eq!(state(None, None), None);
+        assert_eq!(
+            state(None, Some(SaveError::NoSpace)),
+            Some(SaveError::NoSpace)
+        );
+        assert_eq!(
+            state(Some(&commit), Some(SaveError::NoSpace)),
+            Some(SaveError::Failed)
+        );
+        assert_eq!(
+            state(Some(&os_error(libc::ENOSPC)), Some(SaveError::Failed)),
+            Some(SaveError::NoSpace)
+        );
+    }
+
+    #[test]
+    fn a_failed_commit_is_reported_and_cleared_by_the_retry() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (changed, notices) = calloop::channel::channel();
+        let mut saves = start(SaveDirectory::open(dir.path(), changed)?, &[0; 16]);
+        let blocker = dir.path().join("save.0/occupied");
+        std::fs::create_dir_all(&blocker)?;
+        assert!(saves.flush(media(&[1; 16])).is_err());
+        assert_eq!(saves.error(), Some(SaveError::Failed));
+        std::fs::remove_dir_all(dir.path().join("save.0"))?;
+        saves.flush(media(&[1; 16]))?;
+        assert_eq!(saves.error(), None);
+        drop(saves);
+        let mut changes = 0;
+        while notices.try_recv().is_ok() {
+            changes += 1;
+        }
+        assert_eq!(changes, 2);
         Ok(())
     }
 }

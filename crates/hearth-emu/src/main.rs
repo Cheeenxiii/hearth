@@ -113,7 +113,8 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
 
     // Before the core loads: a core may write its own files from
     // `retro_init` on, and they must land in a directory that is watched.
-    let saves = SaveDirectory::open(&cli.save_dir)
+    let (save_changes, save_changed) = calloop::channel::channel();
+    let saves = SaveDirectory::open(&cli.save_dir, save_changes)
         .context("cannot open the save directory")
         .status(Exit::SaveFailed.status())?;
     let save_directory = CString::new(
@@ -169,6 +170,15 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         events,
         window,
     } = display;
+    let (requests, receiver) = calloop::channel::channel();
+    let socket = control_socket_path().status(STATUS_FAILURE)?;
+    let initial = Status {
+        state: State::Running,
+        play_time: std::time::Duration::ZERO,
+        save_error: saves.error(),
+    };
+    let (control, publisher) =
+        Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;
     let mut app = App::new(
         core,
         Host::new(window, audio, gamepads),
@@ -176,6 +186,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         wayland::Wayland::new(connection.clone(), queue, events, handle.clone()),
         event_loop.get_signal(),
         timing,
+        publisher,
     );
     wayland::insert_source(&handle, &connection).status(STATUS_FAILURE)?;
     handle
@@ -191,7 +202,6 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         .map_err(|e| e.error)
         .status(STATUS_FAILURE)?;
 
-    let (requests, receiver) = calloop::channel::channel();
     handle
         .insert_source(receiver, |event, _, app| {
             if let calloop::channel::Event::Msg(request) = event {
@@ -200,12 +210,14 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         })
         .map_err(|e| e.error)
         .status(STATUS_FAILURE)?;
-    let socket = control_socket_path().status(STATUS_FAILURE)?;
-    let initial = Status {
-        state: State::Running,
-        play_time: std::time::Duration::ZERO,
-    };
-    let control = Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;
+    handle
+        .insert_source(save_changed, |event, _, app| {
+            if let calloop::channel::Event::Msg(()) = event {
+                app.save_health_changed();
+            }
+        })
+        .map_err(|e| e.error)
+        .status(STATUS_FAILURE)?;
     notify(NotifyState::Ready);
     tracing::info!(socket = %socket.display(), "ready");
 

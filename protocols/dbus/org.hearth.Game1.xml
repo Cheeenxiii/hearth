@@ -39,9 +39,11 @@
     <!--
       Returns once the engine has finished or abandoned the current frame,
       stopped emulation, corked its audio stream and discarded buffered audio,
-      and made the game's save durable (docs/adr/0013-game-saves.md).
-      Returns immediately when already paused. An engine that cannot write
-      the save exits with status 7 instead of returning.
+      tried to make the game's save durable (docs/adr/0013-game-saves.md).
+      Returns whether or not the save is durable: when it is not, SaveError
+      is already set when the call returns, and the game stays paused.
+      When already paused, the engine tries the save again, and SaveError is
+      up to date when the call returns. Once the engine is exiting, no call is answered.
     -->
     <method name="Pause"/>
 
@@ -56,10 +58,24 @@
     <property name="State" type="s" access="read"/>
 
     <!--
-      Seconds the game has been running since the engine started, by the
-      clock, pauses excluded.
-      Updated, and announced with PropertiesChanged, on every pause.
+      Seconds the game had been running at its last pause, by the clock,
+      pauses excluded. Updated, and announced with PropertiesChanged, on
+      every pause.
     -->
     <property name="PlayTime" type="t" access="read"/>
+
+    <!--
+      "" while every save so far is on the storage; "no-space" when the last
+      attempt to write the save failed for lack of space (no room left on
+      the storage, or the quota used up); "failed" when it failed for any
+      other cause, or when a file the game's core wrote may not have reached
+      the storage. The game keeps running when a save fails: the engine
+      retries at its next write, and the value goes back to "" once a write
+      succeeds. A file the core wrote that could not be synced keeps the
+      value at "failed" until the game ends: syncing it again can succeed
+      without its data. Changes are announced with PropertiesChanged, also
+      during play.
+    -->
+    <property name="SaveError" type="s" access="read"/>
   </interface>
 </node>

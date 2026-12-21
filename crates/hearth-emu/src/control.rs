@@ -5,22 +5,31 @@
 //! only expected client, and may reconnect after a restart. Method calls
 //! never touch engine state: they travel to the main thread as [`Request`]s
 //! and the D-Bus reply waits for [`Request::reply`]. Properties are read
-//! from a shared copy of the last [`Status`] the main thread reported.
+//! from a shared copy of the last [`Status`] the main thread reported. The
+//! main thread stores every status itself, in order, and queues what changed
+//! for every live connection; each connection has a thread of its own that
+//! announces the queued changes, so the main thread never waits for a D-Bus
+//! write and a client that stops reading stalls only its own connection.
 
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::Context;
-use futures_channel::oneshot;
+use futures_channel::{mpsc as queue, oneshot};
+use futures_util::StreamExt;
+use futures_util::future::{Either, select};
 use zbus::connection::Builder;
 use zbus::{Connection, Guid, interface};
+
+use crate::save::SaveError;
 
 /// Object path of the game interface.
 const PATH: &str = "/org/hearth/Game1";
@@ -55,6 +64,16 @@ pub struct Status {
     /// Time the game has been running since the engine started, pauses
     /// excluded.
     pub play_time: Duration,
+    /// Why the game's save is not on the storage, if it is not.
+    pub save_error: Option<SaveError>,
+}
+
+fn save_error_str(error: Option<SaveError>) -> &'static str {
+    match error {
+        None => "",
+        Some(SaveError::NoSpace) => "no-space",
+        Some(SaveError::Failed) => "failed",
+    }
 }
 
 /// What a client asked the engine to do.
@@ -75,7 +94,8 @@ pub enum Command {
 #[derive(Debug)]
 pub struct Request {
     command: Command,
-    reply: oneshot::Sender<Status>,
+    shared: Arc<Shared>,
+    done: oneshot::Sender<()>,
 }
 
 impl Request {
@@ -84,74 +104,109 @@ impl Request {
         self.command
     }
 
-    /// Completes the call with the engine's status after obeying it.
+    /// Completes the call with the engine's status after obeying it. The
+    /// status is stored before the call returns, so the caller reads it.
     pub fn reply(self, status: Status) {
-        // The client may have disconnected meanwhile; the status is still
-        // published to the other connections by the call's task, which is
-        // gone too in that case, so there is nothing left to do.
-        let _ = self.reply.send(status);
+        self.shared.update(|stored| *stored = status);
+        // The client may have disconnected meanwhile; the status is
+        // published all the same.
+        let _ = self.done.send(());
     }
 }
 
-/// The status and the live connections, shared by all connections.
+/// Stores the status the main thread reports on its own and has its changes
+/// announced. Only the main thread holds it, next to the [`Request`]s it
+/// answers, so the statuses are stored in the order it reports them.
 #[derive(Debug)]
-struct Shared {
-    status: Mutex<Status>,
-    connections: Mutex<Connections>,
+pub struct Publisher {
+    shared: Arc<Shared>,
 }
 
-/// Live connections, each with an id so that one can be dropped by identity
-/// (peer-to-peer connections have no unique name).
-#[derive(Debug, Default)]
-struct Connections {
-    next_id: u64,
-    live: Vec<(u64, Connection)>,
+impl Publisher {
+    /// Stores `save_error` at once and has the change announced on every
+    /// live connection, without waiting for the announcement. The play time
+    /// stays what the last pause reported, as the interface promises.
+    pub fn publish_save_error(&self, save_error: Option<SaveError>) {
+        self.shared.update(|stored| stored.save_error = save_error);
+    }
+}
+
+/// The properties whose value changed.
+#[derive(Clone, Copy, Debug)]
+struct Changes {
+    state: bool,
+    play_time: bool,
+    save_error: bool,
+}
+
+impl Changes {
+    fn between(old: Status, new: Status) -> Changes {
+        Changes {
+            state: old.state != new.state,
+            play_time: old.play_time.as_secs() != new.play_time.as_secs(),
+            save_error: old.save_error != new.save_error,
+        }
+    }
+
+    fn any(self) -> bool {
+        self.state || self.play_time || self.save_error
+    }
+}
+
+/// What one connection's announcer does next, in order.
+#[derive(Debug)]
+enum Event {
+    Changed(Changes),
+    /// Answered once the changes before it are announced.
+    Barrier(oneshot::Sender<()>),
+}
+
+/// The status and the queue of every live connection, shared by all
+/// connections.
+#[derive(Debug)]
+struct Shared {
+    inner: Mutex<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    status: Status,
+    /// One per connection; a connection whose announcer ended is dropped
+    /// at the next change.
+    queues: Vec<queue::UnboundedSender<Event>>,
 }
 
 impl Shared {
     fn status(&self) -> Status {
-        *lock(&self.status)
+        lock(&self.inner).status
     }
 
-    fn register(&self, connection: Connection) {
-        let mut connections = lock(&self.connections);
-        connections.live.retain(|(_, c)| !c.is_closed());
-        let id = connections.next_id;
-        connections.next_id += 1;
-        connections.live.push((id, connection));
+    /// Adds a connection; it is queued every change from now on.
+    fn subscribe(
+        &self,
+    ) -> (
+        queue::UnboundedSender<Event>,
+        queue::UnboundedReceiver<Event>,
+    ) {
+        let (sender, receiver) = queue::unbounded();
+        lock(&self.inner).queues.push(sender.clone());
+        (sender, receiver)
     }
 
-    /// Stores `new` and announces what changed on every live connection.
-    async fn publish(&self, new: Status) {
-        let old = std::mem::replace(&mut *lock(&self.status), new);
-        let state_changed = old.state != new.state;
-        let play_time_changed = old.play_time.as_secs() != new.play_time.as_secs();
-        if !state_changed && !play_time_changed {
-            return;
+    /// Changes the stored status and queues what changed for every live
+    /// connection. Both happen under the lock, so every queue holds the
+    /// changes in the order of the stores.
+    fn update(&self, change: impl FnOnce(&mut Status)) {
+        let mut inner = lock(&self.inner);
+        let old = inner.status;
+        change(&mut inner.status);
+        let changes = Changes::between(old, inner.status);
+        if changes.any() {
+            inner
+                .queues
+                .retain(|queue| queue.unbounded_send(Event::Changed(changes)).is_ok());
         }
-        let connections = lock(&self.connections).live.clone();
-        for (id, connection) in connections {
-            if let Err(error) = announce(&connection, state_changed, play_time_changed).await {
-                tracing::debug!(%error, "dropping a control connection that cannot be written to");
-                lock(&self.connections).live.retain(|(live, _)| *live != id);
-            }
-        }
     }
-}
-
-async fn announce(connection: &Connection, state: bool, play_time: bool) -> zbus::Result<()> {
-    let iface = connection
-        .object_server()
-        .interface::<_, Game>(PATH)
-        .await?;
-    let game = iface.get().await;
-    if state {
-        game.state_changed(iface.signal_emitter()).await?;
-    }
-    if play_time {
-        game.play_time_changed(iface.signal_emitter()).await?;
-    }
-    Ok(())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -162,25 +217,83 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Announces the queued changes on `connection`, in order, until the
+/// connection closes or cannot be written to.
+async fn announce(connection: &Connection, mut events: queue::UnboundedReceiver<Event>) {
+    loop {
+        let next = pin!(events.next());
+        let closed = pin!(connection.closed());
+        let Either::Left((Some(event), _)) = select(next, closed).await else {
+            return;
+        };
+        match event {
+            Event::Changed(changes) => {
+                if let Err(error) = emit(connection, changes).await {
+                    tracing::debug!(%error, "dropping a control connection that cannot be written to");
+                    return;
+                }
+            }
+            Event::Barrier(done) => {
+                let _ = done.send(());
+            }
+        }
+    }
+}
+
+async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
+    let iface = connection
+        .object_server()
+        .interface::<_, Game>(PATH)
+        .await?;
+    let game = iface.get().await;
+    if changes.state {
+        game.state_changed(iface.signal_emitter()).await?;
+    }
+    if changes.play_time {
+        game.play_time_changed(iface.signal_emitter()).await?;
+    }
+    if changes.save_error {
+        game.save_error_changed(iface.signal_emitter()).await?;
+    }
+    Ok(())
+}
+
 /// The interface instance of one connection.
 struct Game {
     shared: Arc<Shared>,
     requests: calloop::channel::Sender<Request>,
+    /// The queue of this connection's announcer.
+    queue: queue::UnboundedSender<Event>,
 }
 
 impl Game {
     async fn forward(&self, command: Command) {
-        let (reply, answer) = oneshot::channel();
-        let answered = match self.requests.send(Request { command, reply }) {
-            Ok(()) => answer.await.ok(),
-            Err(_) => None,
+        let (done, answer) = oneshot::channel();
+        let request = Request {
+            command,
+            shared: Arc::clone(&self.shared),
+            done,
         };
-        match answered {
-            Some(status) => self.shared.publish(status).await,
-            None => {
-                tracing::info!(?command, "the engine is exiting; the call ends with it");
-                std::future::pending::<()>().await;
-            }
+        let answered = match self.requests.send(request) {
+            Ok(()) => answer.await.is_ok(),
+            Err(_) => false,
+        };
+        if answered {
+            self.announced().await;
+        } else {
+            tracing::info!(?command, "the engine is exiting; the call ends with it");
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// Returns once this connection has announced everything stored before
+    /// the call. A call replies only then: a client that caches properties
+    /// from the announcements must have the new status when its call
+    /// returns.
+    async fn announced(&self) {
+        let (done, announced) = oneshot::channel();
+        if self.queue.unbounded_send(Event::Barrier(done)).is_ok() {
+            let _ = announced.await;
         }
     }
 }
@@ -204,6 +317,11 @@ impl Game {
     async fn play_time(&self) -> u64 {
         self.shared.status().play_time.as_secs()
     }
+
+    #[zbus(property)]
+    async fn save_error(&self) -> String {
+        save_error_str(self.shared.status().save_error).to_owned()
+    }
 }
 
 /// The control socket; dropping it stops accepting and removes the socket
@@ -223,21 +341,24 @@ impl Control {
     /// are forwarded through `requests`; the D-Bus reply is sent only when the
     /// main thread calls [`Request::reply`].
     ///
-    /// Returns once the socket accepts connections. A socket left at `path`
-    /// is replaced: the path lies in the unit's private runtime directory, so
-    /// whatever socket is there is a leftover of an earlier engine. Anything
-    /// else at that path is an error.
+    /// Returns the control socket and the [`Publisher`] for the status the
+    /// main thread reports on its own, once the socket accepts connections. A
+    /// socket left at `path` is replaced: the path lies in the unit's private
+    /// runtime directory, so whatever socket is there is a leftover of an
+    /// earlier engine. Anything else at that path is an error.
     pub fn listen(
         path: &Path,
         initial: Status,
         requests: calloop::channel::Sender<Request>,
-    ) -> anyhow::Result<Control> {
+    ) -> anyhow::Result<(Control, Publisher)> {
         remove_stale_socket(path)?;
         let listener = UnixListener::bind(path)
             .with_context(|| format!("cannot listen on {}", path.display()))?;
         let shared = Arc::new(Shared {
-            status: Mutex::new(initial),
-            connections: Mutex::new(Connections::default()),
+            inner: Mutex::new(Inner {
+                status: initial,
+                queues: Vec::new(),
+            }),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let wake = OwnedFd::from(
@@ -249,16 +370,20 @@ impl Control {
             .name("game1-accept".into())
             .spawn({
                 let stop = Arc::clone(&stop);
+                let shared = Arc::clone(&shared);
                 move || accept_loop(&listener, &stop, &shared, &requests)
             })
             .context("cannot start the control accept thread")?;
         tracing::info!(path = %path.display(), "serving org.hearth.Game1");
-        Ok(Control {
-            path: path.to_owned(),
-            stop,
-            listener: wake,
-            acceptor: Some(acceptor),
-        })
+        Ok((
+            Control {
+                path: path.to_owned(),
+                stop,
+                listener: wake,
+                acceptor: Some(acceptor),
+            },
+            Publisher { shared },
+        ))
     }
 }
 
@@ -311,20 +436,27 @@ fn accept_loop(
         if stop.load(Ordering::SeqCst) {
             return;
         }
+        let (queue, events) = shared.subscribe();
         let game = Game {
             shared: Arc::clone(shared),
             requests: requests.clone(),
+            queue,
         };
-        // The handshake waits for the peer, so it must not hold up accepting.
-        let shared = Arc::clone(shared);
+        // The thread lives as long as its connection: the handshake waits
+        // for the peer, so it must not hold up accepting, and a client that
+        // stops reading must stall nobody else.
         let spawned = std::thread::Builder::new()
-            .name("game1-handshake".into())
-            .spawn(move || match zbus::block_on(handshake(stream, game)) {
-                Ok(connection) => shared.register(connection),
-                Err(error) => tracing::warn!(%error, "control handshake failed"),
+            .name("game1-connection".into())
+            .spawn(move || {
+                zbus::block_on(async {
+                    match handshake(stream, game).await {
+                        Ok(connection) => announce(&connection, events).await,
+                        Err(error) => tracing::warn!(%error, "control handshake failed"),
+                    }
+                });
             });
         if let Err(error) = spawned {
-            tracing::warn!(%error, "cannot start a control handshake thread");
+            tracing::warn!(%error, "cannot start a control connection thread");
         }
     }
 }
@@ -345,7 +477,7 @@ mod tests {
 
     use calloop::EventLoop;
     use calloop::channel::{Channel, Event};
-    use futures_util::StreamExt;
+    use futures_util::{FutureExt, StreamExt};
     use zbus::proxy;
 
     use super::*;
@@ -362,6 +494,8 @@ mod tests {
         fn state(&self) -> zbus::Result<String>;
         #[zbus(property)]
         fn play_time(&self) -> zbus::Result<u64>;
+        #[zbus(property)]
+        fn save_error(&self) -> zbus::Result<String>;
     }
 
     /// Runs `future` on a helper thread so that a hang fails the test.
@@ -403,10 +537,12 @@ mod tests {
                         Command::Pause => Status {
                             state: State::Paused,
                             play_time: PAUSED_AT,
+                            save_error: None,
                         },
                         Command::Resume => Status {
                             state: State::Running,
                             play_time: PAUSED_AT,
+                            save_error: None,
                         },
                     };
                     match behaviour {
@@ -420,15 +556,17 @@ mod tests {
         });
     }
 
-    fn serve(dir: &Path, behaviour: Behaviour) -> anyhow::Result<(Control, PathBuf)> {
+    fn serve(dir: &Path, behaviour: Behaviour) -> anyhow::Result<(Control, Publisher, PathBuf)> {
         let path = dir.join("game.sock");
         let (sender, channel) = calloop::channel::channel();
         fake_main(channel, behaviour);
         let initial = Status {
             state: State::Running,
             play_time: Duration::from_millis(1500),
+            save_error: None,
         };
-        Ok((Control::listen(&path, initial, sender)?, path))
+        let (control, publisher) = Control::listen(&path, initial, sender)?;
+        Ok((control, publisher, path))
     }
 
     async fn client(path: &Path) -> zbus::Result<Game1Proxy<'static>> {
@@ -440,11 +578,12 @@ mod tests {
     #[test]
     fn pause_and_resume_round_trip() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let (_control, path) = serve(dir.path(), Behaviour::Obey)?;
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
         run(async move {
             let game = client(&path).await?;
             assert_eq!(game.state().await?, "running");
             assert_eq!(game.play_time().await?, 1);
+            assert_eq!(game.save_error().await?, "");
             game.pause().await?;
             assert_eq!(game.state().await?, "paused");
             assert_eq!(game.play_time().await?, 42);
@@ -458,7 +597,7 @@ mod tests {
     #[test]
     fn every_connection_hears_property_changes() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let (_control, path) = serve(dir.path(), Behaviour::Obey)?;
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
         run(async move {
             let caller = client(&path).await?;
             let listener = client(&path).await?;
@@ -488,6 +627,54 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn an_unprompted_publication_is_announced() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let listener = client(&path).await?;
+            let mut errors = listener.receive_save_error_changed().await;
+            assert_eq!(
+                errors
+                    .next()
+                    .await
+                    .ok_or(zbus::Error::InvalidReply)?
+                    .get()
+                    .await?,
+                ""
+            );
+            publisher.publish_save_error(Some(SaveError::NoSpace));
+            let change = errors.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, "no-space");
+            assert_eq!(listener.save_error().await?, "no-space");
+            publisher.publish_save_error(Some(SaveError::Failed));
+            let change = errors.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, "failed");
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn a_save_error_alone_keeps_the_play_time() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let listener = client(&path).await?;
+            let mut play_times = listener.receive_play_time_changed().await;
+            let mut errors = listener.receive_save_error_changed().await;
+            play_times.next().await;
+            errors.next().await;
+            publisher.publish_save_error(Some(SaveError::Failed));
+            errors.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(listener.play_time().await?, 1);
+            // Announcements arrive in order: PlayTime would be here already.
+            assert!(play_times.next().now_or_never().is_none());
+            Ok(())
+        });
+        Ok(())
+    }
+
     /// Whether a `Pause()` on `path` is still unanswered after a while.
     fn pause_is_unanswered(path: &Path) -> bool {
         let (done, answered) = mpsc::channel();
@@ -501,7 +688,7 @@ mod tests {
     #[test]
     fn a_dropped_request_is_never_answered() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let (_control, path) = serve(dir.path(), Behaviour::Drop)?;
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Drop)?;
         assert!(pause_is_unanswered(&path));
         run(async move {
             assert_eq!(client(&path).await?.state().await?, "running");
@@ -519,6 +706,7 @@ mod tests {
         let status = Status {
             state: State::Running,
             play_time: Duration::ZERO,
+            save_error: None,
         };
         let _control = Control::listen(&path, status, sender)?;
         assert!(pause_is_unanswered(&path));
@@ -528,7 +716,7 @@ mod tests {
     #[test]
     fn dropping_removes_the_socket_and_a_stale_one_is_replaced() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let (control, path) = serve(dir.path(), Behaviour::Obey)?;
+        let (control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
         assert!(path.exists());
         drop(control);
         assert!(!path.exists());
@@ -536,7 +724,7 @@ mod tests {
         let stale = UnixListener::bind(&path)?;
         drop(stale);
         assert!(path.exists());
-        let (_control, _) = serve(dir.path(), Behaviour::Obey)?;
+        let (_control, _publisher, _) = serve(dir.path(), Behaviour::Obey)?;
         run(async move { client(&path).await?.pause().await });
         Ok(())
     }

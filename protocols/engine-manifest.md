@@ -78,7 +78,7 @@ folder.
 | 2 | Content unreadable or not recognized. |
 | 4 | GPU or EGL failed. |
 | 6 | Wayland connection lost; save written. |
-| 7 | The game's save cannot be written. |
+| 7 | The game ended and its save could not be written. |
 
 Any other status, or a signal, is a crash.
 

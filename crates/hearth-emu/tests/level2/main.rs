@@ -271,19 +271,47 @@ fn a_save_survives_a_crash_during_play() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_pause_whose_save_cannot_be_written_exits_with_status_7() -> anyhow::Result<()> {
+fn a_pause_whose_save_cannot_be_written_reports_it_and_the_game_goes_on() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
     // A directory where the first generation goes: every commit fails.
     let saves = session.save_dir()?;
     std::fs::create_dir_all(saves.join("save.0/occupied"))?;
-    let mut game = session.launch()?;
+    let game = session.launch()?;
     let client = game.connect()?;
+    ensure!(client.save_error()?.is_empty());
     session.capture_until(|f| frame_count(f) > SAVE_FRAME + 10)?;
-    ensure!(
-        client.pause().is_err(),
-        "the pause succeeded without a save"
-    );
+
+    client.pause()?;
+    ensure!(client.state()? == "paused");
+    ensure!(client.save_error()? == "failed", "log:\n{}", game.log());
+    ensure!(saved_frame(&saves).is_none());
+
+    client.resume()?;
+    let resumed = session.capture()?;
+    session.capture_until(|f| frame_count(f) > frame_count(&resumed) + 30)?;
+    ensure!(client.save_error()? == "failed");
+
+    client.pause()?;
+    ensure!(client.save_error()? == "failed", "log:\n{}", game.log());
+    std::fs::remove_dir_all(saves.join("save.0"))?;
+    client.pause()?;
+    ensure!(client.state()? == "paused");
+    ensure!(client.save_error()?.is_empty(), "log:\n{}", game.log());
+    saved_frame(&saves).context("the retry did not write the save")?;
+    Ok(())
+}
+
+#[test]
+fn a_game_that_ends_with_its_save_unwritten_exits_with_status_7() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let saves = session.save_dir()?;
+    std::fs::create_dir_all(saves.join("save.0/occupied"))?;
+    let mut game = session.launch()?;
+    game.connect()?;
+    session.capture_until(|f| frame_count(f) > SAVE_FRAME + 10)?;
+    game.signal(Signal::TERM)?;
     ensure!(game.exit_code()? == 7, "log:\n{}", game.log());
     Ok(())
 }

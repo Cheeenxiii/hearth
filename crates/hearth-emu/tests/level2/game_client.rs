@@ -10,6 +10,7 @@ use anyhow::Context;
 use futures_util::StreamExt;
 use zbus::connection::Builder;
 use zbus::proxy;
+use zbus::proxy::CacheProperties;
 
 #[proxy(
     interface = "org.hearth.Game1",
@@ -23,11 +24,17 @@ trait Game1 {
     fn state(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn play_time(&self) -> zbus::Result<u64>;
+    #[zbus(property)]
+    fn save_error(&self) -> zbus::Result<String>;
 }
 
 /// A connection to an engine's control socket.
 pub struct GameClient {
+    /// Reads every property from the engine, so that what a test reads does
+    /// not depend on when the client processed an announcement.
     proxy: Game1Proxy<'static>,
+    /// Caches the properties from the announcements, for [`GameClient::watch_state`].
+    announced: Game1Proxy<'static>,
 }
 
 impl GameClient {
@@ -35,12 +42,16 @@ impl GameClient {
     pub fn connect(path: &Path) -> anyhow::Result<GameClient> {
         let stream = UnixStream::connect(path)
             .with_context(|| format!("cannot connect to {}", path.display()))?;
-        let proxy = zbus::block_on(async {
+        let (proxy, announced) = zbus::block_on(async {
             let connection = Builder::unix_stream(stream).p2p().build().await?;
-            Game1Proxy::new(&connection).await
+            let proxy = Game1Proxy::builder(&connection)
+                .cache_properties(CacheProperties::No)
+                .build()
+                .await?;
+            Ok::<_, zbus::Error>((proxy, Game1Proxy::new(&connection).await?))
         })
         .context("cannot set up the D-Bus connection")?;
-        Ok(GameClient { proxy })
+        Ok(GameClient { proxy, announced })
     }
 
     /// Calls `Pause()`; returns when the engine has replied.
@@ -63,11 +74,16 @@ impl GameClient {
         zbus::block_on(self.proxy.play_time()).context("cannot read PlayTime")
     }
 
+    /// Reads the `SaveError` property: `""`, `"no-space"` or `"failed"`.
+    pub fn save_error(&self) -> anyhow::Result<String> {
+        zbus::block_on(self.proxy.save_error()).context("cannot read SaveError")
+    }
+
     /// Starts listening for `PropertiesChanged` of `State`. Create the watch
     /// before the action that is expected to change the state, so that the
     /// change cannot be missed.
     pub fn watch_state(&self) -> anyhow::Result<StateWatch> {
-        let mut changes = zbus::block_on(self.proxy.receive_state_changed());
+        let mut changes = zbus::block_on(self.announced.receive_state_changed());
         // The stream starts with the current value, which is not a change.
         zbus::block_on(changes.next()).context("the connection closed")?;
         let (sender, receiver) = mpsc::channel();

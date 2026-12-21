@@ -14,6 +14,7 @@ clap.workspace = true
 crc32fast = "1"
 evdev = "0.13"
 futures-channel = { version = "0.3", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false }
 glow = "0.18"
 inotify = { version = "0.11", default-features = false }
 khronos-egl = { version = "6", features = ["static"] }
@@ -34,7 +35,6 @@ wayland-protocols = { version = "0.32", features = ["client"] }
 zbus = { version = "6", features = ["p2p"] }
 
 [dev-dependencies]
-futures-util = { version = "0.3", default-features = false }
 png = "0.18"
 rustix = { version = "1", features = ["event", "process"] }
 tempfile.workspace = true
