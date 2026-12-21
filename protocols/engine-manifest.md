@@ -23,7 +23,7 @@ This is the manifest of mGBA, `cores/mgba/engine.toml` in the repository
 without its `[saves]` table; the manifests of the cores Hearth ships are
 there, one per core, and the image installs each as
 `/usr/share/hearth/engines/<core>.toml`
-([ADR 0021](../docs/adr/0021-libretro-cores.md)).
+([ADR 0022](../docs/adr/0022-libretro-cores.md)).
 
 | Key | Type | Meaning |
 |---|---|---|

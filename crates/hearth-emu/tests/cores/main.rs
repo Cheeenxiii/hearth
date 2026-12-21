@@ -1,6 +1,6 @@
 //! Scenarios that run each core Hearth ships in the real game host, with a
 //! game this test writes ([`games`]), on the real headless compositor
-//! ([ADR 0021](../../../../docs/adr/0021-libretro-cores.md), "Acceptance").
+//! ([ADR 0022](../../../../docs/adr/0022-libretro-cores.md), "Acceptance").
 //!
 //! The cores are the ones `cargo xtask cores build` makes: the directory
 //! named by `HEARTH_CORES_DIR` holds `<core>_libretro.so` for each. This

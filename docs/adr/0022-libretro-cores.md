@@ -1,4 +1,4 @@
-# 0021: One libretro core per system, built by Hearth from pinned sources
+# 0022: One libretro core per system, built by Hearth from pinned sources
 
 Status: accepted (2026-12-21)
 

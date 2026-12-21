@@ -1,5 +1,5 @@
 //! `cargo xtask cores`: checks and builds the libretro cores of `cores/`
-//! ([ADR 0021](../../../docs/adr/0021-libretro-cores.md)).
+//! ([ADR 0022](../../../docs/adr/0022-libretro-cores.md)).
 
 mod build;
 mod license;

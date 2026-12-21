@@ -134,7 +134,7 @@ license_files = ["LICENSE", "third-party/LICENSE.txt"]
     #[test]
     fn a_refused_licence_is_refused() {
         let recipe = RECIPE.replace("MPL-2.0 AND BSD-3-Clause", "GPL-2.0-only");
-        assert!(error(&recipe).contains("ADR 0021"), "{}", error(&recipe));
+        assert!(error(&recipe).contains("ADR 0022"), "{}", error(&recipe));
     }
 
     #[test]

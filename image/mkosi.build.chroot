@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the Hearth binaries inside the build overlay, against the image's own
 # libraries, with the toolchain pinned by rust-toolchain.toml, builds the
-# libretro cores from their pinned sources (ADR 0021), and installs them all
+# libretro cores from their pinned sources (ADR 0022), and installs them all
 # into the image.
 set -eu
 

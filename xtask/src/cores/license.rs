@@ -1,4 +1,4 @@
-//! The licence rule of ADR 0021: what a core, and everything built into it,
+//! The licence rule of ADR 0022: what a core, and everything built into it,
 //! may be licensed under.
 
 use anyhow::{Result, bail};
@@ -51,7 +51,7 @@ pub fn check(expression: &str) -> Result<()> {
         refused.sort();
         refused.dedup();
         bail!(
-            "licence {expression:?} is refused by ADR 0021; not allowed: {}",
+            "licence {expression:?} is refused by ADR 0022; not allowed: {}",
             refused.join(", ")
         );
     }
