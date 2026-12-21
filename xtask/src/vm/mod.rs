@@ -27,7 +27,7 @@ use self::output::Output;
 use self::qemu::{Accel, Firmware, QEMU};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
-use self::scenario::{Boot, CompositorRun, CoreDump, Observations, Scenario, Verdict};
+use self::scenario::{Boot, CompositorRun, CoreDump, Machine, Observations, Scenario, Verdict};
 use self::twin::{TWINS_DIR, Twin};
 use crate::{recreate_dir, repo_root, run_command, spawn_error};
 
@@ -266,6 +266,10 @@ pub fn run(args: &Args) -> Result<()> {
         None => args.outputs.clone(),
     };
     output::validate(&outputs)?;
+    let machine = Machine {
+        outputs: &outputs,
+        controllers: twin.as_ref().map_or(0, |twin| twin.controllers),
+    };
 
     let image = args
         .image
@@ -355,6 +359,7 @@ pub fn run(args: &Args) -> Result<()> {
     let kernel_cmdline = guest::kernel_cmdline(args.scenario, &outputs);
     let qemu_args = qemu::args(&qemu::Config {
         accel,
+        cpu_model: twin.as_ref().and_then(|twin| twin.cpu.as_deref()),
         memory_mib: args.memory,
         cpus: args.cpus,
         firmware_code: &firmware.code,
@@ -379,7 +384,7 @@ pub fn run(args: &Args) -> Result<()> {
         .spawn()
         .map_err(|err| spawn_error(QEMU, err))?;
     let mut vm = Vm(child);
-    let machine = match &twin {
+    let description = match &twin {
         Some(twin) => twin.description.clone(),
         None => outputs
             .iter()
@@ -388,7 +393,7 @@ pub fn run(args: &Args) -> Result<()> {
             .join(" "),
     };
     println!(
-        "booting {} as {machine} with {} ({}s timeout), results in {}",
+        "booting {} as {description} with {} ({}s timeout), results in {}",
         image.display(),
         accel.name(),
         timeout.as_secs(),
@@ -401,7 +406,7 @@ pub fn run(args: &Args) -> Result<()> {
         &mut journal,
         &mut journal_files,
         args.scenario,
-        &outputs,
+        machine,
         timeout,
         |name| {
             let mut qmp = Qmp::connect(&results.qmp_socket())?;
@@ -443,7 +448,7 @@ pub fn run(args: &Args) -> Result<()> {
 
     // Entries that arrived after the decision, up to power-off, must not change it.
     let verdict = match verdict {
-        Verdict::Passed => scenario::evaluate(args.scenario, &outputs, &observations),
+        Verdict::Passed => scenario::evaluate(args.scenario, machine, &observations),
         decided => decided,
     };
     let failure = match verdict {
@@ -501,7 +506,7 @@ fn watch(
     journal: &mut JournalReceiver,
     files: &mut JournalFiles,
     scenario: Scenario,
-    outputs: &[Output],
+    machine: Machine<'_>,
     timeout: Duration,
     mut capture: impl FnMut(&str) -> Result<()>,
 ) -> Result<(Verdict, Observations)> {
@@ -537,7 +542,7 @@ fn watch(
                 let reason = format!("no picture of {name}: {err:#}");
                 return Ok((Verdict::Failed(reason), observations));
             }
-            match scenario::evaluate(scenario, outputs, &observations) {
+            match scenario::evaluate(scenario, machine, &observations) {
                 Verdict::Passed => {
                     settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
                 }

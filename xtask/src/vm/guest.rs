@@ -44,20 +44,35 @@ RemainAfterExit=yes
 ExecStop=-/usr/bin/cp --recursive --no-preserve=ownership /var/lib/systemd/coredump /run/hearthvm/
 ";
 
-/// User unit of the crash scenario: aborts the compositor from outside once the session
-/// is up, the shell ready on it.
+/// User unit of the scenarios that break the compositor from outside.
 const CRASH_SERVICE: &str = "hearth-vm-crash.service";
 
-const CRASH_SERVICE_UNIT: &str = "\
+/// The compositor is aborted, or stopped so that it misses its watchdog, once the shell is
+/// ready on it; in the early crash scenario, as soon as the compositor itself is ready,
+/// while the shell starts.
+fn crash_unit(scenario: Scenario) -> String {
+    let units = match scenario {
+        Scenario::EarlyCrash => "hearth-compositor.service",
+        _ => "hearth-compositor.service hearth-shell.service",
+    };
+    let signal = match scenario {
+        Scenario::Hang => "SIGSTOP",
+        _ => "SIGABRT",
+    };
+    format!(
+        "\
 [Unit]
-Description=Abort the compositor once the session is up (VM crash scenario)
-After=hearth-compositor.service hearth-shell.service
-Requisite=hearth-compositor.service hearth-shell.service
+Description=Break the compositor (VM {} scenario)
+After={units}
+Requisite={units}
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal=SIGABRT hearth-compositor.service
-";
+ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal={signal} hearth-compositor.service
+",
+        scenario.name()
+    )
+}
 
 /// System unit of the boot failure scenarios: a boot step that fails, in the initrd
 /// or after it, and starts emergency mode as a failed file system does.
@@ -120,6 +135,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
+        | Scenario::EarlyCrash
+        | Scenario::Hang
         | Scenario::InitrdFailure
         | Scenario::SystemFailure
         | Scenario::Rescue => &[],
@@ -334,10 +351,10 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
             format!("systemd.extra-unit.{FAILURE_UNIT}"),
             failure_unit(scenario),
         )),
-        Scenario::Crash => {
+        Scenario::Crash | Scenario::EarlyCrash | Scenario::Hang => {
             credentials.push(Credential::new(
                 "tmpfiles.extra",
-                session_unit_tmpfiles(CRASH_SERVICE, CRASH_SERVICE_UNIT),
+                session_unit_tmpfiles(CRASH_SERVICE, &crash_unit(scenario)),
             ));
         }
         Scenario::Games => {
@@ -388,7 +405,11 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Boot | Scenario::Crash | Scenario::Services => {}
+        Scenario::Boot
+        | Scenario::Crash
+        | Scenario::EarlyCrash
+        | Scenario::Hang
+        | Scenario::Services => {}
     }
     for output in outputs {
         if let Some(orientation) = output.panel_orientation {
@@ -499,14 +520,15 @@ mod tests {
 
     #[test]
     fn crash_tmpfiles_install_and_enable_the_crash_unit() {
-        let tmpfiles = session_unit_tmpfiles(CRASH_SERVICE, CRASH_SERVICE_UNIT);
+        let crash_unit = crash_unit(Scenario::Crash);
+        let tmpfiles = session_unit_tmpfiles(CRASH_SERVICE, &crash_unit);
         let lines: Vec<&str> = tmpfiles.lines().collect();
         assert_eq!(lines.len(), 4);
         assert_eq!(lines[0], "d /run/systemd/user 0755 root root -");
         let unit = lines[1]
             .strip_prefix("f~ /run/systemd/user/hearth-vm-crash.service 0644 root root - ")
             .unwrap_or_default();
-        assert_eq!(decode(unit), CRASH_SERVICE_UNIT);
+        assert_eq!(decode(unit), crash_unit);
         assert_eq!(
             lines[2],
             "d /run/systemd/user/hearth-session.target.wants 0755 root root -"

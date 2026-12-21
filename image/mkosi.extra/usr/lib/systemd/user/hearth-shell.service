@@ -1,9 +1,10 @@
 [Unit]
 Description=Hearth shell
-# A compositor that stops takes the shell with it; one that restarts makes the
-# shell lose its connection, and the shell's restart waits for the compositor
-# to be ready again (ADR 0015).
-BindsTo=hearth-compositor.service
+# A compositor that dies or hangs makes the shell lose its connection and
+# fail; the shell's restart waits for the compositor to be ready again
+# (ADR 0015). Requires= and not BindsTo=, which would stop the shell for good
+# while systemd aborts a hung compositor.
+Requires=hearth-compositor.service
 After=hearth-compositor.service
 PartOf=hearth-session.target
 StartLimitIntervalSec=60

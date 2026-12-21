@@ -1,4 +1,6 @@
 description = "Steam Deck OLED (Galileo)"
+cpu = "EPYC-Rome"
+controllers = 1
 
 [dmi]
 sys_vendor = "Valve"
