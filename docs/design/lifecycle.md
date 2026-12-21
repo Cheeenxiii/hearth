@@ -7,30 +7,32 @@ Rules that hold for every moment below:
 - **One path to sleep and power off.** Whatever starts it (power key, menu, idle timer, lid, battery, update, the long press), sleep and power off go through logind, and the shell reacts to logind's `PrepareForSleep` and `PrepareForShutdown` signals while holding a `delay` inhibitor for `sleep:shutdown`. The same sequence therefore runs whoever asked.
 - **A game is never lost silently.** Before sleep, the game is paused (`Pause()` writes its save, then the unit is frozen). Before power off or restart, the game is paused, then stopped. The confirmation that warns about lost progress appears only when the player chose the action.
 - **Writes block sleep.** While an update, an installation or a factory reset request is being written, the shell holds a `block` inhibitor for `sleep`; the power key then shows a notice instead of sleeping.
-- **No black frame.** Between power on and the first shell frame, and between the last shell frame and power off, every output shows the boot screen. The exceptions are the screen while asleep and the screen after a forced power off ([Power off and restart](#power-off-and-restart)), which are black.
+- **No black frame, no text.** Nothing draws between the firmware and the compositor, or after it; every glyph on screen comes from a client of the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md), [ADR 0015](../adr/0015-text-is-a-client-surface.md)). The picture before the compositor is the firmware's or a dark screen, then a flat `bgBase` until the shell's boot scene ([Boot](#boot)). The exceptions are the screen while asleep and the screen after the session has stopped ([Power off and restart](#power-off-and-restart)), which are dark (after the session, the kernel's screen: usually dark, possibly the firmware's logo).
 
 ## Boot
 
 **Trigger.** Power on, restart, or the restart that ends an update, a factory reset or an installation.
 
-**Firmware and boot loader.** The firmware's own logo cannot be removed and shows for as long as the firmware decides. systemd-boot shows no menu (`timeout 0`) and no text; the kernel and systemd print nothing (quiet, no status, no cursor).
+**Before the compositor.** The firmware's own logo cannot be removed and shows for as long as the firmware decides. systemd-boot shows no menu (`timeout 0`) and no text; the kernel and systemd print nothing (quiet, no status, no cursor). No program of the image draws until the compositor starts: the screen keeps the firmware's picture or, where the driver cannot keep it, is dark ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 
-**Boot screen.** There is no black frame and no flicker between the firmware's logo and the shell's first frame, and the screen shows only the Wordmark. The shell's first frame replaces it. Which component draws it before the compositor runs, and how the wordmark is drawn while the compositor shows the screen without a shell, are open decisions ([README open questions 8 and 9](README.md#open-questions), [technical-needs.md](technical-needs.md#boot-splash-before-the-compositor)).
+**Standby fill.** The compositor's first frame on every output is a flat fill of `bgBase`, never black ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). It stays until the shell commits its first frame.
+
+**Boot scene.** The shell's first frame is the boot scene, committed before the library or the first screen is loaded. The compositor cross-fades the standby fill to it. When the first screen is ready, the shell cross-fades to it itself. An output that already shows a retained frame (a shell restart, [Unrecoverable failure](#unrecoverable-failure)) skips the boot scene.
 
 | Element | Value |
 |---|---|
 | Background | `bgBase`, full output, every output |
 | Wordmark | The [Wordmark](design-system.md#components) (the word "Hearth", bold, `wordmarkSize`, `textPrimary`), centred horizontally and vertically on each output, after panel orientation is applied |
 | Anything else | Nothing: no version, no tagline, no spinner, no progress, no text |
-| Minimum time | None. The wordmark is never held to be seen |
-| Exit | The shell's first frame cross-fades over it in `durationSlow`, on each output separately (compositor transition) |
-| Sound | `boot` (562 ms, −14 dB) starts with the shell's first frame, whichever screen it is (home, first boot, installer), only on the first shell frame after power on; never after a shell restart or a wake. It follows the system volume and the interface sounds setting |
+| Minimum time | None. A shell whose first screen is ready when its first frame is due shows that screen instead, and the wordmark is never held |
+| Exit | The shell cross-fades the first screen over it in `durationSlow`, on each output separately |
+| Sound | `boot` (562 ms, −14 dB) starts with the first frame of the first screen, whichever screen it is (home, first boot, installer), only on the first screen after power on; never after a shell restart or a wake. It follows the system volume and the interface sounds setting |
 
-Target: under 15 s from the power button to the first shell frame on a supported device (unverified; the firmware's share is outside Hearth's control).
+Targets, all unverified: under 15 s from the power button to the first screen on a supported device (the firmware's share is outside Hearth's control); the compositor's first frame within 3 s of the kernel's start, and the boot scene committed within 500 ms of the shell's start, on a Steam Deck ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md), [ADR 0015](../adr/0015-text-is-a-client-surface.md)).
 
-**Two screens.** Both outputs show the boot screen. When the shell maps, the primary output shows the shell's screen and the secondary its companion ([multi-screen.md](multi-screen.md)).
+**Two screens.** Both outputs show the standby fill, then the boot scene. When the first screen is ready, the primary output shows the shell's screen and the secondary its companion ([multi-screen.md](multi-screen.md)).
 
-**Boot after an update** (M2). The shell records the version it installed ([Update](#update)). On the first shell frame:
+**Boot after an update** (M2). The shell records the version it installed ([Update](#update)). With the first screen:
 
 | Booted version | Notice | Sound |
 |---|---|---|
@@ -39,15 +41,15 @@ Target: under 15 s from the power button to the first shell frame on a supported
 
 The record is then cleared. The notice appears on whatever screen is first (home or first boot), on the primary output.
 
-**Confirming a boot** (M2). A new version boots on trial: systemd-boot counts attempts. When the shell shows its first frame, it reports the boot as good, which ends the trial. A trial boot that does not reach a first shell frame within 120 s restarts; after three failed attempts systemd-boot starts the previous version, which produces the second notice above. The player sees only the boot screen during these restarts.
+**Confirming a boot** (M2). A new version boots on trial: systemd-boot counts attempts. When the shell shows the first frame of its first screen, which proves it can show one, it reports the boot as good, which ends the trial. Neither the boot scene, the recovery client nor the last-resort sentence confirms a boot. A trial boot that does not reach a first screen within 120 s restarts; after three failed attempts systemd-boot starts the previous version, which produces the second notice above. The player sees only the firmware's picture, a dark screen or the boot scene during these restarts, and nothing at all when the failure comes before the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 
-**Back, HOME.** No effect until the first shell frame; presses are not queued. HOME does not answer during boot, on the [failure screen](#unrecoverable-failure) or while the system shuts down, because no shell is on screen.
+**Back, HOME.** No effect until the first screen; presses are not queued. HOME does not answer during boot, on the shown [failure screen](#unrecoverable-failure) or while the system shuts down, because no shell is on screen. While a game is being played after the shell failed, HOME is what brings the failure screen up ([Unrecoverable failure](#unrecoverable-failure)).
 
 ## First boot
 
-**Trigger.** The first shell frame after an installation or a factory reset: the shell finds no completed first-boot record under `/var/lib/hearth/`.
+**Trigger.** The first screen after an installation or a factory reset: the shell finds no completed first-boot record under `/var/lib/hearth/`.
 
-**Template.** T4 Stage on the primary output, one step per screen, [StepDots](design-system.md#components) at the bottom left, one per step. The status bar shows the controllers on the left, since T4 has no title there ([templates.md](templates.md#frame)). Secondary outputs show the boot screen (wordmark only) until home.
+**Template.** T4 Stage on the primary output, one step per screen, [StepDots](design-system.md#components) at the bottom left, one per step. The status bar shows the controllers on the left, since T4 has no title there ([templates.md](templates.md#frame)). Secondary outputs show the boot scene (wordmark only) until home.
 
 **Steps.** Each step's result is written as soon as the step is left, so a console powered off half way resumes at the first step not completed. A console installed from a USB drive skips step 1, since the language was chosen in the installer ([Installation](#installation)).
 
@@ -73,7 +75,7 @@ Details:
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
-**Sound.** `boot` with the first frame of the first shown step; then the interface sounds (move, accept, back, boundary).
+**Sound.** `boot` with the first frame of the first step ([Boot](#boot)); then the interface sounds (move, accept, back, boundary).
 
 **What experience.md keeps.** The row "First boot" of the Screens table, pointing to this section, and the "First boot | HOME | Quick settings, without Sleep" row of the states table. Its journey and its power key section are one-sentence summaries linking here.
 
@@ -161,17 +163,17 @@ The safe button is first and focused: Sleep keeps everything, including the game
 **Sequence**, on `PrepareForShutdown(true)`, the same for every trigger:
 
 1. If a game is open: `Pause()` (writes its save; 2 s at most), then stop its unit.
-2. Every output cross-fades to the boot screen in `durationSlow` (shell, then compositor). Notices are withdrawn; no hint shows.
-3. The shell releases its delay inhibitor. As user units stop, the component that draws the boot screen before the compositor ([README open question 8](README.md#open-questions)) takes over the outputs.
-4. Power off: the outputs go dark. Restart: the boot screen stays until the firmware takes over, then [Boot](#boot) runs.
+2. Every output cross-fades to the boot scene in `durationSlow` (shell). Notices are withdrawn; no hint shows.
+3. The shell releases its delay inhibitor. The boot scene stays, drawn by the compositor, until the session stops. No component takes over after the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
+4. The session stops and the kernel's screen shows: dark, or where the driver reused the firmware's framebuffer, possibly the firmware's logo (unverified). Power off: the machine powers off. Restart: the screen stays so until the firmware takes over, then [Boot](#boot) runs.
 
 **Sound.** `accept` on the button that started it; nothing after. No shutdown sound.
 
-**Long press during a hang.** logind acts even if the shell is frozen; the compositor's last frame stays until the boot screen takes over. A long press while logind itself is stuck falls to the firmware's forced power off (about 10 s, device-dependent, unverified), which shows nothing: the screen goes dark.
+**Long press during a hang.** logind acts even if the shell is frozen; the compositor's last frame stays until the session stops. A long press while logind itself is stuck falls to the firmware's forced power off (about 10 s, device-dependent, unverified), which shows nothing: the screen goes dark.
 
 **Back, HOME.** No effect once the sequence has started.
 
-**Two screens.** Every output shows the boot screen, then goes dark.
+**Two screens.** Every output shows the boot scene, then the kernel's screen.
 
 ## Update
 
@@ -226,10 +228,10 @@ A power cut during Applying leaves the running version untouched; the record is 
 |---|---|---|
 | Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." Control group: button "Back" (focused), then below it button "Erase everything" (danger colour) |
 | Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" (danger) |
-| Restart | Boot screen | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
+| Restart | Boot scene | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
 | After | T4 Stage | [First boot](#first-boot), step 1 |
 
-The erase at boot recreates a partition rather than overwriting it, so the boot screen shows for at most a few seconds longer than usual (unverified on large disks).
+The erase at boot recreates a partition rather than overwriting it, so the standby fill and the boot scene show for at most a few seconds longer than usual (unverified on large disks).
 
 **Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel. **HOME.** Explain and Confirm: home, first tile.
 
@@ -237,13 +239,13 @@ The erase at boot recreates a partition rather than overwriting it, so the boot 
 
 **Sound.** `accept`, `back`; the danger button plays `accept` like any other.
 
-**Two screens.** Explain and Confirm on the primary output; secondary outputs keep their companion; then the boot screen everywhere.
+**Two screens.** Explain and Confirm on the primary output; secondary outputs keep their companion; then the boot scene everywhere.
 
 ## Installation
 
 **Trigger.** The console booted from a removable drive: the boot partition (`LoaderDevicePartUUID`) belongs to a drive that udisks2 reports as removable. The USB image is an installer only; it does not offer play.
 
-**Flow**, T4 Stage on the primary output, status bar left: controllers; [StepDots](design-system.md#components) at the bottom left (three dots: language, install, done). Secondary outputs show the boot screen.
+**Flow**, T4 Stage on the primary output, status bar left: controllers; [StepDots](design-system.md#components) at the bottom left (three dots: language, install, done). Secondary outputs show the boot scene.
 
 | State | Title | Body | Control group | Hints |
 |---|---|---|---|---|
@@ -264,28 +266,30 @@ The installer ends with Power off rather than Restart because the running system
 
 **Idle.** Dimming and screen off apply; sleep is blocked while Installing.
 
-**Sound.** `boot` on the first frame; interface sounds; `error` on Failed.
+**Sound.** `boot` with the first frame of the first screen; interface sounds; `error` on Failed.
 
-**Two screens.** Primary output only; others show the boot screen.
+**Two screens.** Primary output only; others show the boot scene.
 
 ## Unrecoverable failure
 
 Three cases, from most to least likely. In none of them is a log line, unit name or error code shown.
 
-**1. The shell cannot start** (M1). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell maps, and the game, if any, continues. When the unit reaches its start limit (4 starts in 60 s), it enters the failed state and the compositor shows the failure screen on the primary output and the boot screen on the others. The screen needs a sentence in the interface language and button hints, and the compositor has no text rendering; whether it gains one or a minimal recovery client is added is an open decision ([README open question 9](README.md#open-questions), [technical-needs.md](technical-needs.md#failure-screen)).
+**1. The shell cannot start** (M1). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell maps, and the game, if any, continues. When the unit reaches its start limit (4 starts in 60 s), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
+
+While a game is being played, the recovery client shows nothing and the player keeps playing. On HOME, or when the game ends, it stops the game, which lets the engine write its save, then shows the screen.
 
 | Screen | Content (centred under the wordmark, `bootMessageWidth` wide) | Hints (bottom right) |
 |---|---|---|
 | Failure | Title "The console couldn't start". Body "Restart it. If this keeps happening, a factory reset erases all data and may fix it." | Y "Factory reset", A "Restart" |
 | Confirm | Title "Erase everything?". Body "Games, saves and settings will be deleted. This can't be undone." | B "Cancel", Y "Erase" |
 
-The wordmark moves up by half the text block's height so wordmark and text together are centred. A restarts through logind. Y on Failure shows Confirm; Y on Confirm requests the factory reset and restarts; B returns to Failure. The erase needs two presses of Y, never A, so repeated presses of A cannot erase anything. HOME, the power key's short press and every other action do nothing; the long press powers off. A game left running is stopped by the restart. No sound: the compositor plays none.
+The wordmark moves up by half the text block's height so wordmark and text together are centred. A restarts through logind. Y on Failure shows Confirm; Y on Confirm requests the factory reset and restarts; B returns to Failure. The erase needs two presses of Y, never A, so repeated presses of A cannot erase anything. Once the screen is shown, HOME, the power key's short press and every other action do nothing; the long press powers off. No sound.
 
 **2. A new version cannot start** (M2). Handled by the boot trial ([Boot](#boot)): restarts, then the previous version and its notice.
 
-**3. The compositor cannot start.** When `hearth-compositor.service` reaches its start limit, the session fails, and the console shows the boot screen with one line beneath the wordmark: "The console couldn't start. Hold the power button to turn it off." No input other than the power key is read. What draws it, with the compositor down, is part of [README open question 9](README.md#open-questions).
+**3. No session can run.** When the session cannot run (the compositor or the recovery client cannot start within their limits), Plymouth shows flat `bgBase` and one sentence, without the wordmark: "The console couldn't start. Hold the power button to turn it off." The sentence is in English whatever the interface language, because choosing a translation would need a program running as root ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). No input other than the power key is read.
 
-**Two screens.** Case 1: failure screen on the primary output, boot screen on the others. Case 3: the message on every output.
+**Two screens.** Case 1: failure screen on the primary output, boot scene on the others. Case 3: the sentence on every output.
 
 ## Tokens and components
 

@@ -154,6 +154,16 @@ Material Symbols Rounded, weight 400, unfilled, grade 0, at `iconSize` and in th
 
 Feature specifications name icons by these Material Symbols names only.
 
+## Game picture
+
+`hearth-emu` draws the area around the game's picture in the frame it presents ([ADR 0016](../adr/0016-game-host-draws-around-the-picture.md)); the setting that chooses it is in [experience.md](experience.md#the-game-picture). These values are read by the game host, not by QML:
+
+| Value | Amount | Meaning |
+|---|---|---|
+| Black bars | `#000000` | The default. True black, not `bgBase`, so the bars disappear on OLED panels and match a television's own borders. |
+| Fill blur | 0.03 × output height | Standard deviation of the Gaussian blur, in output pixels, applied to the game's own frame scaled to cover the game's toplevel; each toplevel's fill stops at its edge. Computed on a copy downsampled by 8 and scaled back, so the cost does not grow with the output's size. |
+| Fill brightness | 0.4 | The blurred frame is multiplied by this value, so the picture stays the brightest thing on screen. |
+
 ## Motion
 
 | Token | Duration | Use |
@@ -195,7 +205,7 @@ Every interface sound is a file of Kenney's [Interface Sounds](assets.md) pack, 
 | launch | `maximize_003.wav` | 212 ms | −16 dB | Launch begins |
 | notice | `pluck_001.wav` | 112 ms | −20 dB | A notice of information or warning appears |
 | error | `error_008.wav` | 139 ms | −18 dB | A notice of failure appears |
-| boot | `confirmation_002.wav` | 562 ms | −14 dB | First shell frame after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
+| boot | `confirmation_002.wav` | 562 ms | −14 dB | First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
 
 Interface sounds follow the system volume and can be turned off (Quick settings and Settings > Sound). No interface sound plays while a game is in the foreground; the overlay's sounds play over the paused game.
 

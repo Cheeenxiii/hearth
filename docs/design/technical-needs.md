@@ -4,13 +4,13 @@ What the shell needs from other components, gathered from the design documents s
 
 ## Compositor and shell protocol
 
-### Boot screen hand-off
+### Standby fill and boot scene
 
-From its first frame until the shell's first frame, the compositor shows the boot screen (`bgBase`, the wordmark centred after panel transform) on every output instead of black, and cross-fades to the shell's toplevel in `durationSlow` when it maps ([lifecycle.md](lifecycle.md#boot)). State: not in [`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml), which has outputs show black when no shell is bound. The compositor parses no fonts ([ADR 0006](../adr/0006-in-house-smithay-compositor.md)), so how it shows the wordmark is [open question 9](README.md#open-questions). Taking over from whatever draws the splash before the compositor without a black frame is unverified.
+Where the compositor has nothing to show on an output it shows one solid fill of `bgBase`, with no mark of its own; the shell's first committed frame is the boot scene (`bgBase` and the Wordmark on every output), committed before the library or the first screen is loaded, and the shell cross-fades to the first screen itself ([lifecycle.md](lifecycle.md#boot)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) (M1). To implement: remove the compositor's drawn mark and update its level 2 expectations; split the shell's QML so that the boot scene commits first; change the rule of [`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) that outputs without a shell show black. Unverified: Qt Quick committing a first frame before the rest of the QML tree is loaded. Target: boot scene within 500 ms of the shell's start on a Steam Deck, measured at level 4 ([ADR 0015](../adr/0015-text-is-a-client-surface.md)).
 
 ### Last frame kept across a shell restart
 
-While no `hearth_shell_v1` object is bound, the compositor keeps the last frame of the shell's toplevels on each output and keeps a foreground game running and visible, so that a shell restart is invisible ([lifecycle.md](lifecycle.md#unrecoverable-failure)). State: the protocol currently says outputs whose foreground is home show black; it must change.
+While no `hearth_shell_v1` object is bound, the compositor keeps showing, on each output, the last frame of the toplevel that had the home role there, from its own reference to that frame's texture, and keeps a game's state as it was, so that a shell restart is invisible ([lifecycle.md](lifecycle.md#unrecoverable-failure)). On bind it tells the shell, per output, whether it holds a frame, and the shell shows the boot scene only where it does not. State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) (M1). To implement: the retained frame and the per-output event in `hearth-shell-v1`, whose rule "outputs whose foreground is home show black" becomes "the retained frame, else the standby fill".
 
 ### Output power and dimming
 
@@ -18,7 +18,7 @@ A request such as `set_output_state(output, state, duration_ms)` with the states
 
 ### Failure screen
 
-When `hearth-shell.service` enters the failed state, the compositor shows the failure screen on the primary output and the boot screen on the others, reads `accept`, `action` (Y) and `back` from InputPlumber (intercept mode 3) and the keyboard, and acts: logind `Reboot`, or `hearth-factory-reset.service` then `Reboot`; it withdraws the screen when the shell unit is active again ([lifecycle.md](lifecycle.md#unrecoverable-failure)). State: not specified. [ADR 0006](../adr/0006-in-house-smithay-compositor.md) keeps fonts out of the compositor, so the text of the screen is [open question 9](README.md#open-questions).
+When `hearth-shell.service` reaches its start limit, `hearth-recovery` draws the failure screens and acts on them; the compositor draws no text and reads no input for them ([lifecycle.md](lifecycle.md#unrecoverable-failure)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) (M1). To implement: the `hearth-recovery` crate and binary, which shares the design module, the typeface, the translations and `hearth-games` with the shell and nothing else; it binds `hearth_shell_v1`, so controller actions and system keys reach it like the shell; the design module, assets and translations move to a crate of their own; `hearth-recovery.service` started by `OnFailure=` of the shell unit; restart through logind and the factory reset through its system unit ([Factory reset request](#factory-reset-request)), with the session user's polkit rights. While a game is in the foreground it waits for HOME or the game's end, then stops the game through `hearth-games`.
 
 ### Controller list and player order
 
@@ -60,7 +60,7 @@ Delivery of the device's quick button, and of the keyboard's Super key, to the s
 
 ### Picture settings
 
-The game host draws the picture, its sharpness, the fill of the bars and "Fill the screen", so it must receive these settings from the shell ([experience.md](experience.md#the-game-picture), [content.md](content.md#display)). State: [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml) has `Pause`, `Resume`, `State` and `PlayTime` only; [open question 3](README.md#open-questions).
+The game host draws the picture, its sharpness, the fill of the bars and "Fill the screen" ([experience.md](experience.md#the-game-picture), [content.md](content.md#display)). State: decided by [ADR 0016](../adr/0016-game-host-draws-around-the-picture.md) (M1 polish). To implement: the launch values in the engine manifest; the picture properties of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml); the shell's resume sequence (thaw, write changed properties, `Resume()`, show); the blur pass in `hearth-emu` and its design-system values (cost on a low-end GPU unverified).
 
 ### Atomic saves
 
@@ -78,19 +78,19 @@ Vibration of the controller from the game, forwarded by the game host and InputP
 
 ### Boot loader and kernel command line
 
-systemd-boot with `timeout 0` and the editor off; a kernel command line that prints nothing (`quiet loglevel=3 systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0`); boot counting with 3 tries on every unified kernel image, the `+3` suffix written by sysupdate ([lifecycle.md](lifecycle.md#boot)). State: [ADR 0001](../adr/0001-mkosi-on-pinned-arch.md) places boot counting in the image; the settings themselves are not written.
+State: decided by [ADR 0014](../adr/0014-no-splash-before-the-compositor.md); the settings are not written in the image ([lifecycle.md](lifecycle.md#boot)). To implement: systemd-boot with `timeout 0` and the editor off; a unified kernel image without a splash section; the kernel command line `quiet loglevel=3 systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0` with `fbcon=vc:2-6`; no getty (`NAutoVTs=0`, `ReserveVT=0`); GPU drivers in the initrd; a restart on failure in the initrd or on the way to the session; Plymouth's boot and shutdown units masked; `hearth-session.service` ordered after only what a logind session needs. Boot counting with 3 tries on every unified kernel image, the `+3` suffix written by sysupdate, is placed in the image by [ADR 0001](../adr/0001-mkosi-on-pinned-arch.md). Unverified on the pinned kernel: `fbcon=vc:2-6` and deferred takeover; the compositor's first commit not being a mode set. Targets: the compositor's first frame within 3 s of the kernel's start on a Steam Deck (level 4, with level 3 recording the interval on the twin); the level 3 boot scenario samples the display from power on and from the power off request.
 
-### Boot splash before the compositor
+### Splash before the compositor
 
-No black frame and no flicker between the firmware's logo and the shell's first frame, and the same screen on restart and power off ([lifecycle.md](lifecycle.md#boot), [lifecycle.md](lifecycle.md#power-off-and-restart)). The boot screen shows only the Wordmark, drawn from the interface typeface and the `bgBase` colour. State: which component draws it before the compositor runs is [open question 8](README.md#open-questions); it needs an ADR.
+None. State: decided by [ADR 0014](../adr/0014-no-splash-before-the-compositor.md): nothing draws before the compositor or after it, so the firmware's picture or a dark screen shows until the compositor's first frame, a flat `bgBase`. On hardware whose driver cannot keep the firmware's picture the screen is dark in between. Nothing remains to implement beyond [Boot loader and kernel command line](#boot-loader-and-kernel-command-line); the image note that early KMS avoids a firmware framebuffer hand-over is to be reworded ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 
 ### Boot confirmation
 
-`boot-complete.target` is reached only after the shell's first frame: a oneshot system unit ordered `Before=boot-complete.target`, which the shell triggers over D-Bus (a polkit rule limited to that unit). On a trial boot only (`systemd-bless-boot` status `indeterminate`), a unit restarts the machine if the target is not reached within 120 s ([lifecycle.md](lifecycle.md#boot)). State: [ADR 0001](../adr/0001-mkosi-on-pinned-arch.md) covers boot counting and rollback only; this unit wiring is a new need, unverified.
+`boot-complete.target` is reached only after the first frame of the first screen, which proves the shell can show one: a oneshot system unit ordered `Before=boot-complete.target`, which the shell triggers over D-Bus (a polkit rule limited to that unit). Neither the recovery client nor the last-resort sentence confirms a boot ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). On a trial boot only (`systemd-bless-boot` status `indeterminate`), a unit outside the session restarts the machine if the target is not reached within 120 s ([lifecycle.md](lifecycle.md#boot)); its wiring belongs to the M2 update record. State: [ADR 0001](../adr/0001-mkosi-on-pinned-arch.md) covers boot counting and rollback only; this unit wiring is a new need, unverified.
 
-### Service restart limits
+### Service restart and start limits
 
-`hearth-shell.service` with `Restart=always`, `RestartSec=1`, `StartLimitIntervalSec=60`, `StartLimitBurst=4`; the compositor unit with the same limit and an `OnFailure=` that reaches a system unit able to show the message of case 3 ([lifecycle.md](lifecycle.md#unrecoverable-failure)). State: not written; how a user unit's failure reaches a system unit is unverified.
+The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit and ordered after it; the start limit of `hearth-shell.service` (4 starts in 60 s) starts `hearth-recovery.service`; the start limit that decides whether a session can run is counted on `hearth-session.service`, a system unit, whose `OnFailure=` starts the last-resort unit running Plymouth's daemon with a theme that shows `bgBase` and one English sentence ([lifecycle.md](lifecycle.md#unrecoverable-failure)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) (shell unit and recovery client M1; last resort M2). To implement: the units, the Plymouth package and its theme (a script of a few lines, [ADR 0008](../adr/0008-no-in-house-privileged-code.md) as amended), and a bounded restart of the session unit. Unverified: which unit settings make a compositor restart stop and restart the shell exactly once; how a user unit's failure ends the session with a failure the system unit sees; starting Plymouth's daemon after boot from a unit; that Plymouth's script language reaches no file, process or network.
 
 ### logind configuration
 
@@ -115,6 +115,10 @@ udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the ses
 ### Time and time zone
 
 The shell sets the clock and the time zone through timedated (`SetTime`, `SetTimezone`) without a prompt ([lifecycle.md](lifecycle.md#first-boot), [content.md](content.md#settings)). State: the polkit rule is not written.
+
+### Interface language
+
+The interface language is the system locale: the shell sets it through localed (`SetLocale`) and keeps no copy in its own settings; `hearth-recovery` reads it the same way ([content.md](content.md#language-and-region), [lifecycle.md](lifecycle.md#first-boot)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md); the localed polkit rule is not written.
 
 ### Bluetooth
 
@@ -142,7 +146,7 @@ The shell reads `LoaderDevicePartUUID` (readable by the session user, unverified
 
 ### polkit rules
 
-For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; `org.freedesktop.systemd1.manage-units` limited to `hearth-install@*.service`, `hearth-update@*.service`, `hearth-factory-reset.service` and the boot-confirmation unit; `org.freedesktop.sysupdate1` update actions if that path is used ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)). State: not written.
+For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-install@*.service`, `hearth-update@*.service`, `hearth-factory-reset.service` and the boot-confirmation unit; `org.freedesktop.sysupdate1` update actions if that path is used ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)). State: not written.
 
 ### Log size
 

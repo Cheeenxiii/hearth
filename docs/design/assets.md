@@ -16,7 +16,7 @@ Fonts come from the image's packages and are found through fontconfig; the shell
 
 ## Licensing
 
-Each vendored directory gets its own annotation in `REUSE.toml`, which overrides the repository-wide GPL-3.0-or-later default for those paths, with the upstream copyright line and SPDX identifier, and `LICENSES/` gains `Apache-2.0.txt`, `CC0-1.0.txt` and `OFL-1.1.txt` (the boot and failure screens render the wordmark in Atkinson Hyperlegible Next). Settings > System > About > Open source licences lists every asset above with its licence text, read from the files the image installs.
+Each vendored directory gets its own annotation in `REUSE.toml`, which overrides the repository-wide GPL-3.0-or-later default for those paths, with the upstream copyright line and SPDX identifier, and `LICENSES/` gains `Apache-2.0.txt`, `CC0-1.0.txt` and `OFL-1.1.txt` (the boot scene and the failure screens render the wordmark in Atkinson Hyperlegible Next). Settings > System > About > Open source licences lists every asset above with its licence text, read from the files the image installs.
 
 ## Adding an asset
 

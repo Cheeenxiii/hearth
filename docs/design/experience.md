@@ -89,7 +89,7 @@ HOME held 600 ms opens a panel from the right over any screen, the game included
 
 ### First boot (M5)
 
-Five steps on a T4 Stage, the first at the first shell frame after an installation or a factory reset; B goes back one step and HOME opens quick settings without Sleep. Specified in [lifecycle.md](lifecycle.md#first-boot).
+Five steps on a T4 Stage, the first at the first screen after an installation or a factory reset; B goes back one step and HOME opens quick settings without Sleep. Specified in [lifecycle.md](lifecycle.md#first-boot).
 
 ### Settings
 
@@ -103,7 +103,7 @@ The game fills the output at the largest scale that fits, centred, keeping its a
 
 One global setting group, Settings > Display > "Game picture" ([content.md](content.md#display)), in plain words: "Sharpness" (Sharp, Soft), "Around the picture" (Black bars, Blurred picture) and "Fill the screen" (stretches to the full output; off by default). The overlay has no entry for them.
 
-"Blurred picture" fills the bars with the game's own frame, blurred and darkened. The game's toplevel covers the whole output, so the bars are part of the game host's own frame: `hearth-emu` draws the fill from the game's frame, and the settings reach it through a channel still to specify (open question 3 in [README.md](README.md#open-questions)). Until then the bars are black.
+"Blurred picture" fills the bars with the game's own frame, blurred and darkened. The game's toplevel covers the whole output, so the bars are part of the game host's own frame: `hearth-emu` draws the fill from the game's frame, and the shell passes the settings when it starts the game and, for an open game, through properties of its D-Bus interface ([ADR 0016](../adr/0016-game-host-draws-around-the-picture.md)). The compositor draws no blur; under the overlay it only dims the game.
 
 ## Notices
 

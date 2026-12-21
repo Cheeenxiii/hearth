@@ -26,7 +26,7 @@ Shared by templates 1 to 4.
 | T6 | Dialog | Centred card (`dialogWidth`) over `scrim`: optional art, title, optional subtitle, body, buttons right-aligned with the safe one first and focused. | Every confirmation; power menu |
 | T7 | Companion | Whole secondary output; no focus, no status bar, no hints. | Secondary outputs |
 
-Two full-screen moments sit outside the frame because nothing else is on screen: the boot screen and the launch view. Their layout is fixed in [lifecycle.md](lifecycle.md#boot) (boot screen) and [experience.md](experience.md#start-a-game) (launch view).
+Two full-screen moments sit outside the frame because nothing else is on screen: the boot scene and the launch view. Their layout is fixed in [lifecycle.md](lifecycle.md#boot) (boot scene) and [experience.md](experience.md#start-a-game) (launch view).
 
 ## Layers
 
@@ -40,7 +40,7 @@ Two full-screen moments sit outside the frame because nothing else is on screen:
 
 - One template per screen; a screen never mixes two.
 - A template's regions are filled with the components of [design-system.md](design-system.md#components) only.
-- Centred elements are exactly the launch view, the boot screen, the failure screen and the T1 system row; everything else is start-aligned (right-aligned in right-to-left languages). Dialogs and notices sit at the centre of the output, with start-aligned text.
+- Centred elements are exactly the launch view, the boot scene, the failure screen and the T1 system row; everything else is start-aligned (right-aligned in right-to-left languages). Dialogs and notices sit at the centre of the output, with start-aligned text.
 - Unavailable list rows are hidden. Only a button may be disabled: its label is in `textDisabled` and a line in `textSecondary` beside or beneath it says why.
 - Lists, grids and shelves never wrap focus; edges are the template's edges.
 - The QML module implements each template as one component (`ShelfTemplate`, `GridTemplate`, `ListTemplate`, `StageTemplate`, `PanelTemplate`, `DialogTemplate`, `CompanionTemplate`) whose regions are properties the screen fills; templates hold geometry only, no logic.

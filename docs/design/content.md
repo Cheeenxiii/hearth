@@ -207,7 +207,7 @@ See [Storage](#storage). M3.
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| Language › | Page: one row per shipped translation, each written in itself, check mark on the current one | English until first boot exists (M5), then the first-boot choice | — | M3 | shell |
+| Language › | Page: one row per shipped translation, each written in itself, check mark on the current one | English until first boot exists (M5), then the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
 | Time zone › | Page: regions, then cities with their current offset ("Paris · UTC+1"), the cities of the current language first | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
 | Date and time › | Page: the date and time editor specified in [first boot step 3](lifecycle.md#first-boot) | — | "The console has no network, so the clock is set here." | M3 | systemd-timedated `SetTime` |
 | Time format | 24-hour, 12-hour | from the language | — | M3 | shell |

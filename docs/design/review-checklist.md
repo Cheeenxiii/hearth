@@ -26,7 +26,7 @@ Language models converge on the most frequent choices in their training data, so
 
 11. Is content boxed in cards that are not independently actionable, cards inside cards, or a row of near-identical cards?
 12. Is there a "hero metric" block: a big number, a small label and supporting stats?
-13. Is everything centred? Only the elements listed in [templates.md](templates.md) are centred: the launch view, the boot screen, the failure screen and the home system row.
+13. Is everything centred? Only the elements listed in [templates.md](templates.md) are centred: the launch view, the boot scene, the failure screen and the home system row.
 14. Do all elements share the same size, radius, shadow and spacing, so nothing leads?
 15. Is every element visible at once instead of disclosed when needed?
 16. Does the screen use a layout that is not one of the [templates](templates.md)?

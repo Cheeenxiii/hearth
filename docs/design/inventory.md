@@ -5,19 +5,20 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Moment | Template or layer | Specified in | Milestone |
 |---|---|---|---|
 | **Power and lifecycle** | | | |
-| Power on to first frame (firmware and boot loader hidden) | Boot screen | [lifecycle.md](lifecycle.md#boot) | M0 |
-| Boot after an update, boot of the previous version after a failed update | Boot screen, notice | [lifecycle.md](lifecycle.md#boot) | M2 |
+| Power on to the first screen (firmware's picture or dark, then flat `bgBase`, then the boot scene) | Boot scene | [lifecycle.md](lifecycle.md#boot) | M0 |
+| Boot after an update, boot of the previous version after a failed update | Boot scene, notice | [lifecycle.md](lifecycle.md#boot) | M2 |
 | First boot: language, controller, date and time, display, first games | T4 Stage | [lifecycle.md](lifecycle.md#first-boot) | M5 |
 | Sleep (power key, menu, idle timer) and wake | Black, then the previous screen | [lifecycle.md](lifecycle.md#sleep-and-wake) | M1 |
 | Screen dimming and screen off when idle | Dimmed screen | [lifecycle.md](lifecycle.md#idle) | M1 |
 | Power menu (Sleep, Restart, Power off) | T6 Dialog | [lifecycle.md](lifecycle.md#power-menu) | M1 |
-| Power off and restart, with a game running | Boot screen (reverse) | [lifecycle.md](lifecycle.md#power-off-and-restart) | M1 |
+| Power off and restart, with a game running | Boot scene, kept until the session stops | [lifecycle.md](lifecycle.md#power-off-and-restart) | M1 |
 | Forced power off (long press) | none | [lifecycle.md](lifecycle.md#power-off-and-restart) | M1 |
 | System update from USB: found, confirm, apply, restart | T4 Stage, T6 Dialog | [lifecycle.md](lifecycle.md#update) | M2 |
 | Factory reset | T4 Stage, T6 Dialog | [lifecycle.md](lifecycle.md#factory-reset) | M2 |
 | Installation to an internal disk | T4 Stage | [lifecycle.md](lifecycle.md#installation) | M2 |
 | Shell restarted after a crash | none visible | [experience.md](experience.md#states-and-transitions) | M1 |
-| Unrecoverable shell failure (restart loop) | Boot screen with message | [lifecycle.md](lifecycle.md#unrecoverable-failure) | M1 |
+| Unrecoverable shell failure (restart loop) | Failure screen (`hearth-recovery`) | [lifecycle.md](lifecycle.md#unrecoverable-failure) | M1 |
+| No session can run | Flat `bgBase` and one English sentence (Plymouth) | [lifecycle.md](lifecycle.md#unrecoverable-failure) | M2 |
 | **System feedback** | | | |
 | Volume change and mute | Level indicator | [feedback.md](feedback.md#volume-and-brightness) | M1 |
 | Brightness change | Level indicator | [feedback.md](feedback.md#volume-and-brightness) | M1 |
