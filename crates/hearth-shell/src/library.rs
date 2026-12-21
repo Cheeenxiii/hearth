@@ -1,5 +1,5 @@
 //! The games the shell shows: the games of `hearth-library` that an
-//! installed engine runs, in title order.
+//! installed engine runs, in title order, then by id.
 //!
 //! The state refers to a game by its position here. Positions stay valid
 //! while the shell runs: the set of games only changes with an import,
@@ -17,7 +17,7 @@ pub struct Library {
 
 impl Library {
     pub fn new(mut games: Vec<Game>) -> Self {
-        games.sort_by_cached_key(|game| game.title.to_lowercase());
+        games.sort_by_cached_key(|game| (game.title.to_lowercase(), game.id));
         Self { games }
     }
 
@@ -52,8 +52,8 @@ impl Library {
     }
 
     /// Every game, most recent activity first: its last play, or for a
-    /// game never played the time it was added. Equal times keep title
-    /// order.
+    /// game never played the time it was added. Equal times keep the
+    /// library's order.
     pub fn by_activity(&self) -> Vec<usize> {
         let mut games: Vec<usize> = (0..self.games.len()).collect();
         games.sort_by_key(|&index| {
@@ -109,14 +109,16 @@ pub(crate) mod tests {
         })
     }
 
+    /// Game `index`, with another title.
+    fn titled(index: usize, title: &str) -> Result<Game, InvalidGameId> {
+        Ok(Game {
+            title: title.into(),
+            ..game(index)?
+        })
+    }
+
     #[test]
     fn games_sort_by_title_whatever_the_case() -> Result<(), InvalidGameId> {
-        let titled = |index, title: &str| -> Result<Game, InvalidGameId> {
-            Ok(Game {
-                title: title.into(),
-                ..game(index)?
-            })
-        };
         let library = Library::new(vec![
             titled(0, "zelda")?,
             titled(1, "Advance Wars")?,
@@ -178,6 +180,19 @@ pub(crate) mod tests {
     #[test]
     fn games_with_the_same_activity_keep_title_order() -> Result<(), InvalidGameId> {
         assert_eq!(library(3)?.by_activity(), [0, 1, 2]);
+
+        let games = [titled(1, "METROID")?, titled(2, "Metroid")?];
+        let mut reversed = games.clone();
+        reversed.reverse();
+        for listed in [games.clone(), reversed] {
+            let library = Library::new(listed.into());
+            assert_eq!(library.by_activity(), [0, 1]);
+            assert_eq!(
+                [library.get(0), library.get(1)],
+                [Some(&games[0]), Some(&games[1])],
+                "titles that differ only in case go by id, however listed"
+            );
+        }
         Ok(())
     }
 
