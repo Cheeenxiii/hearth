@@ -16,6 +16,10 @@ mod games;
 )]
 mod layout;
 #[path = "../support/mod.rs"]
+#[allow(
+    dead_code,
+    reason = "the level 2 target uses all of the harness, this one its game, picture and save parts"
+)]
 mod support;
 
 use std::path::{Path, PathBuf};
@@ -40,37 +44,57 @@ struct Core {
     name: &'static str,
     system: &'static str,
     game: fn() -> Game,
-    /// Display aspect ratio the core reports for its picture.
-    aspect: f32,
+    /// Width and height in pixels of the picture the player sees, once the
+    /// manifest's options have cropped it.
+    visible: (u32, u32),
+    /// Width to height of one pixel as the display shows it, as a fraction.
+    pixel_aspect: (u32, u32),
 }
+
+impl Core {
+    /// The display aspect ratio of the visible picture.
+    fn display_aspect(&self) -> f32 {
+        let (width, height) = self.visible;
+        let (numerator, denominator) = self.pixel_aspect;
+        (width * numerator) as f32 / (height * denominator) as f32
+    }
+}
+
+/// The NES and SNES put out 8:7 pixels.
+const EIGHT_SEVENTHS: (u32, u32) = (8, 7);
 
 const MESEN: Core = Core {
     name: "mesen",
     system: "nes",
     game: games::nes,
-    // 8:7 pixels, 256x224 of them once the overscan is cropped.
-    aspect: 128.0 / 105.0 * 240.0 / 224.0,
+    visible: (256, 224),
+    pixel_aspect: EIGHT_SEVENTHS,
 };
 
 const MESEN_S: Core = Core {
     name: "mesen-s",
     system: "snes",
     game: games::snes,
-    aspect: 1.306_122,
+    visible: (256, 224),
+    pixel_aspect: EIGHT_SEVENTHS,
 };
 
 const MGBA: Core = Core {
     name: "mgba",
     system: "gba",
     game: games::gba,
-    aspect: 240.0 / 160.0,
+    visible: (240, 160),
+    pixel_aspect: (1, 1),
 };
 
+/// BlastEm reports 32:35 pixels for a 320-pixel line on an NTSC console: its
+/// dot clock is the master clock over 8 (`frame_aspect` in `libblastem.c`).
 const BLASTEM: Core = Core {
     name: "blastem",
     system: "md",
     game: games::md,
-    aspect: 1.306_122_7,
+    visible: (320, 224),
+    pixel_aspect: (32, 35),
 };
 
 fn core_library(name: &str) -> anyhow::Result<PathBuf> {
@@ -98,7 +122,9 @@ fn manifest_options(name: &str) -> anyhow::Result<Vec<String>> {
         .collect())
 }
 
-/// Where the picture is on the output, and the bars around it.
+/// Where the picture is on the output, and the bars around it. The expected
+/// rectangle is the host's own `layout::fit`: `fit` is tested by its unit
+/// tests, and here only that the host applies it to the core's picture.
 struct Picture {
     rect: layout::Rect,
 }
@@ -165,7 +191,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
     let library = core_library(core.name)?;
     let options = manifest_options(core.name)?;
     let game = (core.game)();
-    let picture = Picture::on_output(core.aspect);
+    let picture = Picture::on_output(core.display_aspect());
     let session = Session::start()?;
     let saves = session.save_dir()?;
     let launch = Launch {
@@ -182,6 +208,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
     let mut first = session.start_game(&launch)?;
     let client = first.connect()?;
     ensure!(client.state()? == "running");
+    check_geometry(core, &first)?;
     let fps = frame_rate(&first)?;
     ensure!(
         (59.0..=61.0).contains(&fps),
@@ -214,7 +241,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
     picture.wait_for(&session, game.again, &second)?;
 
     for game in [&first, &second] {
-        let warnings = environment_warnings(game);
+        let warnings = environment_warnings(game)?;
         ensure!(
             warnings.is_empty(),
             "the core options are not all declared by the core:\n{}",
@@ -234,13 +261,58 @@ fn frame_rate(game: &Running) -> anyhow::Result<f64> {
     rate.with_context(|| format!("the log has no frame rate:\n{log}"))
 }
 
-/// The warnings the host logged about the core's options.
-fn environment_warnings(game: &Running) -> Vec<String> {
-    game.log()
+/// Checks that the core reports the visible picture and display aspect the
+/// test derives for it, in the geometry the host logged at load.
+fn check_geometry(core: &Core, game: &Running) -> anyhow::Result<()> {
+    let log = game.log();
+    let line = log
+        .lines()
+        .find(|line| line.contains("game loaded"))
+        .with_context(|| format!("the log has no \"game loaded\" line:\n{log}"))?;
+    let field = |name: &str| -> anyhow::Result<f32> {
+        line.split_once(name)
+            .and_then(|(_, rest)| rest.split([',', ' ']).next())
+            .and_then(|value| value.parse().ok())
+            .with_context(|| format!("no `{name}` in the geometry: {line}"))
+    };
+    let reported_size = (field("{ width: ")? as u32, field(", height: ")? as u32);
+    ensure!(
+        reported_size == core.visible,
+        "{} reports a picture of {reported_size:?}, the test expects {:?}",
+        core.name,
+        core.visible
+    );
+    let (reported, expected) = (field(", aspect: ")?, core.display_aspect());
+    ensure!(
+        (reported - expected).abs() <= expected * ASPECT_TOLERANCE,
+        "{} reports a display aspect of {reported}, the test derives {expected} from {:?} pixels \
+         of {:?}",
+        core.name,
+        core.visible,
+        core.pixel_aspect
+    );
+    Ok(())
+}
+
+/// Relative difference between aspects, smaller than the one that moves the
+/// picture's edge by an output pixel. Cores compute theirs in floating point
+/// from clock rates, so the derived fraction is met only approximately.
+const ASPECT_TOLERANCE: f32 = 2e-4;
+
+/// The warnings the host logged about the core's options. The log must hold
+/// the "core loaded" line, which proves that the filter below still matches
+/// the format of the host's log: without it, no warning would not mean none.
+fn environment_warnings(game: &Running) -> anyhow::Result<Vec<String>> {
+    let log = game.log();
+    ensure!(
+        log.contains("core loaded"),
+        "the host's log has no \"core loaded\" line:\n{log}"
+    );
+    Ok(log
         .lines()
         .filter(|line| line.contains("WARN") && line.contains("libretro::environment"))
         .map(str::to_owned)
-        .collect()
+        .collect())
 }
 
 #[test]
@@ -282,9 +354,9 @@ fn an_option_the_core_does_not_declare_is_logged_and_the_game_starts() -> anyhow
         ],
     })?;
     started.connect()?;
-    Picture::on_output(MGBA.aspect).wait_for(&session, game.first, &started)?;
+    Picture::on_output(MGBA.display_aspect()).wait_for(&session, game.first, &started)?;
 
-    let warnings = environment_warnings(&started).join("\n");
+    let warnings = environment_warnings(&started)?.join("\n");
     ensure!(
         warnings.contains("mgba_no_such_option"),
         "log:\n{}",

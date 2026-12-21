@@ -198,15 +198,15 @@ pub fn snes() -> Game {
     }
 }
 
-/// A Game Boy Advance game: a cartridge header and ARM code at $08000000,
-/// with the "SRAM_V" library marker of games that keep a battery SRAM.
+/// A Game Boy Advance game: a cartridge header and ARM code at $08000000.
 ///
 /// The backdrop colours are 15-bit BGR values whose components are 0 or 31,
 /// which the core's 5-6-5 output shows as exactly 0 or 255. mGBA's
 /// replacement BIOS skips the boot screen and does not check the Nintendo
 /// logo (left blank here): the core recognises a ROM by the branch at offset
 /// 0 and the fixed value $96 at $b2, and detects the save type from the
-/// first access to the SRAM region, whatever the marker.
+/// first access to the SRAM region. It does not read the "SRAM_V" library
+/// marker that commercial games carry.
 pub fn gba() -> Game {
     #[rustfmt::skip]
     let program: [u32; 25] = [
@@ -252,7 +252,6 @@ pub fn gba() -> Game {
     for (word, bytes) in program.iter().zip(rom[0xC0..].chunks_exact_mut(4)) {
         bytes.copy_from_slice(&word.to_le_bytes());
     }
-    rom[0x124..0x12E].copy_from_slice(b"SRAM_V113\0");
     Game {
         file_name: "game.gba",
         rom,
