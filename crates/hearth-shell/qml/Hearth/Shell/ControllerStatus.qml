@@ -1,11 +1,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Layouts
 import Hearth.Design
 
 // The left of the status bar on screens without a title: one controller
 // icon, then the dot of each player, in order.
-Row {
+RowLayout {
     id: root
 
     required property Metrics metrics
@@ -15,7 +16,7 @@ Row {
     spacing: metrics.space2
 
     Icon {
-        anchors.verticalCenter: parent.verticalCenter
+        Layout.alignment: Qt.AlignVCenter
         size: root.metrics.iconSize
         name: "sports_esports"
         color: Tokens.textPrimary
@@ -27,7 +28,7 @@ Row {
         delegate: PlayerDot {
             required property int modelData
 
-            anchors.verticalCenter: parent.verticalCenter
+            Layout.alignment: Qt.AlignVCenter
             metrics: root.metrics
             player: modelData
         }
