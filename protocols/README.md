@@ -17,10 +17,18 @@ tests on both sides keep provider and consumers in agreement.
 Standard interfaces used instead of private ones:
 
 - `xdg_toplevel` for every window, shell and game; `hearth_shell_v1.set_role`
-  only labels the shell's toplevels. With Qt Quick, the shell sends it from a
-  direct-connected handler of `QtWaylandClient::QWaylandWindow::wlSurfaceCreated`
-  (Qt private API, in the cxx-qt bridge's C++ side), on every surface
-  creation. Unverified until M1.
+  only labels the shell's toplevels. With Qt Quick, the shell
+  (`crates/hearth-shell/cpp/shell_host.cpp`) sends it for the window's first
+  surface right after `QWindow::create()`, since Qt creates that surface in
+  the platform window's constructor and emits `wlSurfaceCreated` before any
+  handler can be connected, then from a direct-connected handler of
+  `QtWaylandClient::QWaylandWindow::wlSurfaceCreated` (Qt private API) for
+  every surface Qt creates when a hidden window is shown again. In Qt 6.8.3
+  that signal is emitted from `initializeWlSurface()`, before `initWindow()`
+  creates the `xdg_toplevel` and commits. Verified with Qt 6.8.3 against a
+  stand-in `hearth_shell_v1` in Weston (each role arrives before the
+  surface's first buffer, including after hide and show); unverified against
+  `hearth-compositor`.
 - `wp_security_context_v1` to tell game connections from the shell's.
 - `org.freedesktop.systemd1` for game units, freezing and stopping.
 - InputPlumber's D-Bus API on the system bus, used by the compositor only

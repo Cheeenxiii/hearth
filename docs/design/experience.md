@@ -153,6 +153,8 @@ A failure notice is shown only for an exit the shell did not request: a game the
 | Content unreadable | "<title> can't be read and may be damaged" | 6 s |
 | Display failure | "<title> couldn't display its picture" | 6 s |
 | Start failed | "<title> couldn't start" | 6 s |
+| Pause or resume failed: the game stopped answering and the shell closed it | "<title> stopped responding and was closed" | 6 s |
+| Close failed: the game is still open | "<title> couldn't be closed" | 6 s |
 
 Volume, battery and controller notices are in [feedback.md](feedback.md).
 
@@ -187,7 +189,8 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Launching (spinner) | B or HOME | Home Recent | stop game |
 | Launching | game exited or failed to start | Home Recent | notice |
 | Playing | HOME or `quick` | HOME menu, Resume focused | map menu; `Pause()`; `FreezeUnit` (after 2 s at most) |
-| Playing | power key, short press | HOME menu, then sleep | map menu; pause; logind `Suspend` |
+| Playing | logind `PrepareForSleep(true)` (power key, idle, lid) | HOME menu, Resume focused | map menu; pause; release the sleep inhibitor ([lifecycle.md](lifecycle.md#sleep-and-wake)) |
+| Launching | logind `PrepareForSleep(true)` | Home Recent | stop game; release the sleep inhibitor |
 | Playing | game exited without a request | Home Recent, no game suspended | notice |
 | HOME menu, over a game | Resume, B, HOME, `quick` | Playing | thaw, `Resume()`, unmap menu after the slide |
 | HOME menu | Home | Home Recent, game suspended and focused | `show_home`; on `foreground`: unmap menu |
@@ -196,7 +199,7 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |
 | HOME menu, over another screen | B, HOME, `quick` | the screen it opened from | unmap menu |
 | Home, Library, Settings, First boot, and panels and dialogs over them | HOME or `quick` | HOME menu over the screen | map menu |
-| Home, Settings | power key, short press | asleep; same screen on waking | logind `Suspend` |
+| Any | power key, short press | the same screen until logind announces the sleep | logind `Suspend`; a refusal shows "The console couldn't go to sleep" |
 | Settings | B from navigation | Home Recent | |
 | First boot | HOME | HOME menu, its power menu without Sleep | |
 | Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the shell's first frame or of waking) | No-controller state, over the screen | over a game: map the HOME menu and pause the game first, as for HOME |

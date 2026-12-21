@@ -23,6 +23,10 @@ impl GameId {
         io::copy(&mut File::open(path)?, &mut hasher)?;
         Ok(Self::from_digest(hasher.0.finalize().into()))
     }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
 /// Feeds `io::copy` into the hash.
