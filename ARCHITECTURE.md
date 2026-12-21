@@ -47,6 +47,8 @@ A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/
 
 Pause has two phases: cooperative (the host finishes the frame, corks and discards its audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). A host that does not acknowledge within 2 s gets the second phase only.
 
+In developer mode, the player may add engines of their own from a USB drive, under `/var/lib/hearth/engines/`. Each runs as its own program in the same sandbox as any game, and an engine without `org.hearth.Game1` is paused by the freeze alone. Hearth names, provides and signs no such engine and never interprets the files a player gives it ([0020](docs/adr/0020-offline-first-and-player-engines.md)).
+
 `hearth-emu` (M1) loads the core named by its manifest and runs on one thread driven by `wl_surface.frame`: each refresh emulates the frames due and draws the latest with OpenGL ES. The core's frame goes straight into a texture; the GPU converts and scales it, sharp-bilinear at the game's aspect ratio. When the display refreshes within 1 % of the game's rate, each refresh shows exactly one frame and audio is resampled to match, as on the original hardware. Saves are committed to one atomic container per game within 5 s of each change ([0013](docs/adr/0013-game-saves.md)).
 
 ## Library (M3)
@@ -68,7 +70,7 @@ No code or data file in Hearth names a machine. Hardware knowledge lives in the 
 
 ## Image (M0; verification and A/B M2)
 
-mkosi on a date-pinned Arch snapshot, built under `image/` (M0) ([0001](docs/adr/0001-mkosi-on-pinned-arch.md)). `/usr` is an erofs image verified by dm-verity, whose root hash is carried by a signed unified kernel image (M2). systemd-sysupdate writes slots A and B; systemd-boot counts boot attempts; an update is confirmed when the home screen shows its first frame, otherwise the previous slot boots (M2). The image carries `/usr` only; systemd-repart creates the root partition at first boot, and it holds all state: `/etc`, built from `/usr`, and `/var` (M0). A factory reset formats it again ([0019](docs/adr/0019-usr-image-and-state-partition.md)). Player data lives under `/var/lib/hearth/`. Cores (M1, M3, M4) come from the pinned Arch repositories or from build recipes pinned to a commit in this repository; each passes a conformance suite in CI. There are two variants: production (offline) and development (SSH, network) (M0).
+mkosi on a date-pinned Arch snapshot, built under `image/` (M0) ([0001](docs/adr/0001-mkosi-on-pinned-arch.md)). `/usr` is an erofs image verified by dm-verity, whose root hash is carried by a signed unified kernel image (M2). systemd-sysupdate writes slots A and B; systemd-boot counts boot attempts; an update is confirmed when the home screen shows its first frame, otherwise the previous slot boots (M2). The image carries `/usr` only; systemd-repart creates the root partition at first boot, and it holds all state: `/etc`, built from `/usr`, and `/var` (M0). A factory reset formats it again ([0019](docs/adr/0019-usr-image-and-state-partition.md)). Player data lives under `/var/lib/hearth/`. Cores (M1, M3, M4) come from the pinned Arch repositories or from build recipes pinned to a commit in this repository; each passes a conformance suite in CI. There are two variants: production (no network stack until the first online feature; no feature requires one) and development (SSH, network) (M0). Online features are a bonus that nothing else depends on ([0020](docs/adr/0020-offline-first-and-player-engines.md)).
 
 ## Test levels (M0)
 
