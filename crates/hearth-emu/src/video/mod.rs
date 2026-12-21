@@ -4,8 +4,12 @@ mod egl;
 mod fill;
 pub mod layout;
 mod renderer;
+mod rendering;
+mod screen;
 mod settings;
 
+pub use self::rendering::{Game, Kind};
+pub use self::screen::{OutputGeometry, Screen};
 pub use self::settings::{Picture, PictureSettings, Surround};
 
 use anyhow::Context as _;
@@ -72,6 +76,8 @@ impl Window {
         format: PixelFormat,
         geometry: Geometry,
         settings: PictureSettings,
+        game: Game,
+        screen: Screen,
     ) -> Result<Window, WindowError> {
         let size = window_size(configured.requested, geometry);
         let (width, height) = to_i32(size)?;
@@ -79,6 +85,20 @@ impl Window {
         let gpu =
             Gpu::new(connection, &configured.surface, width, height).map_err(WindowError::Gpu)?;
         let renderer = Renderer::new(gpu.gl(), format).map_err(WindowError::Gpu)?;
+        let picture = if settings.fill_screen {
+            layout::stretch(size.0, size.1)
+        } else {
+            layout::fit(size.0, size.1, geometry.aspect)
+        };
+        let rendering = rendering::choose(&rendering::Inputs {
+            kind: game.kind,
+            frame: (geometry.width, geometry.height),
+            picture: (picture.width, picture.height),
+            screen,
+            measured: None,
+            frame_period: game.frame_period,
+        });
+        tracing::info!(?screen, ?rendering, "original screen decided");
         Ok(Window {
             renderer,
             gpu,

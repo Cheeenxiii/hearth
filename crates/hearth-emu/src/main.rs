@@ -34,7 +34,7 @@ use crate::control::{Control, State, Status};
 use crate::input::Gamepads;
 use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
-use crate::video::{Picture, PictureSettings, Surround};
+use crate::video::{Game, Kind, Picture, PictureSettings, Surround};
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
@@ -185,7 +185,8 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         surround: cli.surround,
         fill_screen: cli.fill_screen,
     };
-    let display = wayland::Display::connect(&engine, core.pixel_format(), geometry, picture)
+    let game = Game::new(Kind::of_system(&cli.system), timing.fps);
+    let display = wayland::Display::connect(&engine, core.pixel_format(), geometry, picture, game)
         .map_err(|error| match error {
             wayland::ConnectError::Wayland(error) => Failure {
                 status: Exit::WaylandLost.status(),
