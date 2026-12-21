@@ -1,0 +1,117 @@
+import QtQuick
+import Hearth.Design
+import Hearth.Shell
+
+// The home window of the primary output: the recent row or the library,
+// and the dialog asking to close the suspended game. A launch stays on
+// home: the chosen tile keeps its place.
+Rectangle {
+    id: root
+
+    required property ShellController shell
+    readonly property bool takesFocus: shell.screen === Shell.Home && shell.homeDialog === Shell.NoDialog
+
+    // The primary hint on a game.
+    function playHint(game) {
+        return {
+            button: HintBar.Accept,
+            label: game === shell.suspendedGame ? qsTr("Resume") : qsTr("Play")
+        };
+    }
+
+    color: Tokens.bgBase
+
+    Metrics {
+        id: metrics
+
+        viewHeight: root.height
+        // The "Interface size" setting, Standard until settings exist.
+        uiScale: 1
+    }
+
+    RecentView {
+        id: recent
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && !root.shell.libraryOpen
+        opacity: root.shell.libraryOpen ? 0 : 1
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    LibraryView {
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.shell.libraryOpen
+        opacity: root.shell.libraryOpen ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    StatusBar {
+        metrics: metrics
+
+        UiText {
+            visible: root.shell.libraryOpen
+            metrics: metrics
+            textStyle: UiText.Title
+            text: qsTr("Library")
+        }
+
+        UiText {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.shell.libraryOpen
+            metrics: metrics
+            textStyle: UiText.Label
+            color: Tokens.textTertiary
+            text: Strings.gameCount(root.shell.rowCount())
+        }
+    }
+
+    HintBar {
+        visible: root.takesFocus
+        metrics: metrics
+        buttonLabels: root.shell.buttonLabels
+        hints: {
+            const open = {
+                button: HintBar.Accept,
+                label: qsTr("Open")
+            };
+            const back = {
+                button: HintBar.Back,
+                label: qsTr("Back")
+            };
+            if (root.shell.libraryOpen) {
+                const game = root.shell.libraryFocus < root.shell.rowCount() ? root.shell.libraryFocus : -1;
+                return game < 0 ? [back] : [back, root.playHint(game)];
+            }
+            if (root.shell.systemRowFocused)
+                return [back, open];
+            return [recent.focusedGame < 0 ? open : root.playHint(recent.focusedGame)];
+        }
+    }
+
+    ConfirmDialog {
+        shell: root.shell
+        metrics: metrics
+        kind: Shell.SwitchDialog
+        dialog: root.shell.homeDialog
+        focusIndex: root.shell.homeDialogFocus
+        active: root.shell.screen === Shell.Home
+    }
+}

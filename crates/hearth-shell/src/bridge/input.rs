@@ -1,0 +1,67 @@
+//! The enums the C++ host passes to the controller.
+
+#[cxx::bridge(namespace = "hearth")]
+pub mod ffi {
+    /// `hearth_shell_v1.action`. The C++ side asserts at compile time that
+    /// every value matches the protocol code generated from its XML.
+    #[repr(u32)]
+    enum ShellAction {
+        Accept = 0,
+        Back = 1,
+        Context = 2,
+        Action = 3,
+        Option = 4,
+        Select = 5,
+        Up = 6,
+        Down = 7,
+        Left = 8,
+        Right = 9,
+        L1 = 10,
+        R1 = 11,
+        L2 = 12,
+        R2 = 13,
+        Guide = 14,
+        Quick = 15,
+    }
+
+    /// `hearth_shell_v1.system_key`, asserted like [`ShellAction`].
+    #[repr(u32)]
+    enum SystemKey {
+        VolumeUp = 0,
+        VolumeDown = 1,
+        Power = 2,
+        Mute = 3,
+        BrightnessUp = 4,
+        BrightnessDown = 5,
+    }
+
+    /// The `Qt::Key` values the shell maps; cxx asserts that they match Qt's.
+    #[namespace = "Qt"]
+    #[repr(i32)]
+    enum Key {
+        #[cxx_name = "Key_Escape"]
+        Escape = 0x0100_0000,
+        #[cxx_name = "Key_Return"]
+        Return = 0x0100_0004,
+        #[cxx_name = "Key_Enter"]
+        Enter = 0x0100_0005,
+        #[cxx_name = "Key_Left"]
+        Left = 0x0100_0012,
+        #[cxx_name = "Key_Up"]
+        Up = 0x0100_0013,
+        #[cxx_name = "Key_Right"]
+        Right = 0x0100_0014,
+        #[cxx_name = "Key_Down"]
+        Down = 0x0100_0015,
+    }
+
+    // SAFETY: `Qt::Key` is an existing enum; declaring it only makes cxx
+    // check the values above against Qt's header.
+    #[namespace = "Qt"]
+    unsafe extern "C++" {
+        include!(<QtCore/qnamespace.h>);
+        type Key;
+    }
+}
+
+pub use ffi::{Key, ShellAction, SystemKey};

@@ -1,0 +1,227 @@
+//! Where controller actions, keyboard keys and system keys become inputs of
+//! the state machine, and where event times meet the shell's clock.
+//!
+//! Controller actions come from the compositor (`hearth_shell_v1.action`).
+//! Keyboards that InputPlumber does not manage reach the focused shell
+//! window as ordinary key events and navigate the same way.
+
+use crate::state::{Action, Input};
+
+pub use crate::bridge::input::{Key, ShellAction, SystemKey};
+
+/// The shell's action for a compositor action; `None` for actions the shell
+/// does not use yet, and for values the protocol does not define.
+pub fn from_action(action: ShellAction) -> Option<Action> {
+    match action {
+        ShellAction::Accept => Some(Action::Accept),
+        ShellAction::Back => Some(Action::Back),
+        ShellAction::Up => Some(Action::Up),
+        ShellAction::Down => Some(Action::Down),
+        ShellAction::Left => Some(Action::Left),
+        ShellAction::Right => Some(Action::Right),
+        ShellAction::Guide => Some(Action::Guide),
+        ShellAction::Quick => Some(Action::Quick),
+        ShellAction::Context
+        | ShellAction::Action
+        | ShellAction::Option
+        | ShellAction::Select
+        | ShellAction::L1
+        | ShellAction::R1
+        | ShellAction::L2
+        | ShellAction::R2 => None,
+        _ => None,
+    }
+}
+
+/// The shell's action for a keyboard key; `None` for other keys. Super
+/// never reaches the shell as a key: the compositor sends it as `guide`.
+pub fn from_key(key: Key) -> Option<Action> {
+    match key {
+        Key::Return | Key::Enter => Some(Action::Accept),
+        Key::Escape => Some(Action::Back),
+        Key::Up => Some(Action::Up),
+        Key::Down => Some(Action::Down),
+        Key::Left => Some(Action::Left),
+        Key::Right => Some(Action::Right),
+        _ => None,
+    }
+}
+
+/// The input for a system key; `None` for the volume and brightness keys,
+/// which need the audio and backlight backends, and for values the protocol
+/// does not define.
+pub fn from_system_key(key: SystemKey, pressed: bool) -> Option<Input> {
+    match key {
+        SystemKey::Power => Some(Input::PowerKey { pressed }),
+        SystemKey::VolumeUp
+        | SystemKey::VolumeDown
+        | SystemKey::Mute
+        | SystemKey::BrightnessUp
+        | SystemKey::BrightnessDown => None,
+        _ => None,
+    }
+}
+
+/// CLOCK_MONOTONIC in milliseconds, the clock of the protocol's `time`
+/// arguments and of [`crate::state::Input`].
+pub fn now_ms() -> u64 {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    let seconds = u64::try_from(now.tv_sec).unwrap_or_default();
+    let millis = u64::try_from(now.tv_nsec / 1_000_000).unwrap_or_default();
+    seconds * 1000 + millis
+}
+
+/// Extends a 32-bit event time (Wayland times wrap every 49.7 days) to the
+/// shell's 64-bit clock, given the current time: the result is the instant
+/// closest to `now_ms` with those low 32 bits.
+pub fn event_time(time_ms: u32, now_ms: u64) -> u64 {
+    // Truncation keeps the low 32 bits, the part both clocks share.
+    let age = (now_ms as u32).wrapping_sub(time_ms) as i32;
+    now_ms.saturating_add_signed(-i64::from(age))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads an enum of the protocol XML, so that a renumbered entry fails
+    /// here and not only in the C++ build.
+    fn protocol_enum(name: &str) -> Vec<(String, u32)> {
+        let xml = include_str!("../../../protocols/wayland/hearth-shell-v1.xml");
+        let Some(start) = xml.find(&format!("<enum name=\"{name}\">")) else {
+            return Vec::new();
+        };
+        let section = &xml[start..];
+        let section = &section[..section.find("</enum>").unwrap_or(section.len())];
+        section
+            .split("<entry ")
+            .skip(1)
+            .filter_map(|entry| {
+                let attribute = |name: &str| {
+                    let start = entry.find(&format!("{name}=\""))? + name.len() + 2;
+                    let end = start + entry[start..].find('"')?;
+                    Some(entry[start..end].to_owned())
+                };
+                Some((attribute("name")?, attribute("value")?.parse().ok()?))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shell_actions_match_the_protocol() {
+        let expected = [
+            ("accept", ShellAction::Accept),
+            ("back", ShellAction::Back),
+            ("context", ShellAction::Context),
+            ("action", ShellAction::Action),
+            ("option", ShellAction::Option),
+            ("select", ShellAction::Select),
+            ("up", ShellAction::Up),
+            ("down", ShellAction::Down),
+            ("left", ShellAction::Left),
+            ("right", ShellAction::Right),
+            ("l1", ShellAction::L1),
+            ("r1", ShellAction::R1),
+            ("l2", ShellAction::L2),
+            ("r2", ShellAction::R2),
+            ("guide", ShellAction::Guide),
+            ("quick", ShellAction::Quick),
+        ];
+        let actual = protocol_enum("action");
+        assert_eq!(actual.len(), expected.len());
+        for ((name, value), (expected_name, action)) in actual.iter().zip(expected) {
+            assert_eq!(name, expected_name);
+            assert_eq!(*value, action.repr, "{name}");
+        }
+    }
+
+    #[test]
+    fn system_keys_match_the_protocol() {
+        let expected = [
+            ("volume_up", SystemKey::VolumeUp),
+            ("volume_down", SystemKey::VolumeDown),
+            ("power", SystemKey::Power),
+            ("mute", SystemKey::Mute),
+            ("brightness_up", SystemKey::BrightnessUp),
+            ("brightness_down", SystemKey::BrightnessDown),
+        ];
+        let actual = protocol_enum("system_key");
+        assert_eq!(actual.len(), expected.len());
+        for ((name, value), (expected_name, key)) in actual.iter().zip(expected) {
+            assert_eq!(name, expected_name);
+            assert_eq!(*value, key.repr, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_the_power_key_reaches_the_state() {
+        assert_eq!(
+            from_system_key(SystemKey::Power, true),
+            Some(Input::PowerKey { pressed: true })
+        );
+        for key in [
+            SystemKey::VolumeUp,
+            SystemKey::VolumeDown,
+            SystemKey::Mute,
+            SystemKey::BrightnessUp,
+            SystemKey::BrightnessDown,
+        ] {
+            assert_eq!(from_system_key(key, true), None);
+        }
+        assert_eq!(from_system_key(SystemKey { repr: 99 }, true), None);
+    }
+
+    #[test]
+    fn navigation_actions_map_and_others_are_ignored() {
+        assert_eq!(from_action(ShellAction::Accept), Some(Action::Accept));
+        assert_eq!(from_action(ShellAction::Back), Some(Action::Back));
+        assert_eq!(from_action(ShellAction::Up), Some(Action::Up));
+        assert_eq!(from_action(ShellAction::Down), Some(Action::Down));
+        assert_eq!(from_action(ShellAction::Left), Some(Action::Left));
+        assert_eq!(from_action(ShellAction::Right), Some(Action::Right));
+        assert_eq!(from_action(ShellAction::Guide), Some(Action::Guide));
+        assert_eq!(from_action(ShellAction::Quick), Some(Action::Quick));
+        for ignored in [
+            ShellAction::Context,
+            ShellAction::Action,
+            ShellAction::Option,
+            ShellAction::Select,
+            ShellAction::L1,
+            ShellAction::R1,
+            ShellAction::L2,
+            ShellAction::R2,
+        ] {
+            assert_eq!(from_action(ignored), None);
+        }
+        assert_eq!(from_action(ShellAction { repr: 99 }), None);
+    }
+
+    #[test]
+    fn keyboard_keys_navigate_like_a_controller() {
+        assert_eq!(from_key(Key::Return), Some(Action::Accept));
+        assert_eq!(from_key(Key::Enter), Some(Action::Accept));
+        assert_eq!(from_key(Key::Escape), Some(Action::Back));
+        assert_eq!(from_key(Key::Up), Some(Action::Up));
+        assert_eq!(from_key(Key::Down), Some(Action::Down));
+        assert_eq!(from_key(Key::Left), Some(Action::Left));
+        assert_eq!(from_key(Key::Right), Some(Action::Right));
+        // Qt::Key_A
+        assert_eq!(from_key(Key { repr: 0x41 }), None);
+    }
+
+    #[test]
+    fn event_times_extend_to_the_instant_closest_to_now() {
+        assert_eq!(event_time(990, 1000), 990);
+        assert_eq!(event_time(1010, 1000), 1010, "slightly ahead of now");
+        let wrap = 1u64 << 32;
+        assert_eq!(event_time(u32::MAX - 9, 3 * wrap + 5), 3 * wrap - 10);
+        assert_eq!(event_time(5, 3 * wrap - 10), 3 * wrap + 5);
+        assert_eq!(event_time(u32::MAX, 3), 0, "never before boot");
+    }
+
+    #[test]
+    fn the_clock_is_monotonic() {
+        let first = now_ms();
+        assert!(now_ms() >= first);
+    }
+}

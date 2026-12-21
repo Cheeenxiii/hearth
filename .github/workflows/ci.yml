@@ -33,6 +33,10 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      # Full debug info of the whole workspace, Qt and its bindings included,
+      # outgrows the runner's disk; line tables keep backtraces readable.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - name: Install system libraries
@@ -44,6 +48,19 @@ jobs:
             libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev \
             libegl-mesa0 libgl1-mesa-dri \
             pipewire pipewire-bin wireplumber dbus dbus-daemon
+      # Qt 6.8 LTS for hearth-shell (ADR 0010). The Linux desktop base
+      # package carries QtWaylandClient, its private headers and
+      # qtwaylandscanner.
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.*"
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+      - name: Point the build at Qt
+        run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2

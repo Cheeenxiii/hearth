@@ -1,0 +1,310 @@
+#include "hearth-shell/cpp/shell_host.h"
+
+#include "hearth-shell/cpp/controller_factory.h"
+#include "hearth-shell/src/bridge/controller.cxxqt.h"
+#include "hearth-shell/src/bridge/input.cxx.h"
+
+#include <QtCore/QLoggingCategory>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QKeyEvent>
+#include <QtGui/QSurfaceFormat>
+#include <QtQml/QQmlError>
+#include <QtQuick/QQuickItem>
+#include <QtWaylandClient/QWaylandClientExtensionTemplate>
+#include <QtWaylandClient/private/qwaylandscreen_p.h>
+#include <QtWaylandClient/private/qwaylandwindow_p.h>
+
+#include "qwayland-hearth-shell-v1.h"
+
+namespace hearth {
+
+namespace {
+
+Q_LOGGING_CATEGORY(lcHost, "hearth.shell")
+
+using Protocol = QtWayland::hearth_shell_v1;
+
+static_assert(static_cast<std::uint32_t>(ShellAction::Accept) == Protocol::action_accept);
+static_assert(static_cast<std::uint32_t>(ShellAction::Back) == Protocol::action_back);
+static_assert(static_cast<std::uint32_t>(ShellAction::Context) == Protocol::action_context);
+static_assert(static_cast<std::uint32_t>(ShellAction::Action) == Protocol::action_action);
+static_assert(static_cast<std::uint32_t>(ShellAction::Option) == Protocol::action_option);
+static_assert(static_cast<std::uint32_t>(ShellAction::Select) == Protocol::action_select);
+static_assert(static_cast<std::uint32_t>(ShellAction::Up) == Protocol::action_up);
+static_assert(static_cast<std::uint32_t>(ShellAction::Down) == Protocol::action_down);
+static_assert(static_cast<std::uint32_t>(ShellAction::Left) == Protocol::action_left);
+static_assert(static_cast<std::uint32_t>(ShellAction::Right) == Protocol::action_right);
+static_assert(static_cast<std::uint32_t>(ShellAction::L1) == Protocol::action_l1);
+static_assert(static_cast<std::uint32_t>(ShellAction::R1) == Protocol::action_r1);
+static_assert(static_cast<std::uint32_t>(ShellAction::L2) == Protocol::action_l2);
+static_assert(static_cast<std::uint32_t>(ShellAction::R2) == Protocol::action_r2);
+static_assert(static_cast<std::uint32_t>(ShellAction::Guide) == Protocol::action_guide);
+static_assert(static_cast<std::uint32_t>(ShellAction::Quick) == Protocol::action_quick);
+static_assert(static_cast<std::uint32_t>(SystemKey::VolumeUp) == Protocol::system_key_volume_up);
+static_assert(static_cast<std::uint32_t>(SystemKey::VolumeDown) == Protocol::system_key_volume_down);
+static_assert(static_cast<std::uint32_t>(SystemKey::Power) == Protocol::system_key_power);
+static_assert(static_cast<std::uint32_t>(SystemKey::Mute) == Protocol::system_key_mute);
+static_assert(static_cast<std::uint32_t>(SystemKey::BrightnessUp) == Protocol::system_key_brightness_up);
+static_assert(static_cast<std::uint32_t>(SystemKey::BrightnessDown) == Protocol::system_key_brightness_down);
+static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Position) == Protocol::button_labels_position);
+static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Xbox) == Protocol::button_labels_xbox);
+static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::PlayStation) == Protocol::button_labels_playstation);
+static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Nintendo) == Protocol::button_labels_nintendo);
+
+} // namespace
+
+// The hearth_shell_v1 object. Its events go to the controller, except the
+// output events: the primary output places the host's windows.
+class ShellProtocol : public QWaylandClientExtensionTemplate<ShellProtocol, &Protocol::destroy>,
+                      public Protocol
+{
+public:
+    ShellProtocol(ShellHost &host)
+        : QWaylandClientExtensionTemplate(1)
+        , m_host(host)
+    {
+    }
+
+    // Binds the global from the registry Qt read when it connected, after
+    // Qt bound every wl_output announced there, and leaves the choice of
+    // primary output to the compositor: the shell has no setting for it yet.
+    bool bindGlobal()
+    {
+        initialize();
+        if (!isActive()) {
+            return false;
+        }
+        set_primary_output(nullptr);
+        return true;
+    }
+
+protected:
+    void hearth_shell_v1_foreground(const QString &instance_id) override
+    {
+        m_host.m_controller.foreground(instance_id);
+    }
+
+    void hearth_shell_v1_primary_output(::wl_output *output) override
+    {
+        m_host.setPrimaryOutput(output);
+    }
+
+    // The boot scene and output power, which act on these, are not built
+    // yet: they are only logged.
+    void hearth_shell_v1_output_level(::wl_output *output, wl_fixed_t level) override
+    {
+        qCInfo(lcHost) << "output" << outputName(output) << "is at level" << wl_fixed_to_double(level);
+    }
+
+    void hearth_shell_v1_retained_frame(::wl_output *output) override
+    {
+        qCInfo(lcHost) << "output" << outputName(output) << "shows a retained frame";
+    }
+
+    void hearth_shell_v1_button_labels(std::uint32_t labels) override
+    {
+        m_host.m_controller.setButtonLabels(static_cast<Shell::ButtonLabels>(labels));
+    }
+
+    void hearth_shell_v1_game_mapped(const QString &instance_id) override
+    {
+        m_host.m_controller.gameMapped(instance_id);
+    }
+
+    void hearth_shell_v1_game_gone(const QString &instance_id) override
+    {
+        m_host.m_controller.gameGone(instance_id);
+    }
+
+    void hearth_shell_v1_action(std::uint32_t action, std::uint32_t state, std::uint32_t time) override
+    {
+        m_host.m_controller.action(static_cast<ShellAction>(action), state == state_pressed, time);
+    }
+
+    void hearth_shell_v1_system_key(std::uint32_t key, std::uint32_t state, std::uint32_t time) override
+    {
+        m_host.m_controller.systemKey(static_cast<SystemKey>(key), state == state_pressed, time);
+    }
+
+private:
+    static QString outputName(::wl_output *output)
+    {
+        auto *screen = QtWaylandClient::QWaylandScreen::fromWlOutput(output);
+        return screen ? screen->name() : QString();
+    }
+
+    ShellHost &m_host;
+};
+
+ShellHost::ShellHost(ShellController &controller)
+    : m_controller(controller)
+    , m_home(&m_engine, nullptr)
+    , m_menu(&m_engine, nullptr)
+    , m_notices(&m_engine, nullptr)
+{
+    m_tick.setSingleShot(true);
+    m_tick.setTimerType(Qt::PreciseTimer);
+    connect(&m_tick, &QTimer::timeout, this, [this] { m_controller.tick(); });
+    connect(&m_controller, &ShellController::tickScheduled, this,
+            [this](qint32 delay) { m_tick.start(delay); });
+    connect(&m_controller, &ShellController::tickCancelled, &m_tick, &QTimer::stop);
+
+    for (QQuickView *layer : { &m_menu, &m_notices }) {
+        QSurfaceFormat format = layer->format();
+        format.setAlphaBufferSize(8);
+        layer->setFormat(format);
+        layer->setColor(Qt::transparent);
+    }
+}
+
+ShellHost::~ShellHost() = default;
+
+bool ShellHost::bind()
+{
+    if (QGuiApplication::platformName() != QStringLiteral("wayland")) {
+        qCCritical(lcHost) << "the shell runs on Wayland only, not on" << QGuiApplication::platformName();
+        return false;
+    }
+    m_protocol = std::make_unique<ShellProtocol>(*this);
+    if (!m_protocol->bindGlobal()) {
+        return false;
+    }
+    // Display effects are queued: the controller is never re-entered while
+    // it emits, and they still run in the order it emitted them.
+    connect(&m_controller, &ShellController::homeRequested, this,
+            [this] { m_protocol->show_home(); }, Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::gameRequested, this,
+            [this](const QString &instance) { m_protocol->show_game(instance); },
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::menuRequested, this, &ShellHost::showMenu,
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::noticesChanged, this, &ShellHost::showNotices);
+    return true;
+}
+
+bool ShellHost::load()
+{
+    if (!prepare(m_home, "HomeScreen", Protocol::role_home)
+        || !prepare(m_menu, "HomeMenu", Protocol::role_overlay)
+        || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
+        return false;
+    }
+    // The menu window leaves once its panel has slid out.
+    connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
+    m_loaded = true;
+    if (m_primary) {
+        m_home.setScreen(m_primary);
+        m_home.showFullScreen();
+    }
+    return true;
+}
+
+bool ShellHost::prepare(QQuickView &view, const char *component, std::uint32_t role)
+{
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.setInitialProperties({ { QStringLiteral("shell"), QVariant::fromValue(&m_controller) } });
+    view.loadFromModule("Hearth.Shell", component);
+    if (view.status() != QQuickView::Ready) {
+        for (const QQmlError &error : view.errors()) {
+            qCCritical(lcHost) << error;
+        }
+        return false;
+    }
+    view.installEventFilter(this);
+
+    // The role must reach the compositor before the surface's first buffer.
+    // Qt creates the first wl_surface in the platform window's constructor,
+    // before a handler can be connected, so that surface gets its role here;
+    // Qt creates a new one each time the window is shown again after being
+    // hidden, and emits wlSurfaceCreated before that surface gets its
+    // xdg_toplevel or any buffer.
+    view.create();
+    auto *window = dynamic_cast<QtWaylandClient::QWaylandWindow *>(view.handle());
+    if (!window || !window->wlSurface()) {
+        qCCritical(lcHost) << "no Wayland surface for" << component;
+        return false;
+    }
+    m_protocol->set_role(window->wlSurface(), role);
+    connect(window, &QtWaylandClient::QWaylandWindow::wlSurfaceCreated, this,
+            [this, window, role] { m_protocol->set_role(window->wlSurface(), role); },
+            Qt::DirectConnection);
+    return true;
+}
+
+void ShellHost::setPrimaryOutput(::wl_output *output)
+{
+    auto *screen = QtWaylandClient::QWaylandScreen::fromWlOutput(output);
+    if (!screen || !screen->screen()) {
+        qCWarning(lcHost) << "the primary output is unknown to Qt";
+        return;
+    }
+    m_primary = screen->screen();
+    if (!m_loaded) {
+        return;
+    }
+    for (QQuickView *view : { &m_home, &m_menu, &m_notices }) {
+        view->setScreen(m_primary);
+    }
+    if (!m_home.isVisible()) {
+        m_home.showFullScreen();
+    }
+}
+
+void ShellHost::showMenu(bool mapped)
+{
+    m_menuMapped = mapped;
+    if (mapped) {
+        showLayer(m_menu);
+    }
+    m_menu.rootObject()->setProperty("mapped", mapped);
+}
+
+void ShellHost::hideMenu()
+{
+    if (!m_menuMapped) {
+        m_menu.hide();
+    }
+}
+
+void ShellHost::showNotices()
+{
+    if (m_controller.notices().isEmpty()) {
+        m_notices.hide();
+    } else if (!m_notices.isVisible()) {
+        showLayer(m_notices);
+    }
+}
+
+void ShellHost::showLayer(QQuickView &layer)
+{
+    if (m_primary) {
+        layer.setScreen(m_primary);
+    }
+    layer.showFullScreen();
+}
+
+bool ShellHost::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) {
+        return QObject::eventFilter(watched, event);
+    }
+    // The state machine repeats held directions itself.
+    const auto *key = static_cast<QKeyEvent *>(event);
+    if (!key->isAutoRepeat()) {
+        m_controller.key(static_cast<Qt::Key>(key->key()), event->type() == QEvent::KeyPress,
+                         static_cast<std::uint32_t>(key->timestamp()));
+    }
+    return true;
+}
+
+std::unique_ptr<ShellHost> newShellHost(ShellController &controller)
+{
+    return std::make_unique<ShellHost>(controller);
+}
+
+std::unique_ptr<ShellController> newShellController(ShellSetup setup)
+{
+    return std::make_unique<ShellController>(std::move(setup));
+}
+
+} // namespace hearth
