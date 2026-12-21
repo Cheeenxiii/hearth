@@ -1,0 +1,22 @@
+[Unit]
+Description=Hearth compositor
+PartOf=hearth-session.target
+After=graphical-session-pre.target
+Before=graphical-session.target
+# Repeated failures end the session; hearth-session.service then starts a
+# fresh one, with a new user manager (logind.conf.d/50-hearth.conf).
+StartLimitIntervalSec=30
+StartLimitBurst=3
+
+[Service]
+Slice=session.slice
+# Ready once every initial output shows its first frame and the Wayland
+# socket listens.
+Type=notify
+WatchdogSec=5
+ExecStart=/usr/bin/hearth-compositor
+Restart=on-failure
+# A restart keeps the session target up; only a failure past the start limit
+# reaches it through BindsTo=.
+RestartMode=direct
+RestartSec=1

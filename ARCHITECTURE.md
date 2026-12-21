@@ -68,7 +68,7 @@ No code or data file in Hearth names a machine. Hardware knowledge lives in the 
 
 ## Image (M0; verification and A/B M2)
 
-mkosi on a date-pinned Arch snapshot, built under `image/` (M0) ([0001](docs/adr/0001-mkosi-on-pinned-arch.md)). `/usr` is an erofs image verified by dm-verity, whose root hash is carried by a signed unified kernel image (M2). systemd-sysupdate writes slots A and B; systemd-boot counts boot attempts; an update is confirmed when the home screen shows its first frame, otherwise the previous slot boots (M2). `/var` is its own partition (M0), created by systemd-repart; `/etc` holds no state, and a factory reset empties `/var`. Player data lives under `/var/lib/hearth/`. Cores (M1, M3, M4) come from the pinned Arch repositories or from build recipes pinned to a commit in this repository; each passes a conformance suite in CI. There are two variants: production (offline) and development (SSH, network) (M0).
+mkosi on a date-pinned Arch snapshot, built under `image/` (M0) ([0001](docs/adr/0001-mkosi-on-pinned-arch.md)). `/usr` is an erofs image verified by dm-verity, whose root hash is carried by a signed unified kernel image (M2). systemd-sysupdate writes slots A and B; systemd-boot counts boot attempts; an update is confirmed when the home screen shows its first frame, otherwise the previous slot boots (M2). The image carries `/usr` only; systemd-repart creates the root partition at first boot, and it holds all state: `/etc`, built from `/usr`, and `/var` (M0). A factory reset formats it again ([0019](docs/adr/0019-usr-image-and-state-partition.md)). Player data lives under `/var/lib/hearth/`. Cores (M1, M3, M4) come from the pinned Arch repositories or from build recipes pinned to a commit in this repository; each passes a conformance suite in CI. There are two variants: production (offline) and development (SSH, network) (M0).
 
 ## Test levels (M0)
 
@@ -87,7 +87,7 @@ One active at a time; each closes with a scenario passing in CI on the real imag
 
 | Milestone | Content | Exit criterion |
 |---|---|---|
-| M0 Foundation | `hearth-compositor` (DRM and headless engines), session as user units, image with `/var`, VM harness | The VM boots to the compositor's frame on one and two outputs, rotated panel included; hot-plug without a crash; a crash triggered from outside leaves a log and a dump |
+| M0 Foundation | `hearth-compositor` (DRM and headless engines), session as user units, image with a state partition created at first boot, VM harness | The VM boots to the compositor's frame on one and two outputs, rotated panel included; hot-plug without a crash; a crash triggered from outside leaves a log and a dump |
 | M0b UI prototype | Home and overlay prototyped in Slint and in Qt Quick, outside the product | Done: Qt Quick, recorded in ADR 0010 |
 | M1 One game | libretro host with mGBA in a transient unit, two-phase pause, sound, input focus in the compositor with InputPlumber, Steam Deck twin | Ten minutes of replayed play; 50 home-to-game round trips; shell killed during play while the game continues; real power-off |
 | M2 Installable and updatable | dm-verity, signed UKI, A/B, installation, rollback | Update interrupted at 100 random instants: the VM always boots again, data intact |

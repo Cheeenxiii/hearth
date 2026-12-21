@@ -3,7 +3,7 @@
 //!
 //! Every output shows, from bottom to top: the compositor's image, the
 //! foreground (cross-faded during a transition), the dimming layer, then on
-//! the primary output overlays and notices. A retained frame (ADR 0017) is
+//! the primary output overlays and notices. A retained frame (ADR 0019) is
 //! the home of its output until a live home replaces it, whether or not the
 //! shell is bound. Output 0 is the primary output; the others follow in
 //! connection order.

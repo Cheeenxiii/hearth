@@ -1,0 +1,5 @@
+description = "PC connected to a 1080p TV"
+
+[[outputs]]
+connector = "Virtual-1"
+mode = "1920x1080"

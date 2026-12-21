@@ -1,0 +1,625 @@
+//! `cargo xtask vm`: boots the disk image in QEMU and checks a scenario.
+
+mod guest;
+mod journal;
+mod output;
+mod qemu;
+mod qmp;
+mod random;
+mod receiver;
+mod scenario;
+mod twin;
+
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use clap::ValueEnum;
+use serde::Serialize;
+use serde_json::json;
+
+use self::output::Output;
+use self::qemu::{Accel, Firmware, QEMU};
+use self::qmp::Qmp;
+use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
+use self::scenario::{CompositorRun, CoreDump, Observations, Scenario, Verdict};
+use self::twin::{TWINS_DIR, Twin};
+use crate::{recreate_dir, repo_root, run_command, spawn_error};
+
+const POLL_INTERVAL: Duration = Duration::from_millis(500);
+const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a passing scenario must keep holding before it is decided: twice the
+/// compositor unit's `WatchdogSec=`, so a missed watchdog or an early crash shows.
+const SETTLE_TIME: Duration = Duration::from_secs(10);
+
+/// File names of the guest journal in the results directory.
+const JOURNAL_EXPORT: &str = "journal.export";
+const JOURNAL_TEXT: &str = "journal.txt";
+
+/// File name of the guest's serial console in the results directory.
+const SERIAL_LOG: &str = "serial.log";
+
+/// Console lines printed when a scenario fails: enough to show a boot stuck
+/// before the journal reaches the host.
+const CONSOLE_TAIL_LINES: usize = 40;
+
+/// Virtual size of the disk overlay; systemd-repart creates the root partition in it on first boot.
+const DISK_SIZE: &str = "8G";
+
+#[derive(clap::Args)]
+pub struct Args {
+    /// Disk image to boot [default: out/image/prod/hearth.raw]
+    #[arg(long, value_name = "PATH")]
+    image: Option<PathBuf>,
+    /// Hardware twin to boot as, from tests/twins/<NAME>.toml.
+    #[arg(long, value_name = "NAME", conflicts_with = "outputs")]
+    twin: Option<String>,
+    /// Guest output as <connector>=<W>x<H>[:<panel orientation>]; repeat for a second head.
+    #[arg(
+        long = "output",
+        value_name = "SPEC",
+        default_value = "Virtual-1=1280x800"
+    )]
+    outputs: Vec<Output>,
+    /// Scenario that decides whether the run passes.
+    #[arg(long, value_enum, default_value_t = Scenario::Boot)]
+    scenario: Scenario,
+    /// Seconds to wait for the scenario [default: 120 with KVM, 600 without]
+    #[arg(long, value_name = "SECS")]
+    timeout: Option<u64>,
+    /// Results directory [default: out/vm/<label>]
+    #[arg(long, value_name = "DIR", conflicts_with = "label")]
+    results: Option<PathBuf>,
+    /// Name of the results directory under out/vm [default: the twin or scenario name]
+    #[arg(long)]
+    label: Option<String>,
+    /// QEMU accelerator; auto selects KVM when /dev/kvm is usable.
+    #[arg(long, value_enum, default_value_t = AccelChoice::Auto)]
+    accel: AccelChoice,
+    /// Guest memory in MiB.
+    #[arg(long, default_value_t = 2048)]
+    memory: u32,
+    /// Number of guest CPUs.
+    #[arg(long, default_value_t = 2)]
+    cpus: u32,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum AccelChoice {
+    Auto,
+    Kvm,
+    Tcg,
+}
+
+/// Files of one VM run.
+pub struct ResultsDir(PathBuf);
+
+impl ResultsDir {
+    fn new(path: PathBuf) -> Self {
+        Self(path)
+    }
+
+    fn disk(&self) -> PathBuf {
+        self.0.join("disk.qcow2")
+    }
+
+    fn vars(&self) -> PathBuf {
+        self.0.join("OVMF_VARS.fd")
+    }
+
+    /// Guest journal in the Journal Export Format, readable with `journalctl --file`
+    /// once imported by `systemd-journal-remote`.
+    fn journal_export(&self) -> PathBuf {
+        self.0.join(JOURNAL_EXPORT)
+    }
+
+    /// Guest journal messages as plain text.
+    fn journal_text(&self) -> PathBuf {
+        self.0.join(JOURNAL_TEXT)
+    }
+
+    /// Kernel and early boot console, for debugging.
+    fn serial_log(&self) -> PathBuf {
+        self.0.join(SERIAL_LOG)
+    }
+
+    fn qemu_log(&self) -> PathBuf {
+        self.0.join("qemu.log")
+    }
+
+    fn qmp_socket(&self) -> PathBuf {
+        self.0.join("qmp.sock")
+    }
+
+    /// Directory shared with the guest over 9p.
+    fn guest(&self) -> PathBuf {
+        self.0.join("guest")
+    }
+
+    /// Core dumps the guest exported during shutdown.
+    fn guest_core_dumps(&self) -> PathBuf {
+        self.guest().join("coredump")
+    }
+
+    fn screenshot(&self, output: &Output) -> PathBuf {
+        self.0.join(format!("screen-{}.png", output.connector))
+    }
+
+    /// Creates the directory empty, refusing to wipe anything but a previous run.
+    fn prepare(&self) -> Result<()> {
+        if !is_empty_dir(&self.0) && !self.guest().is_dir() {
+            bail!(
+                "refusing to wipe {}: not a previous VM results directory",
+                self.0.display()
+            );
+        }
+        recreate_dir(&self.0)?;
+        let guest = self.guest();
+        fs::create_dir(&guest).with_context(|| format!("failed to create {}", guest.display()))
+    }
+}
+
+/// The QEMU process, killed when dropped.
+struct Vm(Child);
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Vm {
+    fn is_running(&mut self) -> bool {
+        matches!(self.0.try_wait(), Ok(None))
+    }
+
+    /// Waits up to `timeout` for QEMU to exit and reports whether it did.
+    fn wait_exit(&mut self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while self.is_running() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            sleep(POLL_INTERVAL);
+        }
+        true
+    }
+}
+
+#[derive(Serialize)]
+struct Summary<'a> {
+    scenario: Scenario,
+    twin: Option<&'a str>,
+    accel: Accel,
+    outputs: Vec<String>,
+    /// First frames of each compositor process by process id, in order of first appearance.
+    #[serde(serialize_with = "scenario::serialize_runs")]
+    compositor_runs: &'a [CompositorRun],
+    compositor_core_dumps: &'a [CoreDump],
+    journal_export: &'static str,
+    journal_text: &'static str,
+    screenshots: Vec<String>,
+    /// Whether the guest powered off by itself when asked.
+    powered_off: bool,
+    passed: bool,
+    failure: Option<String>,
+}
+
+pub fn run(args: &Args) -> Result<()> {
+    let root = repo_root();
+    let twin = args
+        .twin
+        .as_deref()
+        .map(|name| Twin::load(&root.join(TWINS_DIR), name))
+        .transpose()?;
+    let outputs = match &twin {
+        Some(twin) => twin.outputs.clone(),
+        None => args.outputs.clone(),
+    };
+    output::validate(&outputs)?;
+
+    let image = args
+        .image
+        .clone()
+        .unwrap_or_else(|| root.join("out/image/prod/hearth.raw"));
+    let image = std::path::absolute(&image)
+        .with_context(|| format!("invalid image path {}", image.display()))?;
+    if !image.is_file() {
+        bail!(
+            "disk image {} not found; build it with `cargo xtask image`",
+            image.display()
+        );
+    }
+    let results = args.results.clone().unwrap_or_else(|| {
+        let label = args.label.as_deref().or(args.twin.as_deref());
+        root.join("out/vm")
+            .join(label.unwrap_or(args.scenario.name()))
+    });
+    let results = ResultsDir::new(
+        std::path::absolute(&results)
+            .with_context(|| format!("invalid results path {}", results.display()))?,
+    );
+    results.prepare()?;
+
+    let accel = match args.accel {
+        AccelChoice::Auto => Accel::detect(),
+        AccelChoice::Kvm => Accel::Kvm,
+        AccelChoice::Tcg => Accel::Tcg,
+    };
+    let (default_timeout, shutdown_timeout) = match accel {
+        Accel::Kvm => (120, 60),
+        Accel::Tcg => (600, 180),
+    };
+    let timeout = Duration::from_secs(args.timeout.unwrap_or(default_timeout));
+
+    let firmware = Firmware::find()?;
+    fs::copy(&firmware.vars, results.vars())
+        .with_context(|| format!("failed to copy {}", firmware.vars.display()))?;
+    run_command(
+        Command::new("qemu-img")
+            .args(["create", "-q", "-f", "qcow2", "-F", "raw", "-b"])
+            .arg(&image)
+            .arg(results.disk())
+            .arg(DISK_SIZE),
+    )?;
+
+    // Listen before QEMU starts: journald connects as soon as the initrd runs.
+    let guest_cid = random::guest_cid()?;
+    let mut journal = JournalReceiver::listen(guest_cid)?;
+    let mut journal_files =
+        JournalFiles::create(&results.journal_export(), &results.journal_text())?;
+
+    let credentials = guest::credentials(args.scenario, journal.port());
+    let kernel_cmdline = guest::kernel_cmdline(&outputs);
+    let qemu_args = qemu::args(&qemu::Config {
+        accel,
+        memory_mib: args.memory,
+        cpus: args.cpus,
+        firmware_code: &firmware.code,
+        results: &results,
+        dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
+        guest_cid,
+        outputs: &outputs,
+        credentials: &credentials,
+        kernel_cmdline: &kernel_cmdline,
+    });
+    let log_path = results.qemu_log();
+    let log = File::create(&log_path)
+        .with_context(|| format!("failed to create {}", log_path.display()))?;
+    let child = Command::new(QEMU)
+        .args(&qemu_args)
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .spawn()
+        .map_err(|err| spawn_error(QEMU, err))?;
+    let mut vm = Vm(child);
+    let machine = match &twin {
+        Some(twin) => twin.description.clone(),
+        None => outputs
+            .iter()
+            .map(Output::to_string)
+            .collect::<Vec<_>>()
+            .join(" "),
+    };
+    println!(
+        "booting {} as {machine} with {} ({}s timeout), results in {}",
+        image.display(),
+        accel.name(),
+        timeout.as_secs(),
+        results.0.display()
+    );
+
+    let (verdict, mut observations) = watch(
+        &mut vm,
+        &mut journal,
+        &mut journal_files,
+        args.scenario,
+        &outputs,
+        timeout,
+    )?;
+
+    let mut qmp = None;
+    let mut screenshots = Vec::new();
+    if vm.is_running() {
+        match Qmp::connect(&results.qmp_socket()) {
+            Ok(mut connection) => {
+                screenshots = take_screenshots(&mut connection, &outputs, &results);
+                qmp = Some(connection);
+            }
+            Err(err) => eprintln!("warning: {err:#}"),
+        }
+    }
+    let powered_off = shut_down(&mut vm, qmp.as_mut(), Duration::from_secs(shutdown_timeout));
+    for record in journal.finish() {
+        journal_files.append(&record)?;
+        observations.record(&record.entry);
+    }
+    journal_files.flush()?;
+    let excerpt = journal_files.excerpt();
+
+    // Entries that arrived after the decision, up to power-off, must not change it.
+    let verdict = match verdict {
+        Verdict::Passed => scenario::evaluate(args.scenario, &outputs, &observations),
+        decided => decided,
+    };
+    let failure = match verdict {
+        Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
+        Verdict::Passed => check_screenshots(&results, &outputs)
+            .or_else(|| check_collected(&results, &observations.core_dumps)),
+        Verdict::Failed(reason) => Some(reason),
+        Verdict::Pending => Some("scenario did not complete".to_owned()),
+    };
+    let summary = Summary {
+        scenario: args.scenario,
+        twin: args.twin.as_deref(),
+        accel,
+        outputs: outputs.iter().map(Output::to_string).collect(),
+        compositor_runs: &observations.runs,
+        compositor_core_dumps: &observations.core_dumps,
+        journal_export: JOURNAL_EXPORT,
+        journal_text: JOURNAL_TEXT,
+        screenshots,
+        powered_off,
+        passed: failure.is_none(),
+        failure,
+    };
+    let summary_path = results.0.join("summary.json");
+    fs::write(
+        &summary_path,
+        serde_json::to_string_pretty(&summary)? + "\n",
+    )
+    .with_context(|| format!("failed to write {}", summary_path.display()))?;
+    report(&summary, excerpt, &results.0)
+}
+
+/// Records the guest journal until the scenario is decided, QEMU exits or `timeout`
+/// expires.
+///
+/// A passing scenario is decided once it has held for `SETTLE_TIME`, which may extend
+/// past `timeout`. Entries that arrive after the decision are left in `journal`.
+fn watch(
+    vm: &mut Vm,
+    journal: &mut JournalReceiver,
+    files: &mut JournalFiles,
+    scenario: Scenario,
+    outputs: &[Output],
+    timeout: Duration,
+) -> Result<(Verdict, Observations)> {
+    let deadline = Instant::now() + timeout;
+    let mut observations = Observations::default();
+    let mut settled_at = None;
+    loop {
+        if let Some(status) = vm.0.try_wait()? {
+            let reason = format!("QEMU exited early with {status}, see qemu.log");
+            return Ok((Verdict::Failed(reason), observations));
+        }
+        let until = settled_at.unwrap_or(deadline);
+        let remaining = until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            if settled_at.is_some() {
+                return Ok((Verdict::Passed, observations));
+            }
+            let reason = format!("timed out after {}s", timeout.as_secs());
+            return Ok((Verdict::Failed(reason), observations));
+        }
+        if let Some(record) = journal.next(remaining.min(POLL_INTERVAL))? {
+            files.append(&record)?;
+            observations.record(&record.entry);
+            match scenario::evaluate(scenario, outputs, &observations) {
+                Verdict::Passed => {
+                    settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
+                }
+                Verdict::Pending => settled_at = None,
+                failed @ Verdict::Failed(_) => return Ok((failed, observations)),
+            }
+        }
+    }
+}
+
+/// Dumps every output to a PNG file and returns the names of the files written.
+fn take_screenshots(qmp: &mut Qmp, outputs: &[Output], results: &ResultsDir) -> Vec<String> {
+    let mut written = Vec::new();
+    for (head, output) in outputs.iter().enumerate() {
+        let path = results.screenshot(output);
+        let arguments = json!({
+            "filename": path.display().to_string(),
+            "device": qemu::GPU_ID,
+            "head": head,
+            "format": "png",
+        });
+        match qmp.execute("screendump", Some(arguments)) {
+            Ok(_) => {
+                if let Some(name) = path.file_name() {
+                    written.push(name.to_string_lossy().into_owned());
+                }
+            }
+            Err(err) => eprintln!(
+                "warning: screenshot of {} failed: {err:#}",
+                output.connector
+            ),
+        }
+    }
+    written
+}
+
+/// Powers the guest off so it exports its results, forcing QEMU down if it hangs.
+///
+/// Returns whether the guest powered off by itself.
+fn shut_down(vm: &mut Vm, qmp: Option<&mut Qmp>, timeout: Duration) -> bool {
+    if !vm.is_running() {
+        return false;
+    }
+    if let Some(qmp) = qmp {
+        if let Err(err) = qmp.execute("system_powerdown", None) {
+            eprintln!("warning: {err:#}");
+        }
+        if vm.wait_exit(timeout) {
+            return true;
+        }
+        eprintln!(
+            "warning: the guest did not power off within {}s",
+            timeout.as_secs()
+        );
+        let _ = qmp.execute("quit", None);
+        if vm.wait_exit(QUIT_TIMEOUT) {
+            return false;
+        }
+    }
+    eprintln!("warning: killing QEMU");
+    let _ = vm.0.kill();
+    let _ = vm.0.wait();
+    false
+}
+
+/// Checks that every output's screenshot exists and has the output's mode as its size.
+fn check_screenshots(results: &ResultsDir, outputs: &[Output]) -> Option<String> {
+    outputs.iter().find_map(|output| {
+        let path = results.screenshot(output);
+        let expected = (output.mode.width, output.mode.height);
+        match png_size(&path) {
+            Ok(size) if size == expected => None,
+            Ok((width, height)) => Some(format!(
+                "screenshot of {} is {width}x{height}, expected {}x{}",
+                output.connector, expected.0, expected.1
+            )),
+            Err(err) => Some(format!("{err:#}")),
+        }
+    })
+}
+
+/// Width and height of a PNG file.
+fn png_size(path: &Path) -> Result<(u32, u32)> {
+    let mut header = [0; PNG_HEADER_LEN];
+    File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    png_header_size(&header).with_context(|| format!("{} is not a PNG file", path.display()))
+}
+
+/// Length of the PNG signature and `IHDR` chunk up to the image height.
+const PNG_HEADER_LEN: usize = 24;
+
+/// Width and height from the signature and `IHDR` chunk that start every PNG file.
+fn png_header_size(header: &[u8; PNG_HEADER_LEN]) -> Option<(u32, u32)> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    if &header[..8] != SIGNATURE || &header[12..16] != b"IHDR" {
+        return None;
+    }
+    let field = |offset: usize| -> Option<u32> {
+        Some(u32::from_be_bytes(
+            header[offset..offset + 4].try_into().ok()?,
+        ))
+    };
+    Some((field(16)?, field(20)?))
+}
+
+/// Checks that the guest exported the stored core file of every compositor core dump.
+fn check_collected(results: &ResultsDir, core_dumps: &[CoreDump]) -> Option<String> {
+    let exported = results.guest_core_dumps();
+    core_dumps.iter().find_map(|core_dump| {
+        let Some(name) = core_dump.file_name() else {
+            return Some("systemd-coredump did not store the compositor core dump".to_owned());
+        };
+        (!exported.join(name).is_file()).then(|| {
+            format!(
+                "core dump {} was not collected from the guest",
+                name.to_string_lossy()
+            )
+        })
+    })
+}
+
+fn is_empty_dir(dir: &Path) -> bool {
+    fs::read_dir(dir).map_or(true, |mut entries| entries.next().is_none())
+}
+
+fn report(summary: &Summary<'_>, excerpt: &Excerpt, results: &Path) -> Result<()> {
+    for run in summary.compositor_runs {
+        for frame in &run.first_frames {
+            println!(
+                "compositor {}: first frame on {} at {}x{}",
+                run.pid, frame.output, frame.width, frame.height
+            );
+        }
+    }
+    for core_dump in summary.compositor_core_dumps {
+        println!("compositor {}: dumped core", core_dump.pid);
+    }
+    println!("journal: {}", results.join(summary.journal_text).display());
+    for screenshot in &summary.screenshots {
+        println!("screenshot: {}", results.join(screenshot).display());
+    }
+    match &summary.failure {
+        None => {
+            println!("{} scenario passed", summary.scenario.name());
+            Ok(())
+        }
+        Some(reason) => {
+            let scenario = summary.scenario.name();
+            eprintln!("{scenario} scenario failed: {reason}");
+            print_excerpt(excerpt);
+            print_console_tail(&results.join(SERIAL_LOG));
+            bail!(
+                "{scenario} scenario failed (results in {})",
+                results.display()
+            )
+        }
+    }
+}
+
+/// Prints the compositor and error entries of the guest journal to stderr.
+fn print_excerpt(excerpt: &Excerpt) {
+    let mut lines = excerpt.lines().peekable();
+    if lines.peek().is_none() {
+        eprintln!("the guest journal has no compositor or error entries");
+        return;
+    }
+    eprintln!("guest journal, compositor and error entries:");
+    if excerpt.omitted() > 0 {
+        eprintln!("  ({} earlier entries omitted)", excerpt.omitted());
+    }
+    for line in lines {
+        eprintln!("  {line}");
+    }
+}
+
+/// Prints the last lines of the guest's serial console to stderr.
+fn print_console_tail(path: &Path) {
+    let console = match fs::read(path) {
+        Ok(console) => String::from_utf8_lossy(&console).into_owned(),
+        Err(err) => {
+            eprintln!("warning: failed to read {}: {err}", path.display());
+            return;
+        }
+    };
+    let lines: Vec<&str> = console.lines().collect();
+    let tail = &lines[lines.len().saturating_sub(CONSOLE_TAIL_LINES)..];
+    if tail.is_empty() {
+        eprintln!("the guest console is empty");
+        return;
+    }
+    eprintln!("guest console, last {} lines:", tail.len());
+    for line in tail {
+        eprintln!("  {line}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_png_dimensions() {
+        let mut header = *b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x03\x20\0\0\x05\x00";
+        assert_eq!(png_header_size(&header), Some((800, 1280)));
+        header[12] = b'i';
+        assert_eq!(png_header_size(&header), None);
+    }
+}

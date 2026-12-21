@@ -1,0 +1,377 @@
+//! QEMU command line and UEFI firmware lookup.
+
+use std::fs::OpenOptions;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Result, bail};
+use serde::Serialize;
+use serde_json::json;
+
+use super::ResultsDir;
+use super::guest::{Credential, RESULTS_MOUNT_TAG};
+use super::output::Output;
+use super::twin::Dmi;
+
+pub const QEMU: &str = "qemu-system-x86_64";
+
+/// QMP device id of the virtio GPU, used for screen dumps.
+pub const GPU_ID: &str = "gpu0";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Accel {
+    Kvm,
+    Tcg,
+}
+
+impl Accel {
+    /// KVM when `/dev/kvm` can be opened for reading and writing, TCG otherwise.
+    pub fn detect() -> Self {
+        let kvm = OpenOptions::new().read(true).write(true).open("/dev/kvm");
+        if kvm.is_ok() { Self::Kvm } else { Self::Tcg }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Kvm => "kvm",
+            Self::Tcg => "tcg",
+        }
+    }
+}
+
+/// An OVMF code image and its matching variable store template.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Firmware {
+    pub code: PathBuf,
+    pub vars: PathBuf,
+}
+
+/// Known OVMF locations: Arch Linux, Debian/Ubuntu, Fedora.
+const FIRMWARE_CANDIDATES: [(&str, &str); 3] = [
+    (
+        "/usr/share/edk2/x64/OVMF_CODE.4m.fd",
+        "/usr/share/edk2/x64/OVMF_VARS.4m.fd",
+    ),
+    (
+        "/usr/share/OVMF/OVMF_CODE_4M.fd",
+        "/usr/share/OVMF/OVMF_VARS_4M.fd",
+    ),
+    (
+        "/usr/share/edk2/ovmf/OVMF_CODE.fd",
+        "/usr/share/edk2/ovmf/OVMF_VARS.fd",
+    ),
+];
+
+impl Firmware {
+    /// Uses `HEARTH_OVMF_CODE` and `HEARTH_OVMF_VARS` if set, else the first installed pair.
+    pub fn find() -> Result<Self> {
+        let code = std::env::var_os("HEARTH_OVMF_CODE");
+        let vars = std::env::var_os("HEARTH_OVMF_VARS");
+        match (code, vars) {
+            (Some(code), Some(vars)) => Ok(Self {
+                code: code.into(),
+                vars: vars.into(),
+            }),
+            (None, None) => FIRMWARE_CANDIDATES
+                .iter()
+                .map(|(code, vars)| Self {
+                    code: code.into(),
+                    vars: vars.into(),
+                })
+                .find(|firmware| firmware.code.is_file() && firmware.vars.is_file())
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "no OVMF firmware found; install it or set HEARTH_OVMF_CODE and \
+                         HEARTH_OVMF_VARS"
+                    )
+                }),
+            _ => bail!("HEARTH_OVMF_CODE and HEARTH_OVMF_VARS must be set together"),
+        }
+    }
+}
+
+/// Everything that varies between VM runs.
+pub struct Config<'a> {
+    pub accel: Accel,
+    pub memory_mib: u32,
+    pub cpus: u32,
+    pub firmware_code: &'a Path,
+    pub results: &'a ResultsDir,
+    pub dmi: Option<&'a Dmi>,
+    pub guest_cid: u32,
+    pub outputs: &'a [Output],
+    pub credentials: &'a [Credential],
+    pub kernel_cmdline: &'a str,
+}
+
+/// Arguments for [`QEMU`], without the program name.
+pub fn args(config: &Config<'_>) -> Vec<String> {
+    let results = config.results;
+    let cpu = match config.accel {
+        Accel::Kvm => "host",
+        Accel::Tcg => "max",
+    };
+    let mut args: Vec<String> = [
+        "-machine",
+        "q35",
+        "-accel",
+        config.accel.name(),
+        "-cpu",
+        cpu,
+    ]
+    .map(String::from)
+    .into();
+    let mut push = |option: &str, value: String| {
+        args.push(option.to_owned());
+        args.push(value);
+    };
+    push("-m", config.memory_mib.to_string());
+    push("-smp", config.cpus.to_string());
+    push(
+        "-drive",
+        format!(
+            "if=pflash,format=raw,unit=0,readonly=on,file={}",
+            escape(&config.firmware_code.display().to_string())
+        ),
+    );
+    push(
+        "-drive",
+        format!(
+            "if=pflash,format=raw,unit=1,file={}",
+            escape(&results.vars().display().to_string())
+        ),
+    );
+    push(
+        "-drive",
+        format!(
+            "if=virtio,format=qcow2,file={}",
+            escape(&results.disk().display().to_string())
+        ),
+    );
+    push("-vga", "none".to_owned());
+    push("-device", gpu_device(config.outputs));
+    push("-display", "none".to_owned());
+    push("-nic", "none".to_owned());
+    push(
+        "-device",
+        format!("vhost-vsock-pci,guest-cid={}", config.guest_cid),
+    );
+    push(
+        "-chardev",
+        format!(
+            "file,id=serial0,path={}",
+            escape(&results.serial_log().display().to_string())
+        ),
+    );
+    push("-serial", "chardev:serial0".to_owned());
+    push(
+        "-qmp",
+        format!(
+            "unix:{},server=on,wait=off",
+            escape(&results.qmp_socket().display().to_string())
+        ),
+    );
+    push(
+        "-virtfs",
+        format!(
+            "local,path={},mount_tag={RESULTS_MOUNT_TAG},security_model=none,id=results",
+            escape(&results.guest().display().to_string())
+        ),
+    );
+    if let Some(dmi) = config.dmi {
+        push(
+            "-smbios",
+            format!(
+                "type=1,manufacturer={},product={},version={}",
+                escape(&dmi.sys_vendor),
+                escape(&dmi.product_name),
+                escape(&dmi.product_version)
+            ),
+        );
+        push(
+            "-smbios",
+            format!(
+                "type=2,manufacturer={},product={}",
+                escape(&dmi.board_vendor),
+                escape(&dmi.board_name)
+            ),
+        );
+    }
+    for credential in config.credentials {
+        push(
+            "-smbios",
+            format!("type=11,value={}", escape(&credential.smbios_value())),
+        );
+    }
+    push(
+        "-smbios",
+        format!(
+            "type=11,value=io.systemd.stub.kernel-cmdline-extra={}",
+            escape(config.kernel_cmdline)
+        ),
+    );
+    args
+}
+
+/// The virtio GPU as a JSON `-device` value, with every output enabled at its mode.
+///
+/// The output `name` only sets the EDID monitor name (at most 12 characters); the guest
+/// kernel names the connectors `Virtual-1`, `Virtual-2`, ... in this order.
+fn gpu_device(outputs: &[Output]) -> String {
+    let heads: Vec<_> = outputs
+        .iter()
+        .enumerate()
+        .map(|(index, output)| {
+            json!({
+                "name": format!("hearth-{}", index + 1),
+                "xres": output.mode.width,
+                "yres": output.mode.height,
+            })
+        })
+        .collect();
+    json!({
+        "driver": "virtio-vga",
+        "id": GPU_ID,
+        "max_outputs": outputs.len(),
+        "outputs": heads,
+    })
+    .to_string()
+}
+
+/// Escapes a value for a comma-separated QEMU option list.
+fn escape(value: &str) -> String {
+    value.replace(',', ",,")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vm::output::parse;
+
+    fn option_values<'a>(args: &'a [String], option: &str) -> Vec<&'a str> {
+        args.windows(2)
+            .filter(|pair| pair[0] == option)
+            .map(|pair| pair[1].as_str())
+            .collect()
+    }
+
+    #[test]
+    fn builds_kvm_command_line() {
+        let results = ResultsDir::new("/out/vm/boot".into());
+        let outputs = [
+            parse("Virtual-1=800x1280:right_side_up"),
+            parse("Virtual-2=1920x1080"),
+        ];
+        let dmi = Dmi {
+            sys_vendor: "Valve".to_owned(),
+            product_name: "Jupiter".to_owned(),
+            product_version: "1".to_owned(),
+            board_vendor: "Valve, Inc.".to_owned(),
+            board_name: "Jupiter".to_owned(),
+        };
+        let credentials = [Credential {
+            name: "tmpfiles.extra".to_owned(),
+            value: "d /run/x 0755 root root -\n".to_owned(),
+        }];
+        let args = args(&Config {
+            accel: Accel::Kvm,
+            memory_mib: 2048,
+            cpus: 2,
+            firmware_code: Path::new("/fw/OVMF_CODE.fd"),
+            results: &results,
+            dmi: Some(&dmi),
+            guest_cid: 1234,
+            outputs: &outputs,
+            credentials: &credentials,
+            kernel_cmdline: "console=ttyS0 video=Virtual-1:panel_orientation=right_side_up",
+        });
+
+        assert_eq!(
+            args[..6],
+            ["-machine", "q35", "-accel", "kvm", "-cpu", "host"]
+        );
+        assert_eq!(option_values(&args, "-m"), ["2048"]);
+        assert_eq!(option_values(&args, "-smp"), ["2"]);
+        assert_eq!(
+            option_values(&args, "-drive"),
+            [
+                "if=pflash,format=raw,unit=0,readonly=on,file=/fw/OVMF_CODE.fd",
+                "if=pflash,format=raw,unit=1,file=/out/vm/boot/OVMF_VARS.fd",
+                "if=virtio,format=qcow2,file=/out/vm/boot/disk.qcow2",
+            ]
+        );
+        assert_eq!(
+            option_values(&args, "-device"),
+            [
+                r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":2,"outputs":[{"name":"hearth-1","xres":800,"yres":1280},{"name":"hearth-2","xres":1920,"yres":1080}]}"#,
+                "vhost-vsock-pci,guest-cid=1234",
+            ]
+        );
+        assert_eq!(option_values(&args, "-vga"), ["none"]);
+        assert_eq!(option_values(&args, "-display"), ["none"]);
+        assert_eq!(option_values(&args, "-nic"), ["none"]);
+        assert_eq!(
+            option_values(&args, "-chardev"),
+            ["file,id=serial0,path=/out/vm/boot/serial.log"]
+        );
+        assert_eq!(option_values(&args, "-serial"), ["chardev:serial0"]);
+        assert_eq!(
+            option_values(&args, "-qmp"),
+            ["unix:/out/vm/boot/qmp.sock,server=on,wait=off"]
+        );
+        assert_eq!(
+            option_values(&args, "-virtfs"),
+            ["local,path=/out/vm/boot/guest,mount_tag=hearth-results,\
+                 security_model=none,id=results"]
+        );
+        assert_eq!(
+            option_values(&args, "-smbios"),
+            [
+                "type=1,manufacturer=Valve,product=Jupiter,version=1",
+                "type=2,manufacturer=Valve,, Inc.,product=Jupiter",
+                "type=11,value=io.systemd.credential.binary:tmpfiles.extra=\
+                 ZCAvcnVuL3ggMDc1NSByb290IHJvb3QgLQo=",
+                "type=11,value=io.systemd.stub.kernel-cmdline-extra=\
+                 console=ttyS0 video=Virtual-1:panel_orientation=right_side_up",
+            ]
+        );
+    }
+
+    #[test]
+    fn tcg_uses_max_cpu_model() {
+        let results = ResultsDir::new("/r".into());
+        let args = args(&Config {
+            accel: Accel::Tcg,
+            memory_mib: 1024,
+            cpus: 1,
+            firmware_code: Path::new("/fw"),
+            results: &results,
+            dmi: None,
+            guest_cid: 3,
+            outputs: &[parse("Virtual-1=1280x800")],
+            credentials: &[],
+            kernel_cmdline: "",
+        });
+        assert_eq!(
+            args[..6],
+            ["-machine", "q35", "-accel", "tcg", "-cpu", "max"]
+        );
+        assert_eq!(
+            option_values(&args, "-device"),
+            [
+                r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":1,"outputs":[{"name":"hearth-1","xres":1280,"yres":800}]}"#,
+                "vhost-vsock-pci,guest-cid=3",
+            ]
+        );
+        assert!(
+            option_values(&args, "-smbios")
+                .iter()
+                .all(|value| value.starts_with("type=11,"))
+        );
+    }
+
+    #[test]
+    fn commas_are_doubled() {
+        assert_eq!(escape("a,b,,c"), "a,,b,,,,c");
+    }
+}

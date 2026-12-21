@@ -1,4 +1,4 @@
-//! Retained frames (ADR 0017): after the shell's client disconnects, each
+//! Retained frames (ADR 0019): after the shell's client disconnects, each
 //! output keeps showing the last frame of the toplevel that had the home
 //! role there.
 //!

@@ -1,0 +1,700 @@
+//! Scenario evaluation from the guest journal.
+//!
+//! Every compositor event is attributed to the compositor process it concerns, so the
+//! verdict does not depend on the order in which the journal delivers the entries: the
+//! systemd-coredump entry of a crashed compositor can arrive after the first frames of
+//! its replacement.
+
+use std::ffi::OsStr;
+use std::path::Path;
+
+use clap::ValueEnum;
+use serde::{Serialize, Serializer};
+
+use super::journal::Entry;
+use super::output::Output;
+
+/// User unit of the compositor.
+pub const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
+
+/// `SYSLOG_IDENTIFIER` of the compositor's journal entries.
+const COMPOSITOR_IDENTIFIER: &str = "hearth-compositor";
+
+/// Executable of the compositor, as systemd-coredump reports it in `COREDUMP_EXE`.
+const COMPOSITOR_EXE: &str = "/usr/bin/hearth-compositor";
+
+/// Start of the message the compositor logs once per output after presenting its first
+/// frame; `<connector> <W>x<H>` follows.
+const FIRST_FRAME_PREFIX: &str = "first-frame output=";
+
+/// `MESSAGE_ID` of the entry systemd-coredump logs for each core dump.
+const COREDUMP_MESSAGE_ID: &str = "fc2e22bc6ee647b6b90729ab34a250b1";
+
+/// `MESSAGE_ID`s of the user manager's entries about a unit: started (the compositor
+/// signalled readiness), failed, and restart scheduled.
+const UNIT_STARTED_MESSAGE_ID: &str = "39f53479d3a045ac8e11786248231fbf";
+const UNIT_FAILED_MESSAGE_ID: &str = "d9b373ed55a64feb8242e02dbe79a49c";
+const UNIT_RESTART_MESSAGE_ID: &str = "5eb03494b6584870a536b337290809b3";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scenario {
+    /// Every output shows a first frame at the expected size.
+    Boot,
+    /// The compositor is aborted once ready, dumps core, restarts and shows every output again.
+    Crash,
+}
+
+impl Scenario {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Boot => "boot",
+            Self::Crash => "crash",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct FirstFrame {
+    pub output: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The first frames shown by one compositor process.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CompositorRun {
+    pub pid: u32,
+    pub first_frames: Vec<FirstFrame>,
+}
+
+/// A compositor core dump reported by systemd-coredump.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct CoreDump {
+    /// Process that dumped core.
+    pub pid: u32,
+    /// Path of the stored core file in the guest, if systemd-coredump kept one.
+    pub filename: Option<String>,
+}
+
+impl CoreDump {
+    /// Name of the stored core file, as exported from the guest's core dump directory.
+    pub fn file_name(&self) -> Option<&OsStr> {
+        Path::new(self.filename.as_deref()?).file_name()
+    }
+}
+
+/// Compositor events found in the journal.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Observations {
+    /// Compositor processes that showed a first frame, in order of first appearance.
+    pub runs: Vec<CompositorRun>,
+    /// Compositor core dumps, in order of arrival.
+    pub core_dumps: Vec<CoreDump>,
+    /// Times the user manager reported the compositor unit started, that is ready.
+    pub unit_starts: u32,
+    /// Times the user manager reported the compositor unit failed.
+    pub unit_failures: u32,
+    /// Times the user manager scheduled a restart of the compositor unit.
+    pub unit_restarts: u32,
+}
+
+impl Observations {
+    /// Takes note of `entry` if it reports a compositor first frame or core dump.
+    pub fn record(&mut self, entry: &Entry) {
+        if let Some((pid, frame)) = first_frame(entry) {
+            match self.runs.iter_mut().find(|run| run.pid == pid) {
+                Some(run) => run.first_frames.push(frame),
+                None => self.runs.push(CompositorRun {
+                    pid,
+                    first_frames: vec![frame],
+                }),
+            }
+        } else if let Some(core_dump) = compositor_core_dump(entry) {
+            self.core_dumps.push(core_dump);
+        } else if let Some(message_id) = compositor_unit_event(entry) {
+            match message_id {
+                UNIT_STARTED_MESSAGE_ID => self.unit_starts += 1,
+                UNIT_FAILED_MESSAGE_ID => self.unit_failures += 1,
+                UNIT_RESTART_MESSAGE_ID => self.unit_restarts += 1,
+                _ => {}
+            }
+        }
+    }
+
+    /// Processes that showed every output, in order of first appearance.
+    ///
+    /// Fails if a process showed a first frame on an unknown output or at the wrong size.
+    fn complete_runs(&self, outputs: &[Output]) -> Result<Vec<u32>, String> {
+        let mut complete = Vec::new();
+        for run in &self.runs {
+            if check_run(outputs, &run.first_frames)
+                .map_err(|reason| format!("compositor process {}: {reason}", run.pid))?
+            {
+                complete.push(run.pid);
+            }
+        }
+        Ok(complete)
+    }
+}
+
+/// Serializes compositor runs as an object from process id to first frames, keeping the
+/// order of first appearance.
+pub fn serialize_runs<S: Serializer>(
+    runs: &[CompositorRun],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(
+        runs.iter()
+            .map(|run| (run.pid.to_string(), &run.first_frames)),
+    )
+}
+
+#[derive(PartialEq, Eq, Debug)]
+pub enum Verdict {
+    Pending,
+    Passed,
+    Failed(String),
+}
+
+/// Decides `scenario` from the observations so far.
+///
+/// - Boot passes once one compositor process showed every output and the user manager
+///   reported the unit started, with no other compositor process, core dump, unit
+///   failure or restart.
+/// - Crash passes once a process P1 showed every output and dumped core, and a later
+///   process P2 showed every output, with the unit started twice, failed and restarted
+///   at most once, and no third process. A core dump of a process that had not shown
+///   every output fails: a dead process logs no more frames.
+///
+/// Both fail on a first frame on an output the VM does not have or at the wrong size.
+/// A passing verdict holds only for the entries seen so far: the caller keeps watching
+/// for a while and decides again.
+pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observations) -> Verdict {
+    let complete = match observations.complete_runs(outputs) {
+        Ok(complete) => complete,
+        Err(reason) => return Verdict::Failed(reason),
+    };
+    let processes = observations.runs.len();
+    match scenario {
+        Scenario::Boot => {
+            if let Some(core_dump) = observations.core_dumps.first() {
+                return Verdict::Failed(format!(
+                    "compositor process {} dumped core",
+                    core_dump.pid
+                ));
+            }
+            if observations.unit_failures > 0 || observations.unit_restarts > 0 {
+                return Verdict::Failed(format!("{COMPOSITOR_UNIT} failed or restarted"));
+            }
+            if processes > 1 || observations.unit_starts > 1 {
+                return Verdict::Failed("the compositor started more than once".to_owned());
+            }
+            if complete.is_empty() || observations.unit_starts == 0 {
+                Verdict::Pending
+            } else {
+                Verdict::Passed
+            }
+        }
+        Scenario::Crash => {
+            if observations.unit_failures > 1 || observations.unit_restarts > 1 {
+                return Verdict::Failed(format!(
+                    "{COMPOSITOR_UNIT} failed or restarted more than once"
+                ));
+            }
+            if processes > 2 || observations.unit_starts > 2 {
+                return Verdict::Failed("the compositor started more than twice".to_owned());
+            }
+            match observations.core_dumps.as_slice() {
+                [] => Verdict::Pending,
+                [core_dump] => {
+                    let Some(position) = complete.iter().position(|&pid| pid == core_dump.pid)
+                    else {
+                        return Verdict::Failed(format!(
+                            "compositor process {} dumped core before showing every output",
+                            core_dump.pid
+                        ));
+                    };
+                    if position + 1 < complete.len() && observations.unit_starts == 2 {
+                        Verdict::Passed
+                    } else {
+                        Verdict::Pending
+                    }
+                }
+                _ => Verdict::Failed("the compositor dumped core more than once".to_owned()),
+            }
+        }
+    }
+}
+
+/// Checks the first frames of one compositor process against the expected outputs and
+/// reports whether every output was shown.
+fn check_run(outputs: &[Output], frames: &[FirstFrame]) -> Result<bool, String> {
+    if let Some(phantom) = frames.iter().find(|frame| {
+        !outputs
+            .iter()
+            .any(|output| output.connector == frame.output)
+    }) {
+        return Err(format!(
+            "first frame on output {}, which the VM does not have",
+            phantom.output
+        ));
+    }
+    let mut shown = 0;
+    for output in outputs {
+        let expected = output.logical_size();
+        let mut frames = frames
+            .iter()
+            .filter(|frame| frame.output == output.connector)
+            .peekable();
+        if frames.peek().is_some() {
+            shown += 1;
+        }
+        if let Some(frame) = frames.find(|frame| (frame.width, frame.height) != expected) {
+            return Err(format!(
+                "output {} showed its first frame at {}x{}, expected {}x{}",
+                output.connector, frame.width, frame.height, expected.0, expected.1
+            ));
+        }
+    }
+    Ok(shown == outputs.len())
+}
+
+/// The compositor process and first frame of an entry of the compositor unit whose whole
+/// message is `first-frame output=<connector> <W>x<H>`.
+fn first_frame(entry: &Entry) -> Option<(u32, FirstFrame)> {
+    if entry.text("_SYSTEMD_USER_UNIT")? != COMPOSITOR_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != COMPOSITOR_IDENTIFIER
+    {
+        return None;
+    }
+    let pid = entry.text("_PID")?.parse().ok()?;
+    let message = entry.text("MESSAGE")?.strip_prefix(FIRST_FRAME_PREFIX)?;
+    let (output, size) = message.split_once(' ')?;
+    let (width, height) = size.split_once('x')?;
+    if output.is_empty() || output.contains(char::is_whitespace) {
+        return None;
+    }
+    let frame = FirstFrame {
+        output: output.to_owned(),
+        width: dimension(width)?,
+        height: dimension(height)?,
+    };
+    Some((pid, frame))
+}
+
+/// Parses a size in pixels written as plain decimal digits.
+fn dimension(digits: &str) -> Option<u32> {
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// The core dump reported by a systemd-coredump entry for the compositor executable.
+///
+/// systemd-coredump always sets `COREDUMP_PID`.
+fn compositor_core_dump(entry: &Entry) -> Option<CoreDump> {
+    if entry.text("MESSAGE_ID")? != COREDUMP_MESSAGE_ID
+        || entry.text("COREDUMP_EXE")? != COMPOSITOR_EXE
+    {
+        return None;
+    }
+    Some(CoreDump {
+        pid: entry.text("COREDUMP_PID")?.parse().ok()?,
+        filename: entry.text("COREDUMP_FILENAME").map(str::to_owned),
+    })
+}
+
+/// The `MESSAGE_ID` of a user manager entry about the compositor unit.
+fn compositor_unit_event(entry: &Entry) -> Option<&str> {
+    if entry.text("USER_UNIT")? != COMPOSITOR_UNIT {
+        return None;
+    }
+    let message_id = entry.text("MESSAGE_ID")?;
+    if message_id == UNIT_STARTED_MESSAGE_ID && entry.text("JOB_RESULT")? != "done" {
+        return None;
+    }
+    Some(message_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vm::journal::entry;
+    use crate::vm::output::parse;
+
+    const P1: &str = "812";
+    const P2: &str = "990";
+
+    fn compositor(pid: &str, message: &str) -> Entry {
+        entry(&[
+            ("_SYSTEMD_USER_UNIT", COMPOSITOR_UNIT),
+            ("SYSLOG_IDENTIFIER", COMPOSITOR_IDENTIFIER),
+            ("_PID", pid),
+            ("MESSAGE", message),
+        ])
+    }
+
+    fn frame_1(pid: &str) -> Entry {
+        compositor(pid, "first-frame output=Virtual-1 1280x800")
+    }
+
+    fn frame_2(pid: &str) -> Entry {
+        compositor(pid, "first-frame output=Virtual-2 1024x768")
+    }
+
+    fn core_dump(exe: &str, pid: &str) -> Entry {
+        let message = format!("Process {pid} (hearth-composit) of user 1000 dumped core.");
+        let filename = format!("/var/lib/systemd/coredump/core.hearth-composit.1000.b.{pid}.1.zst");
+        entry(&[
+            ("SYSLOG_IDENTIFIER", "systemd-coredump"),
+            ("MESSAGE_ID", COREDUMP_MESSAGE_ID),
+            ("MESSAGE", &message),
+            ("COREDUMP_PID", pid),
+            ("COREDUMP_EXE", exe),
+            ("COREDUMP_FILENAME", &filename),
+        ])
+    }
+
+    fn compositor_dump(pid: &str) -> Entry {
+        core_dump(COMPOSITOR_EXE, pid)
+    }
+
+    fn unit_event(message_id: &str, job_result: &str) -> Entry {
+        entry(&[
+            ("_SYSTEMD_USER_UNIT", "init.scope"),
+            ("USER_UNIT", COMPOSITOR_UNIT),
+            ("MESSAGE_ID", message_id),
+            ("JOB_RESULT", job_result),
+        ])
+    }
+
+    fn started() -> Entry {
+        unit_event(UNIT_STARTED_MESSAGE_ID, "done")
+    }
+
+    fn failed() -> Entry {
+        unit_event(UNIT_FAILED_MESSAGE_ID, "")
+    }
+
+    fn restarted() -> Entry {
+        unit_event(UNIT_RESTART_MESSAGE_ID, "")
+    }
+
+    fn boot(entries: &[Entry]) -> Verdict {
+        evaluate(Scenario::Boot, &outputs(), &observe(entries))
+    }
+
+    fn observe(entries: &[Entry]) -> Observations {
+        let mut observations = Observations::default();
+        for entry in entries {
+            observations.record(entry);
+        }
+        observations
+    }
+
+    fn outputs() -> [Output; 2] {
+        [parse("Virtual-1=1280x800"), parse("Virtual-2=1024x768")]
+    }
+
+    fn crash(entries: &[Entry]) -> Verdict {
+        evaluate(Scenario::Crash, &outputs(), &observe(entries))
+    }
+
+    #[test]
+    fn parses_first_frame_messages() {
+        assert_eq!(
+            first_frame(&frame_1(P1)),
+            Some((
+                812,
+                FirstFrame {
+                    output: "Virtual-1".to_owned(),
+                    width: 1280,
+                    height: 800,
+                }
+            ))
+        );
+        for message in [
+            "first-frame output=Virtual-1",
+            "first-frame output=Virtual-1 1280x800 extra",
+            "first-frame output=Virtual-1 1280x800\n",
+            "first-frame output= 1280x800",
+            "first-frame output=Virtual-1 +1280x800",
+            "first-frame output=Virtual-1 1280x",
+            "INFO first-frame output=Virtual-1 1280x800",
+        ] {
+            assert_eq!(first_frame(&compositor(P1, message)), None, "{message:?}");
+        }
+    }
+
+    #[test]
+    fn first_frames_come_from_a_compositor_process() {
+        let message = "first-frame output=Virtual-1 1280x800";
+        for fields in [
+            [
+                ("_SYSTEMD_USER_UNIT", COMPOSITOR_UNIT),
+                ("SYSLOG_IDENTIFIER", "hearth-shell"),
+                ("_PID", P1),
+            ],
+            [
+                ("_SYSTEMD_USER_UNIT", "hearth-shell.service"),
+                ("SYSLOG_IDENTIFIER", COMPOSITOR_IDENTIFIER),
+                ("_PID", P1),
+            ],
+            [
+                ("_SYSTEMD_USER_UNIT", COMPOSITOR_UNIT),
+                ("SYSLOG_IDENTIFIER", COMPOSITOR_IDENTIFIER),
+                ("_PID", "x"),
+            ],
+        ] {
+            let entry = entry(&[fields[0], fields[1], fields[2], ("MESSAGE", message)]);
+            assert_eq!(first_frame(&entry), None, "{fields:?}");
+        }
+    }
+
+    /// Serializes runs as the summary does.
+    struct SerializeRuns<'a>(&'a [CompositorRun]);
+
+    impl Serialize for SerializeRuns<'_> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serialize_runs(self.0, serializer)
+        }
+    }
+
+    #[test]
+    fn groups_first_frames_by_process() {
+        let observations = observe(&[frame_1(P2), frame_1(P1), frame_2(P2)]);
+        let pids: Vec<u32> = observations.runs.iter().map(|run| run.pid).collect();
+        assert_eq!(pids, [990, 812]);
+        assert_eq!(observations.runs[0].first_frames.len(), 2);
+        let json = serde_json::to_value(SerializeRuns(&observations.runs)).ok();
+        assert_eq!(
+            json,
+            Some(serde_json::json!({
+                "990": [
+                    { "output": "Virtual-1", "width": 1280, "height": 800 },
+                    { "output": "Virtual-2", "width": 1024, "height": 768 },
+                ],
+                "812": [{ "output": "Virtual-1", "width": 1280, "height": 800 }],
+            }))
+        );
+    }
+
+    #[test]
+    fn boot_passes_once_every_output_is_shown_and_the_unit_started() {
+        assert_eq!(boot(&[frame_1(P1)]), Verdict::Pending);
+        assert_eq!(boot(&[frame_1(P1), started()]), Verdict::Pending);
+        assert_eq!(boot(&[frame_1(P1), frame_2(P1)]), Verdict::Pending);
+        assert_eq!(
+            boot(&[frame_1(P1), frame_2(P1), started()]),
+            Verdict::Passed
+        );
+    }
+
+    #[test]
+    fn boot_ignores_a_start_job_that_did_not_succeed() {
+        let timed_out = unit_event(UNIT_STARTED_MESSAGE_ID, "timeout");
+        assert_eq!(
+            boot(&[frame_1(P1), frame_2(P1), timed_out]),
+            Verdict::Pending
+        );
+    }
+
+    #[test]
+    fn boot_fails_on_a_second_compositor_process() {
+        assert!(matches!(
+            boot(&[frame_1(P1), frame_2(P2)]),
+            Verdict::Failed(reason) if reason.contains("more than once")
+        ));
+        assert!(matches!(
+            boot(&[frame_1(P1), frame_2(P1), started(), started()]),
+            Verdict::Failed(reason) if reason.contains("more than once")
+        ));
+    }
+
+    #[test]
+    fn boot_fails_on_a_unit_failure_or_restart() {
+        for event in [failed(), restarted()] {
+            assert!(matches!(
+                boot(&[frame_1(P1), frame_2(P1), started(), event]),
+                Verdict::Failed(reason) if reason.contains("failed or restarted")
+            ));
+        }
+    }
+
+    #[test]
+    fn boot_expects_logical_size() {
+        let sideways = [parse("Virtual-1=800x1280:right_side_up")];
+        assert_eq!(
+            evaluate(
+                Scenario::Boot,
+                &sideways,
+                &observe(&[frame_1(P1), started()])
+            ),
+            Verdict::Passed
+        );
+        let wrong = [parse("Virtual-1=800x1280")];
+        assert!(matches!(
+            evaluate(Scenario::Boot, &wrong, &observe(&[frame_1(P1)])),
+            Verdict::Failed(reason) if reason.contains("1280x800, expected 800x1280")
+        ));
+    }
+
+    #[test]
+    fn first_frame_on_a_phantom_output_fails() {
+        let observations = observe(&[frame_1(P1), frame_2(P1)]);
+        assert!(matches!(
+            evaluate(Scenario::Boot, &outputs()[..1], &observations),
+            Verdict::Failed(reason) if reason.contains("output Virtual-2")
+        ));
+        let restarted = observe(&[frame_1(P1), frame_2(P1), compositor_dump(P1), frame_2(P2)]);
+        assert!(matches!(
+            evaluate(Scenario::Crash, &outputs()[..1], &restarted),
+            Verdict::Failed(reason) if reason.contains("output Virtual-2")
+        ));
+    }
+
+    #[test]
+    fn boot_fails_on_compositor_core_dump() {
+        let observations = observe(&[frame_1(P1), frame_2(P1), compositor_dump(P1)]);
+        assert_eq!(
+            observations.core_dumps,
+            [CoreDump {
+                pid: 812,
+                filename: Some(
+                    "/var/lib/systemd/coredump/core.hearth-composit.1000.b.812.1.zst".to_owned()
+                ),
+            }]
+        );
+        assert!(matches!(
+            evaluate(Scenario::Boot, &outputs(), &observations),
+            Verdict::Failed(reason) if reason.contains("812 dumped core")
+        ));
+    }
+
+    #[test]
+    fn other_core_dumps_are_ignored() {
+        let other = core_dump("/usr/bin/pipewire", "500");
+        let observations = observe(&[frame_1(P1), other, frame_2(P1), started()]);
+        assert!(observations.core_dumps.is_empty());
+        assert_eq!(
+            evaluate(Scenario::Boot, &outputs(), &observations),
+            Verdict::Passed
+        );
+    }
+
+    #[test]
+    fn crash_requires_recovery_after_core_dump() {
+        assert_eq!(crash(&[frame_1(P1), frame_2(P1)]), Verdict::Pending);
+        assert_eq!(
+            crash(&[frame_1(P1), frame_2(P1), compositor_dump(P1)]),
+            Verdict::Pending
+        );
+        assert_eq!(
+            crash(&[frame_1(P1), frame_2(P1), compositor_dump(P1), frame_1(P2)]),
+            Verdict::Pending
+        );
+        assert_eq!(
+            crash(&[
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                compositor_dump(P1),
+                failed(),
+                restarted(),
+                frame_2(P2),
+                frame_1(P2),
+            ]),
+            Verdict::Pending
+        );
+        assert_eq!(
+            crash(&[
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                compositor_dump(P1),
+                failed(),
+                restarted(),
+                frame_2(P2),
+                frame_1(P2),
+                started(),
+            ]),
+            Verdict::Passed
+        );
+    }
+
+    #[test]
+    fn crash_accepts_a_core_dump_reported_after_the_restart() {
+        assert_eq!(
+            crash(&[frame_1(P1), frame_2(P1), frame_1(P2), frame_2(P2)]),
+            Verdict::Pending
+        );
+        assert_eq!(
+            crash(&[
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                frame_1(P2),
+                frame_2(P2),
+                started(),
+                compositor_dump(P1),
+            ]),
+            Verdict::Passed
+        );
+        assert_eq!(
+            crash(&[
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                frame_1(P2),
+                compositor_dump(P1),
+                frame_2(P2),
+                started(),
+            ]),
+            Verdict::Passed
+        );
+    }
+
+    #[test]
+    fn crash_requires_the_dumped_process_to_be_replaced() {
+        let wrong_process = [
+            frame_1(P1),
+            frame_2(P1),
+            frame_1(P2),
+            frame_2(P2),
+            compositor_dump(P2),
+        ];
+        assert_eq!(crash(&wrong_process), Verdict::Pending);
+    }
+
+    #[test]
+    fn crash_fails_on_a_third_process_or_a_second_restart() {
+        const P3: &str = "1100";
+        assert!(matches!(
+            crash(&[frame_1(P1), frame_1(P2), frame_1(P3)]),
+            Verdict::Failed(reason) if reason.contains("more than twice")
+        ));
+        assert!(matches!(
+            crash(&[restarted(), restarted()]),
+            Verdict::Failed(reason) if reason.contains("more than once")
+        ));
+    }
+
+    #[test]
+    fn crash_fails_on_early_or_repeated_core_dumps() {
+        assert!(matches!(
+            crash(&[frame_1(P1), compositor_dump(P1)]),
+            Verdict::Failed(reason) if reason.contains("before showing every output")
+        ));
+        assert!(matches!(
+            crash(&[
+                frame_1(P1),
+                frame_2(P1),
+                compositor_dump(P1),
+                compositor_dump(P2)
+            ]),
+            Verdict::Failed(reason) if reason.contains("more than once")
+        ));
+    }
+}

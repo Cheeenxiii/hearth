@@ -1,0 +1,232 @@
+//! Guest configuration passed to systemd through SMBIOS credentials.
+
+use std::fmt::Write as _;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use vsock::VMADDR_CID_HOST;
+
+use super::output::Output;
+use super::scenario::Scenario;
+
+/// 9p mount tag of the results share exported by QEMU.
+pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
+
+const RESULTS_MOUNT_UNIT: &str = "\
+[Unit]
+Description=Hearth VM test results share
+ConditionPathExists=!/etc/initrd-release
+
+[Mount]
+What=hearth-results
+Where=/run/hearthvm
+Type=9p
+Options=trans=virtio,version=9p2000.L,msize=262144
+";
+
+/// Guest unit that exports the core dumps when the VM shuts down.
+const RESULTS_SERVICE: &str = "hearth-vm-results.service";
+
+/// No `ExecStart=`: systemd.service(5) allows that for `Type=oneshot` with
+/// `RemainAfterExit=yes` and an `ExecStop=`.
+const RESULTS_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Export core dumps to the VM test host
+# systemd.wants= on the kernel command line also applies in the initrd.
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/hearthvm /var/lib/systemd/coredump
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStop=-/usr/bin/cp --recursive --no-preserve=ownership /var/lib/systemd/coredump /run/hearthvm/
+";
+
+/// User unit of the crash scenario: aborts the compositor from outside once it is ready.
+const CRASH_SERVICE: &str = "hearth-vm-crash.service";
+
+const CRASH_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Abort the compositor once it is ready (VM crash scenario)
+After=hearth-compositor.service
+Requisite=hearth-compositor.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal=SIGABRT hearth-compositor.service
+";
+
+/// Directory of runtime user units, searched by every user service manager.
+const RUNTIME_USER_UNITS: &str = "/run/systemd/user";
+
+/// A systemd credential delivered as an SMBIOS type 11 string.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Credential {
+    pub name: String,
+    pub value: String,
+}
+
+impl Credential {
+    fn new(name: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            value: value.into(),
+        }
+    }
+
+    /// The SMBIOS string; the base64 form keeps arbitrary content free of commas.
+    pub fn smbios_value(&self) -> String {
+        format!(
+            "io.systemd.credential.binary:{}={}",
+            self.name,
+            BASE64.encode(&self.value)
+        )
+    }
+}
+
+/// All credentials needed to run `scenario`, with the journal forwarded to the host
+/// on vsock port `journal_port`.
+pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
+    let mut credentials = vec![
+        Credential::new(
+            "journal.forward_to_socket",
+            format!("vsock:{VMADDR_CID_HOST}:{journal_port}"),
+        ),
+        Credential::new("systemd.extra-unit.run-hearthvm.mount", RESULTS_MOUNT_UNIT),
+        Credential::new(
+            format!("systemd.extra-unit.{RESULTS_SERVICE}"),
+            RESULTS_SERVICE_UNIT,
+        ),
+    ];
+    if scenario == Scenario::Crash {
+        credentials.push(Credential::new("tmpfiles.extra", crash_tmpfiles()));
+    }
+    credentials
+}
+
+/// Extra kernel command line arguments, handed to systemd-stub.
+pub fn kernel_cmdline(outputs: &[Output]) -> String {
+    let mut cmdline = format!("console=ttyS0 systemd.wants={RESULTS_SERVICE}");
+    for output in outputs {
+        if let Some(orientation) = output.panel_orientation {
+            let _ = write!(
+                cmdline,
+                " video={}:panel_orientation={}",
+                output.connector,
+                orientation.as_str()
+            );
+        }
+    }
+    cmdline
+}
+
+/// tmpfiles.d lines installing the crash unit into the user session.
+fn crash_tmpfiles() -> String {
+    let unit = format!("{RUNTIME_USER_UNITS}/{CRASH_SERVICE}");
+    let wants = format!("{RUNTIME_USER_UNITS}/hearth-session.target.wants");
+    [
+        directory(RUNTIME_USER_UNITS),
+        file(&unit, CRASH_SERVICE_UNIT),
+        directory(&wants),
+        format!("L {wants}/{CRASH_SERVICE} - - - - {unit}\n"),
+    ]
+    .concat()
+}
+
+fn directory(path: &str) -> String {
+    format!("d {path} 0755 root root -\n")
+}
+
+fn file(path: &str, content: &str) -> String {
+    format!("f~ {path} 0644 root root - {}\n", BASE64.encode(content))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vm::output::parse;
+
+    fn decode(encoded: &str) -> String {
+        let bytes = BASE64.decode(encoded).unwrap_or_default();
+        String::from_utf8(bytes).unwrap_or_default()
+    }
+
+    #[test]
+    fn smbios_value_is_base64_encoded() {
+        let credential = Credential::new("tmpfiles.extra", "a,b\n");
+        assert_eq!(
+            credential.smbios_value(),
+            "io.systemd.credential.binary:tmpfiles.extra=YSxiCg=="
+        );
+    }
+
+    #[test]
+    fn kernel_cmdline_sets_panel_orientations() {
+        let outputs = [
+            parse("Virtual-1=800x1280:right_side_up"),
+            parse("Virtual-2=1920x1080"),
+        ];
+        assert_eq!(
+            kernel_cmdline(&outputs),
+            "console=ttyS0 systemd.wants=hearth-vm-results.service \
+             video=Virtual-1:panel_orientation=right_side_up"
+        );
+        assert!(!kernel_cmdline(&outputs[1..]).contains("video="));
+    }
+
+    #[test]
+    fn crash_tmpfiles_install_and_enable_the_crash_unit() {
+        let tmpfiles = crash_tmpfiles();
+        let lines: Vec<&str> = tmpfiles.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0], "d /run/systemd/user 0755 root root -");
+        let unit = lines[1]
+            .strip_prefix("f~ /run/systemd/user/hearth-vm-crash.service 0644 root root - ")
+            .unwrap_or_default();
+        assert_eq!(decode(unit), CRASH_SERVICE_UNIT);
+        assert_eq!(
+            lines[2],
+            "d /run/systemd/user/hearth-session.target.wants 0755 root root -"
+        );
+        assert_eq!(
+            lines[3],
+            "L /run/systemd/user/hearth-session.target.wants/hearth-vm-crash.service \
+             - - - - /run/systemd/user/hearth-vm-crash.service"
+        );
+    }
+
+    #[test]
+    fn credentials_carry_units_and_crash_tmpfiles() {
+        let names = |scenario| -> Vec<String> {
+            credentials(scenario, 1024)
+                .into_iter()
+                .map(|credential| credential.name)
+                .collect()
+        };
+        assert_eq!(
+            names(Scenario::Boot),
+            [
+                "journal.forward_to_socket",
+                "systemd.extra-unit.run-hearthvm.mount",
+                "systemd.extra-unit.hearth-vm-results.service",
+            ]
+        );
+        assert_eq!(
+            names(Scenario::Crash).last().map(String::as_str),
+            Some("tmpfiles.extra")
+        );
+        assert!(RESULTS_MOUNT_UNIT.contains(&format!("What={RESULTS_MOUNT_TAG}\n")));
+    }
+
+    #[test]
+    fn journal_is_forwarded_to_the_host_over_vsock() {
+        let credentials = credentials(Scenario::Boot, 1024);
+        assert_eq!(
+            credentials.first(),
+            Some(&Credential::new(
+                "journal.forward_to_socket",
+                "vsock:2:1024"
+            ))
+        );
+    }
+}

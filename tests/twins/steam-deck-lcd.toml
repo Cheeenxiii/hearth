@@ -1,0 +1,14 @@
+description = "Steam Deck LCD (Jupiter)"
+
+[dmi]
+sys_vendor = "Valve"
+product_name = "Jupiter"
+product_version = "1"
+board_vendor = "Valve"
+board_name = "Jupiter"
+
+# Portrait panel mounted sideways; the kernel quirk table reports right_side_up.
+[[outputs]]
+connector = "Virtual-1"
+mode = "800x1280"
+panel_orientation = "right_side_up"

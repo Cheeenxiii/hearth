@@ -1,0 +1,77 @@
+//! Developer tasks for the Hearth repository, run as `cargo xtask <command>`.
+
+mod image;
+mod vm;
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(about = "Hearth developer tasks")]
+struct Cli {
+    #[command(subcommand)]
+    command: Task,
+}
+
+#[derive(Subcommand)]
+enum Task {
+    /// Build the bootable disk image with mkosi.
+    Image(image::Args),
+    /// Boot the disk image in QEMU and check that a scenario passes.
+    Vm(vm::Args),
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = match cli.command {
+        Task::Image(args) => image::run(&args),
+        Task::Vm(args) => vm::run(&args),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Root of the repository.
+fn repo_root() -> PathBuf {
+    // Cargo sets CARGO_MANIFEST_DIR to the absolute path of xtask/, which sits at the root.
+    let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    root.pop();
+    root
+}
+
+/// Runs a command to completion with inherited stdio and fails on a non-zero exit status.
+fn run_command(command: &mut Command) -> Result<()> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let status = command.status().map_err(|err| spawn_error(&program, err))?;
+    if !status.success() {
+        bail!("`{program}` failed with {status}");
+    }
+    Ok(())
+}
+
+/// Turns a spawn failure into an error that names the missing program.
+fn spawn_error(program: &str, err: io::Error) -> anyhow::Error {
+    if err.kind() == io::ErrorKind::NotFound {
+        anyhow::anyhow!("`{program}` was not found in PATH")
+    } else {
+        anyhow::Error::new(err).context(format!("failed to start `{program}`"))
+    }
+}
+
+/// Removes `dir` if it exists and creates it again, empty.
+fn recreate_dir(dir: &Path) -> Result<()> {
+    if dir.exists() {
+        std::fs::remove_dir_all(dir)
+            .with_context(|| format!("failed to remove {}", dir.display()))?;
+    }
+    std::fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))
+}

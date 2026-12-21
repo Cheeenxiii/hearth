@@ -1,0 +1,6 @@
+#%PAM-1.0
+# Used by hearth-session.service, which logs the player in without
+# authentication.
+auth      required  pam_permit.so
+account   include   system-login
+session   include   system-login

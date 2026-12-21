@@ -22,3 +22,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0016](0016-game-host-draws-around-the-picture.md) | The game host draws what surrounds the picture | accepted |
 | [0017](0017-shell-restart-and-output-power.md) | Retained frames across shell restarts, output power from the shell | accepted |
 | [0018](0018-game-library.md) | Game library: one database, games by id, titles from an open catalog, packages for art | accepted |
+| [0019](0019-usr-image-and-state-partition.md) | The image carries /usr; state lives on a root partition created at first boot | accepted |

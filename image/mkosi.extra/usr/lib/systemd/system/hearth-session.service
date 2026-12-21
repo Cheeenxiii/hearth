@@ -1,0 +1,26 @@
+[Unit]
+Description=Hearth session on tty1
+After=systemd-user-sessions.service getty@tty1.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=hearth
+# Opens a logind session: standard XDG_RUNTIME_DIR, seat access and power
+# management for the active local user, without extra groups or polkit rules.
+# The compositor, a user unit, finds it as the user's display session.
+PAMName=hearth-session
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=hearth
+# The session lasts as long as its user target. Stopping the session closes
+# the user's only logind session, which stops the user manager and the target.
+ExecStart=/usr/bin/systemctl --user start --wait hearth-session.target
+Restart=always
+RestartSec=1

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Builds the Hearth binaries inside the build overlay, against the image's own
+# libraries, with the toolchain pinned by rust-toolchain.toml, and installs
+# them into the image.
+set -eu
+
+export RUSTUP_HOME="$BUILDDIR/rustup"
+export CARGO_HOME="$BUILDDIR/cargo"
+cd "$SRCDIR"
+rustup toolchain install
+cargo build \
+    --target-dir "$BUILDDIR/target" \
+    --release --locked \
+    --package hearth-compositor
+
+install -D --mode=0755 "$BUILDDIR/target/release/hearth-compositor" "$DESTDIR/usr/bin/hearth-compositor"

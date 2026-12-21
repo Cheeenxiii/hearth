@@ -10,11 +10,11 @@ Where the compositor has nothing to show on an output it shows one solid fill of
 
 ### Retained frame across a shell restart
 
-After the shell's client disconnects, the compositor keeps showing, on each output, the last frame of the toplevel that had the home role there, from its own reference to that frame's textures, and keeps a game's state as it was, so that a shell restart is invisible ([lifecycle.md](lifecycle.md#unrecoverable-failure)). On bind it tells the shell, per output, whether it holds a frame, and the shell shows the boot scene only where it does not. State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) and [ADR 0017](../adr/0017-shell-restart-and-output-power.md): the retained frame of each output's home toplevel (subsurfaces included) stays until a new home maps; overlays and notices are withdrawn; `retained_frame(output)` reports the retained frames on bind. Built and covered at level 2.
+After the shell's client disconnects, the compositor keeps showing, on each output, the last frame of the toplevel that had the home role there, from its own reference to that frame's textures, and keeps a game's state as it was, so that a shell restart is invisible ([lifecycle.md](lifecycle.md#unrecoverable-failure)). On bind it tells the shell, per output, whether it holds a frame, and the shell shows the boot scene only where it does not. State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) and [ADR 0019](../adr/0017-shell-restart-and-output-power.md): the retained frame of each output's home toplevel (subsurfaces included) stays until a new home maps; overlays and notices are withdrawn; `retained_frame(output)` reports the retained frames on bind. Built and covered at level 2.
 
 ### Output power and dimming
 
-A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims an output without a backlight it controls to `idleDimLevel`; for internal panels it lowers the backlight itself ([lifecycle.md](lifecycle.md#idle), [Backlight](#backlight)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
+A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims an output without a backlight it controls to `idleDimLevel`; for internal panels it lowers the backlight itself ([lifecycle.md](lifecycle.md#idle), [Backlight](#backlight)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0019](../adr/0017-shell-restart-and-output-power.md)).
 
 ### Failure screen
 
@@ -38,7 +38,7 @@ Button and axis events of a single controller, for the test page ([content.md](c
 
 ### Mute and brightness keys
 
-`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified).
+`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0019](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified).
 
 ### Primary output choice
 
