@@ -1,0 +1,268 @@
+//! Notices: one sentence about a game, shown for a fixed time without
+//! taking focus.
+
+use std::collections::VecDeque;
+
+use hearth_games::Exit;
+
+/// How long a notice about a game shows.
+pub const NOTICE_MS: u64 = 6000;
+/// Notices shown at once.
+pub const MAX_NOTICES: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    /// The game ended unexpectedly.
+    Crashed,
+    /// The game was closed because its display connection was lost.
+    DisplayLost,
+    /// The game ended because its save could not be written.
+    SaveFailed,
+    /// The game's content cannot be read.
+    ContentUnreadable,
+    /// The game could not set up its picture.
+    DisplayFailed,
+    /// The game ended before showing its first frame.
+    StartFailed,
+    /// The game stopped answering pause or resume and was closed.
+    Unresponsive,
+    /// Closing the game failed; it is still suspended.
+    CloseFailed,
+    /// logind could not put the console to sleep.
+    SleepFailed,
+}
+
+impl NoticeKind {
+    /// The notice for a game that ended without being asked to; none for a
+    /// normal end.
+    pub fn of(exit: Exit) -> Option<Self> {
+        match exit {
+            Exit::Normal => None,
+            Exit::DisplayLost => Some(Self::DisplayLost),
+            Exit::SaveFailed => Some(Self::SaveFailed),
+            Exit::ContentUnreadable => Some(Self::ContentUnreadable),
+            Exit::GpuFailed => Some(Self::DisplayFailed),
+            Exit::Crashed(_) => Some(Self::Crashed),
+        }
+    }
+
+    /// The notice for a game that ended before showing its first frame.
+    pub fn of_start(exit: Option<Exit>) -> Self {
+        exit.and_then(Self::of).unwrap_or(Self::StartFailed)
+    }
+}
+
+/// What a notice is about. A notice replaces the one shown or waiting
+/// about the same subject (`docs/design/feedback.md`, "Stacking and
+/// queueing").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subject {
+    /// A game, as a library position.
+    Game(usize),
+    /// The console itself.
+    Console,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Notice {
+    pub kind: NoticeKind,
+    pub subject: Subject,
+    expires_ms: u64,
+}
+
+/// The notices shown, newest first, and those waiting for room.
+///
+/// Every notice so far is of the failure class: a new one waits while
+/// three are shown, and shows when one of them expires, its time counted
+/// from then. Pushed notices wait until [`Notices::show_waiting`], which
+/// the shell calls while the console is awake.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Notices {
+    shown: Vec<Notice>,
+    waiting: VecDeque<(NoticeKind, Subject)>,
+}
+
+impl Notices {
+    pub fn push(&mut self, kind: NoticeKind, subject: Subject, now_ms: u64) {
+        if let Some(notice) = self
+            .shown
+            .iter_mut()
+            .find(|notice| notice.subject == subject)
+        {
+            notice.kind = kind;
+            notice.expires_ms = now_ms + NOTICE_MS;
+        } else if let Some(waiting) = self.waiting.iter_mut().find(|(_, about)| *about == subject) {
+            waiting.0 = kind;
+        } else {
+            self.waiting.push_back((kind, subject));
+        }
+    }
+
+    /// Removes the notices whose time is up.
+    pub fn expire(&mut self, now_ms: u64) {
+        self.shown.retain(|notice| notice.expires_ms > now_ms);
+    }
+
+    /// Withdraws the notices shown, as before sleep; those waiting stay.
+    pub fn withdraw(&mut self) {
+        self.shown.clear();
+    }
+
+    /// Shows waiting notices, oldest first, while there is room.
+    pub fn show_waiting(&mut self, now_ms: u64) {
+        while self.shown.len() < MAX_NOTICES {
+            let Some((kind, subject)) = self.waiting.pop_front() else {
+                return;
+            };
+            self.shown.insert(
+                0,
+                Notice {
+                    kind,
+                    subject,
+                    expires_ms: now_ms + NOTICE_MS,
+                },
+            );
+        }
+    }
+
+    pub fn next_expiry_ms(&self) -> Option<u64> {
+        self.shown.iter().map(|notice| notice.expires_ms).min()
+    }
+
+    pub fn as_slice(&self) -> &[Notice] {
+        &self.shown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hearth_games::Termination;
+
+    use super::*;
+
+    /// A notice pushed while the console is awake.
+    fn push(notices: &mut Notices, kind: NoticeKind, subject: Subject, now_ms: u64) {
+        notices.push(kind, subject, now_ms);
+        notices.show_waiting(now_ms);
+    }
+
+    /// A tick while the console is awake.
+    fn expire(notices: &mut Notices, now_ms: u64) {
+        notices.expire(now_ms);
+        notices.show_waiting(now_ms);
+    }
+
+    fn subjects(notices: &Notices) -> Vec<Subject> {
+        notices
+            .as_slice()
+            .iter()
+            .map(|notice| notice.subject)
+            .collect()
+    }
+
+    #[test]
+    fn a_fourth_notice_waits_and_shows_for_its_full_time() {
+        let mut notices = Notices::default();
+        for game in 0..4 {
+            push(
+                &mut notices,
+                NoticeKind::Crashed,
+                Subject::Game(game),
+                game as u64 * 1000,
+            );
+        }
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(2), Subject::Game(1), Subject::Game(0)],
+            "at most three, newest first; the fourth waits"
+        );
+        assert_eq!(notices.next_expiry_ms(), Some(NOTICE_MS));
+        expire(&mut notices, NOTICE_MS);
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(3), Subject::Game(2), Subject::Game(1)]
+        );
+        expire(&mut notices, 2000 + NOTICE_MS);
+        assert_eq!(notices.next_expiry_ms(), Some(2 * NOTICE_MS));
+        expire(&mut notices, 2 * NOTICE_MS);
+        assert_eq!(notices.next_expiry_ms(), None);
+    }
+
+    #[test]
+    fn a_notice_about_the_same_subject_replaces_the_one_shown() {
+        let mut notices = Notices::default();
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(4), 0);
+        push(
+            &mut notices,
+            NoticeKind::SleepFailed,
+            Subject::Console,
+            1000,
+        );
+        push(
+            &mut notices,
+            NoticeKind::StartFailed,
+            Subject::Game(4),
+            2000,
+        );
+        assert_eq!(subjects(&notices), [Subject::Console, Subject::Game(4)]);
+        assert_eq!(notices.as_slice()[1].kind, NoticeKind::StartFailed);
+        assert_eq!(notices.next_expiry_ms(), Some(1000 + NOTICE_MS));
+        expire(&mut notices, 1000 + NOTICE_MS);
+        assert_eq!(
+            notices.next_expiry_ms(),
+            Some(2000 + NOTICE_MS),
+            "timer restarted"
+        );
+    }
+
+    #[test]
+    fn a_notice_about_a_waiting_subject_replaces_it() {
+        let mut notices = Notices::default();
+        for game in 0..3 {
+            push(&mut notices, NoticeKind::Crashed, Subject::Game(game), 0);
+        }
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(7), 0);
+        push(&mut notices, NoticeKind::DisplayLost, Subject::Game(7), 0);
+        expire(&mut notices, NOTICE_MS);
+        assert_eq!(subjects(&notices), [Subject::Game(7)]);
+        assert_eq!(notices.as_slice()[0].kind, NoticeKind::DisplayLost);
+    }
+
+    #[test]
+    fn withdrawn_notices_leave_the_waiting_ones() {
+        let mut notices = Notices::default();
+        for game in 0..4 {
+            push(&mut notices, NoticeKind::Crashed, Subject::Game(game), 0);
+        }
+        notices.withdraw();
+        assert_eq!(notices.next_expiry_ms(), None);
+        notices.show_waiting(500);
+        assert_eq!(subjects(&notices), [Subject::Game(3)]);
+    }
+
+    #[test]
+    fn a_normal_exit_has_no_notice_except_before_the_first_frame() {
+        assert_eq!(NoticeKind::of(Exit::Normal), None);
+        assert_eq!(
+            NoticeKind::of(Exit::DisplayLost),
+            Some(NoticeKind::DisplayLost)
+        );
+        assert_eq!(
+            NoticeKind::of(Exit::SaveFailed),
+            Some(NoticeKind::SaveFailed)
+        );
+        assert_eq!(
+            NoticeKind::of(Exit::Crashed(Termination::Unknown)),
+            Some(NoticeKind::Crashed)
+        );
+        assert_eq!(
+            NoticeKind::of_start(Some(Exit::Normal)),
+            NoticeKind::StartFailed
+        );
+        assert_eq!(NoticeKind::of_start(None), NoticeKind::StartFailed);
+        assert_eq!(
+            NoticeKind::of_start(Some(Exit::GpuFailed)),
+            NoticeKind::DisplayFailed
+        );
+    }
+}

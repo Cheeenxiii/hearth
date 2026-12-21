@@ -1,0 +1,436 @@
+//! Runs game and power effects, one at a time, and reports their outcome as
+//! [`Input`]s.
+//!
+//! The supervisor runs on its own thread with its own executor, so a slow
+//! D-Bus call never blocks the UI thread. Commands arrive in the order the
+//! state machine issued them, so a sleep follows the pause issued before
+//! it. A start is answered by `GameStarted` or `GameStartFailed`; a pause
+//! by the game's exit if the game ended instead, otherwise, like a resume,
+//! only when it fails; a stop by the game's exit, or by `GameStopFailed`.
+//! A stop that finds no game is not answered: the game already ended by
+//! itself, and that exit was reported. A game whose end can no longer be
+//! watched is stopped if it can be, then reported as `GameLost`. A game's
+//! end is preceded by `Played`, its record in the library, once its session
+//! is recorded.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+use futures_util::future::{self, Either};
+use hearth_games::{Engines, Exit, Game, GameId, Games, Launch, PausedSave, Recovered, SystemId};
+use tracing::{error, info, warn};
+
+use crate::library::Library;
+use crate::logind;
+use crate::paths::Paths;
+use crate::settings::Settings;
+use crate::state::{Input, RecoveredGame};
+
+#[derive(Debug, Clone)]
+pub enum Command {
+    Start(hearth_library::Game),
+    Pause,
+    Resume,
+    Stop,
+    /// The game came to the front: its session counts as play.
+    Shown,
+    /// logind `Suspend`, where logind can suspend.
+    Suspend,
+    /// Releases the sleep inhibitor: the system may suspend.
+    AllowSleep,
+    /// Takes the sleep inhibitor again.
+    DelaySleep,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum StartError {
+    #[error("a game is already running")]
+    Busy,
+    #[error("no engine runs {0}")]
+    NoEngine(SystemId),
+    #[error("cannot create the save directory: {0}")]
+    SaveDir(#[from] std::io::Error),
+    #[error(transparent)]
+    Games(#[from] hearth_games::Error),
+}
+
+type Ended = Pin<Box<dyn Future<Output = hearth_games::Result<Exit>> + Send>>;
+
+/// The play time of the current game's session, recorded in the library
+/// when the game ends if the game ever came to the front. Time spent paused
+/// does not count.
+#[derive(Debug)]
+struct Session {
+    game: GameId,
+    shown: bool,
+    played: Duration,
+    running_since: Option<Instant>,
+}
+
+impl Session {
+    fn new(game: GameId, running: bool) -> Self {
+        Self {
+            game,
+            shown: false,
+            played: Duration::ZERO,
+            running_since: running.then(Instant::now),
+        }
+    }
+
+    fn paused(&mut self) {
+        if let Some(since) = self.running_since.take() {
+            self.played += since.elapsed();
+        }
+    }
+
+    fn resumed(&mut self) {
+        self.running_since.get_or_insert_with(Instant::now);
+    }
+
+    fn length(&self) -> Duration {
+        self.played
+            + self
+                .running_since
+                .map_or(Duration::ZERO, |since| since.elapsed())
+    }
+}
+
+pub struct Supervisor<R> {
+    games: Games,
+    library: Arc<hearth_library::Library>,
+    engines: Engines,
+    paths: Paths,
+    settings: Settings,
+    current: Option<Game>,
+    session: Option<Session>,
+    /// logind's delay inhibitor for sleep, held while the console is awake.
+    sleep_delay: Option<zbus::OwnedFd>,
+    report: R,
+}
+
+impl<R: Fn(Input)> Supervisor<R> {
+    pub fn new(
+        games: Games,
+        library: Arc<hearth_library::Library>,
+        engines: Engines,
+        paths: Paths,
+        settings: Settings,
+        report: R,
+    ) -> Self {
+        Self {
+            games,
+            library,
+            engines,
+            paths,
+            settings,
+            current: None,
+            session: None,
+            sleep_delay: None,
+            report,
+        }
+    }
+
+    /// Adopts the game a previous shell left running, if `games` lists it;
+    /// others are stopped, since nothing could show them. A unit that
+    /// cannot be read is logged and left to the next recovery. Reports
+    /// `Recovered` once, whatever the outcome.
+    pub async fn recover(&mut self, games: &Library) {
+        let mut adopted = None;
+        match self.games.recover().await {
+            Ok(recovered) => {
+                for recovered in recovered {
+                    match recovered {
+                        Recovered::Running(game) => {
+                            adopted = adopted.or(self.recover_game(game, false, games).await);
+                        }
+                        Recovered::Paused(game, save) => {
+                            log_paused_save(&game, save);
+                            adopted = adopted.or(self.recover_game(game, true, games).await);
+                        }
+                        Recovered::Exited { game, engine, exit } => {
+                            info!(%game, engine, ?exit, "a game ended while no shell ran");
+                        }
+                    }
+                }
+            }
+            Err(error) => error!(%error, "cannot recover the game of a previous shell"),
+        }
+        (self.report)(Input::Recovered(adopted));
+    }
+
+    /// Adopts `game` if the shell can show it and has no game yet;
+    /// otherwise stops it.
+    async fn recover_game(
+        &mut self,
+        game: Game,
+        paused: bool,
+        games: &Library,
+    ) -> Option<RecoveredGame> {
+        let index = games
+            .position(&game.id())
+            .filter(|_| self.current.is_none());
+        let Some(index) = index else {
+            warn!(unit = %game.unit(), "stopping a game the shell cannot show");
+            match game.stop().await {
+                Ok(exit) => info!(unit = %game.unit(), ?exit, "stopped"),
+                Err(error) => error!(unit = %game.unit(), %error, "cannot stop the game"),
+            }
+            return None;
+        };
+        info!(unit = %game.unit(), paused, "recovered a running game");
+        let recovered = RecoveredGame {
+            game: index,
+            instance: game.unit().to_string(),
+            paused,
+        };
+        self.session = Some(Session::new(game.id(), !paused));
+        self.current = Some(game);
+        Some(recovered)
+    }
+
+    /// Serves commands until the channel closes, and reports a game that
+    /// ends by itself.
+    pub async fn run(mut self, commands: async_channel::Receiver<Command>) {
+        self.delay_sleep().await;
+        let mut ended = self.watch();
+        loop {
+            match future::select(Box::pin(commands.recv()), ended).await {
+                Either::Left((Ok(command), pending)) => {
+                    ended = if self.execute(command).await {
+                        self.watch()
+                    } else {
+                        pending
+                    };
+                }
+                Either::Left((Err(_), _)) => return,
+                Either::Right((result, _)) => {
+                    let input = match result {
+                        Ok(exit) => Input::GameExited(exit),
+                        Err(error) => {
+                            error!(%error, "lost track of the game unit");
+                            self.stop_lost().await;
+                            Input::GameLost
+                        }
+                    };
+                    self.ended(input).await;
+                    ended = self.watch();
+                }
+            }
+        }
+    }
+
+    /// Resolves when the current game ends by itself; never without one.
+    fn watch(&self) -> Ended {
+        match self.current.clone() {
+            Some(game) => Box::pin(async move { game.ended().await }),
+            None => Box::pin(future::pending()),
+        }
+    }
+
+    /// Runs one command; returns whether the current game changed.
+    async fn execute(&mut self, command: Command) -> bool {
+        match command {
+            Command::Start(title) => {
+                let input = match self.start(&title).await {
+                    Ok(game) => {
+                        let instance = game.unit().to_string();
+                        self.session = Some(Session::new(game.id(), true));
+                        self.current = Some(game);
+                        Input::GameStarted { instance }
+                    }
+                    Err(StartError::Games(hearth_games::Error::StartFailed(exit))) => {
+                        Input::GameStartFailed(Some(exit))
+                    }
+                    Err(error) => {
+                        error!(game = %title.id, %error, "cannot start the game");
+                        Input::GameStartFailed(None)
+                    }
+                };
+                (self.report)(input);
+                self.current.is_some()
+            }
+            Command::Shown => {
+                if let Some(session) = &mut self.session {
+                    session.shown = true;
+                }
+                false
+            }
+            Command::Pause => self.pause().await,
+            Command::Resume => {
+                self.resume().await;
+                false
+            }
+            Command::Suspend => {
+                match logind::suspend().await {
+                    Ok(logind::Suspend::Started) => {}
+                    Ok(logind::Suspend::Unavailable(answer)) => {
+                        info!(answer, "the console cannot sleep");
+                    }
+                    Ok(logind::Suspend::UnderWay) => {
+                        info!("a sleep or power off is already under way");
+                    }
+                    Err(error) => {
+                        error!(%error, "cannot put the console to sleep");
+                        (self.report)(Input::SleepFailed);
+                    }
+                }
+                false
+            }
+            Command::AllowSleep => {
+                self.sleep_delay = None;
+                false
+            }
+            Command::DelaySleep => {
+                self.delay_sleep().await;
+                false
+            }
+            Command::Stop => {
+                let Some(game) = &self.current else {
+                    return false;
+                };
+                match game.stop().await {
+                    Ok(exit) => {
+                        self.ended(Input::GameExited(exit)).await;
+                        true
+                    }
+                    Err(error) => {
+                        error!(unit = %game.unit(), %error, "cannot stop the game");
+                        (self.report)(Input::GameStopFailed);
+                        false
+                    }
+                }
+            }
+        }
+    }
+
+    /// Stops the game whose end can no longer be watched, so that it does
+    /// not run on unseen once forgotten.
+    async fn stop_lost(&self) {
+        let Some(game) = &self.current else {
+            return;
+        };
+        match game.stop().await {
+            Ok(exit) => info!(unit = %game.unit(), ?exit, "stopped the game lost track of"),
+            Err(error) => error!(unit = %game.unit(), %error, "cannot stop the game lost track of"),
+        }
+    }
+
+    async fn delay_sleep(&mut self) {
+        if self.sleep_delay.is_some() {
+            return;
+        }
+        match logind::delay_sleep().await {
+            Ok(fd) => self.sleep_delay = Some(fd),
+            Err(error) => error!(%error, "cannot delay sleep: games are not paused before it"),
+        }
+    }
+
+    /// The current game ended. A session that came to the front is recorded
+    /// in the library, whose new record reaches the state before the end.
+    async fn ended(&mut self, input: Input) {
+        self.current = None;
+        if let Some(session) = self.session.take().filter(|session| session.shown) {
+            let library = Arc::clone(&self.library);
+            let length = session.length();
+            let recorded = blocking::unblock(move || {
+                library.record_session(&session.game, SystemTime::now(), length)?;
+                library.game(&session.game)
+            })
+            .await;
+            match recorded {
+                Ok(Some(game)) => (self.report)(Input::Played(game)),
+                Ok(None) => {}
+                Err(error) => error!(%error, "cannot record the play session"),
+            }
+        }
+        (self.report)(input);
+    }
+
+    /// Pauses the current game; returns whether it ended instead, as a game
+    /// that cannot write its save does. That end is reported like any other.
+    async fn pause(&mut self) -> bool {
+        let Some(game) = &self.current else {
+            (self.report)(Input::GameEffectFailed);
+            return false;
+        };
+        match game.pause().await {
+            Ok(save) => {
+                log_paused_save(game, save);
+                if let Some(session) = &mut self.session {
+                    session.paused();
+                }
+                false
+            }
+            Err(hearth_games::Error::Ended(exit)) => {
+                info!(unit = %game.unit(), ?exit, "the game ended instead of pausing");
+                self.ended(Input::GameExited(exit)).await;
+                true
+            }
+            Err(error) => {
+                error!(unit = %game.unit(), %error, "cannot pause the game");
+                (self.report)(Input::GameEffectFailed);
+                false
+            }
+        }
+    }
+
+    async fn resume(&mut self) {
+        let Some(game) = &self.current else {
+            (self.report)(Input::GameEffectFailed);
+            return;
+        };
+        match game.resume().await {
+            Ok(()) => {
+                if let Some(session) = &mut self.session {
+                    session.resumed();
+                }
+            }
+            Err(error) => {
+                error!(unit = %game.unit(), %error, "cannot resume the game");
+                (self.report)(Input::GameEffectFailed);
+            }
+        }
+    }
+
+    async fn start(&self, title: &hearth_library::Game) -> Result<Game, StartError> {
+        if self.current.is_some() {
+            return Err(StartError::Busy);
+        }
+        let engine = self
+            .engines
+            .for_system(title.system)
+            .ok_or(StartError::NoEngine(title.system))?;
+        let save_dir = self.paths.save_dir(&title.id);
+        let created = save_dir.clone();
+        blocking::unblock(move || std::fs::create_dir_all(created)).await?;
+        let game = self
+            .games
+            .start(Launch {
+                engine,
+                system: title.system,
+                game: title.id,
+                content: &title.content,
+                save_dir: &save_dir,
+                picture: self.settings.picture,
+                vibration: self.settings.vibration,
+            })
+            .await?;
+        Ok(game)
+    }
+}
+
+/// Logs a pause that did not make the game's save durable; the game keeps
+/// it in memory and writes it at its next save.
+fn log_paused_save(game: &Game, save: PausedSave) {
+    match save {
+        PausedSave::Written | PausedSave::AlreadyPaused => {}
+        PausedSave::Unwritten(error) => {
+            warn!(unit = %game.unit(), ?error, "paused without writing the save");
+        }
+        PausedSave::Unanswered => {
+            warn!(unit = %game.unit(), "paused without the engine reporting its save");
+        }
+    }
+}

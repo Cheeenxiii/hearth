@@ -12,7 +12,7 @@ Hearth draws no art of its own. Every typeface, icon, button glyph and sound in 
 
 ## Where they live
 
-Fonts come from the image's packages and are found through fontconfig; the shell names the family and never bundles a font file. Icons, glyphs and sounds are vendored into the shell crate under `crates/hearth-shell/assets/<asset>/`, each directory holding the files Hearth uses and the upstream licence text. Only the files the shell refers to are vendored: the icon names in [design-system.md](design-system.md#icons), the sound files in [design-system.md](design-system.md#sound) and the glyphs of the supported controller families.
+Fonts come from the image's packages and are found through fontconfig; the shell names the family and never bundles a font file. Icons, glyphs and sounds are vendored into the design crate under `crates/hearth-design/assets/<asset>/`, which the shell and the recovery client share ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), each directory holding the files Hearth uses and a README naming their source and version; the licence texts are in `LICENSES/`. Only the files the shell refers to are vendored: the icon names in [design-system.md](design-system.md#icons), the sound files in [design-system.md](design-system.md#sound) and the glyphs of the supported controller families.
 
 ## Licensing
 
