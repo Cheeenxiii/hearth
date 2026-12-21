@@ -21,14 +21,17 @@ hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
 hearth-library = { path = "../hearth-library" }
 rustix = { version = "1", features = ["time"] }
+sd-notify = "0.5"
 thiserror.workspace = true
 tracing.workspace = true
+tracing-journald = "0.3"
 tracing-subscriber.workspace = true
 zbus = "6"
 
 [build-dependencies]
 cc = "1"
 cxx-qt-build = "0.10"
+pkg-config = "0.3"
 
 [dev-dependencies]
 tempfile.workspace = true

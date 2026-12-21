@@ -19,7 +19,7 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
-use tracing::{debug, error};
+use tracing::{debug, error, info};
 
 use crate::input::{self, Key, ShellAction, SystemKey};
 use hearth_library::Game;
@@ -27,8 +27,9 @@ use hearth_library::Game;
 use crate::library::key_hue;
 use crate::settings::UiScale;
 use crate::state::{
-    self, Confirm, Dialog, DialogButton, Effect, HomeRow, HomeView, Input, MenuEntry, MenuOver,
-    NoticeKind, SYSTEM_BUTTONS, Screen, Shell, Subject, SystemButton,
+    self, Confirm, ControllerEvent, Dialog, DialogButton, Effect, HomeRow, HomeView, Input,
+    MenuEntry, MenuOver, Milestone, NoticeKind, SYSTEM_BUTTONS, Screen, Shell, Subject,
+    SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -104,7 +105,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 19] = [
+        let changes: [(bool, Notify); 20] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -175,6 +176,7 @@ impl ShellController {
                 Self::menu_focus_changed,
             ),
             (before.notices != after.notices, Self::notices_changed),
+            (before.players != after.players, Self::players_changed),
         ];
         for (changed, notify) in changes {
             if changed {
@@ -208,9 +210,26 @@ impl ShellController {
             Effect::MapNotices => return self.notices_requested(true),
             Effect::UnmapNotices => return self.notices_requested(false),
             Effect::Boundary(direction) => return self.boundary_reached(ffi_direction(direction)),
+            Effect::Milestone(milestone) => return self.log_milestone(milestone),
         };
         if let Err(error) = self.commands.try_send(command) {
             error!(command = ?error.into_inner(), "the game supervisor is gone");
+        }
+    }
+
+    /// Logs the milestone's journal line, with the id of the game it names.
+    fn log_milestone(&self, milestone: Milestone) {
+        let (message, game) = match milestone {
+            Milestone::HomeShown => {
+                info!("home shown");
+                return;
+            }
+            Milestone::GameLaunched { game } => ("game launched", game),
+            Milestone::GameResumed { game } => ("game resumed", game),
+        };
+        match self.shell.library().get(game) {
+            Some(title) => info!(game = %title.id, "{message}"),
+            None => error!(game, "no such title to log"),
         }
     }
 
@@ -298,6 +317,22 @@ impl ShellController {
 
     pub(crate) fn game_gone(self: Pin<&mut Self>, instance: &QString) {
         self.handle_now(Input::GameGone(instance.to_string()));
+    }
+
+    pub(crate) fn controller_connected(self: Pin<&mut Self>, id: u32) {
+        self.handle_now(Input::Controller(ControllerEvent::Connected { id }));
+    }
+
+    pub(crate) fn controller_player(self: Pin<&mut Self>, id: u32, number: u32) {
+        self.handle_now(Input::Controller(ControllerEvent::Player { id, number }));
+    }
+
+    pub(crate) fn controller_removed(self: Pin<&mut Self>, id: u32) {
+        self.handle_now(Input::Controller(ControllerEvent::Removed { id }));
+    }
+
+    pub(crate) fn controllers_done(self: Pin<&mut Self>) {
+        self.handle_now(Input::Controller(ControllerEvent::Done));
     }
 
     pub(crate) fn tick(self: Pin<&mut Self>) {
@@ -403,6 +438,14 @@ impl ShellController {
         notices
     }
 
+    pub(crate) fn players(&self) -> QList<i32> {
+        let mut players = QList::default();
+        for &player in &self.view.players {
+            players.append(player);
+        }
+        players
+    }
+
     pub(crate) fn button_labels(&self) -> ffi::ButtonLabels {
         self.button_labels
     }
@@ -458,6 +501,7 @@ struct View {
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
     notices: Vec<(ffi::NoticeKind, i32)>,
+    players: Vec<i32>,
 }
 
 impl View {
@@ -518,6 +562,11 @@ impl View {
                 .notices()
                 .iter()
                 .map(|notice| (notice_kind(notice.kind), subject_game(notice.subject)))
+                .collect(),
+            players: shell
+                .players()
+                .iter()
+                .map(|&player| i32::try_from(player).unwrap_or(i32::MAX))
                 .collect(),
         }
     }

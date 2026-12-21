@@ -9,11 +9,11 @@ use tempfile::TempDir;
 use crate::client::{Action, ButtonLabels, ShellEvent, SystemKey, WindowSpec};
 use crate::expected::opaque;
 use crate::harness::Compositor;
-use crate::inputplumber::{FakeInputPlumber, SystemBus};
 use crate::scenario::{
     DIM_FADE, GAME_A, capture_centre, connect_game, foreground_game, return_home, show_home,
     show_overlay, start_shell,
 };
+use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 
 /// `InterceptMode` while the shell has focus: only the gamepad reaches
 /// the D-Bus target.

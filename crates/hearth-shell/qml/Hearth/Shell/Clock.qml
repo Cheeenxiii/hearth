@@ -1,26 +1,12 @@
 import QtQuick
+import Hearth.Shell
 
-// The time of day, in the locale's short format.
+// The time of day, hours and minutes in the locale's hour cycle.
 UiText {
-    id: root
-
-    // The time is read every second, so it is right within a second of a
-    // wake or a change of the clock.
-    readonly property int readInterval: 1000
-
-    function now() {
-        return new Date().toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
-    }
-
     font.pixelSize: metrics.clockSize
-    bold: true
-    tabular: true
-    text: now()
-
-    Timer {
-        interval: root.readInterval
-        repeat: true
-        running: true
-        onTriggered: root.text = root.now()
+    font.features: {
+        "pnum": 1
     }
+    bold: true
+    text: WallClock.time
 }

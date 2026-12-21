@@ -3,6 +3,7 @@
 //! the `Hearth.Shell` QML module.
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
+//! ICU, which formats the time and date, through pkg-config.
 
 use std::env;
 use std::error::Error;
@@ -14,7 +15,7 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 18] = [
+const QML_FILES: [&str; 20] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
@@ -29,6 +30,8 @@ const QML_FILES: [&str; 18] = [
     "qml/Hearth/Shell/HintBar.qml",
     "qml/Hearth/Shell/StatusBar.qml",
     "qml/Hearth/Shell/Clock.qml",
+    "qml/Hearth/Shell/ControllerStatus.qml",
+    "qml/Hearth/Shell/PlayerDot.qml",
     "qml/Hearth/Shell/MenuRow.qml",
     "qml/Hearth/Shell/PillButton.qml",
     "qml/Hearth/Shell/Spinner.qml",
@@ -65,6 +68,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         .file(generated.join("hearth-shell-v1-protocol.c"))
         .compile("hearth-shell-v1-protocol");
     println!("cargo:rustc-link-lib=wayland-client");
+    // Probed without its link flags, which follow Qt's below: a system
+    // directory in ICU's flags must not take precedence over Qt's own.
+    let icu = ["icu-i18n", "icu-uc"]
+        .into_iter()
+        .map(|library| {
+            pkg_config::Config::new()
+                .cargo_metadata(false)
+                .probe(library)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
 
     // QtWaylandClient's window and screen classes are private API; their
     // headers include those of QtGui, QtCore and QtWaylandGlobal.
@@ -92,6 +105,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ])
         .cpp_file("cpp/shell_host.h")
         .cpp_file("cpp/shell_host.cpp")
+        .cpp_file("cpp/wall_clock.h")
+        .cpp_file("cpp/wall_clock.cpp")
         .cpp_file(generated.join("qwayland-hearth-shell-v1.cpp"));
     // SAFETY: only include directories are added; cxx-qt's own settings are
     // left as they are.
@@ -100,9 +115,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         builder.cc_builder(|cc| {
             cc.include(&generated);
             cc.includes(&private_includes);
+            for library in &icu {
+                cc.includes(&library.include_paths);
+            }
         })
     };
     builder.build();
+    for library in &icu {
+        for path in &library.link_paths {
+            println!("cargo:rustc-link-search=native={}", path.display());
+        }
+        for name in &library.libs {
+            println!("cargo:rustc-link-lib={name}");
+        }
+    }
 
     println!("cargo:rerun-if-changed={PROTOCOL}");
     println!("cargo:rerun-if-changed=cpp");

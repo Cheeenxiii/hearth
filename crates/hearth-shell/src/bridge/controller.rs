@@ -162,6 +162,7 @@ pub mod ffi {
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
+        #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
         #[qproperty(f64, ui_scale, READ = ui_scale, CONSTANT)]
         type ShellController = super::ShellControllerRust;
@@ -208,6 +209,8 @@ pub mod ffi {
         /// Newest first, each `{ kind: NoticeKind, game: row }`; `game` is
         /// -1 for a notice about the console, and identifies the notice.
         fn notices(self: &ShellController) -> QList_QVariant;
+        /// The player numbers of the connected controllers, in order.
+        fn players(self: &ShellController) -> QList_i32;
         fn button_labels(self: &ShellController) -> ButtonLabels;
         /// The "Interface size" setting, the `uiScale` of every window's
         /// `Metrics`.
@@ -251,6 +254,8 @@ pub mod ffi {
         fn menu_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn notices_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn players_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn button_labels_changed(self: Pin<&mut ShellController>);
 
@@ -305,6 +310,14 @@ pub mod ffi {
         fn game_mapped(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.game_gone`.
         fn game_gone(self: Pin<&mut ShellController>, instance: &QString);
+        /// `hearth_shell_v1.controller`.
+        fn controller_connected(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_controller_v1.player`.
+        fn controller_player(self: Pin<&mut ShellController>, id: u32, number: u32);
+        /// `hearth_controller_v1.removed`.
+        fn controller_removed(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_shell_v1.controllers_done`.
+        fn controllers_done(self: Pin<&mut ShellController>);
         /// The time announced by `tick_scheduled` has come.
         fn tick(self: Pin<&mut ShellController>);
 

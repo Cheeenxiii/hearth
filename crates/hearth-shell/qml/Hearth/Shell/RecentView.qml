@@ -21,22 +21,22 @@ Item {
     readonly property real systemRowTop: height - metrics.systemRowBottom - metrics.systemButton
     readonly property real rowTop: systemRowTop - metrics.homeRowGap - metrics.homeTile
     readonly property real step: metrics.homeTile + metrics.homeTileGap
-    // Room kept beside the focused tile so that the next tile shows.
-    readonly property real peek: metrics.homeTileGap + metrics.space7
-    property real scroll: 0
+    // Tiles that fit whole between the margins.
+    readonly property int fit: Math.max(1, Math.floor((width - 2 * metrics.marginX + metrics.homeTileGap) / step))
+    // The tile at `marginX`. The row scrolls by whole tiles, so a tile
+    // always starts at `marginX`; the margin, wider than the gap, shows the
+    // edge of the tile beyond on each side the row can scroll to.
+    property int first: 0
+    property real scroll: first * step
 
-    // The focused tile is fully visible, with the edge of its neighbour
-    // visible on each side the row can scroll to.
+    // Scrolls as little as keeps the focused tile between the margins.
     function followFocus() {
-        const start = metrics.marginX + focusIndex * step;
-        const minLeft = focusIndex > 0 ? peek : metrics.marginX;
-        const maxRight = focusIndex < tiles - 1 ? width - peek : width - metrics.marginX;
-        let target = scroll;
-        if (start - target + metrics.homeTile > maxRight)
-            target = start + metrics.homeTile - maxRight;
-        if (start - target < minLeft)
-            target = start - minLeft;
-        scroll = Math.max(0, target);
+        let target = first;
+        if (focusIndex < target)
+            target = focusIndex;
+        else if (focusIndex >= target + fit)
+            target = focusIndex - fit + 1;
+        first = Math.max(0, Math.min(target, tiles - fit));
     }
 
     function label(button) {
@@ -58,7 +58,8 @@ Item {
     }
 
     onFocusIndexChanged: followFocus()
-    onWidthChanged: followFocus()
+    onFitChanged: followFocus()
+    onTilesChanged: followFocus()
     Behavior on scroll {
         SpringAnimation {
             spring: Tokens.scrollSpring
