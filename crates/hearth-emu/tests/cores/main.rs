@@ -58,10 +58,14 @@ const MESEN: Core = Core {
     aspect: 128.0 / 105.0 * 240.0 / 224.0,
 };
 
-const BSNES: Core = Core {
-    name: "bsnes",
+const MESEN_S: Core = Core {
+    name: "mesen-s",
     system: "snes",
-    options: &[],
+    options: &[
+        "mesen-s_overscan_vertical=8px",
+        "mesen-s_blend_high_res=enabled",
+        "mesen-s_hle_coprocessor=enabled",
+    ],
     game: games::snes,
     aspect: 1.306_122,
 };
@@ -241,10 +245,8 @@ fn mesen_runs_a_nes_game() -> anyhow::Result<()> {
 }
 
 #[test]
-#[ignore = "bsnes keeps its SRAM in a file it writes when the game ends, not in libretro memory: \
-            the save is not committed during play (ADR 0013, ADR 0021 Acceptance)"]
-fn bsnes_runs_a_snes_game() -> anyhow::Result<()> {
-    run(&BSNES)
+fn mesen_s_runs_a_snes_game() -> anyhow::Result<()> {
+    run(&MESEN_S)
 }
 
 #[test]

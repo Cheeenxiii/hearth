@@ -22,7 +22,7 @@ One core per system. An engine manifest names the core of each system it runs; t
 | System | Core | Source | Licence | Firmware |
 |---|---|---|---|---|
 | `nes` | Mesen | libretro/Mesen | GPL-3.0-only | none; Famicom Disk System games need the player's BIOS |
-| `snes` | bsnes | libretro/bsnes | GPL-3.0-only, ISC (libco, nall) | none; a few coprocessor games need the player's chip firmware |
+| `snes` | Mesen-S | libretro/Mesen-S | GPL-3.0-only | none: coprocessor games run on its high-level emulation of the chips (per game, unverified) |
 | `gba` | mGBA | libretro/mgba | MPL-2.0 | none: mGBA's own BIOS replacement |
 | `md` | BlastEm | libretro/blastem | GPL-3.0-only | none |
 
@@ -43,13 +43,13 @@ Later systems, each added with its system id, library rows and tests:
 
 Dolphin's source carries the Wii common key, as it does in every distribution that packages it; Hearth ships it as they do. The Wii U (Cemu, MPL-2.0, which has no libretro core) would be an engine of its own outside `hearth-emu`, playing the player's games with the player's keys. Switch emulation is excluded.
 
-Alternatives that meet the licence rule, kept as second choices: FCEUmm and Nestopia UE (NES, GPL-2.0-or-later), Mesen-S (SNES, GPL-3.0), DeSmuME (DS, GPL-2.0-or-later). A core replaces another only through a record that says why.
+Alternatives that meet the licence rule, kept as second choices: FCEUmm and Nestopia UE (NES, GPL-2.0-or-later), bsnes (SNES, GPL-3.0-only, once its libretro port exposes its save memory), DeSmuME (DS, GPL-2.0-or-later). A core replaces another only through a record that says why.
 
 ### The licence rule
 A core's licence, and the licence of everything built into it, must be one of: GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-or-later, LGPL-2.1-or-later, MPL-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, Zlib. A licence with a non-commercial or no-derivatives clause, and GPL-2.0-only, are refused. A core under the AGPL makes the program it forms AGPL; that changes nothing for a console that serves nothing over a network.
 
 ### Built from pinned sources
-Hearth builds every core itself. Each core has a recipe, `cores/<core>.toml`, in the repository:
+Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.toml`, beside its engine manifest, `cores/<core>/engine.toml`:
 - the systems it runs;
 - its Git source and the full commit it is built from;
 - its licence as an SPDX expression, covering what the build includes;
@@ -71,6 +71,7 @@ A core enters the image only with a level 2 test that runs it in `hearth-emu` wi
 - **The distribution's libretro packages.** No control over the build options a licence depends on, a different binary in CI and in the image, and missing cores.
 - **libretro's prebuilt cores (buildbot).** Unpinned, built with options Hearth cannot check, and fetched from outside the image's sources.
 - **Vendoring core sources in the repository.** Tens of megabytes per core in Hearth's history for what a commit id pins as well.
+- **bsnes for the SNES.** Its libretro port returns no save memory and writes the game's battery RAM to a file only when the game is unloaded, so a crash or a power cut loses every save of the session ([0013](0013-game-saves.md)). Mesen-S, by the author of Mesen, exposes it.
 - **Choosing the core per game.** A second core per system doubles the tests and makes a game's save depend on which core wrote it.
 - **Snes9x, Genesis Plus GX, PicoDrive, DuckStation, Gambatte.** Their licences are incompatible with the GPL-3.0.
 - **Third-party homebrew as test games.** Their licences vary, they would need storing or downloading, and they exercise none of the host behaviour a test needs to check (saves, colours, geometry) in a way the test controls.
