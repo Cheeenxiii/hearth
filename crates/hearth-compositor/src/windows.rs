@@ -371,8 +371,8 @@ impl Hearth {
         self.layout_outputs().map(logical_size).collect()
     }
 
-    /// The layers `output` shows now, bottom to top.
-    pub fn output_layers(&self, output: &Output) -> Vec<Layer> {
+    /// The layers `output` shows at `now`, bottom to top.
+    pub fn output_layers(&self, output: &Output, now: Instant) -> Vec<Layer> {
         let Some(index) = self.layout_outputs().position(|o| o == output) else {
             return Vec::new();
         };
@@ -382,7 +382,7 @@ impl Hearth {
             &self.retained_entries(),
             &self.stage,
             self.shell_bound(),
-            Instant::now(),
+            now,
         );
         if index < layers.len() {
             layers.swap_remove(index)

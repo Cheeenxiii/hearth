@@ -248,7 +248,11 @@ impl Compositor {
                 return Ok(frame);
             }
             if Instant::now() > deadline {
-                bail!("{output} did not show the expected frame within {TIMEOUT:?}");
+                bail!(
+                    "{output} did not show the expected frame within {TIMEOUT:?}; centre pixel {:?}; log:\n{}",
+                    frame.pixel(frame.width / 2, frame.height / 2),
+                    self.log()?
+                );
             }
             thread::sleep(POLL);
         }

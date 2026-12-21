@@ -812,6 +812,11 @@ impl State {
 
     fn redraw_queued_outputs(&mut self) {
         self.hearth.redraw_scheduled = false;
+        // One instant for the whole pass: what the frames show and whether
+        // anything still moves after them are decided at the same time, or
+        // an animation ending in between would leave its last frame
+        // unfinished with nothing to draw the next.
+        let now = Instant::now();
         let queued: Vec<Output> = self
             .hearth
             .outputs
@@ -824,7 +829,7 @@ impl State {
                 continue;
             };
             let black = self.hearth.output_awaits_off(&output);
-            let layers = self.hearth.output_layers(&output);
+            let layers = self.hearth.output_layers(&output, now);
             let outcome = self
                 .backend
                 .render(&mut self.hearth, &output, frame, &layers);
@@ -863,7 +868,7 @@ impl State {
             }
             self.hearth.send_frame_callbacks(&output, &layers);
         }
-        if self.hearth.stage.is_animating(Instant::now()) {
+        if self.hearth.stage.is_animating(now) {
             self.hearth.queue_redraw_all();
         }
         self.hearth.queue_redraw_fading_outputs();

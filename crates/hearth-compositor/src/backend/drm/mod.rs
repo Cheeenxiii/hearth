@@ -14,6 +14,7 @@ mod gles;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::PoisonError;
+use std::time::Instant;
 
 use anyhow::Context;
 use smithay::backend::allocator::Fourcc;
@@ -580,7 +581,7 @@ impl Gpu {
             if !hearth.output_is_on(&surface.output) {
                 continue;
             }
-            let layers = hearth.output_layers(&surface.output);
+            let layers = hearth.output_layers(&surface.output, Instant::now());
             let elements = scene::output_elements(
                 &mut self.renderer,
                 hearth,
