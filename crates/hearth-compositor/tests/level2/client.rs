@@ -32,7 +32,7 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 use crate::harness::{SOCKET_NAME, TIMEOUT};
 use crate::protocols::hearth_game::hearth_game_v1;
 use crate::protocols::hearth_shell::{
-    hearth_controller_input_v1, hearth_controller_v1, hearth_shell_v1,
+    hearth_controller_input_v1, hearth_controller_v1, hearth_display_v1, hearth_shell_v1,
 };
 
 pub use crate::protocols::hearth_shell::hearth_controller_input_v1::{Axis, Button};
@@ -42,6 +42,13 @@ pub use crate::protocols::hearth_shell::hearth_shell_v1::{Action, ButtonLabels, 
 /// What the shell has been told, in arrival order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellEvent {
+    /// The enabled displays and the primary one, by connector, in answer to
+    /// the request `serial`.
+    OutputConfiguration {
+        serial: u32,
+        enabled: Vec<String>,
+        primary: Option<String>,
+    },
     /// The primary output, by name.
     PrimaryOutput(String),
     /// An output, by name, reached `level`.
@@ -84,6 +91,17 @@ pub enum ControllerEvent {
     Removed,
 }
 
+/// What the shell has been told of one display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisplayInfo {
+    pub id: u32,
+    pub connector: String,
+    pub built_in: bool,
+    /// Make, model and serial.
+    pub identity: Option<[String; 3]>,
+    pub removed: bool,
+}
+
 /// What a raw input stream has been told, in arrival order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputEvent {
@@ -99,6 +117,8 @@ pub struct ToplevelInfo {
     pub configured: bool,
     pub size: (i32, i32),
     pub states: Vec<xdg_toplevel::State>,
+    /// Configure sequences received.
+    pub configures: u32,
     /// Frame callbacks requested with `Client::request_frame` that have
     /// completed.
     pub frames: u32,
@@ -147,8 +167,12 @@ pub struct ClientState {
     /// Toplevels created with `Client::create_window`, in creation order.
     pub toplevels: Vec<ToplevelInfo>,
     pub shell_events: Vec<ShellEvent>,
+    /// The displays the shell was given, in the order it was.
+    pub displays: Vec<DisplayInfo>,
     /// Events of the raw input streams, in arrival order.
     pub input_events: Vec<InputEvent>,
+    /// The objects of `displays`, in the same order.
+    display_objects: Vec<hearth_display_v1::HearthDisplayV1>,
     /// The controller objects the shell was given, by the id of their
     /// controller.
     controllers: Vec<(u32, hearth_controller_v1::HearthControllerV1)>,
@@ -505,20 +529,66 @@ impl Client {
         self.roundtrip()
     }
 
-    /// Chooses the primary output by name, or the default with `None`.
-    pub fn set_primary_output(&mut self, name: Option<&str>) -> anyhow::Result<()> {
-        let output = name.map(|name| self.output_named(name)).transpose()?;
-        self.set_primary_wl_output(output.as_ref())
+    pub fn take_output_policy(&mut self) -> anyhow::Result<()> {
+        self.shell()?.take_output_policy();
+        self.roundtrip()
     }
 
-    /// Chooses the primary output by `wl_output`, or the default with
-    /// `None`.
-    pub fn set_primary_wl_output(
+    /// Asks for the displays on the connectors `enabled`, and no other, to
+    /// be enabled, with `primary` as the primary one.
+    pub fn configure_outputs(
         &mut self,
-        output: Option<&wl_output::WlOutput>,
+        serial: u32,
+        enabled: &[&str],
+        primary: &str,
     ) -> anyhow::Result<()> {
-        self.shell()?.set_primary_output(output);
+        let enabled = enabled
+            .iter()
+            .map(|connector| self.display(connector).map(|d| d.id))
+            .collect::<anyhow::Result<Vec<u32>>>()?;
+        let primary = self.display(primary)?.id;
+        self.configure_displays(serial, &enabled, primary)
+    }
+
+    /// Like [`Client::configure_outputs`], by display ids.
+    pub fn configure_displays(
+        &mut self,
+        serial: u32,
+        enabled: &[u32],
+        primary: u32,
+    ) -> anyhow::Result<()> {
+        let enabled = enabled.iter().flat_map(|id| id.to_ne_bytes()).collect();
+        self.shell()?.configure_outputs(serial, enabled, primary);
         self.roundtrip()
+    }
+
+    /// Enables every connected display, with the one on `connector` as the
+    /// primary one.
+    pub fn make_primary(&mut self, connector: &str) -> anyhow::Result<()> {
+        self.take_output_policy()?;
+        let enabled: Vec<u32> = self
+            .state
+            .displays
+            .iter()
+            .filter(|d| !d.removed)
+            .map(|d| d.id)
+            .collect();
+        let primary = self.display(connector)?.id;
+        self.configure_displays(1, &enabled, primary)
+    }
+
+    /// The connected display on `connector`.
+    pub fn display(&self, connector: &str) -> anyhow::Result<&DisplayInfo> {
+        self.state
+            .displays
+            .iter()
+            .find(|d| d.connector == connector && !d.removed)
+            .with_context(|| {
+                format!(
+                    "no display on {connector}; displays: {:?}",
+                    self.state.displays
+                )
+            })
     }
 
     /// Binds `hearth_game_v1`, which only games see.
@@ -929,6 +999,19 @@ impl Client {
 }
 
 impl ClientState {
+    /// Forgets the displays of a shell object that is destroyed.
+    pub fn forget_displays(&mut self) {
+        self.displays.clear();
+        self.display_objects.clear();
+    }
+
+    fn connector(&self, id: u32) -> Option<String> {
+        self.displays
+            .iter()
+            .find(|d| d.id == id)
+            .map(|d| d.connector.clone())
+    }
+
     /// The enter and leave events of `surface`, in arrival order.
     pub fn output_events(&self, surface: &wl_surface::WlSurface) -> Vec<SurfaceOutputEvent> {
         let id = surface.id();
@@ -1153,6 +1236,7 @@ impl Dispatch<xdg_surface::XdgSurface, usize> for ClientState {
             xdg_surface.ack_configure(serial);
             if let Some(toplevel) = state.toplevels.get_mut(*index) {
                 toplevel.configured = true;
+                toplevel.configures += 1;
             }
         }
     }
@@ -1198,6 +1282,29 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
         _: &QueueHandle<Self>,
     ) {
         let event = match event {
+            hearth_shell_v1::Event::Display { display, id } => {
+                state.display_objects.push(display);
+                state.displays.push(DisplayInfo {
+                    id,
+                    connector: String::new(),
+                    built_in: false,
+                    identity: None,
+                    removed: false,
+                });
+                return;
+            }
+            hearth_shell_v1::Event::OutputConfiguration {
+                serial,
+                enabled,
+                primary,
+            } => ShellEvent::OutputConfiguration {
+                serial,
+                enabled: enabled
+                    .chunks_exact(4)
+                    .filter_map(|c| state.connector(u32::from_ne_bytes([c[0], c[1], c[2], c[3]])))
+                    .collect(),
+                primary: state.connector(primary),
+            },
             hearth_shell_v1::Event::PrimaryOutput { output } => {
                 let name = output
                     .data::<usize>()
@@ -1262,7 +1369,39 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
 
     wayland_client::event_created_child!(ClientState, hearth_shell_v1::HearthShellV1, [
         hearth_shell_v1::EVT_CONTROLLER_OPCODE => (hearth_controller_v1::HearthControllerV1, ()),
+        hearth_shell_v1::EVT_DISPLAY_OPCODE => (hearth_display_v1::HearthDisplayV1, ()),
     ]);
+}
+
+impl Dispatch<hearth_display_v1::HearthDisplayV1, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        display: &hearth_display_v1::HearthDisplayV1,
+        event: hearth_display_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some(index) = state.display_objects.iter().position(|o| o == display) else {
+            unreachable!("every display object is recorded when it is created");
+        };
+        let info = &mut state.displays[index];
+        match event {
+            hearth_display_v1::Event::Connector { name, built_in } => {
+                info.connector = name;
+                info.built_in = built_in == 1;
+            }
+            hearth_display_v1::Event::Identity {
+                make,
+                model,
+                serial,
+            } => info.identity = Some([make, model, serial]),
+            hearth_display_v1::Event::Removed => {
+                info.removed = true;
+                display.destroy();
+            }
+        }
+    }
 }
 
 impl Dispatch<hearth_controller_v1::HearthControllerV1, ()> for ClientState {

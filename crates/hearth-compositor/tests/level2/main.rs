@@ -5,6 +5,7 @@ mod client;
 mod controller;
 mod controllers;
 mod debug_report;
+mod displays;
 mod expected;
 mod focus;
 mod foreground;

@@ -12,7 +12,7 @@ use clap::ValueEnum;
 use serde::{Serialize, Serializer};
 
 use super::journal::Entry;
-use super::output::Output;
+use super::output::{Output, expected_primary};
 
 /// User unit of the compositor.
 pub const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
@@ -29,6 +29,10 @@ const COMPOSITOR_EXE: &str = "/usr/bin/hearth-compositor";
 /// Start of the message the compositor logs once per output after presenting its first
 /// frame; `<connector> <W>x<H>` follows.
 const FIRST_FRAME_PREFIX: &str = "first-frame output=";
+
+/// Start of the message the compositor logs when another output becomes the primary one;
+/// its connector follows.
+const PRIMARY_OUTPUT_PREFIX: &str = "primary-output output=";
 
 /// `MESSAGE_ID` of the entry systemd-coredump logs for each core dump.
 const COREDUMP_MESSAGE_ID: &str = "fc2e22bc6ee647b6b90729ab34a250b1";
@@ -161,11 +165,13 @@ pub struct FirstFrame {
     pub height: u32,
 }
 
-/// The first frames shown by one compositor process.
+/// What one compositor process showed.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CompositorRun {
     pub pid: u32,
     pub first_frames: Vec<FirstFrame>,
+    /// The connector of the primary output, once the process logged it.
+    pub primary: Option<String>,
 }
 
 /// A compositor core dump reported by systemd-coredump.
@@ -417,13 +423,9 @@ impl Observations {
             return;
         }
         if let Some((pid, frame)) = first_frame(entry) {
-            match self.runs.iter_mut().find(|run| run.pid == pid) {
-                Some(run) => run.first_frames.push(frame),
-                None => self.runs.push(CompositorRun {
-                    pid,
-                    first_frames: vec![frame],
-                }),
-            }
+            self.run(pid).first_frames.push(frame);
+        } else if let Some((pid, connector)) = primary_output(entry) {
+            self.run(pid).primary = Some(connector);
         } else if let Some(core_dump) = compositor_core_dump(entry) {
             self.core_dumps.push(core_dump);
         } else if let Some((boot_id, event)) = system_event(entry) {
@@ -469,13 +471,30 @@ impl Observations {
         }
     }
 
+    /// The run of the compositor process `pid`, begun by its first entry.
+    fn run(&mut self, pid: u32) -> &mut CompositorRun {
+        let index = match self.runs.iter().position(|run| run.pid == pid) {
+            Some(index) => index,
+            None => {
+                self.runs.push(CompositorRun {
+                    pid,
+                    first_frames: Vec::new(),
+                    primary: None,
+                });
+                self.runs.len() - 1
+            }
+        };
+        &mut self.runs[index]
+    }
+
     /// Processes that showed every output, in order of first appearance.
     ///
-    /// Fails if a process showed a first frame on an unknown output or at the wrong size.
+    /// Fails if a process showed a first frame on an unknown output or at the wrong size,
+    /// or showed every output with another primary than the VM's displays call for.
     fn complete_runs(&self, outputs: &[Output]) -> Result<Vec<u32>, String> {
         let mut complete = Vec::new();
         for run in &self.runs {
-            if check_run(outputs, &run.first_frames)
+            if check_run(outputs, run)
                 .map_err(|reason| format!("compositor process {}: {reason}", run.pid))?
             {
                 complete.push(run.pid);
@@ -715,9 +734,10 @@ fn times(count: u32) -> String {
     }
 }
 
-/// Checks the first frames of one compositor process against the expected outputs and
-/// reports whether every output was shown.
-fn check_run(outputs: &[Output], frames: &[FirstFrame]) -> Result<bool, String> {
+/// Checks the first frames and the primary output of one compositor process against
+/// the expected outputs, and reports whether every output was shown.
+fn check_run(outputs: &[Output], run: &CompositorRun) -> Result<bool, String> {
+    let frames = &run.first_frames;
     if let Some(phantom) = frames.iter().find(|frame| {
         !outputs
             .iter()
@@ -745,7 +765,15 @@ fn check_run(outputs: &[Output], frames: &[FirstFrame]) -> Result<bool, String> 
             ));
         }
     }
-    Ok(shown == outputs.len())
+    let complete = shown == outputs.len();
+    let primary = expected_primary(outputs).map(|output| &output.connector);
+    if complete && run.primary.as_ref() != primary {
+        return Err(format!(
+            "the primary output is {:?}, expected {primary:?}",
+            run.primary
+        ));
+    }
+    Ok(complete)
 }
 
 /// The compositor process and first frame of an entry of the compositor unit whose whole
@@ -764,6 +792,14 @@ fn first_frame(entry: &Entry) -> Option<(u32, FirstFrame)> {
         height: dimension(height)?,
     };
     Some((pid, frame))
+}
+
+/// The compositor process and connector of an entry of the compositor unit whose whole
+/// message is `primary-output output=<connector>`.
+fn primary_output(entry: &Entry) -> Option<(u32, String)> {
+    let connector = compositor_message(entry)?.strip_prefix(PRIMARY_OUTPUT_PREFIX)?;
+    let pid = entry.text("_PID")?.parse().ok()?;
+    Some((pid, connector.to_owned()))
 }
 
 /// Parses a size in pixels written as plain decimal digits.
@@ -968,10 +1004,15 @@ mod tests {
         evaluate(Scenario::Boot, &outputs(), &observe(entries))
     }
 
+    /// The observations of `entries`, in which every compositor process that logs no
+    /// primary output has the first one.
     fn observe(entries: &[Entry]) -> Observations {
         let mut observations = Observations::default();
         for entry in entries {
             observations.record(entry);
+        }
+        for run in &mut observations.runs {
+            run.primary.get_or_insert_with(|| "Virtual-1".to_owned());
         }
         observations
     }
@@ -1234,6 +1275,27 @@ mod tests {
         assert!(matches!(
             evaluate(Scenario::Boot, &wrong, &observe(&[frame_1(P1)])),
             Verdict::Failed(reason) if reason.contains("1280x800, expected 800x1280")
+        ));
+    }
+
+    #[test]
+    fn an_external_display_beside_a_built_in_panel_is_primary() {
+        let mut docked = outputs();
+        docked[0].built_in = true;
+        let evaluate = |entries: &[Entry]| evaluate(Scenario::Boot, &docked, &observe(entries));
+        let primary =
+            |connector: &str| compositor(P1, &format!("primary-output output={connector}"));
+        assert_eq!(
+            evaluate(&[primary("Virtual-2"), frame_1(P1), frame_2(P1), started()]),
+            Verdict::Passed
+        );
+        assert!(matches!(
+            evaluate(&[primary("Virtual-1"), frame_1(P1), frame_2(P1), started()]),
+            Verdict::Failed(reason) if reason.contains("primary output is Some(\"Virtual-1\")")
+        ));
+        assert!(matches!(
+            boot(&[primary("Virtual-2"), frame_1(P1), frame_2(P1), started()]),
+            Verdict::Failed(reason) if reason.contains("primary output")
         ));
     }
 

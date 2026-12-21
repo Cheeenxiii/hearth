@@ -28,12 +28,14 @@ use smithay::wayland::socket::ListeningSocketSource;
 use crate::accept::Resilient;
 use crate::backend::{Backend, RenderOutcome};
 use crate::controller_protocol::InputStream;
+use crate::displays::{DisplayId, Displays};
 use crate::input::controllers::{ControllerId, Registry};
 use crate::input::inputplumber::{Event, InputPlumber};
 use crate::input::{ButtonLabels, ControllerFocus, UiAction};
 use crate::layout::Layer;
 use crate::output_level::{OutputLevel, RESTORE_FADE};
 use crate::protocols::hearth_shell::hearth_controller_v1::HearthControllerV1;
+use crate::protocols::hearth_shell::hearth_display_v1::HearthDisplayV1;
 use crate::protocols::hearth_shell::hearth_shell_v1::HearthShellV1;
 use crate::retained::{RetainedFrame, ToplevelId};
 use crate::scene::CompositorImage;
@@ -117,18 +119,19 @@ pub struct Hearth {
     last_toplevel: ToplevelId,
     last_mapping: u64,
     game_disconnects: Sender<String>,
+    pub displays: Displays,
+    /// The shell's objects of the connected displays, while it is bound.
+    pub display_objects: HashMap<DisplayId, HearthDisplayV1>,
     outputs: Vec<OutputEntry>,
-    /// The output the shell chose with `set_primary_output`; always a
-    /// connected one, since unplugging it clears the choice. It outlives
-    /// the shell object, so a restarting shell does not move the screens.
-    primary_choice: Option<Output>,
     redraw_scheduled: bool,
     listening: bool,
     service: Service,
 }
 
-/// Per-output state, in connection order.
+/// The state of the output of an enabled display. The entries are in the
+/// connection order of their displays.
 struct OutputEntry {
+    display: DisplayId,
     output: Output,
     global: GlobalId,
     image: CompositorImage,
@@ -276,8 +279,9 @@ impl Hearth {
             last_mapping: 0,
             last_toplevel: ToplevelId::default(),
             game_disconnects,
+            displays: Displays::default(),
+            display_objects: HashMap::new(),
             outputs: Vec::new(),
-            primary_choice: None,
             redraw_scheduled: false,
             listening: false,
             service,
@@ -321,22 +325,29 @@ impl Hearth {
         }
     }
 
-    /// Adds an output whose mode and panel transform are already set.
-    /// It is placed to the right of the existing outputs.
-    pub fn add_output(&mut self, output: Output) {
-        let primary = self.primary_output().cloned();
-        let location = Point::from((self.layout_width(), 0));
-        output.change_current_state(None, None, None, Some(location));
+    /// Announces the output of the enabled `display`, whose mode and panel
+    /// transform are already set. A `dark` one starts at level 0, off.
+    /// `outputs_changed` follows.
+    pub fn add_output(&mut self, display: DisplayId, output: Output, dark: bool) {
         let global = output.create_global::<State>(&self.display_handle);
         let image = CompositorImage::new(logical_size(&output));
         tracing::info!(
             output = output.name(),
             size = %format_size(logical_size(&output)),
             transform = ?output.current_transform(),
-            "output connected"
+            dark,
+            "output enabled"
         );
-        self.outputs.push(OutputEntry {
-            output: output.clone(),
+        let now = Instant::now();
+        let level = if dark {
+            OutputLevel::dark(now)
+        } else {
+            OutputLevel::new(now)
+        };
+        let index = self.outputs.partition_point(|e| e.display < display);
+        let entry = OutputEntry {
+            display,
+            output,
             global,
             image,
             redraw: Redraw::Idle,
@@ -344,25 +355,21 @@ impl Hearth {
             stalled_since: None,
             failures: 0,
             first_frame_shown: false,
-            level: OutputLevel::new(Instant::now()),
+            level,
             level_timer: None,
             black_frame: None,
-        });
-        self.primary_maybe_changed(primary.as_ref());
+        };
+        self.outputs.insert(index, entry);
     }
 
-    /// Removes a disconnected output and moves its windows to the new
-    /// primary output.
+    /// Withdraws an output that is disabled or disconnected.
+    /// `outputs_changed` follows.
     pub fn remove_output(&mut self, output: &Output) {
         let Some(index) = self.outputs.iter().position(|e| &e.output == output) else {
             return;
         };
-        let primary = self.primary_output().cloned();
-        if self.primary_choice.as_ref() == Some(output) {
-            self.primary_choice = None;
-        }
         let entry = self.outputs.remove(index);
-        tracing::info!(output = output.name(), "output disconnected");
+        tracing::info!(output = output.name(), "output disabled");
         if let Some(timer) = entry.level_timer {
             self.loop_handle.remove(timer);
         }
@@ -384,7 +391,12 @@ impl Hearth {
         if let Err(error) = timer {
             tracing::error!(%error, "cannot schedule the removal of an output global");
         }
+    }
 
+    /// Follows a change of the outputs or of the primary one, which was
+    /// `primary_before`: sets the outputs side by side, places everything
+    /// again, and tells the shell of the primary output when it is another.
+    pub fn outputs_changed(&mut self, primary_before: Option<&Output>) {
         let mut x = 0;
         for entry in &self.outputs {
             let location = Point::from((x, 0));
@@ -393,50 +405,41 @@ impl Hearth {
                 .change_current_state(None, None, None, Some(location));
             x += logical_size(&entry.output).w;
         }
-        self.primary_maybe_changed(primary.as_ref());
+        if self.primary_output() != primary_before {
+            if let Some(primary) = self.primary_output() {
+                tracing::info!("primary-output output={}", primary.name());
+            }
+            shell_protocol::send_primary_output(self);
+        }
+        self.arrange();
         self.check_ready();
     }
 
-    /// The connected outputs, in connection order.
+    /// The enabled outputs, in connection order.
     pub fn outputs(&self) -> impl Iterator<Item = &Output> {
         self.outputs.iter().map(|e| &e.output)
     }
 
-    /// The output that hosts screen 0, the overlays and the notices: the
-    /// shell's choice while it is connected, else the first connected one.
-    pub fn primary_output(&self) -> Option<&Output> {
-        self.primary_choice
-            .as_ref()
-            .or_else(|| self.outputs().next())
+    /// The output of `display`, while it is enabled.
+    pub fn output_of(&self, display: DisplayId) -> Option<&Output> {
+        self.outputs
+            .iter()
+            .find(|e| e.display == display)
+            .map(|e| &e.output)
     }
 
-    /// The connected outputs in the order the layout indexes them: the
+    /// The output that hosts screen 0, the overlays and the notices.
+    pub fn primary_output(&self) -> Option<&Output> {
+        self.output_of(self.displays.configuration().primary?)
+    }
+
+    /// The enabled outputs in the order the layout indexes them: the
     /// primary output first, then the others in connection order.
     pub fn layout_outputs(&self) -> impl Iterator<Item = &Output> {
         let primary = self.primary_output();
         primary
             .into_iter()
             .chain(self.outputs().filter(move |&o| Some(o) != primary))
-    }
-
-    /// Makes `output` the primary output while it is connected; `None`, or
-    /// an output that is not connected, restores the default.
-    pub fn choose_primary_output(&mut self, output: Option<Output>) {
-        let primary = self.primary_output().cloned();
-        self.primary_choice = output.filter(|o| self.entry(o).is_some());
-        self.primary_maybe_changed(primary.as_ref());
-    }
-
-    /// Places everything again, and tells the shell of the primary output
-    /// when it is no longer `before`.
-    fn primary_maybe_changed(&mut self, before: Option<&Output>) {
-        if self.primary_output() != before {
-            if let Some(primary) = self.primary_output() {
-                tracing::info!(output = primary.name(), "primary output");
-            }
-            shell_protocol::send_primary_output(self);
-        }
-        self.arrange();
     }
 
     /// The compositor's own image for `output`.
@@ -746,10 +749,6 @@ impl Hearth {
         for output in &fading {
             self.queue_redraw(output);
         }
-    }
-
-    fn layout_width(&self) -> i32 {
-        self.outputs.iter().map(|e| logical_size(&e.output).w).sum()
     }
 
     fn entry(&self, output: &Output) -> Option<&OutputEntry> {

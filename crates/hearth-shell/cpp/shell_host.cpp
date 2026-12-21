@@ -99,16 +99,12 @@ public:
     }
 
     // Binds the global from the registry Qt read when it connected, after
-    // Qt bound every wl_output announced there, and leaves the choice of
-    // primary output to the compositor: the shell has no setting for it yet.
+    // Qt bound every wl_output announced there. The compositor decides which
+    // displays are enabled: the shell has no setting for it yet.
     bool bindGlobal()
     {
         initialize();
-        if (!isActive()) {
-            return false;
-        }
-        set_primary_output(nullptr);
-        return true;
+        return isActive();
     }
 
 protected:

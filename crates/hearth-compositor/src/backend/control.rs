@@ -1,17 +1,20 @@
 //! Control socket of the headless backend: plugs, unplugs and captures
-//! virtual outputs.
+//! virtual displays.
 //!
 //! One command per line, one reply per command:
 //!
 //! ```text
-//! connect NAME:WIDTHxHEIGHT[:PANEL-ORIENTATION]   -> ok | error MESSAGE
-//! disconnect NAME                                 -> ok | error MESSAGE
-//! capture NAME PATH                               -> ok | error MESSAGE
+//! connect NAME:WIDTHxHEIGHT[:PANEL-ORIENTATION] [MAKE/MODEL/SERIAL]
+//! disconnect NAME
+//! capture NAME PATH
 //! ```
+//!
+//! The reply is `ok` or `error MESSAGE`. A display connected without make,
+//! model and serial has no EDID.
 //!
 //! `capture` writes the output's last frame as a PNG; the frame is the one
 //! that was scanned out, panel orientation included. Arguments are separated
-//! by whitespace, so paths cannot contain any.
+//! by whitespace, so paths and identities cannot contain any.
 
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -23,6 +26,7 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
 
 use crate::backend::Backend;
 use crate::backend::headless::VirtualOutputSpec;
+use crate::displays::Identity;
 use crate::state::State;
 
 /// Longest accepted command line, in bytes.
@@ -30,7 +34,7 @@ const MAX_LINE: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    Connect(VirtualOutputSpec),
+    Connect(VirtualOutputSpec, Option<Identity>),
     Disconnect(String),
     Capture { output: String, path: PathBuf },
 }
@@ -39,7 +43,9 @@ impl Command {
     pub fn parse(line: &str) -> anyhow::Result<Command> {
         let mut words = line.split_whitespace();
         let command = match (words.next(), words.next(), words.next()) {
-            (Some("connect"), Some(spec), None) => Command::Connect(spec.parse()?),
+            (Some("connect"), Some(spec), identity) => {
+                Command::Connect(spec.parse()?, identity.map(parse_identity).transpose()?)
+            }
             (Some("disconnect"), Some(name), None) => Command::Disconnect(name.to_owned()),
             (Some("capture"), Some(name), Some(path)) => Command::Capture {
                 output: name.to_owned(),
@@ -49,6 +55,18 @@ impl Command {
         };
         anyhow::ensure!(words.next().is_none(), "unexpected arguments in `{line}`");
         Ok(command)
+    }
+}
+
+fn parse_identity(identity: &str) -> anyhow::Result<Identity> {
+    let mut parts = identity.split('/').map(str::to_owned);
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(make), Some(model), Some(serial), None) => Ok(Identity {
+            make,
+            model,
+            serial,
+        }),
+        _ => anyhow::bail!("expected MAKE/MODEL/SERIAL, got `{identity}`"),
     }
 }
 
@@ -158,7 +176,7 @@ fn execute(state: &mut State, line: &str) -> anyhow::Result<()> {
         anyhow::bail!("the control socket only drives the headless backend");
     };
     match command {
-        Command::Connect(spec) => headless.connect(&mut state.hearth, &spec),
+        Command::Connect(spec, identity) => headless.connect(&mut state.hearth, spec, identity),
         Command::Disconnect(name) => headless.disconnect(&mut state.hearth, &name),
         Command::Capture { output, path } => headless.capture(&output, &path),
     }
@@ -172,7 +190,11 @@ mod tests {
     fn parses_commands() -> anyhow::Result<()> {
         assert!(matches!(
             Command::parse("connect HDMI-A-1:1920x1080")?,
-            Command::Connect(spec) if spec.name == "HDMI-A-1"
+            Command::Connect(spec, None) if spec.name == "HDMI-A-1"
+        ));
+        assert!(matches!(
+            Command::parse("connect HDMI-A-1:1920x1080 Acme/TV/42")?,
+            Command::Connect(_, Some(identity)) if identity.model == "TV"
         ));
         assert_eq!(
             Command::parse("disconnect HDMI-A-1")?,
@@ -195,6 +217,8 @@ mod tests {
             "reboot",
             "connect",
             "connect HDMI-A-1",
+            "connect HDMI-A-1:1920x1080 Acme",
+            "connect HDMI-A-1:1920x1080 Acme/TV/42 extra",
             "disconnect",
             "disconnect a b",
             "capture eDP-1",

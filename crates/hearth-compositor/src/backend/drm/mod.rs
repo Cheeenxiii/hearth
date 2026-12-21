@@ -2,13 +2,14 @@
 //! devices.
 //!
 //! The seat is taken through libseat (logind), so the compositor runs
-//! unprivileged in the user's session. Every connector connected at startup
-//! is configured, panel orientation included, before `Drm::new` returns,
+//! unprivileged in the user's session. Every display enabled at startup is
+//! configured, panel orientation included, before `Drm::new` returns,
 //! which is before the Wayland socket exists. Keyboards are read through
 //! libinput; pointers and touch screens are ignored, since Hearth never
 //! shows a cursor. System keys (volume, mute, brightness, power) and Super
 //! are taken from the keyboard stream and sent to the shell.
 
+mod connector;
 mod gles;
 
 use std::collections::HashMap;
@@ -26,15 +27,15 @@ use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRender
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
 use smithay::backend::input::{Event, InputEvent, KeyState, KeyboardKeyEvent};
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
-use smithay::backend::renderer::ImportDma;
+use smithay::backend::renderer::{Color32F, ImportDma};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::session::libseat::LibSeatSession;
 use smithay::backend::session::{Event as SessionEvent, Session};
 use smithay::backend::udev::{self, UdevBackend, UdevEvent};
 use smithay::input::keyboard::FilterResult;
-use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
+use smithay::output::{Mode, Output, PhysicalProperties, Scale};
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags, connector, crtc};
+use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags, connector as kms, crtc};
 use smithay::reexports::input::Libinput;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -49,9 +50,9 @@ use smithay::desktop::utils::{
 };
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
 use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal};
-use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 
 use crate::backend::{Backend, RenderOutcome};
+use crate::displays::{Description, DisplayDriver};
 use crate::input::{self, ShellInput, SystemKey, UiAction};
 use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
@@ -81,11 +82,15 @@ pub struct Drm {
 
 /// An opened GPU: its KMS device, renderer and lit connectors.
 struct Gpu {
+    /// Its name in sysfs, such as `card0`.
+    card: String,
     outputs: OutputManager,
     renderer: GlesRenderer,
     /// The node clients render with.
     render_node: DrmNode,
-    scanner: DrmScanner,
+    /// The connectors with a display, as of the last scan.
+    connected: Vec<kms::Info>,
+    /// The enabled displays.
     surfaces: HashMap<crtc::Handle, Surface>,
     dmabuf_global: DmabufGlobal,
     notifier: RegistrationToken,
@@ -112,8 +117,7 @@ struct SurfaceFeedback {
 }
 
 impl Drm {
-    /// Takes the seat, opens its primary GPU and lights every connected
-    /// connector.
+    /// Takes the seat, opens its primary GPU and lights its displays.
     pub fn new(hearth: &mut Hearth) -> anyhow::Result<Drm> {
         let (session, session_notifier) =
             LibSeatSession::new().context("cannot take the seat through libseat")?;
@@ -153,12 +157,7 @@ impl Drm {
                 primary_path.display()
             )
         })?;
-        let connected = gpu
-            .scanner
-            .connectors()
-            .values()
-            .filter(|c| c.state() == connector::State::Connected)
-            .count();
+        let connected = gpu.connected.len();
         anyhow::ensure!(
             connected == 0 || !gpu.surfaces.is_empty(),
             "none of the {connected} connected displays could be driven"
@@ -370,6 +369,10 @@ impl Drm {
             .dmabuf_state
             .create_global_with_default_feedback::<State>(&hearth.display_handle, &feedback);
 
+        let card = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let node = self.primary_node;
         let notifier = hearth
             .loop_handle
@@ -397,10 +400,11 @@ impl Drm {
             render_formats,
         );
         self.gpu = Some(Box::new(Gpu {
+            card,
             outputs,
             renderer,
             render_node,
-            scanner: DrmScanner::new(),
+            connected: Vec::new(),
             surfaces: HashMap::new(),
             dmabuf_global,
             notifier,
@@ -415,9 +419,8 @@ impl Drm {
         let Some(gpu) = self.gpu.take() else {
             return;
         };
-        for surface in gpu.surfaces.values() {
-            hearth.remove_output(&surface.output);
-        }
+        let gone: Vec<String> = gpu.connected.iter().map(connector::name).collect();
+        hearth.displays_changed(self, &gone, Vec::new());
         hearth
             .dmabuf_state
             .destroy_global::<State>(&hearth.display_handle, gpu.dmabuf_global);
@@ -425,53 +428,36 @@ impl Drm {
         tracing::info!("GPU removed");
     }
 
-    /// Drops disconnected connectors and lights every connected one that has
-    /// a CRTC but no output yet, which retries those that failed before.
+    /// Reports the displays that came and went since the last scan. A scan
+    /// that finds none still has the core light one if it has none lit.
     fn scan_connectors(&mut self, hearth: &mut Hearth) {
         let Some(gpu) = &mut self.gpu else {
             return;
         };
-        let scan = match gpu.scanner.scan_connectors(gpu.outputs.device()) {
-            Ok(scan) => scan,
+        let device = gpu.outputs.device();
+        let connected = match connector::connected(device) {
+            Ok(connected) => connected,
             Err(error) => {
-                tracing::error!(%error, "cannot scan connectors");
+                tracing::error!("{error:#}");
                 return;
             }
         };
-        for event in scan {
-            match event {
-                DrmScanEvent::Disconnected {
-                    crtc: Some(crtc), ..
-                } => {
-                    if let Some(surface) = gpu.surfaces.remove(&crtc) {
-                        hearth.remove_output(&surface.output);
-                    }
-                }
-                DrmScanEvent::Connected {
-                    connector,
-                    crtc: None,
-                } => {
-                    tracing::warn!("no CRTC left for {}", connector_name(&connector));
-                }
-                DrmScanEvent::Connected { crtc: Some(_), .. }
-                | DrmScanEvent::Disconnected { crtc: None, .. } => {}
-            }
-        }
-        let mut unlit: Vec<(connector::Info, crtc::Handle)> = gpu
-            .scanner
-            .crtcs()
-            .filter(|(_, crtc)| !gpu.surfaces.contains_key(crtc))
-            .map(|(connector, crtc)| (connector.clone(), crtc))
+        let absent_from = |others: &[kms::Info], connector: &kms::Info| {
+            others.iter().all(|o| o.handle() != connector.handle())
+        };
+        let gone: Vec<String> = gpu
+            .connected
+            .iter()
+            .filter(|c| absent_from(&connected, c))
+            .map(connector::name)
             .collect();
-        // The scanner lists connectors in no fixed order. Those found
-        // together are lit in the kernel's, so that the outputs come in the
-        // same order at every start.
-        unlit.sort_by_key(|(connector, _)| u32::from(connector.handle()));
-        for (connector, crtc) in unlit {
-            if let Err(error) = gpu.connector_connected(hearth, &connector, crtc) {
-                tracing::error!("cannot light {}: {error:#}", connector_name(&connector));
-            }
-        }
+        let new: Vec<Description> = connected
+            .iter()
+            .filter(|c| absent_from(&gpu.connected, c))
+            .map(|c| connector::describe(device, &gpu.card, c))
+            .collect();
+        gpu.connected = connected;
+        hearth.displays_changed(self, &gone, new);
     }
 
     fn vblank(&mut self, hearth: &mut Hearth, crtc: crtc::Handle) {
@@ -494,6 +480,26 @@ impl Drm {
                     hearth.frame_failed(&surface.output, frame, &error);
                 }
             }
+        }
+    }
+}
+
+impl DisplayDriver for Drm {
+    fn enable(
+        &mut self,
+        hearth: &mut Hearth,
+        display: &Description,
+        dark: bool,
+    ) -> anyhow::Result<Output> {
+        anyhow::ensure!(self.is_active(), "another session has the display");
+        let gpu = self.gpu.as_mut().context("no GPU")?;
+        gpu.enable(hearth, display, dark)
+    }
+
+    /// Dropping the surface turns its CRTC off and frees it.
+    fn disable(&mut self, output: &Output) {
+        if let Some(gpu) = &mut self.gpu {
+            gpu.surfaces.retain(|_, surface| surface.output != *output);
         }
     }
 }
@@ -545,34 +551,66 @@ impl Gpu {
         }
     }
 
-    fn connector_connected(
+    /// A CRTC no output uses that can drive `connector`: the one that drives
+    /// it already, else the first.
+    fn free_crtc(&self, connector: &kms::Info) -> anyhow::Result<crtc::Handle> {
+        let device = self.outputs.device();
+        let is_free = |crtc: &crtc::Handle| !self.surfaces.contains_key(crtc);
+        let current = connector
+            .current_encoder()
+            .and_then(|encoder| device.get_encoder(encoder).ok()?.crtc())
+            .filter(is_free);
+        if let Some(crtc) = current {
+            return Ok(crtc);
+        }
+        let resources = device.resource_handles().context("cannot list the CRTCs")?;
+        connector
+            .encoders()
+            .iter()
+            .filter_map(|&encoder| device.get_encoder(encoder).ok())
+            .flat_map(|encoder| resources.filter_crtcs(encoder.possible_crtcs()))
+            .find(is_free)
+            .context("no CRTC is free for it")
+    }
+
+    fn enable(
         &mut self,
         hearth: &mut Hearth,
-        connector: &connector::Info,
-        crtc: crtc::Handle,
-    ) -> anyhow::Result<()> {
-        let name = connector_name(connector);
-        let drm_mode = connector
+        display: &Description,
+        dark: bool,
+    ) -> anyhow::Result<Output> {
+        let name = &display.connector;
+        let info = self
+            .connected
+            .iter()
+            .find(|c| connector::name(c) == *name)
+            .with_context(|| format!("no display on {name}"))?;
+        let crtc = self.free_crtc(info)?;
+        let drm_mode = info
             .modes()
             .iter()
             .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
-            .or_else(|| connector.modes().first())
+            .or_else(|| info.modes().first())
             .copied()
             .with_context(|| format!("{name} reports no mode"))?;
-        let orientation = panel_orientation(self.outputs.device(), connector.handle())
+        let orientation = connector::panel_orientation(self.outputs.device(), info.handle())
             .unwrap_or_else(|error| {
                 tracing::warn!("{name}: {error:#}; showing it upright");
                 PanelOrientation::Normal
             });
 
-        let (width_mm, height_mm) = connector.size().unwrap_or((0, 0));
+        let (width_mm, height_mm) = info.size().unwrap_or((0, 0));
+        let (make, model) = match &display.identity {
+            Some(identity) => (identity.make.clone(), identity.model.clone()),
+            None => ("Unknown".to_owned(), "Unknown".to_owned()),
+        };
         let output = Output::new(
             name.clone(),
             PhysicalProperties {
                 size: (width_mm as i32, height_mm as i32).into(),
-                subpixel: subpixel(connector.subpixel()),
-                make: "Unknown".into(),
-                model: "Unknown".into(),
+                subpixel: connector::subpixel(info.subpixel()),
+                make,
+                model,
             },
         );
         let mode = Mode::from(drm_mode);
@@ -589,7 +627,8 @@ impl Gpu {
         // the bandwidth, may commit a frame over every CRTC. Each output
         // that is on gets the elements its next frame is built from, so such
         // a commit shows the picture it already shows, and the new CRTC gets
-        // the standby fill. The others, which are off, are committed black.
+        // the standby fill, or black when it is to be off. The others, which
+        // are off, are committed black.
         let now = Instant::now();
         let mut standby =
             DrmOutputRenderElements::<GlesRenderer, OutputRenderElements<GlesRenderer>>::new();
@@ -608,13 +647,14 @@ impl Gpu {
             )?;
             standby.add_output(&lit, BG_BASE, elements);
         }
-        standby.add_output(&crtc, BG_BASE, []);
+        let fill = if dark { Color32F::BLACK } else { BG_BASE };
+        standby.add_output(&crtc, fill, []);
         let drm_output = self
             .outputs
             .initialize_output::<_, OutputRenderElements<GlesRenderer>>(
                 crtc,
                 drm_mode,
-                &[connector.handle()],
+                &[info.handle()],
                 &output,
                 None,
                 &mut self.renderer,
@@ -634,6 +674,11 @@ impl Gpu {
                 tracing::warn!("{name}: {error:#}; no scan-out feedback");
             })
             .ok();
+        if dark {
+            drm_output
+                .with_compositor(|compositor| compositor.clear())
+                .with_context(|| format!("cannot turn {name} off"))?;
+        }
         tracing::info!(output = name, %orientation, "connector lit");
         self.surfaces.insert(
             crtc,
@@ -643,8 +688,7 @@ impl Gpu {
                 feedback,
             },
         );
-        hearth.add_output(output);
-        Ok(())
+        Ok(output)
     }
 }
 
@@ -715,54 +759,5 @@ fn keyboard_key(state: &mut State, event: &impl KeyboardKeyEvent<LibinputInputBa
             time_ms,
         };
         state.hearth.shell_input(input, None);
-    }
-}
-
-/// The kernel's connector name, such as `eDP-1` or `HDMI-A-1`.
-fn connector_name(connector: &connector::Info) -> String {
-    format!(
-        "{}-{}",
-        connector.interface().as_str(),
-        connector.interface_id()
-    )
-}
-
-/// Reads the connector's `panel orientation` property. Connectors without
-/// it, such as external displays, are upright.
-fn panel_orientation(
-    device: &DrmDevice,
-    connector: connector::Handle,
-) -> anyhow::Result<PanelOrientation> {
-    let properties = device
-        .get_properties(connector)
-        .context("cannot read the connector properties")?;
-    let (handles, values) = properties.as_props_and_values();
-    for (&handle, &raw) in handles.iter().zip(values) {
-        let info = device
-            .get_property(handle)
-            .context("cannot read a connector property")?;
-        if info.name().to_bytes() != b"panel orientation" {
-            continue;
-        }
-        let value_type = info.value_type();
-        let value = value_type.convert_value(raw);
-        let name = value
-            .as_enum()
-            .map(|e| e.name().to_string_lossy().into_owned())
-            .with_context(|| format!("panel orientation has a non-enum value {raw}"))?;
-        return PanelOrientation::from_drm_name(&name)
-            .with_context(|| format!("unknown panel orientation `{name}`"));
-    }
-    Ok(PanelOrientation::Normal)
-}
-
-fn subpixel(subpixel: connector::SubPixel) -> Subpixel {
-    match subpixel {
-        connector::SubPixel::HorizontalRgb => Subpixel::HorizontalRgb,
-        connector::SubPixel::HorizontalBgr => Subpixel::HorizontalBgr,
-        connector::SubPixel::VerticalRgb => Subpixel::VerticalRgb,
-        connector::SubPixel::VerticalBgr => Subpixel::VerticalBgr,
-        connector::SubPixel::None => Subpixel::None,
-        _ => Subpixel::Unknown,
     }
 }

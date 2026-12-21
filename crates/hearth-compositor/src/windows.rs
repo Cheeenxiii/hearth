@@ -7,6 +7,7 @@
 
 use std::time::Instant;
 
+use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::desktop::Window;
 use smithay::desktop::utils::output_update;
@@ -69,6 +70,8 @@ pub struct Toplevel {
     pub mapping: u64,
     /// Where the layout puts the toplevel, as of the last arrangement.
     pub placement: Option<Placement>,
+    /// Identifies the black behind a game's picture across frames.
+    pub backdrop: Id,
     /// The surfaces of its tree when they were last put on its output, so
     /// that one taken out of the tree since leaves that output.
     surfaces: Vec<WlSurface>,
@@ -103,6 +106,7 @@ impl Hearth {
             mapped: false,
             mapping: 0,
             placement: None,
+            backdrop: Id::new(),
             surfaces: Vec::new(),
         });
         self.arrange();
@@ -383,9 +387,16 @@ impl Hearth {
         if let Some(placement) = shown
             && let Some(output) = self.layout_outputs().nth(placement.output)
         {
+            // The output, in the coordinates of the root surface.
+            let geometry = toplevel.window.geometry();
+            let fit = layout::fit(geometry.size, placement.rect);
+            let to_surface = 1.0 / fit.scale;
             let region = Rectangle::new(
-                toplevel.window.geometry().loc - placement.rect.loc,
-                logical_size(output),
+                geometry.loc - fit.origin.to_f64().upscale(to_surface).to_i32_round(),
+                logical_size(output)
+                    .to_f64()
+                    .upscale(to_surface)
+                    .to_i32_round(),
             );
             output_update(output, Some(region), root);
         }

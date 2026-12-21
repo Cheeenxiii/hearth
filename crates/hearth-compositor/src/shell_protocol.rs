@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::output::Output;
+use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{
@@ -12,8 +13,9 @@ use smithay::reexports::wayland_server::{
 };
 use smithay::wayland::compositor::with_states;
 
-use crate::input::controllers::ControllerId;
+use crate::displays::DisplayId;
 use crate::input::{ButtonLabels, ShellInput, SystemKey, UiAction};
+use crate::protocols::hearth_shell::hearth_display_v1::{self, HearthDisplayV1};
 use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
 use crate::stage::Foreground;
 use crate::state::{ClientState, Hearth, State};
@@ -70,6 +72,7 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
         }
         tracing::info!("shell bound");
         state.hearth.shell = Some(shell.clone());
+        state.hearth.bind_displays();
         if let Some(primary) = state.hearth.primary_output() {
             send_primary_output_to(&shell, primary);
         }
@@ -124,9 +127,30 @@ impl Dispatch<HearthShellV1, ()> for State {
             hearth_shell_v1::Request::ShowGame { instance_id } => {
                 state.hearth.show_game(&instance_id)
             }
-            hearth_shell_v1::Request::SetPrimaryOutput { output } => {
-                let output = output.as_ref().and_then(Output::from_resource);
-                state.hearth.choose_primary_output(output);
+            hearth_shell_v1::Request::TakeOutputPolicy => {
+                tracing::info!("the shell takes the output policy");
+                state.hearth.displays.policy_taken = true;
+            }
+            hearth_shell_v1::Request::ConfigureOutputs {
+                serial,
+                enabled,
+                primary,
+            } => {
+                if !state.hearth.displays.policy_taken {
+                    shell.post_error(
+                        hearth_shell_v1::Error::OutputPolicy,
+                        "the shell has not taken the output policy",
+                    );
+                    return;
+                }
+                let Some(enabled) = ids(&enabled) else {
+                    shell.post_error(
+                        hearth_shell_v1::Error::OutputIds,
+                        "the array is not a list of 32-bit ids",
+                    );
+                    return;
+                };
+                state.configure_outputs(&enabled, primary, serial);
             }
             hearth_shell_v1::Request::SetOutputLevel {
                 output,
@@ -148,40 +172,39 @@ impl Dispatch<HearthShellV1, ()> for State {
                 }
             }
             hearth_shell_v1::Request::SetPlayerOrder { controllers } => {
-                let (chunks, remainder) = controllers.as_chunks::<{ size_of::<ControllerId>() }>();
-                if !remainder.is_empty() {
+                let Some(ids) = ids(&controllers) else {
                     shell.post_error(
                         hearth_shell_v1::Error::PlayerOrder,
                         "the array is not a list of 32-bit ids",
                     );
                     return;
-                }
-                let ids: Vec<ControllerId> = chunks
-                    .iter()
-                    .copied()
-                    .map(ControllerId::from_ne_bytes)
-                    .collect();
+                };
                 state.hearth.set_player_order(&ids);
             }
         }
     }
 
-    fn destroyed(
-        state: &mut Self,
-        _client: smithay::reexports::wayland_server::backend::ClientId,
-        shell: &HearthShellV1,
-        _data: &(),
-    ) {
+    fn destroyed(state: &mut Self, _client: ClientId, shell: &HearthShellV1, _data: &()) {
         if state.hearth.shell.as_ref() == Some(shell) {
             tracing::info!("shell gone");
             state.hearth.shell = None;
             state.hearth.shell_pressed.clear();
             state.hearth.controller_objects.clear();
+            state.hearth.display_objects.clear();
+            state.hearth.displays.shell_gone();
             state.hearth.end_input(true);
             state.restore_output_levels();
             state.hearth.arrange();
         }
     }
+}
+
+/// The ids `array` holds, unless it does not hold whole ones.
+fn ids(array: &[u8]) -> Option<Vec<u32>> {
+    let (chunks, remainder) = array.as_chunks::<{ size_of::<u32>() }>();
+    remainder
+        .is_empty()
+        .then(|| chunks.iter().copied().map(u32::from_ne_bytes).collect())
 }
 
 fn set_role(state: &mut State, shell: &HearthShellV1, surface: &WlSurface, role: ShellRole) {
@@ -211,6 +234,97 @@ impl Hearth {
     pub fn shell_bound(&self) -> bool {
         self.shell.is_some()
     }
+}
+
+/// The shell's object of a display: the display's id.
+impl Dispatch<HearthDisplayV1, DisplayId> for State {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _display: &HearthDisplayV1,
+        request: hearth_display_v1::Request,
+        _id: &DisplayId,
+        _handle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            hearth_display_v1::Request::Destroy => {}
+        }
+    }
+
+    fn destroyed(state: &mut Self, _client: ClientId, display: &HearthDisplayV1, id: &DisplayId) {
+        if state.hearth.display_objects.get(id) == Some(display) {
+            state.hearth.display_objects.remove(id);
+        }
+    }
+}
+
+impl Hearth {
+    /// Tells the shell that has just bound of every display, then of their
+    /// configuration.
+    fn bind_displays(&mut self) {
+        let ids: Vec<DisplayId> = self.displays.connected().map(|d| d.id).collect();
+        for id in ids {
+            send_display(self, id);
+        }
+        send_output_configuration(self, 0);
+    }
+}
+
+/// Announces the connected display `id`.
+pub fn send_display(hearth: &mut Hearth, id: DisplayId) {
+    let (Some(shell), Some(display)) = (
+        &hearth.shell,
+        hearth.displays.connected().find(|d| d.id == id),
+    ) else {
+        return;
+    };
+    let Some(client) = shell.client() else {
+        return;
+    };
+    let object = match client.create_resource::<HearthDisplayV1, DisplayId, State>(
+        &hearth.display_handle,
+        shell.version(),
+        id,
+    ) {
+        Ok(object) => object,
+        Err(error) => {
+            tracing::warn!(%error, "cannot announce a display");
+            return;
+        }
+    };
+    shell.display(&object, id);
+    let description = &display.description;
+    object.connector(
+        description.connector.clone(),
+        u32::from(description.built_in),
+    );
+    if let Some(identity) = description.identity.clone() {
+        object.identity(identity.make, identity.model, identity.serial);
+    }
+    hearth.display_objects.insert(id, object);
+}
+
+/// Tells the shell that the display `id` is gone.
+pub fn send_display_removed(hearth: &mut Hearth, id: DisplayId) {
+    if let Some(object) = hearth.display_objects.remove(&id) {
+        object.removed();
+    }
+}
+
+/// Sends the configuration in effect, in answer to the request `serial`, or
+/// without one when it is 0.
+pub fn send_output_configuration(hearth: &Hearth, serial: u32) {
+    let Some(shell) = &hearth.shell else {
+        return;
+    };
+    let configuration = hearth.displays.configuration();
+    let enabled = configuration
+        .enabled
+        .iter()
+        .flat_map(|id| id.to_ne_bytes())
+        .collect();
+    shell.output_configuration(serial, enabled, configuration.primary.unwrap_or(0));
 }
 
 pub fn send_foreground(hearth: &Hearth, foreground: &Foreground) {

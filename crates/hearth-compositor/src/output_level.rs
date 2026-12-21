@@ -26,7 +26,7 @@ pub struct OutputLevel {
 }
 
 impl OutputLevel {
-    /// An output at level 1, on, as every output starts.
+    /// An output at level 1, on.
     pub fn new(now: Instant) -> OutputLevel {
         OutputLevel {
             from: 1.0,
@@ -36,6 +36,16 @@ impl OutputLevel {
             on: true,
             ended: true,
             off_failed: false,
+        }
+    }
+
+    /// An output at level 0, already off.
+    pub fn dark(now: Instant) -> OutputLevel {
+        OutputLevel {
+            from: 0.0,
+            target: 0.0,
+            on: false,
+            ..OutputLevel::new(now)
         }
     }
 
@@ -173,6 +183,17 @@ mod tests {
         assert!(level.needs_power_on(0.2));
         level.fade_to(0.2, SECOND, start + SECOND);
         assert_eq!(level.value(start + SECOND), 0.0);
+    }
+
+    #[test]
+    fn a_dark_output_is_off_until_a_level_asks_for_a_picture() {
+        let start = Instant::now();
+        let level = OutputLevel::dark(start);
+        assert_eq!(level.value(start), 0.0);
+        assert!(!level.is_on());
+        assert!(!level.is_normal(start));
+        assert!(!level.awaits_off());
+        assert!(level.needs_power_on(1.0));
     }
 
     #[test]
