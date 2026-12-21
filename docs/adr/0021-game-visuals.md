@@ -1,0 +1,37 @@
+# 0021: Game visuals: the package's cover, then an image beside the game, then the key-colour tile
+
+Status: accepted (2026-12-21)
+
+## Context
+A game shows its cover in the library, on home, in game options and, from this record, in the import's Choose step, before anything is copied ([content.md](../design/content.md#import)). Hearth ships no art ([assets.md](../design/assets.md)), so every cover comes from the player. [ADR 0018](0018-game-library.md) made `.hearth` packages the only way to bring one, which leaves most games, raw files and ZIP archives that players already own, without a cover unless the player builds a package on a computer.
+
+Players who keep covers keep them beside their games: frontends on other systems read an image of the game's name from a folder, and collections of zipped games often ship an image of the archive's name next to it. The earlier Hearth prototype read package art, with fixed limits (PNG, JPEG or WebP, at most 8 MiB, no side over 4096 px, no animation), and let package art win over any other source so that a stale image could not hide the package's. Those limits fit a cover decoded on a handheld; WebP is dropped below for the reason given.
+
+[ADR 0020](0020-offline-first-and-player-engines.md) keeps the console fully usable offline and welcomes online features as a bonus.
+
+## Decision
+- **Sources, in order.** A game's cover is the first of:
+  1. the cover its `.hearth` package names ([ADR 0018](0018-game-library.md#decision));
+  2. an image beside the game file with the same name, case ignored: `Zelda (USA).png` or `.jpg` next to `Zelda (USA).sfc` in a folder of the drive, or next to the game's entry in a folder of its ZIP archive. An image named like an archive or a package is the cover of the game it holds, if it holds exactly one: `Ecco.zip` and `Ecco.jpg`. When several images share the name, a PNG wins over a JPEG, then the name that sorts first, so the choice never depends on the order in which the drive lists its folder;
+  3. the icon a game embeds, for the systems whose files carry one (the DS banner, the 3DS SMDH), read when those systems arrive in M4;
+  4. otherwise the flat key-colour tile ([GameTile](../design/design-system.md#components)), drawn from interface primitives.
+- **Checks.** A cover is a PNG or JPEG image of at most 8 MiB, with no side of zero or over 4096 px, and not animated (an APNG `acTL` chunk is refused). The library reads only the headers to check this; the shell decodes. A package whose named cover fails is "Damaged file", as before. An image beside a game that fails is ignored and the game imports without it: the player did not ask for a cover by packing one, so a bad image must not cost them the game.
+- **Shape.** The cover is stored as given, `cover.png` or `cover.jpg` in the game's directory, whatever its aspect ratio. The shell never stretches it: a square tile is filled by cropping, and pages that show art in its own aspect ratio ([game details](../design/content.md#game-details)) show it whole.
+- **Before the copy.** The scan records where each candidate's cover is, without reading it. `Candidate::read_cover` reads and checks it from the drive when the shell shows the row, off the UI thread; the copy reads it again and installs it with the game.
+- **Online covers later.** Under [ADR 0020](0020-offline-first-and-player-engines.md), an online source such as libretro-thumbnails may fill the gap after the console gains a network stack: fetched only when the player has set up a network, never on the scan, import or launch path, stored like a player's image, and never required. It needs its own record, with a review of the source's terms, before it is built.
+
+## Alternatives rejected
+- **Packages as the only source of covers** ([ADR 0018](0018-game-library.md#alternatives-rejected)): reversed here. Its objections were the missing integrity check, a naming rule to explain, and a second way to do what packages do. The header checks above replace the integrity check, the rule is one sentence of the import help, and the second way is how players already keep covers.
+- **WebP**: not read by every image decoder the shell could use, and players' covers are PNG or JPEG.
+- **Decoding and resizing at import**: an image decoder in the library for work the shell's decoder does when it shows the cover; the size and side limits already bound the decode.
+- **Scanning a covers folder (`covers/<name>.png`, `Named_Boxarts/`)**: several conventions to support and to explain for little gain over "next to the game".
+- **A generated placeholder image**: it would be art made by Hearth; the key-colour tile is an interface primitive.
+
+## Consequences
+- Raw files and ZIP archives get covers without a package. The import help gains one sentence on putting an image with the same name next to a game ([content.md](../design/content.md#import-help)).
+- The scan lists each folder before examining its files, which keeps one folder's names in memory at a time.
+- Covers can be shown in the Choose step; reading one is a drive read per visible row.
+- An image that fails the checks shows nowhere, without a message: the game shows its key-colour tile.
+
+## What would change it
+A licence-compatible source of box art keyed by hash; an online cover source (its own record, under [ADR 0020](0020-offline-first-and-player-engines.md)); a system whose game files carry an icon (M4); a decoder in the shell that reads WebP everywhere Hearth runs.

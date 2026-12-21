@@ -34,7 +34,7 @@ Box art published by stores, libretro-thumbnails, ScreenScraper, IGDB and SteamG
 - **Deriving a compact index from the DATs at image build**: a generator to maintain and a second format for the same data; parsing the upstream file at import costs milliseconds.
 - **Online metadata and art** (ScreenScraper, IGDB, libretro-thumbnails): the console is offline, and none licenses its art for redistribution.
 - **Matching on CRC-32**: collisions among tens of thousands of files are likely; SHA-1 is in every DAT.
-- **Cover images beside raw files on the drive** (`Game.png` next to `Game.sfc`): no integrity check, a naming rule to explain on the help page, and a second way to do what packages do. Packages are the one way to bring art.
+- **Cover images beside raw files on the drive** (`Game.png` next to `Game.sfc`): no integrity check, a naming rule to explain on the help page, and a second way to do what packages do. Packages are the one way to bring art. Superseded by [ADR 0021](0021-game-visuals.md), which reads such images.
 - **Refusing ZIP archives**: most game files that players own are zipped; refusing them would send the player to a computer for no gain.
 - **Deleting a removed game's row**: loses the title of its save and its play time.
 

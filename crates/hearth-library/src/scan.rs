@@ -4,7 +4,8 @@
 //! known within seconds of the drive being mounted. Titles of raw files are cleaned file
 //! names; a package gives its own. A candidate whose file name and size match the source
 //! of a game installed earlier is marked as already on the console (a heuristic: the copy
-//! decides by game id).
+//! decides by game id). Covers are found by name, as [`crate::cover`] describes, and read
+//! only when shown.
 
 use std::collections::HashSet;
 use std::fs;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use hearth_games::SystemId;
 use tracing::warn;
 
+use crate::cover::{Cover, CoverAt, Images};
 use crate::format::{self, GameFormat, PACKAGE_EXTENSION, ZIP_EXTENSION};
 use crate::interrupt::Interrupt;
 use crate::library::{Library, Result};
@@ -29,6 +31,7 @@ pub struct Candidate {
     size: u64,
     already_on_console: bool,
     pub(crate) source: Source,
+    pub(crate) cover: Option<Cover>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -86,6 +89,24 @@ impl Candidate {
         self.already_on_console
     }
 
+    /// The game's cover, PNG or JPEG: the cover of its package, or the image beside it
+    /// with the same name. `None` when there is none or it cannot be shown. Reads the
+    /// drive: call it off the UI thread.
+    pub fn read_cover(&self) -> Option<Vec<u8>> {
+        let cover = self.cover.as_ref()?;
+        let bytes = match cover.at {
+            CoverAt::File(_) => cover.read(None),
+            CoverAt::Entry(_) => {
+                package::open(self.path()).and_then(|mut archive| cover.read(Some(&mut archive)))
+            }
+        };
+        bytes
+            .inspect_err(
+                |error| warn!(path = %self.path().display(), %error, "cannot read a cover"),
+            )
+            .ok()
+    }
+
     pub fn file_name(&self) -> FileName {
         match &self.source {
             Source::File { path, .. } | Source::Package { path, .. } => FileName::of(path),
@@ -94,6 +115,11 @@ impl Candidate {
                 ..FileName::of(path)
             },
         }
+    }
+
+    /// The candidate is a package that names its own cover.
+    pub(crate) fn has_package_cover(&self) -> bool {
+        matches!(&self.source, Source::Package { package, .. } if package.cover.is_some())
     }
 
     pub(crate) fn format(&self) -> GameFormat {
@@ -200,6 +226,10 @@ impl Library {
                 }
             };
             root = false;
+            // The whole folder is listed first, so that a game file finds the image
+            // beside it wherever the folder lists it.
+            let mut images = Images::default();
+            let mut found = Vec::new();
             for entry in entries {
                 if interrupt.get().is_some() {
                     return Ok(None);
@@ -211,7 +241,8 @@ impl Library {
                         continue;
                     }
                 };
-                if format::is_system_entry(&entry.file_name().to_string_lossy()) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if format::is_system_entry(&name) {
                     continue;
                 }
                 let Ok(kind) = entry.file_type() else {
@@ -220,10 +251,19 @@ impl Library {
                 if kind.is_dir() && depth < MAX_DEPTH {
                     pending.push((entry.path(), depth + 1));
                 } else if kind.is_file() {
-                    files += 1;
-                    examine(&entry.path(), systems, &mut contents);
-                    checked(files);
+                    if let Ok(metadata) = entry.metadata() {
+                        images.add(&name, metadata.len(), entry.path());
+                    }
+                    found.push(entry.path());
                 }
+            }
+            for path in found {
+                if interrupt.get().is_some() {
+                    return Ok(None);
+                }
+                files += 1;
+                examine(&path, systems, &images, &mut contents);
+                checked(files);
             }
         }
 
@@ -240,12 +280,21 @@ impl Library {
     }
 }
 
-/// Adds what the file at `path` holds to `contents`.
-fn examine(path: &Path, systems: &[SystemId], contents: &mut DriveContents) {
+/// Adds what the file at `path` holds to `contents`. `images` are those of its folder.
+fn examine(
+    path: &Path,
+    systems: &[SystemId],
+    images: &Images<PathBuf>,
+    contents: &mut DriveContents,
+) {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let beside = images.beside(&name).map(|(path, art)| Cover {
+        at: CoverAt::File(path.clone()),
+        art,
+    });
     let refuse = |contents: &mut DriveContents, reason: Reason| {
         contents.refused.push(NotImported {
             file: FileName::of(path),
@@ -266,6 +315,7 @@ fn examine(path: &Path, systems: &[SystemId], contents: &mut DriveContents) {
                     path: path.to_owned(),
                     format,
                 },
+                cover: beside,
             }),
             Err(_) => refuse(contents, Reason::Unreadable),
         }
@@ -293,6 +343,7 @@ fn examine(path: &Path, systems: &[SystemId], contents: &mut DriveContents) {
                 title: package.title.clone(),
                 size: package.game.size,
                 already_on_console: false,
+                cover: package.cover.clone().or(beside),
                 source: Source::Package {
                     path: path.to_owned(),
                     file_size,
@@ -303,11 +354,15 @@ fn examine(path: &Path, systems: &[SystemId], contents: &mut DriveContents) {
         }
         return;
     }
-    for entry in package::games(&mut archive, systems) {
+    // The image beside an archive is the cover of the one game it holds.
+    let games = package::games(&mut archive, systems);
+    let alone = games.len() == 1;
+    for (entry, cover) in games {
         contents.games.push(Candidate {
             title: title::clean(format::stem(&entry.name)),
             size: entry.size,
             already_on_console: false,
+            cover: cover.or_else(|| beside.clone().filter(|_| alone)),
             source: Source::ZipEntry {
                 path: path.to_owned(),
                 entry,

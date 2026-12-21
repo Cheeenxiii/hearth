@@ -15,6 +15,7 @@ use zip::ZipArchive;
 use zip::read::{ArchiveOffset, Config};
 use zip::result::ZipError;
 
+use crate::cover::{ArtFormat, COVER_LIMIT, Cover, CoverAt, Images};
 use crate::format::{self, GameFormat};
 use crate::title;
 
@@ -26,9 +27,6 @@ const FORMAT: u32 = 1;
 
 /// Largest manifest read, in bytes.
 const MANIFEST_LIMIT: u64 = 64 * 1024;
-
-/// Largest cover image accepted, in bytes.
-pub(crate) const COVER_LIMIT: u64 = 8 * 1024 * 1024;
 
 /// Largest central directory read: the ZIP reader keeps every entry of it in memory, so
 /// an archive declaring more is refused before it is parsed.
@@ -61,47 +59,6 @@ pub(crate) enum PackageError {
     Unreadable,
 }
 
-/// Image formats of covers.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ArtFormat {
-    Png,
-    Jpeg,
-}
-
-impl ArtFormat {
-    fn of_name(name: &str) -> Option<Self> {
-        match format::extension_of(name)?.as_str() {
-            "png" => Some(Self::Png),
-            "jpg" | "jpeg" => Some(Self::Jpeg),
-            _ => None,
-        }
-    }
-
-    /// The format stored under `extension` by [`ArtFormat::extension`].
-    pub(crate) fn of_extension(extension: &str) -> Option<Self> {
-        match extension {
-            "png" => Some(Self::Png),
-            "jpg" => Some(Self::Jpeg),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn extension(self) -> &'static str {
-        match self {
-            Self::Png => "png",
-            Self::Jpeg => "jpg",
-        }
-    }
-
-    /// Whether `bytes` start with this format's signature.
-    pub(crate) fn matches(self, bytes: &[u8]) -> bool {
-        match self {
-            Self::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-            Self::Jpeg => bytes.starts_with(&[0xff, 0xd8, 0xff]),
-        }
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -116,7 +73,7 @@ struct Manifest {
 pub(crate) struct Package {
     pub title: String,
     pub game: Entry,
-    pub cover: Option<(usize, ArtFormat)>,
+    pub cover: Option<Cover>,
 }
 
 /// A game file inside an archive.
@@ -203,21 +160,52 @@ pub(crate) fn read_package(
             if file.size() > COVER_LIMIT {
                 return Err(PackageError::Damaged);
             }
-            Some((index, art))
+            Some(Cover {
+                at: CoverAt::Entry(index),
+                art,
+            })
         }
     };
     Ok(Package { title, game, cover })
 }
 
-/// The game files of a ZIP archive that is not a package, for `systems`. Entries under a
-/// system folder (`__MACOSX/`, hidden folders) or with a system name are skipped, as on
-/// the drive itself.
-pub(crate) fn games(archive: &mut Archive, systems: &[SystemId]) -> Vec<Entry> {
-    (0..archive.len())
-        .filter_map(|index| entry(archive, index).ok())
-        .filter(|entry| {
-            systems.contains(&entry.format.system)
-                && !entry.name.split(['/', '\\']).any(format::is_system_entry)
+/// The game files of a ZIP archive that is not a package, for `systems`, each with the
+/// image beside it in the archive, if any. Entries under a system folder (`__MACOSX/`,
+/// hidden folders) or with a system name are skipped, as on the drive itself.
+pub(crate) fn games(archive: &mut Archive, systems: &[SystemId]) -> Vec<(Entry, Option<Cover>)> {
+    let mut images = Images::default();
+    let mut games = Vec::new();
+    for index in 0..archive.len() {
+        let Ok(file) = archive.by_index_raw(index) else {
+            continue;
+        };
+        let Ok(name) = file.name().map(|name| name.into_owned()) else {
+            continue;
+        };
+        if name.split(['/', '\\']).any(format::is_system_entry) || check_readable(&file).is_err() {
+            continue;
+        }
+        let size = file.size();
+        drop(file);
+        match format::game_format(&name) {
+            Some(format) if systems.contains(&format.system) => games.push(Entry {
+                index,
+                name,
+                format,
+                size,
+            }),
+            Some(_) => {}
+            None => images.add(&name, size, index),
+        }
+    }
+    games
+        .into_iter()
+        .map(|entry| {
+            let cover = images.beside(&entry.name).map(|(&index, art)| Cover {
+                at: CoverAt::Entry(index),
+                art,
+            });
+            (entry, cover)
         })
         .collect()
 }
