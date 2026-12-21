@@ -994,7 +994,15 @@ impl Bridge {
                 };
                 device.writing = false;
                 match result {
-                    Ok(()) => device.write_failed = false,
+                    Ok(()) => {
+                        device.write_failed = false;
+                        tracing::info!(
+                            device = path.as_str(),
+                            name = device.name.as_deref(),
+                            mode,
+                            "intercept mode set"
+                        );
+                    }
                     Err(error) => {
                         if !device.write_failed {
                             tracing::error!(

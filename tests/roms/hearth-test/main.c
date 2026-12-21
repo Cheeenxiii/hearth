@@ -5,8 +5,9 @@
  * - Picture: a band at the top of the screen changes colour every frame, and
  *   a row of squares shows which buttons are held.
  * - Sound: a continuous square wave, one octave higher while A is held.
- * - Saves: battery RAM holds a signature, the number of boots and the number
- *   of 60-frame periods played, written at the end of each.
+ * - Saves: battery RAM holds a signature, the number of boots, the number of
+ *   60-frame periods played, written at the end of each, and the number of
+ *   button presses.
  */
 
 #include <stdint.h>
@@ -48,7 +49,7 @@ __attribute__((used, aligned(4))) static const char save_type[] = "SRAM_V113";
 
 static const uint8_t signature[4] = {'H', 'R', 'T', 'H'};
 
-enum { SIGNATURE = 0, BOOTS = 4, SECONDS = 8 };
+enum { SIGNATURE = 0, BOOTS = 4, SECONDS = 8, PRESSES = 12 };
 
 static uint32_t sram_read32(int offset)
 {
@@ -102,17 +103,20 @@ int main(void)
     if (!sram_signed()) {
         sram_write32(BOOTS, 0);
         sram_write32(SECONDS, 0);
+        sram_write32(PRESSES, 0);
         for (int i = 0; i < 4; i++)
             SRAM[SIGNATURE + i] = signature[i];
     }
     sram_write32(BOOTS, sram_read32(BOOTS) + 1);
     uint32_t seconds = sram_read32(SECONDS);
+    uint32_t presses = sram_read32(PRESSES);
 
     DISPCNT = MODE_3_BG2;
     fill(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x0000);
     start_tone();
 
     uint32_t frame = 0;
+    uint16_t held_before = 0;
     uint16_t tone = TONE_LOW;
     for (;;) {
         wait_for_vblank();
@@ -128,6 +132,14 @@ int main(void)
         if (wanted != tone) {
             tone = wanted;
             SOUND1CNT_X = tone;
+        }
+
+        uint16_t pressed = held & ~held_before;
+        held_before = held;
+        if (pressed) {
+            for (int button = 0; button < BUTTONS; button++)
+                presses += (pressed >> button) & 1;
+            sram_write32(PRESSES, presses);
         }
 
         frame++;

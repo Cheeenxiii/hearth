@@ -4,15 +4,15 @@ Hearth draws no art of its own. Every typeface, icon, button glyph and sound in 
 
 | Asset | Use | Version | Source | Licence |
 |---|---|---|---|---|
-| Atkinson Hyperlegible Next | Interface typeface, weights 400 and 700 | As packaged by the image (the mockups use the Google Fonts build of 2025-09-05); a fontTools check of the Google Fonts files shows `pnum` and `tnum` and no `zero`, `ss01` or other alternate zero | [googlefonts/atkinson-hyperlegible-next](https://github.com/googlefonts/atkinson-hyperlegible-next) | OFL-1.1 |
-| Noto Sans, Noto Sans CJK, Noto Sans Arabic | Fallback for Greek, Cyrillic, CJK and Arabic text | As packaged by the image's distribution | [notofonts](https://github.com/notofonts) | OFL-1.1 |
+| Atkinson Hyperlegible Next | Interface typeface, weights 400 and 700 | Upstream commit `7925f50` of 2025-02-21, the static TTF files, installed by the image build (the mockups use the Google Fonts build of 2025-09-05); a fontTools check of the Google Fonts files shows `pnum` and `tnum` and no `zero`, `ss01` or other alternate zero | [googlefonts/atkinson-hyperlegible-next](https://github.com/googlefonts/atkinson-hyperlegible-next) | OFL-1.1 |
+| Noto Sans, Noto Sans CJK, Noto Sans Arabic | Fallback for Greek, Cyrillic, CJK and Arabic text | As packaged by the image's distribution; Noto Sans CJK is not in the image yet | [notofonts](https://github.com/notofonts) | OFL-1.1 |
 | Material Symbols Rounded | Icons, weight 400, unfilled | 0.51.0 (npm `@material-symbols/svg-400`) | [google/material-design-icons](https://github.com/google/material-design-icons) | Apache-2.0 |
 | Kenney Input Prompts | Controller button glyphs | 1.5 | [kenney.nl/assets/input-prompts](https://www.kenney.nl/assets/input-prompts) | CC0-1.0 |
 | Kenney Interface Sounds | Interface sounds | 1.0 (WAV files from the 1.0.0 release of [Calinou/kenney-interface-sounds](https://github.com/Calinou/kenney-interface-sounds)) | [kenney.nl/assets/interface-sounds](https://kenney.nl/assets/interface-sounds) | CC0-1.0 |
 
 ## Where they live
 
-Fonts come from the image's packages and are found through fontconfig; the shell names the family and never bundles a font file. Icons, glyphs and sounds are vendored into the design crate under `crates/hearth-design/assets/<asset>/`, which the shell and the recovery client share ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), each directory holding the files Hearth uses and a README naming their source and version; the licence texts are in `LICENSES/`. Only the files the shell refers to are vendored: the icon names in [design-system.md](design-system.md#icons), the sound files in [design-system.md](design-system.md#sound) and the glyphs of the supported controller families.
+Fonts are installed by the image and found through fontconfig; the shell names the family and never bundles a font file. The Noto fallbacks come from the distribution's packages; Atkinson Hyperlegible Next is fetched by the image build from its upstream repository at a pinned commit and checked against SHA-256 sums. Icons, glyphs and sounds are vendored into the design crate under `crates/hearth-design/assets/<asset>/`, which the shell and the recovery client share ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), each directory holding the files Hearth uses and a README naming their source and version; the licence texts are in `LICENSES/`. Only the files the shell refers to are vendored: the icon names in [design-system.md](design-system.md#icons), the sound files in [design-system.md](design-system.md#sound) and the glyphs of the supported controller families.
 
 ## Licensing
 

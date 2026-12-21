@@ -1,0 +1,20 @@
+[Unit]
+Description=Hearth shell
+# A compositor that stops takes the shell with it; one that restarts makes the
+# shell lose its connection, and the shell's restart waits for the compositor
+# to be ready again (ADR 0015).
+BindsTo=hearth-compositor.service
+After=hearth-compositor.service
+PartOf=hearth-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Slice=session.slice
+# Ready once home is on screen; a hung event loop misses the watchdog and is
+# restarted like a crash.
+Type=notify
+WatchdogSec=5
+ExecStart=/usr/bin/hearth-shell
+Restart=on-failure
+RestartSec=1

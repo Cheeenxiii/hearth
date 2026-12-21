@@ -1,0 +1,17 @@
+[package]
+name = "hearth-test-library"
+description = "Imports games into the player's library before the shell starts, for VM scenarios."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+hearth-games = { path = "../../crates/hearth-games" }
+hearth-library = { path = "../../crates/hearth-library" }
+
+[lints]
+workspace = true
