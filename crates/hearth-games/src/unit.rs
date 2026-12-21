@@ -15,6 +15,10 @@ pub(crate) const PATTERN: &str = "hearth-game-*.service";
 /// Slice of every game unit.
 const SLICE: &str = "hearth-games.slice";
 
+/// The compositor's unit. Games stop before it, so that they write their saves and exit
+/// with their display still there.
+const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
+
 /// Time the engine has to load its content and report ready.
 const START_TIMEOUT_USEC: u64 = 60_000_000;
 
@@ -170,8 +174,9 @@ impl UnitPlan<'_> {
     /// Properties for `StartTransientUnit`, as `protocols/engine-manifest.md` lists them.
     pub(crate) fn properties(&self) -> Vec<(&'static str, Variant<'static>)> {
         let bind = |path: &str| (path.to_owned(), path.to_owned(), false, MS_REC);
-        // Absent on a machine without a GPU, controllers or sound server; the engine then
-        // reports what it lacks through its exit status instead of the unit failing to set up.
+        // Absent on a machine without a GPU, controllers, sound server or journal: the engine
+        // reports what it cannot run without through its exit status, instead of the unit
+        // failing to set up.
         let bind_optional = |path: &str| (path.to_owned(), path.to_owned(), true, MS_REC);
         let wayland_socket = self.paths.wayland_socket(self.unit);
         // Arguments are content paths: systemd must not expand `$` in them.
@@ -192,6 +197,7 @@ impl UnitPlan<'_> {
             ("TimeoutStartUSec", Variant::from(START_TIMEOUT_USEC)),
             ("TimeoutStopUSec", Variant::from(STOP_TIMEOUT_USEC)),
             ("Slice", Variant::from(SLICE)),
+            ("After", Variant::from(vec![COMPOSITOR_UNIT.to_owned()])),
             ("AddRef", Variant::from(true)),
             (
                 "RuntimeDirectory",
@@ -457,6 +463,7 @@ mod tests {
             ("TimeoutStartUSec", "t"),
             ("TimeoutStopUSec", "t"),
             ("Slice", "s"),
+            ("After", "as"),
             ("AddRef", "b"),
             ("RuntimeDirectory", "as"),
             ("CacheDirectory", "as"),

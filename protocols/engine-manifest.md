@@ -158,6 +158,8 @@ The shell drives game units through the `hearth-games` library.
      unchanged;
    - `Type=notify`, `NotifyAccess=main`, `KillMode=mixed`,
      `TimeoutStartSec=60`, `TimeoutStopSec=5`, `Slice=hearth-games.slice`;
+   - `After=hearth-compositor.service`: when the session ends, the game stops
+     first and writes its save with its display still there;
    - `AddRef=yes`: the unit stays loaded, with its exit status, until the
      shell has read it and calls `Unref` (and `ResetFailedUnit` if it failed),
      or until the shell leaves the bus;
@@ -202,7 +204,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/usr` | read-only (`ProtectSystem=strict`) |
 | `/tmp`, `/var/tmp` | private (`PrivateTmp=yes`) |
 | System V IPC, POSIX message queues | private (`PrivateIPC=yes`) |
-| `/run` | empty (`TemporaryFileSystem=`), which hides the session and system buses and every system socket; only the entries listed under `$XDG_RUNTIME_DIR` are bound back in |
+| `/run` | empty (`TemporaryFileSystem=`), which hides the session and system buses and every system socket; only the entries listed under `$XDG_RUNTIME_DIR` and, if present, `/run/systemd/journal/socket` are bound back in. Through the journal socket the engine logs structured entries. A game can write entries there with any field, but journald itself sets the fields that start with `_`, so `_SYSTEMD_USER_UNIT` still tells which unit wrote an entry |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |

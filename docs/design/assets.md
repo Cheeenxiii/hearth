@@ -5,7 +5,7 @@ Hearth draws no art of its own. Every typeface, icon, button glyph and sound in 
 | Asset | Use | Version | Source | Licence |
 |---|---|---|---|---|
 | Atkinson Hyperlegible Next | Interface typeface, weights 400 and 700 | Upstream commit `7925f50` of 2025-02-21, the static TTF files, installed by the image build (the mockups use the Google Fonts build of 2025-09-05); a fontTools check of the Google Fonts files shows `pnum` and `tnum` and no `zero`, `ss01` or other alternate zero | [googlefonts/atkinson-hyperlegible-next](https://github.com/googlefonts/atkinson-hyperlegible-next) | OFL-1.1 |
-| Noto Sans, Noto Sans CJK, Noto Sans Arabic | Fallback for Greek, Cyrillic, CJK and Arabic text | As packaged by the image's distribution | [notofonts](https://github.com/notofonts) | OFL-1.1 |
+| Noto Sans, Noto Sans CJK, Noto Sans Arabic | Fallback for Greek, Cyrillic, CJK and Arabic text | As packaged by the image's distribution; Noto Sans CJK is not in the image yet | [notofonts](https://github.com/notofonts) | OFL-1.1 |
 | Material Symbols Rounded | Icons, weight 400, unfilled | 0.51.0 (npm `@material-symbols/svg-400`) | [google/material-design-icons](https://github.com/google/material-design-icons) | Apache-2.0 |
 | Kenney Input Prompts | Controller button glyphs | 1.5 | [kenney.nl/assets/input-prompts](https://www.kenney.nl/assets/input-prompts) | CC0-1.0 |
 | Kenney Interface Sounds | Interface sounds | 1.0 (WAV files from the 1.0.0 release of [Calinou/kenney-interface-sounds](https://github.com/Calinou/kenney-interface-sounds)) | [kenney.nl/assets/interface-sounds](https://kenney.nl/assets/interface-sounds) | CC0-1.0 |
