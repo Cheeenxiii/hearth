@@ -95,7 +95,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
    | Header | The open game's art (`panelArt`), title, then two caption lines (`captionLine` high, `textSecondary`): "Played 12 h 40 min" and "Session 47 min" | A game is open (playing or suspended) |
    | Header | The date only ("Monday 21 December"), no time: the status bar shows it | No game is open, and the date is set (not during first boot before its date step) |
    | Resume (focused first), icon `play_arrow` | Back to the game | A game is open |
-   | Home, icon `home` | Clears the stack to Home: home's recent row shows, with an open game left suspended and first | The screen under the menu is not home's recent row, whether a game is open or not; never during first boot or in the installer |
+   | Home, icon `home` | Clears the stack to Home: home's recent row shows, with an open game left suspended and first | The screen under the menu is not home's recent row, whether a game is open or not; never during a launch, first boot or the installer ([navigation.md](navigation.md#ways-back-and-exceptions)) |
    | Screen layout, icon `vertical_split` | A value row: left and right cycle the layouts of [multi-screen.md](multi-screen.md#one-output) (M4) | A two-screen game is open |
    | Close game (danger), icon `close` | Opens the close dialog of [Close a game](#close-a-game) | A game is open |
    | Section header "Console" | A [SectionHeader](design-system.md#components) above the rows below, in place of a separator; no header "Game" above the game entries, the game header is the heading | Game entries are above it (a game is open) |
@@ -206,7 +206,7 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | First boot | HOME | HOME menu, its power menu without Sleep | |
 | Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the shell's first frame or of waking) | No-controller state, over the screen | over a game: map the HOME menu and pause the game first, as for HOME |
 | Controller lost | no gamepad and no keyboard remain | No-controller state, replacing the dialog | |
-| No-controller state | a gamepad or keyboard connects | the screen as it was; over a game, the HOME menu with Resume focused | unmap the state |
+| No-controller state | a gamepad or keyboard connects | the place as it was, focus as it was (over a game, the HOME menu) | unmap the state |
 
 "HOME menu" in the table is the state `HomeMenu`. HOME over a panel or a dialog opens the menu above it, and closing the menu returns to them, except over a dialog that can open over the HOME menu itself ([Exceptions to HOME](navigation.md#exceptions-to-home)).
 

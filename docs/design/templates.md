@@ -42,7 +42,7 @@ One full-screen moment sits outside the frame because nothing else is on screen:
 - One template per screen; a screen never mixes two.
 - A template's regions are filled with the components of [design-system.md](design-system.md#components) only.
 - Centred elements are exactly the boot scene, the failure screen, the T1 system row and the jump letter; everything else is start-aligned (right-aligned in right-to-left languages). Dialogs sit at the centre of the output (over an open panel, at the centre of the area right of the panel: x = (`overlayPanelWidth` + W) / 2), and notices at its top right, both with start-aligned text.
-- Unavailable list rows are hidden. Only a button may be disabled: its label is in `textDisabled` and a line in `textSecondary` beside or beneath it says why. It stays focusable, and A on it shows the reason in a notice ([Greyed buttons](navigation.md#within-a-screen)).
+- A greyed row or button ([Unavailable elements](navigation.md#within-a-screen)) has its label in `textDisabled` and a line in `textSecondary` beside or beneath it that says why.
 - Which layer shows focus is decided in [navigation.md](navigation.md#layers).
 - Lists, grids and shelves never wrap focus; edges are the template's edges.
 - The QML module implements each template as one component (`ShelfTemplate`, `GridTemplate`, `ListTemplate`, `StageTemplate`, `PanelTemplate`, `DialogTemplate`, `CompanionTemplate`) whose regions are properties the screen fills; templates hold geometry only, no logic.

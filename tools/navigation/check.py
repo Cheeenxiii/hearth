@@ -18,12 +18,12 @@ TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing", "home_hint_node"}
 META_ID_LISTS = {"writes", "back_exceptions", "home_exceptions"}
 META = {"version"} | META_IDS | META_ID_LISTS
-VERSION = 6
+VERSION = 7
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
         "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint", "editing",
-        "action"}
+        "ended_by_events", "admits", "action"}
 NODE_REQUIRED = {"id", "kind", "spec", "entry", "back", "home"}
 OVERLAY = {"id", "kind", "template", "phase", "trigger", "event", "spec", "entry", "action"}
 OVERLAY_REQUIRED = {"id", "kind", "spec", "entry", "trigger", "event"}
@@ -45,17 +45,19 @@ BUTTONS = {"A", "Y", "option", "L1", "R1", "L2", "R2", "left-right", "up-down"}
 ON_KINDS = {"game", "tile", "button", "entry", "row"}
 ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
 ROW_FAMILIES = {"controller", "drive", "game", "save", "language", "region", "city", "component", "size", "output",
-                "device-with-display", "keyboard", "gamepad"}
+                "device-with-display", "keyboard", "gamepad", "audio-device"}
 LABEL = re.compile(r"^[A-Z]")
 TARGET_KEYWORDS = {"pop", "previous-step", "flow-opener", "pop-layers"}
 FIRST_INCOMPLETE = "first-incomplete-step:"
+FIXED = "fixed:"
+RETURN_TIME = "event:uncovered"
 HINT_IN = {"header"}
 OVER = {"current", "home-menu-if-playing"}
-CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "home-menu-open", "game-open",
+CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "home-menu-open", "launching", "game-open",
               "game-paused", "game-suspended", "other-game-suspended", "playing", "two-screen-game", "backlight",
               "sleep-available", "battery-low", "several-drives", "no-internal-drive", "drive-mounted",
               "drive-with-games", "copy-running", "selection-fits", "update-stage-shown", "update-running",
-              "update-ready", "toggled-on", "focused-row-confirmed", "long-list"}
+              "update-ready", "toggled-on", "focused-row-confirmed", "long-list", "values-changed"}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # Types of the keys (invariant 13), by name: a key absent here is a string.
@@ -70,19 +72,21 @@ IS = {
 }
 TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list of tables",
          "entry": "a table", "action": "a list of tables", "version": "a number", "step": "a number",
-         "editing": "true", "clears_stack": "true", "closes_layers": "true", "phases": "a list of strings",
+         "editing": "true", "ended_by_events": "true", "clears_stack": "true", "closes_layers": "true",
+         "phases": "a list of strings", "admits": "a list of strings",
          "phase": "a string or a list of strings", **{k: "a list of strings" for k in META_ID_LISTS}}
 
 # Hints by role (navigation.md#hints-by-role): the labels A may read on a focused element, by its `on`
 # value or its kind; a button reads its own label or "Open". Where the label follows the element's state,
-# the condition that names the state and the pairs of labels (state off, state on); the hints of a field
-# being edited.
+# the condition that names the state, the pairs of labels (state off, state on), and whether every node
+# names the state (a controller row has a state only where a node names it); the hints of a field being
+# edited.
 TOGGLE_VERBS = {"Turn on": "Turn off", "Include": "Exclude", "Add to favourites": "Remove from favourites"}
-STATE_HINTS = {"game": ("game-suspended", {"Play": "Resume"}),
-               "row:toggle": ("toggled-on", TOGGLE_VERBS),
-               "row:controller": ("focused-row-confirmed", {"Check": "Choose"})}
+STATE_HINTS = {"game": ("game-suspended", {"Play": "Resume"}, True),
+               "row:toggle": ("toggled-on", TOGGLE_VERBS, True),
+               "row:controller": ("focused-row-confirmed", {"Check": "Choose"}, False)}
 ROLE_HINTS = {"tile": {"Open"}, "entry": {"Choose"}, "row": {"Choose"}, "row:field": {"Edit"},
-              **{on: set(pairs) | set(pairs.values()) for on, (_, pairs) in STATE_HINTS.items()}}
+              **{on: set(pairs) | set(pairs.values()) for on, (_, pairs, _) in STATE_HINTS.items()}}
 EDITING_HINTS = {"A": "Keep", "up-down": "Adjust"}
 EDITING_BACK_HINT = "Cancel"
 
@@ -124,6 +128,10 @@ def holds(when, facts):
 
 def is_overlay(n):
     return n["kind"] == "overlay"
+
+
+def is_return_time(a):
+    return a["button"].startswith(RETURN_TIME)
 
 
 # ---- schema: keys, required keys and values (invariants 9 and 13)
@@ -222,7 +230,8 @@ def check_node_schema(err, n):
     check_keys(err, f"{i} entry", entry, ENTRY, ENTRY)
     if check_types(err, f"{i} entry", entry):
         fresh = entry.get("fresh", "")
-        if fresh not in FRESH and not (fresh.startswith("fixed:") and fresh != "fixed:"):
+        fixed = fresh.startswith(FIXED) and all(fresh[len(FIXED):].split("|"))
+        if fresh not in FRESH and not fixed:
             err.add(i, f"undocumented value entry.fresh = {fresh!r}")
         check_enum(err, i, "entry.return", entry.get("return"), RETURN)
     check_enum(err, i, "back", n.get("back"), BACK)
@@ -260,7 +269,7 @@ class Graph:
         self.events = d.get("global_event", [])
         self.root, self.start = self.meta["root"], self.meta["start"]
         self.home_menu, self.playing = self.meta["home_menu"], self.meta["playing"]
-        self.event_targets = {g["target"] for g in self.events if "target" in g}
+        self.event_targets = {g["target"] for g in self.events if g.get("target") in self.nodes}
         self.direct = {i: set() for i in self.nodes}  # the nodes under a node that an action opens
         self.pred = {i: set() for i in self.nodes}  # the nodes with an action that leads to a node
         for i in self.nodes:
@@ -297,14 +306,22 @@ class Graph:
 
     def applies(self, g, i):
         """A global event applies to every node of its phases where its condition can hold, except
-        overlays, its own target and the nodes that handle the event with an action of their own."""
-        n = self.nodes[i]
-        if is_overlay(n) or i == g.get("target"):
+        overlays, its own target, the nodes that handle the event with an action of their own, and, for an
+        event that opens a layer or a screen, a node whose `admits` does not name it."""
+        n, t = self.nodes[i], g.get("target")
+        if is_overlay(n) or i == t:
             return False
         if any(a["button"] == "event:" + g["event"] for a in self.actions(i)):
             return False
+        if "admits" in n and t and not is_overlay(self.nodes[t]) and g["event"] not in n["admits"]:
+            return False
         return any(holds(g.get("when"), self.facts(i, p)) is not False
                    for p in phases(n) if p in g["phases"])
+
+    def system_layers(self):
+        """The nodes that HOME or a global event opens over the place: they stay on top when a node's own
+        event fires under them."""
+        return {self.home_menu} | {t for t in self.event_targets if not is_overlay(self.nodes[t])}
 
     def first_steps(self, flow):
         """The states that open a step of the flow: those of step 1, and those that a state of the step
@@ -326,17 +343,20 @@ class Graph:
             return self.first_steps(target[len(FIRST_INCOMPLETE):])
         return set()
 
-    def placement(self, i, target, over="current"):
-        """The nodes over which HOME (target: the HOME menu) or a global event at i opens its target: none
-        for an overlay, which is never on the stack and ends nothing; the HOME menu for an event over Playing
-        whose `over` is home-menu-if-playing; the openers of a node whose `home` is `replace`, which closes
-        first; otherwise i."""
-        if is_overlay(self.nodes[target]):
+    def placement(self, i, opener, g=None):
+        """The nodes over which HOME (no g) or the global event g at i opens its node: none for an overlay,
+        which is never on the stack and ends nothing; the HOME menu for an event over Playing whose `over` is
+        home-menu-if-playing; when i closes first (HOME at a node whose `home` is `replace`, an event at a
+        node `ended_by_events`), the openers of i, those the event applies to; otherwise i."""
+        n = self.nodes[i]
+        if g is None:
+            return opener[i] if n.get("home") == "replace" else {i}
+        if is_overlay(self.nodes[g["target"]]):
             return set()
-        if over == "home-menu-if-playing" and i == self.playing:
+        if g.get("over") == "home-menu-if-playing" and i == self.playing:
             return {self.home_menu}
-        if self.nodes[i].get("home") == "replace":
-            return self.direct[i]
+        if n.get("ended_by_events"):
+            return {x for x in opener[i] if self.applies(g, x)}
         return {i}
 
     def returns(self, i):
@@ -345,27 +365,13 @@ class Graph:
             is_event(a) and (a.get("target") == "pop" or pop_to_ids(a.get("target") or ""))
             for a in self.actions(i))
 
-    def covered(self):
-        """The nodes returned to after the HOME menu or a global event opened over them. The layers that
-        an event closes first are not."""
-        out = set()
-        for i, n in self.nodes.items():
-            if n.get("home") in ("menu", "replace"):
-                out |= self.placement(i, self.home_menu)
-        for g in self.events:
-            t = g.get("target")
-            if not t or not self.returns(t):
-                continue
-            for i in self.nodes:
-                if self.applies(g, i):
-                    out |= {x for x in self.placement(i, t, g.get("over", "current"))
-                            if not (g.get("closes_layers") and self.nodes[x]["kind"] == "layer"
-                                    and x != self.home_menu)}
-        return out
+    def covered(self, opener):
+        """The nodes returned to after the HOME menu or a node opened by a global event was over them."""
+        return set().union(*(opener[x] for x in self.system_layers() if self.returns(x)))
 
 
-def check_nodes(gr, err):
-    """Invariants 2, 3, 6, 7, 8 and 9."""
+def check_nodes(gr, err, opener):
+    """Invariants 2, 3, 6, 7, 8, 9 and 11."""
     m, N = gr.meta, gr.nodes
     for k in sorted(META_IDS):
         if m[k] not in N:
@@ -378,10 +384,14 @@ def check_nodes(gr, err):
         if "target" in g and g["target"] not in N:
             err.add(f"global_event {g['event']}", f"target missing {g['target']}")
     check_overlay_targets(gr, err)
-    covered = gr.covered()
+    covered = gr.covered(opener)
+    opening = {g["event"] for g in gr.events if g.get("target") in gr.system_layers()}
     for i, n in N.items():
         if n["entry"]["return"] == "none" and i in covered:
-            err.add(i, "entry.return = none, but the HOME menu or a global event opens over it")
+            err.add(i, "entry.return = none, but the HOME menu or a node of a global event opens or stays over it")
+        for e in n.get("admits", []):
+            if e not in opening:
+                err.add(i, f"admits {e!r}, which is no global event that opens a layer or a screen")
         if n["kind"] == "step" and n["entry"]["return"] not in ("opener", "current-value"):
             err.add(i, "a flow state returns to its opener or, single-choice, to its current value")
         if (n["kind"] == "step") != bool(n.get("flow")):
@@ -411,6 +421,8 @@ def check_nodes(gr, err):
             err.add(i, "home = close belongs to the HOME menu, and only to it")
         if ("home_hint" in n) != (i == m["home_hint_node"]):
             err.add(i, "home_hint belongs to meta.home_hint_node, and only to it")
+        if "home_hint" in n and not n.get("home_reason"):
+            err.add(i, "home_hint without home_reason")
         uses_previous = b == "previous-step" or any(a.get("target") == "previous-step" for a in gr.actions(i))
         if uses_previous and gr.in_shell(i):
             err.add(i, "previous-step in the shell")
@@ -466,6 +478,9 @@ def check_action(gr, err, i, a):
     if is_event(a):
         if hint:
             err.add(i, f"{b} has a hint")
+        if is_return_time(a) and not any(not is_event(o) and o.get("target") in N and not o.get("clears_stack")
+                                         and not o.get("closes_layers") for o in gr.actions(i)):
+            err.add(i, f"{b} is a return-time event, but no action of the node opens a node above it")
         return
     if b in ("A", "Y", "option") and not hint:
         if not (b in ("Y", "option") and t == "pop" and n["kind"] == "layer"):
@@ -496,18 +511,20 @@ def check_meanings(gr, err, i):
 
 
 def check_state_labels(gr, err, i):
-    """Invariant 8: where A's label follows the element's state (STATE_HINTS), each A action names the
-    state's condition and reads the first label of a pair when it does not hold, the second when it holds,
-    and the other label of the pair is present."""
-    for on, (condition, pairs) in STATE_HINTS.items():
+    """Invariant 8: where A's label follows the element's state (STATE_HINTS; a controller row only on a node
+    that names its state), each A action names the state's condition and reads the first label of a pair
+    when it does not hold, the second when it holds, and the other label of the pair is present."""
+    for on, (condition, pairs, required) in STATE_HINTS.items():
+        acts = [a for a in gr.actions(i) if a["button"] == "A" and a.get("on") == on]
+        if not required and not any(condition in dict(atoms(a.get("when"))) for a in acts):
+            continue
         seen = set()
-        for a in gr.actions(i):
-            if a["button"] == "A" and a.get("on") == on:
-                state = dict(atoms(a.get("when"))).get(condition)
-                if state is None:
-                    err.add(i, f"A on {on} reads {a['hint']!r} without the condition {condition}")
-                else:
-                    seen.add((state, a["hint"]))
+        for a in acts:
+            state = dict(atoms(a.get("when"))).get(condition)
+            if state is None:
+                err.add(i, f"A on {on} reads {a['hint']!r} without the condition {condition}")
+            else:
+                seen.add((state, a["hint"]))
         for state, hint in seen:
             labels = {v: k for k, v in pairs.items()} if state else pairs
             if hint not in labels:
@@ -576,23 +593,21 @@ def check_event_nodes(gr, err):
 
 # ---- openers: the places under a node on the stack (invariant 4)
 
+def flow_openers(gr, opener):
+    """The places each flow leaves to: the openers of its members outside it."""
+    out = {}
+    for flow in {n["flow"] for n in gr.nodes.values() if n.get("flow")}:
+        members = {i for i, n in gr.nodes.items() if n.get("flow") == flow}
+        out[flow] = set().union(*(opener[i] for i in members)) - members
+    return out
+
+
 def openers(gr):
-    N, hm = gr.nodes, gr.home_menu
+    """The places under each node on the stack, and the place each flow leaves to."""
+    N, hm, playing = gr.nodes, gr.home_menu, gr.playing
+    system = gr.system_layers()
     opener = {i: set(o) for i, o in gr.direct.items()}
-    closing = [(i, a["target"]) for i in N for a in gr.actions(i)
-               if a.get("closes_layers") and a.get("target") in N]
-    for g in gr.events:
-        t = g.get("target")
-        for i in N:
-            if t and gr.applies(g, i):
-                place = gr.placement(i, t, g.get("over", "current"))
-                if g.get("closes_layers"):
-                    closing += [(x, t) for x in place]
-                else:
-                    opener[t] |= place
-    for i, n in N.items():
-        if n.get("home") in ("menu", "replace") and i != hm:
-            opener[hm] |= gr.placement(i, hm)
+    events = [(i, a) for i in N for a in gr.actions(i) if is_event(a)]
 
     def under(i, keep_menu, seen=()):
         """What closing the layers from i down leaves: the screens under them, and the HOME menu where
@@ -602,25 +617,87 @@ def openers(gr):
         kept = {i} if keep_menu and i == hm else set()
         return kept.union(*(under(o, keep_menu, seen + (i,)) for o in opener[i] if o not in seen))
 
-    replacing = [(i, t) for i in N for a in gr.actions(i)  # a restart leaves nothing under the start
-                 if is_event(a) and not (a.get("clears_stack") or a.get("closes_layers"))
-                 for t in gr.resolve(a.get("target")) if t != gr.start]
+    def home_else(i, seen=()):
+        """Where the HOME menu opens when HOME closes the dialog i that is not over it: HOME acts on the node
+        under the dialog, which closes first when it is such a dialog too."""
+        out = set()
+        for o in opener[i] - {hm} - set(seen):
+            h = N[o].get("home")
+            if h in ("menu", "replace"):
+                out |= gr.placement(o, opener)
+            elif N[o].get("home_else") == "menu":
+                out |= home_else(o, seen + (i,))
+        return out
+
+    def mine(i):
+        """i and the pages and layers it opened, up to the HOME menu and the nodes of global events."""
+        out, todo = {i}, [i]
+        while todo:
+            x = todo.pop()
+            for y in N:
+                if x in opener[y] and y not in system | out:
+                    out.add(y)
+                    todo.append(y)
+        return out
+
+    def landing(i, a, flow_opener):
+        """The node that an event of i leaves under the layers that stay on top."""
+        t = a.get("target")
+        if t == "pop":
+            return opener[i]
+        if t == "flow-opener":
+            return flow_opener.get(N[i].get("flow"), set())
+        return set(pop_to_ids(t or "") or gr.resolve(t)) & N.keys()
+
+    def stay(i, a, flow_opener):
+        """The layers that i did not open stay on top, over the node its event leaves; a game that maps
+        under them pauses under the HOME menu. A place that `pop` or `flow-opener` shows is one of the
+        openers, of every phase: a layer stays over those of its own phases."""
+        opened, land = mine(i), landing(i, a, flow_opener)
+        for x in (x for x in system if opener[x] & opened):
+            here = land - {x}
+            if a.get("target") in ("pop", "flow-opener"):
+                here = {y for y in here if set(phases(N[y])) & set(phases(N[x]))}
+            if playing in here and x != hm:
+                opener[x] |= here - {playing} | {hm}
+                opener[hm].add(playing)
+            else:
+                opener[x] |= here
+
     changed = True
     while changed:
         size = sum(map(len, opener.values()))
+        for g in gr.events:
+            t = g.get("target")
+            for i in N:
+                if t in N and gr.applies(g, i):
+                    place = gr.placement(i, opener, g)
+                    if g.get("closes_layers"):
+                        place = set().union(*(under(x, t != playing) for x in place))
+                    opener[t] |= place
         for i, n in N.items():
-            if n.get("home_else") == "menu":  # the dialog closes and the HOME menu opens in its place
-                opener[hm] |= opener[i] - {hm}
-        for i, t in closing:
-            opener[t] |= under(i, t != gr.playing)
-        for i, t in replacing:  # the target of an event replaces the node on the stack
-            opener[t] |= opener[i]
+            if i != hm and n.get("home") in ("menu", "replace"):
+                opener[hm] |= gr.placement(i, opener)
+            if n.get("home_else") == "menu":
+                opener[hm] |= home_else(i)
+            for a in gr.actions(i):
+                t = a.get("target")
+                if a.get("closes_layers") and t in N and not is_event(a):
+                    opener[t] |= under(i, t != playing)
+        flow_opener = flow_openers(gr, opener)
+        for i, a in events:
+            targets = gr.resolve(a.get("target")) - {gr.start}  # a restart leaves nothing under the start
+            if a.get("closes_layers"):  # the layers above and under the node close, as for sleep
+                for t in targets:
+                    opener[t] |= set().union(*(under(o, t != playing) for o in opener[i]))
+                continue
+            if not a.get("clears_stack"):  # the target replaces the node on the stack
+                for t in targets:
+                    opener[t] |= opener[i]
+            if not is_return_time(a):
+                stay(i, a, flow_opener)
         changed = sum(map(len, opener.values())) != size
-    flow_opener = {}
-    for flow in {n["flow"] for n in N.values() if n.get("flow")}:
-        members = {i for i, n in N.items() if n.get("flow") == flow}
-        flow_opener[flow] = set().union(*(opener[i] for i in members)) - members
-    return opener, flow_opener
+    return opener, flow_openers(gr, opener)
 
 
 def previous_step(gr, i):
@@ -752,6 +829,17 @@ def check_back_chains(gr, err, opener, flow_opener):
     return counts
 
 
+def check_families(gr, err, md):
+    """Invariant 13: the list families are those that navigation.md#schema lists, and each one is used."""
+    used = {a["on"][len("row:"):] for i in gr.nodes for a in gr.actions(i) if a.get("on", "").startswith("row:")}
+    for f in sorted(ROW_FAMILIES - used):
+        err.add("list families", f"{f!r} is used by no action")
+    listed = re.search(r"List families, one row per item: ([^|]*)\|", md)
+    documented = set(re.findall(r"`([a-z-]+)`", listed.group(1))) if listed else set()
+    for f in sorted(documented ^ ROW_FAMILIES):
+        err.add("navigation.md list families", f"{f!r} is not in both the schema and the checker")
+
+
 def check_exception_tables(gr, err, md):
     """Invariant 12: the exceptions tables of navigation.md name exactly the exceptions of the graph."""
     N, m = gr.nodes, gr.meta
@@ -788,14 +876,16 @@ def main():
         err.add(i, "duplicate id")
     if not err:
         gr = Graph(d)
-        check_nodes(gr, err)
+        md = (path.parent / "navigation.md").read_text(encoding="utf-8")
+        opener, flow_opener = openers(gr)
+        check_nodes(gr, err, opener)
+        check_families(gr, err, md)
         check_flows(gr, err)
         check_event_nodes(gr, err)
-        opener, flow_opener = openers(gr)
         check_pop_to(gr, err, opener)
         check_reachability(gr, err)
         counts = check_back_chains(gr, err, opener, flow_opener)
-        check_exception_tables(gr, err, (path.parent / "navigation.md").read_text(encoding="utf-8"))
+        check_exception_tables(gr, err, md)
         print(f"{len(gr.nodes)} nodes, {len(gr.events)} global events; "
               f"{len(gr.meta['back_exceptions'])} exceptions to B, {len(gr.meta['home_exceptions'])} to HOME")
         print(f"return to Home: by B {counts['B']}, by B then HOME menu > Home, their own events or the flow's rule "

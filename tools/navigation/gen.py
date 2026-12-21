@@ -68,7 +68,8 @@ class Node:
     home_reason: str | None = None
     home_hint: str | None = None
     editing: bool = False
-    note: str | None = None
+    ended_by_events: bool = False
+    admits: list[str] | None = None
     actions: list[Action] = field(default_factory=list)
 
 
@@ -127,9 +128,9 @@ def language_jump():
 
 
 EVENTS = [
-    GlobalEvent("power-key-short", SETUP, when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
+    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
     GlobalEvent("power-key-short", SETUP, "Power menu", "not sleep-available, not write-in-progress", MENU_IF_PLAYING),
-    GlobalEvent("power-key-short", SETUP, "Notice", "write-in-progress",
+    GlobalEvent("power-key-short", [SHELL, INSTALLER], "Notice", "write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
     GlobalEvent("prepare-for-sleep", [SHELL], ASLEEP, "not write-in-progress", MENU_IF_PLAYING,
                 "logind starts sleep, whoever asked: a Sleep choice, the power key, the sleep timer, the lid",
@@ -137,7 +138,8 @@ EVENTS = [
     GlobalEvent("prepare-for-shutdown", SETUP, SHUTTING_DOWN,
                 effect="logind starts a power off or a restart, whoever asked: a request, the long press, UPower"),
     GlobalEvent("shell-start-limit", SETUP, "Failure",
-                effect="during play, deferred until HOME or the game's end; the recovery client takes the shell's place"),
+                effect="during play, deferred until HOME or the game's end; "
+                       "the recovery client takes the shell's place"),
     GlobalEvent("idle", SETUP, "Idle", "not playing"),
     GlobalEvent("no-controller", SETUP, "No-controller state", over=MENU_IF_PLAYING,
                 effect="never within 5 s of the shell's first frame or of waking"),
@@ -174,7 +176,8 @@ BOOT = [
            back_reason="Only the power key is read.", home_reason="No program that reads a controller runs."),
     screen("Failure", "recovery", "lifecycle.md#unrecoverable-failure", ret="opener", back="none", home="none",
            phase="failure", event="shell-start-limit",
-           back_reason="The recovery client has no previous place.", home_reason="The recovery client has no HOME menu.",
+           back_reason="The recovery client has no previous place.",
+           home_reason="The recovery client has no HOME menu.",
            actions=[*request("row:Restart", "Choose", "restart", "the screen stays"),
                     accept("row:Factory reset", "Choose", "Failure (confirm)"),
                     event("prepare-for-shutdown", SHUTTING_DOWN,
@@ -189,6 +192,7 @@ BOOT = [
            home_reason="No shell is on screen to draw the HOME menu.",
            actions=[event("restart", START)]),
 ]
+
 
 def import_entry(on, hint):
     """Opening Import: the copy in progress, otherwise the state that the drives mounted lead to."""
@@ -208,7 +212,7 @@ GAME_ACTIONS = [
     press("option", "Options", "Game options", on="game"),
 ]
 LAUNCH_FAILED = event("game-failed", "pop", effect="return to the screen that launched the game, tile focused; notice")
-LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP,
+LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP, closes_layers=True,
                      effect="the launch is cancelled and Asleep replaces it: waking shows the screen that launched "
                             "the game, tile focused")
 
@@ -241,6 +245,8 @@ HOME = [
     layer("Sort and filter", "T5", "content.md#sort-and-filter", back_hint="Close",
           actions=[accept("row:choice", "Choose", effect="set the sort or the platform; applied at once"),
                    *toggle("Turn on", "Turn off", effect="switch the Never played filter; applied at once"),
+                   accept("row:Reset", "Choose", when="values-changed",
+                          effect="restore the default sort and filter; the row hides and stable focus applies"),
                    press("Y", "", "pop")]),
     screen("Game details", "T3", "content.md#game-details", ret="opener",
            actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended")]),
@@ -268,11 +274,12 @@ HOME = [
     screen(PLAYING, "none", "experience.md#states-and-transitions", "none", "fresh", back="none",
            back_reason="The game receives B.",
            actions=[event("game-exited", ROOT, clears_stack=True, effect="notice")]),
-    layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:resume-or-volume", "opener", home="close",
+    layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:entry:Resume|row:Volume", "opener", home="close",
           phase=SETUP, back_hint="Close",
           actions=[accept("entry:Resume", "Choose", PLAYING, when="game-open", closes_layers=True),
-                   accept("entry:Home", "Choose", ROOT, when="not first-boot, not installer, not home-recent",
-                          clears_stack=True, effect="clear the stack to Home; an open game stays suspended"),
+                   accept("entry:Home", "Choose", ROOT,
+                          when="not first-boot, not installer, not home-recent, not launching", clears_stack=True,
+                          effect="clear the stack to Home; an open game stays suspended"),
                    accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
                    accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
                    press("left-right", "Adjust", on="row:Screen layout", when="two-screen-game",
@@ -285,24 +292,27 @@ HOME = [
                    accept("row:Restart", "Choose", effect="request restart"),
                    accept("row:Power off", "Choose", effect="request power off"),
                    event("request-refused", effect="the matching notice; the menu stays")]),
-    screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "fresh", back="none", home="none", phase="sleep",
+    screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", phase="sleep",
            event="prepare-for-sleep",
            back_reason="Any input wakes the console and is swallowed.",
            home_reason="Any input wakes the console and is swallowed.",
-           actions=[event("wake", "pop",
-                          effect="show what the sleep left; over a paused game, the HOME menu with Resume focused")]),
-    screen("Idle", "none", "lifecycle.md#idle", "none", "fresh", back="none", home="none", phase=SETUP, event="idle",
+           actions=[event("wake", "pop", effect="show what the sleep left, focus as it was")]),
+    screen("Idle", "none", "lifecycle.md#idle", "none", "none", back="none", home="none", phase=SETUP, event="idle",
+           ended_by_events=True,
            back_reason="Any input restores the screen and is swallowed.",
            home_reason="Any input restores the screen and is swallowed.",
-           actions=[event("input", "pop", effect="show the screen that was there"),
+           actions=[event("input", "pop",
+                          effect="show the screen that was there; the press is swallowed and reaches no button. The "
+                                 "power key is not such an input: its global event acts"),
                     event("sleep-timer", when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
-                    event("prepare-for-sleep", ASLEEP, effect="Asleep replaces Idle: waking shows the screen under it")]),
+                    event("prepare-for-sleep", ASLEEP, closes_layers=True,
+                          effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]
 
 SETTINGS_ROWS = [
-    ("Controller", "Controller page"), ("Button layout", "Button layout"),
+    ("controller", "Controller page"), ("Button layout", "Button layout"),
     ("Change player order", "Change player order"), ("Pair a controller", "Pairing"),
-    ("Pair headphones", "Pairing"), ("Headphones", "Headphones page"),
+    ("Pair headphones", "Pairing"), ("audio-device", "Headphones page"),
     ("Screen arrangement", "Screen arrangement"),
     ("How to prepare a USB drive", "Import help"),
     ("Games", "Storage games"), ("Saves without a game", "Storage saves"),
@@ -338,7 +348,7 @@ SETTINGS = [
          event("controller-disconnected", "pop-to:Settings",
                effect="the controller page closes too; the Controllers section shows, stable focus; notice"),
          fresh="none", home_hint="HOME Menu",
-         note="B may be the broken button on this page, so HOME is hinted as the second way out."),
+         home_reason="B may be the broken button on this page, so HOME is hinted as the second way out."),
     page("Headphones page", "content.md#headphones-page", FORGET),
     dialog("Forget device", "content.md#forget-a-device",
            accept("button:Forget", "Forget", "pop-to:Settings",
@@ -352,8 +362,9 @@ SETTINGS = [
          accept("row:device-with-display", "Choose", "Pairing (confirm)"),
          accept("row:keyboard", "Choose", "Pairing (passkey)"),
          accept("row:gamepad", "Choose", effect="pair, trust and connect"),
+         accept("row:audio-device", "Choose", effect="pair, trust and connect"),
          event("paired", "pop",
-               effect="the layers above close; the page that opened pairing returns with the new device's row as "
+               effect="the dialog it opened closes; the page that opened pairing returns with the new device's row as "
                       "its stored focus (stable-id)"),
          template="T4"),
     dialog("Pairing (confirm)", "feedback.md#bluetooth-pairing", accept("button:Pair", "Pair", "pop", effect="pair")),
@@ -374,13 +385,13 @@ SETTINGS = [
     page("Date and time page", "content.md#language-and-region",
          accept("row:field", "Edit", "Editing (date/time field)")),
     layer("Editing (date/time field)", None, "lifecycle.md#first-boot", ret="none", home="replace",
-          phase=[SHELL, FIRST_BOOT], back_hint="Cancel", editing=True,
+          phase=[SHELL, FIRST_BOOT], back_hint="Cancel", editing=True, ended_by_events=True,
           back_inner="B restores the value from before editing, then closes.",
           actions=[press("up-down", "Adjust", effect="change the edited field, with navigation repeat"),
                    press("left-right", "", effect="move to the previous or next field"),
                    press("A", "Keep", "pop", effect="write the value through timedated")]),
     page("Update page", "lifecycle.md#update",
-         accept("row:Install version", "Choose", "Update (found)", when="not update-running"),
+         accept("row:Install version", "Choose", "Update (found)", when="not update-running, not update-ready"),
          accept("row:Install version", "Choose", "Update (applying)", when="update-running"),
          accept("row:Restart", "Choose", "Update (ready)", when="update-ready")),
     page("About", "content.md#about",
@@ -435,8 +446,8 @@ IMPORT = [
                  event("drive-present", "Import: Choose",
                        effect="the drive is read again; the games imported are marked Already on the console")),
     import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games"), GO_TO_LIBRARY,
-                 event("space-freed", "Import: Choose",
-                       effect="on the return from Manage storage, the games not imported fit: Choose shows them "
+                 event("uncovered-with-space", "Import: Choose",
+                       effect="return-time: Manage storage closes and the games not imported fit; Choose shows them "
                               "selected"),
                  fresh="first"),
     dialog("Stop importing", "content.md#import",
@@ -490,7 +501,8 @@ INSTALLER_FLOW = [
                    back="none", back_reason="The first step of the flow: no previous step exists."),
     installer_step("Choose", 2, "first",
                    accept("button:Install", "Install", "Installer: Confirm", when="not battery-low"),
-                   accept("button:Install", "Install", when="battery-low", effect="notice Connect the charger to install"),
+                   accept("button:Install", "Install", when="battery-low",
+                          effect="notice Connect the charger to install"),
                    accept("row:drive", "Choose", when="several-drives", effect="select the drive")),
     installer_step("No drive", 2, "primary-action", *POWER_OFF),
     dialog("Installer: Confirm", "lifecycle.md#installation",
@@ -542,7 +554,8 @@ SYSTEM_LAYERS = [
           phase=SETUP, event="no-controller",
           back_reason="It closes by itself when a controller or a keyboard connects.",
           home_reason="No input device exists to press HOME.",
-          actions=[event("controller-connected", "pop", effect="over a game, the HOME menu stays with Resume focused")]),
+          admits=["battery-critical", "idle", "prepare-for-sleep", "prepare-for-shutdown", "shell-start-limit"],
+          actions=[event("controller-connected", "pop", effect="the place under it shows, focus as it was")]),
     overlay("Notice", "layer", "feedback.md#notice-rules", "notice", "notice-timeout", "the notice fades out", SETUP),
     overlay("Level indicator", "layer", "feedback.md#level-indicator", "level-key", "level-timeout",
             "fades out 1.5 s after the last change", SETUP),
@@ -551,7 +564,7 @@ SYSTEM_LAYERS = [
           actions=[accept("button:Continue without it", "Continue without it", PLAYING, closes_layers=True),
                    event("no-controller", "No-controller state",
                          effect="no gamepad and no keyboard remain: the no-controller state replaces the dialog"),
-                   event("controller-reconnected", "pop", effect="the HOME menu stays with Resume focused; notice")]),
+                   event("controller-reconnected", "pop", effect="the HOME menu stays, focus as it was; notice")]),
     layer("Battery critical", "T6", "feedback.md#critical-battery", "safe-choice", home="close-all", home_else="menu",
           phase=SETUP, event="battery-critical", back_hint="Close",
           actions=[accept("button:Sleep", "Sleep", when="sleep-available, not write-in-progress",
@@ -566,7 +579,7 @@ SYSTEM_LAYERS = [
                          effect="request sleep, or power off where sleep is unavailable"),
                    event("request-refused", effect="the matching notice; the dialog stays"),
                    event("charger-connected", "pop",
-                         effect="Charging notice; over a game, the HOME menu stays with Resume focused")]),
+                         effect="Charging notice; the place under it shows, focus as it was")]),
     layer("New display", "T6", "feedback.md#new-display-dialog", home="close-all", home_else="menu",
           event="new-display", back_hint="Close",
           actions=[accept("button:Keep this display", "Keep this display", "pop"),
@@ -580,13 +593,14 @@ NODES = [*BOOT, *HOME, *SETTINGS, *IMPORT, *FIRST_BOOT_FLOW, *INSTALLER_FLOW, *U
 
 HEADER = [
     "# Navigation graph of Hearth: every screen, step and layer. Model: navigation.md.",
-    "# Schema and invariants: navigation.md#navigation-graph. Generated by tools/navigation/gen.py: edit it, not this file.",
+    "# Schema and invariants: navigation.md#navigation-graph.",
+    "# Generated by tools/navigation/gen.py: edit it, not this file.",
 ]
 
 
 def value(v):
-    if isinstance(v, bool):
-        return "true" if v else "false"
+    if v is True:
+        return "true"
     if isinstance(v, int):
         return str(v)
     if isinstance(v, list):
@@ -607,13 +621,13 @@ def action_lines(a):
 
 
 def node_lines(n):
-    lines = [f"# {n.note}"] if n.note else []
-    lines += table("[[node]]", [
+    lines = table("[[node]]", [
         ("id", n.id), ("kind", n.kind), ("template", n.template), ("phase", n.phase), ("flow", n.flow),
         ("step", n.step), ("trigger", "event" if n.event else None), ("event", n.event), ("spec", n.spec),
         ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back), ("back_reason", n.back_reason),
         ("back_hint", n.back_hint), ("back_inner", n.back_inner), ("home", n.home), ("home_else", n.home_else),
-        ("home_reason", n.home_reason), ("home_hint", n.home_hint), ("editing", n.editing)])
+        ("home_reason", n.home_reason), ("home_hint", n.home_hint), ("editing", n.editing),
+        ("ended_by_events", n.ended_by_events), ("admits", n.admits)])
     for a in n.actions:
         lines += action_lines(a)
     return lines
