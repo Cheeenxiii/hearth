@@ -174,7 +174,9 @@ impl Drop for Headless {
         let _ = self.egl.make_current(self.display, None, None, None);
         let _ = self.egl.destroy_surface(self.display, self.surface);
         let _ = self.egl.destroy_context(self.display, self.context);
-        let _ = self.egl.terminate(self.display);
+        // The display is not terminated: EGL gives every test of the process
+        // the same one and does not count its users, so the tests still
+        // running would lose it.
     }
 }
 
