@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds the Hearth binaries inside the build overlay, against the image's own
 # libraries, with the toolchain pinned by rust-toolchain.toml, builds the
-# libretro cores from their pinned sources (ADR 0022), and installs them and
-# the game catalogs into the image.
+# libretro cores from their pinned sources (ADR 0022) and InputPlumber, and
+# installs them and the game catalogs into the image.
 set -eu
 
 export RUSTUP_HOME="$BUILDDIR/rustup"
@@ -20,6 +20,8 @@ for binary in hearth-compositor hearth-emu; do
 done
 
 cargo run --locked --target-dir "$BUILDDIR/target" --package xtask -- cores build --destdir "$DESTDIR" --build-dir "$BUILDDIR/cores"
+
+"$SRCDIR/image/inputplumber/build.sh"
 
 # Game titles: the No-Intro catalogs of libretro-database (CC-BY-SA-4.0), at a
 # pinned commit, checked against their SHA-256 sums.

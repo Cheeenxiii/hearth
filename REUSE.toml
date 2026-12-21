@@ -11,3 +11,9 @@ path = "crates/hearth-design/assets/material-symbols/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Google LLC"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["image/inputplumber/patches/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "InputPlumber contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
