@@ -468,6 +468,20 @@ fn an_image_that_cannot_be_used_leaves_the_game_without_a_cover() -> TestResult 
 }
 
 #[test]
+fn of_two_copies_of_a_game_the_one_with_an_image_is_listed() -> TestResult {
+    for folder in ["a", "z"] {
+        let console = Console::new()?;
+        console.put("a/Zelda.sfc", b"zelda")?;
+        console.put("z/Zelda.sfc", b"zelda")?;
+        console.put(&format!("{folder}/Zelda.png"), PNG)?;
+        let contents = console.scan()?;
+        assert_eq!(contents.games.len(), 1);
+        assert_eq!(contents.games[0].read_cover(), Some(PNG.to_vec()));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_package_cover_wins_over_the_image_beside_it() -> TestResult {
     let console = Console::new()?;
     let beside = png(256);

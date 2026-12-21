@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hearth_games::SystemId;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::cover::{Cover, CoverAt, Images};
 use crate::format::{self, GameFormat, PACKAGE_EXTENSION, ZIP_EXTENSION};
@@ -97,7 +97,7 @@ impl Candidate {
         cover
             .read(self.path(), None)
             .inspect_err(
-                |error| warn!(path = %self.path().display(), %error, "cannot read a cover"),
+                |error| debug!(path = %self.path().display(), %error, "cannot read a cover"),
             )
             .ok()
     }
@@ -242,11 +242,7 @@ impl Library {
                 if kind.is_dir() && depth < MAX_DEPTH {
                     pending.push((entry.path(), depth + 1));
                 } else if kind.is_file() {
-                    images.add(
-                        &name,
-                        || entry.metadata().ok().map(|metadata| metadata.len()),
-                        entry.path(),
-                    );
+                    images.add(&name, entry.path());
                     if may_hold_games(&name) {
                         found.push(entry.path());
                     }
@@ -262,7 +258,8 @@ impl Library {
             }
         }
 
-        // Of files with the same name and size, listed once, one with a cover is kept.
+        // Of files with the same name and size, listed once, one with an image beside it
+        // is kept.
         contents.games.sort_by_key(|game| game.cover.is_none());
         let mut seen = HashSet::new();
         contents.games.retain(|game| seen.insert(game.source_key()));

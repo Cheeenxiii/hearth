@@ -86,7 +86,8 @@ fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// The size of a JPEG image, from its first start-of-frame segment, `None` when it is
-/// malformed or not Huffman-coded baseline, extended or progressive (`SOF0` to `SOF2`).
+/// malformed or not 8-bit Huffman-coded baseline, extended or progressive (`SOF0` to
+/// `SOF2`).
 /// A height of zero, deferred to a later segment, is returned as such and refused.
 fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let mut at = bytes.strip_prefix(&[0xff, 0xd8])?;
@@ -108,6 +109,9 @@ fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
             return None;
         }
         if matches!(marker, 0xc0..=0xc2) {
+            if segment.first() != Some(&8) {
+                return None;
+            }
             let height = be_u16(segment, 1)?;
             let width = be_u16(segment, 3)?;
             return Some((u32::from(width), u32::from(height)));
@@ -181,7 +185,8 @@ fn read_limited(reader: impl Read) -> Result<Vec<u8>, PackageError> {
 /// The images of one folder, by lowercase name without extension, so that a game file
 /// finds the image that shares its name whatever the case of either. When several images
 /// share a name (`Zelda.png` and `zelda.jpg`), a PNG is preferred, then the name that
-/// sorts first, so the choice does not depend on the order of the folder.
+/// sorts first, so the choice does not depend on the order of the folder. The choice is
+/// by name alone: an image that fails its checks when read is not replaced by another.
 pub(crate) struct Images<T>(HashMap<String, Image<T>>);
 
 struct Image<T> {
@@ -204,15 +209,12 @@ impl<T> Default for Images<T> {
 }
 
 impl<T> Images<T> {
-    /// Adds `name` if it is named as a PNG or JPEG image and its size, asked only then,
-    /// is no larger than [`COVER_LIMIT`].
-    pub(crate) fn add(&mut self, name: &str, size: impl FnOnce() -> Option<u64>, at: T) {
+    /// Adds `name` if it is named as a PNG or JPEG image. Its size is checked when it is
+    /// read.
+    pub(crate) fn add(&mut self, name: &str, at: T) {
         let Some(art) = ArtFormat::of_name(name) else {
             return;
         };
-        if size().is_none_or(|size| size > COVER_LIMIT) {
-            return;
-        }
         let image = Image {
             name: name.to_owned(),
             art,
@@ -240,7 +242,9 @@ impl<T> Images<T> {
 fn key(name: &str) -> String {
     let base = format::base_name(name);
     let folder = &name[..name.len() - base.len()];
-    format!("{folder}{}", format::stem(name)).to_lowercase()
+    format!("{folder}{}", format::stem(name))
+        .replace('\\', "/")
+        .to_lowercase()
 }
 
 #[cfg(test)]
@@ -294,6 +298,9 @@ mod tests {
         let mut arithmetic = jpeg(64, 64);
         arithmetic[10] = 0xca;
         assert!(!ArtFormat::Jpeg.accepts(&arithmetic));
+        let mut twelve_bits = jpeg(64, 64);
+        twelve_bits[13] = 12;
+        assert!(!ArtFormat::Jpeg.accepts(&twelve_bits));
         assert!(!ArtFormat::Jpeg.accepts(&png(512, 512, &[])));
         assert!(!ArtFormat::Png.accepts(&jpeg(512, 512)));
         let truncated = png(512, 512, &[]);
@@ -305,10 +312,9 @@ mod tests {
     #[test]
     fn images_match_files_by_folder_and_name_in_any_case() {
         let mut images = Images::default();
-        images.add("roms/Zelda (USA).PNG", || Some(10), 1);
-        images.add("roms/Metroid.jpeg", || Some(10), 2);
-        images.add("roms/Big.png", || Some(COVER_LIMIT + 1), 3);
-        images.add("roms/Notes.txt", || Some(10), 4);
+        images.add("roms/Zelda (USA).PNG", 1);
+        images.add("roms/Metroid.jpeg", 2);
+        images.add("roms/Notes.txt", 4);
         assert_eq!(
             images.beside("roms/zelda (usa).sfc"),
             Some((&1, ArtFormat::Png))
@@ -318,7 +324,10 @@ mod tests {
             Some((&2, ArtFormat::Jpeg))
         );
         assert_eq!(images.beside("other/Metroid.gba"), None);
-        assert_eq!(images.beside("roms/Big.sfc"), None);
+        assert_eq!(
+            images.beside("roms\\Metroid.gba"),
+            Some((&2, ArtFormat::Jpeg))
+        );
         assert_eq!(images.beside("roms/Notes.sfc"), None);
     }
 
@@ -328,7 +337,7 @@ mod tests {
         for rotation in 0..names.len() {
             let mut images = Images::default();
             for name in names.iter().cycle().skip(rotation).take(names.len()) {
-                images.add(name, || Some(10), *name);
+                images.add(name, *name);
             }
             assert_eq!(
                 images.beside("zelda.sfc"),

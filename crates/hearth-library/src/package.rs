@@ -196,7 +196,7 @@ pub(crate) fn games(archive: &mut Archive, systems: &[SystemId]) -> Vec<(Entry, 
                 size,
             }),
             Some(_) => {}
-            None => images.add(&name, || Some(size), index),
+            None => images.add(&name, index),
         }
     }
     games
