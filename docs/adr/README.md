@@ -28,3 +28,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0022](0022-libretro-cores.md) | One libretro core per system, built by Hearth from pinned sources | accepted |
 | [0023](0023-controllers-in-the-shell-protocol.md) | Controllers, player order and raw input in the shell protocol | accepted |
 | [0024](0024-original-screen.md) | "Original screen": the game host renders the screen each system was made for | accepted |
+| [0025](0025-navigation-graph-tooling.md) | Navigation graph tooling: Python for the generator and the static checker | accepted |

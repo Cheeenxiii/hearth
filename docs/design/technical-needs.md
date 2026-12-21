@@ -34,7 +34,7 @@ The family of the active controller, so that hints show the matching button glyp
 
 ### Raw input of one controller
 
-Button and axis events of a single controller, for the test page ([content.md](content.md#controller-page)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_controller_v1.start_input` returns a `hearth_controller_input_v1` with `button` and `axis` events, fed from an InputPlumber debug target while that controller is in intercept mode 1; granted only while no game is connected, because that input also reaches the controller's virtual gamepad. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: the debug target, its report format and its re-creation by a write of `GamepadOrder` in the pinned InputPlumber.
+Button and axis events of a single controller, for the test page ([content.md](content.md#controller-test)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_controller_v1.start_input` returns a `hearth_controller_input_v1` with `button` and `axis` events, fed from an InputPlumber debug target while that controller is in intercept mode 1; granted only while no game is connected, because that input also reaches the controller's virtual gamepad. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: the debug target, its report format and its re-creation by a write of `GamepadOrder` in the pinned InputPlumber.
 
 ### Mute and brightness keys
 

@@ -4,10 +4,10 @@ Game options, sort and filter, game details, import, removal, settings and their
 
 Shared rules:
 
-- **Settings pages.** A row ending with `chevron_right` opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type at `contentTop`, its rows from `contentTop` + `headingLine` + `space4`. B returns to the row that opened it. HOME opens the HOME menu from every screen in this document ([interaction.md](interaction.md#back-and-home)), the controller test included (HOME is not tested; see [Controller page](#controller-page)).
-- **Read-only rows** (a label and a value) are not focusable. A column whose rows are all read-only keeps focus in the navigation column; right does nothing there and plays the boundary sound.
-- **Unavailable rows are hidden**, never disabled ([templates.md](templates.md#rules)): a row exists only when its value or action applies on this device (no audio output choice with a single output, no Brightness row in the HOME menu without a backlight).
-- **Lists** longer than the column scroll as in [interaction.md](interaction.md#focus); no scrollbar in T3 and T4, except the import list, which shows the [ScrollIndicator](design-system.md#components). A list that scrolls under the hint bar (the import list) has a `hintFade` fade above it; one that scrolls under a panel's hints (sort and filter) has a `panelFade` fade above them. A panel scrolls by whole rows ([Panel](design-system.md#components)).
+- **Settings pages.** A row ending with `chevron_right` opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type at `contentTop`, its rows from `contentTop` + `headingLine` + `space4`. B returns to the row that opened it. HOME opens the HOME menu from every screen in this document ([navigation.md](navigation.md#ways-back-and-exceptions)), the controller test included (HOME is not tested; see [Controller test](#controller-test)).
+- **Read-only rows** (a label and a value) are not focusable. A column whose rows are all read-only keeps focus in the navigation column; right and A do nothing there, as for [A on a section without a focusable row](navigation.md#within-a-screen).
+- **Unavailable rows** are hidden or greyed by the rule of [Unavailable elements](navigation.md#within-a-screen).
+- **Lists** longer than the column scroll as in [navigation.md](navigation.md#within-a-screen); no scrollbar in T3 and T4, except the import list, which shows the [ScrollIndicator](design-system.md#components). A list that scrolls under the hint bar (the import list) has a `hintFade` fade above it; one that scrolls under a panel's hints (sort and filter) has a `panelFade` fade above them. A panel scrolls by whole rows ([Panel](design-system.md#components)).
 
 ## Game options
 
@@ -24,21 +24,21 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 | Not running, another game suspended | Play `play_arrow` · Favourite `star` · Game details `info` with `chevron_right` · Remove game `delete` (danger), after a `space4` gap | as above |
 
 - **Resume** and **Play** do what A does on the tile ([experience.md](experience.md#journeys)); Play on a game while another is suspended opens the switch dialog.
-- **Favourite**: a toggle row; A switches it, the panel stays open, the Favourites tab appears or disappears behind it. Stored in the library database. M3.
+- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games or fewer, since the Favourites tab cannot show then. Stored in the library database. M3.
 - **Game details**, the only row with `chevron_right`, opens [Game details](#game-details); B there returns to this panel with the row focused.
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
-- **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is absent while the game is suspended: a running game is closed first.
+- **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is [hidden](navigation.md#within-a-screen) while the game is suspended: a running game is closed first.
 
-Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile. HOME: the HOME menu over the panel ([interaction.md](interaction.md#back-and-home)).
+Focus starts on the first entry every time (Resume or Play). Resume clears the stack to Home ([Clearing](navigation.md#navigation-stack)); Play closes the panel first: a launch shows its spinner on the tile underneath. Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME: the HOME menu over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
 
 ## Sort and filter
 
-T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3. Each section header shows the current value as a caption ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled.
+T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3. Each section header shows the current value as a caption ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled, with focus on its first row ("Last played") every time it opens. Y closes it, as the button that opened it.
 
 | Section | Rows | Control | Default |
 |---|---|---|---|
 | Sort by | Last played · Name · Play time | One choice; A chooses | Last played |
-| Filter | Never played | Toggle row; A switches | Off |
+| Filter | Never played | Toggle row; A switches (hint "Turn on" or "Turn off") | Off |
 | Original platform | All · then one row per platform that has at least one game, in alphabetical order | One choice | All |
 | — | Reset (last, after the sections) | A restores the defaults; shown only when a value differs from its default | — |
 
@@ -47,8 +47,8 @@ T5 Panel from the left, opened with Y in the library (screen action "Sort and fi
 - The count "<n> games shown" is a caption line at the end of the list, after the last section and Reset.
 - The status bar count reads "<n> of <total> games" while a filter is active, "<total> games" otherwise.
 - The sort persists across restarts (shell settings). Filters reset when the player leaves the library.
-- Jump (L2, R2) moves by letter when sorted by name, by page otherwise.
-- **No result**: the grid area shows "No games match these filters." in body type, left-aligned at the grid's first column, and the hint bar shows Y Sort and filter.
+- Jump (L2, R2): by letter or by page, as in the [button grammar](navigation.md#button-grammar).
+- **No result**: the grid area shows "No games match these filters." in body type, left-aligned at the grid's first column. Nothing is focusable: the hint bar shows B only, and Y, drawn in the library header, reopens sort and filter.
 
 Hints: B Close, A Choose. Back: B closes the panel. HOME: the HOME menu over the panel.
 
@@ -71,7 +71,7 @@ Two columns. The left column runs from `marginX` to the horizontal centre and ho
 
 "Save" is the game's own save, kept by game id; save states do not exist before beta.
 
-**Manage rows** (navigation entries with icons; focus starts on the first): Remove game `delete` (danger row, absent while the game is suspended). With no manage row the page has nothing focusable and B returns to game options. Favourite is set only in [game options](#game-options). Remove opens [Remove a game](#remove-a-game); after removal, B leads back to the screen under the panel, focus following [stable focus](interaction.md#focus).
+**Manage rows** (navigation entries with icons; focus starts on the first): Remove game `delete` (danger row, [hidden](navigation.md#within-a-screen) while the game is suspended). With no manage row the page has nothing focusable and B returns to game options. Favourite is set only in [game options](#game-options). Remove opens [Remove a game](#remove-a-game); after removal, the dialog, this page and the game options panel close together, focus following [stable focus](navigation.md#navigation-stack) on the grid or row.
 
 Hints: B Back; A Choose on a manage row. Back: B returns to game options with the row focused.
 
@@ -79,7 +79,7 @@ Hints: B Back; A Choose on a manage row. Back: B returns to game options with th
 
 T4 Stage for the steps, notice for drive events. Status bar: controllers (T4). M3. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
 
-Entry points: Home > Import (system row), Settings > Games > Import games. Inserting a drive never opens a screen by itself: it shows one notice.
+Entry points: Home > Import (system row), Settings > Games > Import games, and first boot's "Import <n> games". Each opens the state the drives lead to: the copy while one runs; otherwise, with a drive mounted, Reading, which the result of the scan replaces at once when it has ended (Choose when games were found), or Several drives; with no drive, No drive.
 
 ### Drive events (notice layer)
 
@@ -88,10 +88,10 @@ Entry points: Home > Import (system row), Settings > Games > Import games. Inser
 | Drive inserted, games found | "USB drive connected · <n> games to import" | 6 s |
 | Drive inserted, nothing importable | "USB drive connected · no games found" | 6 s |
 | Drive inserted, update newer than the running version found | "Version <v> is on the USB drive, ready to install from Settings > System" ([update](lifecycle.md#update)) | 6 s |
-| Drive removed during a copy, import not on screen | "USB drive removed · <n> of <total> games imported" | 6 s |
-| Copy finished, import not on screen | "<n> games imported" (followed by "· <k> not imported" when some failed) | 6 s |
+| The drive of a running copy removed, Import off the stack | "USB drive removed · <n> of <total> games imported" | 6 s |
+| Copy finished, Import off the stack | "<n> games imported" (followed by "· <k> not imported" when some failed) | 6 s |
 
-All are Info notices with the `usb` icon ([feedback.md](feedback.md#notice-rules)). Whatever is on screen, a drive opens nothing: the player goes to Home > Import or Settings. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
+All are Info notices with the `usb` icon ([feedback.md](feedback.md#notice-rules)). Outside Import, whatever is on screen, a drive opens nothing: it shows its notice, and the player goes to Home > Import or Settings. On Import's No drive, a drive that mounts replaces the state with Reading, or Several drives when more than one is mounted, without a notice. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
 
 ### States
 
@@ -104,12 +104,11 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Unreadable drive | "This USB drive can't be read" | "Prepare it on a computer as described in the help, then copy your games again." | Button "How to prepare the drive" | B Back, A Open |
 | Nothing found | "No games found" | "Hearth looks for games anywhere on the drive." | Button "How to prepare the drive" | B Back, A Open |
 | Several drives | "Choose a USB drive" | "Several USB drives are connected." | One row per drive: its label (or "USB drive" without one), value its size | B Back, A Choose |
-| Choose (step 1) | "<n> new games" | "On the USB drive “<label>”. Choose the games to copy to the console." then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, title left, size and a toggle right; games already on the console last, toggle off, value "Already on the console" | B Back, A Import / A Choose |
-| Not enough space | as Choose | Body adds, in `warning` with the `warning` icon: "Not enough space: <size> needed, <size> free. Turn off some games, or remove games from the console." | The button is replaced by a row "Manage storage" `chevron_right` | B Back, A Open |
-| Copy (step 2) | "Importing games" | "Leave the drive plugged in until the end. You can go back home and play while games are copied." | Title of the game being copied (heading), "Game <i> of <k>", progress bar for the whole import, then one line: "<percent> % · <size> of <size>" at the start and, after 5 s of copying, "About <duration>" at the end, from the measured rate (for example "42 % · 540 MB of 1.3 GB", "About 2 min"); button "Stop importing" | B Home, A Stop |
-| Done (step 3) | "<n> games imported" (or "No games imported") | "They are in your library. You can unplug the drive." | Button "Go to library" (focused); row "Already on the console" with "<n> games" when any; section "Not imported": one row per file, its file name left (ellipsis in the middle), the reason right | B Home, A Open |
-| Drive removed | "The USB drive was removed" | "<n> of <k> games were imported. Plug the drive back in to import the rest." | Button "Go to library" | B Home, A Open |
-| Storage full | "Storage is full" | "<n> of <k> games were imported. Remove games to make room." | Buttons "Manage storage", "Go to library" | B Home, A Open |
+| Choose (step 1) | "<n> new games" | "On the USB drive “<label>”. Choose the games to copy to the console." then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, its cover at the start (`rowArt`, cropped square, radius `radiusSmall`; a game without a cover gets its key-colour tile with no title), then the title, size and a toggle right; games already on the console last, toggle off, value "Already on the console". A on a game row includes or excludes it. While the selection does not fit, the body adds, in `warning` with the `warning` icon, "Not enough space: <size> needed, <size> free. Turn off some games, or remove games from the console." (without ", or remove games from the console" when the row below does not show), the button is greyed ([Unavailable elements](navigation.md#within-a-screen): A on it shows the notice "Not enough space for these games") and a row "Manage storage" `chevron_right` follows it, unless the console holds no game ([Unavailable elements](navigation.md#within-a-screen)); the button is enabled, and the row goes, once the selection fits | B Back, A Import <k> games, Choose on Manage storage, or Include / Exclude on a game row |
+| Copy (step 2) | "Importing games" | "Leave the drive plugged in until the end. You can go back home and play while games are copied." | Title of the game being copied (heading), "Game <i> of <k>", progress bar for the whole import, then one line: "<percent> % · <size> of <size>" at the start and, after 5 s of copying, "About <duration>" at the end, from the measured rate (for example "42 % · 540 MB of 1.3 GB", "About 2 min"); button "Stop importing" | B Back, A Stop importing |
+| Done (step 3) | "<n> games imported" (or "No games imported") | "They are at the front of home. You can unplug the drive." | Button "Go to home" (focused); row "Already on the console" with "<n> games" when any; section "Not imported": one row per file, its file name left (ellipsis in the middle), the reason right; no row is focusable, and a list longer than the screen scrolls ([Read-only lists](navigation.md#within-a-screen)) | B Back, A Go to home; L2 R2 Page when the list is longer than the screen |
+| Drive removed | "The USB drive was removed" | "<n> of <k> games were imported. Plug the drive back in to import the rest." | Button "Go to home" | B Back, A Go to home |
+| Storage full | "Storage is full" | "<n> of <k> games were imported.", then "Remove games to make room." when the row shows | Row "Manage storage" `chevron_right` (focused; [hidden](navigation.md#within-a-screen) when the console holds no game), then button "Go to home" | B Back, A Choose or Go to home |
 
 - **Titles** of raw files are cleaned file names (experience.md rule) until the library knows better; a `.hearth` package gives its own title and art. Other games take as cover a PNG or JPEG image with the same name next to them, and otherwise get the key-colour tile ([ADR 0021](../adr/0021-game-visuals.md)).
 - **Already on the console**: before copying, a candidate whose name and size match a game imported earlier is marked "Already on the console" (unverified heuristic, [ADR 0018](../adr/0018-game-library.md)); during the copy the game id (SHA-256) decides. A game found identical after copying is discarded and counted in "Already on the console", not as a failure. Two identical files on one drive are listed once.
@@ -124,17 +123,21 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Read error on the drive | "Couldn't be read" |
 | Storage filled during the copy | "Not enough space" |
 
-- **Stop importing** never stops at once: it opens a T6 dialog, "Stop importing?", "Games already copied stay in your library.", buttons Cancel (focused), Stop. Stop discards the game being copied and shows Done.
+- **Stop importing** never stops at once: it opens a T6 dialog, "Stop importing?", "Games already copied stay on the console.", buttons Cancel (focused), Stop. Stop discards the game being copied, and Done replaces Copy.
+- **Drive removed before the copy**: when it is the drive the state reads (Reading, Unreadable drive, Nothing found, Choose), the import closes to the screen it was opened from, with the notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)). On Several drives the state stays and the list updates, focus by stable focus; when one drive remains, Reading replaces the state for that drive.
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. Plugging the drive back in returns to Choose, where the imported games are now "Already on the console".
-- **Leaving during the copy**: B goes home; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
-- **Back**: B from No drive, Reading, Choose and the error states returns to the screen Import was opened from; B from Copy, Done and Drive removed goes home. HOME opens the HOME menu.
+- **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
+- **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. HOME opens the HOME menu.
+- **Storage full, then Manage storage.** When the player comes back from Manage storage with enough space for the games not imported and the import's drive still mounted (`read-drive-mounted`), Choose replaces Storage full, with those games selected. A drive removed meanwhile shows Drive removed instead.
+- **Manage storage** is a row wherever it appears. From Import it opens the "Games on the console" page of [Storage](#storage), the same page as in Settings, shown without the Settings navigation column; B returns to Import; removing the import's drive closes it, and the import follows its own drive-removed rule ([Events of a node](navigation.md#navigation-stack)).
+- **Power during the copy.** The copy is a [write in progress](navigation.md#system-events): the power key shows the notice "Wait until the import finishes", the sleep timer does not fire, and the critical battery dialog offers only "OK", never "Stop importing", while the copy continues. At UPower's action level the console powers off ([feedback.md](feedback.md#critical-battery)) and the copy ends as when the drive is removed mid-copy (above).
 
 ### Import help
 
-T4 Stage, title "Prepare a USB drive", opened by "How to prepare the drive" here, from the empty library and from first boot. The only screen that names file types. Control group: three numbered rows of body text.
+T4 Stage, title "Prepare a USB drive", opened by "How to prepare the drive" here, from Settings > Games and from first boot. The only screen that names file types. Control group: three numbered rows of body text.
 
 1. "On a computer, format the drive as exFAT or FAT32." (unverified: the list depends on the filesystems the image's udisks2 and kernel mount; NTFS and ext4 likely.)
-2. "Copy your games anywhere on the drive: .hearth packages, or game files (<extension list>)." The extension list is generated from the systems the console supports ([technical-needs.md](technical-needs.md#supported-file-types)), so it grows with M4.
+2. "Copy your games anywhere on the drive: .hearth packages, or game files (<extension list>). To show a cover, put a PNG or JPEG image with the same name next to a game." The extension list is generated from the systems the console supports ([technical-needs.md](technical-needs.md#supported-file-types)), so it grows with M4.
 3. "Plug the drive into the console and choose Import."
 
 Hints: B Back.
@@ -146,8 +149,8 @@ T6 Dialog over the panel or page that opened it. M3.
 - Art, title "Remove <title>?", subtitle the size on the console.
 - Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again."
 - Buttons: Cancel (focused), Remove (label in `danger`).
-- Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog and the panel close; the tile disappears and focus follows [stable focus](interaction.md#focus). No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
-- Not offered for a suspended game.
+- Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
+- Not offered for a suspended game: game options and game details have no Remove entry for it, and Settings > Storage greys its row ([Storage](#storage)).
 - Back: B or Cancel returns to the panel or page with "Remove game" focused.
 
 Saves of removed games are listed in [Storage](#storage) ("Saves without a game") and can be deleted there.
@@ -178,19 +181,21 @@ The three "Game picture" settings are global; the picture itself is described in
 |---|---|---|---|---|---|
 | Audio output † | One value per output: "Speakers", "Headphones", "TV", "USB headphones", or the device name | the output in use | "Sound plays through this output. Headphones are chosen when plugged in." (shown with two outputs or more) | M3 | WirePlumber |
 | Interface sounds | Toggle | On | "Sounds when you move and choose in menus. Games are not affected." | M1 | shell |
+| Pair headphones `chevron_right` † | Page, [feedback.md](feedback.md#bluetooth-pairing): pairing for audio devices | — | "Put the headphones in pairing mode." (hidden without a Bluetooth adapter) | M5 | BlueZ |
+| *Headphones* (section) † | One row per paired audio device: its name, `chevron_right`; opens [its page](#headphones-page) | — | shown when any is paired | M5 | BlueZ |
 
 ### Controllers
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| *Connected* (section) | One row per controller: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `chevron_right` | — | "Test its buttons." | M1 | InputPlumber (name, player order), UPower (battery) |
+| *Connected* (section) | One row per controller: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `chevron_right`; opens the [controller page](#controller-page) | — | "Test its buttons or forget it." | M1 | InputPlumber (name, player order), UPower (battery) |
 | No controller | Read-only text "No controller connected." | — | — | M1 | — |
 | Button layout `chevron_right` | Page | — | "Which button does what in menus." | M1 | — |
 | Vibration | Toggle | On | "Lets games make controllers vibrate." | M3, unverified ([technical-needs.md](technical-needs.md#rumble)) | shell; game host |
 | Change player order † | Opens [Change player order](#change-player-order); shown with two controllers or more | — | "Choose which controller is player 1, 2 and so on." | M3, unverified ([technical-needs.md](technical-needs.md#player-order-request)) | compositor |
 | Pair a controller `chevron_right` | Page, [feedback.md](feedback.md#bluetooth-pairing) | — | — | M5 | BlueZ |
 
-See [Controller pages](#controller-pages) for the controller page and button layout.
+See [Controller pages](#controller-pages) for the controller page, the controller test and button layout.
 
 ### Games
 
@@ -208,22 +213,20 @@ See [Storage](#storage). M3.
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
 | Language `chevron_right` | Page: one row per shipped translation, each written in itself, `check` on the right of the current one | English until first boot exists (M5), then the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
-| Time zone `chevron_right` | Page: regions, then cities with their current offset ("Paris · UTC+1"), the cities of the current language first | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
-| Date and time `chevron_right` | Page: the date and time editor specified in [first boot step 3](lifecycle.md#first-boot) | — | "The console has no network, so the clock is set here." | M3 | systemd-timedated `SetTime` |
+| Time zone `chevron_right` | Page: a list of regions, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
+| Date and time `chevron_right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "The console has no network, so the clock is set here." | M3 | systemd-timedated `SetTime` |
 | Time format | 24-hour, 12-hour | from the language | — | M3 | shell |
 
-Each page in this section returns to its row with B; choosing a row in a list page (language, time zone) applies it and returns. The interface changes language at once, without a restart.
+Each page in this section returns to its row with B. A list page (language, time zone regions and cities) opens with focus on the current value; choosing a language or a city applies it and returns to its row in this section. L2 and R2 jump by letter in the city lists, and in the language list when it is longer than one screen ([button grammar](navigation.md#button-grammar)). The interface changes language at once, without a restart.
 
 ### System
 
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
 | *Accessibility* (section) | | | | |
-| Interface size `chevron_right` | Opens [Display](#display) at its "Interface size" row; the setting lives only there | — | M1 | shell |
 | Reduced motion | Toggle, off | "Replaces slides with short fades." | M1 | shell |
 | *Software* (section) | | | | |
-| System update `chevron_right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one | "Update from a USB drive." | M2 | systemd-sysupdate |
-| Install on this device `chevron_right` † | Page, [lifecycle.md](lifecycle.md#installation) | shown when running from a USB drive | M2 | `hearth-install@` |
+| System update `chevron_right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one (it opens Applying while that update is applied), replaced by "Restart" once the update is ready | "Update from a USB drive." | M2 | systemd-sysupdate |
 | About `chevron_right` | [About](#about) | — | M1 | — |
 | *Reset* (section) | | | | |
 | Factory reset `chevron_right` | Page, [lifecycle.md](lifecycle.md#factory-reset), danger row | "Deletes games, saves and settings." | M2 | `/var` reset |
@@ -234,7 +237,16 @@ Pages of Settings > Controllers. T3. M1.
 
 ### Controller page
 
-Opened from a controller row. Heading "Controller <n> · Test buttons", in heading type. Content, top to bottom, start-aligned in the content column:
+Opened from a controller row. Heading "Controller <n>", in heading type. Rows, focus on the first:
+
+- "Test buttons" `chevron_right`: opens the [controller test](#controller-test).
+- "Forget this device" (danger row, icon `delete`; shown for a paired Bluetooth controller): opens [Forget a device](#forget-a-device).
+
+B returns to the controller row. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice. M5 for "Forget this device".
+
+### Controller test
+
+Opened from "Test buttons". Heading "Controller <n> · Test buttons", in heading type. Content, top to bottom, start-aligned in the content column:
 
 - A wrapping line of [ButtonGlyph](design-system.md#components) images, one for every button: D-pad up, down, left and right; A, B, X, Y; L, R, L3, R3; menu; view. Each is shown at rest in `bgElevated` with `textSecondary`, and lit (`focusFill`) while held.
 - Rows "L2" and "R2", each with a ProgressBar without percentage, `controlTrack` wide, and the value in percent in a `sliderValueWidth` box, right-aligned, in tabular figures.
@@ -244,13 +256,21 @@ Opened from a controller row. Heading "Controller <n> · Test buttons", in headi
 Description: "Press buttons and move the sticks: each value changes when the controller reports it."
 
 - Only events of this controller change the page; other controllers keep navigating.
-- B leaves (pressing it proves it works) and returns to the controller row. The hints are "HOME Menu" and "B Back", in that order (primary action last). For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
-- Controller disconnected while open: the page returns to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
-- Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until it is built the page is not shipped. The compositor grants raw input only while no game is open ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)): with a game open, a controller row has no chevron and opens nothing.
+- B leaves (pressing it proves it works) and returns to the controller page. The hints are "HOME Menu" and "B Back", in that order (primary action last). This is the one screen where HOME has a hint, because B may be the button under test. For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
+- Controller disconnected while open: the test and the controller page close ([opener gone](navigation.md#navigation-stack)), and the notice of [feedback.md](feedback.md#controllers) shows.
+- Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until it is built the page is not shipped. The compositor grants raw input only while no game is open ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)): with a game open, the controller page stays reachable and its "Test buttons" row is greyed ([controller page](#controller-page)).
+
+### Headphones page
+
+Opened from a paired headphones row in Settings > Sound. Heading: the device's name. One row, focused: "Forget this device" (danger, icon `delete`), which opens [Forget a device](#forget-a-device). B returns to the row. M5.
+
+### Forget a device
+
+T6 Dialog over the controller page or the headphones page. M5. Title "Forget <name>?", body "It will need to be paired again to be used.", buttons "Cancel" (focused) and "Forget" (label in `danger`). Forget removes the pairing and the trust (BlueZ `RemoveDevice`), closes the dialog and the device page, and returns to the list with focus by [stable focus](navigation.md#navigation-stack). B or Cancel returns to the page with the row focused.
 
 ### Change player order
 
-T4 Stage, status bar: controllers. Opened from the row "Change player order". Title "Change player order". Body: "Press A on the controller for player 1", then "Press A on the controller for player 2", and so on for each connected controller. The control group lists "Player 1", "Player 2" and so on, each with the name of the controller that took the slot once it has pressed A. After the last controller, the stage closes and returns to the row. Hints: B Back. B goes back to the row and keeps the previous order. Player numbers are otherwise those of [feedback.md](feedback.md#controllers).
+T4 Stage, status bar: controllers. Opened from the row "Change player order". Title "Change player order". Body: "Press A on the controller for player 1", then "Press A on the controller for player 2", and so on for each connected controller. The control group lists "Player 1", "Player 2" and so on, each with the name of the controller that took the slot once it has pressed A. A from each controller assigns it the next number. When every controller is assigned, the stage closes itself and returns to the row. Hints: B Back, A Assign. B goes back to the row and keeps the previous order. Player numbers are otherwise those of [feedback.md](feedback.md#controllers).
 
 ### Button layout
 
@@ -276,9 +296,9 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 | Row | Value | Action |
 |---|---|---|
-| Games `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game); description "Games, largest first. Choose one to remove it." |
+| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first" (A shows it as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([opener gone](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `chevron_right` ([Unavailable elements](navigation.md#within-a-screen)) |
 | Saves | size | read-only |
-| Saves without a game `chevron_right` † | "<n> saves · <size>" (shown when any) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete |
+| Saves without a game `chevron_right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |
 | Free space | size | read-only |
 | (usage bar) | "<used> used of <total>" and a [ProgressBar](design-system.md#components) without percentage for used space, under the last row, so the first row sits at the same y as the first navigation row | — |
@@ -303,9 +323,9 @@ Settings > System > About. T3. M1.
 Section "Legal information":
 
 - **Legal notices** `chevron_right`: a text page with Hearth's copyright, warranty disclaimer and the statement that product names belong to their owners and that Hearth is not affiliated with them. Text to be written by the project owner (unverified).
-- **Open-source licences** `chevron_right` (description "The licence text of each open-source component of the console."): a list of every component of the image, name left, licence identifier right ("Qt · LGPL-3.0-only"), alphabetical; L2 and R2 jump by letter. A opens the component's licence text.
+- **Open-source licences** `chevron_right` (description "The licence text of each open-source component of the console."): a list of every component of the image, name left, licence identifier right ("Qt · LGPL-3.0-only"), alphabetical; L2 and R2 jump by letter ([button grammar](navigation.md#button-grammar)). A opens the component's licence text.
 
-Paragraphs (descriptions, body text, text pages such as legal notices and a licence) are in body type and at most `readingWidth` wide, from the start of the content column; rows are not limited. Up and down scroll by one line with the [navigation repeat](interaction.md#navigation-repeat), L2 and R2 by a page; the scroll uses the spring tokens. Hints: B Back, the L2 and R2 glyphs "Page".
+Paragraphs (descriptions, body text, text pages such as legal notices and a licence) are in body type and at most `readingWidth` wide, from the start of the content column; rows are not limited. Up and down scroll by one line with the [navigation repeat](interaction.md#navigation-repeat), L2 and R2 by a page ([button grammar](navigation.md#button-grammar)); the scroll uses the spring tokens. Hints: B Back, the L2 and R2 glyphs "Page" (together one hint).
 
 The licence list names components, emulator cores included, by their project names. This is a legal obligation and one of the deliberate exceptions to checklist item 26 ([experience.md](experience.md#principles)); it is reachable only from About.
 

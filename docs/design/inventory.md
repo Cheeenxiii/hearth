@@ -8,12 +8,12 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Power on to the first screen (firmware's picture or dark, then flat `bgBase`, then the boot scene) | Boot scene | [lifecycle.md](lifecycle.md#boot) | M0 |
 | Boot after an update, boot of the previous version after a failed update | Boot scene, notice | [lifecycle.md](lifecycle.md#boot) | M2 |
 | First boot: language, controller, date and time, display, first games | T4 Stage | [lifecycle.md](lifecycle.md#first-boot) | M5 |
-| Sleep (power key, menu, idle timer) and wake | Black, then the previous screen | [lifecycle.md](lifecycle.md#sleep-and-wake) | M1 |
+| Sleep (power key, menu, idle timer) and wake | Black, then the place that was there | [lifecycle.md](lifecycle.md#sleep-and-wake) | M1 |
 | Screen dimming and screen off when idle | Dimmed screen | [lifecycle.md](lifecycle.md#idle) | M1 |
 | Power menu (Sleep, Restart, Power off) | T6 Dialog | [lifecycle.md](lifecycle.md#power-menu) | M1 |
 | Power off and restart, with a game running | Boot scene, kept until the session stops | [lifecycle.md](lifecycle.md#power-off-and-restart) | M1 |
 | Forced power off (long press) | none | [lifecycle.md](lifecycle.md#power-off-and-restart) | M1 |
-| System update from USB: found, confirm, apply, restart | T4 Stage, T6 Dialog | [lifecycle.md](lifecycle.md#update) | M2 |
+| System update from USB: found, apply, ready, stopped | T4 Stage | [lifecycle.md](lifecycle.md#update) | M2 |
 | Factory reset | T4 Stage, T6 Dialog | [lifecycle.md](lifecycle.md#factory-reset) | M2 |
 | Installation to an internal disk | T4 Stage | [lifecycle.md](lifecycle.md#installation) | M2 |
 | Shell restarted after a crash | none visible | [experience.md](experience.md#states-and-transitions) | M1 |
@@ -26,21 +26,21 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Controller connected, disconnected, low battery, player numbers | Notice | [feedback.md](feedback.md#controllers) | M1 |
 | No controller connected | No-controller layer over the current screen ([templates.md](templates.md#layers)) | [feedback.md](feedback.md#no-controller) | M1 |
 | Controller lost during a game | Notice, HOME menu and T6 Dialog | [feedback.md](feedback.md#controllers) | M1 |
-| Bluetooth pairing | T3 List, T4 Stage | [feedback.md](feedback.md#bluetooth-pairing) | M5 |
+| Bluetooth pairing, forgetting a paired device | T3 List, T4 Stage, T6 Dialog | [feedback.md](feedback.md#bluetooth-pairing) | M5 |
 | Display connected or disconnected | Notice | [feedback.md](feedback.md#displays) | M0, M4 |
 | USB drive inserted or removed | Notice | [feedback.md](feedback.md#usb-drives) | M3 |
 | Storage almost full, full | Notice, T4 Stage | [feedback.md](feedback.md#storage) | M3 |
 | Game errors: crash, unreadable, display, start failure | Notice | [experience.md](experience.md#notices) | M1 |
 | Notice priority, queueing and while a game runs | Notice | [feedback.md](feedback.md#notice-rules) | M1 |
 | **Content and settings** | | | |
-| Home, library, launch, HOME menu (volume, brightness, game, power) | T1, T2, T5 | [experience.md](experience.md) | M1, M3 |
+| Home (12 slots: games then empty slots; past 12 games, the Library tile), library, launch, HOME menu (volume, brightness, game, power) | T1, T2, T5 | [experience.md](experience.md) | M1, M3 |
 | Game options, sort and filter | T5 Panel | [content.md](content.md#game-options) | M1, M3 |
 | Game details | T3 List | [content.md](content.md#game-details) | M3 |
 | Favourites | T5 Panel action | [content.md](content.md#game-options) | M3 |
 | Import from USB: detect, choose, copy, done, rejected files | T4 Stage, notice | [content.md](content.md#import) | M3 |
 | Remove a game | T6 Dialog | [content.md](content.md#remove-a-game) | M3 |
 | Settings: every section and page | T3 List | [content.md](content.md#settings) | M1 to M5 |
-| Controller test and button layout | T3 List | [content.md](content.md#controller-pages) | M1 |
+| Controller page, controller test, forget a device and button layout | T3 List, T6 Dialog | [content.md](content.md#controller-pages) | M1 |
 | Change player order | T4 Stage | [content.md](content.md#change-player-order) | M3 |
 | Storage usage | T3 List | [content.md](content.md#storage) | M3 |
 | About and legal notices | T3 List | [content.md](content.md#about) | M1 |
