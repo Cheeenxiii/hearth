@@ -63,7 +63,7 @@ The record is then cleared. The notice appears on whatever screen is first (home
 
 Details:
 
-- **Step 2, no controller.** If no controller is connected, the [no-controller state](feedback.md#no-controller) shows over the step, as over every screen, with its text "Connect a controller with a cable, or put a wireless one in pairing mode." While it shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When a controller connects, the state closes and the step shows its rows.
+- **Step 2, no controller.** If no gamepad and no keyboard is connected, the [no-controller state](feedback.md#no-controller) shows over the step, with its text "Connect a controller with a cable, or put a wireless one in pairing mode." While it shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When a controller or a keyboard connects, the state closes and the step shows its rows.
 - **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it replaces the rows with the list of zones, ordered by offset then city, focus on the zone matching the language's main country; A chooses and returns to the rows, B returns without change. L2 and R2 jump by offset.
 - **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn in `textOnFocus` fill with `focusFill` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing. Hints while editing: the vertical D-pad glyph "Adjust", B "Cancel", A "Keep". The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
 - **Step 4.** A on a size applies it at once to every output, focus stays on that row. It sets the same value as [Settings > Display > Interface size](content.md#display), which owns it.
@@ -71,7 +71,7 @@ Details:
 
 **Back.** Previous step; nothing on the first shown step (boundary sound). Inside the time zone list or a field being edited, B leaves that first.
 
-**HOME.** The [HOME menu](experience.md#the-home-menu): Volume, Brightness and Power, with no game section. Its power menu has no Sleep (Restart, Power off, focus on Power off); no game can be open, so it has no warning body. The HOME menu has no "Console" header there, since no game entries are above it.
+**HOME.** The [HOME menu](experience.md#the-home-menu): Volume, Brightness and Power, with no game section. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body. The HOME menu has no "Console" header there, since no game entries are above it.
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
@@ -140,10 +140,10 @@ A notice that appears while dimmed or off does not wake the screen. Battery crit
 | Part | Text |
 |---|---|
 | Title | "Power" |
-| Rows | "Sleep" (`bedtime`, focused), "Restart" (`restart_alt`), "Power off" (`power_settings_new`). Without sleep: "Restart", "Power off" (focused) |
+| Rows | "Sleep" (`bedtime`, focused), "Restart" (`restart_alt`), "Power off" (`power_settings_new`). Without sleep: "Restart" (focused), "Power off" |
 | Warning, a game open (paused or suspended) | A caption line under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
 
-Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot), focus starts on "Power off". No second confirmation: the warning shows when something would be lost.
+Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
 **Back.** Closes the menu; focus returns to the Power entry of the HOME menu. **HOME.** Closes the menu and the HOME menu under it; the game is resumed when it was in the foreground, otherwise the screen under the HOME menu returns.
 
@@ -240,7 +240,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 ## Installation
 
-**Preparing and booting the drive.** The installer drive is prepared on a computer, outside the console: the one exception to [principle 7](experience.md#principles). The console boots from it with the firmware's own boot key, which belongs to the firmware and not to Hearth, so the documentation of each supported device names its key (there is no in-house hardware profile format, [ADR 0009](../adr/0009-inputplumber-and-standard-hardware-knowledge.md)). Steam Deck: hold Volume down and press Power to open the firmware's boot manager, then choose the drive (unverified: Valve's support pages [SteamOS Installation and Repair](https://help.steampowered.com/en/faqs/view/65B4-2AA3-5F37-4227) and [SteamOS Recovery and Troubleshooting](https://help.steampowered.com/en/faqs/view/1B71-EDF2-EB6D-2BB3) describe booting the recovery image, but their text could not be retrieved when this was written, so the combination is not confirmed against a Valve source). Once the installer runs, a controller is enough.
+**Preparing and booting the drive.** The installer drive is prepared on a computer, outside the console: exception (a) of [principle 7](experience.md#principles). The console boots from it with the firmware's own boot key, which belongs to the firmware and not to Hearth (exception (b) of [principle 7](experience.md#principles)), so the documentation of each supported device names its key (there is no in-house hardware profile format, [ADR 0009](../adr/0009-inputplumber-and-standard-hardware-knowledge.md)). Steam Deck: hold Volume down and press Power to open the firmware's boot manager, then choose the drive (unverified: not confirmed against Valve's documentation). Once the installer runs, a controller is enough.
 
 **Trigger.** The console booted from a removable drive: the boot partition (`LoaderDevicePartUUID`) belongs to a drive that udisks2 reports as removable. The USB image is an installer only; it does not offer play. With no controller connected, the [no-controller state](feedback.md#no-controller) shows over the installer, whatever its state.
 
@@ -261,7 +261,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 
-**Back.** Choose: back to Language. Installing: no way back, by design: B does nothing, no hint shows, and writing is never interrupted by a press. Done and Failed focus their first button. **HOME.** The HOME menu without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
+**Back.** Choose: back to Language. Installing: no way back: B does nothing, no hint shows, and writing is never interrupted by a press. Done and Failed focus their first button. **HOME.** The HOME menu without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
 
 **Idle.** Dimming and screen off apply; sleep is blocked while Installing.
 
@@ -282,13 +282,13 @@ While a game is being played, the recovery client shows nothing and the player k
 | Failure | Title "The console couldn't start". Body "Restart it. If this keeps happening, a factory reset erases all data and may fix it." | Y "Factory reset", A "Restart" |
 | Confirm | Title "Erase everything?". Body "Games, saves and settings will be deleted. This can't be undone." | B "Cancel", Y "Erase" |
 
-The wordmark moves up by half the text block's height so wordmark and text together are centred. A restarts through logind. Y on Failure shows Confirm; Y on Confirm requests the factory reset and restarts; B returns to Failure. The erase needs two presses of Y, never A, so repeated presses of A cannot erase anything. Once the screen is shown, HOME, the power key's short press and every other action do nothing; the long press powers off, the documented fallback. No sound.
+The wordmark moves up by half the text block's height so wordmark and text together are centred. A restarts through logind. Y on Failure shows Confirm; Y on Confirm requests the factory reset and restarts; B returns to Failure. The erase needs two presses of Y, never A, so repeated presses of A cannot erase anything. Once the screen is shown, HOME, the power key's short press and every other action do nothing; the long press powers off (exception (c) of [principle 7](experience.md#principles)). No sound.
 
-**Controllers on the failure screen.** The screen answers any controller that connects: paired controllers reconnect by themselves (they are trusted in BlueZ, which runs without the shell), and a wired one answers as it is plugged in. The recovery client registers no pairing agent and shows no [no-controller state](feedback.md#no-controller), so a controller that was never paired cannot be paired here; the power long press is the way out then. The screen keeps A, Y and B for the confirm, restart and erase actions above.
+**Controllers on the failure screen.** The screen answers any controller that connects: paired controllers reconnect by themselves (they are trusted in BlueZ, which runs without the shell), and a wired one answers as it is plugged in. The recovery client registers no pairing agent and shows no [no-controller state](feedback.md#no-controller), so a controller that was never paired cannot be paired here; the power long press is the way out then (exception (c) of [principle 7](experience.md#principles)). The screen's mapping is A Restart, Y Factory reset, B Cancel.
 
 **2. A new version cannot start** (M2). Handled by the boot trial ([Boot](#boot)): restarts, then the previous version and its notice.
 
-**3. No session can run.** When the session cannot run (the compositor or the recovery client cannot start within their limits), Plymouth shows flat `bgBase` and one sentence, without the wordmark: "The console couldn't start. Hold the power button to turn it off." The sentence is in English whatever the interface language, because choosing a translation would need a program running as root ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). No input other than the power key is read: this is the one power-key-only case of the product, since no program that reads a controller can run, and the sentence names the power button for that reason.
+**3. No session can run.** When the session cannot run (the compositor or the recovery client cannot start within their limits), Plymouth shows flat `bgBase` and one sentence, without the wordmark: "The console couldn't start. Hold the power button to turn it off." The sentence is in English whatever the interface language, because choosing a translation would need a program running as root ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). No input other than the power key is read: this is exception (c) of [principle 7](experience.md#principles), since no program that reads a controller can run, and the sentence names the power button for that reason.
 
 **Two screens.** Case 1: failure screen on the primary output, boot scene on the others. Case 3: the sentence on every output.
 

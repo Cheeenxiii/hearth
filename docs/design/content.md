@@ -1,13 +1,13 @@
 # Content and settings
 
-Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 ("1.4 GB", "384 KB"). Durations are written in hours and minutes with a space around the unit, the minutes after an hour in two digits: "12 h 40 min", "1 h 02 min", and "47 min" under an hour,. This is the only duration format in the interface. In a string, ">" between names of a settings path ("Settings > Display") is drawn as an inline `chevron_right` icon. Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one.
+Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 ("1.4 GB", "384 KB"). Durations are written in hours and minutes with a space around the unit, the minutes after an hour in two digits: "12 h 40 min", "1 h 02 min", and "47 min" under an hour. This is the only duration format in the interface. In a string, ">" between names of a settings path ("Settings > Display") is drawn as an inline `chevron_right` icon. Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one. Where a date is the subject of a header, it is written in full with the weekday: "Monday 21 December".
 
 Shared rules:
 
 - **Settings pages.** A row ending with `chevron_right` opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type at `contentTop`, its rows from `contentTop` + `headingLine` + `space4`. B returns to the row that opened it. HOME opens the HOME menu from every screen in this document ([interaction.md](interaction.md#back-and-home)), the controller test included (HOME is not tested; see [Controller page](#controller-page)).
 - **Read-only rows** (a label and a value) are not focusable. A column whose rows are all read-only keeps focus in the navigation column; right does nothing there and plays the boundary sound.
 - **Unavailable rows are hidden**, never disabled ([templates.md](templates.md#rules)): a row exists only when its value or action applies on this device (no audio output choice with a single output, no Brightness row in the HOME menu without a backlight).
-- **Lists** longer than the column scroll as in [interaction.md](interaction.md#focus); no scrollbar in T3 and T4, except the import list, which shows a scroll indicator inside the right margin. A list that scrolls under the panel's hints or the hint bar (sort and filter, the import list) has a `panelFade` fade above that area.
+- **Lists** longer than the column scroll as in [interaction.md](interaction.md#focus); no scrollbar in T3 and T4, except the import list, which shows the [ScrollIndicator](design-system.md#components). A list that scrolls under the panel's hints or the hint bar (sort and filter, the import list) has a `panelFade` fade above that area. A panel scrolls by whole rows ([Panel](design-system.md#components)).
 
 ## Game options
 
@@ -244,11 +244,10 @@ Opened from a controller row. Heading "Controller <n> · Test buttons", in headi
 Description: "Press buttons and move the sticks: each value changes when the controller reports it."
 
 - Only events of this controller change the page; other controllers keep navigating.
-- B leaves (pressing it proves it works) and returns to the controller row. The hints are "HOME Menu" and "B Back". HOME opens the HOME menu; for a controller whose B does not work, HOME is the second way out: the HOME menu, then its Home entry (or B on the menu), so the page never traps a controller. Every other button only lights its glyph.
+- B leaves (pressing it proves it works) and returns to the controller row. The hints are "HOME Menu" and "B Back", in that order (primary action last). For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
 - Controller disconnected while open: the page returns to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
 - Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until then the page is not shipped.
 
-Hints: B Back, and HOME "Menu" (the HOME glyph with the label "Menu"), so the second way out is on screen.
 
 ### Change player order
 
