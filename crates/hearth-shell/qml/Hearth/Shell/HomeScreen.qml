@@ -66,13 +66,6 @@ Rectangle {
         metrics: metrics
         trailingHidden: root.shell.notices.length > 0
 
-        // T1 has no title: the controllers stand in its place.
-        ControllerStatus {
-            visible: !root.shell.libraryOpen && root.shell.players.length > 0
-            metrics: metrics
-            players: root.shell.players
-        }
-
         UiText {
             visible: root.shell.libraryOpen
             metrics: metrics
@@ -88,6 +81,16 @@ Rectangle {
             color: Tokens.textTertiary
             text: Strings.gameCount(root.shell.rowCount())
         }
+    }
+
+    ControllerStatus {
+        visible: !root.shell.libraryOpen && root.shell.players.length > 0
+        anchors.left: parent.left
+        anchors.leftMargin: metrics.marginX
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: metrics.marginBottom
+        metrics: metrics
+        players: root.shell.players
     }
 
     HintBar {

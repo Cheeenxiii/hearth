@@ -104,6 +104,7 @@ QtObject {
     readonly property real bootMessageWidth: 960 * unit
     readonly property real dialogArt: 120 * unit
     readonly property real panelArt: 96 * unit
+    readonly property real rowArt: 56 * unit
     readonly property real jumpLetter: 160 * unit
     readonly property real boundaryNudge: 8 * unit
     readonly property real panelSlide: 24 * unit

@@ -261,6 +261,7 @@ impl Session<'_> {
         let layout = Home::new(&home);
         failures.extend(layout.check_row(&home, 0, tiles));
         failures.extend(layout.check_slots(&home, 0, tiles, in_row, library_tile));
+        failures.extend(layout.check_title(&home, 0, tiles, in_row > 0));
         failures.extend(layout.check_system_row_empty(&home));
         failures.extend(layout.check_controllers(&home));
         let mut contract = ServiceContract::default();
@@ -280,6 +281,8 @@ impl Session<'_> {
         )?;
         failures.extend(layout.check_row(&scrolled, tiles - 1, tiles));
         failures.extend(layout.check_slots(&scrolled, tiles - 1, tiles, in_row, library_tile));
+        let titled = library_tile || in_row == tiles;
+        failures.extend(layout.check_title(&scrolled, tiles - 1, tiles, titled));
 
         if library_tile {
             press(plumber, "ui_accept")?;

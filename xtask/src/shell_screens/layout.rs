@@ -26,6 +26,8 @@ const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 const MARGIN_X: f64 = 64.0;
 /// `marginTop`.
 const MARGIN_TOP: f64 = 40.0;
+/// `marginBottom`.
+const MARGIN_BOTTOM: f64 = 36.0;
 /// `statusBarHeight`.
 const STATUS_BAR_HEIGHT: f64 = 52.0;
 /// `homeTile`.
@@ -47,9 +49,11 @@ const FOCUS_RING_WIDTH: f64 = 5.0;
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
 /// Slots of the recent row: experience.md, "Home".
 pub const ROW_SLOTS: usize = 12;
-/// `space2`: the gaps of the controllers in the status bar, which the
-/// design leaves to `ControllerStatus.qml`.
+/// `space2`: the gaps between the controllers icon and the player dots, which
+/// the design leaves to `ControllerStatus.qml`.
 const SPACE2: f64 = 8.0;
+/// `space3`: from the title of the focused tile to its focus ring.
+const SPACE3: f64 = 16.0;
 /// `space4`: from a system button to the label under it (design-system.md,
 /// "Components", SystemButton).
 const SPACE4: f64 = 24.0;
@@ -92,7 +96,7 @@ const GAME_QUARTERS: [[u8; 3]; 4] = [
     [0xff, 0xff, 0xff],
 ];
 
-/// The stand-in controllers, each a player dot in the status bar.
+/// The stand-in controllers, each a player dot at the bottom left.
 const CONTROLLERS: usize = 2;
 
 /// Pixels inside an edge where a sample no longer touches its antialiasing.
@@ -311,6 +315,34 @@ impl Home {
         failures
     }
 
+    /// The title over the focused tile, `space3` above its ring: drawn when
+    /// `titled`, and nothing there on an empty slot.
+    pub fn check_title(
+        &self,
+        frame: &Frame,
+        focus: usize,
+        tiles: usize,
+        titled: bool,
+    ) -> Vec<String> {
+        let left = self.tile_left(focus, self.first(focus, tiles));
+        let ring = self.row_middle() - self.px(HOME_TILE / 2.0 + FOCUS_GAP + FOCUS_RING_WIDTH);
+        let bottom = ring - self.px(SPACE3);
+        let drawn = frame.draws_in(
+            left,
+            bottom - self.px(LABEL_LINE),
+            left + self.px(HOME_TILE),
+            bottom,
+        );
+        if drawn == titled {
+            Vec::new()
+        } else {
+            vec![format!(
+                "{} title over the focused tile {focus}",
+                if drawn { "a" } else { "no" }
+            )]
+        }
+    }
+
     /// The system row has no button until Import and Settings have their
     /// screens: nothing is drawn where its buttons and their labels go.
     pub fn check_system_row_empty(&self, frame: &Frame) -> Vec<String> {
@@ -325,21 +357,27 @@ impl Home {
         }
     }
 
-    /// The controllers stand at the left of the status bar: the controller
-    /// icon, then one player dot for each stand-in controller, and no more.
+    /// The controllers stand at the bottom left: the controller icon, then
+    /// one player dot for each stand-in controller, and no more. The left of
+    /// the status bar is empty.
     pub fn check_controllers(&self, frame: &Frame) -> Vec<String> {
-        let top = self.px(MARGIN_TOP);
         let left = self.px(MARGIN_X);
+        let bottom = self.height - self.px(MARGIN_BOTTOM);
+        let top = bottom - self.px(ICON_SIZE);
         let mut failures = Vec::new();
-        if !frame.draws_in(
-            left,
-            top,
-            left + self.px(ICON_SIZE),
-            top + self.px(STATUS_BAR_HEIGHT),
-        ) {
-            failures.push("no controller icon at the left of the status bar".to_owned());
+        if !frame.draws_in(left, top, left + self.px(ICON_SIZE), bottom) {
+            failures.push("no controller icon at the bottom left".to_owned());
         }
-        let middle = top + self.px(STATUS_BAR_HEIGHT) / 2.0;
+        let bar = self.px(MARGIN_TOP);
+        if frame.draws_in(
+            left,
+            bar,
+            self.width / 2.0,
+            bar + self.px(STATUS_BAR_HEIGHT),
+        ) {
+            failures.push("the left of the status bar draws something".to_owned());
+        }
+        let middle = (top + bottom) / 2.0;
         for dot in 0..=CONTROLLERS {
             let dot_left = left + self.px(ICON_SIZE + SPACE2 + dot as f64 * (PLAYER_DOT + SPACE2));
             // Left of the number, inside the dot.

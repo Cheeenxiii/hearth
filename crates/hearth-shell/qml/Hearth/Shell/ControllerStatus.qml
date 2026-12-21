@@ -4,8 +4,8 @@ import QtQuick
 import QtQuick.Layouts
 import Hearth.Design
 
-// The left of the status bar on screens without a title: one controller
-// icon, then the dot of each player, in order.
+// The connected controllers: one controller icon, then the dot of each
+// player, in order.
 RowLayout {
     id: root
 
