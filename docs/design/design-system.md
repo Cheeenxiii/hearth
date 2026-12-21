@@ -18,7 +18,7 @@ Dark only, and neutral: a console is used in dim rooms and next to game art, so 
 | `bgRaised` | `#18191c` | Large surfaces on the background |
 | `bgElevated` | `#222428` | Dialogs, notices, system buttons at rest, selected navigation row |
 | `bgOverlay` | `#18191c`, opaque | The HOME menu and other panels |
-| `scrim` | `#000000` at 60 % | Drawn by the shell behind dialogs and behind the panels it opens itself (game options, sort and filter); the HOME menu is dimmed under by the compositor with `scrimLight` instead. The scrim and the surface colours alone separate a layer from what is under it: nothing in Hearth casts a shadow |
+| `scrim` | `#000000` at 60 % | Drawn by the shell behind dialogs and behind the panels it opens itself (game options, sort and filter); under the HOME menu the compositor dims with `scrimLight` instead, and under the no-controller state it dims with `scrim` ([technical need](technical-needs.md#overlay-dim-level)). The scrim and the surface colours alone separate a layer from what is under it: nothing in Hearth casts a shadow |
 | `scrimLight` | `#000000` at 30 % | The lighter dim the compositor draws over every output under the HOME menu, so that the paused game stays recognisable |
 | `stroke`, `strokeStrong` | white at 8 %, 16 % | Outlines, the T3 divider, slider tracks |
 | `textPrimary` | `#f2f3f5` | Text |
@@ -145,7 +145,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 
 ## Icons
 
-Material Symbols Rounded, weight 400, unfilled, grade 0, at `iconSize` (`iconRow` in a Row) and in the colour of the text beside them. Icons mark navigation entries (leading icon of a [Row](#components) at `iconRow`), device rows, the system row, the status bar and status in notices. They are never decorative: no icon on a value row, a heading or body text. The shell refers to an icon by its Material Symbols name:
+Material Symbols Rounded, weight 400, unfilled, grade 0, at `iconSize` (`iconRow` in a Row) and in the colour of the text beside them. Icons mark navigation entries (leading icon of a [Row](#components) at `iconRow`), device rows, the system row, Home's bottom left (controllers and display mode), the HOME menu's bottom row (display mode), the status bar and status in notices. They are never decorative: no icon on a value row, a heading or body text. The shell refers to an icon by its Material Symbols name:
 
 | Use | Name |
 |---|---|
@@ -162,7 +162,7 @@ Material Symbols Rounded, weight 400, unfilled, grade 0, at `iconSize` (`iconRow
 | HOME menu: Close game | `close` |
 | HOME menu: Sleep | `bedtime` |
 | HOME menu: Power | `power_settings_new` |
-| Power menu: Restart, Power off | `restart_alt`, `power_settings_new` |
+| Power menu: Sleep, Restart, Power off | `bedtime`, `restart_alt`, `power_settings_new` |
 | Game options: Favourite, Game details, Remove game | `star`, `info`, `delete` |
 | Settings > Language and region | `language` |
 | Battery (level steps), low, charging | `battery_0_bar` to `battery_full`, `battery_alert`, `battery_charging_full` |

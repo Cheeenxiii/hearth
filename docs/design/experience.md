@@ -20,7 +20,7 @@
    | Interface size, screen off, sleep after, game picture, screen arrangement | Settings > Display |
    | Language, time zone, date and time, time format | Settings > Language and region |
    | Controllers: pairing, player order, test, button layout, vibration | Settings > Controllers |
-   | Power actions (sleep, restart, power off) | HOME menu (Sleep, and Power, whose menu lists Restart and Power off), and the power key; dialogs that ask for one in context (critical battery, installer, end of an update or reset) keep their own buttons |
+   | Power actions (sleep, restart, power off) | HOME menu (Sleep, and Power, whose menu lists Sleep, Restart and Power off), and the power key; dialogs that ask for one in context (critical battery, installer, end of an update or reset) keep their own buttons |
    | Screen layout of an open two-screen game | HOME menu |
    | Favourite | Game options panel |
    | Sort | Sort and filter panel |
@@ -54,7 +54,7 @@ Notices (errors, controllers, battery) never take focus; see [Notices](#notices)
 From top to bottom, on every output size:
 
 - **Status area**, top right, left to right: the Wi-Fi icon, shown only while the console is connected to a network (the image has no network stack until its first online feature, [ADR 0020](../adr/0020-offline-first-and-player-engines.md)), then the battery (hidden on devices without one) and the time. No date appears on Home. Home has no title or controllers at the top left.
-- **Title of the focused tile**: a small title, one line in label type (ellipsis at the tile's width), left-aligned with the focused tile and `space2` above it; it follows the focus and cross-fades in `durationFast`. The Library tile reads "Library"; an empty slot has no title. There is no hero and no context line: play time and last played are in the [game options panel](content.md#game-options) (≡ on the game). It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
+- **Title of the focused tile**: a small title, one line in label type (ellipsis at the tile's width), left-aligned with the focused tile and `space2` above it; it shows only while a game tile or the Library tile, which reads "Library", has focus, and is hidden on empty slots and on the system row. It follows the focus and cross-fades in `durationFast`. There is no hero and no context line: play time and last played are in the [game options panel](content.md#game-options) (≡ on the game). It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
 - **Recent row**: every game when the console holds 12 or fewer, with no Library tile; past 12, the 12 most recent, then the Library tile with the game count, which opens the [library](#library). Order: the suspended game first, with a "Paused" badge, then by most recent activity: the last play, or for a game never played the time it was added, so a game just imported comes first. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
 - **Empty slots**: the row always has 12 slots. Slots without a game are drawn empty ([EmptySlot](design-system.md#components)) after the last game, so the row keeps its place and length with 0, 3 or 12 games. Focus rests on an empty slot as on a tile, with the same focus ring, and moves through the empty slots to the row's end, the row scrolling with it; nothing acts there: A and ≡ do nothing, with no hint and no feedback sound (as observed on the Switch by the project owner), and no title shows. With no game, focus starts on the first slot ([Focus on entry](navigation.md#focus-on-entry)); a removed game leaves focus where [stable focus](navigation.md#navigation-stack) puts it, on a slot when no game follows.
 - **System row**: round buttons, centred in one container: Import (from M3), Settings. The focused button shows its label beneath. The library has no button: the Library tile is its one way in.
@@ -101,7 +101,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
    | Sleep, icon `bedtime` | Requests sleep ([lifecycle.md](lifecycle.md#sleep-and-wake)) | Where the device can sleep, and not while a write is in progress |
    | Volume | Level row, icon `volume_up` (`volume_off` when muted), left and right in 5 % steps | Always |
    | Brightness | Level row, icon `brightness_medium`, left and right in 5 % steps | Only on an output with a backlight |
-   | Screen | A value row with no icon, whose value shows as text: left and right cycle External, This screen, Both ([multi-screen.md](multi-screen.md#display-modes)) | `screen-choice`: an external display is connected, the device has a built-in panel and its lid is open |
+   | Screen | A value row with no icon, whose value shows as text: left and right cycle External, This screen, Both, with no repeat while held; the value applies once it has rested for 1 s ([multi-screen.md](multi-screen.md#display-modes)) | `screen-choice`: an external display is connected, the device has a built-in panel and its lid is open |
    | Resume (focused first when a game is open), icon `play_arrow` | Back to the game | A game is open |
    | Home, icon `home` | Clears the stack to Home: home's recent row shows, with an open game left suspended and first | The menu is not over Home (`Home Recent`), whichever row is focused and whether a game is open or not; never during a launch, first boot or the installer ([navigation.md](navigation.md#ways-back-and-exceptions)) |
    | Screen layout, icon `vertical_split` | A value row: left and right cycle the layouts of [multi-screen.md](multi-screen.md#one-output) (M4) | A two-screen game is open |
@@ -205,7 +205,7 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | HOME menu, over another screen | Resume | Playing | `show_game`; on `foreground`: thaw, `Resume()`, unmap menu |
 | HOME menu | Close game | Confirm (close), over the menu | |
 | HOME menu | Sleep | Asleep, after logind answers; the menu stays until then, and a game under it stays paused ([Sleep and wake](lifecycle.md#sleep-and-wake)) | request sleep |
-| HOME menu | Power | Power menu, a T6 Dialog (Restart, Power off), over the menu, which stays on Power drawn unfocused | |
+| HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |
 | HOME menu, over another screen | B, HOME, `quick` | the screen it opened from | unmap menu |
 | Home, Library, Settings, First boot, and panels and dialogs over them | HOME or `quick` | HOME menu over the screen | map menu |
 | Any screen or layer, Playing included | power key, short press | as [System events](navigation.md#system-events) states | |
