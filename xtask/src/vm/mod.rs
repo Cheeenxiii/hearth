@@ -77,8 +77,8 @@ pub struct Args {
     /// Scenario that decides whether the run passes.
     #[arg(long, value_enum, default_value_t = Scenario::Boot)]
     scenario: Scenario,
-    /// Directory shared read-only with the guest; the games and controller scenarios
-    /// need their test programs in it, built for the image.
+    /// Directory shared read-only with the guest; the scenarios that use a
+    /// gamepad or check game units need their files in it, built for the image.
     #[arg(long, value_name = "DIR")]
     payload: Option<PathBuf>,
     /// Seconds to wait for the scenario [default: 120 with KVM, 600 without]
@@ -532,7 +532,10 @@ fn watch(
             files.append(&record)?;
             observations.record(&record.entry);
             if let Some(name) = scenario::capture_request(&record.entry) {
-                capture(name)?;
+                if let Err(err) = capture(name) {
+                    let reason = format!("no picture of {name}: {err:#}");
+                    return Ok((Verdict::Failed(reason), observations));
+                }
             }
             match scenario::evaluate(scenario, outputs, &observations) {
                 Verdict::Passed => {

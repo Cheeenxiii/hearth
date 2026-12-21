@@ -411,7 +411,7 @@ fn done_counts(counts: &str) -> Option<(u32, u32, u32)> {
 }
 
 impl Observations {
-    /// Takes note of `entry` if it reports a compositor first frame or core dump.
+    /// Takes note of `entry` if it reports an event that a scenario depends on.
     pub fn record(&mut self, entry: &Entry) {
         if self.play.record(entry) {
             return;
@@ -524,6 +524,10 @@ pub enum Verdict {
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
+/// - Play, round trips and shell killed pass once the session is up, one game was launched
+///   in one game host process, the gamepad's drive is done and the game was resumed as
+///   often as the scenario goes home; the shell starts twice in shell killed. They fail if
+///   the drive or a game unit fails, or the game host exits during play.
 ///
 /// All fail on a first frame on an output the VM does not have or at the wrong size.
 /// A passing verdict holds only for the entries seen so far: the caller keeps watching

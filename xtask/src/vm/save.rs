@@ -1,6 +1,6 @@
 //! The test ROM's save, exported from the guest as it powers off. It proves what the
-//! journal cannot: that the game ran, that the gamepad reached it, and that its save
-//! is on the disk.
+//! journal cannot: that the game ran, that the gamepad reached it, and that it wrote its
+//! save.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,9 +17,9 @@ const BOOTS: usize = 4;
 const SECONDS: usize = 8;
 const PRESSES: usize = 12;
 
-/// Length of `tests/gamepad/recordings/play.rec`, which presses more than one button per
-/// second.
+/// Length of `tests/gamepad/recordings/play.rec`, and the buttons it presses.
 const RECORDING_SECONDS: u32 = 27;
+const RECORDING_PRESSES: u32 = 42;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Save {
@@ -63,9 +63,9 @@ impl Save {
             .with_context(|| format!("{} holds no save of the test ROM", game.display()))
     }
 
-    /// Checks that the game started once and was played for `played` seconds: it ran for
-    /// nine tenths of them at least, which leaves room for a slow virtual machine, and
-    /// saw a press per second.
+    /// Checks that the game started once and was played with the recording for `played`
+    /// seconds. It must have run for nine tenths of them and seen nine tenths of the
+    /// presses, which leaves room for a slow virtual machine.
     fn check(&self, played: u32) -> Result<()> {
         if self.boots != 1 {
             bail!("the game started {} times, expected once", self.boots);
@@ -73,11 +73,9 @@ impl Save {
         if self.seconds < played * 9 / 10 {
             bail!("the game ran for {}s of {played}s of play", self.seconds);
         }
-        if self.presses < played {
-            bail!(
-                "the game saw {} button presses in {played}s of play",
-                self.presses
-            );
+        let presses = played * RECORDING_PRESSES / RECORDING_SECONDS;
+        if self.presses < presses * 9 / 10 {
+            bail!("the game saw {} of {presses} button presses", self.presses);
         }
         Ok(())
     }
@@ -135,7 +133,24 @@ mod tests {
         assert!(check(1, 597, 930).is_ok());
         assert!(check(2, 597, 930).is_err());
         assert!(check(1, 300, 930).is_err());
-        assert!(check(1, 597, 0).is_err());
+        assert!(check(1, 597, 600).is_err());
+    }
+
+    #[test]
+    fn the_recording_has_the_length_and_presses_expected_of_it() -> Result<()> {
+        let recording = include_str!("../../../tests/gamepad/recordings/play.rec");
+        let (mut milliseconds, mut presses) = (0, 0);
+        for line in recording.lines().filter(|line| !line.starts_with('#')) {
+            let [delay, control, value] = line.split(' ').collect::<Vec<_>>()[..] else {
+                bail!("unexpected line {line:?}");
+            };
+            milliseconds += delay.parse::<u32>()?;
+            let button = control.starts_with("BTN_") || control.starts_with("ABS_HAT0");
+            presses += u32::from(button && value != "0");
+        }
+        assert_eq!(milliseconds, RECORDING_SECONDS * 1000);
+        assert_eq!(presses, RECORDING_PRESSES);
+        Ok(())
     }
 
     #[test]
