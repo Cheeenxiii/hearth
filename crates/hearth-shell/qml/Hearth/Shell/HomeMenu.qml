@@ -129,6 +129,8 @@ Item {
             }
 
             Column {
+                id: entries
+
                 width: parent.width
                 transform: Nudge {
                     id: nudge
@@ -143,7 +145,7 @@ Item {
                         required property int index
                         required property int modelData
 
-                        width: parent.width
+                        width: entries.width
                         metrics: metrics
                         text: root.label(modelData)
                         icon: root.icon(modelData)
