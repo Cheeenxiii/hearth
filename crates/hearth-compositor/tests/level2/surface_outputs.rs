@@ -3,7 +3,7 @@
 
 use anyhow::ensure;
 
-use crate::client::{Role, ShellEvent, SurfaceOutputEvent, WindowSpec};
+use crate::client::{Role, SurfaceOutputEvent, WindowSpec};
 use crate::harness::Compositor;
 use crate::scenario::{
     GAME_A, GAME_B, HOME, connect_game, foreground_game, show_home, start_shell,
@@ -41,15 +41,10 @@ fn a_game_enters_its_output_before_it_is_the_foreground() -> anyhow::Result<()> 
         .wait_for("the game to enter its output", |state| {
             state.surface_outputs(&screen.surface) == [FIRST]
         })?;
-    ensure!(
-        !shell
-            .state
-            .shell_events
-            .iter()
-            .any(|event| matches!(event, ShellEvent::Foreground(id) if id == "game-a")),
-        "the game became the foreground"
-    );
-    Ok(())
+    game.client
+        .wait_toplevel(&screen, "the game to be hidden", |t| {
+            t.is_suspended() && !t.is_activated()
+        })
 }
 
 #[test]
@@ -172,4 +167,31 @@ fn subsurfaces_enter_with_their_toplevel() -> anyhow::Result<()> {
         .wait_for("the game subsurface to enter", |state| {
             state.surface_outputs(&game_child.surface) == [FIRST]
         })
+}
+
+#[test]
+fn a_subsurface_past_the_placement_does_not_enter_the_next_output() -> anyhow::Result<()> {
+    let compositor = start_two_outputs()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_outputs()?;
+    let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let edge = game
+        .client
+        .add_subsurface(&screen, (1900, 10, 100, 100), GAME_B)?;
+    foreground_game(&mut shell, "game-a")?;
+    game.client.roundtrip()?;
+    ensure!(
+        game.client.output_events(&edge.surface) == [enter(FIRST)],
+        "events: {:?}",
+        game.client.output_events(&edge.surface)
+    );
+    ensure!(
+        game.client.output_events(&screen.surface) == [enter(FIRST)],
+        "events: {:?}",
+        game.client.output_events(&screen.surface)
+    );
+    Ok(())
 }

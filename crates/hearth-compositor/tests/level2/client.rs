@@ -154,8 +154,9 @@ pub struct ClientState {
     controllers: Vec<(u32, hearth_controller_v1::HearthControllerV1)>,
     /// `wl_keyboard` focus events, in arrival order.
     pub keyboard_events: Vec<KeyboardEvent>,
-    /// `wl_surface` enter and leave events, in arrival order.
-    surface_output_events: Vec<(ObjectId, SurfaceOutputEvent)>,
+    /// `wl_surface` enter and leave events, in arrival order: the surface,
+    /// whether it entered, and the index in `outputs` of the output.
+    surface_output_events: Vec<(ObjectId, bool, usize)>,
     /// Highest `Client::roundtrip` serial the compositor has answered.
     synced: u64,
 }
@@ -866,8 +867,15 @@ impl ClientState {
         let id = surface.id();
         self.surface_output_events
             .iter()
-            .filter(|(surface, _)| *surface == id)
-            .map(|(_, event)| event.clone())
+            .filter(|(surface, ..)| *surface == id)
+            .map(|&(_, enter, output)| {
+                let name = self.outputs[output].name.clone();
+                if enter {
+                    SurfaceOutputEvent::Enter(name)
+                } else {
+                    SurfaceOutputEvent::Leave(name)
+                }
+            })
             .collect()
     }
 
@@ -966,17 +974,12 @@ impl Dispatch<wl_surface::WlSurface, ()> for ClientState {
             wl_surface::Event::Leave { output } => (output, false),
             _ => return,
         };
-        let name = output
-            .data::<usize>()
-            .and_then(|index| state.outputs.get(*index))
-            .map(|info| info.name.clone())
-            .unwrap_or_default();
-        let event = if enter {
-            SurfaceOutputEvent::Enter(name)
-        } else {
-            SurfaceOutputEvent::Leave(name)
+        let Some(&output) = output.data::<usize>() else {
+            unreachable!("every wl_output is bound with its index");
         };
-        state.surface_output_events.push((surface.id(), event));
+        state
+            .surface_output_events
+            .push((surface.id(), enter, output));
     }
 }
 
