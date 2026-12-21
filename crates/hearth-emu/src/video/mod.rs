@@ -38,13 +38,15 @@ pub struct Window {
     settings: PictureSettings,
     game: Game,
     cache: Cache,
-    /// The rendering of "Original screen", fixed once settled.
+    /// The rendering of "Original screen", for the inputs it was settled on.
     settled: Option<Settled>,
 }
 
-/// What the game keeps of its settled "Original screen" for its lifetime.
+/// What the game keeps of its settled "Original screen".
 struct Settled {
-    screen: Screen,
+    /// What the settlement depends on, besides the frame period, which a
+    /// game keeps.
+    inputs: Inputs,
     state: State,
 }
 
@@ -163,18 +165,27 @@ impl Window {
     }
 
     /// Settles what "Original screen" draws for this game, on `screen`: the
-    /// screen and its level are fixed for the life of the game, and later
-    /// calls change nothing. The mask and the grid follow the size of the
-    /// drawn picture, which changes only with "Fill the screen". The GPU
-    /// measures itself with the latest frame, so the core must have drawn
-    /// one. A game whose system has no screen of its own draws as "Soft", and
-    /// so does one whose screen cannot be built.
+    /// screen and its level for the game's picture, as drawn on it. A call
+    /// whose inputs are those it settled on changes nothing; with others,
+    /// which come when the game moves to another output, or its output, its
+    /// picture or its frame changes, the chain is built again, and a level
+    /// that is known for them is taken without measuring. The GPU measures
+    /// itself with the latest frame, so the core must have drawn one. A game
+    /// whose system has no screen of its own draws as "Soft", and so does one
+    /// whose screen cannot be built.
     pub fn settle(&mut self, screen: Screen) {
-        let Some(kind) = self.game.kind.filter(|_| self.settled.is_none()) else {
+        let Some(kind) = self.game.kind else {
             return;
         };
         let rect = self.picture_rect();
         let inputs = self.inputs(screen, rect);
+        if self
+            .settled
+            .as_ref()
+            .is_some_and(|settled| settled.inputs == inputs)
+        {
+            return;
+        }
         let picture = original::Picture {
             size: (rect.width, rect.height),
             origin_x: rect.x,
@@ -205,7 +216,7 @@ impl Window {
             subpixel = screen.subpixel.name(),
             "original screen settled"
         );
-        self.settled = Some(Settled { screen, state });
+        self.settled = Some(Settled { inputs, state });
     }
 
     fn inputs(&self, screen: Screen, picture: layout::Rect) -> Inputs {
@@ -221,7 +232,7 @@ impl Window {
     fn rendering(&self, picture: layout::Rect) -> Rendering {
         match &self.settled {
             Some(settled) => {
-                rendering::choose(&self.inputs(settled.screen, picture), settled.state)
+                rendering::choose(&self.inputs(settled.inputs.screen, picture), settled.state)
             }
             None => Rendering::Soft,
         }
