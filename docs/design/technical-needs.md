@@ -156,12 +156,12 @@ journald keeps the shell's and the game host's logs under a size limit, so that 
 
 ### Supported file types
 
-The list of extensions in the import help is generated from the systems the console supports ([content.md](content.md#import-help)). State: [engine-manifest.md](../../protocols/engine-manifest.md#system-ids) lists system ids; a list of extensions per system is not specified.
+The list of extensions in the import help is generated from the systems the console supports ([content.md](content.md#import-help)). State: specified in [ADR 0018](../adr/0018-game-library.md); `hearth_library::extensions` returns the list for the systems that have an engine.
 
 ### Duplicate detection before copying
 
-Before copying, a candidate whose name and size match a game imported earlier is marked "Already on the console"; during the copy the game id (SHA-256) decides ([content.md](content.md#import)). State: the heuristic is unverified; the game id is in [engine-manifest.md](../../protocols/engine-manifest.md#game-ids).
+Before copying, a candidate whose name and size match a game imported earlier is marked "Already on the console"; during the copy the game id (SHA-256) decides ([content.md](content.md#import)). State: implemented in `hearth-library` ([ADR 0018](../adr/0018-game-library.md)); the heuristic is unverified on real collections.
 
 ### Package format
 
-A `.hearth` package carries its title and art, an integrity check and the version of Hearth that made it, so that the import can report "Damaged file" and "Needs a newer Hearth" ([content.md](content.md#import)). State: no format is specified; the package reader is fuzzed at level 1 of [ADR 0005](../adr/0005-four-level-cloud-validation.md) and runs in the user process ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)).
+A `.hearth` package carries its title and art, an integrity check and the package format it uses, so that the import can report "Damaged file" and "Needs a newer Hearth" ([content.md](content.md#import)). State: format 1 is specified in [ADR 0018](../adr/0018-game-library.md); the reader runs in the user process ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)) and is tested at level 1 with every truncation and a byte change at every third offset of a package.

@@ -1,0 +1,26 @@
+[package]
+name = "hearth-library"
+description = "Hearth's game library: games on the console, their titles and art, and import from USB drives."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-games = { path = "../hearth-games" }
+rusqlite = { version = "0.44", features = ["bundled"] }
+rustix = { version = "1", features = ["fs"] }
+serde = { version = "1", features = ["derive"] }
+sha1 = "0.11"
+sha2 = "0.11"
+thiserror.workspace = true
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+tracing.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

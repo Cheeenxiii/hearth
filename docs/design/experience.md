@@ -40,7 +40,7 @@ From top to bottom, on every output size:
 - **System row**: round buttons, centred: Library, Import (from M3), Controllers, Settings, Power. The focused button shows its label beneath.
 - **Hint bar**, bottom right.
 
-A game without art gets a flat tile in its key colour with its title in heading type ([GameTile](design-system.md#components)). A game never shows its file name: until the M3 library brings real titles, the title is the file name without its extension, with `_` and `.` turned into spaces, bracketed and parenthesised tags removed (`(USA)`, `[!]`), and runs of spaces collapsed.
+A game without art gets a flat tile in its key colour with its title in heading type ([GameTile](design-system.md#components)). A game never shows its file name: its title comes from its package or the catalog, and otherwise from the file name without its extension, cleaned as [ADR 0018](../adr/0018-game-library.md) specifies (separators turned into spaces, bracketed and parenthesised tags such as `(USA)` and `[!]` removed, a trailing article such as `, The` put back in front).
 
 ## Library
 

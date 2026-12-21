@@ -17,6 +17,8 @@ docs/hardware-log.md      log of sessions on real hardware
 .github/workflows/        CI: REUSE compliance; Rust jobs (M0)
 LICENSE, LICENSES/        license texts; REUSE.toml declares licensing for every file
 crates/hearth-compositor/ Smithay compositor, DRM/KMS and headless engines (M0)
+crates/hearth-games/      game units under systemd (M1)
+crates/hearth-library/    game library and USB import (M3)
 xtask/                    development tooling: image and VM entry points (M0)
 image/                    mkosi image definition (M0)
 tests/twins/              hardware twins for the VM harness (M0)

@@ -1,0 +1,411 @@
+//! Copying games from a drive into the library.
+//!
+//! One game at a time, one import at a time: the game file is copied into
+//! `incoming/copy/` while its SHA-256 (the game id) and SHA-1 (the catalog key) are
+//! computed, synced, then the directory is moved into `games/` and recorded, as
+//! [`crate::library`] describes. A game is never visible half-copied, and a game found
+//! identical to an installed one is discarded. Runs on the caller's thread, which should
+//! have an idle I/O priority so that a game played meanwhile is not slowed.
+
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+use hearth_games::GameId;
+use rustix::fs::statvfs;
+use sha1::Sha1;
+use sha2::{Digest, Sha256};
+use tracing::{info, warn};
+
+use crate::catalog::Catalog;
+use crate::interrupt::{Interrupt, Interruption};
+use crate::library::{Error, Game, Installed, Library, Result, lock, sync_dir};
+use crate::package::{self, ArtFormat, COVER_LIMIT, PackageError};
+use crate::scan::{Candidate, NotImported, Reason, Source};
+
+/// Space an import always leaves free on the console's storage, in bytes, so that games
+/// can still save ([feedback.md](../../../docs/design/feedback.md#storage)).
+pub const STORAGE_RESERVE: u64 = 512_000_000;
+
+const BUFFER: usize = 1 << 20;
+
+/// What an import reports while it runs.
+#[derive(Debug)]
+pub enum ImportEvent<'a> {
+    /// The copy of the `index`th candidate (from 0) starts.
+    Copying {
+        index: usize,
+        candidate: &'a Candidate,
+    },
+    /// `copied` of `total` bytes of the whole import are copied.
+    Progress { copied: u64, total: u64 },
+    /// A game was moved into the library.
+    Imported(&'a Game),
+}
+
+/// How an import ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ImportEnd {
+    /// Every candidate was handled.
+    Completed,
+    /// Interrupted; the game being copied was discarded.
+    Interrupted(Interruption),
+    /// The console's storage filled up during a copy.
+    StorageFull,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ImportReport {
+    pub end: ImportEnd,
+    pub imported: Vec<GameId>,
+    /// Candidates found identical to an installed game, by game id.
+    pub already_on_console: usize,
+    pub not_imported: Vec<NotImported>,
+}
+
+/// Why one candidate's copy stopped.
+enum Failure {
+    /// The candidate cannot be imported; the import goes on.
+    Skip(Reason),
+    /// The import ends, with the candidate counted as not imported for `Reason`.
+    End(ImportEnd, Option<Reason>),
+    /// The console's own storage failed.
+    Library(Error),
+}
+
+impl From<io::Error> for Failure {
+    fn from(error: io::Error) -> Self {
+        Self::Library(error.into())
+    }
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self::Library(error)
+    }
+}
+
+/// A file copied into the staging directory.
+struct Copied {
+    sha256: [u8; 32],
+    sha1: [u8; 20],
+}
+
+impl Library {
+    /// Imports `candidates`, found by [`Library::scan`], until done or until `interrupt`
+    /// is set, calling `on_event` as it goes. Another import waits for this one to end;
+    /// reads, updates and removals do not.
+    /// Fails only when the console's own storage fails; problems with a candidate or the
+    /// drive are in the report, and each game imported before a failure was reported by
+    /// an [`ImportEvent::Imported`].
+    pub fn import(
+        &self,
+        candidates: &[Candidate],
+        interrupt: &Interrupt,
+        mut on_event: impl FnMut(ImportEvent<'_>),
+    ) -> Result<ImportReport> {
+        let _import = lock(&self.import_lock);
+        let mut catalog = Catalog::new(self.catalog_dir());
+        let total = candidates
+            .iter()
+            .map(Candidate::size)
+            .fold(0, u64::saturating_add);
+        let mut copied = 0u64;
+        let mut report = ImportReport {
+            end: ImportEnd::Completed,
+            imported: Vec::new(),
+            already_on_console: 0,
+            not_imported: Vec::new(),
+        };
+        for (index, candidate) in candidates.iter().enumerate() {
+            if let Some(interruption) = interrupt.get() {
+                report.end = ImportEnd::Interrupted(interruption);
+                break;
+            }
+            on_event(ImportEvent::Copying { index, candidate });
+            let start = copied;
+            let outcome = self.import_one(candidate, &mut catalog, interrupt, &mut |bytes| {
+                copied = start.saturating_add(bytes);
+                on_event(ImportEvent::Progress { copied, total });
+            });
+            copied = start.saturating_add(candidate.size());
+            let not_imported = |reason| NotImported {
+                file: candidate.file_name(),
+                reason,
+            };
+            match outcome {
+                Ok(Some(game)) => {
+                    on_event(ImportEvent::Imported(&game));
+                    report.imported.push(game.id);
+                }
+                Ok(None) => report.already_on_console += 1,
+                Err(Failure::Skip(reason)) => report.not_imported.push(not_imported(reason)),
+                Err(Failure::End(end, reason)) => {
+                    report.not_imported.extend(reason.map(not_imported));
+                    report.end = end;
+                    break;
+                }
+                Err(Failure::Library(error)) => return Err(error),
+            }
+        }
+        info!(
+            end = ?report.end,
+            imported = report.imported.len(),
+            already = report.already_on_console,
+            failed = report.not_imported.len(),
+            "import finished"
+        );
+        Ok(report)
+    }
+
+    /// Imports one candidate: its game, or `None` when it is already installed.
+    fn import_one(
+        &self,
+        candidate: &Candidate,
+        catalog: &mut Catalog,
+        interrupt: &Interrupt,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<Option<Game>, Failure> {
+        if free_space(self.root())? < candidate.size().saturating_add(STORAGE_RESERVE) {
+            return Err(Failure::Skip(Reason::NotEnoughSpace));
+        }
+        let format = candidate.format();
+        let source = candidate.path();
+        let staging = Staging::create(&self.incoming_dir())?;
+        let game_file = staging.path.join(format!("game.{}", format.extension));
+        let fail = |failure: CopyFailure| failure.at(source, interrupt);
+
+        let (copied, package_title, cover) = match &candidate.source {
+            Source::File { .. } => {
+                let mut file =
+                    File::open(source).map_err(|error| fail(CopyFailure::Read(error)))?;
+                let copied = copy(&mut file, &game_file, candidate.size(), interrupt, progress)
+                    .map_err(fail)?;
+                (copied, None, None)
+            }
+            Source::ZipEntry { entry, .. } => {
+                let mut archive = package::open(source).map_err(|error| fail(error.into()))?;
+                let mut file = archive
+                    .by_index(entry.index)
+                    .map_err(|error| fail(package::from_zip(error).into()))?;
+                let copied =
+                    copy(&mut file, &game_file, entry.size, interrupt, progress).map_err(fail)?;
+                (copied, None, None)
+            }
+            Source::Package { package, .. } => {
+                let mut archive = package::open(source).map_err(|error| fail(error.into()))?;
+                if let Some((index, art)) = package.cover {
+                    let file = archive
+                        .by_index(index)
+                        .map_err(|error| fail(package::from_zip(error).into()))?;
+                    write_cover(file, art, &staging.path).map_err(fail)?;
+                }
+                let mut file = archive
+                    .by_index(package.game.index)
+                    .map_err(|error| fail(package::from_zip(error).into()))?;
+                let copied = copy(
+                    &mut file,
+                    &game_file,
+                    package.game.size,
+                    interrupt,
+                    progress,
+                )
+                .map_err(fail)?;
+                (
+                    copied,
+                    Some(package.title.as_str()),
+                    package.cover.map(|(_, art)| art),
+                )
+            }
+        };
+
+        let id = GameId::from_digest(copied.sha256);
+        let (source_name, source_size) = candidate.source_key();
+        let _commit = lock(&self.commit_lock);
+        if self.is_installed(&id)? {
+            self.add_source(&id, &source_name, source_size)?;
+            return Ok(None);
+        }
+        let title = match package_title {
+            Some(title) => title.to_owned(),
+            None => catalog
+                .title(format.system, &copied.sha1)
+                .unwrap_or_else(|| candidate.title().to_owned()),
+        };
+        self.record_pending(&Installed {
+            id,
+            system: format.system,
+            title: &title,
+            extension: format.extension,
+            cover,
+            size: candidate.size(),
+        })?;
+        staging.commit(&self.game_dir(&id), &self.incoming_dir())?;
+        Ok(Some(self.mark_installed(&id, (&source_name, source_size))?))
+    }
+}
+
+/// The staging directory of the import in progress, deleted unless committed.
+struct Staging {
+    path: PathBuf,
+    committed: bool,
+}
+
+impl Staging {
+    fn create(incoming: &Path) -> io::Result<Self> {
+        let path = incoming.join("copy");
+        if path.exists() {
+            fs::remove_dir_all(&path)?;
+        }
+        fs::create_dir(&path)?;
+        Ok(Self {
+            path,
+            committed: false,
+        })
+    }
+
+    /// Syncs the staging directory and moves it to `destination` durably. A directory
+    /// already there has no installed row (an earlier database was lost): it is replaced.
+    fn commit(mut self, destination: &Path, incoming: &Path) -> io::Result<()> {
+        sync_dir(&self.path)?;
+        if destination.exists() {
+            let replaced = incoming.join("replaced");
+            if replaced.exists() {
+                fs::remove_dir_all(&replaced)?;
+            }
+            fs::rename(destination, &replaced)?;
+            fs::remove_dir_all(&replaced)?;
+        }
+        fs::rename(&self.path, destination)?;
+        self.committed = true;
+        if let Some(parent) = destination.parent() {
+            sync_dir(parent)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if !self.committed
+            && let Err(error) = fs::remove_dir_all(&self.path)
+        {
+            warn!(path = %self.path.display(), %error, "cannot delete the staging directory");
+        }
+    }
+}
+
+/// Why a copy stopped, before the import knows whether the drive is still there.
+enum CopyFailure {
+    Interrupted(Interruption),
+    /// The source could not be read.
+    Read(io::Error),
+    /// The source is malformed or not supported.
+    Package(PackageError),
+    /// The source gave fewer or more bytes than announced, or a cover is invalid.
+    Damaged,
+    /// The console's storage refused the write.
+    Write(io::Error),
+}
+
+impl From<PackageError> for CopyFailure {
+    fn from(error: PackageError) -> Self {
+        Self::Package(error)
+    }
+}
+
+impl CopyFailure {
+    /// The failure of copying from `source`. A read error once the shell reported the
+    /// drive removed, or on a file that is gone, ends the import as a removal.
+    fn at(self, source: &Path, interrupt: &Interrupt) -> Failure {
+        let removed = || interrupt.get() == Some(Interruption::DriveRemoved) || !source.exists();
+        match self {
+            Self::Interrupted(interruption) => {
+                Failure::End(ImportEnd::Interrupted(interruption), None)
+            }
+            Self::Read(error) => Self::Package(package::from_io(error)).at(source, interrupt),
+            Self::Package(PackageError::Unreadable) if removed() => {
+                Failure::End(ImportEnd::Interrupted(Interruption::DriveRemoved), None)
+            }
+            Self::Package(error) => Failure::Skip(error.into()),
+            Self::Damaged => Failure::Skip(Reason::Damaged),
+            Self::Write(error) if is_storage_full(&error) => {
+                Failure::End(ImportEnd::StorageFull, Some(Reason::NotEnoughSpace))
+            }
+            Self::Write(error) => Failure::Library(error.into()),
+        }
+    }
+}
+
+/// Copies `size` bytes from `reader` into a new file at `destination`, synced, hashing
+/// them; `progress` gets the bytes copied so far.
+fn copy(
+    reader: &mut dyn Read,
+    destination: &Path,
+    size: u64,
+    interrupt: &Interrupt,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Copied, CopyFailure> {
+    let mut file = File::create_new(destination).map_err(CopyFailure::Write)?;
+    let mut sha256 = Sha256::new();
+    let mut sha1 = Sha1::new();
+    let mut buffer = vec![0; BUFFER];
+    let mut copied = 0u64;
+    loop {
+        if let Some(interruption) = interrupt.get() {
+            return Err(CopyFailure::Interrupted(interruption));
+        }
+        let read = match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(CopyFailure::Read(error)),
+        };
+        let bytes = &buffer[..read];
+        copied += bytes.len() as u64;
+        if copied > size {
+            return Err(CopyFailure::Damaged);
+        }
+        file.write_all(bytes).map_err(CopyFailure::Write)?;
+        sha256.update(bytes);
+        sha1.update(bytes);
+        progress(copied);
+    }
+    if copied != size {
+        return Err(CopyFailure::Damaged);
+    }
+    file.sync_all().map_err(CopyFailure::Write)?;
+    Ok(Copied {
+        sha256: sha256.finalize().into(),
+        sha1: sha1.finalize().into(),
+    })
+}
+
+/// Writes a package's cover after checking its size and signature.
+fn write_cover(reader: impl Read, art: ArtFormat, staging: &Path) -> Result<(), CopyFailure> {
+    let mut bytes = Vec::new();
+    reader
+        .take(COVER_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(CopyFailure::Read)?;
+    if bytes.len() as u64 > COVER_LIMIT || !art.matches(&bytes) {
+        return Err(CopyFailure::Damaged);
+    }
+    let path = staging.join(format!("cover.{}", art.extension()));
+    let mut file = File::create_new(path).map_err(CopyFailure::Write)?;
+    file.write_all(&bytes).map_err(CopyFailure::Write)?;
+    file.sync_all().map_err(CopyFailure::Write)
+}
+
+fn is_storage_full(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+    )
+}
+
+/// Bytes available to the session user on the file system holding `path`.
+fn free_space(path: &Path) -> io::Result<u64> {
+    let stats = statvfs(path)?;
+    Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
+}

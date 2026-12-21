@@ -1,6 +1,6 @@
 # Architecture
 
-The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; `hearth-compositor`, `hearth-games` and `hearth-emu` exist so far.
+The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; `hearth-compositor`, `hearth-games`, `hearth-emu` and `hearth-library` exist so far.
 
 ## Processes (M0, M1)
 
@@ -46,6 +46,10 @@ A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/
 Pause has two phases: cooperative (the host finishes the frame, corks and discards its audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). A host that does not acknowledge within 2 s gets the second phase only.
 
 `hearth-emu` (M1) loads the core named by its manifest and runs on one thread driven by `wl_surface.frame`: each refresh emulates the frames due and draws the latest with OpenGL ES. The core's frame goes straight into a texture; the GPU converts and scales it, sharp-bilinear at the game's aspect ratio. When the display refreshes within 1 % of the game's rate, each refresh shows exactly one frame and audio is resampled to match, as on the original hardware. Saves are committed to one atomic container per game within 5 s of each change ([0013](docs/adr/0013-game-saves.md)).
+
+## Library (M3)
+
+The `hearth-library` crate keeps the games on the console under `/var/lib/hearth/library/`: one SQLite database and one directory per game id holding the game file and its cover ([0018](docs/adr/0018-game-library.md)). The shell scans a drive that udisks2 mounted, then imports the chosen games one at a time, each copied to a staging directory, hashed, synced and moved into place, so a game is never half-imported. Games come as raw files, inside ZIP archives or as `.hearth` packages; titles come from the package, from the No-Intro DATs of libretro-database installed in the image under `/usr/share/hearth/catalog/`, or from the file name. Covers come only from packages.
 
 ## Privileges and IPC (M1-M3)
 

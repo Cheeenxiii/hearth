@@ -12,11 +12,16 @@ use sha2::{Digest, Sha256};
 pub struct GameId([u8; 32]);
 
 impl GameId {
+    /// The id of content whose SHA-256 digest is `digest`.
+    pub fn from_digest(digest: [u8; 32]) -> Self {
+        Self(digest)
+    }
+
     /// Hashes the content file. Reads the whole file: call it off the UI thread.
     pub fn of_file(path: &Path) -> io::Result<Self> {
         let mut hasher = Hasher(Sha256::new());
         io::copy(&mut File::open(path)?, &mut hasher)?;
-        Ok(Self(hasher.0.finalize().into()))
+        Ok(Self::from_digest(hasher.0.finalize().into()))
     }
 }
 

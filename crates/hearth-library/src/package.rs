@@ -1,0 +1,397 @@
+//! Reading `.hearth` packages and ZIP archives found on a drive.
+//!
+//! A package is a ZIP archive holding `hearth.toml`, one game file and optionally a cover
+//! image; its format is specified in [ADR 0018](../../../docs/adr/0018-game-library.md).
+//! A ZIP archive that is not a package contributes each game file it holds, imported
+//! like a raw file. Entry names are never used as paths on the console.
+
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+
+use hearth_games::SystemId;
+use serde::Deserialize;
+use zip::ZipArchive;
+use zip::read::{ArchiveOffset, Config};
+use zip::result::ZipError;
+
+use crate::format::{self, GameFormat};
+use crate::title;
+
+/// Name of the manifest inside a package.
+const MANIFEST: &str = "hearth.toml";
+
+/// The package format this version reads.
+const FORMAT: u32 = 1;
+
+/// Largest manifest read, in bytes.
+const MANIFEST_LIMIT: u64 = 64 * 1024;
+
+/// Largest cover image accepted, in bytes.
+pub(crate) const COVER_LIMIT: u64 = 8 * 1024 * 1024;
+
+/// Largest central directory read: the ZIP reader keeps every entry of it in memory, so
+/// an archive declaring more is refused before it is parsed.
+const CENTRAL_DIRECTORY_LIMIT: u64 = 16 * 1024 * 1024;
+const ENTRY_LIMIT: u64 = 65_535;
+/// Largest total of the extra fields and of the comments of an archive's headers, which
+/// the reader expands in memory (one record per extra field, decoded text per comment).
+const EXTRA_LIMIT: u64 = 1024 * 1024;
+const COMMENT_LIMIT: u64 = 1024 * 1024;
+/// Most end records searched; an archive has one, and its comment may hold another.
+const END_RECORD_LIMIT: usize = 4;
+
+pub(crate) type Archive = ZipArchive<File>;
+
+/// Why a package or archive cannot be imported; each maps to a reason shown to the player.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, thiserror::Error)]
+pub(crate) enum PackageError {
+    /// The archive or its manifest is malformed, truncated or fails its checksums.
+    #[error("damaged package")]
+    Damaged,
+    /// The manifest declares a format newer than this version reads.
+    #[error("package made for a newer Hearth")]
+    NeedsNewerHearth,
+    /// A game of a system this console does not run, or an archive Hearth does not read
+    /// (encrypted, compressed with a method other than deflate, too many entries).
+    #[error("not a recognised game")]
+    NotRecognised,
+    /// The drive could not be read.
+    #[error("unreadable")]
+    Unreadable,
+}
+
+/// Image formats of covers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArtFormat {
+    Png,
+    Jpeg,
+}
+
+impl ArtFormat {
+    fn of_name(name: &str) -> Option<Self> {
+        match format::extension_of(name)?.as_str() {
+            "png" => Some(Self::Png),
+            "jpg" | "jpeg" => Some(Self::Jpeg),
+            _ => None,
+        }
+    }
+
+    /// The format stored under `extension` by [`ArtFormat::extension`].
+    pub(crate) fn of_extension(extension: &str) -> Option<Self> {
+        match extension {
+            "png" => Some(Self::Png),
+            "jpg" => Some(Self::Jpeg),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+        }
+    }
+
+    /// Whether `bytes` start with this format's signature.
+    pub(crate) fn matches(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            Self::Jpeg => bytes.starts_with(&[0xff, 0xd8, 0xff]),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    title: String,
+    system: String,
+    game: String,
+    cover: Option<String>,
+}
+
+/// What a package's manifest declares, checked against its entries.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Package {
+    pub title: String,
+    pub game: Entry,
+    pub cover: Option<(usize, ArtFormat)>,
+}
+
+/// A game file inside an archive.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Entry {
+    pub index: usize,
+    /// The entry's name, as written in the archive.
+    pub name: String,
+    pub format: GameFormat,
+    /// Uncompressed size declared by the archive; the copy checks it.
+    pub size: u64,
+}
+
+/// Opens a ZIP archive, refusing one whose central directory is too large to hold.
+pub(crate) fn open(path: &Path) -> Result<Archive, PackageError> {
+    let mut file = File::open(path).map_err(from_io)?;
+    check_central_directory(&mut file)?;
+    // A known offset makes the reader use the ZIP64 record the locator names, the one
+    // checked above, instead of searching for another; archives with data prepended
+    // (self-extracting ones) are refused.
+    let config = Config {
+        archive_offset: ArchiveOffset::Known(0),
+    };
+    ZipArchive::with_config(config, file).map_err(from_zip)
+}
+
+/// Reads and checks a package's manifest. `systems` are the systems this console runs.
+pub(crate) fn read_package(
+    archive: &mut Archive,
+    systems: &[SystemId],
+) -> Result<Package, PackageError> {
+    let text = {
+        let entry = archive.by_name(MANIFEST).map_err(from_zip)?;
+        if entry.size() > MANIFEST_LIMIT {
+            return Err(PackageError::Damaged);
+        }
+        let mut text = String::new();
+        entry
+            .take(MANIFEST_LIMIT)
+            .read_to_string(&mut text)
+            .map_err(from_io)?;
+        text
+    };
+    let mut table: toml::Table = toml::from_str(&text).map_err(|_| PackageError::Damaged)?;
+    match table
+        .remove("format")
+        .and_then(|format| format.as_integer())
+    {
+        Some(format) if format > i64::from(FORMAT) => return Err(PackageError::NeedsNewerHearth),
+        Some(format) if format == i64::from(FORMAT) => {}
+        _ => return Err(PackageError::Damaged),
+    }
+    let manifest: Manifest = table.try_into().map_err(|_| PackageError::Damaged)?;
+
+    if manifest.title.chars().count() > title::LIMIT {
+        return Err(PackageError::Damaged);
+    }
+    let title = title::sanitize(&manifest.title);
+    if title.is_empty() {
+        return Err(PackageError::Damaged);
+    }
+    let system: SystemId = manifest
+        .system
+        .parse()
+        .map_err(|_| PackageError::NotRecognised)?;
+    if !systems.contains(&system) {
+        return Err(PackageError::NotRecognised);
+    }
+
+    let index = archive
+        .index_for_name(&manifest.game)
+        .ok_or(PackageError::Damaged)?;
+    let game = entry(archive, index)?;
+    if game.format.system != system {
+        return Err(PackageError::NotRecognised);
+    }
+    let cover = match manifest.cover {
+        None => None,
+        Some(name) => {
+            let art = ArtFormat::of_name(&name).ok_or(PackageError::Damaged)?;
+            let index = archive.index_for_name(&name).ok_or(PackageError::Damaged)?;
+            let file = archive.by_index_raw(index).map_err(from_zip)?;
+            check_readable(&file)?;
+            if file.size() > COVER_LIMIT {
+                return Err(PackageError::Damaged);
+            }
+            Some((index, art))
+        }
+    };
+    Ok(Package { title, game, cover })
+}
+
+/// The game files of a ZIP archive that is not a package, for `systems`. Entries under a
+/// system folder (`__MACOSX/`, hidden folders) or with a system name are skipped, as on
+/// the drive itself.
+pub(crate) fn games(archive: &mut Archive, systems: &[SystemId]) -> Vec<Entry> {
+    (0..archive.len())
+        .filter_map(|index| entry(archive, index).ok())
+        .filter(|entry| {
+            systems.contains(&entry.format.system)
+                && !entry.name.split(['/', '\\']).any(format::is_system_entry)
+        })
+        .collect()
+}
+
+/// Whether the archive holds a package manifest.
+pub(crate) fn is_package(archive: &Archive) -> bool {
+    archive.index_for_name(MANIFEST).is_some()
+}
+
+/// The game file at `index`: a readable file entry whose name is a game file's.
+fn entry(archive: &mut Archive, index: usize) -> Result<Entry, PackageError> {
+    let file = archive.by_index_raw(index).map_err(from_zip)?;
+    check_readable(&file)?;
+    let name = file.name().map_err(from_zip)?.into_owned();
+    let format = format::game_format(&name).ok_or(PackageError::NotRecognised)?;
+    Ok(Entry {
+        index,
+        format,
+        size: file.size(),
+        name,
+    })
+}
+
+/// Refuses directories, encrypted entries and compression methods other than store and
+/// deflate.
+fn check_readable(file: &zip::read::ZipFile<'_, File>) -> Result<(), PackageError> {
+    use zip::CompressionMethod::{Deflated, Stored};
+    if !file.is_file() {
+        return Err(PackageError::Damaged);
+    }
+    if file.encrypted() || !matches!(file.compression(), Stored | Deflated) {
+        return Err(PackageError::NotRecognised);
+    }
+    Ok(())
+}
+
+pub(crate) fn from_zip(error: ZipError) -> PackageError {
+    match error {
+        ZipError::Io(error) => from_io(error),
+        ZipError::UnsupportedArchive(_) => PackageError::NotRecognised,
+        _ => PackageError::Damaged,
+    }
+}
+
+/// Checksum failures and truncation surface as `InvalidData` and `UnexpectedEof`; any
+/// other kind is a read error of the drive.
+pub(crate) fn from_io(error: io::Error) -> PackageError {
+    match error.kind() {
+        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => PackageError::Damaged,
+        _ => PackageError::Unreadable,
+    }
+}
+
+/// Checks, before the ZIP reader parses the archive, that whatever end record it may use
+/// describes a central directory it can hold: at most [`ENTRY_LIMIT`] headers, all
+/// within [`CENTRAL_DIRECTORY_LIMIT`] bytes. Every end record in a tail larger than the
+/// reader's search window is checked, with the ZIP64 record its locator names when a
+/// field is saturated; that record must have no extensible data and end at the locator,
+/// as the reader, given archive offset 0 by [`open`], uses exactly that record and that
+/// directory offset. Then the headers the record declares are walked. At most
+/// [`END_RECORD_LIMIT`] end records are accepted, which bounds the work. An archive without
+/// an end record is damaged; one that fails a limit is not recognised.
+fn check_central_directory(file: &mut File) -> Result<(), PackageError> {
+    const END: &[u8] = b"PK\x05\x06";
+    const END_LEN: usize = 22;
+    const LOCATOR: &[u8] = b"PK\x06\x07";
+    const LOCATOR_LEN: usize = 20;
+    const END64: &[u8] = b"PK\x06\x06";
+    const END64_LEN: usize = 56;
+    const TAIL_LEN: u64 = 128 * 1024;
+    let refuse = || PackageError::NotRecognised;
+
+    let len = file.metadata().map_err(from_io)?.len();
+    let tail_len = len.min(TAIL_LEN);
+    let tail_start = len - tail_len;
+    let mut tail = vec![0; usize::try_from(tail_len).unwrap_or(0)];
+    file.seek(SeekFrom::Start(tail_start)).map_err(from_io)?;
+    file.read_exact(&mut tail).map_err(from_io)?;
+
+    let ends: Vec<usize> = (0..tail.len().saturating_sub(END_LEN - 1))
+        .filter(|&at| tail[at..].starts_with(END))
+        .collect();
+    if ends.is_empty() {
+        return Err(PackageError::Damaged);
+    }
+    if ends.len() > END_RECORD_LIMIT {
+        return Err(refuse());
+    }
+    for end in ends {
+        // The reader requires the entries on this disk to equal the total, read here.
+        let entries = u16_at(&tail, end + 10).ok_or_else(refuse)?;
+        let size = u32_at(&tail, end + 12).ok_or_else(refuse)?;
+        let offset = u32_at(&tail, end + 16).ok_or_else(refuse)?;
+        let (entries, size, offset) =
+            if entries != u16::MAX && size != u32::MAX && offset != u32::MAX {
+                (u64::from(entries), u64::from(size), u64::from(offset))
+            } else {
+                let locator = end.checked_sub(LOCATOR_LEN).ok_or_else(refuse)?;
+                if !tail[locator..].starts_with(LOCATOR) {
+                    return Err(refuse());
+                }
+                let record_at = u64_at(&tail, locator + 8).ok_or_else(refuse)?;
+                if record_at.checked_add(END64_LEN as u64) != Some(tail_start + locator as u64) {
+                    return Err(refuse());
+                }
+                let mut record = [0; END64_LEN];
+                file.seek(SeekFrom::Start(record_at)).map_err(from_io)?;
+                file.read_exact(&mut record).map_err(from_io)?;
+                if !record.starts_with(END64) || u64_at(&record, 4) != Some(44) {
+                    return Err(refuse());
+                }
+                (
+                    u64_at(&record, 32).ok_or_else(refuse)?,
+                    u64_at(&record, 40).ok_or_else(refuse)?,
+                    u64_at(&record, 48).ok_or_else(refuse)?,
+                )
+            };
+        if entries > ENTRY_LIMIT
+            || size > CENTRAL_DIRECTORY_LIMIT
+            || offset.checked_add(size).is_none_or(|end| end > len)
+        {
+            return Err(refuse());
+        }
+        walk_headers(file, offset, entries, size)?;
+    }
+    Ok(())
+}
+
+/// Checks that `entries` central directory headers start at `offset` and end within
+/// `size` bytes of it, within the limits on extra fields and comments, reading only their
+/// fixed parts.
+fn walk_headers(file: &mut File, offset: u64, entries: u64, size: u64) -> Result<(), PackageError> {
+    const HEADER: &[u8] = b"PK\x01\x02";
+    const HEADER_LEN: u64 = 46;
+    let end = offset
+        .checked_add(size)
+        .ok_or(PackageError::NotRecognised)?;
+    let mut reader = io::BufReader::new(&mut *file);
+    reader.seek(SeekFrom::Start(offset)).map_err(from_io)?;
+    let mut at = offset;
+    let (mut extras, mut comments) = (0, 0);
+    let mut header = [0; HEADER_LEN as usize];
+    for _ in 0..entries {
+        if at.saturating_add(HEADER_LEN) > end {
+            return Err(PackageError::NotRecognised);
+        }
+        reader.read_exact(&mut header).map_err(from_io)?;
+        if !header.starts_with(HEADER) {
+            return Err(PackageError::Damaged);
+        }
+        let length = |field| u64::from(u16_at(&header, field).unwrap_or(u16::MAX));
+        let (name, extra, comment) = (length(28), length(30), length(32));
+        extras += extra;
+        comments += comment;
+        let variable = name + extra + comment;
+        at += HEADER_LEN + variable;
+        if at > end || extras > EXTRA_LIMIT || comments > COMMENT_LIMIT {
+            return Err(PackageError::NotRecognised);
+        }
+        reader
+            .seek_relative(i64::try_from(variable).unwrap_or(i64::MAX))
+            .map_err(from_io)?;
+    }
+    Ok(())
+}
+
+fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?))
+}
