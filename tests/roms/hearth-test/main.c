@@ -6,7 +6,7 @@
  *   a row of squares shows which buttons are held.
  * - Sound: a continuous square wave, one octave higher while A is held.
  * - Saves: battery RAM holds a signature, the number of boots and the number
- *   of seconds played, written once per second.
+ *   of 60-frame periods played, written at the end of each.
  */
 
 #include <stdint.h>
@@ -42,8 +42,9 @@
 #define TONE_HIGH 1899
 #define KEY_A 0x0001
 
-/* Tells the emulator that the cartridge has 32 KiB of battery RAM. */
-__attribute__((used)) static const char save_type[] = "SRAM_V113";
+/* Save-type marker for tools that scan for it; mGBA detects the battery RAM
+   on the game's first access to it. */
+__attribute__((used, aligned(4))) static const char save_type[] = "SRAM_V113";
 
 static const uint8_t signature[4] = {'H', 'R', 'T', 'H'};
 

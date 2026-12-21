@@ -5,7 +5,8 @@
     .global _start
 _start:
     b       reset
-    @ The boot logo is left blank: the ROM never runs on hardware.
+    @ The boot logo is left blank: the ROM runs only with the emulator's
+    @ built-in BIOS.
     .fill   156, 1, 0
     .ascii  "HEARTH TEST "          @ Title, 12 bytes.
     .ascii  "AHTE"                  @ Game code.
@@ -21,7 +22,8 @@ _start:
     .section .text.reset, "ax"
     .arm
 reset:
-    @ The BIOS starts the ROM in system mode with its stack set. Copy .data from ROM and clear .bss.
+    @ The BIOS starts the ROM in system mode with its stack set.
+    @ Copy .data from ROM and clear .bss.
     ldr     r0, =__data_load
     ldr     r1, =__data_start
     ldr     r2, =__data_end

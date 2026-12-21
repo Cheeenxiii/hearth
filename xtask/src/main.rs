@@ -23,7 +23,7 @@ enum Task {
     /// Build the bootable disk image with mkosi.
     Image(image::Args),
     /// Build the Game Boy Advance test ROM.
-    TestRom(test_rom::Args),
+    TestRom,
     /// Boot the disk image in QEMU and check that a scenario passes.
     Vm(vm::Args),
 }
@@ -32,7 +32,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Task::Image(args) => image::run(&args),
-        Task::TestRom(args) => test_rom::run(&args),
+        Task::TestRom => test_rom::run(),
         Task::Vm(args) => vm::run(&args),
     };
     match result {

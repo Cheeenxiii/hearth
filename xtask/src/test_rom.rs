@@ -2,7 +2,7 @@
 //! `tests/roms/hearth-test/` with the `arm-none-eabi` toolchain.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
@@ -17,24 +17,14 @@ const NAME: &str = "hearth-test";
 const HEADER_CHECKED: std::ops::Range<usize> = 0xA0..0xBD;
 const HEADER_CHECKSUM: usize = 0xBD;
 
-#[derive(clap::Args)]
-pub struct Args {
-    /// Path of the ROM to write [default: out/roms/hearth-test.gba].
-    #[arg(long, value_name = "FILE")]
-    output: Option<PathBuf>,
-}
-
-pub fn run(args: &Args) -> Result<()> {
+pub fn run() -> Result<()> {
     let root = repo_root();
     let source = root.join(SOURCE_DIR);
     let build_dir = root.join(OUTPUT_DIR);
     fs::create_dir_all(&build_dir)
         .with_context(|| format!("failed to create {}", build_dir.display()))?;
     let elf = build_dir.join(format!("{NAME}.elf"));
-    let rom = args
-        .output
-        .clone()
-        .unwrap_or_else(|| build_dir.join(format!("{NAME}.gba")));
+    let rom = build_dir.join(format!("{NAME}.gba"));
 
     run_command(
         Command::new("arm-none-eabi-gcc")

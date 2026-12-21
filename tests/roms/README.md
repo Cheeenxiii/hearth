@@ -7,5 +7,5 @@ no ROM file is checked in.
   the top of the screen changes colour every frame, a row of squares lights up
   for held buttons, a square wave plays (an octave higher while A is held),
   and battery RAM holds the signature `HRTH`, then the boot count and the
-  seconds played as little-endian 32-bit numbers, written once per second.
+  number of 60-frame periods played, as little-endian 32-bit numbers.
   Build it with `cargo xtask test-rom`; it needs `arm-none-eabi-gcc`.
