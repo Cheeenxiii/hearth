@@ -15,8 +15,7 @@ Item {
 
     readonly property real cellWidth: metrics.libraryTile + metrics.libraryGapX
     readonly property real cellHeight: metrics.libraryTile + metrics.libraryGapY
-    // As many columns as fit between the side margins.
-    readonly property int columns: Math.max(1, Math.floor((width - 2 * metrics.marginX + metrics.libraryGapX) / cellWidth))
+    readonly property int columns: metrics.libraryColumns(width)
     // The focus ring stays inside the clipped grid.
     readonly property real ringRoom: metrics.focusGap + metrics.focusRingWidth
 

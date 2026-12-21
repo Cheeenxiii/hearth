@@ -1181,6 +1181,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-design"
+version = "0.0.0"
+dependencies = [
+ "cxx-qt",
+ "cxx-qt-build",
+]
+
+[[package]]
 name = "hearth-emu"
 version = "0.0.0"
 dependencies = [
@@ -1273,6 +1281,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "futures-util",
+ "hearth-design",
  "hearth-games",
  "rustix 1.1.6",
  "tempfile",

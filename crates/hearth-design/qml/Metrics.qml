@@ -1,0 +1,94 @@
+import QtQml
+
+// Sizes for one window, in that window's logical pixels. Values are designed
+// on a 1080-line screen and scale with the window's height; the "Interface
+// size" setting multiplies the result.
+// Specification: docs/design/design-system.md.
+QtObject {
+    required property real viewHeight
+    required property real uiScale
+
+    readonly property real unit: viewHeight / 1080 * uiScale
+
+    // Type styles: pixel size and line height, rounded to whole pixels
+    readonly property int displaySize: Math.round(64 * unit)
+    readonly property int displayLine: Math.round(72 * unit)
+    readonly property int titleSize: Math.round(40 * unit)
+    readonly property int titleLine: Math.round(48 * unit)
+    readonly property int headingSize: Math.round(30 * unit)
+    readonly property int headingLine: Math.round(38 * unit)
+    readonly property int bodySize: Math.round(26 * unit)
+    readonly property int bodyLine: Math.round(34 * unit)
+    readonly property int labelSize: Math.round(22 * unit)
+    readonly property int labelLine: Math.round(28 * unit)
+    readonly property int captionSize: Math.round(19 * unit)
+    readonly property int captionLine: Math.round(24 * unit)
+
+    // Sizes
+    readonly property real space1: 4 * unit
+    readonly property real space2: 8 * unit
+    readonly property real space3: 16 * unit
+    readonly property real space4: 24 * unit
+    readonly property real space5: 32 * unit
+    readonly property real space6: 48 * unit
+    readonly property real space7: 64 * unit
+    readonly property real marginX: 64 * unit
+    readonly property real marginTop: 40 * unit
+    readonly property real marginBottom: 36 * unit
+    readonly property real radiusSmall: 8 * unit
+    readonly property real radiusMedium: 16 * unit
+    readonly property real radiusLarge: 22 * unit
+    readonly property real radiusDialog: 28 * unit
+    readonly property real focusGap: 4 * unit
+    readonly property real focusRingWidth: 5 * unit
+    readonly property real homeTile: 304 * unit
+    readonly property real homeTileGap: 28 * unit
+    readonly property real homeRowGap: 74 * unit
+    readonly property real systemRowBottom: 146 * unit
+    readonly property real libraryTile: 236 * unit
+    readonly property real libraryGapX: 32 * unit
+    readonly property real libraryGapY: 92 * unit
+    readonly property real systemButton: 88 * unit
+    readonly property real systemButtonGap: 40 * unit
+    readonly property real rowHeight: 80 * unit
+    readonly property real rowPadding: 28 * unit
+    readonly property real iconSize: 34 * unit
+    readonly property real glyphSize: 40 * unit
+    readonly property real buttonHeight: 72 * unit
+    readonly property real overlayPanelWidth: 640 * unit
+    readonly property real dialogWidth: 800 * unit
+    readonly property real settingsNavWidth: 470 * unit
+    readonly property real statusBarHeight: 48 * unit
+    readonly property int clockSize: Math.round(26 * unit)
+    readonly property real toggleWidth: 64 * unit
+    readonly property real toggleHeight: 36 * unit
+    readonly property real sliderTrack: 8 * unit
+    readonly property real sliderKnob: 28 * unit
+    readonly property real meterHeight: 12 * unit
+    readonly property real tabPaddingX: 26 * unit
+    readonly property real tabPaddingY: 10 * unit
+    readonly property real hintGlyphGap: 12 * unit
+    readonly property real hintGap: 36 * unit
+    readonly property real noticeHeight: 72 * unit
+    readonly property real noticeMaxWidth: 960 * unit
+    readonly property real levelIndicatorWidth: 440 * unit
+    readonly property real stepDot: 12 * unit
+    readonly property real stepDotActive: 36 * unit
+    readonly property real readingWidth: 960 * unit
+    readonly property real bootMessageWidth: 960 * unit
+    readonly property real panelShadow: 60 * unit
+    readonly property real dialogArt: 120 * unit
+    readonly property real jumpLetter: 160 * unit
+    readonly property real boundaryNudge: 8 * unit
+    readonly property real panelSlide: 24 * unit
+    readonly property real burnInShift: 24 * unit
+    readonly property int wordmarkSize: Math.round(72 * unit)
+    readonly property real companionArt: 420 * unit
+    readonly property int companionClockSize: Math.round(120 * unit)
+
+    // Library columns in a window `width` pixels wide: as many tiles of
+    // `libraryTile` as fit between the `marginX` margins, `libraryGapX` apart.
+    function libraryColumns(width: real): int {
+        return Math.max(1, Math.floor((width - 2 * marginX + libraryGapX) / (libraryTile + libraryGapX)));
+    }
+}

@@ -70,9 +70,9 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.leftMargin: metrics.panelPaddingX
-            anchors.rightMargin: metrics.panelPaddingX
-            anchors.topMargin: metrics.panelPaddingY
+            anchors.leftMargin: metrics.marginX
+            anchors.rightMargin: metrics.marginX
+            anchors.topMargin: metrics.marginTop
             spacing: metrics.space5
 
             // The open game.
@@ -92,7 +92,7 @@ Item {
 
                 UiText {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: panel.width - 2 * metrics.panelPaddingX - metrics.dialogArt - parent.spacing
+                    width: panel.width - 2 * metrics.marginX - metrics.dialogArt - parent.spacing
                     metrics: metrics
                     textStyle: UiText.Heading
                     wrapMode: Text.Wrap
@@ -160,8 +160,8 @@ Item {
         Clock {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.rightMargin: metrics.panelPaddingX
-            anchors.bottomMargin: metrics.panelPaddingY
+            anchors.rightMargin: metrics.marginX
+            anchors.bottomMargin: metrics.marginBottom
             metrics: metrics
         }
     }

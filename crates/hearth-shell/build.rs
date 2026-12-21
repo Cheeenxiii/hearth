@@ -36,14 +36,6 @@ const QML_FILES: [&str; 19] = [
     "qml/Hearth/Shell/UiText.qml",
 ];
 
-/// The `Hearth.Design` QML module (`docs/design/design-system.md`), served
-/// from `qrc:/qt/qml`, the default QML import path.
-const DESIGN_MODULE: [&str; 3] = [
-    "qml/Hearth/Design/qmldir",
-    "qml/Hearth/Design/Tokens.qml",
-    "qml/Hearth/Design/Metrics.qml",
-];
-
 /// Vendored icons, served as `qrc:/<path in the crate>`.
 const ICONS: [&str; 4] = [
     "assets/material-symbols/grid_view.svg",
@@ -95,12 +87,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let module = QmlModule::new("Hearth.Shell")
         .depend("QtQuick")
+        .depend("Hearth.Design")
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
         .qml_files(QML_FILES);
     // A resource's path is its prefix followed by its path in the crate.
-    let resources = QResources::new()
-        .resource(QResource::new().prefix("/qt").files(DESIGN_MODULE))
-        .resource(QResource::new().prefix("/").files(ICONS));
+    let resources = QResources::new().resource(QResource::new().prefix("/").files(ICONS));
     let builder = CxxQtBuilder::new_qml_module(module)
         .qt_module("Quick")
         .qt_module("WaylandClient")

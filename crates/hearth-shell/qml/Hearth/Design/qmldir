@@ -1,3 +1,0 @@
-module Hearth.Design
-singleton Tokens 1.0 Tokens.qml
-Metrics 1.0 Metrics.qml
