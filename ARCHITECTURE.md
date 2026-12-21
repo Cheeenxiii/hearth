@@ -79,7 +79,7 @@ Four levels; the judge is the assembled product ([0005](docs/adr/0005-four-level
 
 1. **Logic**: unit, property and fuzz tests; UI state on a virtual clock. Anywhere, in seconds.
 2. **Assembled product**: real binaries on the compositor's headless engine (virtual outputs of any size and orientation, hot-plug, exact frame capture), Pixman rendering, with the shell drawing through Mesa's pinned software OpenGL; replayed input from M1. Runs in an agent container.
-3. **Image in a VM**: the real image under QEMU (`cargo xtask vm`) with hardware twins from `tests/twins/` (DMI strings, panel; uhid controllers M1) and injected faults as each milestone adds the feature (killed processes M0-M1, power loss during update M2, USB removal during import M3). Runs in CI.
+3. **Image in a VM**: the real image under QEMU (`cargo xtask vm`) with hardware twins from `tests/twins/` (DMI strings, panel; controllers M1: USB gadgets on the guest's dummy host controller, with a real controller's descriptors, replaying recordings) and injected faults as each milestone adds the feature (killed processes M0-M1, power loss during update M2, USB removal during import M3). Runs in CI.
 4. **Real hardware**: a self-test USB drive (M5), used exceptionally; results in [`docs/hardware-log.md`](docs/hardware-log.md).
 
 The harness acts from outside, through signals and systemd. Product binaries carry no test hooks.
@@ -102,4 +102,4 @@ Out of scope before beta: save states, PC stores, LAN sync, achievements, album,
 
 ## Open risks
 
-In order of risk, none tested yet: Smithay direct scan-out and synchronization on virtio-gpu and real GPUs; InputPlumber with generic external controllers, its added latency and its behavior with uhid in a VM; compositor session takeover from a user unit; maturity of the sysupdate D-Bus service in the snapshot's systemd; software OpenGL without `/dev/dri` for the headless engine and for the Qt Quick shell running on it; Qt Quick performance on a real GPU.
+In order of risk, none tested yet: Smithay direct scan-out and synchronization on virtio-gpu and real GPUs; InputPlumber with generic external controllers beyond the wired Xbox 360 controller the VM plugs in, and its added latency; compositor session takeover from a user unit; maturity of the sysupdate D-Bus service in the snapshot's systemd; software OpenGL without `/dev/dri` for the headless engine and for the Qt Quick shell running on it; Qt Quick performance on a real GPU.
