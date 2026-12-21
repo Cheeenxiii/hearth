@@ -75,6 +75,7 @@ class Node:
     editing: bool = False
     ended_by_events: bool = False
     slots: bool = False
+    ends_with_game: bool = False
     admits: list[str] | None = None
     actions: list[Action] = field(default_factory=list)
 
@@ -161,6 +162,11 @@ EVENTS = [
     GlobalEvent("no-controller", SETUP, target="No-controller state", over=MENU_IF_PLAYING,
                 effect="never within 5 s of the shell's first frame or of waking"),
     GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="playing", over=MENU_IF_PLAYING),
+    GlobalEvent("suspended-game-ended", [SHELL],
+                effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
+                       "the place on screen stays, and a failure shows its notice"),
+    GlobalEvent("stop-failed", [SHELL],
+                effect="a game that the shell stopped is still open: nothing moves, the game stays suspended; notice"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
@@ -252,6 +258,9 @@ GAME_ACTIONS = [
     press("option", "Options", "Game options", on="game"),
 ]
 LAUNCH_FAILED = event("game-failed", "pop", effect="return to the screen that launched the game, tile focused; notice")
+LAUNCH_STOP_FAILED = event("stop-failed", "pop",
+                           effect="the suspended game that had to close first is still open: return to the screen "
+                                  "that launched the game, tile focused; notice")
 LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP, closes_layers=True,
                      effect="the launch is cancelled and Asleep replaces it: waking shows the screen that launched "
                             "the game, tile focused")
@@ -298,24 +307,30 @@ HOME = [
                   effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),
     dialog("Confirm (switch)", "experience.md#switch-games",
            accept("button:Close and play", "Close and play", "Launching", closes_layers=True,
-                  effect="stop the suspended game, then start; the spinner shows on the tile under the layers")),
+                  effect="stop the suspended game, then start; the spinner shows on the tile under the layers"),
+           ends_with_game=True),
     dialog("Confirm (close)", "experience.md#close-a-game",
            accept("button:Close", "Close", ROOT, when="game-paused", clears_stack=True, effect="stop the game"),
            accept("button:Close", "Close", "pop-layers", when="not game-paused", effect="stop the game"),
-           home="close-all", home_else="menu"),
+           home="close-all", home_else="menu", ends_with_game=True),
     screen("Launching", None, "experience.md#start-a-game", "fixed:game", "fresh", back="none", home="deferred",
            back_reason="A stray press must not cancel a quick launch, which takes under a second.",
            home_reason="A quick launch is never disturbed: HOME acts as soon as the launch shows its spinner or "
                        "ends.",
            actions=[event("game-mapped", PLAYING, clears_stack=True),
                     event("one-second", "Launching (spinner)"),
-                    LAUNCH_FAILED, LAUNCH_SLEEP]),
+                    LAUNCH_FAILED, LAUNCH_STOP_FAILED, LAUNCH_SLEEP]),
     screen("Launching (spinner)", None, "experience.md#start-a-game", "fixed:game", "fresh",
            back_hint="Cancel",
-           actions=[event("game-mapped", PLAYING, clears_stack=True), LAUNCH_FAILED, LAUNCH_SLEEP]),
+           actions=[event("game-mapped", PLAYING, clears_stack=True), LAUNCH_FAILED,
+                    LAUNCH_STOP_FAILED, LAUNCH_SLEEP]),
     screen(PLAYING, "none", "experience.md#states-and-transitions", "none", "fresh", back="none",
            back_reason="The game receives B.",
-           actions=[event("game-exited", ROOT, clears_stack=True, effect="notice")]),
+           actions=[event("game-exited", ROOT, clears_stack=True, effect="notice when it is a failure"),
+                    event("game-failed", ROOT, clears_stack=True,
+                          effect="the game cannot go on, though its unit may still run: a pause or resume failed, its "
+                                 "picture is gone, the supervisor lost it, or home came to the front unasked. The "
+                                 "shell stops the unit; notice")]),
     layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:entry:Resume|row:Volume", "opener", home="close",
           phase=SETUP, back_hint="Close",
           actions=[*held(
@@ -639,7 +654,7 @@ SYSTEM_LAYERS = [
     overlay("Level indicator", "layer", "feedback.md#level-indicator", "level-key", "level-timeout",
             "fades out 1.5 s after the last change", SETUP),
     layer("Controller lost", "T6", "feedback.md#controller-lost-during-a-game", home="close-all",
-          event="controller-lost",
+          event="controller-lost", ends_with_game=True,
           actions=[accept("button:Continue without it", "Continue without it", PLAYING, clears_stack=True),
                    event("no-controller", "No-controller state",
                          effect="no gamepad and no keyboard remain: the no-controller state replaces the dialog"),
@@ -702,6 +717,7 @@ def node_lines(n):
         ("back_reason", n.back_reason), ("back_hint", n.back_hint), ("back_inner", n.back_inner), ("home", n.home),
         ("home_else", n.home_else), ("home_reason", n.home_reason), ("home_hint", n.home_hint),
         ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("slots", n.slots),
+        ("ends_with_game", n.ends_with_game),
         ("admits", n.admits)])
     for a in n.actions:
         lines += action_lines(a)

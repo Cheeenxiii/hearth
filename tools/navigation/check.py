@@ -20,12 +20,12 @@ TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing"}
 META_ID_LISTS = {"writes"}
 META = {"version", "sections"} | META_IDS | META_ID_LISTS
-VERSION = 13
+VERSION = 14
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
         "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint", "editing",
-        "ended_by_events", "slots", "admits", "action"}
+        "ended_by_events", "slots", "ends_with_game", "admits", "action"}
 NODE_REQUIRED = {"id", "kind", "spec", "entry", "back", "home"}
 OVERLAY = {"id", "kind", "template", "phase", "trigger", "event", "spec", "entry", "action"}
 OVERLAY_REQUIRED = {"id", "kind", "spec", "entry", "trigger", "event"}
@@ -74,7 +74,7 @@ IS = {
 }
 TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list of tables",
          "entry": "a table", "action": "a list of tables", "version": "a number", "step": "a number",
-         "editing": "true", "ended_by_events": "true", "slots": "true", "clears_stack": "true",
+         "editing": "true", "ended_by_events": "true", "slots": "true", "ends_with_game": "true", "clears_stack": "true",
          "closes_layers": "true", "on_return": "true",
          "phases": "a list of strings", "admits": "a list of strings",
          "phase": "a string or a list of strings", "sections": "a list of strings",
@@ -492,6 +492,8 @@ def check_nodes(gr, err, opener):
             err.add(i, "home_hint without home_reason")
         if b == "previous-step" and gr.in_shell(i):
             err.add(i, "previous-step in the shell")
+        if n.get("ends_with_game") and (n["kind"] != "layer" or b != "pop"):
+            err.add(i, "ends_with_game on a node that is not a layer that B closes")
         if n.get("editing"):
             check_editing(gr, err, i)
         check_state_labels(gr, err, i)
