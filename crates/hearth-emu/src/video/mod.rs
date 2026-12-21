@@ -3,10 +3,15 @@
 mod egl;
 mod fill;
 pub mod layout;
+mod original;
 mod renderer;
+mod rendering;
+mod screen;
 mod settings;
 
-pub use self::settings::{PictureSettings, Sharpness, Surround};
+pub use self::rendering::{Game, Kind};
+pub use self::screen::{OutputGeometry, Screen};
+pub use self::settings::{Picture, PictureSettings, Surround};
 
 use anyhow::Context as _;
 use wayland_client::protocol::wl_surface::WlSurface;
@@ -15,6 +20,8 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel};
 
 use self::egl::Gpu;
 use self::renderer::Renderer;
+use self::rendering::{Inputs, Level, Rendering, State};
+use self::screen::Panel;
 use crate::libretro::{Frame, Geometry, PixelFormat};
 
 // Fields drop in order: the EGL surface and context go before the Wayland
@@ -28,6 +35,15 @@ pub struct Window {
     requested: (u32, u32),
     size: (u32, u32),
     settings: PictureSettings,
+    game: Game,
+    /// The rendering of "Original screen", fixed once settled.
+    settled: Option<Settled>,
+}
+
+/// What the game keeps of its settled "Original screen" for its lifetime.
+struct Settled {
+    screen: Screen,
+    state: State,
 }
 
 struct Toplevel {
@@ -72,6 +88,7 @@ impl Window {
         format: PixelFormat,
         geometry: Geometry,
         settings: PictureSettings,
+        game: Game,
     ) -> Result<Window, WindowError> {
         let size = window_size(configured.requested, geometry);
         let (width, height) = to_i32(size)?;
@@ -91,6 +108,8 @@ impl Window {
             requested: configured.requested,
             size,
             settings,
+            game,
+            settled: None,
         })
     }
 
@@ -129,6 +148,80 @@ impl Window {
         self.settings = settings;
     }
 
+    /// The picture's place on the output.
+    fn picture_rect(&self) -> layout::Rect {
+        let (width, height) = self.size;
+        if self.settings.fill_screen {
+            layout::stretch(width, height)
+        } else {
+            layout::fit(width, height, self.geometry.aspect)
+        }
+    }
+
+    /// Settles what "Original screen" draws for this game, on `screen`: the
+    /// screen and its level are fixed for the life of the game, and later
+    /// calls change nothing. The mask and the grid follow the size of the
+    /// drawn picture, which changes only with "Fill the screen". The GPU
+    /// measures itself with the latest frame, so the core must have drawn
+    /// one. A game whose system has no screen of its own draws as "Soft", and
+    /// so does one whose screen cannot be built.
+    pub fn settle(&mut self, screen: Screen) {
+        let Some(kind) = self.game.kind.filter(|_| self.settled.is_none()) else {
+            return;
+        };
+        let rect = self.picture_rect();
+        let inputs = self.inputs(screen, rect);
+        let picture = original::Picture {
+            size: (rect.width, rect.height),
+            origin_x: rect.x,
+        };
+        let state = match self.renderer.settle(
+            self.gpu.shared_gl(),
+            kind,
+            &inputs,
+            picture,
+            self.game.frame_period,
+        ) {
+            Ok(state) => state,
+            Err(error) => {
+                tracing::error!("cannot settle the original screen: {error:#}");
+                State::Unavailable
+            }
+        };
+        let (kind, level) = match state {
+            State::Television(level) => ("television", Some(level)),
+            State::Lcd => ("lcd", None),
+            State::Unavailable => ("unavailable", None),
+        };
+        tracing::info!(
+            screen = kind,
+            level = level.map_or("none", Level::name),
+            built_in_panel = screen.panel == Panel::BuiltIn,
+            subpixel = screen.subpixel.name(),
+            "original screen settled"
+        );
+        self.settled = Some(Settled { screen, state });
+    }
+
+    fn inputs(&self, screen: Screen, picture: layout::Rect) -> Inputs {
+        Inputs {
+            kind: self.game.kind,
+            frame: (self.geometry.width, self.geometry.height),
+            picture: (picture.width, picture.height),
+            screen,
+        }
+    }
+
+    /// What the picture is drawn as, now that it is settled.
+    fn rendering(&self, picture: layout::Rect) -> Rendering {
+        match &self.settled {
+            Some(settled) => {
+                rendering::choose(&self.inputs(settled.screen, picture), settled.state)
+            }
+            None => Rendering::Soft,
+        }
+    }
+
     /// Takes a frame from the core into the GPU.
     pub fn upload(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
         self.renderer.upload(self.gpu.gl(), frame)
@@ -141,14 +234,10 @@ impl Window {
         D: wayland_client::Dispatch<wayland_client::protocol::wl_callback::WlCallback, ()>
             + 'static,
     {
-        let (width, height) = self.size;
-        let picture = if self.settings.fill_screen {
-            layout::stretch(width, height)
-        } else {
-            layout::fit(width, height, self.geometry.aspect)
-        };
+        let picture = self.picture_rect();
+        let rendering = self.rendering(picture);
         self.renderer
-            .draw(self.gpu.gl(), self.size, picture, self.settings)?;
+            .draw(self.gpu.gl(), self.size, picture, self.settings, rendering)?;
         if paced {
             self.toplevel.surface.frame(queue, ());
         }

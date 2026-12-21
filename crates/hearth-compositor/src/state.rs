@@ -6,7 +6,6 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use smithay::desktop::{Space, Window};
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
 use smithay::reexports::calloop::channel::{self, Sender};
@@ -77,7 +76,6 @@ pub struct Hearth {
     pub loop_handle: LoopHandle<'static, State>,
     loop_signal: LoopSignal,
     pub clock: Clock<Monotonic>,
-    pub space: Space<Window>,
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub shm_state: ShmState,
@@ -251,7 +249,6 @@ impl Hearth {
             loop_handle,
             loop_signal,
             clock: Clock::new(),
-            space: Space::default(),
             compositor_state,
             xdg_shell_state,
             shm_state,
@@ -328,7 +325,6 @@ impl Hearth {
         let location = Point::from((self.layout_width(), 0));
         output.change_current_state(None, None, None, Some(location));
         let global = output.create_global::<State>(&self.display_handle);
-        self.space.map_output(&output, location);
         let image = CompositorImage::new(logical_size(&output));
         tracing::info!(
             output = output.name(),
@@ -368,7 +364,7 @@ impl Hearth {
             self.loop_handle.remove(timer);
         }
         self.end_retained_frame_on(output);
-        self.space.unmap_output(output);
+        self.leave_output(output);
         self.display_handle
             .disable_global::<State>(entry.global.clone());
         let global = entry.global;
@@ -392,7 +388,6 @@ impl Hearth {
             entry
                 .output
                 .change_current_state(None, None, None, Some(location));
-            self.space.map_output(&entry.output, location);
             x += logical_size(&entry.output).w;
         }
         self.primary_maybe_changed(primary.as_ref());
@@ -868,7 +863,6 @@ impl State {
             }
             self.hearth.send_frame_callbacks(&output, &layers);
         }
-        self.hearth.space.refresh();
         if self.hearth.stage.is_animating(Instant::now()) {
             self.hearth.queue_redraw_all();
         }
@@ -876,8 +870,10 @@ impl State {
     }
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
-    /// where the layout put it, and sends the events queued for clients.
+    /// where the layout put it, forgets the surfaces of clients that are
+    /// gone, and sends the events queued for clients.
     pub fn after_dispatch(&mut self) {
+        self.hearth.forget_dead_surfaces();
         if let Some(keyboard) = self.hearth.seat.get_keyboard()
             && keyboard.current_focus() != self.hearth.keyboard_focus
         {

@@ -1079,7 +1079,13 @@ fn a_controller_attaching_during_a_write_of_the_order_is_not_removed() -> anyhow
     rig.plumber.write_order(&[1])?;
     rig.plug()?;
     wait_players(&mut shell, &[(0, 1), (1, 2), (2, 3)])?;
-    rig.plumber.wait_order(&[1])?;
+    // The compositor answers the new member by writing the order again; the
+    // write of `[1]` is overtaken, so it is the last write that is awaited.
+    rig.plumber.wait_order(&[0, 1, 2])?;
+    assert_eq!(
+        rig.plumber.order_writes(),
+        [vec![0, 1], vec![1], vec![0, 1, 2]]
+    );
     bridge_round_trip(&rig, &mut shell, 0)?;
     ensure!(
         !shell.state.shell_events[before..]

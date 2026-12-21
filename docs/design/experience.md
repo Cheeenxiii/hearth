@@ -135,7 +135,7 @@ Rows: label on the left, value on the right. Value rows cycle with left and righ
 
 The game fills the output at the largest scale that fits, centred, keeping its aspect ratio. The bars that remain are black by default.
 
-One global setting group, Settings > Display > "Game picture" ([content.md](content.md#display)), in plain words: "Sharpness" (Sharp, Soft), "Around the picture" (Black bars, Blurred picture) and "Fill the screen" (stretches to the full output; off by default).
+One global setting group, Settings > Display > "Game picture" ([content.md](content.md#display)), in plain words: "Picture" (Sharp, Soft, Original screen), "Around the picture" (Black bars, Blurred picture) and "Fill the screen" (stretches to the full output; off by default).
 
 "Blurred picture" fills the bars with the game's own frame, blurred and darkened. The game's toplevel covers the whole output, so the bars are part of the game host's own frame: `hearth-emu` draws the fill from the game's frame, and the shell passes the settings when it starts the game and, for an open game, through properties of its D-Bus interface ([ADR 0016](../adr/0016-game-host-draws-around-the-picture.md)). The compositor draws no blur; under the HOME menu it only dims the game.
 

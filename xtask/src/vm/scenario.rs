@@ -57,6 +57,9 @@ const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
 const CONTROLLER_CONNECTED: &str = "controller connected";
 const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
 
+/// User unit of the services scenario.
+pub const SERVICES_UNIT: &str = "hearth-vm-services.service";
+
 /// User unit of the games scenario, and the `SYSLOG_IDENTIFIER` it logs its checks under.
 pub const GAMES_CHECK_UNIT: &str = "hearth-vm-games.service";
 pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
@@ -80,6 +83,9 @@ pub enum Scenario {
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
     Controller,
+    /// The compositor boots as in `boot`, and the player's session sets the time zone and
+    /// mounts a USB drive without a prompt, read-only, after a writable mount is refused.
+    Services,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
     Games,
@@ -94,6 +100,7 @@ impl Scenario {
             Self::SystemFailure => "system-failure",
             Self::Rescue => "rescue",
             Self::Controller => "controller",
+            Self::Services => "services",
             Self::Games => "games",
         }
     }
@@ -160,6 +167,9 @@ pub struct Observations {
     /// Times the compositor could not set a controller's intercept mode.
     pub intercept_mode_refusals: u32,
     pub gamepad: GamepadReplay,
+    /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
+    /// if it failed.
+    pub services: Option<bool>,
 }
 
 /// How the replay of the controller scenario went.
@@ -292,6 +302,8 @@ impl Observations {
                 GamepadEvent::Done => self.gamepad.done = true,
                 GamepadEvent::Failed => self.gamepad.failed = true,
             }
+        } else if let Some(finished) = services_end(entry) {
+            self.services.get_or_insert(finished);
         } else if let Some(message) = games_check_message(entry) {
             self.games.record(message);
         } else if games_check_failed(entry) {
@@ -358,6 +370,7 @@ pub enum Verdict {
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
 ///   the compositor saw a controller connected; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
+/// - Services passes once Boot passes and its unit finished; it fails if the unit failed.
 /// - Games passes once Boot passes and the game unit checks logged `done` with every check
 ///   passed; it fails on any failed or blocked check, an `error` line or a failure of the
 ///   checks' unit.
@@ -399,6 +412,14 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
                 failed @ Verdict::Failed(_) => failed,
             }
         }
+        Scenario::Services => match observations.services {
+            Some(false) => Verdict::Failed(format!("{SERVICES_UNIT} failed")),
+            Some(true) => evaluate(Scenario::Boot, outputs, observations),
+            None => match evaluate(Scenario::Boot, outputs, observations) {
+                failed @ Verdict::Failed(_) => failed,
+                _ => Verdict::Pending,
+            },
+        },
         Scenario::Boot => {
             if let Some(core_dump) = observations.core_dumps.first() {
                 return Verdict::Failed(format!(
@@ -598,6 +619,19 @@ fn gamepad_event(entry: &Entry) -> Option<GamepadEvent> {
         && entry.text("UNIT")? == GAMEPAD_UNIT
         && entry.text("MESSAGE_ID")? == UNIT_FAILED_MESSAGE_ID)
         .then_some(GamepadEvent::Failed)
+}
+
+/// Whether an entry reports that the user manager finished the services scenario's unit
+/// (`true`) or that the unit failed (`false`).
+fn services_end(entry: &Entry) -> Option<bool> {
+    if entry.text("USER_UNIT")? != SERVICES_UNIT {
+        return None;
+    }
+    match entry.text("MESSAGE_ID")? {
+        UNIT_STARTED_MESSAGE_ID => Some(entry.text("JOB_RESULT")? == "done"),
+        UNIT_FAILED_MESSAGE_ID => Some(false),
+        _ => None,
+    }
 }
 
 /// The message of an entry logged by the game unit checks.
@@ -1109,6 +1143,39 @@ mod tests {
             controller(&[replay_failed]),
             Verdict::Failed(reason) if reason.contains(GAMEPAD_UNIT)
         ));
+    }
+
+    fn services_unit(message_id: &str, job_result: &str) -> Entry {
+        entry(&[
+            ("USER_UNIT", SERVICES_UNIT),
+            ("MESSAGE_ID", message_id),
+            ("JOB_RESULT", job_result),
+        ])
+    }
+
+    #[test]
+    fn services_passes_once_boot_passes_and_its_unit_finished() {
+        let services =
+            |entries: &[Entry]| evaluate(Scenario::Services, &outputs(), &observe(entries));
+        let finished = || services_unit(UNIT_STARTED_MESSAGE_ID, "done");
+        assert_eq!(services(&[finished()]), Verdict::Pending);
+        assert_eq!(
+            services(&[frame_1(P1), frame_2(P1), started()]),
+            Verdict::Pending
+        );
+        assert_eq!(
+            services(&[frame_1(P1), frame_2(P1), started(), finished()]),
+            Verdict::Passed
+        );
+        for failure in [
+            services_unit(UNIT_STARTED_MESSAGE_ID, "failed"),
+            services_unit(UNIT_FAILED_MESSAGE_ID, ""),
+        ] {
+            assert!(matches!(
+                services(&[frame_1(P1), frame_2(P1), started(), failure]),
+                Verdict::Failed(reason) if reason.contains(SERVICES_UNIT)
+            ));
+        }
     }
 
     fn system_unit(pid: &str, boot_id: &str, unit: &str, message_id: &str) -> Entry {

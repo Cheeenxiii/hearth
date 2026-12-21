@@ -33,6 +33,10 @@ use crate::{recreate_dir, repo_root, run_command, spawn_error};
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// logind's long press is 5 s, timed from when it reads the key down; the margin covers
+/// a guest that a slow emulator stalls.
+const POWER_KEY_HOLD: Duration = Duration::from_secs(8);
+
 /// How long a passing scenario must keep holding before it is decided: twice the
 /// compositor unit's `WatchdogSec=`, so a missed watchdog or an early crash shows.
 const SETTLE_TIME: Duration = Duration::from_secs(10);
@@ -50,6 +54,9 @@ const CONSOLE_TAIL_LINES: usize = 40;
 
 /// Virtual size of the disk overlay; systemd-repart creates the root partition in it on first boot.
 const DISK_SIZE: &str = "8G";
+
+/// Size in KiB of the services scenario's USB drive, a FAT file system.
+const USB_DRIVE_KIB: &str = "65536";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -148,6 +155,11 @@ impl ResultsDir {
     /// Core dumps the guest exported during shutdown.
     fn guest_core_dumps(&self) -> PathBuf {
         self.guest().join("coredump")
+    }
+
+    /// Removable USB drive of the services scenario.
+    fn usb_drive(&self) -> PathBuf {
+        self.0.join("usb-drive.img")
     }
 
     fn screenshot(&self, output: &Output) -> PathBuf {
@@ -304,6 +316,15 @@ pub fn run(args: &Args) -> Result<()> {
             .arg(results.disk())
             .arg(DISK_SIZE),
     )?;
+    let usb_drive = (args.scenario == Scenario::Services).then(|| results.usb_drive());
+    if let Some(drive) = &usb_drive {
+        run_command(
+            Command::new("mkfs.fat")
+                .args(["-C", "-n", guest::USB_DRIVE_LABEL])
+                .arg(drive)
+                .arg(USB_DRIVE_KIB),
+        )?;
+    }
 
     // Listen before QEMU starts: journald connects as soon as the initrd runs.
     let guest_cid = random::guest_cid()?;
@@ -320,6 +341,7 @@ pub fn run(args: &Args) -> Result<()> {
         firmware_code: &firmware.code,
         results: &results,
         payload: payload.as_deref(),
+        usb_drive: usb_drive.as_deref(),
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
         guest_cid,
         outputs: &outputs,
@@ -505,13 +527,20 @@ fn take_screenshots(qmp: &mut Qmp, outputs: &[Output], results: &ResultsDir) -> 
 
 /// Powers the guest off so it exports its results, forcing QEMU down if it hangs.
 ///
+/// The power key is held as a user would: logind leaves the short press to the
+/// shell and powers off on the long press whatever the session does.
+///
 /// Returns whether the guest powered off by itself.
 fn shut_down(vm: &mut Vm, qmp: Option<&mut Qmp>, timeout: Duration) -> bool {
     if !vm.is_running() {
         return false;
     }
     if let Some(qmp) = qmp {
-        if let Err(err) = qmp.execute("system_powerdown", None) {
+        let hold_power_key = json!({
+            "keys": [{ "type": "qcode", "data": "power" }],
+            "hold-time": POWER_KEY_HOLD.as_millis() as u64,
+        });
+        if let Err(err) = qmp.execute("send-key", Some(hold_power_key)) {
             eprintln!("warning: {err:#}");
         }
         if vm.wait_exit(timeout) {
