@@ -134,7 +134,7 @@ BlueZ runs on the system bus; the shell registers one agent and drives discovery
 
 ### Update source
 
-systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: the transfer definitions, which read `/run/hearth/update`, a link that the player's session makes to the drive udisks2 mounted; level 3 proves an update from a USB drive that the player's session starts. `hearth-update-prepare.service` frees the slot of an interrupted or failed update; a second attempt is not covered at level 3 yet. To implement: the shell's side.
+systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: the transfer definitions, which read `/run/hearth/update`, a link that the player's session makes to the drive udisks2 mounted; level 3 proves an update from a USB drive that the player's session starts. `hearth-update-prepare.service` frees the slot of an interrupted or failed update; level 3 cuts the power at random instants of an update and proves that the console starts with the player's data and that a later attempt succeeds. An attempt after a rollback is not covered yet. To implement: the shell's side.
 
 ### Update authenticity
 

@@ -32,7 +32,7 @@ Milestone 2 brings updates from a USB drive with automatic rollback, and install
 - An update needs a signing key for `SHA256SUMS` whose public half is in the image. The tests use a key made for the run; the release key is the project owner's.
 - The installer writes no boot entry in the firmware: an installed disk starts through the default path `EFI/BOOT`, which a firmware that prefers another system's entry may pass over.
 - The image needs `dosfstools` and `mtools`, which systemd-repart runs to fill the boot partition.
-- The milestone is judged by updates interrupted at 100 random instants: the machine always starts again with its data ([ARCHITECTURE.md](../../ARCHITECTURE.md)). An interrupted update followed by a factory reset is a scenario of its own.
+- The milestone is judged by updates interrupted at 100 random instants: the machine always starts again with its data ([ARCHITECTURE.md](../../ARCHITECTURE.md)). Each change to the image is tested with ten, and the `image` workflow started by hand with a hundred. The tests reset the machine, which keeps what the system had written: what a drive's own cache loses in a power cut is not simulated. The data they check is a file written before the update. An interrupted update followed by a factory reset is a scenario of its own.
 
 ## What would change it
 systemd-sysinstall able to install the kernel image where systemd-sysupdate looks for it: the shell could call it without a unit of ours. A snapshot whose systemd no longer has `org.freedesktop.sysupdate1`, and whose Varlink interface cannot install a version yet: a template unit running the command-line tool, as record 0008 foresaw. The end of `file://` sources: RAUC.

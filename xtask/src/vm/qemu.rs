@@ -17,6 +17,9 @@ pub const QEMU: &str = "qemu-system-x86_64";
 /// QMP device id of the virtio GPU, used for screen dumps.
 pub const GPU_ID: &str = "gpu0";
 
+/// Id of the console's disk, by which QMP reports its statistics.
+pub const DISK_ID: &str = "disk0";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Accel {
@@ -157,7 +160,7 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     push(
         "-drive",
         format!(
-            "if=virtio,format=qcow2,file={}",
+            "if=virtio,id={DISK_ID},format=qcow2,file={}",
             escape(&results.disk().display().to_string())
         ),
     );
@@ -346,7 +349,7 @@ mod tests {
             [
                 "if=pflash,format=raw,unit=0,readonly=on,file=/fw/OVMF_CODE.fd",
                 "if=pflash,format=raw,unit=1,file=/out/vm/boot/OVMF_VARS.fd",
-                "if=virtio,format=qcow2,file=/out/vm/boot/disk.qcow2",
+                "if=virtio,id=disk0,format=qcow2,file=/out/vm/boot/disk.qcow2",
             ]
         );
         assert_eq!(

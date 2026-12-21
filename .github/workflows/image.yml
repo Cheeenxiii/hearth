@@ -16,6 +16,11 @@ on:
       - "Cargo.lock"
       - ".github/workflows/image.yml"
   workflow_dispatch:
+    inputs:
+      cuts:
+        description: Power cuts during updates
+        type: number
+        default: 100
 
 concurrency:
   group: image-${{ github.ref }}
@@ -31,7 +36,7 @@ jobs:
   image:
     name: Build image and test in VM
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 240 || 120 }}
     container:
       # Bootstraps pacman only; every tool then comes from the image's snapshot.
       image: archlinux:base-20261213.0.638843
@@ -154,6 +159,12 @@ jobs:
       - name: "VM: an update whose shell cannot start is rolled back"
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.update.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario rollback --label rollback --update out/update --timeout 600
+
+      - name: "VM: power cuts during an update"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.update.outcome == 'success' }}
+        env:
+          CUTS: ${{ inputs.cuts || 10 }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario power-cuts --label power-cuts --update out/update --cuts "$CUTS" --timeout 300
 
       - name: "VM: InputPlumber hands a USB gamepad to the compositor"
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gamepad.outcome == 'success' }}
