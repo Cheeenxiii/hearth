@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use spdx::{Expression, LicenseItem};
 
 /// The SPDX identifiers a core's licence expression may rely on.
-const ALLOWED: [&str; 12] = [
+const ALLOWED: [&str; 15] = [
     "GPL-3.0-only",
     "GPL-3.0-or-later",
     "AGPL-3.0-only",
@@ -18,7 +18,14 @@ const ALLOWED: [&str; 12] = [
     "BSD-3-Clause",
     "ISC",
     "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+    "MIT-0",
 ];
+
+/// Code its authors dedicated to the public domain without a licence text,
+/// such as the LZMA SDK.
+const PUBLIC_DOMAIN: &str = "public-domain";
 
 /// Checks that `expression` is a valid SPDX licence expression that the
 /// licence rule allows: every `AND` operand must be allowed, and at least one
@@ -31,7 +38,9 @@ pub fn check(expression: &str) -> Result<()> {
     let allowed = parsed.evaluate(|requirement| {
         let allowed = match &requirement.license {
             LicenseItem::Spdx { id, or_later } => !or_later && ALLOWED.contains(&id.name),
-            LicenseItem::Other(_) => false,
+            LicenseItem::Other(reference) => {
+                reference.doc_ref.is_none() && reference.lic_ref == PUBLIC_DOMAIN
+            }
         };
         if !allowed {
             refused.push(requirement.license.to_string());
@@ -84,6 +93,12 @@ mod tests {
         assert!(check("GPL-2.0-only").is_err());
         assert!(check("LicenseRef-NonCommercial").is_err());
         assert!(check("CC-BY-NC-4.0").is_err());
+    }
+
+    #[test]
+    fn public_domain_code_is_allowed() {
+        assert!(check("GPL-3.0-only AND LicenseRef-public-domain").is_ok());
+        assert!(check("DocumentRef-other:LicenseRef-public-domain").is_err());
     }
 
     #[test]

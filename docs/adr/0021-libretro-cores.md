@@ -46,7 +46,7 @@ Dolphin's source carries the Wii common key, as it does in every distribution th
 Alternatives that meet the licence rule, kept as second choices: FCEUmm and Nestopia UE (NES, GPL-2.0-or-later), bsnes (SNES, GPL-3.0-only, once its libretro port exposes its save memory), DeSmuME (DS, GPL-2.0-or-later). A core replaces another only through a record that says why.
 
 ### The licence rule
-A core's licence, and the licence of everything built into it, must be one of: GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-or-later, LGPL-2.1-or-later, MPL-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, Zlib. A licence with a non-commercial or no-derivatives clause, and GPL-2.0-only, are refused. A core under the AGPL makes the program it forms AGPL; that changes nothing for a console that serves nothing over a network.
+A core's licence, and the licence of everything built into it, must be one of: GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-or-later, LGPL-2.1-or-later, MPL-2.0, MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, CC0-1.0, Unlicense, or a dedication to the public domain without a licence text, written `LicenseRef-public-domain`. An exception (`WITH`) only adds permissions, so a licence with one is judged as the licence alone. A licence with a non-commercial or no-derivatives clause, and GPL-2.0-only, are refused. A core under the AGPL makes the program it forms AGPL; that changes nothing for a console that serves nothing over a network.
 
 ### Built from pinned sources
 Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.toml`, beside its engine manifest, `cores/<core>/engine.toml`:
@@ -80,6 +80,7 @@ A core enters the image only with a level 2 test that runs it in `hearth-emu` wi
 - `cores/`, `cargo xtask cores` and a CI job that builds the cores and runs their level 2 tests. Its time is bounded by caching each built core under the hash of its recipe.
 - The image's build gains the cores' build dependencies (a C and C++ toolchain, CMake), and its build time grows by a few minutes.
 - `hearth-emu` gains `--option`, and the engine manifest documents it.
+- Two files compiled into the cores carry no licence notice and are recorded as unverified in their recipes: Mesen's equaliser (`orfanidis_eq.h`) and BlastEm's LaserActive on-screen font (`osd_font.c`), derived from a font whose licence is not recorded. Each is cleared with its upstream, or left out of the build, before the first release.
 - Each later system brings its recipe, manifest, library rows and level 2 test together.
 
 ## What would change this

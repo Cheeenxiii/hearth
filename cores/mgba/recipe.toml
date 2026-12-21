@@ -6,7 +6,7 @@ commit = "0756cfb071bf1031b60777cfa02efa360a015c32"
 # Every optional library is switched off, so the build does not depend on what
 # the build machine has installed: no zlib, libpng, minizip, libzip, SQLite,
 # LZMA, libelf, Lua or libedit.
-license = "MPL-2.0 AND BSD-3-Clause"
+license = "MPL-2.0 AND BSD-3-Clause AND LicenseRef-public-domain"
 build = [
     [
         "cmake", "-S", ".", "-B", "build",
