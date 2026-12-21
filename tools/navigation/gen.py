@@ -20,6 +20,7 @@ ASLEEP, SHUTTING_DOWN = "Asleep", "Shutting down"
 MENU_IF_PLAYING = "home-menu-if-playing"
 REQUEST_SLEEP = "request sleep from logind"
 WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
+CLOSING = "greyed: notice <title> is closing"
 CONNECTING = "greyed: notice Connecting…"
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 SECTIONS = ["Display", "Sound", "Controllers", "Games", "Storage", "Language and region", "System"]
@@ -166,7 +167,8 @@ EVENTS = [
                 effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
                        "the place on screen stays, and a failure shows its notice"),
     GlobalEvent("stop-failed", [SHELL],
-                effect="a suspended game that the player closed is still open: nothing moves, it stays suspended; notice"),
+                effect="a suspended game that the player closed is still open: nothing moves, it is suspended again; "
+                       "notice"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
@@ -292,7 +294,7 @@ HOME = [
                            effect="switch Favourite; the panel stays"),
                    accept("entry:Game details", "Choose", "Game details"),
                    accept("entry:Close game", "Choose", "Confirm (close)", when="game-suspended"),
-                   accept("entry:Remove game", "Choose", "Remove game", when="not game-suspended"),
+                   accept("entry:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing"),
                    press("option", "", "pop")]),
     layer("Sort and filter", "T5", "content.md#sort-and-filter", back_hint="Close",
           actions=[accept("row:choice", "Choose", effect="set the sort or the platform; applied at once"),
@@ -301,7 +303,7 @@ HOME = [
                           effect="restore the default sort and filter; the row hides and stable focus applies"),
                    press("Y", "", "pop")]),
     screen("Game details", "T3", "content.md#game-details", ret="opener",
-           actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended")]),
+           actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing")]),
     dialog("Remove game", "content.md#remove-a-game",
            accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games",
                   effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),
@@ -409,7 +411,8 @@ SETTINGS = [
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *toggle("Turn on", "Turn off", effect="switch the setting")]),
     page("Controller page", "content.md#controller-page",
-         accept("row:Test buttons", "Choose", "Controller test", when="not game-open"),
+         accept("row:Test buttons", "Choose", "Controller test", when="not game-open, not game-closing"),
+         accept("row:Test buttons", "Choose", when="not game-open, game-closing", effect=CLOSING),
          accept("row:Test buttons", "Choose", when="game-open", effect="greyed: notice Close <title> to test buttons"),
          FORGET, OPENER_GONE),
     page("Controller test", "content.md#controller-test",
@@ -441,7 +444,8 @@ SETTINGS = [
     single_choice("Screen arrangement", "multi-screen.md#arrangement", "row:output", "make the output primary",
                   OPENER_GONE),
     page("Storage games", "content.md#storage",
-         accept("row:game", "Choose", "Remove game", when="not game-suspended"),
+         accept("row:game", "Choose", "Remove game", when="not game-suspended, not game-closing"),
+         accept("row:game", "Choose", when="not game-suspended, game-closing", effect=CLOSING),
          accept("row:game", "Choose", when="game-suspended", effect="greyed: notice Close <title> first"),
          OPENER_GONE),
     page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save"), OPENER_GONE),

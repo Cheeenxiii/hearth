@@ -75,8 +75,8 @@ IS = {
 }
 TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list of tables",
          "entry": "a table", "action": "a list of tables", "version": "a number", "step": "a number",
-         "editing": "true", "ended_by_events": "true", "slots": "true", "ends_with_game": "true", "clears_stack": "true",
-         "closes_layers": "true", "on_return": "true",
+         "editing": "true", "ended_by_events": "true", "slots": "true", "ends_with_game": "true",
+         "clears_stack": "true", "closes_layers": "true", "on_return": "true",
          "phases": "a list of strings", "admits": "a list of strings",
          "phase": "a string or a list of strings", "sections": "a list of strings",
          **{k: "a list of strings" for k in META_ID_LISTS}}

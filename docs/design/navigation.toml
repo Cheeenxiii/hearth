@@ -80,7 +80,7 @@ effect = "a suspended game exits by itself, or fails and the shell stops it: it 
 [[global_event]]
 event = "stop-failed"
 phases = ["shell"]
-effect = "a suspended game that the player closed is still open: nothing moves, it stays suspended; notice"
+effect = "a suspended game that the player closed is still open: nothing moves, it is suspended again; notice"
 
 [[global_event]]
 event = "battery-critical"
@@ -465,7 +465,7 @@ hint = "Choose"
 [[node.action]]
 button = "A"
 on = "entry:Remove game"
-when = "not game-suspended"
+when = "not game-suspended, not game-closing"
 target = "Remove game"
 hint = "Choose"
 [[node.action]]
@@ -523,7 +523,7 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "row:Remove game"
-when = "not game-suspended"
+when = "not game-suspended, not game-closing"
 target = "Remove game"
 hint = "Choose"
 
@@ -1011,8 +1011,14 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "row:Test buttons"
-when = "not game-open"
+when = "not game-open, not game-closing"
 target = "Controller test"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Test buttons"
+when = "not game-open, game-closing"
+effect = "greyed: notice <title> is closing"
 hint = "Choose"
 [[node.action]]
 button = "A"
@@ -1257,8 +1263,14 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "row:game"
-when = "not game-suspended"
+when = "not game-suspended, not game-closing"
 target = "Remove game"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:game"
+when = "not game-suspended, game-closing"
+effect = "greyed: notice <title> is closing"
 hint = "Choose"
 [[node.action]]
 button = "A"
