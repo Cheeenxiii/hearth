@@ -54,8 +54,8 @@ pub const ROW_SLOTS: usize = 12;
 const SPACE2: f64 = 8.0;
 /// `space3`: from the title of the focused tile to its focus ring.
 const SPACE3: f64 = 16.0;
-/// `space4`: from a system button to the label under it (design-system.md,
-/// "Components", SystemButton).
+/// `space4`: from a system button to the label under it, and from the edges
+/// of the Library tile to its icon (design-system.md, "Components").
 const SPACE4: f64 = 24.0;
 /// `space5`: from the header of the HOME menu to its entries.
 const SPACE5: f64 = 32.0;
@@ -308,8 +308,36 @@ impl Home {
                 if !drawn {
                     failures.push(format!("the Library tile {tile} shows nothing"));
                 }
+                failures.extend(self.check_library_icon(frame, left, top));
             } else if drawn || frame.is(inner_left, inner_top, BG_RAISED) != Some(true) {
                 failures.push(format!("the empty slot {tile} is not flat bgRaised"));
+            }
+        }
+        failures
+    }
+
+    /// The icon at the top left of the Library tile that starts at
+    /// `(left, top)`: one square in each quarter.
+    fn check_library_icon(&self, frame: &Frame, left: f64, top: f64) -> Vec<String> {
+        let half = self.px(ICON_SIZE / 2.0);
+        let (icon_left, icon_top) = (left + self.px(SPACE4), top + self.px(SPACE4));
+        let mut failures = Vec::new();
+        for (quarter, (column, row)) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let x = icon_left + column * half;
+            let y = icon_top + row * half;
+            if !frame.differs_in(
+                x + INSET,
+                y + INSET,
+                x + half - INSET,
+                y + half - INSET,
+                BG_RAISED,
+            ) {
+                failures.push(format!(
+                    "the Library tile's icon lacks its quarter {quarter}"
+                ));
             }
         }
         failures

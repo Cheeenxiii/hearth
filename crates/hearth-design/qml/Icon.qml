@@ -21,7 +21,10 @@ Item {
 
             scale: Qt.size(factor, factor)
             fillColor: root.color
-            fillRule: ShapePath.WindingFill
+            // The curve renderer of Qt 6.8 drops the last part of some icons
+            // under the winding rule. No Phosphor icon in the design system
+            // overlaps itself, so both rules fill the same shape.
+            fillRule: ShapePath.OddEvenFill
             strokeWidth: -1
 
             PathSvg {
