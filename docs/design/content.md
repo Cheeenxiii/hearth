@@ -1,17 +1,17 @@
 # Content and settings
 
-Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch, overlay and quick settings are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 ("1.4 GB", "384 KB"). Durations follow experience.md ("12 h 40 min"). Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one.
+Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 ("1.4 GB", "384 KB"). Durations follow experience.md ("12 h 40 min"). Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one.
 
 Shared rules:
 
-- **Settings pages.** A row with a chevron (`chevron_right`) opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type. B returns to the row that opened it. HOME goes to the recent row, first tile, from every screen in this document, except the controller test, where the rule is the same (HOME is not tested).
+- **Settings pages.** A row with a chevron (`chevron_right`) opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type. B returns to the row that opened it. HOME opens the HOME menu from every screen in this document ([interaction.md](interaction.md#back-and-home)), the controller test included (HOME is not tested).
 - **Read-only rows** (a label and a value) are not focusable. A column whose rows are all read-only keeps focus in the navigation column; right does nothing there and plays the boundary sound.
-- **Unavailable rows are hidden**, never disabled ([templates.md](templates.md#rules)): a row exists only when its value or action applies on this device (no brightness without a backlight, no audio output choice with a single output).
+- **Unavailable rows are hidden**, never disabled ([templates.md](templates.md#rules)): a row exists only when its value or action applies on this device (no audio output choice with a single output, no Brightness row in the HOME menu without a backlight).
 - **Lists** longer than the column scroll as in [interaction.md](interaction.md#focus); no scrollbar in T3 and T4.
 
 ## Game options
 
-T5 Panel from the right (`quickPanelWidth`), opened with ≡ on a game tile in the recent row or the library grid; not on the Library tile. The screen under it stays visible; its hint bar is replaced by the panel's.
+T5 Panel from the left (`overlayPanelWidth`), opened with ≡ on a game tile in the recent row or the library grid; not on the Library tile. The screen under it stays visible; its hint bar is replaced by the panel's.
 
 Header: art (`dialogArt`), title in heading type, "Played <duration>" or "Never played", then "Last played <date>" when played. No platform.
 
@@ -29,11 +29,11 @@ Entries, top to bottom:
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is absent while the game is suspended: a running game is closed first.
 
-Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile. HOME: closes the panel, then the recent row, first tile. HOME held or the quick button: quick settings over the panel ([experience.md](experience.md#states-and-transitions)).
+Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile. HOME: the HOME menu over the panel ([interaction.md](interaction.md#back-and-home)).
 
 ## Sort and filter
 
-T5 Panel from the right, opened with Y in the library (screen action "Sort and filter"). M3.
+T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3.
 
 | Section | Rows | Control | Default |
 |---|---|---|---|
@@ -50,7 +50,7 @@ T5 Panel from the right, opened with Y in the library (screen action "Sort and f
 - Jump (L2, R2) moves by letter when sorted by name, by page otherwise.
 - **No result**: the grid area shows "No games match these filters." in body type, left-aligned at the grid's first column, and the hint bar shows Y Sort and filter.
 
-Hints: B Close, A Choose. Back: B closes the panel. HOME: closes it, then the recent row, first tile; filters are reset.
+Hints: B Close, A Choose. Back: B closes the panel. HOME: the HOME menu over the panel.
 
 ## Game details
 
@@ -71,9 +71,9 @@ Navigation column: **Information**, **Manage**.
 
 "Save" is the game's own save, kept by game id; save states do not exist before beta.
 
-**Manage**: Favourite (toggle), Remove game (danger row, absent while the game is suspended). Remove opens [Remove a game](#remove-a-game); after removal, B leads back to the screen under the panel, focus following [stable focus](interaction.md#focus).
+**Manage**: Remove game (danger row, absent while the game is suspended). Favourite is set only in [game options](#game-options). Remove opens [Remove a game](#remove-a-game); after removal, B leads back to the screen under the panel, focus following [stable focus](interaction.md#focus).
 
-Hints: B Back; A Choose on the Manage rows. Back: content column to navigation column; navigation column to game options. HOME: recent row, first tile.
+Hints: B Back; A Choose on the Manage row. Back: content column to navigation column; navigation column to game options.
 
 ## Import
 
@@ -124,8 +124,8 @@ All are Info notices with the `usb` icon ([feedback.md](feedback.md#notice-rules
 
 - **Stop importing** opens a T6 dialog: "Stop importing?", "Games already copied stay in your library.", buttons Cancel (focused), Stop. Stop discards the game being copied and shows Done.
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. Plugging the drive back in returns to Choose, where the imported games are now "Already on the console".
-- **Leaving during the copy**: B and HOME go home; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
-- **Back**: B from No drive, Reading, Choose and the error states returns to the screen Import was opened from; B from Copy, Done and Drive removed goes home. HOME always goes to the recent row, first tile.
+- **Leaving during the copy**: B goes home; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
+- **Back**: B from No drive, Reading, Choose and the error states returns to the screen Import was opened from; B from Copy, Done and Drive removed goes home. HOME opens the HOME menu.
 
 ### Import help
 
@@ -146,19 +146,18 @@ T6 Dialog over the panel or page that opened it. M3.
 - Buttons: Cancel (focused), Remove (label in `danger`).
 - Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog and the panel close; the tile disappears and focus follows [stable focus](interaction.md#focus). No notice on success; on failure: notice "<title> couldn't be removed." 6 s.
 - Not offered for a suspended game.
-- Back: B or Cancel returns to the panel or page with "Remove game" focused. HOME: recent row, first tile.
+- Back: B or Cancel returns to the panel or page with "Remove game" focused.
 
 Saves of removed games are listed in [Storage](#storage) ("Saves without a game") and can be deleted there.
 
 ## Settings
 
-T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). Every value applies immediately. Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Rows marked † appear only when the condition in their description holds.
+T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). Every value applies immediately. Volume and brightness are not here: they are set in the [HOME menu](experience.md#the-home-menu). Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Rows marked † appear only when the condition in their description holds.
 
 ### Display
 
 | Row | Control and values | Default | Description under the row | Milestone | Owner |
 |---|---|---|---|---|---|
-| Brightness † | Slider, 5 to 100 %, 5 % steps | current panel value | — (shown only with a backlight) | M1 | logind `SetBrightness`; value kept by the shell for boot |
 | Interface size | Standard, Large, Larger | Standard | "Makes text and controls larger on every screen." | M1 | shell (`uiScale`) |
 | Screen off after | 1 min, 2 min, 5 min, 10 min, 30 min, Never | 5 min | "The screen dims, then turns off when the console isn't used. Any button wakes it." | M1 | shell, [lifecycle.md](lifecycle.md#idle) |
 | Sleep after † | 10 min, 30 min, 1 h, Never | 30 min | "The console goes to sleep when it isn't used. A paused game stays paused." (hidden where the device cannot sleep) | M1 | shell, lifecycle.md |
@@ -169,13 +168,12 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 | *Screens* (section) † | | | | | |
 | Screen arrangement › | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown with two outputs | M4 | compositor |
 
-The three "Game picture" settings are global. The overlay has no entry for them; the picture itself is described in [experience.md](experience.md#the-game-picture).
+The three "Game picture" settings are global; the picture itself is described in [experience.md](experience.md#the-game-picture).
 
 ### Sound
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| Volume | Slider 0 to 100, 5 steps, value shown | 50 | — | M1 | PipeWire default sink (WirePlumber keeps it) |
 | Audio output † | One value per output: "Speakers", "Headphones", "TV", "USB headphones", or the device name | the output in use | "Sound plays through this output. Headphones are chosen when plugged in." (shown with two outputs or more) | M3 | WirePlumber |
 | Interface sounds | Toggle | On | "Sounds when you move and choose in menus. Games are not affected." | M1 | shell |
 
@@ -220,7 +218,7 @@ Each page in this section returns to its row with B; choosing a row in a list pa
 |---|---|---|---|---|
 | *Accessibility* (section) | | | | |
 | Interface size › | Opens [Display](#display) at its "Interface size" row; the setting lives only there | — | M1 | shell |
-| Reduced motion | Toggle, off | "Replaces slides and zooms with short fades." | M1 | shell |
+| Reduced motion | Toggle, off | "Replaces slides with short fades." | M1 | shell |
 | *Software* (section) | | | | |
 | System update › | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one | "Update from a USB drive." | M2 | systemd-sysupdate |
 | Install on this device › † | Page, [lifecycle.md](lifecycle.md#installation) | shown when running from a USB drive | M2 | `hearth-install@` |
@@ -244,7 +242,7 @@ Opened from a controller row. Heading "Controller <n> · Test buttons". Content,
 Description: "Press buttons and move the sticks: each value changes when the controller reports it."
 
 - Only events of this controller change the page; other controllers keep navigating.
-- B leaves (pressing it proves it works) and returns to the controller row. HOME goes home. Every other button only lights its glyph.
+- B leaves (pressing it proves it works) and returns to the controller row. HOME opens the HOME menu. Every other button only lights its glyph.
 - Controller disconnected while open: the page returns to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
 - Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until then the page is not shipped.
 
@@ -264,7 +262,7 @@ Heading "Button layout". Content: each button's [ButtonGlyph](design-system.md#c
 | B | "Back" |
 | Y | "Screen action, such as sort and filter" |
 | Menu | "Options of the selected game" |
-| Home | "Press: game menu and home. Hold: quick settings." |
+| Home | "Open the HOME menu." |
 | L, R | "Previous and next tab" |
 | L2, R2 | "Jump by letter or page in the library" |
 
@@ -311,4 +309,4 @@ Text pages (legal notices, a licence): body type, at most `readingWidth` wide, i
 
 The licence list names components, emulator cores included, by their project names. This is a legal obligation and one of the deliberate exceptions to checklist item 26 ([experience.md](experience.md#principles)); it is reachable only from About.
 
-Back: from a text page to its row; from the list to the About row; from About to the System section. HOME: recent row, first tile.
+Back: from a text page to its row; from the list to the About row; from About to the System section.

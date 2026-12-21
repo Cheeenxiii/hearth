@@ -71,13 +71,13 @@ Details:
 
 **Back.** Previous step; nothing on the first shown step (boundary sound). Inside the time zone list or a field being edited, B leaves that first.
 
-**HOME.** Quick settings, without Sleep: volume, brightness, interface sounds, battery, controllers, Power off. Power off acts at once (no game can be open).
+**HOME.** The [HOME menu](experience.md#the-home-menu): Volume, Brightness and Power, with no game section. Its power menu has no Sleep (Restart, Power off); no game can be open, so it has no warning body.
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
 **Sound.** `boot` with the first frame of the first step ([Boot](#boot)); then the interface sounds (move, accept, back, boundary).
 
-**What experience.md keeps.** The row "First boot" of the Screens table, pointing to this section, and the "First boot | HOME | Quick settings, without Sleep" row of the states table. Its journey and its power key section are one-sentence summaries linking here.
+**What experience.md keeps.** The row "First boot" of the Screens table, pointing to this section, and the "First boot | HOME" row of the states table. Its journey and its power key section are one-sentence summaries linking here.
 
 ## Sleep and wake
 
@@ -88,19 +88,19 @@ Details:
 | Trigger | Source |
 |---|---|
 | Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` |
-| Sleep in the power menu or quick settings | the shell calls logind `Suspend` |
+| Sleep in the power menu | the shell calls logind `Suspend` |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
 | Lid closed, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep` |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
 
-1. If a game is playing: map the overlay with Resume focused, `Pause()`, then `FreezeUnit` (2 s at most, as for HOME). If a game is in the launch view: stop it, as a cancelled launch.
+1. If a game is playing: map the HOME menu with Resume focused, `Pause()`, then `FreezeUnit` (2 s at most, as for HOME). If a game is launching: stop it, as a cancelled launch.
 2. Every output fades to black in `durationSlow` and turns off (compositor). Notices are withdrawn.
 3. The shell releases its delay inhibitor; the system suspends. logind's `InhibitDelayMaxSec` (5 s) bounds the whole sequence.
 
 **Waking**, on `PrepareForSleep(false)`:
 
-1. Every output turns on and fades from black in `durationSlow`, showing the screen that was there: home, settings, a dialog, or the overlay over the paused game with Resume focused. The game stays paused until the player resumes it.
+1. Every output turns on and fades from black in `durationSlow`, showing the screen that was there: home, settings, a dialog, or the HOME menu over the paused game with Resume focused. The game stays paused until the player resumes it.
 2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act.
 3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
 
@@ -114,7 +114,7 @@ Details:
 
 ## Idle
 
-**What counts as activity.** Any action or key the shell receives. The shell receives input only while it has focus (home, settings, dialogs, panels, the overlay, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly and no idle timer runs: the console never dims or sleeps during play.
+**What counts as activity.** Any action or key the shell receives. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly and no idle timer runs: the console never dims or sleeps during play.
 
 **Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are both in Settings > Display, with their values and defaults ([content.md](content.md#display)).
 
@@ -123,7 +123,7 @@ Details:
 | State | Enters when | On screen | Leaves on |
 |---|---|---|---|
 | Active | any input | normal | — |
-| Dimmed | 30 s before screen off | External outputs: the compositor dims the picture to `idleDimLevel`. Internal panels: the shell lowers the backlight to `idleDimLevel` of the current brightness through logind `SetBrightness`, and the compositor does not dim the picture. An output is never dimmed both ways. Nothing moves underneath: the tint cross-fade stops | any input: restored in `durationFast`; the input is swallowed |
+| Dimmed | 30 s before screen off | External outputs: the compositor dims the picture to `idleDimLevel`. Internal panels: the shell lowers the backlight to `idleDimLevel` of the current brightness through logind `SetBrightness`, and the compositor does not dim the picture. An output is never dimmed both ways. Nothing moves underneath | any input: restored in `durationFast`; the input is swallowed |
 | Screen off | the "Screen off after" delay | Outputs off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
 | Asleep | the "Sleep after" delay, counted from the last input | as [Sleep and wake](#sleep-and-wake) | wake |
 
@@ -133,7 +133,7 @@ A notice that appears while dimmed or off does not wake the screen. Battery crit
 
 ## Power menu
 
-**Trigger.** A on the Power button of home's system row; the power key's short press where sleep is unavailable; Power off in quick settings while a game is open.
+**Trigger.** A on Power in the [HOME menu](experience.md#the-home-menu); the power key's short press where sleep is unavailable. These are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
 
 **Template.** T6 Dialog over the current screen, on the primary output. No art.
 
@@ -146,9 +146,7 @@ A notice that appears while dimmed or off does not wake the screen. Battery crit
 
 The safe button is first and focused: Sleep keeps everything, including the game. No second confirmation: the warning is in the body when something would be lost.
 
-**Quick settings.** Its Sleep row sleeps at once. Its Power off row powers off at once when no game is open, and opens this menu, with the body above, when one is.
-
-**Back.** Closes the menu; focus returns to the Power button. **HOME.** Closes the menu, then home's recent row, first tile.
+**Back.** Closes the menu; focus returns to the Power entry of the HOME menu. **HOME.** Closes the menu and the HOME menu under it; the game is resumed when it was in the foreground, otherwise the screen under the HOME menu returns.
 
 **Sound.** `panel open` on open, `accept` on a button, `back` on B.
 
@@ -158,7 +156,7 @@ The safe button is first and focused: Sleep keeps everything, including the game
 
 ## Power off and restart
 
-**Triggers.** Power off or Restart in the power menu or quick settings; Restart at the end of an update or a factory reset; Power off at the end of an installation; logind's long press of the power key (5 s, logind's own threshold, unverified on every device); battery critical (UPower, through logind).
+**Triggers.** Power off or Restart in the power menu; Restart at the end of an update or a factory reset; Power off at the end of an installation; logind's long press of the power key (5 s, logind's own threshold, unverified on every device); battery critical (UPower, through logind).
 
 **Sequence**, on `PrepareForShutdown(true)`, the same for every trigger:
 
@@ -198,15 +196,15 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | From | Event | To | Effects |
 |---|---|---|---|
 | Found | Update | Applying | start the sysupdate job for the drive's version; take the sleep block inhibitor |
-| Found | Later, B, HOME | the previous screen (HOME: home, first tile) | |
+| Found | Later, B | the previous screen | |
 | Found | drive removed | the previous screen | notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)) |
 | Applying | job progress | Applying | the bar follows the job's `Progress` (0 to 100); never estimated |
-| Applying | B or HOME | home (B: the previous screen) | the job continues; Settings > System > System update shows the bar |
+| Applying | B | the previous screen | the job continues; Settings > System > System update shows the bar |
 | Applying | job done | Ready (if the stage is shown), otherwise the notice "The system update is ready. Restart to finish." (Info class, 6 s) | record version <new> under `/var/lib/hearth/`; release the inhibitor |
 | Applying | drive removed, verification or write error | Stopped (shown even if the player had left the stage) | the inactive slot is left unused; release the inhibitor |
 | Ready | Restart | [Power off and restart](#power-off-and-restart) | logind `Reboot` |
-| Ready | Later, B, HOME | the previous screen | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row |
-| Stopped | Close, B, HOME | the previous screen | |
+| Ready | Later, B | the previous screen | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row |
+| Stopped | Close, B | the previous screen | |
 
 A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again.
 
@@ -233,7 +231,7 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 The erase at boot recreates a partition rather than overwriting it, so the standby fill and the boot scene show for at most a few seconds longer than usual (unverified on large disks).
 
-**Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel. **HOME.** Explain and Confirm: home, first tile.
+**Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel. **HOME.** Explain and Confirm: the HOME menu.
 
 **Failure.** If the request unit fails, the dialog closes and the notice "The console couldn't be reset." shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
 
@@ -262,7 +260,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 
-**Back.** Choose: back to Language. Installing: nothing. **HOME.** Quick settings without Sleep; during Installing also without Power off (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
+**Back.** Choose: back to Language. Installing: nothing. **HOME.** The HOME menu without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
 
 **Idle.** Dimming and screen off apply; sleep is blocked while Installing.
 

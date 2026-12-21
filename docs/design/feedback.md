@@ -22,9 +22,9 @@ A notice is the [Notice component](design-system.md#components) on the notice la
 | Info | Controller connected, USB drive connected, display disconnected | 3 s (6 s for two-part sentences) | `notice` |
 | Warning | Battery low, controller battery low, storage almost full | 6 s | `notice` |
 | Failure | Save failed, game crashed and the other notices of [experience.md](experience.md#notices) | 6 s | `error` |
-| Interrupting | Battery critical, controller lost during a game | T6 Dialog or overlay, until answered | `error` with the dialog |
+| Interrupting | Battery critical, controller lost during a game | T6 Dialog or HOME menu, until answered | `error` with the dialog |
 
-Durations are timers of the Rust state, counted from the moment the notice is on screen. No interface sound plays while a game is in the foreground ([design-system.md](design-system.md#sound)): notices shown during play are silent. Sounds of a dialog over the overlay play, as the overlay's do.
+Durations are timers of the Rust state, counted from the moment the notice is on screen. No interface sound plays while a game is in the foreground ([design-system.md](design-system.md#sound)): notices shown during play are silent. Sounds of a dialog over the HOME menu play, as the HOME menu's do.
 
 ### Stacking and queueing
 
@@ -36,7 +36,7 @@ Durations are timers of the Rust state, counted from the moment the notice is on
 
 ### Placement
 
-Top centre of the primary output at `marginTop`. While a side panel is open (overlay, quick settings, game options), notices centre on the part of the output the panel leaves free. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
+Top centre of the primary output at `marginTop`. While a side panel is open (the HOME menu, game options), notices centre on the part of the output to the right of the panel, which opens from the left. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
 
 Motion: in, fade and move down from `space3` above (`durationBase`, `easingEnter`); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
 
@@ -44,23 +44,25 @@ Motion: in, fade and move down from `space3` above (`durationBase`, `easingEnter
 
 A notice is shown during play when it concerns the play itself; housekeeping is deferred.
 
-| Shown during play (silent) | Deferred to the next time home or the overlay appears | Dropped during play |
+| Shown during play (silent) | Deferred to the next time home or the HOME menu appears | Dropped during play |
 |---|---|---|
 | Level indicator, battery low and almost empty, controller connected, disconnected and low battery, audio output changed, USB drive connected, save failed | Storage almost full, storage full, new display dialog | Charging, battery charged |
 
-A deferred notice is dropped if its condition no longer holds when it would show. Deferred notices show once, in event order, after the overlay's slide or the home transition ends.
+A deferred notice is dropped if its condition no longer holds when it would show. Deferred notices show once, in event order, after the HOME menu's slide or the home transition ends.
 
 ### What never interrupts
 
-Notices never take focus, never dim the screen and never pause a game. Three events pause a running game without the player asking, each by mapping the overlay and pausing as for HOME ([experience.md](experience.md#pause-and-resume-home)): battery critical, any player's controller lost during play (no setting turns this off), and a change of output that moves the game's picture. Nothing else opens a dialog or takes focus while a game is in the foreground.
+Notices never take focus, never dim the screen and never pause a game. Three events pause a running game without the player asking, each by mapping the HOME menu and pausing as for HOME ([experience.md](experience.md#the-home-menu)): battery critical, any player's controller lost during play (no setting turns this off), and a change of output that moves the game's picture. Nothing else opens a dialog or takes focus while a game is in the foreground.
 
 ## Volume and brightness
+
+The interface changes these two values only in the [HOME menu](experience.md#the-home-menu). The keys below change them too and show the indicator; neither is a second place in the interface.
 
 ### Level indicator
 
 Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`. It never takes focus. It sits over the status bar's right group (battery, time), which is hidden under it while the indicator is shown. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
 
-It is not shown while a panel on screen already shows the changing value: quick settings (volume and brightness rows move instead) and the overlay (its footer volume moves; brightness still uses the indicator).
+It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its Volume and Brightness rows show the value and move instead.
 
 ### Volume
 
@@ -89,8 +91,8 @@ Telling the kinds apart from PipeWire node properties (`device.form-factor`, por
 
 | | |
 |---|---|
-| Source | Brightness keys where the device has them, as `system_key` `brightness_up`, `brightness_down` ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)); otherwise quick settings and Settings > Display. |
-| Device | The backlight of the primary output's panel, under `/sys/class/backlight/` (read). Matching a backlight to an output when there are several is unverified. Outputs without a backlight (televisions, monitors): the keys do nothing and the brightness rows are hidden. A secondary built-in panel follows the same percentage (M4, unverified). |
+| Source | Brightness keys where the device has them, as `system_key` `brightness_up`, `brightness_down` ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)); otherwise only the HOME menu changes it. |
+| Device | The backlight of the primary output's panel, under `/sys/class/backlight/` (read). Matching a backlight to an output when there are several is unverified. Outputs without a backlight (televisions, monitors): the keys do nothing and the Brightness row is hidden. A secondary built-in panel follows the same percentage (M4, unverified). |
 | Write | logind `org.freedesktop.login1.Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat without root. Restored at boot by `systemd-backlight@.service`. |
 | Steps | 5 % steps, 5 to 100: the panel is never turned off by brightness. Raw value `max(1, round(max_brightness × (p/100)²))`, unverified on real panels. Repeat as volume. |
 | Limits, sound | As volume. |
@@ -114,13 +116,13 @@ Low and critical each show once per discharge; charging resets them. All on the 
 
 ### Critical battery
 
-1. In a game, the shell maps the overlay and pauses the game (`Pause()`, then `FreezeUnit`), so the cartridge save is written. On home, settings or first boot, nothing is paused.
-2. A T6 Dialog opens (over the overlay in a game):
+1. In a game, the shell maps the HOME menu and pauses the game (`Pause()`, then `FreezeUnit`), so the cartridge save is written. On home, settings or first boot, nothing is paused.
+2. A T6 Dialog opens (over the HOME menu in a game):
    - Title: "Battery almost empty"
    - Body, in a game: "The game is paused. Connect the charger, or the console will sleep in <s> s." Elsewhere: "Connect the charger, or the console will sleep in <s> s." The count starts at 60 and updates each second.
-   - Buttons: "Sleep" (focused), then "Keep playing" in a game or "Not now" elsewhere. B does nothing; HOME behaves as on any dialog over the overlay (resume, same as "Keep playing").
+   - Buttons: "Sleep" (focused), then "Keep playing" in a game or "Not now" elsewhere. B does nothing; HOME behaves as on any dialog over the HOME menu (resume, same as "Keep playing").
 3. At zero, or on "Sleep": logind `Suspend()`. On waking, if the battery is still critical and discharging, the dialog opens again with a new count.
-4. Charger connected while the dialog is open: the dialog closes, the "Charging" notice shows, the game stays paused in the overlay with Resume focused.
+4. Charger connected while the dialog is open: the dialog closes, the "Charging" notice shows, the game stays paused in the HOME menu with Resume focused.
 5. "Keep playing" or "Not now": the dialog closes and does not return during this discharge; the per-percent notice replaces it.
 6. Where logind's `CanSuspend` is not `yes`, "sleep" becomes "power off" in the body and the button reads "Power off"; in a game the body adds "Progress since the game's last save will be lost."
 7. At UPower's action level (2 %), UPower powers off through logind (`CriticalPowerAction=PowerOff`). The shell holds a logind delay inhibitor (`shutdown:sleep`) for the whole session; on `PrepareForShutdown(true)` or `PrepareForSleep(true)` it pauses a running game (save written, 2 s at most), then releases the lock. The power-off sequence is in [lifecycle.md](lifecycle.md#power-off-and-restart).
@@ -138,7 +140,7 @@ Player numbers follow [engine input](../../protocols/engine-input.md): player 1 
 | Controller connected | Notice, player dot | "Controller <n> connected" | 3 s | yes | yes |
 | Controller disconnected, not playing | Notice, info, `sports_esports` icon | "Controller <n> disconnected" | 3 s | yes | — |
 | Controller battery low (UPower `WarningLevel` low, or `BatteryLevel` low for devices that report levels only) | Notice, warning, `battery_alert` icon | "Controller <n> battery low" | 6 s | yes | yes |
-| Controller lost during play | Overlay and T6 Dialog, below | | until answered | — | pauses |
+| Controller lost during play | HOME menu and T6 Dialog, below | | until answered | — | pauses |
 
 Low battery shows once per controller per connection.
 
@@ -146,13 +148,13 @@ Low battery shows once per controller per connection.
 
 When any player's controller disappears while the state is Playing, whatever the cause (out of battery, turned off, out of range, unplugged):
 
-1. The shell maps the overlay and pauses the game as for HOME.
-2. A T6 Dialog opens over the overlay: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
-3. B returns to the overlay. HOME resumes the game.
-4. A controller taking the lost slot closes the dialog; the overlay stays with Resume focused and the "Controller <n> connected" notice shows.
+1. The shell maps the HOME menu and pauses the game as for HOME.
+2. A T6 Dialog opens over the HOME menu: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
+3. B returns to the HOME menu. HOME resumes the game.
+4. A controller taking the lost slot closes the dialog; the HOME menu stays with Resume focused and the "Controller <n> connected" notice shows.
 5. If no input device remains, the dialog waits. Any controller or keyboard that connects can answer it; the power key still works.
 
-Outside Playing (home, overlay, settings), a disconnection is a notice only. Sound: `error` with the dialog.
+Outside Playing (home, settings, the HOME menu), a disconnection is a notice only. Sound: `error` with the dialog.
 
 ## Bluetooth pairing
 
@@ -189,11 +191,11 @@ Source: the compositor. The shell sees outputs as `wl_output` globals (with `xdg
 | Event | What happens | Feedback |
 |---|---|---|
 | Output connected, home in the foreground | The shell creates a `home` toplevel for it; it shows the companion view ([multi-screen.md](multi-screen.md)). | If the new output could be primary and no choice is remembered for it: T6 Dialog, below (M4). Otherwise none. |
-| Output connected during a game | Nothing moves. The new output shows its dimmed home. A two-screen game stays on its current output; the overlay's "Screen layout" offers both displays (M4). | Dialog deferred to the next time home or the overlay appears. |
+| Output connected during a game | Nothing moves. The new output shows its dimmed home. A two-screen game stays on its current output; the HOME menu's "Screen layout" offers both displays (M4). | Dialog deferred to the next time home or the HOME menu appears. |
 | Secondary output disconnected, home | Its toplevel is destroyed. | None |
-| Secondary output disconnected, two-screen game using it | The compositor places screen 1 on the primary output. The shell maps the overlay and pauses. | Notice, info, `tv` icon: "Display disconnected", 3 s |
-| Primary output disconnected, another remains | The compositor names the remaining output primary. Overlay, notices and focus move to it; shell windows take the new size from the configure sequence and lay out again without animation. A running game moves with it and is paused (overlay mapped). | Notice, info: "Display disconnected", 3 s, on the new primary |
-| Last output disconnected | A running game is paused (state Overlay); nothing is drawn. When an output returns, it shows the overlay with Resume focused. | None. Compositor behaviour with no output is unverified. |
+| Secondary output disconnected, two-screen game using it | The compositor places screen 1 on the primary output. The shell maps the HOME menu and pauses. | Notice, info, `tv` icon: "Display disconnected", 3 s |
+| Primary output disconnected, another remains | The compositor names the remaining output primary. The HOME menu, notices and focus move to it; shell windows take the new size from the configure sequence and lay out again without animation. A running game moves with it and is paused (HOME menu mapped). | Notice, info: "Display disconnected", 3 s, on the new primary |
+| Last output disconnected | A running game is paused (state `HomeMenu`); nothing is drawn. When an output returns, it shows the HOME menu with Resume focused. | None. Compositor behaviour with no output is unverified. |
 | Output mode or size changed | Shell windows lay out again without animation. | None |
 
 ### New display dialog

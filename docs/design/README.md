@@ -4,8 +4,8 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 
 | Document | Content |
 |---|---|
-| [experience.md](experience.md) | Principles, screens, user journeys, every visible state and transition |
-| [interaction.md](interaction.md) | Controller actions, focus model, navigation repeat, Back and HOME on each screen |
+| [experience.md](experience.md) | Principles (including the one place of each setting), screens, the HOME menu, user journeys, every visible state and transition |
+| [interaction.md](interaction.md) | Controller actions, focus model, navigation repeat, Back and the HOME menu on each screen |
 | [design-system.md](design-system.md) | Colour, type, spacing, components, motion, sound, accessibility; the names of the `Hearth.Design` QML tokens (M1) |
 | [templates.md](templates.md) | The seven screen templates and three layers every screen is built from |
 | [assets.md](assets.md) | Third-party typeface, icons, button glyphs and sounds, with sources and licences |
@@ -28,7 +28,7 @@ Each needs a decision outside the shell before the feature it blocks:
 3. **Game picture settings** (M1 polish). Decided in [ADR 0016](../adr/0016-game-host-draws-around-the-picture.md): `hearth-emu` draws the bars and the blurred fill inside its own frame; the shell passes the settings when it starts the game and, for an open game, through properties of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml). The compositor draws no blur.
 4. **Primary output choice** (M4). Decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md): the shell owns the setting and sends `hearth_shell_v1.set_primary_output`.
 5. **Idle blanking of secondary outputs** (M4). Decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md): the compositor provides `ext-idle-notify-v1`, counting controller input in every intercept mode; implemented in M4.
-6. **Quick button and keyboard HOME during a game** (M1). Decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md): `quick` reaches the shell in every state, like `guide`, and the keyboard's Super key is sent as `guide`. The quick button in pass mode depends on InputPlumber's intercept activation, unverified until the image runs the Steam Deck controller twin.
+6. **Quick button and keyboard HOME during a game** (M1). Decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md): `quick` reaches the shell in every state, like `guide`, and opens the HOME menu, the same as HOME. Still open: the keyboard's Super key, which the ADR sends as `guide`, and the quick button in pass mode, which depends on InputPlumber's intercept activation; both are unverified until the image runs the Steam Deck controller twin.
 7. **Atomic saves** (M1). The crash notice promises the last save is intact. Decided in [ADR 0013](../adr/0013-game-saves.md): `hearth-emu` keeps two generations, each written, synced and renamed into place, durable within 5 s of the game writing it and before `Pause()` returns.
 8. **Boot splash before the compositor.** Decided in [ADR 0014](../adr/0014-no-splash-before-the-compositor.md): nothing draws before the compositor or after it. The firmware's picture or a dark screen shows until the compositor's first frame, a flat `bgBase`; the wordmark arrives with the shell's boot scene.
 9. **Text drawn without the shell.** Decided in [ADR 0015](../adr/0015-text-is-a-client-surface.md): the compositor draws no text. The shell's first frame is the boot scene, the compositor keeps the shell's last frame while none is bound, a separate recovery client shows the failure screens, and Plymouth shows one English sentence when no session can start. [lifecycle.md](lifecycle.md#unrecoverable-failure) and [technical-needs.md](technical-needs.md#failure-screen) follow that record.

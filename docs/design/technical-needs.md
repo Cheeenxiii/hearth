@@ -54,7 +54,7 @@ During play the shell receives no input, so it cannot tell that the player is id
 
 ### HOME and quick button during a game
 
-Delivery of the device's quick button, and of the keyboard's Super key, to the shell while a game has focus ([interaction.md](interaction.md#actions)). State: `quick` reaches the shell in every state like `guide`, and Super is sent as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)); how InputPlumber delivers the quick button in pass mode is unverified until the image runs the Steam Deck controller twin.
+Delivery of the device's quick button, which opens the HOME menu like HOME, and of the keyboard's Super key, to the shell while a game has focus ([interaction.md](interaction.md#actions)). State: `quick` reaches the shell in every state like `guide`, and Super is sent as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)); how InputPlumber delivers the quick button in pass mode is unverified until the image runs the Steam Deck controller twin.
 
 ## Game host (hearth-emu, org.hearth.Game1)
 
@@ -98,7 +98,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### Backlight
 
-The shell writes the primary panel's brightness through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness), [lifecycle.md](lifecycle.md#idle)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, and matching a backlight to an output and the curve on real panels are unverified.
+The shell writes the primary panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness), [lifecycle.md](lifecycle.md#idle)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, and matching a backlight to an output and the curve on real panels are unverified.
 
 ### Audio levels and output kinds
 

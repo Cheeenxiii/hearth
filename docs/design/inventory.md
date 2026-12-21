@@ -20,11 +20,11 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Unrecoverable shell failure (restart loop) | Failure screen (`hearth-recovery`) | [lifecycle.md](lifecycle.md#unrecoverable-failure) | M1 |
 | No session can run | Flat `bgBase` and one English sentence (Plymouth) | [lifecycle.md](lifecycle.md#unrecoverable-failure) | M2 |
 | **System feedback** | | | |
-| Volume change and mute | Level indicator | [feedback.md](feedback.md#volume-and-brightness) | M1 |
-| Brightness change | Level indicator | [feedback.md](feedback.md#volume-and-brightness) | M1 |
+| Volume change and mute | Level indicator, HOME menu row | [feedback.md](feedback.md#volume-and-brightness) | M1 |
+| Brightness change | Level indicator, HOME menu row | [feedback.md](feedback.md#volume-and-brightness) | M1 |
 | Battery low, critical, charging started, charged | Notice | [feedback.md](feedback.md#battery) | M1 |
 | Controller connected, disconnected, low battery, player numbers | Notice | [feedback.md](feedback.md#controllers) | M1 |
-| Controller lost during a game | Notice, overlay | [feedback.md](feedback.md#controllers) | M1 |
+| Controller lost during a game | Notice, HOME menu and T6 Dialog | [feedback.md](feedback.md#controllers) | M1 |
 | Bluetooth pairing | T3 List, T4 Stage | [feedback.md](feedback.md#bluetooth-pairing) | M5 |
 | Display connected or disconnected | Notice | [feedback.md](feedback.md#displays) | M0, M4 |
 | USB drive inserted or removed | Notice | [feedback.md](feedback.md#usb-drives) | M3 |
@@ -32,7 +32,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Game errors: crash, unreadable, display, start failure | Notice | [experience.md](experience.md#notices) | M1 |
 | Notice priority, queueing and while a game runs | Notice | [feedback.md](feedback.md#notice-rules) | M1 |
 | **Content and settings** | | | |
-| Home, library, launch, HOME overlay, quick settings | T1, T2, T5 | [experience.md](experience.md) | M1, M3 |
+| Home, library, launch, HOME menu (volume, brightness, game, power) | T1, T2, T5 | [experience.md](experience.md) | M1, M3 |
 | Game options, sort and filter | T5 Panel | [content.md](content.md#game-options) | M1, M3 |
 | Game details | T3 List | [content.md](content.md#game-details) | M3 |
 | Favourites | T5 Panel action | [content.md](content.md#game-options) | M3 |

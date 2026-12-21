@@ -14,10 +14,10 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | L2, R2 | Previous, next letter or page in the library |
-| `guide` | ⌂ | HOME: short press (released before 600 ms) or long press ([experience](experience.md#states-and-transitions)) |
-| `quick` | ··· | Quick settings (see [experience](experience.md#quick-settings)) |
+| `guide` | ⌂ | HOME: opens the HOME menu ([experience](experience.md#the-home-menu)) |
+| `quick` | ··· | The same HOME menu (the Steam Deck's ··· button); no other meaning |
 
-A press acts on press, except `guide`, which acts on release (short) or after 600 ms held (long). Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, except Super, which the compositor always sends to the shell as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
+A press acts on press, except `guide`, which acts on release. Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, except Super, which the compositor always sends to the shell as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
 
 ## Button glyphs
 
@@ -36,25 +36,26 @@ Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph compon
 
 ## Navigation repeat
 
-A held direction moves once on press, again after 400 ms, then every 80 ms; after 1 s held, every 40 ms. These values and the 600 ms HOME long press are constants of the Rust shell, which owns repeat and long-press detection. The repeat stops on release or when another direction is pressed, which starts its own sequence. Tabs and jumps (L1, R1, L2, R2) repeat with the same curve. Scrolling during repeat follows a spring (`Tokens.scrollSpring`, `Tokens.scrollDamping`) so retargeting keeps velocity; moves are never queued beyond the current target.
+A held direction moves once on press, again after 400 ms, then every 80 ms; after 1 s held, every 40 ms. These values are constants of the Rust shell, which owns repeat detection. The repeat stops on release or when another direction is pressed, which starts its own sequence. Tabs and jumps (L1, R1, L2, R2) repeat with the same curve. Scrolling during repeat follows a spring (`Tokens.scrollSpring`, `Tokens.scrollDamping`) so retargeting keeps velocity; moves are never queued beyond the current target.
 
 ## Back and HOME
 
-| Where | B | HOME (short) |
-|---|---|---|
-| Home, recent row | Boundary feedback | First tile focused, row scrolled to start |
-| Home, system row | Focus back to the recent row | as above |
-| Library | Recent row, Library tile focused | Recent row, first tile |
-| Game options panel | Close the panel | Close, then recent row, first tile |
-| Confirm dialog over home | Cancel | Cancel, then recent row, first tile |
-| Confirm dialog over the overlay | Back to the overlay | Resume the game |
-| Launching, first 1.5 s | Nothing | Held: the overlay opens when the game maps |
-| Launching, spinner shown | Cancel the launch | Cancel the launch |
-| Playing | Received by the game | Overlay |
-| Overlay | Resume | Resume |
-| Quick settings | Close | Close |
-| Settings, content column | Navigation column | Recent row |
-| Settings, navigation column | Recent row | Recent row |
-| First boot | Previous step; nothing on the first | Quick settings |
+HOME opens the [HOME menu](experience.md#the-home-menu) on every screen, over panels and dialogs included; the menu is the only thing HOME does. It never goes to a screen by itself: leaving a screen is B, or the menu's Home entry while a game is open. In the menu, HOME and B both close it.
 
-HOME held 600 ms opens quick settings from every row above except Launching. In the overlay, `quick` also replaces the overlay with quick settings, and closing them returns to the overlay. The long press relies on InputPlumber delivering the `guide` release while a game has focus, which is unverified. The power key is described in [experience.md](experience.md#power-key).
+| Where | B | HOME (short press) |
+|---|---|---|
+| Home, recent row | Boundary feedback | HOME menu |
+| Home, system row | Focus back to the recent row | HOME menu |
+| Library | Recent row, Library tile focused | HOME menu |
+| Game options panel | Close the panel | HOME menu over the panel |
+| Confirm dialog over home | Cancel | HOME menu over the dialog |
+| Confirm dialog over the HOME menu | Back to the HOME menu | Resume the game, or close the menu when no game is in the foreground |
+| Launching, before the spinner | Nothing | Remembered: the HOME menu opens when the game maps |
+| Launching, spinner shown | Cancel the launch | Cancel the launch |
+| Playing | Received by the game | HOME menu |
+| HOME menu | Close (resume the game when one is playing) | Close (same) |
+| Settings, content column | Navigation column | HOME menu |
+| Settings, navigation column | Recent row | HOME menu |
+| First boot | Previous step; nothing on the first | HOME menu |
+
+During first boot and the installer, the power menu has no Sleep, and while the installer writes the menu has no Power entry ([lifecycle.md](lifecycle.md#first-boot), [lifecycle.md](lifecycle.md#installation)). The long press of HOME no longer exists: `guide` acts on release. The power key is described in [experience.md](experience.md#power-key).
