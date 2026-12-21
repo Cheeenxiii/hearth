@@ -42,6 +42,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use zbus::blocking::Connection;
+use zbus::blocking::MessageIterator;
 use zbus::blocking::connection::Builder;
 use zbus::fdo::{self, ObjectManager};
 use zbus::object_server::ObjectServer;
@@ -158,6 +159,13 @@ struct State {
     gamepad_order: Vec<u32>,
     /// Every order written to `GamepadOrder`, oldest first.
     order_writes: Vec<Vec<u32>>,
+    /// Whether a write of the order waits until it is released.
+    hold_order_writes: bool,
+    /// Whether a write of the order is being served.
+    order_writing: bool,
+    /// Requests for a debug target that arrived while a write of the order was
+    /// being served.
+    targets_during_writes: u32,
     /// The debug targets, by object path.
     debug_targets: BTreeMap<String, DebugTarget>,
     /// The capability report new debug targets carry.
@@ -250,11 +258,19 @@ impl Manager {
     }
 
     #[zbus(property)]
-    fn set_gamepad_order(&mut self, order: Vec<String>) {
+    async fn set_gamepad_order(&mut self, order: Vec<String>) {
         let order: Vec<u32> = order.iter().filter_map(|path| device_index(path)).collect();
+        {
+            let mut state = self.shared.lock();
+            state.order_writes.push(order.clone());
+            state.order_writing = true;
+        }
+        while self.shared.lock().hold_order_writes {
+            async_io::Timer::after(POLL).await;
+        }
         let mut state = self.shared.lock();
-        state.order_writes.push(order.clone());
         state.gamepad_order = order;
+        state.order_writing = false;
     }
 
     async fn create_target_device(
@@ -363,9 +379,33 @@ impl FakeInputPlumber {
         for &index in &self.devices {
             serve_device(&connection, index, &self.shared)?;
         }
+        self.watch_requests(&connection);
         connection.request_name(BUS_NAME)?;
         self.connection = Some(connection);
         Ok(())
+    }
+
+    /// Counts the requests for a debug target that arrive while a write of
+    /// the order is being served; the manager would answer them only after
+    /// the write.
+    fn watch_requests(&self, connection: &Connection) {
+        let messages = MessageIterator::from(connection);
+        let shared = self.shared.clone();
+        thread::spawn(move || {
+            for message in messages.flatten() {
+                let header = message.header();
+                let is_request = header.message_type() == zbus::message::Type::MethodCall
+                    && header
+                        .member()
+                        .is_some_and(|m| m.as_str() == "CreateTargetDevice");
+                if is_request {
+                    let mut state = shared.lock();
+                    if state.order_writing {
+                        state.targets_during_writes += 1;
+                    }
+                }
+            }
+        });
     }
 
     fn connection(&self) -> anyhow::Result<&Connection> {
@@ -582,6 +622,17 @@ impl FakeInputPlumber {
             |state| state.order_writes.len() >= count,
             &format!("{count} writes of the gamepad order"),
         )
+    }
+
+    /// Makes writes of the order wait, once they arrive, until released.
+    pub fn hold_order_writes(&self, hold: bool) {
+        self.shared.lock().hold_order_writes = hold;
+    }
+
+    /// How many debug targets were created while a write of the order was
+    /// being served.
+    pub fn targets_during_writes(&self) -> u32 {
+        self.shared.lock().targets_during_writes
     }
 
     /// Waits until the last order written is `order`.

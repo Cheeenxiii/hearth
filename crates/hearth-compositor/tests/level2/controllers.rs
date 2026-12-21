@@ -16,7 +16,7 @@ use crate::debug_report::{capabilities, report};
 use crate::harness::Compositor;
 use crate::inputplumber::{FakeInputPlumber, SystemBus};
 use crate::protocols::hearth_shell::hearth_controller_v1;
-use crate::scenario::{connect_game, show_home, start_shell};
+use crate::scenario::{GAME_ENGINE, connect_game, show_home, start_shell};
 
 /// `InterceptMode` while the shell has focus, and for the controller whose
 /// raw input is read.
@@ -673,6 +673,50 @@ fn the_stream_ends_when_inputplumber_restarts() -> anyhow::Result<()> {
 }
 
 #[test]
+fn the_stream_ends_when_the_shell_destroys_its_object() -> anyhow::Result<()> {
+    let rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+    rig.plumber.wait_mode(0, TESTED_MODE)?;
+
+    shell.destroy_shell()?;
+    rig.plumber.wait_no_debug_targets()?;
+    rig.plumber.wait_writes(0, 3)?;
+    assert_eq!(rig.plumber.mode(0), SHELL_MODE);
+    rig.compositor.check_alive()?;
+
+    shell.bind_shell()?;
+    shell.roundtrip()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)
+}
+
+#[test]
+fn a_game_that_connects_while_the_shell_is_unbound_refuses_the_stream() -> anyhow::Result<()> {
+    let rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    let socket = shell.create_game_socket(Some(GAME_ENGINE), Some("game-a"))?;
+    shell.destroy_shell()?;
+    let mut game = Client::connect_to(socket.path())?;
+    game.roundtrip()?;
+
+    shell.bind_shell()?;
+    shell.roundtrip()?;
+    wait_players(&mut shell, &[(0, 1)])?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    shell.wait_for("the stream to end", |state| {
+        state.input_events == [InputEvent::Ended]
+    })?;
+    thread::sleep(SETTLE);
+    assert!(rig.plumber.debug_targets().is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_second_stream_is_a_protocol_error() -> anyhow::Result<()> {
     let rig = Rig::start(1)?;
     let mut shell = rig.shell()?;
@@ -705,6 +749,26 @@ fn the_order_asked_for_during_a_stream_is_written_when_it_ends() -> anyhow::Resu
     shell.destroy_input()?;
     rig.plumber.wait_order(&[1, 0])?;
     assert_eq!(rig.plumber.order_writes().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn the_stream_starts_after_an_order_write_in_flight() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    rig.plumber.wait_order_writes(1)?;
+    let mut shell = rig.shell()?;
+    rig.plumber.hold_order_writes(true);
+    shell.set_player_order(&[1, 0])?;
+    rig.plumber.wait_order_writes(2)?;
+
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    thread::sleep(SETTLE);
+    assert!(rig.plumber.debug_targets().is_empty());
+
+    rig.plumber.hold_order_writes(false);
+    rig.plumber.wait_debug_target(0)?;
+    assert_eq!(rig.plumber.targets_during_writes(), 0);
     Ok(())
 }
 

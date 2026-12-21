@@ -577,6 +577,9 @@ struct Stream {
     /// the earlier one is not applied to it.
     id: u64,
     device: OwnedObjectPath,
+    /// Whether the debug target was asked for. A write of the order replaces
+    /// the debug target, so it is asked for only when no write is in flight.
+    target_requested: bool,
     /// Present once the debug target is attached and its capabilities are
     /// read.
     reader: Option<Reader>,
@@ -819,13 +822,26 @@ impl Bridge {
         self.end_stream(calls);
         let id = self.next_stream_id;
         self.next_stream_id += 1;
-        calls.start_debug_target(id, &device);
         self.stream = Some(Stream {
             id,
             device,
+            target_requested: false,
             reader: None,
         });
+        self.request_target(calls);
         self.apply_modes(calls);
+    }
+
+    /// Asks for the debug target of the stream unless a write of the order
+    /// is in flight; the end of that write asks again.
+    fn request_target(&mut self, calls: &Calls) {
+        if self.order_writing {
+            return;
+        }
+        if let Some(stream) = self.stream.as_mut().filter(|s| !s.target_requested) {
+            stream.target_requested = true;
+            calls.start_debug_target(stream.id, &stream.device);
+        }
     }
 
     /// Drops the raw input stream and stops its debug target, if one is
@@ -919,6 +935,7 @@ impl Bridge {
                 if let Some(order) = self.queued_order.take() {
                     self.request_order(calls, order);
                 }
+                self.request_target(calls);
             }
             Completion::OrderRead { generation, order } => {
                 if generation != self.order_generation {
