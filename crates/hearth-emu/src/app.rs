@@ -1,0 +1,399 @@
+//! The game host's main thread: emulation, presentation and control.
+
+use std::ffi::c_uint;
+use std::time::{Duration, Instant};
+
+use calloop::{LoopSignal, PostAction};
+
+use crate::audio::Audio;
+use crate::control::{Command, Request, State, Status};
+use crate::input::Gamepads;
+use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, Timing};
+use crate::pacing::Pacing;
+use crate::save::{Media, Saves};
+use crate::video::Window;
+use crate::wayland::{Event, Wayland};
+
+/// How the process ends; the statuses of `protocols/engine-manifest.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// SIGTERM; the save is written.
+    Stopped,
+    /// The GPU failed while the game ran.
+    Gpu,
+    /// The compositor connection broke; the save is written.
+    WaylandLost,
+    /// The game's save cannot be written.
+    SaveFailed,
+}
+
+impl Exit {
+    pub const FAILURE: u8 = 1;
+    pub const CONTENT: u8 = 2;
+
+    pub fn status(self) -> u8 {
+        match self {
+            Exit::Stopped => 0,
+            Exit::Gpu => 4,
+            Exit::WaylandLost => 6,
+            Exit::SaveFailed => 7,
+        }
+    }
+}
+
+/// What the core reaches while it runs a frame.
+pub struct Host {
+    pub window: Window,
+    pub audio: Audio,
+    pub gamepads: Gamepads,
+    /// Timing the core changed during the frame, applied after it.
+    timing: Option<Timing>,
+    /// The last video error, logged once per kind.
+    video_error: Option<String>,
+}
+
+impl Host {
+    pub fn new(window: Window, audio: Audio, gamepads: Gamepads) -> Host {
+        Host {
+            window,
+            audio,
+            gamepads,
+            timing: None,
+            video_error: None,
+        }
+    }
+}
+
+impl Frontend for Host {
+    fn video_frame(&mut self, frame: Option<Frame<'_>>) {
+        let Some(frame) = frame else { return };
+        match self.window.upload(&frame) {
+            Ok(()) => self.video_error = None,
+            Err(error) => {
+                let message = format!("{error:#}");
+                if self.video_error.as_ref() != Some(&message) {
+                    tracing::error!("cannot show a frame: {message}");
+                    self.video_error = Some(message);
+                }
+            }
+        }
+    }
+
+    fn audio(&mut self, samples: &[i16]) {
+        self.audio.push(samples);
+    }
+
+    fn poll_input(&mut self) {
+        self.gamepads.poll();
+    }
+
+    fn input(&self, port: c_uint, device: c_uint, index: c_uint, id: c_uint) -> i16 {
+        let Ok(port) = usize::try_from(port) else {
+            return 0;
+        };
+        let pad = self.gamepads.pad(port);
+        // The low byte is the device type; the rest names a subclass.
+        match device & 0xff {
+            libretro::DEVICE_JOYPAD if id == libretro::DEVICE_ID_JOYPAD_MASK => {
+                i16::from_ne_bytes(pad.buttons.to_ne_bytes())
+            }
+            libretro::DEVICE_JOYPAD if id < 16 => i16::from(pad.buttons >> id & 1 == 1),
+            libretro::DEVICE_ANALOG => {
+                let stick = match index {
+                    libretro::DEVICE_INDEX_ANALOG_LEFT => pad.left,
+                    libretro::DEVICE_INDEX_ANALOG_RIGHT => pad.right,
+                    _ => return 0,
+                };
+                match id {
+                    libretro::DEVICE_ID_ANALOG_X => stick.x,
+                    libretro::DEVICE_ID_ANALOG_Y => stick.y,
+                    _ => 0,
+                }
+            }
+            _ => 0,
+        }
+    }
+
+    fn geometry_changed(&mut self, geometry: Geometry) {
+        self.window.set_geometry(geometry);
+    }
+
+    fn timing_changed(&mut self, timing: Timing) {
+        self.timing = Some(timing);
+    }
+}
+
+pub struct App {
+    pub core: Core,
+    pub host: Host,
+    pub saves: Saves,
+    wayland: Wayland,
+    loop_signal: LoopSignal,
+    timing: Timing,
+    pacing: Pacing,
+    /// The display speed last given to the audio resampler.
+    speed: f64,
+    state: State,
+    /// Time the game ran before the current run.
+    played: Duration,
+    running_since: Option<Instant>,
+    /// A frame callback has been requested and not delivered yet.
+    callback_pending: bool,
+    exit: Option<Exit>,
+}
+
+impl App {
+    pub fn new(
+        core: Core,
+        host: Host,
+        saves: Saves,
+        wayland: Wayland,
+        loop_signal: LoopSignal,
+        timing: Timing,
+    ) -> App {
+        App {
+            core,
+            host,
+            saves,
+            wayland,
+            loop_signal,
+            timing,
+            pacing: Pacing::new(timing.fps),
+            speed: 1.0,
+            state: State::Running,
+            played: Duration::ZERO,
+            running_since: Some(Instant::now()),
+            callback_pending: false,
+            exit: None,
+        }
+    }
+
+    fn status(&self) -> Status {
+        let running = self
+            .running_since
+            .map_or(Duration::ZERO, |since| since.elapsed());
+        Status {
+            state: self.state,
+            play_time: self.played + running,
+        }
+    }
+
+    /// Ends the loop; the caller writes the save and exits with `exit`.
+    pub fn stop(&mut self, exit: Exit) {
+        if self.exit.is_none() {
+            self.exit = Some(exit);
+        }
+        self.loop_signal.stop();
+    }
+
+    pub fn connection_lost(&mut self) {
+        self.stop(Exit::WaylandLost);
+    }
+
+    /// Acts on what the compositor said.
+    fn handle_wayland_events(&mut self) {
+        // Taken out so that handling an event can borrow the whole host;
+        // put back to keep its allocation.
+        let mut events = std::mem::take(&mut self.wayland.events);
+        for event in events.drain() {
+            match event {
+                Event::Size(width, height) => self.host.window.request_size(width, height),
+                Event::Configure(serial) => match self.host.window.configure(serial) {
+                    Ok(()) => self.redraw(),
+                    Err(error) => tracing::error!("cannot resize the game: {error:#}"),
+                },
+                Event::FrameDone => {
+                    self.callback_pending = false;
+                    self.display_frame();
+                }
+            }
+        }
+        self.wayland.events = events;
+    }
+
+    /// Reads and handles what the compositor sent.
+    pub fn read_wayland(&mut self) {
+        if let Err(error) = self.wayland.read() {
+            tracing::error!("the compositor connection broke: {error:#}");
+            self.connection_lost();
+            return;
+        }
+        self.dispatch_wayland();
+    }
+
+    /// Runs after every dispatch of the loop, before it sleeps: handles
+    /// events read by others (EGL reads the connection while it waits for
+    /// a buffer), then sends what is queued for the compositor.
+    pub fn after_dispatch(&mut self) {
+        self.dispatch_wayland();
+        if let Err(error) = self.wayland.flush() {
+            tracing::error!("the compositor connection broke: {error:#}");
+            self.connection_lost();
+        }
+    }
+
+    /// The compositor made room for the requests that waited.
+    pub fn wayland_writable(&mut self) -> PostAction {
+        match self.wayland.writable() {
+            Ok(true) => PostAction::Continue,
+            Ok(false) => PostAction::Remove,
+            Err(error) => {
+                tracing::error!("the compositor connection broke: {error:#}");
+                self.connection_lost();
+                PostAction::Remove
+            }
+        }
+    }
+
+    /// Handles queued events until none is left; handling one can queue
+    /// more, when presenting makes EGL read the connection.
+    fn dispatch_wayland(&mut self) {
+        while self.exit.is_none() {
+            match self.wayland.dispatch() {
+                Ok(0) => return,
+                Ok(_) => self.handle_wayland_events(),
+                Err(error) => {
+                    tracing::error!("the compositor connection broke: {error:#}");
+                    self.connection_lost();
+                }
+            }
+        }
+    }
+
+    /// Writes the cartridge save and every file the core wrote.
+    /// Ends the game: commits its media, unloads the core, which may write
+    /// files of its own as it goes, and makes those durable too. Returns
+    /// why the game ended, if something did end it.
+    pub fn finish(self) -> anyhow::Result<Option<Exit>> {
+        let App {
+            core,
+            mut saves,
+            exit,
+            ..
+        } = self;
+        saves.flush(media(&core))?;
+        drop(core);
+        saves.sync()?;
+        Ok(exit)
+    }
+
+    /// Obeys a control request and answers it. A request the engine cannot
+    /// obey is never answered: the engine exits with the status that says
+    /// why, and the call ends with the connection. Once the engine is
+    /// exiting, no request is obeyed: a pause after a failed save must not
+    /// report success.
+    pub fn control(&mut self, request: Request) {
+        if self.exit.is_some() {
+            return;
+        }
+        let obeyed = match request.command() {
+            Command::Pause => self.pause(),
+            Command::Resume => {
+                self.resume();
+                Ok(())
+            }
+        };
+        match obeyed {
+            Ok(()) => request.reply(self.status()),
+            Err(error) => {
+                tracing::error!("cannot write the save at pause: {error:#}");
+                self.stop(Exit::SaveFailed);
+            }
+        }
+    }
+
+    /// Stops between two frames: the current one is always finished. Fails
+    /// when the save cannot be made durable, which a pause promises.
+    fn pause(&mut self) -> anyhow::Result<()> {
+        if self.state == State::Paused {
+            return Ok(());
+        }
+        self.state = State::Paused;
+        if let Some(since) = self.running_since.take() {
+            self.played += since.elapsed();
+        }
+        if let Err(error) = self.host.audio.pause() {
+            tracing::error!("cannot pause the audio: {error:#}");
+        }
+        self.saves.flush(media(&self.core))?;
+        tracing::info!("paused");
+        Ok(())
+    }
+
+    fn resume(&mut self) {
+        if self.state == State::Running {
+            return;
+        }
+        self.state = State::Running;
+        self.running_since = Some(Instant::now());
+        self.pacing.restart();
+        if let Err(error) = self.host.audio.resume() {
+            tracing::error!("cannot resume the audio: {error:#}");
+        }
+        tracing::info!("resumed");
+        // A callback still in flight from before the pause drives the next
+        // frame; otherwise nothing would.
+        if !self.callback_pending {
+            self.display_frame();
+        }
+    }
+
+    /// Emulates the frames due and shows the latest.
+    pub fn display_frame(&mut self) {
+        if self.state == State::Paused {
+            return;
+        }
+        for _ in 0..self.pacing.frames_due(Instant::now()) {
+            self.core.run(&mut self.host);
+            self.saves.frame(media(&self.core));
+            if let Some(timing) = self.host.timing.take() {
+                self.timing = timing;
+                self.pacing.set_fps(timing.fps);
+                self.saves.set_frame_rate(timing.fps);
+                // Forces the resampler to take the new rate below.
+                self.speed = f64::NAN;
+            }
+        }
+        let speed = self.pacing.speed();
+        if speed != self.speed {
+            self.speed = speed;
+            self.host
+                .audio
+                .set_source_rate(self.timing.sample_rate * speed);
+        }
+        self.present();
+    }
+
+    /// Shows the latest frame again, without emulating: the window changed
+    /// size while the game is paused.
+    fn redraw(&mut self) {
+        if self.state == State::Paused && !self.callback_pending {
+            self.present();
+        }
+    }
+
+    fn present(&mut self) {
+        match self.host.window.present(&self.wayland.handle()) {
+            Ok(()) => self.callback_pending = true,
+            Err(error) => {
+                // A swap fails when the connection broke under it, or when
+                // the GPU did.
+                if self.wayland.flush().is_err() {
+                    tracing::error!("cannot present, the compositor is gone: {error:#}");
+                    self.stop(Exit::WaylandLost);
+                } else {
+                    tracing::error!("cannot present: {error:#}");
+                    self.stop(Exit::Gpu);
+                }
+            }
+        }
+    }
+}
+
+/// The memory media of the game, as the core holds them now.
+pub fn media(core: &Core) -> Media<'_> {
+    Media {
+        save_ram: core.memory(Memory::SaveRam),
+        rtc: core.memory(Memory::Rtc),
+    }
+}

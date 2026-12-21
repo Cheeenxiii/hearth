@@ -1,0 +1,299 @@
+//! hearth-emu: Hearth's game host.
+//!
+//! One process runs one libretro core and one game. It presents frames as a
+//! fullscreen Wayland toplevel drawn with OpenGL ES, plays one PipeWire
+//! stream, keeps the cartridge save, reads InputPlumber's virtual gamepads
+//! and serves `org.hearth.Game1` on a peer-to-peer D-Bus socket.
+
+mod app;
+mod audio;
+mod control;
+mod input;
+mod libretro;
+mod pacing;
+mod save;
+mod video;
+mod wayland;
+
+use std::ffi::CString;
+use std::fs;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::Context as _;
+use calloop::EventLoop;
+use calloop::signals::{Signal, Signals};
+use clap::Parser;
+use sd_notify::NotifyState;
+use tracing_subscriber::EnvFilter;
+use tracing_subscriber::prelude::*;
+
+use crate::app::{App, Exit, Host};
+use crate::audio::Audio;
+use crate::control::{Control, State, Status};
+use crate::input::Gamepads;
+use crate::libretro::{Core, CoreLibrary, Environment, Memory};
+use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
+
+/// Name of the control socket in the unit's runtime directory.
+const CONTROL_SOCKET: &str = "game.sock";
+/// Engine id when the process does not run in a game unit.
+const DEFAULT_ENGINE: &str = "hearth-emu";
+
+#[derive(Debug, Parser)]
+#[command(version, about)]
+struct Cli {
+    /// The libretro core library.
+    #[arg(long, value_name = "PATH")]
+    core: PathBuf,
+
+    /// System id of the game (`protocols/engine-manifest.md`).
+    #[arg(long, value_name = "ID")]
+    system: String,
+
+    /// Directory of the game's saves, owned by the engine.
+    #[arg(long, value_name = "DIR")]
+    save_dir: PathBuf,
+
+    /// The game file.
+    content: PathBuf,
+}
+
+/// A failure, with the exit status that tells the shell what happened.
+struct Failure {
+    status: u8,
+    error: anyhow::Error,
+}
+
+const STATUS_FAILURE: u8 = Exit::FAILURE;
+const STATUS_CONTENT: u8 = Exit::CONTENT;
+
+trait StatusContext<T> {
+    fn status(self, status: u8) -> Result<T, Failure>;
+}
+
+impl<T, E: Into<anyhow::Error>> StatusContext<T> for Result<T, E> {
+    fn status(self, status: u8) -> Result<T, Failure> {
+        self.map_err(|error| Failure {
+            status,
+            error: error.into(),
+        })
+    }
+}
+
+fn main() -> ExitCode {
+    init_logging();
+    let cli = Cli::parse();
+    match run(&cli) {
+        Ok(exit) => ExitCode::from(exit.status()),
+        Err(failure) => {
+            tracing::error!("{:#}", failure.error);
+            ExitCode::from(failure.status)
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<Exit, Failure> {
+    let mut event_loop: EventLoop<'static, App> = EventLoop::try_new().status(STATUS_FAILURE)?;
+    // Blocks the signals in this thread before any other thread starts
+    // (the core, Mesa, PipeWire and D-Bus start some), so every thread
+    // inherits the mask and the signals reach the event loop. In a game
+    // unit the process is PID 1 of its own PID namespace, where SIGTERM has
+    // no default action: this handler is what stops it. As PID 1 it also
+    // reaps the orphans of any process a core starts.
+    let init = rustix::process::getpid().is_init();
+    let mut handled = vec![Signal::SIGTERM, Signal::SIGINT];
+    if init {
+        handled.push(Signal::SIGCHLD);
+    }
+    let signals = Signals::new(&handled).status(STATUS_FAILURE)?;
+
+    let engine = std::env::var("HEARTH_ENGINE").unwrap_or_else(|_| DEFAULT_ENGINE.to_owned());
+    tracing::info!(system = %cli.system, content = %cli.content.display(), "starting");
+
+    // Before the core loads: a core may write its own files from
+    // `retro_init` on, and they must land in a directory that is watched.
+    let saves = SaveDirectory::open(&cli.save_dir)
+        .context("cannot open the save directory")
+        .status(Exit::SaveFailed.status())?;
+    let save_directory = CString::new(
+        save::core_directory(&cli.save_dir)
+            .into_os_string()
+            .into_encoded_bytes(),
+    )
+    .context("the save directory contains a NUL byte")
+    .status(STATUS_FAILURE)?;
+    let library =
+        CoreLibrary::open(&cli.core, Environment::new(save_directory)).status(STATUS_FAILURE)?;
+    let (name, needs) = library.system_info();
+    tracing::info!(core = %name, "core loaded");
+    let data = if needs.need_fullpath {
+        None
+    } else {
+        Some(
+            fs::read(&cli.content)
+                .with_context(|| format!("cannot read {}", cli.content.display()))
+                .status(STATUS_CONTENT)?,
+        )
+    };
+    let mut core: Core = library.load(&cli.content, data).status(STATUS_CONTENT)?;
+    let (geometry, timing) = core.av_info();
+    tracing::info!(?geometry, ?timing, "game loaded");
+
+    restore(&mut core, saves.loaded());
+    let saves = saves.start(
+        app::media(&core),
+        Box::new(SettleOrDeadline::new(timing.fps)),
+    );
+
+    let display =
+        wayland::Display::connect(&engine, core.pixel_format(), geometry).map_err(|error| {
+            match error {
+                wayland::ConnectError::Wayland(error) => Failure {
+                    status: Exit::WaylandLost.status(),
+                    error,
+                },
+                wayland::ConnectError::Gpu(error) => Failure {
+                    status: Exit::Gpu.status(),
+                    error,
+                },
+            }
+        })?;
+    let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
+    let gamepads = Gamepads::open().status(STATUS_FAILURE)?;
+
+    let handle = event_loop.handle();
+    let wayland::Display {
+        connection,
+        queue,
+        events,
+        window,
+    } = display;
+    let mut app = App::new(
+        core,
+        Host::new(window, audio, gamepads),
+        saves,
+        wayland::Wayland::new(connection.clone(), queue, events, handle.clone()),
+        event_loop.get_signal(),
+        timing,
+    );
+    wayland::insert_source(&handle, &connection).status(STATUS_FAILURE)?;
+    handle
+        .insert_source(signals, |event, _, app| {
+            if event.signal() == Signal::SIGCHLD {
+                reap();
+                return;
+            }
+            tracing::info!(signal = ?event.signal(), "stopping");
+            notify(NotifyState::Stopping);
+            app.stop(Exit::Stopped);
+        })
+        .map_err(|e| e.error)
+        .status(STATUS_FAILURE)?;
+
+    let (requests, receiver) = calloop::channel::channel();
+    handle
+        .insert_source(receiver, |event, _, app| {
+            if let calloop::channel::Event::Msg(request) = event {
+                app.control(request);
+            }
+        })
+        .map_err(|e| e.error)
+        .status(STATUS_FAILURE)?;
+    let socket = control_socket_path().status(STATUS_FAILURE)?;
+    let initial = Status {
+        state: State::Running,
+        play_time: std::time::Duration::ZERO,
+    };
+    let control = Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;
+    notify(NotifyState::Ready);
+    tracing::info!(socket = %socket.display(), "ready");
+
+    // The first frame is emulated before anything is shown, so the window
+    // never appears empty; frame callbacks drive the rest.
+    app.display_frame();
+
+    let loop_result = event_loop.run(None, &mut app, App::after_dispatch);
+    // The save comes first: the control socket stays open until it is
+    // written, so a pending call only ends with the process.
+    let exit = app
+        .finish()
+        .context("cannot write the save")
+        .status(Exit::SaveFailed.status())?;
+    drop(control);
+    loop_result
+        .context("the event loop failed")
+        .status(STATUS_FAILURE)?;
+    let exit = exit.unwrap_or(Exit::Stopped);
+    tracing::info!(?exit, "save written; exiting");
+    Ok(exit)
+}
+
+/// Gives the core the media of the last commit. A medium of another size
+/// was saved by a core that sized it differently, or before it detected the
+/// cartridge type: the common prefix is what both agree on.
+fn restore(core: &mut Core, loaded: &Snapshot) {
+    for (medium, memory) in [
+        (Medium::SaveRam, Memory::SaveRam),
+        (Medium::Rtc, Memory::Rtc),
+    ] {
+        let (Some(saved), Some(region)) = (loaded.get(medium), core.memory_mut(memory)) else {
+            continue;
+        };
+        if saved.len() != region.len() {
+            tracing::info!(
+                ?medium,
+                saved = saved.len(),
+                core = region.len(),
+                "save size differs"
+            );
+        }
+        let len = saved.len().min(region.len());
+        region[..len].copy_from_slice(&saved[..len]);
+    }
+}
+
+/// `$RUNTIME_DIRECTORY/game.sock`: systemd sets `RUNTIME_DIRECTORY` from
+/// the unit's `RuntimeDirectory=`, the first entry when there are several.
+fn control_socket_path() -> anyhow::Result<PathBuf> {
+    let directories =
+        std::env::var_os("RUNTIME_DIRECTORY").context("RUNTIME_DIRECTORY is not set")?;
+    let first = directories
+        .to_str()
+        .and_then(|d| d.split(':').next())
+        .filter(|d| !d.is_empty())
+        .context("RUNTIME_DIRECTORY is not a directory list")?;
+    Ok(PathBuf::from(first).join(CONTROL_SOCKET))
+}
+
+/// Collects every child that has exited.
+fn reap() {
+    while let Ok(Some(_)) = rustix::process::waitpid(None, rustix::process::WaitOptions::NOHANG) {}
+}
+
+fn notify(state: NotifyState<'_>) {
+    if let Err(error) = sd_notify::notify(&[state]) {
+        tracing::warn!(%error, "cannot notify the service manager");
+    }
+}
+
+/// Logs to the journal when started by systemd with its output on the
+/// journal (`JOURNAL_STREAM` is set), else to stderr.
+fn init_logging() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let journal = std::env::var_os("JOURNAL_STREAM")
+        .is_some()
+        .then(|| tracing_journald::layer().ok())
+        .flatten();
+    let registry = tracing_subscriber::registry().with(filter);
+    match journal {
+        Some(journal) => registry.with(journal).init(),
+        None => registry
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(std::io::stderr)
+                    .with_ansi(false),
+            )
+            .init(),
+    }
+}

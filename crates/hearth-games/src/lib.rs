@@ -18,7 +18,8 @@ mod unit;
 pub use games::{Error, Game, GameEvent, GameState, Games, Launch, Recovered, Result};
 pub use id::{GameId, InvalidGameId};
 pub use manifest::{
-    ENGINES_DIR, Engine, Engines, ManifestError, RefusedManifest, SystemId, UnknownSystem,
+    ENGINES_DIR, Engine, Engines, ManifestError, RefusedManifest, SaveMedium, SystemId,
+    SystemSaves, UnknownSystem,
 };
 pub use security_context::SecurityContextError;
 pub use unit::{Exit, Termination, UnitName};

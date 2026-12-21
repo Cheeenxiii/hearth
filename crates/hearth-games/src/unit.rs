@@ -212,10 +212,12 @@ pub enum Exit {
     Normal,
     /// Status 2: content unreadable or not recognized.
     ContentUnreadable,
-    /// Status 4: GPU or EGL initialization failed.
+    /// Status 4: GPU or EGL failed.
     GpuFailed,
     /// Status 6: Wayland connection lost, save written.
     DisplayLost,
+    /// Status 7: the game's save cannot be written.
+    SaveFailed,
     /// Any other status, or a signal.
     Crashed(Termination),
 }
@@ -242,6 +244,7 @@ impl Exit {
             (CLD_EXITED, 2) => Self::ContentUnreadable,
             (CLD_EXITED, 4) => Self::GpuFailed,
             (CLD_EXITED, 6) => Self::DisplayLost,
+            (CLD_EXITED, 7) => Self::SaveFailed,
             (CLD_EXITED, status) => Self::Crashed(Termination::Status(status)),
             (CLD_KILLED | CLD_DUMPED, signal) => Self::Crashed(Termination::Signal(signal)),
             _ => Self::Crashed(Termination::Unknown),
@@ -297,11 +300,12 @@ mod tests {
         );
         assert_eq!(Exit::of_main_process(CLD_EXITED, 4), Exit::GpuFailed);
         assert_eq!(Exit::of_main_process(CLD_EXITED, 6), Exit::DisplayLost);
+        assert_eq!(Exit::of_main_process(CLD_EXITED, 7), Exit::SaveFailed);
     }
 
     #[test]
     fn other_statuses_are_crashes() {
-        for status in [1, 3, 5, 7, 127, 255] {
+        for status in [1, 3, 5, 8, 127, 255] {
             assert_eq!(
                 Exit::of_main_process(CLD_EXITED, status),
                 Exit::Crashed(Termination::Status(status))

@@ -93,11 +93,35 @@ impl Arg {
     }
 }
 
+/// A medium on which a system's games keep their saves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SaveMedium {
+    /// Battery-backed RAM, written byte by byte.
+    BatteryRam,
+    /// EEPROM or flash, written by commands.
+    CommandChip,
+    MemoryCard,
+    /// The console's own storage.
+    SystemStorage,
+}
+
+/// How an engine keeps one system's saves.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemSaves {
+    /// The media the system's games use; each game uses one of them.
+    pub media: Vec<SaveMedium>,
+    /// Whether the engine can save a point to resume the game from.
+    pub resume_points: bool,
+}
+
 /// An engine, as described by its manifest.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Engine {
     id: String,
     systems: Vec<SystemId>,
+    saves: HashMap<SystemId, SystemSaves>,
     /// Absolute path of the program, `exec[0]`.
     program: String,
     /// `exec[1..]`.
@@ -112,6 +136,8 @@ impl Engine {
         struct Raw {
             systems: Vec<String>,
             exec: Vec<String>,
+            #[serde(default)]
+            saves: HashMap<String, SystemSaves>,
         }
 
         if !is_engine_id(id) {
@@ -130,6 +156,17 @@ impl Engine {
             }
             systems.push(system);
         }
+        let mut saves = HashMap::with_capacity(raw.saves.len());
+        for (system, system_saves) in raw.saves {
+            let system: SystemId = system.parse().map_err(ManifestError::UnknownSystem)?;
+            if !systems.contains(&system) {
+                return Err(ManifestError::SavesOfUnlistedSystem(system));
+            }
+            if system_saves.media.is_empty() {
+                return Err(ManifestError::NoSaveMedium(system));
+            }
+            saves.insert(system, system_saves);
+        }
         let mut exec = raw.exec.into_iter().map(Arg::parse);
         let program = match exec.next().transpose()? {
             None => return Err(ManifestError::EmptyExec),
@@ -139,6 +176,7 @@ impl Engine {
         Ok(Self {
             id: id.to_owned(),
             systems,
+            saves,
             program,
             args: exec.collect::<Result<_, _>>()?,
         })
@@ -151,6 +189,11 @@ impl Engine {
 
     pub fn systems(&self) -> &[SystemId] {
         &self.systems
+    }
+
+    /// How the engine keeps `system`'s saves, if its manifest says.
+    pub fn saves(&self, system: SystemId) -> Option<&SystemSaves> {
+        self.saves.get(&system)
     }
 
     /// Absolute path of the engine's program.
@@ -190,6 +233,10 @@ pub enum ManifestError {
     UnknownSystem(UnknownSystem),
     #[error("system {0} listed twice")]
     RepeatedSystem(SystemId),
+    #[error("saves of system {0}, which is not listed")]
+    SavesOfUnlistedSystem(SystemId),
+    #[error("no save medium for system {0}")]
+    NoSaveMedium(SystemId),
     #[error("unknown placeholder {0}")]
     UnknownPlaceholder(String),
     #[error("empty exec")]
@@ -309,6 +356,10 @@ mod tests {
     const EXAMPLE: &str = r#"
 systems = ["gba"]
 exec = ["/usr/bin/hearth-emu", "--system", "{system}", "--save-dir", "{save_dir}", "{content}"]
+
+[saves.gba]
+media = ["battery-ram", "command-chip"]
+resume_points = false
 "#;
 
     fn write(dir: &Path, name: &str, contents: &str) -> io::Result<()> {
@@ -345,6 +396,13 @@ exec = ["/usr/bin/hearth-emu", "--system", "{system}", "--save-dir", "{save_dir}
         let engine = Engine::parse("hearth-emu", EXAMPLE)?;
         assert_eq!(engine.id(), "hearth-emu");
         assert_eq!(engine.systems(), [SystemId::Gba]);
+        assert_eq!(
+            engine.saves(SystemId::Gba),
+            Some(&SystemSaves {
+                media: vec![SaveMedium::BatteryRam, SaveMedium::CommandChip],
+                resume_points: false,
+            })
+        );
         let command = engine.command(SystemId::Gba, "/games/a.gba", "/saves/a");
         assert_eq!(
             command,
@@ -389,6 +447,49 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
     #[test]
     fn refuses_an_unknown_key() {
         let manifest = format!("{EXAMPLE}extra = 1\n");
+        assert!(matches!(
+            Engine::parse("e", &manifest),
+            Err(ManifestError::Syntax(_))
+        ));
+    }
+
+    #[test]
+    fn a_system_without_saves_has_none() -> TestResult {
+        let engine = Engine::parse("e", &manifest("\"gba\", \"nes\""))?;
+        assert_eq!(engine.saves(SystemId::Nes), None);
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_saves_of_an_unlisted_system() {
+        let manifest = format!(
+            "{}[saves.nes]\nmedia = [\"battery-ram\"]\nresume_points = false\n",
+            manifest("\"gba\"")
+        );
+        assert_eq!(
+            Engine::parse("e", &manifest),
+            Err(ManifestError::SavesOfUnlistedSystem(SystemId::Nes))
+        );
+    }
+
+    #[test]
+    fn refuses_saves_without_a_medium() {
+        let manifest = format!(
+            "{}[saves.gba]\nmedia = []\nresume_points = false\n",
+            manifest("\"gba\"")
+        );
+        assert_eq!(
+            Engine::parse("e", &manifest),
+            Err(ManifestError::NoSaveMedium(SystemId::Gba))
+        );
+    }
+
+    #[test]
+    fn refuses_an_unknown_save_medium() {
+        let manifest = format!(
+            "{}[saves.gba]\nmedia = [\"tape\"]\nresume_points = false\n",
+            manifest("\"gba\"")
+        );
         assert!(matches!(
             Engine::parse("e", &manifest),
             Err(ManifestError::Syntax(_))

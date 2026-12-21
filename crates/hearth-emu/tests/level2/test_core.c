@@ -1,0 +1,226 @@
+/*
+ * A libretro core for the level 2 scenarios. It draws a fixed picture with
+ * the number of frames it has run, plays a 1 kHz tone, and saves its
+ * cartridge memory over several frames, so captures and recordings tell
+ * exactly what the host did with it.
+ *
+ * Picture, 240x160 RGB565: four quadrants (red top-left, green top-right,
+ * blue bottom-left, white bottom-right); a 16x16 marker at (8, 8), green
+ * when the cartridge memory held a complete save at the first frame, else
+ * black; and along the bottom, 24 cells of 10x8 pixels giving the frame
+ * count in binary, least significant bit first, white for 1.
+ *
+ * Save: SAVE_SIZE bytes. The body, all but the last STAMP_SIZE bytes, is
+ * written as save_byte(i) from frame SAVE_FRAME on, one quarter per frame.
+ * From then on the stamp, the last STAMP_SIZE bytes, holds the number of
+ * the frame being run, little endian: the memory never settles, as with
+ * games that use their battery RAM as work memory, and a committed save
+ * tells which frame it was taken after.
+ *
+ * At frame SAVE_FRAME the core also writes CORE_FILE in the save directory
+ * the frontend gives it, as cores that keep their own files do.
+ */
+
+#include <math.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define RETRO_API_VERSION 1
+#define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
+#define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
+#define RETRO_PIXEL_FORMAT_RGB565 2
+#define RETRO_MEMORY_SAVE_RAM 0
+
+#define WIDTH 240
+#define HEIGHT 160
+#define FPS 60.0
+#define SAMPLE_RATE 32768.0
+#define TONE_HZ 1000.0
+#define SAVE_SIZE 8192
+#define STAMP_SIZE 4
+#define BODY_SIZE (SAVE_SIZE - STAMP_SIZE)
+#define SAVE_FRAME 120
+#define CORE_FILE "core.sav"
+#define COUNTER_BITS 24
+#define CELL_WIDTH 10
+#define CELL_HEIGHT 8
+
+struct retro_system_info {
+    const char *library_name;
+    const char *library_version;
+    const char *valid_extensions;
+    bool need_fullpath;
+    bool block_extract;
+};
+
+struct retro_game_geometry {
+    unsigned base_width, base_height, max_width, max_height;
+    float aspect_ratio;
+};
+
+struct retro_system_timing {
+    double fps, sample_rate;
+};
+
+struct retro_system_av_info {
+    struct retro_game_geometry geometry;
+    struct retro_system_timing timing;
+};
+
+struct retro_game_info {
+    const char *path;
+    const void *data;
+    size_t size;
+    const char *meta;
+};
+
+typedef bool (*retro_environment_t)(unsigned cmd, void *data);
+typedef void (*retro_video_refresh_t)(const void *data, unsigned width, unsigned height,
+                                      size_t pitch);
+typedef void (*retro_audio_sample_t)(int16_t left, int16_t right);
+typedef size_t (*retro_audio_sample_batch_t)(const int16_t *data, size_t frames);
+typedef void (*retro_input_poll_t)(void);
+typedef int16_t (*retro_input_state_t)(unsigned port, unsigned device, unsigned index,
+                                       unsigned id);
+
+static retro_environment_t environment;
+static retro_video_refresh_t video_refresh;
+static retro_audio_sample_batch_t audio_batch;
+static retro_input_poll_t input_poll;
+
+static uint16_t picture[WIDTH * HEIGHT];
+static uint8_t save[SAVE_SIZE];
+static int16_t audio[2 * 1024];
+static uint32_t frames;
+static double phase;
+static double samples_owed;
+static bool loaded_save;
+static char core_file[4096];
+
+static uint8_t save_byte(size_t i) { return (uint8_t)(i * 7 + 1); }
+
+static bool save_complete(void)
+{
+    for (size_t i = 0; i < BODY_SIZE; i++)
+        if (save[i] != save_byte(i))
+            return false;
+    return true;
+}
+
+static void fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t color)
+{
+    for (unsigned row = y; row < y + h; row++)
+        for (unsigned col = x; col < x + w; col++)
+            picture[row * WIDTH + col] = color;
+}
+
+void retro_set_environment(retro_environment_t cb) { environment = cb; }
+void retro_set_video_refresh(retro_video_refresh_t cb) { video_refresh = cb; }
+void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
+void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch = cb; }
+void retro_set_input_poll(retro_input_poll_t cb) { input_poll = cb; }
+void retro_set_input_state(retro_input_state_t cb) { (void)cb; }
+void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
+
+unsigned retro_api_version(void) { return RETRO_API_VERSION; }
+void retro_init(void) {}
+void retro_deinit(void) {}
+
+void retro_get_system_info(struct retro_system_info *info)
+{
+    memset(info, 0, sizeof(*info));
+    info->library_name = "Hearth test core";
+    info->library_version = "1";
+    info->valid_extensions = "test";
+}
+
+void retro_get_system_av_info(struct retro_system_av_info *info)
+{
+    info->geometry = (struct retro_game_geometry){WIDTH, HEIGHT, WIDTH, HEIGHT, 1.5f};
+    info->timing = (struct retro_system_timing){FPS, SAMPLE_RATE};
+}
+
+bool retro_load_game(const struct retro_game_info *game)
+{
+    static const char magic[] = "HEARTH-TEST";
+    unsigned format = RETRO_PIXEL_FORMAT_RGB565;
+    if (!game || !game->data || game->size < sizeof(magic) - 1 ||
+        memcmp(game->data, magic, sizeof(magic) - 1) != 0)
+        return false;
+    const char *save_directory = NULL;
+    if (!environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
+        return false;
+    if (!environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_directory) || !save_directory)
+        return false;
+    snprintf(core_file, sizeof(core_file), "%s/%s", save_directory, CORE_FILE);
+    fill(0, 0, WIDTH / 2, HEIGHT / 2, 0xF800);
+    fill(WIDTH / 2, 0, WIDTH / 2, HEIGHT / 2, 0x07E0);
+    fill(0, HEIGHT / 2, WIDTH / 2, HEIGHT / 2, 0x001F);
+    fill(WIDTH / 2, HEIGHT / 2, WIDTH / 2, HEIGHT / 2, 0xFFFF);
+    return true;
+}
+
+void retro_unload_game(void) {}
+
+void retro_run(void)
+{
+    input_poll();
+    if (frames == 0)
+        loaded_save = save_complete();
+    fill(8, 8, 16, 16, loaded_save ? 0x07E0 : 0x0000);
+
+    if (frames >= SAVE_FRAME && frames < SAVE_FRAME + 4) {
+        size_t quarter = BODY_SIZE / 4, start = (frames - SAVE_FRAME) * quarter;
+        for (size_t i = start; i < start + quarter; i++)
+            save[i] = save_byte(i);
+    }
+    if (frames >= SAVE_FRAME)
+        for (size_t i = 0; i < STAMP_SIZE; i++)
+            save[BODY_SIZE + i] = (uint8_t)(frames >> (8 * i));
+    if (frames == SAVE_FRAME) {
+        FILE *file = fopen(core_file, "wb");
+        if (file) {
+            fwrite(save, 1, BODY_SIZE, file);
+            fclose(file);
+        }
+    }
+
+    for (unsigned bit = 0; bit < COUNTER_BITS; bit++)
+        fill(bit * CELL_WIDTH, HEIGHT - CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT,
+             (frames >> bit) & 1 ? 0xFFFF : 0x0000);
+    video_refresh(picture, WIDTH, HEIGHT, WIDTH * sizeof(uint16_t));
+
+    samples_owed += SAMPLE_RATE / FPS;
+    size_t count = (size_t)samples_owed;
+    samples_owed -= (double)count;
+    for (size_t i = 0; i < count; i++) {
+        int16_t value = (int16_t)(8192.0 * sin(phase));
+        audio[2 * i] = value;
+        audio[2 * i + 1] = value;
+        phase = fmod(phase + 2.0 * M_PI * TONE_HZ / SAMPLE_RATE, 2.0 * M_PI);
+    }
+    audio_batch(audio, count);
+    frames++;
+}
+
+void *retro_get_memory_data(unsigned id) { return id == RETRO_MEMORY_SAVE_RAM ? save : NULL; }
+size_t retro_get_memory_size(unsigned id) { return id == RETRO_MEMORY_SAVE_RAM ? SAVE_SIZE : 0; }
+
+void retro_reset(void) { frames = 0; }
+size_t retro_serialize_size(void) { return 0; }
+bool retro_serialize(void *data, size_t size) { (void)data; (void)size; return false; }
+bool retro_unserialize(const void *data, size_t size) { (void)data; (void)size; return false; }
+void retro_cheat_reset(void) {}
+void retro_cheat_set(unsigned index, bool enabled, const char *code)
+{
+    (void)index; (void)enabled; (void)code;
+}
+bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num)
+{
+    (void)type; (void)info; (void)num;
+    return false;
+}
+unsigned retro_get_region(void) { return 0; }

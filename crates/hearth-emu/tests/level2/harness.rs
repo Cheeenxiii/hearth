@@ -1,0 +1,433 @@
+//! Harness for the level 2 scenarios: the real `hearth-emu` binary, with the
+//! test core, on the real `hearth-compositor` headless engine and a private
+//! PipeWire graph, all in one runtime directory.
+
+use std::fs::{self, File};
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::net::{UnixDatagram, UnixStream};
+use std::os::unix::process::ExitStatusExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, bail, ensure};
+use rustix::process::{Pid, Signal, kill_process};
+use tempfile::TempDir;
+
+use crate::game_client::GameClient;
+use crate::pipewire::PipeWire;
+use crate::shell::{GameSocket, Shell};
+
+/// Upper bound for anything the binaries are asked to do.
+pub const TIMEOUT: Duration = Duration::from_secs(15);
+const POLL: Duration = Duration::from_millis(20);
+
+/// The output every scenario runs on: a Steam Deck LCD panel's size.
+pub const OUTPUT: &str = "eDP-1";
+pub const OUTPUT_SIZE: (u32, u32) = (1280, 800);
+
+/// Contents the test core accepts.
+pub const CONTENT: &[u8] = b"HEARTH-TEST content";
+
+/// The test core, built once per test run.
+fn test_core() -> anyhow::Result<&'static Path> {
+    static CORE: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    CORE.get_or_init(|| build_test_core().map_err(|e| format!("{e:#}")))
+        .as_deref()
+        .map_err(|e| anyhow::anyhow!("cannot build the test core: {e}"))
+}
+
+fn build_test_core() -> anyhow::Result<PathBuf> {
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/level2/test_core.c");
+    let output = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("hearth_test_core.so");
+    let compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
+    let status = Command::new(compiler)
+        .args([
+            "-std=c11",
+            "-D_DEFAULT_SOURCE",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-O2",
+        ])
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&output)
+        .arg(source)
+        .arg("-lm")
+        .status()
+        .context("cannot run the C compiler")?;
+    ensure!(status.success(), "the C compiler failed: {status}");
+    Ok(output)
+}
+
+/// `hearth-compositor`, built by `cargo test --workspace` next to this test.
+fn compositor_binary() -> anyhow::Result<PathBuf> {
+    let test = std::env::current_exe()?;
+    let profile = test
+        .parent()
+        .and_then(Path::parent)
+        .context("the test binary is not in a Cargo target directory")?;
+    let binary = profile.join("hearth-compositor");
+    ensure!(
+        binary.exists(),
+        "{} is missing: run the level 2 tests with `cargo test --workspace`",
+        binary.display()
+    );
+    Ok(binary)
+}
+
+/// The compositor, the shell's connection to it and the audio graph a game
+/// runs on.
+pub struct Session {
+    // Dropped first: the graph's daemons use the directory.
+    audio: PipeWire,
+    shell: Arc<Mutex<Shell>>,
+    compositor: Child,
+    dir: TempDir,
+}
+
+impl Session {
+    pub fn start() -> anyhow::Result<Session> {
+        // Short: socket paths in it must fit `sun_path`.
+        let dir = tempfile::Builder::new().prefix("hl2").tempdir_in("/tmp")?;
+        let audio = PipeWire::start(dir.path())?;
+        let log = File::create(dir.path().join("compositor.log"))?;
+        let mut compositor = Command::new(compositor_binary()?)
+            .arg("--headless")
+            .arg("--output")
+            .arg(format!("{OUTPUT}:{}x{}", OUTPUT_SIZE.0, OUTPUT_SIZE.1))
+            .arg("--control")
+            .arg(dir.path().join("control"))
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env("RUST_LOG", "info")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("NOTIFY_SOCKET")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .context("cannot start hearth-compositor")?;
+        let socket = dir.path().join("wayland-hearth");
+        let shell = match wait_until(|| socket.exists(), "the compositor")
+            .and_then(|()| Shell::connect(&socket))
+        {
+            Ok(shell) => Arc::new(Mutex::new(shell)),
+            Err(error) => {
+                let _ = compositor.kill();
+                let _ = compositor.wait();
+                return Err(error);
+            }
+        };
+        Ok(Session {
+            audio,
+            shell,
+            compositor,
+            dir,
+        })
+    }
+
+    pub fn dir(&self) -> &Path {
+        self.dir.path()
+    }
+
+    pub fn audio(&self) -> &PipeWire {
+        &self.audio
+    }
+
+    /// Stops the compositor as a crash would.
+    pub fn kill_compositor(&mut self) -> anyhow::Result<()> {
+        self.compositor.kill()?;
+        self.compositor.wait()?;
+        Ok(())
+    }
+
+    /// A fresh save directory, kept across launches of a scenario.
+    pub fn save_dir(&self) -> anyhow::Result<PathBuf> {
+        let dir = self.dir.path().join("saves");
+        fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    pub fn launch(&self) -> anyhow::Result<Game> {
+        self.launch_with(CONTENT)
+    }
+
+    /// Starts the game host as its unit would, with `content` as the game.
+    pub fn launch_with(&self, content: &[u8]) -> anyhow::Result<Game> {
+        let dir = tempfile::Builder::new()
+            .prefix("unit")
+            .tempdir_in(self.dir.path())?;
+        let game = dir.path().join("game.test");
+        fs::write(&game, content)?;
+        let runtime = dir.path().join("run");
+        fs::create_dir(&runtime)?;
+        let instance_id = dir
+            .path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .context("unit directory name")?
+            .to_owned();
+        let wayland =
+            lock(&self.shell).create_game_socket(&dir.path().join("wayland"), &instance_id)?;
+        let notify = UnixDatagram::bind(dir.path().join("notify"))?;
+        notify.set_read_timeout(Some(TIMEOUT))?;
+        let log = dir.path().join("game.log");
+        let child = Command::new(env!("CARGO_BIN_EXE_hearth-emu"))
+            .arg("--core")
+            .arg(test_core()?)
+            .args(["--system", "gba", "--save-dir"])
+            .arg(self.save_dir()?)
+            .arg(&game)
+            .env("XDG_RUNTIME_DIR", self.dir.path())
+            .env("WAYLAND_DISPLAY", wayland.path())
+            .env("RUNTIME_DIRECTORY", &runtime)
+            .env("NOTIFY_SOCKET", dir.path().join("notify"))
+            .env("HEARTH_ENGINE", "hearth-emu")
+            .env("RUST_LOG", "info")
+            .env_remove("JOURNAL_STREAM")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(File::create(&log)?)
+            .spawn()
+            .context("cannot start hearth-emu")?;
+        Ok(Game {
+            child,
+            notify,
+            shell: Arc::clone(&self.shell),
+            instance_id,
+            _wayland: wayland,
+            dir,
+            log,
+            socket: runtime.join("game.sock"),
+        })
+    }
+
+    pub fn control(&self, command: &str) -> anyhow::Result<()> {
+        let stream = UnixStream::connect(self.dir.path().join("control"))?;
+        stream.set_read_timeout(Some(TIMEOUT))?;
+        (&stream).write_all(format!("{command}\n").as_bytes())?;
+        let mut reply = String::new();
+        BufReader::new(&stream).read_line(&mut reply)?;
+        ensure!(
+            reply.trim_end() == "ok",
+            "`{command}` replied `{}`",
+            reply.trim_end()
+        );
+        Ok(())
+    }
+
+    pub fn capture(&self) -> anyhow::Result<Frame> {
+        let path = self.dir.path().join("capture.png");
+        self.control(&format!("capture {OUTPUT} {}", path.display()))?;
+        Frame::read(&path)
+    }
+
+    /// Captures until `accept` holds.
+    pub fn capture_until(&self, accept: impl Fn(&Frame) -> bool) -> anyhow::Result<Frame> {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let frame = self.capture()?;
+            if accept(&frame) {
+                return Ok(frame);
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "the expected picture did not appear"
+            );
+            thread::sleep(POLL);
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.compositor.kill();
+        let _ = self.compositor.wait();
+    }
+}
+
+/// A running game host.
+pub struct Game {
+    child: Child,
+    notify: UnixDatagram,
+    shell: Arc<Mutex<Shell>>,
+    instance_id: String,
+    _wayland: GameSocket,
+    dir: TempDir,
+    log: PathBuf,
+    socket: PathBuf,
+}
+
+impl Game {
+    /// Waits for the service manager notification `state` (`READY=1`).
+    pub fn wait_notification(&self, state: &str) -> anyhow::Result<()> {
+        let mut buffer = [0; 4096];
+        loop {
+            let len = self
+                .notify
+                .recv(&mut buffer)
+                .with_context(|| format!("no {state} notification; log:\n{}", self.log()))?;
+            let message = String::from_utf8_lossy(&buffer[..len]);
+            if message.lines().any(|line| line == state) {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Waits for readiness, makes the game the foreground and connects to
+    /// it, as the shell does.
+    pub fn connect(&self) -> anyhow::Result<GameClient> {
+        self.wait_notification("READY=1")?;
+        lock(&self.shell).show_game(&self.instance_id)?;
+        GameClient::connect(&self.socket)
+    }
+
+    pub fn log(&self) -> String {
+        fs::read_to_string(&self.log).unwrap_or_default()
+    }
+
+    pub fn signal(&self, signal: Signal) -> anyhow::Result<()> {
+        let pid = Pid::from_raw(i32::try_from(self.child.id())?).context("invalid pid")?;
+        kill_process(pid, signal)?;
+        Ok(())
+    }
+
+    pub fn wait_exit(&mut self) -> anyhow::Result<ExitStatus> {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            if let Some(status) = self.child.try_wait()? {
+                return Ok(status);
+            }
+            if Instant::now() > deadline {
+                bail!("the game did not exit; log:\n{}", self.log());
+            }
+            thread::sleep(POLL);
+        }
+    }
+
+    /// The exit status, which must be a normal exit.
+    pub fn exit_code(&mut self) -> anyhow::Result<i32> {
+        let status = self.wait_exit()?;
+        status.code().with_context(|| {
+            format!(
+                "killed by signal {:?}; log:\n{}",
+                status.signal(),
+                self.log()
+            )
+        })
+    }
+
+    pub fn unit_dir(&self) -> &Path {
+        self.dir.path()
+    }
+}
+
+impl Drop for Game {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn lock(shell: &Mutex<Shell>) -> MutexGuard<'_, Shell> {
+    shell
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub fn wait_until(mut condition: impl FnMut() -> bool, what: &str) -> anyhow::Result<()> {
+    let deadline = Instant::now() + TIMEOUT;
+    while !condition() {
+        ensure!(
+            Instant::now() < deadline,
+            "{what} did not happen within {TIMEOUT:?}"
+        );
+        thread::sleep(POLL);
+    }
+    Ok(())
+}
+
+/// A captured framebuffer, 8-bit RGBA.
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pixels: Vec<u8>,
+}
+
+impl Frame {
+    pub fn read(path: &Path) -> anyhow::Result<Frame> {
+        let decoder = png::Decoder::new(BufReader::new(File::open(path)?));
+        let mut reader = decoder.read_info()?;
+        let mut pixels = vec![0; reader.output_buffer_size().context("capture too large")?];
+        let info = reader.next_frame(&mut pixels)?;
+        ensure!(
+            info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight,
+            "capture is {:?} {:?}, expected 8-bit RGBA",
+            info.color_type,
+            info.bit_depth
+        );
+        pixels.truncate(info.buffer_size());
+        Ok(Frame {
+            width: info.width,
+            height: info.height,
+            pixels,
+        })
+    }
+
+    pub fn pixel(&self, x: u32, y: u32) -> [u8; 3] {
+        let i = ((y * self.width + x) * 4) as usize;
+        [self.pixels[i], self.pixels[i + 1], self.pixels[i + 2]]
+    }
+}
+
+/// The save memory in the newest valid generation of the engine's save
+/// container (`save.0`, `save.1`): `HEARTHSV`, version, generation, media
+/// count, then per medium its kind and length, and a CRC-32 at the end.
+pub fn saved_ram(save_dir: &Path) -> Option<Vec<u8>> {
+    ["save.0", "save.1"]
+        .iter()
+        .filter_map(|slot| parse_container(&fs::read(save_dir.join(slot)).ok()?))
+        .max_by_key(|(generation, _)| *generation)
+        .and_then(|(_, save_ram)| save_ram)
+}
+
+fn parse_container(bytes: &[u8]) -> Option<(u64, Option<Vec<u8>>)> {
+    let (body, crc) = bytes.split_at_checked(bytes.len().checked_sub(4)?)?;
+    if crc32(body).to_le_bytes() != crc || body.get(..8)? != b"HEARTHSV" {
+        return None;
+    }
+    let u32_at = |at: usize| Some(u32::from_le_bytes(body.get(at..at + 4)?.try_into().ok()?));
+    let u64_at = |at: usize| Some(u64::from_le_bytes(body.get(at..at + 8)?.try_into().ok()?));
+    let generation = u64_at(12)?;
+    let mut at = 24;
+    let mut save_ram = None;
+    for _ in 0..u32_at(20)? {
+        let kind = u32_at(at)?;
+        let len = usize::try_from(u64_at(at + 4)?).ok()?;
+        let data = body.get(at + 12..at + 12 + len)?;
+        if kind == 0 {
+            save_ram = Some(data.to_vec());
+        }
+        at += 12 + len;
+    }
+    Some((generation, save_ram))
+}
+
+/// CRC-32 (IEEE), bit by bit: the test reads the format independently of
+/// the engine's code.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}

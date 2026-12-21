@@ -64,7 +64,7 @@ The game host draws the picture, its sharpness, the fill of the bars and "Fill t
 
 ### Atomic saves
 
-`hearth-emu` writes a save to a temporary file, then renames it, so that the last save is intact after a crash or a power cut ([experience.md](experience.md#notices), [lifecycle.md](lifecycle.md#power-off-and-restart)). State: no interface states it; [open question 7](README.md#open-questions).
+`hearth-emu` writes a save to a temporary file, then renames it, so that the last save is intact after a crash or a power cut ([experience.md](experience.md#notices), [lifecycle.md](lifecycle.md#power-off-and-restart)). State: decided in [ADR 0013](../adr/0013-game-saves.md) and stated in [engine-manifest.md](../../protocols/engine-manifest.md#saves): two generations, each written, synced and renamed into place; durable within 5 s of the game writing it and before `Pause()` returns.
 
 ### Save failure report
 

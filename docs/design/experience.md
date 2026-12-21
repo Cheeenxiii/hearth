@@ -113,8 +113,9 @@ A failure notice is shown only for an exit the shell did not request: a game the
 
 | Event | Text | Duration |
 |---|---|---|
-| Game crashed | "<title> stopped unexpectedly. Your last save is safe." (relies on `hearth-emu` writing saves atomically, unverified) | 6 s |
+| Game crashed | "<title> stopped unexpectedly. Your last save is safe." (a save is durable within 5 s of the game writing it, [ADR 0013](../adr/0013-game-saves.md)) | 6 s |
 | Display connection lost (status 6) | "<title> was closed when the display restarted. Its save was kept." | 6 s |
+| Save failed (status 7) | "<title> was closed because its progress couldn't be saved. Storage may be full." | 6 s |
 | Content unreadable | "<title> can't be read. The file may be damaged." | 6 s |
 | Display failure | "<title> couldn't display its picture." | 6 s |
 | Start failed | "<title> couldn't start." | 6 s |

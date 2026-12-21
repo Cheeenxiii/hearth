@@ -19,7 +19,9 @@
     home:   pause first, then hearth_shell_v1.show_home. A game is never
             hidden while running.
     stop:   ThawUnit if frozen; StopUnit. On SIGTERM the engine writes its
-            cartridge save and exits with status 0 (TimeoutStopSec=5).
+            save and exits with status 0 (TimeoutStopSec=5).
+    suspend: pause first, then let the system sleep, so the save is
+            durable before power can be lost.
 
   Methods raise no D-Bus errors of their own: an engine that cannot obey
   exits with one of the statuses in protocols/engine-manifest.md.
@@ -37,8 +39,9 @@
     <!--
       Returns once the engine has finished or abandoned the current frame,
       stopped emulation, corked its audio stream and discarded buffered audio,
-      and written the cartridge save to disk. Returns immediately when
-      already paused.
+      and made the game's save durable (docs/adr/0013-game-saves.md).
+      Returns immediately when already paused. An engine that cannot write
+      the save exits with status 7 instead of returning.
     -->
     <method name="Pause"/>
 
@@ -53,7 +56,8 @@
     <property name="State" type="s" access="read"/>
 
     <!--
-      Seconds of emulation since the engine started, pauses excluded.
+      Seconds the game has been running since the engine started, by the
+      clock, pauses excluded.
       Updated, and announced with PropertiesChanged, on every pause.
     -->
     <property name="PlayTime" type="t" access="read"/>

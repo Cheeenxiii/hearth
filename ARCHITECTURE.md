@@ -1,6 +1,6 @@
 # Architecture
 
-The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; only `hearth-compositor` and `hearth-games` exist so far.
+The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; `hearth-compositor`, `hearth-games` and `hearth-emu` exist so far.
 
 ## Processes (M0, M1)
 
@@ -37,6 +37,8 @@ Autologin opens a logind session through `PAMName=`; the session starts a user t
 A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). The shell starts, pauses, stops and recovers game units through the `hearth-games` library (M1). In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)).
 
 Pause has two phases: cooperative (the host finishes the frame, corks and discards its audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). A host that does not acknowledge within 2 s gets the second phase only.
+
+`hearth-emu` (M1) loads the core named by its manifest and runs on one thread driven by `wl_surface.frame`: each refresh emulates the frames due and draws the latest with OpenGL ES. The core's frame goes straight into a texture; the GPU converts and scales it, sharp-bilinear at the game's aspect ratio. When the display refreshes within 1 % of the game's rate, each refresh shows exactly one frame and audio is resampled to match, as on the original hardware. Saves are committed to one atomic container per game within 5 s of each change ([0013](docs/adr/0013-game-saves.md)).
 
 ## Privileges and IPC (M1-M3)
 

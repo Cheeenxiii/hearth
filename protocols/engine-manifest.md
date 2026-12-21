@@ -6,19 +6,20 @@ file stem is the engine id. The shell never names an engine in code.
 
 ```toml
 systems = ["gba"]
-exec = ["/usr/bin/hearth-emu", "--system", "{system}", "--save-dir", "{save_dir}", "{content}"]
+exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "--system", "{system}", "--save-dir", "{save_dir}", "{content}"]
 ```
 
 | Key | Type | Meaning |
 |---|---|---|
 | `systems` | array of system ids | Systems the engine runs. Two manifests claiming the same system are an error: the shell refuses both. |
 | `exec` | array of strings | Command line. An argument that is exactly a placeholder is replaced; any other argument is passed unchanged. |
+| `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
 
 | Placeholder | Value |
 |---|---|
 | `{content}` | Absolute path of the game file. |
 | `{system}` | System id, from the table below. |
-| `{save_dir}` | Absolute directory for the game's cartridge saves, created by the shell. |
+| `{save_dir}` | Absolute directory for the game's saves, created by the shell; its content belongs to the engine. |
 
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
@@ -36,6 +37,33 @@ and reads controllers as described in [engine input](engine-input.md).
 | `nds` | Nintendo DS | 2 | M4 |
 | `3ds` | Nintendo 3DS | 2 | M4 |
 
+## Saves
+
+How each system keeps its saves, for the shell: what a crash notice can
+promise, and, later, whether a game can be resumed where it was left. A
+table per system id the engine runs; a system without one has no promise
+made about its saves. A table for a system the engine does not list is an
+error, as is an empty `media`.
+
+```toml
+[saves.gba]
+media = ["battery-ram", "command-chip"]
+resume_points = false
+```
+
+| Key | Values | Meaning |
+|---|---|---|
+| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
+| `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
+
+The save directory's content belongs to the engine; the shell creates the
+directory and never reads inside it. `hearth-emu` keeps there one container
+per game and a `core/` directory for files a core writes itself
+([ADR 0013](../docs/adr/0013-game-saves.md)). A save the core exposes as
+memory is durable within 5 seconds of the game writing it; a file the core
+writes is durable once the core closes it. Both are durable before
+`Pause()` returns.
+
 ## Game ids
 
 A game id is the SHA-256 of the content file, in lowercase hexadecimal. The
@@ -48,8 +76,9 @@ folder.
 |---|---|
 | 0 | Normal exit (SIGTERM, save written). |
 | 2 | Content unreadable or not recognized. |
-| 4 | GPU or EGL initialization failed. |
+| 4 | GPU or EGL failed. |
 | 6 | Wayland connection lost; save written. |
+| 7 | The game's save cannot be written. |
 
 Any other status, or a signal, is a crash.
 
