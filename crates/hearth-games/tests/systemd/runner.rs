@@ -14,8 +14,8 @@ use std::{env, process};
 use futures_util::future::{self, Either};
 use futures_util::{Stream, StreamExt};
 use hearth_games::{
-    Engine, Error, Exit, Game, GameEvent, GameId, GameState, Games, Launch, Recovered, SystemId,
-    Termination, UnitName,
+    Engine, Error, Exit, Game, GameEvent, GameId, GameState, Games, Launch, PausedSave, Recovered,
+    SaveError, SystemId, Termination, UnitName,
 };
 use zbus::{Connection, proxy};
 
@@ -421,12 +421,24 @@ impl Run {
     }
 
     async fn stop_normally(&self, game: &Game) -> Outcome {
+        self.stop_with(game, Exit::Normal).await
+    }
+
+    async fn stop_with(&self, game: &Game, expected: Exit) -> Outcome {
         match within(Duration::from_secs(7), game.stop())
             .await?
             .map_err(fail)?
         {
-            Exit::Normal => self.no_unit_left(),
-            exit => Err(format!("exit {exit:?}")),
+            exit if exit == expected => self.no_unit_left(),
+            exit => Err(format!("exit {exit:?}, expected {expected:?}")),
+        }
+    }
+
+    /// Pauses `game` and checks what the pause reports of its save.
+    async fn pause_with(&self, game: &Game, expected: PausedSave) -> Outcome {
+        match game.pause().await.map_err(fail)? {
+            save if save == expected => Ok(()),
+            save => Err(format!("pause reported {save:?}, expected {expected:?}")),
         }
     }
 
@@ -480,7 +492,7 @@ impl Run {
 
         let save_dir = self.save_dirs.get(game.unit()).cloned().unwrap_or_default();
         let paused = async {
-            game.pause().await.map_err(fail)?;
+            self.pause_with(&game, PausedSave::Written).await?;
             if !save_dir.join(PAUSE_RECEIVED).exists() {
                 return Err("the engine never received Pause".to_owned());
             }
@@ -492,6 +504,7 @@ impl Run {
                 match next_event(&mut events).await? {
                     GameEvent::PlayTime(_) => play_time = true,
                     GameEvent::State(GameState::Frozen) => frozen = true,
+                    GameEvent::Save(None) => {}
                     event => return Err(format!("unexpected event {event:?} after pause")),
                 }
             }
@@ -535,7 +548,7 @@ impl Run {
         };
         let forced = async {
             let begun = Instant::now();
-            game.pause().await.map_err(fail)?;
+            self.pause_with(&game, PausedSave::Unanswered).await?;
             let elapsed = begun.elapsed();
             if !(Duration::from_secs(2)..Duration::from_secs(4)).contains(&elapsed) {
                 return Err(format!("frozen after {elapsed:?}"));
@@ -598,11 +611,25 @@ impl Run {
 
     async fn failed_save(&mut self) {
         let outcome = async {
-            let game = self.start(&["--fail-save"]).await.map_err(fail)?;
-            match within(Duration::from_secs(4), game.pause()).await? {
-                Err(Error::Ended(Exit::SaveFailed)) => self.no_unit_left(),
-                other => Err(format!("pause gave {other:?}")),
-            }
+            let game = self
+                .start(&["--save-error", "no-space"])
+                .await
+                .map_err(fail)?;
+            let mut events = Box::pin(game.events().await.map_err(fail)?);
+            wait_event(&mut events, GameEvent::State(GameState::Running)).await?;
+            wait_save(&mut events, None).await?;
+            // The probe announces the failure just before it answers Pause.
+            let unwritten = PausedSave::Unwritten(SaveError::NoSpace);
+            self.pause_with(&game, unwritten).await?;
+            wait_save(&mut events, Some(SaveError::NoSpace)).await?;
+            self.pause_with(&game, PausedSave::AlreadyPaused).await?;
+            self.expect_state(&game, GameState::Frozen).await?;
+            // The probe's saves succeed again once resumed, and the next pause writes one.
+            game.resume().await.map_err(fail)?;
+            self.pause_with(&game, PausedSave::Written).await?;
+            wait_save(&mut events, None).await?;
+            self.expect_state(&game, GameState::Frozen).await?;
+            self.stop_normally(&game).await
         }
         .await;
         self.record("pause-save-failed", outcome);
@@ -637,21 +664,25 @@ impl Run {
         }
     }
 
-    async fn recover_single(&self, unit: &str) -> Result<Game, String> {
-        match self.games.recover().await.map_err(fail)?.as_slice() {
-            [Recovered::Running(game)]
-                if game.unit().as_str() == unit && game.id() == self.game =>
-            {
-                Ok(game.clone())
-            }
-            other => Err(format!("recovered {other:?}")),
+    /// Recovers `unit`, the only game unit, and checks it is running, or paused with
+    /// `paused` reported of its save.
+    async fn recover_single(&self, unit: &str, paused: Option<PausedSave>) -> Result<Game, String> {
+        let recovered = self.games.recover().await.map_err(fail)?;
+        let (game, save) = match recovered.as_slice() {
+            [Recovered::Running(game)] => (game, None),
+            [Recovered::Paused(game, save)] => (game, Some(*save)),
+            other => return Err(format!("recovered {other:?}")),
+        };
+        if game.unit().as_str() != unit || game.id() != self.game || save != paused {
+            return Err(format!("recovered {recovered:?}"));
         }
+        Ok(game.clone())
     }
 
     async fn recovery(&mut self) {
         let running = async {
             let unit = self.start_elsewhere(&[])?;
-            let game = self.recover_single(&unit).await?;
+            let game = self.recover_single(&unit, None).await?;
             self.expect_state(&game, GameState::Running).await?;
             self.stop_normally(&game).await
         }
@@ -662,7 +693,8 @@ impl Run {
         let frozen = async {
             let unit = self.start_elsewhere(&[])?;
             systemctl(&["freeze", &unit])?;
-            let game = within(Duration::from_secs(5), self.recover_single(&unit)).await??;
+            let recover = self.recover_single(&unit, Some(PausedSave::Written));
+            let game = within(Duration::from_secs(5), recover).await??;
             self.expect_state(&game, GameState::Frozen).await?;
             self.stop_normally(&game).await
         }
@@ -671,21 +703,13 @@ impl Run {
         self.clean_up();
 
         let save_failed = async {
-            let unit = self.start_elsewhere(&["--fail-save"])?;
+            let unit = self.start_elsewhere(&["--save-error", "no-space"])?;
             systemctl(&["freeze", &unit])?;
-            match within(Duration::from_secs(5), self.games.recover())
-                .await?
-                .map_err(fail)?
-                .as_slice()
-            {
-                [
-                    Recovered::Exited {
-                        exit: Exit::SaveFailed,
-                        ..
-                    },
-                ] => self.no_unit_left(),
-                other => Err(format!("recovered {other:?}")),
-            }
+            let unwritten = PausedSave::Unwritten(SaveError::NoSpace);
+            let recover = self.recover_single(&unit, Some(unwritten));
+            let game = within(Duration::from_secs(5), recover).await??;
+            self.expect_state(&game, GameState::Frozen).await?;
+            self.stop_with(&game, Exit::SaveFailed).await
         }
         .await;
         self.record("recover-frozen-save-failed", save_failed);
@@ -762,7 +786,8 @@ async fn next_event(
     }
 }
 
-/// Skips events until `expected`; play time updates may come first.
+/// Skips events until `expected`; play time updates, and the initial report of a sound
+/// save, may come first.
 async fn wait_event(
     events: &mut (impl Stream<Item = hearth_games::Result<GameEvent>> + Unpin),
     expected: GameEvent,
@@ -770,7 +795,7 @@ async fn wait_event(
     loop {
         match next_event(events).await? {
             event if event == expected => return Ok(()),
-            GameEvent::PlayTime(_) => {}
+            GameEvent::PlayTime(_) | GameEvent::Save(None) => {}
             event => return Err(format!("event {event:?} while waiting for {expected:?}")),
         }
     }
@@ -780,5 +805,19 @@ async fn within<T>(limit: Duration, work: impl Future<Output = T>) -> Result<T, 
     match future::select(pin!(work), async_io::Timer::after(limit)).await {
         Either::Left((value, _)) => Ok(value),
         Either::Right(_) => Err(format!("timed out after {limit:?}")),
+    }
+}
+
+/// Skips events until the save error is announced as `expected`.
+async fn wait_save(
+    events: &mut (impl Stream<Item = hearth_games::Result<GameEvent>> + Unpin),
+    expected: Option<SaveError>,
+) -> Outcome {
+    loop {
+        match next_event(events).await? {
+            GameEvent::Save(error) if error == expected => return Ok(()),
+            GameEvent::Exited(exit) => return Err(format!("exited {exit:?}")),
+            _ => {}
+        }
     }
 }

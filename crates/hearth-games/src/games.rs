@@ -18,7 +18,7 @@ use futures_util::{FutureExt, Stream, StreamExt};
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedObjectPath};
 
-use crate::control::Game1Proxy;
+use crate::control::{Game1Proxy, SaveError};
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
 use crate::unit::{ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan};
@@ -78,8 +78,10 @@ pub struct Launch<'a> {
 /// A game unit found by [`Games::recover`].
 #[derive(Debug)]
 pub enum Recovered {
-    /// The game runs, or is paused and frozen.
+    /// The game runs.
     Running(Game),
+    /// The game was frozen: it has been thawed to reconnect, then paused again.
+    Paused(Game, PausedSave),
     /// The unit ended while no shell watched it.
     Exited {
         game: GameId,
@@ -265,10 +267,11 @@ impl Games {
         Ok(Some(match handle.settle().await? {
             Settled::Exited(exit) => Recovered::Exited { game, engine, exit },
             Settled::Active if handle.frozen().await? => {
+                // A frozen engine cannot accept the control connection.
                 manager.thaw_unit(handle.name.as_str()).await?;
                 let game = Game::attach(handle, game, engine, paths).await?;
                 match game.pause().await {
-                    Ok(()) => Recovered::Running(game),
+                    Ok(save) => Recovered::Paused(game, save),
                     Err(Error::Ended(exit)) => Recovered::Exited {
                         game: game.id(),
                         engine: game.engine().to_owned(),
@@ -551,12 +554,27 @@ impl GameState {
     }
 }
 
+/// What [`Game::pause`] learned of the game's save.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PausedSave {
+    /// The engine made the save durable before the unit froze.
+    Written,
+    /// The engine paused without making the save durable.
+    Unwritten(SaveError),
+    /// The engine did not answer `Pause` and report its save within the budget.
+    Unanswered,
+    /// The unit was frozen already: it was left as it is, and its engine was not asked.
+    AlreadyPaused,
+}
+
 /// A change reported by [`Game::events`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GameEvent {
     State(GameState),
     /// Seconds of emulation, pauses excluded; updated on every pause.
     PlayTime(u64),
+    /// Why the engine's last save failed, or `None` while saves reach the storage.
+    Save(Option<SaveError>),
     /// The unit ended; the stream ends after this event.
     Exited(Exit),
 }
@@ -570,6 +588,10 @@ struct GameInner {
     unit: UnitHandle,
     game: GameId,
     engine: String,
+    /// Cached: its property streams feed [`Game::events`].
+    watch: Game1Proxy<'static>,
+    /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
+    /// cache, updated from signals on another task, does not guarantee.
     control: Game1Proxy<'static>,
     /// Pause, resume and stop each read the freezer state, then act on it.
     operation: async_lock::Mutex<()>,
@@ -590,17 +612,23 @@ impl Game {
                 .p2p()
                 .build()
                 .await?;
-            Ok::<_, Error>(Game1Proxy::new(&connection).await?)
+            let watch = Game1Proxy::new(&connection).await?;
+            let control = Game1Proxy::builder(&connection)
+                .cache_properties(CacheProperties::No)
+                .build()
+                .await?;
+            Ok::<_, Error>((watch, control))
         };
         let budget = async_io::Timer::after(COOPERATION_BUDGET);
-        let control = match future::select(pin!(connect), budget).await {
-            Either::Left((control, _)) => control?,
+        let (watch, control) = match future::select(pin!(connect), budget).await {
+            Either::Left((proxies, _)) => proxies?,
             Either::Right(_) => return Err(Error::ControlTimeout(unit.name.clone())),
         };
         Ok(Self(Arc::new(GameInner {
             unit,
             game,
             engine,
+            watch,
             control,
             operation: async_lock::Mutex::new(()),
         })))
@@ -624,33 +652,53 @@ impl Game {
     }
 
     /// Pauses in two phases: `Pause` within 2 s if the engine cooperates, then the unit's
-    /// cgroup is frozen whatever the engine did. Fails with [`Error::Ended`] if the game
-    /// ended instead, as an engine that cannot write its save does.
-    pub async fn pause(&self) -> Result<()> {
+    /// cgroup is frozen whatever the engine did. Returns what the engine says of the save
+    /// once `Pause` returns. An already frozen unit is left as it is. Fails with
+    /// [`Error::Ended`] if the game ended instead.
+    pub async fn pause(&self) -> Result<PausedSave> {
         let _operation = self.0.operation.lock().await;
         let unit = &self.0.unit;
         if unit.frozen().await? {
-            return Ok(());
+            return Ok(PausedSave::AlreadyPaused);
         }
-        // An engine that cannot write its save exits instead of answering `Pause`: a
-        // failed call waits for that exit, within the same budget.
+        // A failed call still waits out the budget: an engine that is exiting answers
+        // nothing, and its exit status says more than the error.
         let acknowledged = async {
-            if let Err(error) = self.0.control.pause().await {
-                tracing::warn!(unit = %unit.name, "Pause failed: {error}");
-                future::pending::<()>().await;
+            let save = async {
+                self.0
+                    .control
+                    .pause()
+                    .await
+                    .map_err(|error| ("Pause", error))?;
+                self.0
+                    .control
+                    .save_error()
+                    .await
+                    .map_err(|error| ("SaveError", error))
+            };
+            match save.await {
+                Ok(value) => match SaveError::from_property(&value) {
+                    None => PausedSave::Written,
+                    Some(error) => PausedSave::Unwritten(error),
+                },
+                Err((call, error)) => {
+                    tracing::warn!(unit = %unit.name, "{call} failed: {error}");
+                    future::pending().await
+                }
             }
         };
         let budget = async_io::Timer::after(COOPERATION_BUDGET);
         let acknowledged = pin!(acknowledged);
         let ended = pin!(unit.ended());
         let cooperation = future::select(acknowledged, budget);
-        match future::select(cooperation, ended).await {
-            Either::Left((Either::Left(_), _)) => {}
+        let save = match future::select(cooperation, ended).await {
+            Either::Left((Either::Left((save, _)), _)) => save,
             Either::Left((Either::Right(_), _)) => {
                 tracing::warn!(unit = %unit.name, "Pause not acknowledged within {COOPERATION_BUDGET:?}");
+                PausedSave::Unanswered
             }
             Either::Right((exit, _)) => return Err(Error::Ended(exit?)),
-        }
+        };
         if let Err(error) = unit.manager.freeze_unit(unit.name.as_str()).await {
             // The engine ended just after the budget: report that, not the refused freeze.
             if matches!(
@@ -661,7 +709,7 @@ impl Game {
             }
             return Err(error.into());
         }
-        Ok(())
+        Ok(save)
     }
 
     /// Thaws the unit, then asks the engine to resume within 2 s.
@@ -692,11 +740,14 @@ impl Game {
         self.0.unit.ended().await
     }
 
-    /// The current state first, then changes of state and play time, then the exit.
+    /// The current state first, then changes of state, play time and save errors, then the
+    /// exit. Play time and the save error are each reported once as they stand when the
+    /// stream starts.
     pub async fn events(&self) -> Result<impl Stream<Item = Result<GameEvent>> + Send + use<>> {
         enum Change {
             Freezer,
             PlayTime(u64),
+            Save(Option<SaveError>),
         }
 
         let mut changes: SelectAll<BoxStream<'static, zbus::Result<Change>>> = SelectAll::new();
@@ -711,10 +762,21 @@ impl Game {
         );
         changes.push(
             self.0
-                .control
+                .watch
                 .receive_play_time_changed()
                 .await
                 .then(|change| async move { change.get().await.map(Change::PlayTime) })
+                .boxed(),
+        );
+        changes.push(
+            self.0
+                .watch
+                .receive_save_error_changed()
+                .await
+                .then(|change| async move {
+                    let value = change.get().await?;
+                    Ok(Change::Save(SaveError::from_property(&value)))
+                })
                 .boxed(),
         );
         let state = self.state().await?;
@@ -760,6 +822,9 @@ impl Game {
                     match change {
                         Change::PlayTime(seconds) => {
                             return Some((Ok(GameEvent::PlayTime(seconds)), events));
+                        }
+                        Change::Save(error) => {
+                            return Some((Ok(GameEvent::Save(error)), events));
                         }
                         Change::Freezer => match events.game.state().await {
                             Ok(state) if state == events.state => {}

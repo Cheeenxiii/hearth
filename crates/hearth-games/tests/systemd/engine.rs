@@ -9,8 +9,8 @@ use std::net::UdpSocket;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use std::{env, process, thread};
 
@@ -28,9 +28,10 @@ pub struct Options {
     /// Never answer `Pause`.
     #[arg(long)]
     ignore_pause: bool,
-    /// Exit with status 7 on `Pause`, as an engine that cannot write its save.
+    /// Fail every save with this `SaveError` until the game is first resumed, as an engine
+    /// whose storage is full until the player frees some.
     #[arg(long)]
-    fail_save: bool,
+    save_error: Option<String>,
     /// Ignore SIGTERM, and start a child that ignores it too.
     #[arg(long)]
     stubborn: bool,
@@ -62,13 +63,14 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     let runtime_dir = env::var_os("RUNTIME_DIRECTORY")
         .ok_or_else(|| anyhow::anyhow!("RUNTIME_DIRECTORY unset"))?;
     let listener = UnixListener::bind(Path::new(&runtime_dir).join("game.sock"))?;
-    let cooperate = match (options.ignore_pause, options.fail_save) {
-        (true, _) => Cooperation::Ignore,
-        (false, true) => Cooperation::FailSave,
-        (false, false) => Cooperation::Answer,
-    };
+    let ignore_pause = options.ignore_pause;
     let pause_received = options.save_dir.join(PAUSE_RECEIVED);
-    thread::spawn(move || serve(listener, cooperate, pause_received));
+    let saves = Arc::new(Mutex::new(Saves {
+        failure: options.save_error.clone(),
+        error: String::new(),
+    }));
+    let served = Arc::clone(&saves);
+    thread::spawn(move || serve(listener, ignore_pause, pause_received, served));
 
     // SIGUSR1 stands for the loss of the Wayland connection: exit with status 6.
     let mut signals = signal_hook::iterator::Signals::new([SIGUSR1])?;
@@ -85,7 +87,11 @@ pub fn run(options: Options) -> anyhow::Result<()> {
             if signal == SIGTERM {
                 // Best effort, like a real engine: systemd does not require it.
                 sd_notify::notify(&[sd_notify::NotifyState::Stopping]).ok();
-                process::exit(0);
+                process::exit(if locked(&saves).error.is_empty() {
+                    0
+                } else {
+                    7
+                });
             }
             process::exit(6);
         }
@@ -170,16 +176,45 @@ fn write_report(options: &Options) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn serve(listener: UnixListener, cooperate: Cooperation, pause_received: PathBuf) {
+/// The probe's saves, shared by every control connection. The probe writes its save only
+/// on `Pause`, so SIGTERM gives status 7 only once a pause has failed to write it.
+struct Saves {
+    /// The `SaveError` every save fails with until the game is first resumed.
+    failure: Option<String>,
+    /// The `SaveError` property.
+    error: String,
+}
+
+impl Saves {
+    /// Writes the save; returns whether `SaveError` changed.
+    fn write(&mut self) -> bool {
+        let error = self.failure.clone().unwrap_or_default();
+        let changed = self.error != error;
+        self.error = error;
+        changed
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn serve(
+    listener: UnixListener,
+    ignore_pause: bool,
+    pause_received: PathBuf,
+    saves: Arc<Mutex<Saves>>,
+) {
     let started = Instant::now();
     let mut connections = Vec::new();
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let game = Game1 {
             paused: false,
-            cooperate,
+            ignore_pause,
             started,
             pause_received: pause_received.clone(),
+            saves: Arc::clone(&saves),
         };
         let connection = zbus::block_on(
             zbus::connection::Builder::unix_stream(stream)
@@ -195,19 +230,12 @@ fn serve(listener: UnixListener, cooperate: Cooperation, pause_received: PathBuf
     }
 }
 
-/// How the probe answers `Pause`.
-#[derive(Clone, Copy)]
-enum Cooperation {
-    Answer,
-    Ignore,
-    FailSave,
-}
-
 struct Game1 {
     paused: bool,
-    cooperate: Cooperation,
+    ignore_pause: bool,
     started: Instant,
     pause_received: PathBuf,
+    saves: Arc<Mutex<Saves>>,
 }
 
 #[interface(name = "org.hearth.Game1")]
@@ -218,10 +246,12 @@ impl Game1 {
     ) -> zbus::fdo::Result<()> {
         fs::write(&self.pause_received, b"")
             .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))?;
-        match self.cooperate {
-            Cooperation::Answer => {}
-            Cooperation::Ignore => std::future::pending::<()>().await,
-            Cooperation::FailSave => process::exit(7),
+        if self.ignore_pause {
+            std::future::pending::<()>().await
+        }
+        let changed = locked(&self.saves).write();
+        if changed {
+            self.save_error_changed(&emitter).await?;
         }
         self.paused = true;
         self.state_changed(&emitter).await?;
@@ -234,6 +264,7 @@ impl Game1 {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> zbus::fdo::Result<()> {
         self.paused = false;
+        locked(&self.saves).failure = None;
         self.state_changed(&emitter).await?;
         Ok(())
     }
@@ -246,5 +277,10 @@ impl Game1 {
     #[zbus(property)]
     fn play_time(&self) -> u64 {
         self.started.elapsed().as_secs()
+    }
+
+    #[zbus(property)]
+    fn save_error(&self) -> String {
+        locked(&self.saves).error.clone()
     }
 }

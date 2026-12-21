@@ -16,4 +16,48 @@ pub(crate) trait Game1 {
 
     #[zbus(property)]
     fn play_time(&self) -> zbus::Result<u64>;
+
+    #[zbus(property)]
+    fn save_error(&self) -> zbus::Result<String>;
+}
+
+/// Why the engine's last attempt to write the game's save failed. The game keeps running
+/// and the engine retries at its next write.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SaveError {
+    /// No room left on the storage, or the quota used up.
+    NoSpace,
+    /// Any other cause.
+    Failed,
+}
+
+impl SaveError {
+    /// Reads the `SaveError` property: `None` while every save so far is on the storage. A
+    /// value this library does not know still means the save is not on the storage.
+    pub(crate) fn from_property(value: &str) -> Option<Self> {
+        match value {
+            "" => None,
+            "no-space" => Some(Self::NoSpace),
+            _ => Some(Self::Failed),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_save_error_property() {
+        assert_eq!(SaveError::from_property(""), None);
+        assert_eq!(
+            SaveError::from_property("no-space"),
+            Some(SaveError::NoSpace)
+        );
+        assert_eq!(SaveError::from_property("failed"), Some(SaveError::Failed));
+        assert_eq!(
+            SaveError::from_property("read-only"),
+            Some(SaveError::Failed)
+        );
+    }
 }

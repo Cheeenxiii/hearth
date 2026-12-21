@@ -216,7 +216,7 @@ pub enum Exit {
     GpuFailed,
     /// Status 6: Wayland connection lost, save written.
     DisplayLost,
-    /// Status 7: the game's save cannot be written.
+    /// Status 7: the game ended with its save unwritten.
     SaveFailed,
     /// Any other status, or a signal.
     Crashed(Termination),

@@ -15,7 +15,8 @@ mod security_context;
 mod systemd;
 mod unit;
 
-pub use games::{Error, Game, GameEvent, GameState, Games, Launch, Recovered, Result};
+pub use control::SaveError;
+pub use games::{Error, Game, GameEvent, GameState, Games, Launch, PausedSave, Recovered, Result};
 pub use id::{GameId, InvalidGameId};
 pub use manifest::{
     ENGINES_DIR, Engine, Engines, ManifestError, RefusedManifest, SaveMedium, SystemId,
