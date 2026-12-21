@@ -143,8 +143,9 @@ mod tests {
         wav.extend(BITS.to_le_bytes());
         wav.extend(b"data\0\0\0\0");
         for &(frequency, milliseconds) in parts {
-            for sample in 0..milliseconds * SAMPLE_RATE / 1000 {
-                let high = sample * frequency * 2 / SAMPLE_RATE % 2 == 1;
+            for sample in 0..u64::from(milliseconds * (SAMPLE_RATE / 1000)) {
+                let half_cycles = sample * u64::from(frequency) * 2 / u64::from(SAMPLE_RATE);
+                let high = half_cycles % 2 == 1;
                 wav.extend((if high { swing } else { 0 }).to_le_bytes());
             }
         }
