@@ -29,6 +29,7 @@ zbus = "6"
 [build-dependencies]
 cc = "1"
 cxx-qt-build = "0.10"
+pkg-config = "0.3"
 
 [dev-dependencies]
 tempfile.workspace = true

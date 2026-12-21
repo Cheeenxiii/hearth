@@ -273,9 +273,77 @@ fn the_system_row_lies_under_the_recent_row() -> TestResult {
     assert_eq!(console.shell.home().view, HomeView::Library);
     console.press(Action::Back);
     assert_eq!(
-        (console.shell.home().row, console.shell.home().recent_focus),
-        (HomeRow::Games, 1)
+        console.shell.home().system_button(),
+        Some(SystemButton::Library),
+        "B: focus returns to the button the library was opened from"
     );
+    console.press(Action::Up);
+    assert_eq!(
+        (console.shell.home().row, console.shell.home().recent_focus),
+        (HomeRow::Games, 1),
+        "the recent row kept its focus"
+    );
+    Ok(())
+}
+
+#[test]
+fn back_from_the_library_returns_to_where_it_was_opened() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(2, UNIT);
+    console.exit(Exit::Normal, UNIT);
+    console.press(Action::Back);
+    console.press(Action::Right);
+    assert_eq!(console.shell.home().recent_focus, 1, "the Library tile");
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    console.press(Action::Back);
+    assert_eq!(console.shell.home().view, HomeView::Recent);
+    assert_eq!(
+        (console.shell.home().row, console.shell.home().recent_focus),
+        (HomeRow::Games, 1),
+        "from the Library tile: the Library tile"
+    );
+
+    console.press(Action::Left);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    console.press(Action::Back);
+    assert_eq!(
+        console.shell.home().system_button(),
+        Some(SystemButton::Library),
+        "from the system row: its Library button"
+    );
+    console.press(Action::Up);
+    assert_eq!(
+        console.shell.home().recent_focus,
+        0,
+        "the recent row kept the game focused before"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_players_follow_the_controllers_once_each_change_is_done() -> TestResult {
+    let mut console = Console::new(3)?;
+    for event in [
+        ControllerEvent::Connected { id: 1 },
+        ControllerEvent::Player { id: 1, number: 1 },
+        ControllerEvent::Connected { id: 2 },
+        ControllerEvent::Player { id: 2, number: 2 },
+    ] {
+        assert_eq!(console.input(Input::Controller(event)), []);
+    }
+    assert_eq!(console.shell.players(), [] as [u32; 0]);
+    console.input(Input::Controller(ControllerEvent::Done));
+    assert_eq!(console.shell.players(), [1, 2]);
+    console.input(Input::Controller(ControllerEvent::Removed { id: 1 }));
+    console.input(Input::Controller(ControllerEvent::Player {
+        id: 2,
+        number: 1,
+    }));
+    console.input(Input::Controller(ControllerEvent::Done));
+    assert_eq!(console.shell.players(), [1]);
     Ok(())
 }
 

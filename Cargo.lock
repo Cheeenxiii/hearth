@@ -1298,6 +1298,7 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-library",
+ "pkg-config",
  "rustix 1.1.6",
  "tempfile",
  "thiserror 2.0.21",
@@ -3287,16 +3288,20 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "async-io",
  "base64",
  "clap",
  "goblin",
  "hearth-games",
+ "hearth-library",
+ "png",
  "serde",
  "serde_json",
  "spdx",
  "tempfile",
  "toml",
  "vsock",
+ "zbus 6.8.0",
 ]
 
 [[package]]

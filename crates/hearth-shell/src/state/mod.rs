@@ -16,6 +16,7 @@
 //! leaving it for another foreground until that foreground is in front.
 //! The notice layer is mapped while notices show.
 
+mod controllers;
 mod home;
 mod notices;
 #[cfg(test)]
@@ -27,6 +28,7 @@ use hearth_games::Exit;
 
 use crate::library::Library;
 
+pub use controllers::{ControllerEvent, Controllers};
 pub use home::{Home, HomeRow, HomeView, RECENT_GAMES, SYSTEM_BUTTONS, SystemButton};
 pub use notices::{MAX_NOTICES, NOTICE_MS, Notice, NoticeKind, Notices, Subject};
 
@@ -154,6 +156,8 @@ pub enum Input {
     Woke,
     /// logind refused to suspend.
     SleepFailed,
+    /// The compositor reported a change of the controllers.
+    Controller(ControllerEvent),
 }
 
 /// Work for the main loop, in the order returned.
@@ -418,6 +422,7 @@ pub struct Shell {
     /// The spinner on a launching tile, once shown.
     spinner_shown: Option<SpinnerShown>,
     notices: Notices,
+    controllers: Controllers,
     held: Option<Held>,
     /// HOME acts on a release that follows its press.
     guide_pressed: bool,
@@ -445,6 +450,7 @@ impl Shell {
             notices_mapped: false,
             spinner_shown: None,
             notices: Notices::default(),
+            controllers: Controllers::default(),
             held: None,
             guide_pressed: false,
             power_pressed: false,
@@ -549,6 +555,11 @@ impl Shell {
         self.notices.as_slice()
     }
 
+    /// The player numbers of the connected controllers, in order.
+    pub fn players(&self) -> &[u32] {
+        self.controllers.players()
+    }
+
     /// When the main loop must send the next `Tick`, if ever.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         let spinner = match self.screen {
@@ -649,6 +660,10 @@ impl Shell {
                 Vec::new()
             }
             Input::GameLost => self.lost(),
+            Input::Controller(event) => {
+                self.controllers.apply(event);
+                Vec::new()
+            }
         }
     }
 
@@ -849,7 +864,7 @@ impl Shell {
                 self.activate(self.home.library_focus)
             }
             (HomeView::Library, _, Act::Back) => {
-                self.home.show_recent(self.recent().len());
+                self.home.view = HomeView::Recent;
                 Vec::new()
             }
             _ => Vec::new(),
