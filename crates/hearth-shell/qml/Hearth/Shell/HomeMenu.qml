@@ -149,7 +149,8 @@ Item {
                         metrics: metrics
                         text: root.label(modelData)
                         icon: root.icon(modelData)
-                        focused: index === root.shell.menuFocus
+                        // Only the topmost layer shows focus.
+                        focused: index === root.shell.menuFocus && root.shell.menuDialog === Shell.NoDialog
                     }
                 }
             }

@@ -63,7 +63,7 @@ From top to bottom, on every output size:
 
 The row follows the Switch, whose HOME Menu shows the games in one row up to 12 and, past 12, adds an entry at its end that opens a grid of all of them ([Nintendo Everything](https://nintendoeverything.com/?p=474051), [My Nintendo News](https://mynintendonews.com/2017/03/10/switch-home-menu-changes-when-you-own-more-than-12-games/)). Empty slots fill a Switch row with fewer than 12 games ([GBAtemp](https://gbatemp.net/threads/i-have-three-blank-squares-when-i-scroll-right-on-my-switch.534390/)). Focus rests on the empty slots, which show nothing and do nothing, and starts on the first one with no software: observed on a Switch by the project owner. The order of the row is not in these sources: unverified.
 
-A game without art gets a flat tile in its key colour with its title in heading type ([GameTile](design-system.md#components)). A game never shows its file name: its title comes from its package or the catalog, and otherwise from the file name without its extension, cleaned as [ADR 0018](../adr/0018-game-library.md) specifies (separators turned into spaces, bracketed and parenthesised tags such as `(USA)` and `[!]` removed, a trailing article such as `, The` put back in front).
+A game without art gets a flat tile in its key colour with its title ([GameTile](design-system.md#components)). A game never shows its file name: its title comes from its package or the catalog, and otherwise from the file name without its extension, cleaned as [ADR 0018](../adr/0018-game-library.md) specifies (separators turned into spaces, bracketed and parenthesised tags such as `(USA)` and `[!]` removed, a trailing article such as `, The` put back in front).
 
 ## Library
 

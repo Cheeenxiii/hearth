@@ -281,7 +281,7 @@ impl Home {
 
     /// The tiles from `from` on, with focus on `focus` of `tiles`: empty
     /// slots, flat `bgRaised` with nothing drawn in them, then the Library
-    /// tile when `library_tile`, which shows its name and the game count.
+    /// tile when `library_tile`, which shows its icon and the game count.
     pub fn check_slots(
         &self,
         frame: &Frame,
@@ -306,7 +306,7 @@ impl Home {
                 frame.differs_in(inner_left, inner_top, inner_right, inner_bottom, BG_RAISED);
             if library_tile && tile + 1 == tiles {
                 if !drawn {
-                    failures.push(format!("the Library tile {tile} shows no text"));
+                    failures.push(format!("the Library tile {tile} shows nothing"));
                 }
             } else if drawn || frame.is(inner_left, inner_top, BG_RAISED) != Some(true) {
                 failures.push(format!("the empty slot {tile} is not flat bgRaised"));

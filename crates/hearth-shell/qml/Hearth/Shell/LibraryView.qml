@@ -98,6 +98,7 @@ Item {
                 name: cell.name
                 hue: cell.hue
                 cover: cell.cover
+                titleStyle: UiText.Label
                 paused: cell.index === root.shell.suspendedGame
                 spinner: cell.index === root.shell.spinnerGame
                 focused: cell.focused
