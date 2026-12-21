@@ -21,6 +21,11 @@ MENU_IF_PLAYING = "home-menu-if-playing"
 REQUEST_SLEEP = "request sleep from logind"
 WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
+SECTIONS = ["Display", "Sound", "Controllers", "Games", "Storage", "Language and region", "System"]
+PENDING = "request-pending"
+WAITING = {"back_none_when": PENDING,
+           "back_reason": "Until logind answers, a request sent cannot be withdrawn: the dialog waits, its choices "
+                          "greyed."}
 
 
 @dataclass
@@ -61,6 +66,7 @@ class Node:
     flow: str | None = None
     step: int | None = None
     event: str | None = None
+    back_none_when: str | None = None
     back_reason: str | None = None
     back_hint: str | None = None
     back_inner: str | None = None
@@ -93,11 +99,21 @@ def layer(id, template, spec, fresh="first", ret="stable-id", **kw):
     return Node(id, "layer", template, spec, fresh, ret, **kw)
 
 
-def dialog(id, spec, *actions, **kw):
-    """A T6 dialog that focuses its safe choice and closes with Cancel or B."""
+def cancel(waits=False):
+    """The Cancel button of a dialog; greyed while a power request of the dialog waits for logind's answer."""
+    if not waits:
+        return [accept("button:Cancel", "Cancel", "pop")]
+    return [accept("button:Cancel", "Cancel", "pop", when="not " + PENDING),
+            accept("button:Cancel", "Cancel", when=PENDING, effect=WAIT_NOTICE)]
+
+
+def dialog(id, spec, *actions, waits=False, **kw):
+    """A T6 dialog that focuses its safe choice and closes with Cancel or B. A dialog that makes a power request
+    waits for logind's answer with Cancel greyed and B doing nothing."""
     kw.setdefault("back_hint", "Cancel")
-    cancel = accept("button:Cancel", "Cancel", "pop")
-    return layer(id, "T6", spec, "safe-choice", actions=[*actions, cancel], **kw)
+    if waits:
+        kw.update(WAITING)
+    return layer(id, "T6", spec, "safe-choice", actions=[*actions, *cancel(waits)], **kw)
 
 
 def toggle(on_hint, off_hint, **kw):
@@ -147,9 +163,12 @@ EVENTS = [
     GlobalEvent("battery-critical", SETUP, "Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("display-disconnected", [SHELL], HOME_MENU, "playing",
                 effect="a display the game uses disconnects: the game pauses; notice Display disconnected"),
-    GlobalEvent("drive-removed", [SHELL],
+    GlobalEvent("drive-removed", [SHELL], when="not copy-running",
                 effect="nothing shows; an import or update state on the stack acts with its own event:drive-removed "
                        "action instead"),
+    GlobalEvent("drive-removed", [SHELL], "Notice", "copy-running",
+                effect="the copy that runs with Import off the stack stops as when the drive is removed mid-copy; "
+                       "notice USB drive removed · <n> of <total> games imported"),
     GlobalEvent("update-ready", [SHELL], "Notice",
                 effect="Settings > System > System update shows Ready with its Restart row"),
     GlobalEvent("update-stopped", [SHELL], "Notice",
@@ -166,10 +185,10 @@ BOOT = [
            event="power on or restart",
            back_reason="No shell is on screen; presses are not queued.",
            home_reason="No shell is on screen to draw the HOME menu.",
-           actions=[event("first-screen-ready", ROOT), event("no-first-boot-record", "First boot: Language"),
-                    event("first-boot-after-usb-install", "First boot: Controller",
-                          effect="the installer chose the language"),
-                    event("first-boot-incomplete", "first-incomplete-step:First boot"),
+           actions=[event("first-screen-ready", ROOT),
+                    event("first-boot-incomplete", "first-incomplete-step:First boot",
+                          effect="no record: Language; after a USB install, whose installer wrote step 1's record "
+                                 "with its language: Controller"),
                     event("removable-boot", "Installer: Language"), event("shell-start-limit", "Failure"),
                     event("no-session", "No session")]),
     screen("No session", "plymouth", "lifecycle.md#unrecoverable-failure", "none", "none", back="none", home="none",
@@ -185,8 +204,9 @@ BOOT = [
                           effect="no global event applies in the failure phase: the recovery client follows logind")]),
     Node("Failure (confirm)", "layer", "recovery", "lifecycle.md#unrecoverable-failure", "safe-choice", "none",
          home="none", phase="failure", back_hint="Cancel", home_reason="The recovery client has no HOME menu.",
-         actions=[*request("button:Erase", "Erase", "the factory reset", "the dialog stays"),
-                  accept("button:Cancel", "Cancel", "pop")]),
+         actions=[*request("button:Erase", "Erase", "the factory reset", "the dialog stays", when="not " + PENDING),
+                  accept("button:Erase", "Erase", when=PENDING, effect=WAIT_NOTICE), *cancel(waits=True)],
+         **WAITING),
     screen(SHUTTING_DOWN, "boot", "lifecycle.md#power-off-and-restart", "none", "none", back="none", home="none",
            phase="shutdown", event="prepare-for-shutdown",
            back_reason="No effect once the sequence has started.",
@@ -220,8 +240,7 @@ LAUNCH_SLEEP = event("prepare-for-sleep", ASLEEP, closes_layers=True,
 HOME = [
     screen(ROOT, "T1", "experience.md#home", ret="opener", back="none",
            back_reason="The root of the stack: nothing to go back to. Boundary feedback plays.",
-           back_inner="From the system row, B moves focus to the recent row, with the hint Back; with no game, the "
-                      "recent row holds only empty slots, nothing to focus, and B does nothing there either.",
+           back_inner="From the system row, B moves focus to the recent row, with the hint Back.",
            actions=[*GAME_ACTIONS,
                     accept("tile:Library", "Open", "Home Library", when="more-than-row"),
                     *import_entry("button:Import", "Import"),
@@ -265,7 +284,8 @@ HOME = [
            home="close-all", home_else="menu"),
     screen("Launching", None, "experience.md#start-a-game", "fixed:game", "fresh", back="none", home="deferred",
            back_reason="A stray press must not cancel a quick launch, which takes under a second.",
-           home_reason="A quick launch is never disturbed: HOME acts when the launch ends.",
+           home_reason="A quick launch is never disturbed: HOME acts as soon as the launch shows its spinner or "
+                       "ends.",
            actions=[event("game-mapped", PLAYING, clears_stack=True),
                     event("one-second", "Launching (spinner)"),
                     LAUNCH_FAILED, LAUNCH_SLEEP]),
@@ -289,11 +309,16 @@ HOME = [
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
                          effect="change the brightness in 5 % steps")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
-          actions=[accept("row:Sleep", "Choose", when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
-                   accept("row:Restart", "Choose", when="not write-in-progress", effect="request restart"),
-                   accept("row:Restart", "Choose", when="write-in-progress", effect=WAIT_NOTICE),
-                   accept("row:Power off", "Choose", when="not write-in-progress", effect="request power off"),
-                   event("request-refused", effect="the matching notice; the menu stays")]),
+          actions=[accept("row:Sleep", "Choose", when=f"sleep-available, not write-in-progress, not {PENDING}",
+                          effect=REQUEST_SLEEP),
+                   accept("row:Restart", "Choose", when=f"not write-in-progress, not {PENDING}",
+                          effect="request restart"),
+                   accept("row:Restart", "Choose", when=f"write-in-progress, not {PENDING}", effect=WAIT_NOTICE),
+                   accept("row:Power off", "Choose", when=f"not write-in-progress, not {PENDING}",
+                          effect="request power off"),
+                   accept("row", "Choose", when=PENDING, effect=WAIT_NOTICE),
+                   event("request-refused", effect="the matching notice; the menu stays")],
+          **WAITING),
     screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", phase="sleep",
            event="prepare-for-sleep",
            back_reason="Any input wakes the console and is swallowed.",
@@ -341,7 +366,7 @@ SETTINGS = [
                       "B from the navigation column leaves Settings.",
            actions=[accept("row:section", "Choose", effect="enter the content column, as right does"),
                     *(accept(f"row:{row}", "Choose", target) for row, target in SETTINGS_ROWS),
-                    accept("row:Games", "Choose", "Storage games", when="not no-games"),
+                    accept("row:Games on the console", "Choose", "Storage games", when="not no-games"),
                     *import_entry("row:Import games", "Choose"),
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *toggle("Turn on", "Turn off", effect="switch the setting")]),
@@ -362,10 +387,10 @@ SETTINGS = [
          event("all-assigned", "pop", effect="the new order applies; the Change player order row is focused"),
          template="T4", fresh="none"),
     page("Pairing", "feedback.md#bluetooth-pairing",
-         accept("row:device-with-display", "Choose", "Pairing (confirm)"),
-         accept("row:keyboard", "Choose", "Pairing (passkey)"),
-         accept("row:gamepad", "Choose", effect="pair, trust and connect"),
-         accept("row:audio-device", "Choose", effect="pair, trust and connect"),
+         accept("row:device-with-display", "Choose", "Pairing (confirm)", when="not connecting"),
+         accept("row:keyboard", "Choose", "Pairing (passkey)", when="not connecting"),
+         accept("row:gamepad", "Choose", when="not connecting", effect="pair, trust and connect"),
+         accept("row:audio-device", "Choose", when="not connecting", effect="pair, trust and connect"),
          event("paired", "pop",
                effect="the dialog it opened closes; the page that opened pairing returns with the new device's row as "
                       "its stored focus (stable-id)"),
@@ -378,7 +403,8 @@ SETTINGS = [
          accept("row:game", "Choose", "Remove game", when="not game-suspended"),
          accept("row:game", "Choose", when="game-suspended", effect="notice Close <title> first"),
          event("last-game-removed", "pop",
-               effect="the page closes; the Games row that opened it is read-only now, so stable focus applies")),
+               effect="the page closes; the Games on the console row that opened it is read-only now, so stable "
+                      "focus applies")),
     page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save")),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
     single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language",
@@ -414,7 +440,7 @@ SETTINGS = [
     dialog("Factory reset (confirm)", "lifecycle.md#factory-reset",
            *request("button:Erase", "Erase", "the factory reset, a write in progress until logind restarts",
                     "notice The console couldn't be reset; the dialog stays", when="not write-in-progress"),
-           accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE)),
+           accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE), waits=True),
 ]
 
 HELP = accept("button:How to prepare the drive", "Open", "Import help")
@@ -469,15 +495,22 @@ def first_boot_step(name, step, fresh, *actions, ret="opener", back="previous-st
                 phase=FIRST_BOOT, flow="First boot", step=step, actions=list(actions), **kw)
 
 
+def controller_check():
+    """A on the first boot's controller step. A from any controller marks that controller's row and focuses it;
+    the step advances only when the focused row responds and belongs to the controller that pressed A."""
+    mark = "the row of the controller that pressed A shows Responds and takes focus"
+    return [accept("row:controller", "Check", when="not focused-row-confirmed", effect=mark),
+            accept("row:controller", "Choose", when="focused-row-confirmed, not presser-focused", effect=mark),
+            accept("row:controller", "Choose", "First boot: Date and time",
+                   when="focused-row-confirmed, presser-focused")]
+
+
 FIRST_BOOT_FLOW = [
     first_boot_step("Language", 1, "current-value",
                     accept("row:language", "Choose", "First boot: Controller"), *language_jump(),
                     ret="current-value", back="none",
                     back_reason="The first step of the flow: no previous step exists."),
-    first_boot_step("Controller", 2, "first",
-                    accept("row:controller", "Check", when="not focused-row-confirmed",
-                           effect="the row of the controller that pressed A shows Responds"),
-                    accept("row:controller", "Choose", "First boot: Date and time", when="focused-row-confirmed")),
+    first_boot_step("Controller", 2, "first", *controller_check()),
     first_boot_step("Date and time", 3, "first",
                     accept("row:Time zone", "Choose", "Time zone: regions"),
                     accept("row:field", "Edit", "Editing (date/time field)"),
@@ -622,7 +655,7 @@ def value(v):
 
 def table(name, pairs):
     """A TOML table: the header, then each pair whose value is set."""
-    return [name] + [f"{k} = {value(v)}" for k, v in pairs if v not in (None, False)]
+    return [name] + [f"{k} = {value(v)}" for k, v in pairs if v is not None and v is not False]
 
 
 def action_lines(a):
@@ -636,10 +669,10 @@ def node_lines(n):
     lines = table("[[node]]", [
         ("id", n.id), ("kind", n.kind), ("template", n.template), ("phase", n.phase), ("flow", n.flow),
         ("step", n.step), ("trigger", "event" if n.event else None), ("event", n.event), ("spec", n.spec),
-        ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back), ("back_reason", n.back_reason),
-        ("back_hint", n.back_hint), ("back_inner", n.back_inner), ("home", n.home), ("home_else", n.home_else),
-        ("home_reason", n.home_reason), ("home_hint", n.home_hint), ("editing", n.editing),
-        ("ended_by_events", n.ended_by_events), ("admits", n.admits)])
+        ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back), ("back_none_when", n.back_none_when),
+        ("back_reason", n.back_reason), ("back_hint", n.back_hint), ("back_inner", n.back_inner), ("home", n.home),
+        ("home_else", n.home_else), ("home_reason", n.home_reason), ("home_hint", n.home_hint),
+        ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("admits", n.admits)])
     for a in n.actions:
         lines += action_lines(a)
     return lines
@@ -648,9 +681,7 @@ def node_lines(n):
 def render():
     meta = table("[meta]", [
         ("version", VERSION), ("root", ROOT), ("start", START), ("home_menu", HOME_MENU), ("playing", PLAYING),
-        ("home_hint_node", next(n.id for n in NODES if n.home_hint)), ("writes", WRITES),
-        ("back_exceptions", [n.id for n in NODES if n.back == "none"]),
-        ("home_exceptions", [n.id for n in NODES if n.home in ("none", "deferred")])])
+        ("home_hint_node", next(n.id for n in NODES if n.home_hint)), ("writes", WRITES), ("sections", SECTIONS)])
     blocks = [HEADER + [""] + meta]
     blocks += [table("[[global_event]]", [
         ("event", g.event), ("phases", g.phases), ("when", g.when), ("target", g.target), ("over", g.over),

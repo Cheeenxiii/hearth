@@ -181,7 +181,7 @@ Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboar
 | Status bar | Controllers (T4, [templates.md](templates.md#frame)) |
 | Left | Title "Pair a controller" or "Pair headphones". Body: "Hold the controller's pairing button until its light flashes quickly." or "Put the headphones in pairing mode." |
 | Right | Section "Controllers found" or "Headphones found"; one row per device, label the device's `Alias`, value its state; under the rows a spinner and "Searching…" in `textTertiary` |
-| Hints | B "Back", A "Choose"; A is hidden while a row is connecting |
+| Hints | B "Back", A "Choose"; on a row that is connecting, A does nothing and has no hint |
 
 Behaviour:
 

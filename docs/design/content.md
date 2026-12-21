@@ -48,7 +48,7 @@ T5 Panel from the left, opened with Y in the library (screen action "Sort and fi
 - The status bar count reads "<n> of <total> games" while a filter is active, "<total> games" otherwise.
 - The sort persists across restarts (shell settings). Filters reset when the player leaves the library.
 - Jump (L2, R2): by letter or by page, as in the [button grammar](navigation.md#button-grammar).
-- **No result**: the grid area shows "No games match these filters." in body type, left-aligned at the grid's first column. Y stays in the library header and has no hint in the hint bar.
+- **No result**: the grid area shows "No games match these filters." in body type, left-aligned at the grid's first column. Nothing is focusable: the hint bar shows B only, and Y, drawn in the library header, reopens sort and filter.
 
 Hints: B Close, A Choose. Back: B closes the panel. HOME: the HOME menu over the panel.
 
@@ -79,7 +79,7 @@ Hints: B Back; A Choose on a manage row. Back: B returns to game options with th
 
 T4 Stage for the steps, notice for drive events. Status bar: controllers (T4). M3. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
 
-Entry points: Home > Import (system row), Settings > Games > Import games, and first boot's "Import <n> games". Each opens the state the drives lead to: the copy while one runs; otherwise, with a drive mounted, Reading, which the result of the scan replaces at once when it has ended (Choose when games were found), or Several drives; with no drive, No drive. Inserting a drive never opens a screen by itself: it shows one notice.
+Entry points: Home > Import (system row), Settings > Games > Import games, and first boot's "Import <n> games". Each opens the state the drives lead to: the copy while one runs; otherwise, with a drive mounted, Reading, which the result of the scan replaces at once when it has ended (Choose when games were found), or Several drives; with no drive, No drive.
 
 ### Drive events (notice layer)
 
@@ -91,7 +91,7 @@ Entry points: Home > Import (system row), Settings > Games > Import games, and f
 | Drive removed during a copy, import not on screen | "USB drive removed · <n> of <total> games imported" | 6 s |
 | Copy finished, import not on screen | "<n> games imported" (followed by "· <k> not imported" when some failed) | 6 s |
 
-All are Info notices with the `usb` icon ([feedback.md](feedback.md#notice-rules)). Whatever is on screen, a drive opens nothing: the player goes to Home > Import or Settings. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
+All are Info notices with the `usb` icon ([feedback.md](feedback.md#notice-rules)). Outside Import, whatever is on screen, a drive opens nothing: it shows its notice, and the player goes to Home > Import or Settings. On Import's No drive, a drive that mounts replaces the state with Reading, or Several drives when more than one is mounted, without a notice. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
 
 ### States
 
@@ -129,7 +129,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 - **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
 - **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. HOME opens the HOME menu.
 - **Storage full, then Manage storage.** When the player comes back from Manage storage with enough space for the games not imported and the drive still mounted, Choose replaces Storage full, with those games selected. A drive removed meanwhile shows Drive removed instead.
-- **Manage storage** is a row wherever it appears. From Import it opens the Games page of [Storage](#storage), the same page as in Settings, shown without the Settings navigation column; B returns to Import, and a removed drive closes it with the import ([Events of a node](navigation.md#navigation-stack)).
+- **Manage storage** is a row wherever it appears. From Import it opens the "Games on the console" page of [Storage](#storage), the same page as in Settings, shown without the Settings navigation column; B returns to Import, and a removed drive closes it with the import ([Events of a node](navigation.md#navigation-stack)).
 - **Power during the copy.** The copy is a [write in progress](navigation.md#system-events): the power key shows the notice "Wait until the import finishes", the sleep timer does not fire, and the critical battery dialog offers only "OK", never "Stop importing", while the copy continues. At UPower's action level the console powers off ([feedback.md](feedback.md#critical-battery)) and the copy ends as when the drive is removed mid-copy (above).
 
 ### Import help
@@ -296,7 +296,7 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 | Row | Value | Action |
 |---|---|---|
-| Games `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) (A shows the notice "Close <title> first"); description "Games, largest first. Choose one to remove it." Removing the last game closes the page. With no game the row is read-only, value "0 games", without `chevron_right` |
+| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) (A shows the notice "Close <title> first"); description "Games, largest first. Choose one to remove it." Removing the last game closes the page. With no game the row is read-only, value "0 games", without `chevron_right` |
 | Saves | size | read-only |
 | Saves without a game `chevron_right` † | "<n> saves · <size>" (shown when any) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |

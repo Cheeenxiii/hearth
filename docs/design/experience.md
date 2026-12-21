@@ -53,13 +53,13 @@ Notices (errors, controllers, battery) never take focus; see [Notices](#notices)
 From top to bottom, on every output size:
 
 - **Status bar**: connected controllers on the left (one `sports_esports` icon, then one numbered dot each, in player order); battery and time on the right. Battery is hidden on devices without one.
-- **Hero**: empty with no game; otherwise the focused game's title in display type, with one line of context under it: the total play time ("Played 12 h 40 min"), followed by the date of the last session when the game is not suspended ("Played 31 h 05 min · Yesterday"). Play time always comes first. It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
+- **Hero**: empty on an empty slot; otherwise the focused game's title in display type, with one line of context under it: the total play time ("Played 12 h 40 min"), followed by the date of the last session when the game is not suspended ("Played 31 h 05 min · Yesterday"). Play time always comes first. It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
 - **Recent row**: every game when the console holds 12 or fewer, with no Library tile; past 12, the 12 most recent, then the Library tile with the game count, which opens the [library](#library). Order: the suspended game first, with a "Paused" badge, then by most recent activity: the last play, or for a game never played the day it was added, so a game just imported comes first. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
-- **Empty slots**: the row always has 12 slots. Slots without a game are drawn as empty placeholders ([EmptySlot](design-system.md#components)) after the last game, so the row keeps its place and length with 0, 3 or 12 games. A placeholder is not focusable: focus moves over the games only, and the row scrolls with focus as it does for games. With no game the row holds 12 placeholders, the hero is empty and focus is on the Import button ([Focus on entry](navigation.md#focus-on-entry)).
+- **Empty slots**: the row always has 12 slots. Slots without a game are drawn empty ([EmptySlot](design-system.md#components)) after the last game, so the row keeps its place and length with 0, 3 or 12 games. Focus rests on an empty slot as on a tile, with the same focus ring, and moves through the empty slots to the row's end, the row scrolling with it; nothing acts there: A and ≡ do nothing and have no hint, and the hero is empty. With no game, focus starts on the first slot ([Focus on entry](navigation.md#focus-on-entry)); a removed game leaves focus where [stable focus](navigation.md#navigation-stack) puts it, on a slot when no game follows.
 - **System row**: round buttons, centred: Import (from M3), Settings. The focused button shows its label beneath. The library has no button: the Library tile is its one way in.
 - **Hint bar**, bottom right.
 
-The row follows the Switch, whose HOME Menu shows the games in one row up to 12 and, past 12, adds an entry at its end that opens a grid of all of them ([Nintendo Everything](https://nintendoeverything.com/?p=474051), [My Nintendo News](https://mynintendonews.com/2017/03/10/switch-home-menu-changes-when-you-own-more-than-12-games/)). Empty slots fill a Switch row with fewer than 12 games ([GBAtemp](https://gbatemp.net/threads/i-have-three-blank-squares-when-i-scroll-right-on-my-switch.534390/)). The order of the row, whether focus can rest on an empty slot, and where focus starts with no game are not in these sources: unverified.
+The row follows the Switch, whose HOME Menu shows the games in one row up to 12 and, past 12, adds an entry at its end that opens a grid of all of them ([Nintendo Everything](https://nintendoeverything.com/?p=474051), [My Nintendo News](https://mynintendonews.com/2017/03/10/switch-home-menu-changes-when-you-own-more-than-12-games/)). Empty slots fill a Switch row with fewer than 12 games ([GBAtemp](https://gbatemp.net/threads/i-have-three-blank-squares-when-i-scroll-right-on-my-switch.534390/)). Focus rests on the empty slots, which show nothing and do nothing, and starts on the first one with no software: observed on a Switch by the project owner. The order of the row is not in these sources: unverified.
 
 A game without art gets a flat tile in its key colour with its title in heading type ([GameTile](design-system.md#components)). A game never shows its file name: its title comes from its package or the catalog, and otherwise from the file name without its extension, cleaned as [ADR 0018](../adr/0018-game-library.md) specifies (separators turned into spaces, bracketed and parenthesised tags such as `(USA)` and `[!]` removed, a trailing article such as `, The` put back in front).
 
@@ -110,7 +110,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
    Focus starts on Resume when a game is open, otherwise on Volume. Volume and Brightness are the only controls of these two values in the interface; the hardware keys also change them and show the [level indicator](feedback.md#volume-and-brightness), which is hidden while this menu is open. During first boot and in the installer the menu shows only Volume, Brightness and Power, without a "Console" header and, before the date is set, without a header at all (the panel starts with its rows); its power menu has no Sleep ([lifecycle.md](lifecycle.md#first-boot), [lifecycle.md](lifecycle.md#installation)).
 3. **Closing over a game.** Resume, B, HOME or `quick`: the panel slides out (`durationBase`, `easingExit`) while the shell thaws the unit and calls `Resume()`; the menu is unmapped when the slide ends. Over any other screen, closing only unmaps the panel and the game, if one is suspended, stays suspended.
 4. **Resume over another screen.** The shell sends `show_game`, and on the `foreground` event thaws the unit and calls `Resume()`; the menu is unmapped on that event.
-5. **Home.** The stack is cleared to Home. With a game in the foreground the shell sends `show_home`; once the `foreground` event confirms home, it unmaps the menu. The game stays paused, first in the recent row, focused. With no game, or over another screen, the menu closes onto home's recent row, whose first tile is focused ([navigation.md](navigation.md#focus-on-entry)).
+5. **Home.** The stack is cleared to Home. With a game in the foreground the shell sends `show_home`; once the `foreground` event confirms home, it unmaps the menu. The game stays paused, first in the recent row, focused. With no game open, or over another screen, the menu closes onto home's recent row, whose first slot is focused ([navigation.md](navigation.md#focus-on-entry)).
 6. A on the suspended tile resumes it directly, the same way as step 4, without the menu. No launch animation, the compositor cross-fade only. A game is never hidden while running.
 
 ### Close a game
@@ -188,13 +188,12 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Confirm, from the HOME menu | Cancel or B | HOME menu | |
 | Confirm, from the HOME menu over a game | HOME | Playing | thaw, `Resume()`, unmap menu |
 | Launching, with or without its spinner | game mapped | Playing, the stack cleared to Home; then a [deferred](navigation.md#schema) HOME acts | `show_game`; for the menu: map it, pause |
-| Launching | 1 s elapsed | Launching (spinner on the tile) | |
+| Launching | 1 s elapsed | Launching (spinner on the tile); then a [deferred](navigation.md#schema) HOME acts | |
 | Launching (spinner) | B | the screen that launched it, tile focused | stop game |
 | Launching (spinner) | HOME or `quick` | HOME menu over that screen | map menu; the launch continues |
 | Launching (spinner), HOME menu open | game mapped | HOME menu over Playing, with the game's entries; focus unchanged | pause the game |
 | Launching, with or without its spinner | game exited or failed to start | the screen that launched it, tile focused; then a [deferred](navigation.md#schema) HOME acts | notice |
 | Playing | HOME or `quick` | HOME menu, Resume focused | map menu; `Pause()`; `FreezeUnit` (after 2 s at most) |
-| Playing | power key, short press | HOME menu, then sleep | map menu; pause; logind `Suspend` |
 | Playing | game exited without a request | Home Recent, the stack cleared, no game suspended | notice |
 | HOME menu, over a game | Resume, B, HOME, `quick` | Playing | thaw, `Resume()`, unmap menu after the slide |
 | HOME menu | Home, from any screen but home's recent row | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `show_home`; on `foreground`: unmap menu |
@@ -203,9 +202,7 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |
 | HOME menu, over another screen | B, HOME, `quick` | the screen it opened from | unmap menu |
 | Home, Library, Settings, First boot, and panels and dialogs over them | HOME or `quick` | HOME menu over the screen | map menu |
-| Any screen of the shell, and layers over it | power key, short press | the layers close; asleep; the screen on waking ([System events](navigation.md#system-events)) | logind `Suspend` |
-| Any screen of the shell | power key, short press, sleep unavailable | Power menu over the screen | |
-| Any screen, a write in progress | power key, short press | the same screen | notice "Wait until <operation> finishes" |
+| Any screen or layer, Playing included | power key, short press | as [System events](navigation.md#system-events) states | |
 | Settings | B from navigation | Home Recent, Settings button focused | |
 | First boot | HOME | HOME menu, its power menu without Sleep | |
 | Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the shell's first frame or of waking) | No-controller state, over the screen | over a game: map the HOME menu and pause the game first, as for HOME |

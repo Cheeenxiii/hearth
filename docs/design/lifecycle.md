@@ -51,19 +51,19 @@ The record is then cleared. The notice appears on whatever screen is first (home
 
 **Template.** T4 Stage on the primary output, one step per screen, [StepDots](design-system.md#components) at the bottom left, one per step. The status bar shows the controllers on the left, since T4 has no title there ([templates.md](templates.md#frame)). Secondary outputs show the boot scene (wordmark only) until home.
 
-**Steps.** Each step's result is written as soon as the step is left, so a console powered off half way resumes at the first step not completed. A console installed from a USB drive skips step 1, since the language was chosen in the installer ([Installation](#installation)).
+**Steps.** Each step's result is written as soon as the step is left, so a console powered off half way resumes at the first step not completed. A console installed from a USB drive starts at step 2, since the installer writes step 1's result ([Installation](#installation)).
 
 | Step | Title | Body | Control group | Leaves on |
 |---|---|---|---|---|
 | 1 | "Language" | "Choose the language of the console. You can change it later in Settings." | List of languages, each written in itself. Focus starts on the language matching the firmware's or the keyboard's locale if known, otherwise English. Focus moves apply nothing | A on a language: applied at once, next step |
-| 2 | "Your controller" | "Press [A glyph] to check that it responds" ([ButtonGlyph](design-system.md#components) of the confirm button, never a letter) | One row per connected controller: "Controller <n>" with a second line in caption type, `textSecondary`, the device name and its connection ("Xbox Wireless Controller · USB"), and the value "Responds" with a `check` icon in `success` once that controller's confirm button was pressed | A once the row shows the value |
+| 2 | "Your controller" | "Press [A glyph] to check that it responds" ([ButtonGlyph](design-system.md#components) of the confirm button, never a letter) | One row per connected controller: "Controller <n>" with a second line in caption type, `textSecondary`, the device name and its connection ("Xbox Wireless Controller · USB"), and the value "Responds" with a `check` icon in `success` once that controller's confirm button was pressed | A from the controller whose focused row shows the value |
 | 3 | "Date and time" | "This console works offline, so set its clock here." | Rows: "Time zone" `chevron_right`, "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
 | 4 | "Interface size" | "You can change it later in Settings > Display." (the ">" drawn as `chevron_right`, [content.md](content.md)) | Rows "Standard", "Large", "Larger", the current one with a `check` icon and focused | A on a size: applied at once, next step |
 | 5 | "Your games" | "Copy your games to a USB drive, then plug it into the console. Hearth offers to import them." | Buttons "How to prepare the drive" and "Go to home" (focused). When a drive holding games is connected, "Import <n> games" is added before "Go to home" and is focused instead | A on Go to home: home, with the step-5 record written. A on Import <n> games: the same, then the import opens over home |
 
 Details:
 
-- **Step 2, checking.** A from a controller marks its row "Responds" (hint "Check"); once the focused row shows the value, A goes to the next step (hint "Choose").
+- **Step 2, checking.** A from any controller marks that controller's row "Responds" and moves focus to it; A again from the controller whose row is focused and responds goes to the next step. The hint follows the focused row: "Check" until it shows "Responds", then "Choose".
 - **Step 2, no controller.** If no gamepad and no keyboard is connected, the [no-controller state](feedback.md#no-controller) shows over the step, with its text "Connect a controller with a cable, or put a wireless one in pairing mode." While it shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When a controller or a keyboard connects, the state closes and the step shows its rows.
 - **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it opens the list of regions over Date and time, then A on a region the region's cities, each focused on the current value: the same two pages as in [Settings](content.md#language-and-region), shown without the Settings navigation column, with the same letter jump in the cities. A on a city applies it and closes both lists, Date and time showing with the Time zone row focused. B from the cities returns to the regions with the region focused; B from the regions returns to Date and time with the Time zone row focused, without change.
 - **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn in `textOnFocus` fill with `focusFill` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing ([hints](navigation.md#button-grammar)). The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
@@ -147,7 +147,7 @@ A notice that appears while dimmed or off does not wake the screen; a system eve
 
 Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot, the installer, devices that cannot sleep), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
-**Back.** Closes the menu; focus returns to the Power entry of the HOME menu, or to the screen it opened over. **HOME.** [Exceptions to HOME](navigation.md#exceptions-to-home).
+**Back.** Closes the menu; focus returns to the Power entry of the HOME menu, or to the screen it opened over. Once a choice has sent its request, the menu waits for logind's answer ([Power requests](navigation.md#system-events)). **HOME.** [Exceptions to HOME](navigation.md#exceptions-to-home).
 
 **Sound.** `panel open` on open, `accept` on a button, `back` on B.
 
@@ -232,7 +232,7 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 The erase at boot recreates a partition rather than overwriting it, so the standby fill and the boot scene show for at most a few seconds longer than usual (unverified on large disks).
 
-**Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel. **HOME.** Explain and Confirm: the HOME menu.
+**Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel, until Erase has sent its request ([Power requests](navigation.md#system-events)). **HOME.** Explain and Confirm: the HOME menu.
 
 **Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
 
@@ -259,7 +259,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 | Done | "Installation complete" | "Power off the console, remove the USB drive, then turn the console on." | Button "Power off" (focused) | A Power off |
 | Failed | "Installation failed" | "The internal storage couldn't be written." | Buttons "Try again" (focused), "Power off"; with the battery low, "Try again" is greyed as "Install" in Choose | B Back, A Try again |
 
-**Mechanism.** Install starts `hearth-install@<disk>.service` (systemd-repart onto the chosen disk, copying the running version's partitions), authorized by polkit. The chosen language is copied to the new `/var`, so first boot on the internal storage starts at step 2. Progress comes from the unit; without it the bar cannot be shown ([technical-needs.md](technical-needs.md#installation-unit)).
+**Mechanism.** Install starts `hearth-install@<disk>.service` (systemd-repart onto the chosen disk, copying the running version's partitions), authorized by polkit. The chosen language is copied to the new `/var` with first boot's step-1 record, so first boot on the internal storage starts at step 2 ([First boot](#first-boot)). Progress comes from the unit; without it the bar cannot be shown ([technical-needs.md](technical-needs.md#installation-unit)).
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 
@@ -284,7 +284,7 @@ While a game is being played, the recovery client shows nothing and the player k
 | Failure | Title "The console couldn't start". Body "Restart it. If this keeps happening, a factory reset erases all data and may fix it." Below it, a list of rows: "Restart" (focused) and "Factory reset" | A "Choose" |
 | Confirm | A T6 Dialog over the failure screen. Title "Erase everything?". Body "Games, saves and settings will be deleted. This can't be undone." Buttons "Cancel" (focused) and "Erase" (danger) | B "Cancel" |
 
-The wordmark moves up by half the text block's height so wordmark and text together are centred. The screen follows the button grammar: up and down move between the rows and A acts on the focused row. Restart restarts through logind. Factory reset opens Confirm with Cancel focused, B cancels it, and Erase requests the factory reset and restarts. The erase needs a move to Factory reset, a press of A, a move to Erase and a second press of A, so repeated presses of A cannot erase anything. Y has no meaning. Once the screen is shown, HOME, the power key's short press and every other action do nothing; the long press powers off (exception (c) of [principle 7](experience.md#principles)). No sound.
+The wordmark moves up by half the text block's height so wordmark and text together are centred. The screen follows the button grammar: up and down move between the rows and A acts on the focused row. Restart restarts through logind. Factory reset opens Confirm with Cancel focused, B cancels it until Erase has sent its request ([Power requests](navigation.md#system-events)), and Erase requests the factory reset and restarts. The erase needs a move to Factory reset, a press of A, a move to Erase and a second press of A, so repeated presses of A cannot erase anything. Y has no meaning. Once the screen is shown, HOME, the power key's short press and every other action do nothing; the long press powers off (exception (c) of [principle 7](experience.md#principles)). No sound.
 
 **Controllers on the failure screen.** The screen answers any controller that connects: paired controllers reconnect by themselves (they are trusted in BlueZ, which runs without the shell), and a wired one answers as it is plugged in. The recovery client registers no pairing agent and shows no [no-controller state](feedback.md#no-controller), so a controller that was never paired cannot be paired here; the power long press is the way out then (exception (c) of [principle 7](experience.md#principles)). The screen answers A, B and the directions only.
 

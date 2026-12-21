@@ -16,14 +16,14 @@ from pathlib import Path
 # Schema (navigation.md#schema).
 TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing", "home_hint_node"}
-META_ID_LISTS = {"writes", "back_exceptions", "home_exceptions"}
-META = {"version"} | META_IDS | META_ID_LISTS
-VERSION = 8
+META_ID_LISTS = {"writes"}
+META = {"version", "sections"} | META_IDS | META_ID_LISTS
+VERSION = 9
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
-        "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint", "editing",
-        "ended_by_events", "admits", "action"}
+        "back_none_when", "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint",
+        "editing", "ended_by_events", "admits", "action"}
 NODE_REQUIRED = {"id", "kind", "spec", "entry", "back", "home"}
 OVERLAY = {"id", "kind", "template", "phase", "trigger", "event", "spec", "entry", "action"}
 OVERLAY_REQUIRED = {"id", "kind", "spec", "entry", "trigger", "event"}
@@ -42,7 +42,8 @@ BACK = {"pop", "previous-step", "flow-opener", "none"}
 HOME = {"menu", "close", "close-all", "replace", "deferred", "none"}
 HOME_ELSE = {"menu"}
 BUTTONS = {"A", "Y", "option", "L1", "R1", "L2", "R2", "left-right", "up-down"}
-ON_KINDS = {"game", "tile", "button", "entry", "row"}
+ON_KINDS = {"game", "tile", "slot", "button", "entry", "row"}
+NAMELESS = {"game", "slot"}
 ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
 ROW_FAMILIES = {"controller", "drive", "game", "save", "language", "region", "city", "component", "size", "output",
                 "device-with-display", "keyboard", "gamepad", "audio-device"}
@@ -57,7 +58,8 @@ CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "ho
               "game-paused", "game-suspended", "other-game-suspended", "playing", "two-screen-game", "backlight",
               "sleep-available", "battery-low", "several-drives", "no-internal-drive", "drive-mounted",
               "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
-              "focused-row-confirmed", "long-list", "values-changed", "no-games", "more-than-row"}
+              "focused-row-confirmed", "presser-focused", "long-list", "values-changed", "no-games", "more-than-row",
+              "request-pending", "connecting"}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # Types of the keys (invariant 13), by name: a key absent here is a string.
@@ -74,7 +76,8 @@ TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list 
          "entry": "a table", "action": "a list of tables", "version": "a number", "step": "a number",
          "editing": "true", "ended_by_events": "true", "clears_stack": "true", "closes_layers": "true",
          "phases": "a list of strings", "admits": "a list of strings",
-         "phase": "a string or a list of strings", **{k: "a list of strings" for k in META_ID_LISTS}}
+         "phase": "a string or a list of strings", "sections": "a list of strings",
+         **{k: "a list of strings" for k in META_ID_LISTS}}
 
 # Hints by role (navigation.md#hints-by-role): the labels A may read on a focused element, by its `on`
 # value or its kind, where the label does not follow the element's state; a button reads its own label or
@@ -131,6 +134,16 @@ def is_overlay(n):
 
 def is_return_time(a):
     return a["button"].startswith(RETURN_TIME)
+
+
+def back_exceptions(nodes):
+    """The nodes whose B does nothing, always or under a condition (navigation.md#exceptions-to-b)."""
+    return {i for i, n in nodes.items() if n.get("back") == "none" or "back_none_when" in n}
+
+
+def home_exceptions(nodes):
+    """The nodes where HOME does nothing or acts later (navigation.md#exceptions-to-home)."""
+    return {i for i, n in nodes.items() if n.get("home") in ("none", "deferred")}
 
 
 # ---- schema: keys, required keys and values (invariants 9 and 13)
@@ -205,7 +218,7 @@ def valid_on(on):
         return False
     if not sep:
         return True
-    if kind == "game":
+    if kind in NAMELESS:
         return False
     return (kind == "row" and name in ROW_ROLES | ROW_FAMILIES) or bool(LABEL.match(name))
 
@@ -234,6 +247,7 @@ def check_node_schema(err, n):
             err.add(i, f"undocumented value entry.fresh = {fresh!r}")
         check_enum(err, i, "entry.return", entry.get("return"), RETURN)
     check_enum(err, i, "back", n.get("back"), BACK)
+    check_when(err, i, n.get("back_none_when"))
     check_enum(err, i, "home", n.get("home"), HOME)
     check_enum(err, i, "home_else", n.get("home_else"), HOME_ELSE)
     if n.get("step", 1) < 1:
@@ -418,16 +432,14 @@ def check_nodes(gr, err, opener):
             check_overlay(gr, err, i)
             continue
         b, h = n["back"], n["home"]
-        if b == "none" and not n.get("back_reason"):
-            err.add(i, "back = none without back_reason")
-        if (b == "none") != (i in m["back_exceptions"]):
-            err.add(i, "back_exceptions mismatch")
+        if (b == "none" or "back_none_when" in n) and not n.get("back_reason"):
+            err.add(i, "back = none or back_none_when without back_reason")
+        if b == "none" and "back_none_when" in n:
+            err.add(i, "back_none_when on a node whose back is none")
         if b in ("flow-opener", "previous-step") and not n.get("flow"):
             err.add(i, f"back = {b} outside a flow")
         if h in ("none", "deferred") and not n.get("home_reason"):
             err.add(i, f"home = {h} without home_reason")
-        if (h in ("none", "deferred")) != (i in m["home_exceptions"]):
-            err.add(i, "home_exceptions mismatch")
         if "home_else" in n and h != "close-all":
             err.add(i, "home_else on a node whose home is not close-all")
         if (h == "close") != (i == gr.home_menu):
@@ -472,6 +484,11 @@ def check_overlay(gr, err, i):
 def check_action(gr, err, i, a):
     n, N = gr.nodes[i], gr.nodes
     t, b, hint = a.get("target"), a["button"], a["hint"]
+    on_kind, _, on_name = a.get("on", "").partition(":")
+    if on_kind == "slot":
+        err.add(i, f"{b} on slot: an empty slot has no action")
+    if on_name in gr.meta["sections"]:
+        err.add(i, f"{b} on {a['on']}: the label is the name of a Settings section")
     if t and t.startswith(FIRST_INCOMPLETE) and not gr.resolve(t):
         err.add(i, f"{t} names no flow with steps")
     if t == "pop-layers" and n["kind"] != "layer":
@@ -777,7 +794,7 @@ def leaves(gr, i):
 
 def check_back_chains(gr, err, opener, flow_opener):
     """Invariants 4 and 5; returns the count of nodes by their way back to Home."""
-    N, m = gr.nodes, gr.meta
+    N = gr.nodes
     for i, n in N.items():
         if n.get("back") == "previous-step" and not previous_step(gr, i):
             err.add(i, "previous-step resolves to no state")
@@ -811,7 +828,7 @@ def check_back_chains(gr, err, opener, flow_opener):
         return ends
 
     def left_by_menu_or_own_rule(x):
-        if x not in m["back_exceptions"]:
+        if N[x]["back"] != "none":
             return False
         return not gr.in_shell(x) or gr.can_menu(x) or leaves(gr, x)
     counts = {"B": 0, "menu": 0, "events": 0}
@@ -820,7 +837,7 @@ def check_back_chains(gr, err, opener, flow_opener):
             continue
         ends = chain_ends(i)
         if not gr.in_shell(i):
-            if not ends <= set(m["back_exceptions"]):
+            if any(N[x]["back"] != "none" for x in ends):
                 err.add(i, f"back chain ends outside the exceptions: {sorted(ends)}")
         elif n["home"] in ("none", "deferred"):
             if not leaves(gr, i):
@@ -850,12 +867,9 @@ def check_families(gr, err, md):
 
 def check_exception_tables(gr, err, md):
     """Invariant 12: the exceptions tables of navigation.md name exactly the exceptions of the graph."""
-    N, m = gr.nodes, gr.meta
-    wanted = {
-        "Exceptions to B": set(m["back_exceptions"]),
-        "Exceptions to HOME": set(m["home_exceptions"]) | {i for i, n in N.items()
-                                                           if n.get("home") in ("close-all", "replace")},
-    }
+    N = gr.nodes
+    other_home = {i for i, n in N.items() if n.get("home") in ("close-all", "replace")}
+    wanted = {"Exceptions to B": back_exceptions(N), "Exceptions to HOME": home_exceptions(N) | other_home}
     for title, want in wanted.items():
         section = re.search(r"^### " + re.escape(title) + r"\n(.*?)(?=^#)", md, re.S | re.M)
         if not section:
@@ -897,7 +911,7 @@ def main():
         counts = check_back_chains(gr, err, opener, flow_opener)
         check_exception_tables(gr, err, md)
         print(f"{len(gr.nodes)} nodes, {len(gr.events)} global events; "
-              f"{len(gr.meta['back_exceptions'])} exceptions to B, {len(gr.meta['home_exceptions'])} to HOME")
+              f"{len(back_exceptions(gr.nodes))} exceptions to B, {len(home_exceptions(gr.nodes))} to HOME")
         print(f"return to Home: by B {counts['B']}, by B then HOME menu > Home, their own events or the flow's rule "
               f"{counts['menu']}, by their own events {counts['events']}")
     for e in err:

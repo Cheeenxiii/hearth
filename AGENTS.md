@@ -41,6 +41,8 @@ HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
+python3 -B tools/navigation/check.py docs/design/navigation.toml
+python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
 ```
 
 Once the image lands (M0):
