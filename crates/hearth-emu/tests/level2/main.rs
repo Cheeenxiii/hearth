@@ -654,6 +654,7 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
 
 /// A game of the NES, whose picture is shown at 5x vertically.
 const NES: &str = "nes";
+const MEGA_DRIVE: &str = "md";
 /// Columns of the red quadrant clear of the test core's markers, and as wide
 /// as a whole number of periods of any mask.
 const QUADRANT: std::ops::Range<u32> = 300..600;
@@ -785,13 +786,19 @@ fn the_level_of_a_television_is_remembered_in_the_engine_s_cache() -> anyhow::Re
     let cache = tempfile::tempdir()?;
     let options = ["--picture", "original"];
 
+    let entries = || -> anyhow::Result<usize> {
+        Ok(std::fs::read_dir(cache.path().join("original-screen"))?.count())
+    };
+
     let first = session.launch_cached(NES, &options, cache.path())?;
     first.connect()?;
     let (level, source) = television_level(&first)?;
     ensure!(source == "measurement", "log:\n{}", first.log());
-    let entries =
-        std::fs::read_dir(cache.path().join("original-screen"))?.collect::<Result<Vec<_>, _>>()?;
-    ensure!(entries.len() == 1, "{entries:?}");
+    ensure!(
+        entries()? == 1,
+        "the first run left no entry, perhaps because the GPU could not be timed; log:\n{}",
+        first.log()
+    );
     drop(first);
 
     let second = session.launch_cached(NES, &options, cache.path())?;
@@ -801,6 +808,18 @@ fn the_level_of_a_television_is_remembered_in_the_engine_s_cache() -> anyhow::Re
         "log:\n{}",
         second.log()
     );
+    ensure!(entries()? == 1, "the second run changed the entries");
+    drop(second);
+
+    // Another television system is another key, so it is measured.
+    let third = session.launch_cached(MEGA_DRIVE, &options, cache.path())?;
+    third.connect()?;
+    ensure!(
+        television_level(&third)?.1 == "measurement",
+        "log:\n{}",
+        third.log()
+    );
+    ensure!(entries()? == 2, "log:\n{}", third.log());
     Ok(())
 }
 

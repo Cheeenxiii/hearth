@@ -19,7 +19,7 @@ use hearth_games::{
 };
 use zbus::{Connection, proxy};
 
-use crate::engine::{PAUSE_RECEIVED, REPORT};
+use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT};
 
 pub const ENGINE_ID: &str = "probe";
 
@@ -594,7 +594,18 @@ impl Run {
         }
         .await;
         self.record("stop", stopped);
+        self.record("cache-on-host", self.cache_file_on_host());
         self.clean_up();
+    }
+
+    /// Checks that the file the probe wrote in `$CACHE_DIRECTORY` is in the engine's cache
+    /// directory of the host, which `CacheDirectory=` makes and the unit binds, and removes it.
+    fn cache_file_on_host(&self) -> Outcome {
+        let file = engines_cache_dir().join(ENGINE_ID).join(CACHE_FILE);
+        if !file.is_file() {
+            return Err(format!("{} is absent", file.display()));
+        }
+        fs::remove_file(&file).map_err(fail)
     }
 
     async fn uncooperative(&mut self) {

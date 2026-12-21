@@ -37,8 +37,14 @@ const NOT_REFERENCED: &str = "org.freedesktop.systemd1.NotReferenced";
 pub enum Error {
     #[error("XDG_RUNTIME_DIR is not set to an absolute UTF-8 path")]
     NoRuntimeDir,
-    #[error("neither XDG_CACHE_HOME nor HOME is set to an absolute UTF-8 path")]
+    #[error(
+        "neither XDG_CACHE_HOME nor HOME is set to an absolute UTF-8 path, so there is no cache root"
+    )]
     NoCacheRoot,
+    #[error(
+        "the cache root {0} is not a normalized absolute UTF-8 path apart from the runtime directory, /run, /dev, /proc and /sys"
+    )]
+    InvalidCacheRoot(PathBuf),
     #[error("D-Bus: {0}")]
     Bus(#[from] zbus::Error),
     #[error("the service manager closed the connection")]
@@ -115,7 +121,11 @@ impl Games {
     /// it empty but for its own content and save directory, bound back in. It must be a
     /// normalized absolute UTF-8 path other than `/`, apart from the runtime directory,
     /// `/run`, `/dev`, `/proc` and `/sys`; otherwise [`Error::InvalidPath`]. The cache root
-    /// (`$XDG_CACHE_HOME`, else `$HOME/.cache`) must be apart in the same way.
+    /// (`$XDG_CACHE_HOME`, else `$HOME/.cache`) must be apart in the same way, otherwise
+    /// [`Error::InvalidCacheRoot`], and [`Error::NoCacheRoot`] if it cannot be resolved. The
+    /// shell resolves it from its own `XDG_CACHE_HOME` and `HOME`, which are the user
+    /// manager's because the shell runs under it; where they differ, the manager creates
+    /// `CacheDirectory=` elsewhere than the unit binds, and a game unit fails to start.
     pub async fn connect(player_data: &Path) -> Result<Self> {
         let runtime_dir = env::var_os("XDG_RUNTIME_DIR")
             .and_then(|dir| dir.into_string().ok())
@@ -124,7 +134,7 @@ impl Games {
         let runtime_dir = runtime_dir.trim_end_matches('/').to_owned();
         let cache_root = cache_root().ok_or(Error::NoCacheRoot)?;
         if !is_apart(&cache_root, &runtime_dir) {
-            return Err(Error::InvalidPath(cache_root.into()));
+            return Err(Error::InvalidCacheRoot(cache_root.into()));
         }
         let player_data = absolute_utf8(player_data)?.trim_end_matches('/').to_owned();
         if !is_apart(&player_data, &runtime_dir) {

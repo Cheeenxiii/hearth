@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::io::{self, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use glow::HasContext as _;
@@ -37,17 +37,21 @@ impl Key {
         inputs: &Inputs,
         frame_period: Duration,
     ) -> Key {
-        // SAFETY: the context is current on this thread.
-        let (renderer, version) = unsafe {
-            (
-                gl.get_parameter_string(glow::RENDERER),
-                gl.get_parameter_string(glow::VERSION),
-            )
-        };
+        let (renderer, version) = gpu_strings(gl);
+        Key::from_parts(&renderer, &version, format, inputs, frame_period)
+    }
+
+    fn from_parts(
+        renderer: &str,
+        version: &str,
+        format: PixelFormat,
+        inputs: &Inputs,
+        frame_period: Duration,
+    ) -> Key {
         Key(format!(
             "renderer={renderer}\nversion={version}\nformat={format:?}\n\
              kind={:?}\nframe={}x{}\npicture={}x{}\npanel={:?}\nsubpixel={}\n\
-             frame_period_ns={}\nshaders={}\n",
+             frame_period_ns={}\nsources={}\n",
             inputs.kind,
             inputs.frame.0,
             inputs.frame.1,
@@ -56,13 +60,36 @@ impl Key {
             inputs.screen.panel,
             inputs.screen.subpixel.name(),
             frame_period.as_nanos(),
-            env!("HEARTH_SHADERS_DIGEST"),
+            env!("HEARTH_ORIGINAL_SCREEN_DIGEST"),
         ))
     }
 
     /// The name of the file that holds the entry.
     fn file_name(&self) -> String {
         format!("{:08x}", crc32fast::hash(self.0.as_bytes()))
+    }
+}
+
+/// What the current context reports of the GPU and its driver.
+fn gpu_strings(gl: &glow::Context) -> (String, String) {
+    // SAFETY: the context is current on this thread.
+    unsafe {
+        (
+            gl.get_parameter_string(glow::RENDERER),
+            gl.get_parameter_string(glow::VERSION),
+        )
+    }
+}
+
+/// Where the entry of a key is kept.
+struct Entry {
+    directory: PathBuf,
+    name: String,
+}
+
+impl Entry {
+    fn path(&self) -> PathBuf {
+        self.directory.join(&self.name)
     }
 }
 
@@ -75,7 +102,7 @@ impl Cache {
     /// The level remembered for `key`. An entry that cannot be read, is
     /// malformed or belongs to another key is absent.
     pub fn recall(&self, key: &Key) -> Option<Level> {
-        let path = self.entry(key)?;
+        let path = self.entry(key)?.path();
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
@@ -94,21 +121,21 @@ impl Cache {
     /// Keeps `level` for `key`, replacing what was kept. A failure is
     /// logged: the game does not depend on it.
     pub fn remember(&self, key: &Key, level: Level) {
-        let Some(path) = self.entry(key) else {
+        let Some(entry) = self.entry(key) else {
             return;
         };
-        if let Err(error) =
-            write_atomically(&path, &format!("{}{LEVEL_FIELD}{}\n", key.0, level.name()))
-        {
-            tracing::warn!(path = %path.display(), "cannot remember the level: {error}");
+        let contents = format!("{}{LEVEL_FIELD}{}\n", key.0, level.name());
+        if let Err(error) = write_atomically(&entry, &contents) {
+            tracing::warn!(path = %entry.path().display(), "cannot remember the level: {error}");
         }
     }
 
     /// Drops what is kept for `key`.
     pub fn forget(&self, key: &Key) {
-        let Some(path) = self.entry(key) else {
+        let Some(entry) = self.entry(key) else {
             return;
         };
+        let path = entry.path();
         match fs::remove_file(&path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 tracing::warn!(path = %path.display(), "cannot forget the remembered level: {error}");
@@ -117,27 +144,28 @@ impl Cache {
         }
     }
 
-    fn entry(&self, key: &Key) -> Option<PathBuf> {
+    fn entry(&self, key: &Key) -> Option<Entry> {
         let directory = self.directory.as_ref()?;
-        Some(directory.join(DIRECTORY).join(key.file_name()))
+        Some(Entry {
+            directory: directory.join(DIRECTORY),
+            name: key.file_name(),
+        })
     }
 }
 
-/// Writes `contents` to `path` through a file beside it that is renamed, so
-/// that a reader sees the old file or the new, never a part of one. The
-/// games that write the same entry at once write the same contents.
-fn write_atomically(path: &Path, contents: &str) -> io::Result<()> {
-    let directory = path.parent().unwrap_or(path);
-    fs::create_dir_all(directory)?;
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}.tmp", std::process::id()));
-    let temporary = directory.join(name);
+/// Writes `contents` to `entry` through a file beside it that is renamed, so
+/// that a reader sees the old file or the new, never a part of one.
+fn write_atomically(entry: &Entry, contents: &str) -> io::Result<()> {
+    fs::create_dir_all(&entry.directory)?;
+    let temporary = entry
+        .directory
+        .join(format!("{}.{}.tmp", entry.name, std::process::id()));
     let written = fs::File::create(&temporary)
         .and_then(|mut file| {
             file.write_all(contents.as_bytes())
                 .and_then(|()| file.sync_all())
         })
-        .and_then(|()| fs::rename(&temporary, path));
+        .and_then(|()| fs::rename(&temporary, entry.path()));
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
     }
@@ -149,6 +177,8 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+    use crate::video::rendering::Kind;
+    use crate::video::screen::{Panel, Screen, Subpixel};
 
     fn key(text: &str) -> Key {
         Key(text.to_owned())
@@ -162,6 +192,7 @@ mod tests {
     fn entry(cache: &Cache, key: &Key) -> anyhow::Result<PathBuf> {
         cache
             .entry(key)
+            .map(|entry| entry.path())
             .ok_or_else(|| anyhow::anyhow!("no directory"))
     }
 
@@ -169,7 +200,7 @@ mod tests {
     fn a_level_comes_back_as_it_was_kept() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let cache = cache(directory.path());
-        let key = key("renderer=a\nshaders=1\n");
+        let key = key("renderer=a\nsources=1\n");
         assert_eq!(cache.recall(&key), None);
         cache.remember(&key, Level::Fast);
         assert_eq!(cache.recall(&key), Some(Level::Fast));
@@ -253,5 +284,111 @@ mod tests {
         assert_eq!(blocked.recall(&key), None);
         blocked.forget(&key);
         Ok(())
+    }
+
+    /// The parts of a key, each of which the cost of a level depends on.
+    #[derive(Clone, Copy)]
+    struct Parts {
+        renderer: &'static str,
+        version: &'static str,
+        format: PixelFormat,
+        kind: Option<Kind>,
+        frame: (u32, u32),
+        picture: (u32, u32),
+        panel: Panel,
+        subpixel: Subpixel,
+        frame_period: Duration,
+    }
+
+    impl Parts {
+        const BASE: Parts = Parts {
+            renderer: "llvmpipe",
+            version: "OpenGL ES 3.2",
+            format: PixelFormat::Xrgb8888,
+            kind: Some(Kind::Television {
+                phase_per_scanline: 0.0,
+            }),
+            frame: (256, 240),
+            picture: (1280, 720),
+            panel: Panel::External,
+            subpixel: Subpixel::Unknown,
+            frame_period: Duration::from_micros(16_667),
+        };
+
+        fn key(self) -> Key {
+            let inputs = Inputs {
+                kind: self.kind,
+                frame: self.frame,
+                picture: self.picture,
+                screen: Screen {
+                    panel: self.panel,
+                    subpixel: self.subpixel,
+                },
+            };
+            Key::from_parts(
+                self.renderer,
+                self.version,
+                self.format,
+                &inputs,
+                self.frame_period,
+            )
+        }
+    }
+
+    #[test]
+    fn equal_parts_make_equal_keys() {
+        assert_eq!(Parts::BASE.key(), Parts::BASE.key());
+    }
+
+    #[test]
+    fn each_part_changes_the_key() {
+        let base = Parts::BASE;
+        let changed = [
+            Parts {
+                renderer: "other",
+                ..base
+            },
+            Parts {
+                version: "OpenGL ES 3.0",
+                ..base
+            },
+            Parts {
+                format: PixelFormat::Rgb565,
+                ..base
+            },
+            Parts {
+                kind: Some(Kind::HandheldLcd),
+                ..base
+            },
+            Parts {
+                kind: Some(Kind::Television {
+                    phase_per_scanline: 0.25,
+                }),
+                ..base
+            },
+            Parts {
+                frame: (256, 224),
+                ..base
+            },
+            Parts {
+                picture: (1920, 1080),
+                ..base
+            },
+            Parts {
+                panel: Panel::BuiltIn,
+                ..base
+            },
+            Parts {
+                subpixel: Subpixel::HorizontalRgb,
+                ..base
+            },
+            Parts {
+                frame_period: Duration::from_millis(20),
+                ..base
+            },
+        ];
+        for (index, parts) in changed.into_iter().enumerate() {
+            assert_ne!(parts.key(), base.key(), "variant {index}");
+        }
     }
 }

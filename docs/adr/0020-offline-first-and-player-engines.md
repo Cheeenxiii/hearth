@@ -92,7 +92,7 @@ A store or an installer that cannot be used with a controller alone is not integ
     - Only files ending in `.hearth-engine` are read as engine archives. The game scan skips them, and it treats any other archive as a game archive, whether or not it holds `engine.toml`.
   - **Errors.** They are reported as for packages: "Damaged file", "Needs a newer Hearth", "Not enough space".
   - **Copy.** The files are copied into `/var/lib/hearth/engines/<id>/` through the same staging, sync and rename sequence as a game, so an engine is never half-installed.
-  - **Developer settings** list installed engines, each with its name, its systems, whether it uses the network, and why it is not loaded if its manifest is refused. They also remove engines. Removing a player engine removes its cache directory too.
+  - **Developer settings** list installed engines, each with its name, its systems, whether it uses the network, and why it is not loaded if its manifest is refused. They also remove engines. The removal that player engines need must remove the engine's cache directory too.
   - **Other ways in.** Hearth ships none. On the development image, SSH can place an engine in the same directory.
 - **Manifest.** `engine.toml` takes every key and placeholder of the [engine manifest](../../protocols/engine-manifest.md), plus the following:
 

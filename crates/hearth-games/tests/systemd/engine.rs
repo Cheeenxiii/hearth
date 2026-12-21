@@ -22,6 +22,8 @@ pub const REPORT: &str = "sandbox-report";
 
 /// Written to the save directory when `Pause` is received.
 pub const PAUSE_RECEIVED: &str = "pause-received";
+/// The file the probe writes in its cache directory.
+pub const CACHE_FILE: &str = "cache-written";
 
 #[derive(clap::Args, Debug)]
 pub struct Options {
@@ -156,7 +158,7 @@ fn write_report(options: &Options) -> anyhow::Result<()> {
     check(
         "cache-writable".to_owned(),
         match &cache_dir {
-            Some(dir) => reachable(fs::write(Path::new(dir).join("written"), b"cache")),
+            Some(dir) => reachable(fs::write(Path::new(dir).join(CACHE_FILE), b"cache")),
             None => Err("CACHE_DIRECTORY unset".to_owned()),
         },
     );
