@@ -7,7 +7,7 @@ use super::Direction;
 pub const ROW_SLOTS: usize = 12;
 
 /// Which part of home shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum HomeView {
     #[default]
     Recent,
@@ -68,7 +68,7 @@ impl RecentRow {
 
 /// The focus of each home container. Each one keeps its focus while the
 /// other shows, so that returning to it restores it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Home {
     pub view: HomeView,
     /// A position in the recent row.

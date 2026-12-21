@@ -10,7 +10,7 @@ pub const NOTICE_MS: u64 = 6000;
 /// Notices shown at once.
 pub const MAX_NOTICES: usize = 3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NoticeKind {
     /// The game ended unexpectedly.
     Crashed,
