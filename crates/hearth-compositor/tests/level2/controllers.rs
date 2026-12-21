@@ -723,6 +723,27 @@ fn the_stream_ends_when_inputplumber_restarts() -> anyhow::Result<()> {
 }
 
 #[test]
+fn signals_sent_before_the_device_listing_do_not_announce_the_controllers_again()
+-> anyhow::Result<()> {
+    let mut rig = Rig::start(2)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1), (1, 2)])?;
+    let writes = rig.plumber.mode_writes(0).len();
+
+    rig.plumber.restart_holding_listing()?;
+    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.reannounce_device(0)?;
+    rig.plumber.reannounce_device(1)?;
+    rig.plumber.release_listing();
+
+    wait_players(&mut shell, &[(2, 1), (3, 2)])?;
+    rig.plumber.wait_writes(0, writes + 1)?;
+    bridge_round_trip(&rig, &mut shell, 0)?;
+    assert_eq!(players(&shell.state.shell_events), [(2, 1), (3, 2)]);
+    Ok(())
+}
+
+#[test]
 fn the_stream_ends_when_the_shell_destroys_its_object() -> anyhow::Result<()> {
     let rig = Rig::start(1)?;
     let mut shell = rig.shell()?;
@@ -814,8 +835,47 @@ fn the_order_asked_for_during_a_stream_is_written_when_it_ends() -> anyhow::Resu
     Ok(())
 }
 
+/// Waits for a report of the stream's target, sent as often as it takes for
+/// the compositor to know the target's capabilities.
+fn wait_for_report(shell: &mut Client, rig: &Rig, button: Button) -> anyhow::Result<()> {
+    let held = report(&[button], &[]);
+    shell.wait_for_retrying(
+        "the report of the new target",
+        REPORT_RETRY,
+        || rig.plumber.emit_report(0, &held),
+        |state| {
+            state.input_events.contains(&InputEvent::Button {
+                button,
+                pressed: true,
+            })
+        },
+    )?;
+    ensure!(
+        !shell.state.input_events.contains(&InputEvent::Ended),
+        "the stream ended: {:?}",
+        shell.state.input_events
+    );
+    Ok(())
+}
+
+/// Ends the stream and checks that no debug target is left, listed by a
+/// device or not.
+fn end_stream_leaving_nothing(shell: &mut Client, rig: &Rig) -> anyhow::Result<()> {
+    shell.destroy_input()?;
+    rig.plumber.wait_no_debug_targets()?;
+    ensure!(
+        rig.plumber
+            .target_devices(0)
+            .iter()
+            .all(|target| !target.contains("/debug")),
+        "a device lists a stopped debug target: {:?}",
+        rig.plumber.target_devices(0)
+    );
+    Ok(())
+}
+
 #[test]
-fn the_stream_follows_the_debug_target_a_reorder_creates_again() -> anyhow::Result<()> {
+fn the_stream_survives_a_reorder() -> anyhow::Result<()> {
     let rig = Rig::start(2)?;
     rig.plumber.wait_order(&[0, 1])?;
     let mut shell = rig.shell()?;
@@ -832,30 +892,12 @@ fn the_stream_follows_the_debug_target_a_reorder_creates_again() -> anyhow::Resu
         "the debug target was not created again"
     );
 
-    let held = report(&[Button::East], &[(Axis::RightX, 1.0)]);
-    shell.wait_for_retrying(
-        "the report of the new target",
-        REPORT_RETRY,
-        || rig.plumber.emit_report(0, &held),
-        |state| {
-            state.input_events.contains(&InputEvent::Button {
-                button: Button::East,
-                pressed: true,
-            })
-        },
-    )?;
-    ensure!(
-        !shell.state.input_events.contains(&InputEvent::Ended),
-        "the stream ended: {:?}",
-        shell.state.input_events
-    );
-
-    shell.destroy_input()?;
-    rig.plumber.wait_no_debug_targets()
+    wait_for_report(&mut shell, &rig, Button::East)?;
+    end_stream_leaving_nothing(&mut shell, &rig)
 }
 
 #[test]
-fn a_stream_started_while_its_device_is_suspended_gets_a_new_debug_target() -> anyhow::Result<()> {
+fn the_stream_survives_a_resume_that_stops_its_target() -> anyhow::Result<()> {
     let rig = Rig::start(2)?;
     rig.plumber.wait_order(&[0, 1])?;
     let mut shell = rig.shell()?;
@@ -867,12 +909,6 @@ fn a_stream_started_while_its_device_is_suspended_gets_a_new_debug_target() -> a
     shell.roundtrip()?;
     rig.plumber.wait_debug_target(0)?;
     let first = rig.plumber.debug_targets_of(0);
-    assert!(
-        rig.plumber
-            .target_devices(0)
-            .iter()
-            .any(|target| first.contains(target))
-    );
 
     rig.plumber.release_resume();
     rig.plumber.wait_order(&[1, 0])?;
@@ -882,25 +918,30 @@ fn a_stream_started_while_its_device_is_suspended_gets_a_new_debug_target() -> a
         "the debug target of the suspension was not replaced"
     );
 
-    let held = report(&[Button::South], &[]);
-    shell.wait_for_retrying(
-        "the report of the new target",
-        REPORT_RETRY,
-        || rig.plumber.emit_report(0, &held),
-        |state| {
-            state.input_events.contains(&InputEvent::Button {
-                button: Button::South,
-                pressed: true,
-            })
-        },
-    )?;
-    ensure!(
-        !shell.state.input_events.contains(&InputEvent::Ended),
-        "the stream ended: {:?}",
-        shell.state.input_events
-    );
-    shell.destroy_input()?;
-    rig.plumber.wait_no_debug_targets()
+    wait_for_report(&mut shell, &rig, Button::South)?;
+    end_stream_leaving_nothing(&mut shell, &rig)
+}
+
+#[test]
+fn a_replacement_attached_during_a_suspension_leaves_no_second_debug_target() -> anyhow::Result<()>
+{
+    let rig = Rig::start(2)?;
+    rig.plumber.wait_order(&[0, 1])?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+    let first = rig.plumber.debug_targets_of(0);
+
+    rig.plumber.hold_resume();
+    rig.plumber.write_order(&[1, 0])?;
+    rig.plumber.wait_suspended(0)?;
+    rig.plumber.wait_replaced_debug_target(0, &first)?;
+    rig.plumber.release_resume();
+    rig.plumber.wait_order(&[1, 0])?;
+
+    wait_for_report(&mut shell, &rig, Button::West)?;
+    end_stream_leaving_nothing(&mut shell, &rig)
 }
 
 #[test]

@@ -1,16 +1,20 @@
 //! A private system bus and a fake InputPlumber serving it.
 //!
 //! The fake implements the part of InputPlumber's D-Bus API the compositor
-//! uses (ADR 0011, 0021), as `src/` of InputPlumber 0.86.1 behaves:
+//! uses (ADR 0011, 0021), as `src/` of InputPlumber 0.86.1 behaves, except
+//! for one pinned fix:
 //!
 //! - its bus name, an object manager, and composite devices with a writable
 //!   `InterceptMode` and the `TargetDevices` they list, which InputPlumber
 //!   never announces as changed; a gamepad target is a separate object with
-//!   `org.shadowblip.Input.Gamepad`, which exists before it is attached
-//!   (a resumed device attaches its targets at once, as InputPlumber does
-//!   within the time its read of `TargetDevices` takes: unverified), and a
-//!   target the manager stops stays listed until the device is suspended or
-//!   its targets are set again;
+//!   `org.shadowblip.Input.Gamepad`, which exists before it is attached;
+//! - `StopTargetDevice` drops the target from its composite device, so that
+//!   `TargetDevices` no longer lists it and the device's next suspension
+//!   works. This is the behaviour of the InputPlumber Hearth pins in its
+//!   image, not of 0.86.1, which leaves the dead target in the device's maps
+//!   and fails the next suspension (ADR 0021). The manager answers the stop
+//!   before the object leaves the bus, as the object goes with the target's
+//!   task;
 //! - D-Bus targets emitting `InputEvent`;
 //! - the manager's `GamepadOrder`. The manager keeps an internal list: it
 //!   appends a device when a gamepad target is attached to a device the list
@@ -90,6 +94,10 @@ const RESUME_STEP: Duration = Duration::from_millis(10);
 const STOP_STEP: Duration = Duration::from_millis(20);
 /// How long the manager takes to stop a target and answer.
 const STOP_REPLY_DELAY: Duration = Duration::from_millis(40);
+/// How long the object of a stopped target stays on the bus after the answer.
+const OBJECT_REMOVAL_DELAY: Duration = Duration::from_millis(20);
+/// Pause between the creation of a target and its attachment.
+const ATTACH_STEP: Duration = Duration::from_millis(5);
 
 /// A `dbus-daemon` standing in for the system bus, stopped when dropped.
 pub struct SystemBus {
@@ -213,6 +221,11 @@ struct State {
     order_property: Vec<String>,
     /// Whether the resumption of suspended devices waits.
     resume_held: bool,
+    /// Whether the reply to the device listing waits, in the read of the
+    /// first device's source devices.
+    listing_held: bool,
+    /// Whether a listing waits for its release.
+    listing_blocked: bool,
     /// Every order written to `GamepadOrder`, oldest first, with the
     /// devices it names.
     order_writes: Vec<Vec<u32>>,
@@ -241,6 +254,18 @@ struct Shared {
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Blocks while the listing is held, as the reply to a listing is built.
+    fn pass_listing_hold(&self) {
+        if !self.lock().listing_held {
+            return;
+        }
+        self.lock().listing_blocked = true;
+        while self.lock().listing_held {
+            thread::sleep(POLL);
+        }
+        self.lock().listing_blocked = false;
     }
 }
 
@@ -273,6 +298,7 @@ impl CompositeDevice {
 
     #[zbus(property)]
     fn source_device_paths(&self) -> Vec<String> {
+        self.shared.pass_listing_hold();
         Vec::new()
     }
 
@@ -414,7 +440,7 @@ impl Manager {
     async fn stop_target_device(
         &self,
         target: String,
-        #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(connection)] connection: &zbus::Connection,
     ) -> fdo::Result<()> {
         async_io::Timer::after(STOP_REPLY_DELAY).await;
         {
@@ -422,8 +448,20 @@ impl Manager {
             if state.debug_targets.remove(&target).is_none() {
                 return Err(fdo::Error::InvalidArgs(format!("no target {target}")));
             }
+            for targets in state.targets.values_mut() {
+                targets.attached.retain(|attached| *attached != target);
+            }
         }
-        server.remove::<DebugObject, _>(target.as_str()).await?;
+        let connection = zbus::blocking::Connection::from(connection.clone());
+        thread::spawn(move || {
+            thread::sleep(OBJECT_REMOVAL_DELAY);
+            if let Err(error) = connection
+                .object_server()
+                .remove::<DebugObject, _>(target.as_str())
+            {
+                eprintln!("the fake InputPlumber cannot remove {target}: {error}");
+            }
+        });
         Ok(())
     }
 }
@@ -666,16 +704,12 @@ fn resume(connection: &Connection, shared: &Shared, device: u32) -> anyhow::Resu
     for target in &attached {
         remove_target(connection, shared, target)?;
     }
-    // The attachment follows the creation at once: a read of `TargetDevices`
-    // that follows the signal of the creation lists the target.
-    let changed = {
-        let mut state = shared.lock();
-        let path = new_gamepad(&mut state, device);
-        connection
-            .object_server()
-            .at(path.as_str(), GamepadTarget)?;
-        list_gamepad(&mut state, device, path)?
-    };
+    let path = new_gamepad(&mut shared.lock(), device);
+    connection
+        .object_server()
+        .at(path.as_str(), GamepadTarget)?;
+    thread::sleep(ATTACH_STEP);
+    let changed = list_gamepad(&mut shared.lock(), device, path)?;
     if let Some(order) = changed {
         announce_gamepad_order(connection, order)?;
     }
@@ -696,6 +730,7 @@ fn resume(connection: &Connection, shared: &Shared, device: u32) -> anyhow::Resu
                     shared: shared.clone(),
                 },
             )?;
+            thread::sleep(ATTACH_STEP);
             attach_debug_target(connection, shared, &path, device)?;
         }
     }
@@ -736,11 +771,13 @@ impl FakeInputPlumber {
             next_index: 0,
             shared: Shared::default(),
         };
-        fake.connect()?;
+        fake.connect(false)?;
         Ok(fake)
     }
 
-    fn connect(&mut self) -> anyhow::Result<()> {
+    /// Serves the devices and takes the bus name; the listing waits for
+    /// [`FakeInputPlumber::release_listing`] if `hold_listing`.
+    fn connect(&mut self, hold_listing: bool) -> anyhow::Result<()> {
         let connection = Builder::address(self.address.as_str())?
             .serve_at(MANAGER_PATH, ObjectManager)?
             .serve_at(
@@ -753,6 +790,7 @@ impl FakeInputPlumber {
         for &index in &self.devices {
             serve_device(&connection, index, &self.shared)?;
         }
+        self.shared.lock().listing_held = hold_listing;
         connection.request_name(BUS_NAME)?;
         self.connection = Some(connection);
         Ok(())
@@ -1027,6 +1065,24 @@ impl FakeInputPlumber {
         )
     }
 
+    /// Waits until a debug target that is not one of `replaced` is attached
+    /// to the controller.
+    pub fn wait_replaced_debug_target(
+        &self,
+        index: u32,
+        replaced: &[String],
+    ) -> anyhow::Result<()> {
+        self.wait_until(
+            |state| {
+                state
+                    .debug_targets
+                    .iter()
+                    .any(|(path, target)| target.device == Some(index) && !replaced.contains(path))
+            },
+            &format!("a new debug target on controller {index}"),
+        )
+    }
+
     /// Waits until a debug target is attached to the controller.
     pub fn wait_debug_target(&self, index: u32) -> anyhow::Result<()> {
         self.wait_until(
@@ -1174,6 +1230,32 @@ impl FakeInputPlumber {
     /// service restarts. The new instance has a new unique bus name, its
     /// controllers start in mode `0` again, and no debug target survives.
     pub fn restart(&mut self) -> anyhow::Result<()> {
+        self.stop();
+        self.connect(false)
+    }
+
+    /// Like [`FakeInputPlumber::restart`], but the reply to the first device
+    /// listing waits for [`FakeInputPlumber::release_listing`], so that a
+    /// scenario sends signals before it, as the signals of the devices
+    /// InputPlumber creates after taking its bus name are.
+    pub fn restart_holding_listing(&mut self) -> anyhow::Result<()> {
+        self.stop();
+        self.connect(true)
+    }
+
+    /// Waits until a listing waits for its release.
+    pub fn wait_listing_blocked(&self) -> anyhow::Result<()> {
+        self.wait_until(|state| state.listing_blocked, "a device listing to wait")
+    }
+
+    /// Lets the held listing be answered.
+    pub fn release_listing(&self) {
+        self.shared.lock().listing_held = false;
+    }
+
+    /// Drops the connection: the controllers go back to mode `0` and no debug
+    /// target survives.
+    fn stop(&mut self) {
         self.connection = None;
         {
             let mut state = self.shared.lock();
@@ -1185,7 +1267,6 @@ impl FakeInputPlumber {
                 targets.attached.retain(|target| !target.contains("/debug"));
             }
         }
-        self.connect()
     }
 }
 

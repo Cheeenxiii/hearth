@@ -32,7 +32,8 @@ const INPUT_BUS_ATTRIBUTE: &str = "id/bustype";
 const BUS_USB: u16 = 0x03;
 const BUS_BLUETOOTH: u16 = 0x05;
 /// The buses a console's own controls sit on: no connector leads to them.
-const BUILT_IN_BUSES: [u16; 6] = [
+const BUILT_IN_BUSES: [u16; 7] = [
+    0x11, // i8042, the keyboard controller
     0x18, // I2C
     0x19, // host
     0x1c, // SPI
@@ -164,12 +165,16 @@ fn driver_device<N: Node>(chain: &[N]) -> String {
         .unwrap_or_default()
 }
 
+/// Reads a bus number written in hexadecimal.
+fn hexadecimal(value: &OsStr) -> Option<u16> {
+    u16::from_str_radix(value.to_str()?.trim(), 16).ok()
+}
+
 /// The bus a source device is attached to: that of its input device, or
 /// the one a HID device's `HID_ID` starts with, which also covers hidraw
 /// nodes and devices created through uhid, such as Bluetooth ones.
 fn bus<N: Node>(chain: &[N]) -> Option<u16> {
     chain.iter().find_map(|node| {
-        let hexadecimal = |value: &OsStr| u16::from_str_radix(value.to_str()?.trim(), 16).ok();
         node.attribute(INPUT_BUS_ATTRIBUTE)
             .and_then(hexadecimal)
             .or_else(|| {
@@ -470,7 +475,7 @@ mod tests {
 
     #[test]
     fn a_controller_on_an_internal_bus_is_built_in() {
-        for bus in ["0018", "0019", "001c", "001d", "001f", "0020"] {
+        for bus in ["0011", "0018", "0019", "001c", "001d", "001f", "0020"] {
             let input =
                 vec![TestNode::new("input", "/sys/test/input0").attribute("id/bustype", bus)];
             assert_eq!(
