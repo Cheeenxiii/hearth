@@ -41,7 +41,7 @@ One full-screen moment sits outside the frame because nothing else is on screen:
 
 - One template per screen; a screen never mixes two.
 - A template's regions are filled with the components of [design-system.md](design-system.md#components) only.
-- Centred elements are exactly the boot scene, the failure screen, the T1 system row and the jump letter; everything else is start-aligned (right-aligned in right-to-left languages). Dialogs sit at the centre of the output (over an open panel, at the centre of the area right of the panel: x = (`overlayPanelWidth` + W) / 2), and notices at its top right, both with start-aligned text.
+- Centred elements are exactly the boot scene, the failure screen, the T1 system row and the jump letter; everything else is start-aligned (right-aligned in right-to-left languages). Dialogs sit at the centre of the area that an open panel does not cover: the centre of the output with no panel open, x = (`overlayPanelWidth` + W) / 2 over a left panel (game options, sort and filter), x = (W − `overlayPanelWidth`) / 2 over the HOME menu. Notices sit at the top right of the output. Both have start-aligned text.
 - A greyed row or button ([Unavailable elements](navigation.md#within-a-screen)) has its label in `textDisabled` and a line in `textSecondary` beside or beneath it that says why. A choice held by a pending power request has no such line ([Power requests](navigation.md#system-events)).
 - Which layer shows focus is decided in [navigation.md](navigation.md#layers).
 - Lists, grids and shelves never wrap focus; edges are the template's edges.

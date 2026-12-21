@@ -118,6 +118,7 @@ target = "Level indicator"
 event = "secondary-output"
 phases = ["shell"]
 target = "Companion"
+effect = "a secondary output is enabled"
 
 [[global_event]]
 event = "display-changed"
@@ -2501,6 +2502,6 @@ spec = "multi-screen.md"
 entry.fresh = "none"
 entry.return = "none"
 [[node.action]]
-button = "event:output-disconnected"
-effect = "the companion's toplevel is destroyed"
+button = "event:secondary-output-off"
+effect = "the output is disabled or disconnected: the companion's toplevel is destroyed"
 hint = ""

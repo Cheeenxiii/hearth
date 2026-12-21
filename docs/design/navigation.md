@@ -143,7 +143,7 @@ A system event applies to every node of its phases under one rule; no screen lis
 | Update ready or stopped, the update stage not on the stack | Shell | Notice, and the status on Settings > System > System update ([lifecycle.md](lifecycle.md#update)) | Its duration |
 | Any other event with a notice | Shell, first boot, installer | Notice ([feedback.md](feedback.md#notice-rules)) | Its duration |
 | Volume or brightness key (not while the HOME menu is open) | Shell, first boot, installer | Level indicator ([feedback.md](feedback.md#level-indicator)) | 1.5 s after the last change |
-| Secondary output connected | Shell | Companion, on that output ([multi-screen.md](multi-screen.md)) | The output disconnects |
+| Secondary output enabled | Shell | Companion, on that output ([multi-screen.md](multi-screen.md)) | The output is disabled or disconnected |
 | A display connects or disconnects, or the lid changes which display shows the picture, and the picture moves | Shell, first boot, installer | Notice "Now showing on <display name>"; the mode applies with no dialog and no pause ([multi-screen.md](multi-screen.md#hotplug)) | Its duration |
 
 The long press of the power key is logind's and powers off from any state ([lifecycle.md](lifecycle.md#power-off-and-restart)).
@@ -307,7 +307,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `other-game-suspended` | Another game than that one is suspended |
 | `playing` | The node is Playing: a game is in the foreground |
 | `two-screens-one-output` | Both screens of the open two-screen game share one output |
-| `backlight` | The primary output has a backlight |
+| `backlight` | An enabled built-in panel has a backlight |
 | `battery-low` | The battery is under the action's threshold and not charging |
 | `several-drives` | More than one drive is offered: internal drives in the installer, USB drives in Import (after a removal, the drives left) |
 | `section-has-focusable-row` | The focused section of the Settings navigation column has a focusable row |
@@ -329,7 +329,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `no-games` | The console holds no game |
 | `orphan-saves` | A save belongs to no game on the console (Settings > Storage > Saves without a game) |
 | `more-than-row` | The console holds more games than the recent row shows ([Home](experience.md#home)) |
-| `request-pending` | A power request of this dialog waits for logind's answer: logind has neither refused it nor started it ([Power requests](#system-events)) |
+| `request-pending` | A power request of this node waits for logind's answer: logind has neither refused it nor started it ([Power requests](#system-events)) |
 | `screen-choice` | At least one external display is connected, the device has a built-in panel and its lid is not closed: the player can choose the display mode, which applies to the most recently connected external display ([multi-screen.md](multi-screen.md#display-modes)) |
 | `connecting` | The device of the focused row is connecting ([feedback.md](feedback.md#bluetooth-pairing)) |
 
