@@ -213,7 +213,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                         Ok(exit) => Input::GameExited(exit),
                         Err(error) => {
                             error!(%error, "lost track of the game unit");
-                            self.stop_lost().await;
+                            self.end_lost().await;
                             Input::GameLost
                         }
                     };
@@ -323,15 +323,26 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    /// Stops the game whose end can no longer be watched, so that it does
-    /// not run on unseen once forgotten.
-    async fn stop_lost(&self) {
+    /// Ends the game whose end can no longer be watched, so that it does not
+    /// run on unseen once forgotten: a unit that cannot be stopped is killed.
+    async fn end_lost(&self) {
         let Some(game) = &self.current else {
             return;
         };
-        match game.stop().await {
-            Ok(exit) => info!(unit = %game.unit(), ?exit, "stopped the game lost track of"),
-            Err(error) => error!(unit = %game.unit(), %error, "cannot stop the game lost track of"),
+        let unit = game.unit();
+        let ended = match game.stop().await {
+            Ok(exit) => Ok(exit),
+            Err(error) => {
+                error!(%unit, %error, "cannot stop the game lost track of");
+                match game.kill().await {
+                    Ok(()) => game.ended().await,
+                    Err(error) => Err(error),
+                }
+            }
+        };
+        match ended {
+            Ok(exit) => info!(%unit, ?exit, "ended the game lost track of"),
+            Err(error) => error!(%unit, %error, "cannot kill the game lost track of"),
         }
     }
 
@@ -370,7 +381,6 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// that cannot write its save does. That end is reported like any other.
     async fn pause(&mut self) -> bool {
         let Some(game) = &self.current else {
-            (self.report)(Input::GameEffectFailed);
             return false;
         };
         match game.pause().await {
@@ -396,7 +406,6 @@ impl<R: Fn(Input)> Supervisor<R> {
 
     async fn resume(&mut self) {
         let Some(game) = &self.current else {
-            (self.report)(Input::GameEffectFailed);
             return;
         };
         match game.resume().await {
