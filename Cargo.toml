@@ -29,8 +29,11 @@ unsafe_code = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
-# A panic aborts, so the service manager records a core dump.
+# A panic aborts, so the service manager records a core dump. Full debug
+# info of the whole workspace, Qt bindings included, outgrows a CI runner's
+# disk; line tables keep backtraces readable.
 [profile.dev]
+debug = "line-tables-only"
 panic = "abort"
 
 [profile.release]

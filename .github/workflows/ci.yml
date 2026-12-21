@@ -33,10 +33,6 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      # Full debug info of the whole workspace, Qt and its bindings included,
-      # outgrows the runner's disk; line tables keep backtraces readable.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - name: Install system libraries
@@ -54,7 +50,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: "6.8.*"
+          version: "6.8.3"
           host: linux
           target: desktop
           arch: linux_gcc_64
