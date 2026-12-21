@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
@@ -48,23 +48,23 @@ impl Journal {
         self.wait_for(identifier, message, None, timeout)
     }
 
-    /// Waits for the next entry that `identifier` logged with exactly `message`
-    /// at `since` or later.
-    pub fn wait_since(
+    /// Waits for the next entry that `identifier` logged with exactly `message` and the
+    /// field `name` set to `value`.
+    pub fn wait_with(
         &mut self,
         identifier: &str,
         message: &str,
-        since: SystemTime,
+        (name, value): (&str, &str),
         timeout: Duration,
     ) -> Result<Entry> {
-        self.wait_for(identifier, message, Some(since), timeout)
+        self.wait_for(identifier, message, Some((name, value)), timeout)
     }
 
     fn wait_for(
         &mut self,
         identifier: &str,
         message: &str,
-        since: Option<SystemTime>,
+        with: Option<(&str, &str)>,
         timeout: Duration,
     ) -> Result<Entry> {
         let deadline = Instant::now() + timeout;
@@ -75,7 +75,7 @@ impl Journal {
                     let entry = entry?;
                     if field(&entry, "SYSLOG_IDENTIFIER") == Some(identifier)
                         && field(&entry, "MESSAGE") == Some(message)
-                        && since.is_none_or(|since| logged_at(&entry) >= Some(since))
+                        && with.is_none_or(|(name, value)| field(&entry, name) == Some(value))
                     {
                         return Ok(entry);
                     }
@@ -98,12 +98,6 @@ impl Drop for Journal {
 
 pub fn field<'a>(entry: &'a Entry, name: &str) -> Option<&'a str> {
     entry.get(name).map(String::as_str)
-}
-
-/// When the entry was logged, from `__REALTIME_TIMESTAMP` in microseconds.
-fn logged_at(entry: &Entry) -> Option<SystemTime> {
-    let micros = field(entry, "__REALTIME_TIMESTAMP")?.parse().ok()?;
-    SystemTime::UNIX_EPOCH.checked_add(Duration::from_micros(micros))
 }
 
 /// The text fields of one line of `journalctl --output=json`; fields that are
@@ -133,16 +127,6 @@ mod tests {
         assert_eq!(field(&entry, "MESSAGE"), Some("home shown"));
         assert_eq!(field(&entry, "SYSLOG_IDENTIFIER"), Some("hearth-shell"));
         assert_eq!(field(&entry, "RAW"), None);
-        Ok(())
-    }
-
-    #[test]
-    fn reads_when_an_entry_was_logged() -> Result<()> {
-        let entry = parse(r#"{"__REALTIME_TIMESTAMP":"1766300000000001"}"#)?;
-        assert_eq!(
-            logged_at(&entry),
-            Some(SystemTime::UNIX_EPOCH + Duration::from_micros(1_766_300_000_000_001))
-        );
         Ok(())
     }
 

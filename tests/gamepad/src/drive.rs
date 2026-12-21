@@ -2,7 +2,7 @@
 //! for what the shell and the game host log before each next press.
 
 use std::process::Command;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
@@ -13,6 +13,11 @@ use crate::recording::Recording;
 const SHELL: &str = "hearth-shell";
 const ENGINE: &str = "hearth-emu";
 const COMPOSITOR: &str = "hearth-compositor";
+
+/// The name InputPlumber gives the gamepad, which the compositor logs as the `name`
+/// field of the controller it registers; another controller, such as a handheld's own,
+/// may register at the same time.
+const GAMEPAD_NAME: (&str, &str) = ("F_NAME", "Microsoft X-Box 360 pad");
 
 /// Waits from power on, on an emulated machine without hardware acceleration.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
@@ -30,9 +35,13 @@ impl Driver {
     pub fn start() -> Result<Self> {
         let mut journal = Journal::follow()?;
         journal.wait(SHELL, "home shown", BOOT_TIMEOUT)?;
-        let plugged = SystemTime::now();
         let controller = Controller::connect()?;
-        journal.wait_since(COMPOSITOR, "controller registered", plugged, STEP_TIMEOUT)?;
+        journal.wait_with(
+            COMPOSITOR,
+            "controller registered",
+            GAMEPAD_NAME,
+            STEP_TIMEOUT,
+        )?;
         Ok(Self {
             controller,
             journal,

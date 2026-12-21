@@ -130,6 +130,10 @@ impl RuntimePaths {
     }
 }
 
+/// journald's socket for structured entries, through which the engine logs once
+/// `JOURNAL_STREAM` tells it that its output goes to the journal; `/run` is emptied.
+const JOURNAL_SOCKET: &str = "/run/systemd/journal/socket";
+
 /// Directories the sandbox mounts its own file systems over.
 const SANDBOX_MOUNTS: [&str; 4] = ["/run", "/dev", "/proc", "/sys"];
 
@@ -233,6 +237,7 @@ impl UnitPlan<'_> {
                     bind(self.save_dir),
                     bind(&wayland_socket),
                     bind(&self.paths.notify_socket()),
+                    bind_optional(JOURNAL_SOCKET),
                     bind(&self.paths.unit_dir(self.unit)),
                     bind(&self.paths.engine_cache_dir(self.engine)),
                     bind_optional(&self.paths.pipewire_socket()),
@@ -535,6 +540,13 @@ mod tests {
         ] {
             assert!(binds.contains(&bind(&expected)), "{expected} not bound");
         }
+        let journal = Variant::from((
+            JOURNAL_SOCKET.to_owned(),
+            JOURNAL_SOCKET.to_owned(),
+            true,
+            MS_REC,
+        ));
+        assert!(binds.contains(&journal), "the journal socket is not bound");
         Ok(())
     }
 
