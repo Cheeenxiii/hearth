@@ -209,7 +209,11 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
     let mut cmdline =
         format!("console=ttyS0 systemd.show_status=true systemd.wants={RESULTS_SERVICE}");
     match scenario {
-        Scenario::InitrdFailure | Scenario::SystemFailure => {
+        // The initrd reads only `rd.` options for its own units.
+        Scenario::InitrdFailure => {
+            let _ = write!(cmdline, " rd.systemd.wants={FAILURE_SERVICE}");
+        }
+        Scenario::SystemFailure => {
             let _ = write!(cmdline, " systemd.wants={FAILURE_SERVICE}");
         }
         Scenario::Games => {
@@ -292,12 +296,14 @@ mod tests {
     #[test]
     fn kernel_cmdline_makes_boot_fail_only_in_failure_scenarios() {
         let outputs = [parse("Virtual-1=1920x1080")];
-        for scenario in [Scenario::InitrdFailure, Scenario::SystemFailure] {
-            assert!(
-                kernel_cmdline(scenario, &outputs)
-                    .contains(" systemd.wants=hearth-vm-failure.service")
-            );
-        }
+        assert!(
+            kernel_cmdline(Scenario::InitrdFailure, &outputs)
+                .contains(" rd.systemd.wants=hearth-vm-failure.service")
+        );
+        assert!(
+            kernel_cmdline(Scenario::SystemFailure, &outputs)
+                .contains(" systemd.wants=hearth-vm-failure.service")
+        );
         for scenario in [Scenario::Boot, Scenario::Crash, Scenario::Games] {
             let cmdline = kernel_cmdline(scenario, &outputs);
             assert!(!cmdline.contains("failure"), "{cmdline}");
