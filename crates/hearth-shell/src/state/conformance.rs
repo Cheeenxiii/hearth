@@ -614,6 +614,9 @@ impl Expect<'_> {
         }
         for (on, expected) in &named {
             let shown = view.elements.iter().any(|element| element.id == *on);
+            if shown && GAPS.contains(&(view.node, on)) {
+                return Err(format!("the shell shows `{on}`: it is not a gap any more"));
+            }
             if shown != *expected {
                 let (does, should) = if shown {
                     ("shows", "does not")

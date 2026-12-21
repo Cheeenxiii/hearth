@@ -10,9 +10,9 @@
 //! A kill is answered by the game's exit alone.
 //! A stop that finds no game is not answered: the game already ended by
 //! itself, and that exit was reported. A game whose end can no longer be
-//! watched is stopped if it can be, then reported as `GameLost`. A game's
-//! end is preceded by `Played`, its record in the library, once its session
-//! is recorded.
+//! watched is stopped, or killed if it cannot be, then reported as
+//! `GameLost`. A game's end is preceded by `Played`, its record in the
+//! library, once its session is recorded.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -342,7 +342,9 @@ impl<R: Fn(Input)> Supervisor<R> {
         };
         match ended {
             Ok(exit) => info!(%unit, ?exit, "ended the game lost track of"),
-            Err(error) => error!(%unit, %error, "cannot kill the game lost track of"),
+            Err(error) => {
+                error!(%unit, %error, "cannot tell whether the game lost track of has ended")
+            }
         }
     }
 

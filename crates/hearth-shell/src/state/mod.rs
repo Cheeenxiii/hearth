@@ -159,8 +159,8 @@ pub enum Input {
     GameStopFailed,
     /// The game ended, by itself or after `StopGame`.
     GameExited(Exit),
-    /// The supervisor can no longer watch the game unit; it tried to stop
-    /// it.
+    /// The supervisor can no longer watch the game unit, which it stopped
+    /// or killed.
     GameLost,
     /// logind's `PrepareForSleep(true)`: the system is about to suspend.
     GoingToSleep,
