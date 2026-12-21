@@ -11,7 +11,7 @@ use crate::input::{Gamepads, Motor};
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
-use crate::video::{Picture, PictureSettings, Screen, Window};
+use crate::video::{Picture, PictureSettings, Window};
 use crate::wayland::{Event, Wayland};
 
 /// How the process ends; the statuses of `protocols/engine-manifest.md`.
@@ -153,8 +153,9 @@ pub struct App {
     exit: Option<Exit>,
     publisher: Publisher,
     placement: Placement,
-    /// The output the compositor placed the game on, until it is handled.
-    entered: Option<Screen>,
+    /// The compositor placed the game on an output, and the game has not
+    /// been started on it yet.
+    entered: bool,
 }
 
 /// Whether the compositor has placed the game on an output. A game that
@@ -201,7 +202,7 @@ impl App {
             exit: None,
             publisher,
             placement: Placement::Placed,
-            entered: None,
+            entered: false,
         }
     }
 
@@ -243,24 +244,25 @@ impl App {
 
     /// Acts on what the compositor said.
     fn handle_wayland_events(&mut self) {
-        // Taken out so that handling an event can borrow the whole host;
-        // put back to keep its allocation.
-        let mut events = std::mem::take(&mut self.wayland.events);
-        for event in events.drain() {
+        while let Some(event) = self.wayland.events.pop() {
             match event {
                 Event::Size(width, height) => self.host.window.request_size(width, height),
                 Event::Configure(serial) => match self.host.window.configure(serial) {
                     Ok(()) => self.redraw_when_paused(),
                     Err(error) => tracing::error!("cannot resize the game: {error:#}"),
                 },
-                Event::Entered(screen) => self.entered = Some(screen),
+                Event::ScreenChanged(_) => match self.placement {
+                    Placement::Waiting { .. } => self.entered = true,
+                    // Drawn on the new screen with the next frame; a paused
+                    // game has none coming.
+                    Placement::Placed => self.redraw_when_paused(),
+                },
                 Event::FrameDone => {
                     self.callback_pending = false;
                     self.display_frame();
                 }
             }
         }
-        self.wayland.events = events;
     }
 
     /// Reads and handles what the compositor sent.
@@ -288,11 +290,11 @@ impl App {
     /// it, and runs `ready`.
     pub fn start(&mut self, ready: impl FnOnce() + 'static) {
         if self.host.window.settings().picture == Picture::Original {
-            self.present(false);
             self.placement = Placement::Waiting {
                 ready: Box::new(ready),
                 held: Vec::new(),
             };
+            self.present(false);
             tracing::info!("waiting for the compositor to place the game");
             // EGL may have read the answer while the buffer was presented.
             self.after_dispatch();
@@ -306,10 +308,10 @@ impl App {
         }
     }
 
-    /// The compositor placed the game on `screen`: settles the rendering,
-    /// shows the first frame, reports the game ready and serves the requests
+    /// The compositor placed the game on an output: shows the first frame,
+    /// settled on that output, reports the game ready and serves the requests
     /// that waited.
-    fn placed(&mut self, screen: Screen) {
+    fn placed(&mut self) {
         let Placement::Waiting { ready, held } =
             std::mem::replace(&mut self.placement, Placement::Placed)
         else {
@@ -321,7 +323,6 @@ impl App {
         self.running_since = Some(Instant::now());
         // The first frame gives the settlement the picture to measure.
         self.emulate();
-        self.host.window.settle(screen);
         self.present(true);
         if self.exit.is_some() {
             return;
@@ -338,8 +339,8 @@ impl App {
     pub fn after_dispatch(&mut self) {
         self.dispatch_wayland();
         // Outside the handling of the events, which holds them taken out.
-        if let Some(screen) = self.entered.take() {
-            self.placed(screen);
+        if std::mem::take(&mut self.entered) {
+            self.placed();
             self.dispatch_wayland();
         }
         if let Err(error) = self.wayland.flush() {
@@ -521,9 +522,6 @@ impl App {
         let mut settings = self.host.window.settings();
         change(&mut settings);
         self.host.window.set_settings(settings);
-        if settings.picture == Picture::Original {
-            self.host.window.settle(self.wayland.events.screen());
-        }
         self.present_again();
     }
 
@@ -543,7 +541,17 @@ impl App {
         self.present(paced);
     }
 
+    /// Draws the latest frame and commits it. A placed game with "Original
+    /// screen" first settles it on the screen it is shown on now, which does
+    /// nothing while that is the screen it settled on: a game moved to
+    /// another output is settled again at its next frame, whatever order the
+    /// compositor told it in.
     fn present(&mut self, paced: bool) {
+        if matches!(self.placement, Placement::Placed)
+            && self.host.window.settings().picture == Picture::Original
+        {
+            self.host.window.settle(self.wayland.events.screen());
+        }
         match self.host.window.present(&self.wayland.handle(), paced) {
             Ok(()) => self.callback_pending |= paced,
             Err(error) => {

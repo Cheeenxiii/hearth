@@ -919,7 +919,8 @@ fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<(
 }
 
 #[test]
-fn the_screen_and_its_level_are_settled_once_for_the_life_of_the_game() -> anyhow::Result<()> {
+fn the_screen_is_settled_at_placement_and_again_only_when_its_inputs_change() -> anyhow::Result<()>
+{
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
     let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
@@ -964,12 +965,133 @@ fn the_screen_and_its_level_are_settled_once_for_the_life_of_the_game() -> anyho
             session.capture_until(shows_a_plain_picture)?;
         }
     }
-    client.set_fill_screen(true)?;
-    session.capture_until(has_scanlines)?;
+    // Changing between pictures changes none of what the screen depends on.
     ensure!(
         settled_states(&game)? == first,
         "{:?}",
         settled_states(&game)?
+    );
+    // A bigger picture on the same output is settled again.
+    client.set_fill_screen(true)?;
+    session.capture_until(has_scanlines)?;
+    let filled = settled_states(&game)?;
+    ensure!(
+        filled.len() == 2
+            && filled[0] == first[0]
+            && filled[1].screen == first[0].screen
+            && filled[1].built_in_panel
+            && filled[1].subpixel == first[0].subpixel,
+        "{filled:?}"
+    );
+    Ok(())
+}
+
+// Display switching: the game follows the primary output the shell chooses,
+// from the built-in panel to an external display and back, and is settled
+// again on each, without being paused.
+const EXTERNAL: &str = "HDMI-A-1";
+const EXTERNAL_SPEC: &str = "HDMI-A-1:1920x960";
+/// The 240x160 picture on the external output: 6x, centred.
+const EXTERNAL_LEFT: u32 = 240;
+const EXTERNAL_SCALE: u32 = 6;
+
+/// Whether the external output shows the game's red quadrant, drawn with
+/// whatever screen: the exact colours are those of "Sharp" only.
+fn external_shows_the_game(frame: &Frame) -> bool {
+    let (x, y) = (EXTERNAL_LEFT + EXTERNAL_SCALE * 60, EXTERNAL_SCALE * 40);
+    let reds: Vec<f32> = (y..y + 2 * EXTERNAL_SCALE)
+        .map(|y| f32::from(frame.pixel(x, y)[0]))
+        .collect();
+    reds.iter().sum::<f32>() / reds.len() as f32 > 60.0
+}
+
+/// Waits until `output` shows the game and then a different picture of it:
+/// the game runs.
+fn runs_on(
+    session: &Session,
+    output: &str,
+    shows_the_game: impl Fn(&Frame) -> bool,
+) -> anyhow::Result<()> {
+    let before = session.capture_output_until(output, &shows_the_game)?;
+    session.capture_output_until(output, |frame| shows_the_game(frame) && *frame != before)?;
+    Ok(())
+}
+
+/// Waits until the game has settled `count` times and the last time on a
+/// built-in panel or not, as `built_in_panel` says.
+fn wait_settled(
+    game: &harness::Game,
+    count: usize,
+    built_in_panel: bool,
+) -> anyhow::Result<Vec<Settled>> {
+    wait_until(
+        || {
+            settled_states(game).is_ok_and(|states| {
+                states.len() >= count
+                    && states
+                        .last()
+                        .is_some_and(|last| last.built_in_panel == built_in_panel)
+            })
+        },
+        "the game to settle on the display",
+    )
+    .with_context(|| format!("log:\n{}", game.log()))?;
+    settled_states(game)
+}
+
+#[test]
+fn a_running_game_follows_the_display_it_is_moved_to_and_settles_again() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
+    let client = game.connect()?;
+    let first = wait_settled(&game, 1, true)?;
+    ensure!(first.len() == 1, "{first:?}");
+
+    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+    game.move_to(EXTERNAL)?;
+    let moved = wait_settled(&game, 2, false)?;
+    ensure!(moved[0] == first[0], "{moved:?}");
+    runs_on(&session, EXTERNAL, external_shows_the_game)?;
+    ensure!(client.state()? == "running");
+
+    // Back on the built-in panel, which the game knows.
+    game.move_to(harness::OUTPUT)?;
+    let back = wait_settled(&game, moved.len() + 1, true)?;
+    ensure!(
+        back.last().map(|s| (&s.screen, s.subpixel.as_str()))
+            == Some((&first[0].screen, first[0].subpixel.as_str())),
+        "{back:?}"
+    );
+    runs_on(&session, harness::OUTPUT, has_scanlines)?;
+    ensure!(client.state()? == "running");
+    Ok(())
+}
+
+#[test]
+fn a_game_whose_display_is_unplugged_keeps_running_and_settles_on_the_next() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
+    let client = game.connect()?;
+    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+    game.move_to(EXTERNAL)?;
+    let on_external = wait_settled(&game, 2, false)?;
+
+    session.control(&format!("disconnect {EXTERNAL}"))?;
+    // The compositor places the game on the output that is left; its global
+    // goes after a grace period, which the game host handles.
+    let settled = wait_settled(&game, on_external.len() + 1, true)?;
+    wait_until(
+        || game.log().contains("an output disappeared"),
+        "the output's global to be removed",
+    )?;
+    ensure!(client.state()? == "running", "log:\n{}", game.log());
+    runs_on(&session, harness::OUTPUT, has_scanlines)?;
+    ensure!(
+        !game.log().contains("panicked"),
+        "{settled:?}; log:\n{}",
+        game.log()
     );
     Ok(())
 }
