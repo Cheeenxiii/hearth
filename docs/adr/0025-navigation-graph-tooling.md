@@ -17,7 +17,7 @@ Status: accepted (2026-12-21)
 ## Consequences
 - CI runs `check.py`, and `gen.py` followed by `diff` to prove the file is up to date ([AGENTS.md](../../AGENTS.md#verification)).
 - The repository gains a Python tool, with no dependency and no bytecode cache in the tree (`-B`).
-- The checker's schema sets (keys, values, conditions) are duplicated by hand from `navigation.md`; it checks the document only for the list families and the exception tables, so the other sets drift silently until the next edit of both.
+- The checker reads the conditions and the values of `back`, `entry.fresh` and `entry.return` from the tables of `navigation.md`, and compares the list families and the exception tables with it. The other schema sets (keys, the remaining enums, the version, the implications between conditions, the hint labels) are hand copies of `navigation.md`, so a change to one is a change to both.
 - The shell's conformance tests are planned with the milestone that implements the model; until then the graph is checked on the file only.
 
 ## What would change this

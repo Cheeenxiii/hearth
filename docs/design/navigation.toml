@@ -1141,6 +1141,11 @@ hint = ""
 button = "event:pair-failed"
 effect = "the dialog it opened closes; the device's row shows Couldn't connect, focused"
 hint = ""
+[[node.action]]
+button = "event:opener-gone"
+target = "pop"
+effect = "the page closes with the layers it opened; stable focus under it"
+hint = ""
 
 [[node]]
 id = "Pairing (confirm)"
@@ -2401,16 +2406,9 @@ home = "close-all"
 [[node.action]]
 button = "A"
 on = "button:Continue without it"
-when = "game-paused"
 target = "Playing"
 hint = "Continue without it"
 clears_stack = true
-[[node.action]]
-button = "A"
-on = "button:Close"
-when = "not game-paused"
-target = "pop"
-hint = "Close"
 [[node.action]]
 button = "event:no-controller"
 target = "No-controller state"

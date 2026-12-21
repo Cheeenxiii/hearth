@@ -2,9 +2,10 @@
 
     python3 -B tools/navigation/check.py docs/design/navigation.toml [--doc docs/design/navigation.md]
 
-The sets below are those of navigation.md#schema, duplicated by hand: a change to one is a change to both. Only the
-list families of the `on` key (ROW_FAMILIES) are compared with the document, by invariant 13; every other enum and
-VERSION is not compared. The invariants are numbered as in navigation.md#invariants. Exits with status 1 on any error.
+The conditions and the values of `back`, `entry.fresh` and `entry.return` are read from the tables of navigation.md
+(DOC_TABLES). The list families of the `on` key (ROW_FAMILIES) are compared with the document, by invariant 13. Every
+other set is a hand copy of navigation.md#schema that is not compared: the keys, the other enums, VERSION, IMPLIES and
+the hint labels. The invariants are numbered as in navigation.md#invariants. Exits with status 1 on any error.
 """
 
 import argparse
@@ -38,11 +39,8 @@ TEMPLATE = {f"T{i}" for i in range(1, 8)} | {"boot", "recovery", "plymouth", "la
 PHASE = {"shell", "first-boot", "installer", "boot", "sleep", "failure", "shutdown"}
 EVENT_PHASES = {"shell", "first-boot", "installer"}
 TRIGGER = {"action", "event"}
-FRESH = {"first", "current-value", "safe-choice", "primary-action", "none"}
-RETURN = {"opener", "current-value", "stable-id", "fresh", "none"}
 FLOW_RETURN = {"opener", "current-value"}
 REQUEST = {"sleep", "power-off", "restart", "reset"}
-BACK = {"pop", "previous-step", "flow-opener", "none"}
 HOME = {"menu", "close", "close-all", "replace", "deferred", "none"}
 HOME_ELSE = {"menu"}
 BUTTONS = {"A", "Y", "option", "L1", "R1", "L2", "R2", "left-right", "up-down"}
@@ -57,15 +55,12 @@ FIRST_INCOMPLETE = "first-incomplete-step:"
 FIXED = "fixed:"
 HINT_IN = {"header"}
 OVER = {"current", "home-menu-if-playing"}
-CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "home-menu-open", "launching", "game-open",
-              "game-paused", "game-suspended", "other-game-suspended", "playing", "two-screen-game", "backlight",
-              "sleep-available", "battery-low", "several-drives", "no-internal-drive", "drive-mounted",
-              "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
-              "focused-row-confirmed", "presser-focused", "long-list", "values-changed", "no-games", "more-than-row",
-              "orphan-saves", "request-pending", "connecting", "section-has-focusable-row", "read-drive",
-              "read-drive-mounted", "import-on-stack"}
 IMPLIES = {"drive-with-games": {"drive-mounted"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+# The values that navigation.md lists in a table, by the line that introduces the table.
+DOC_TABLES = {"when": "Conditions, the values of `when`", "fresh": "Focus rules. Values of `entry.fresh`",
+              "return": "Values of `entry.return`", "back": "Values of `back`"}
 
 # Types of the keys (invariant 13), by name: a key absent here is a string.
 IS = {
@@ -104,6 +99,17 @@ class Errors(list):
         line = f"{where}: {message}"
         if line not in self:
             self.append(line)
+
+
+def doc_values(md):
+    """The names of the first column of each table of DOC_TABLES; `fixed:<element>` is a pattern, not a value."""
+    values = {}
+    for key, intro in DOC_TABLES.items():
+        table = re.search(re.escape(intro) + r"[^\n]*\n\n((?:\|[^\n]*\n)+)", md)
+        rows = table.group(1).splitlines()[2:] if table else []
+        values[key] = {name for row in rows for name in re.findall(r"`([^`]+)`", row.split("|")[1])}
+    values["fresh"].discard(FIXED + "<element>")
+    return values
 
 
 def phases(n):
@@ -161,7 +167,7 @@ def home_exceptions(nodes):
 
 # ---- schema: keys, required keys and values (invariants 9 and 13)
 
-def check_schema(d, err):
+def check_schema(d, err, words):
     for k in sorted(set(d) - TOP):
         err.add("file", f"undocumented table `{k}`")
     if not check_types(err, "file", d):
@@ -184,10 +190,10 @@ def check_schema(d, err):
             err.add(where, "neither target nor effect")
         if "target" not in g and ("over" in g or "closes_layers" in g):
             err.add(where, "over and closes_layers go with a target")
-        check_when(err, where, g.get("when"))
+        check_when(err, where, g.get("when"), words)
         check_enum(err, where, "over", g.get("over"), OVER)
     for n in d.get("node", []):
-        check_node_schema(err, n)
+        check_node_schema(err, n, words)
 
 
 def check_keys(err, where, table, allowed, required):
@@ -216,11 +222,11 @@ def check_enum(err, where, key, v, allowed):
         err.add(where, f"undocumented value {key} = {v!r}")
 
 
-def check_when(err, where, when):
+def check_when(err, where, when, words):
     for atom, _ in atoms(when):
         if not atom:
             err.add(where, f"empty condition in when = {when!r}")
-        elif atom not in CONDITIONS:
+        elif atom not in words["when"]:
             err.add(where, f"undocumented condition {atom!r}")
 
 
@@ -236,7 +242,7 @@ def valid_on(on):
     return (kind == "row" and name in ROW_ROLES | ROW_FAMILIES) or bool(LABEL.match(name))
 
 
-def check_node_schema(err, n):
+def check_node_schema(err, n, words):
     i = n.get("id", "?")
     if n.get("kind") == "overlay":
         check_keys(err, i, n, OVERLAY, OVERLAY_REQUIRED)
@@ -256,10 +262,10 @@ def check_node_schema(err, n):
     if check_types(err, f"{i} entry", entry):
         fresh = entry.get("fresh", "")
         fixed = fresh.startswith(FIXED) and all(map(valid_on, fresh[len(FIXED):].split("|")))
-        if fresh not in FRESH and not fixed:
+        if fresh not in words["fresh"] and not fixed:
             err.add(i, f"undocumented value entry.fresh = {fresh!r}")
-        check_enum(err, i, "entry.return", entry.get("return"), RETURN)
-    check_enum(err, i, "back", n.get("back"), BACK)
+        check_enum(err, i, "entry.return", entry.get("return"), words["return"])
+    check_enum(err, i, "back", n.get("back"), words["back"])
     check_enum(err, i, "home", n.get("home"), HOME)
     check_enum(err, i, "home_else", n.get("home_else"), HOME_ELSE)
     if n.get("step", 1) < 1:
@@ -281,7 +287,7 @@ def check_node_schema(err, n):
             check_enum(err, where, "button", b, BUTTONS)
         if "on" in a and not valid_on(a["on"]):
             err.add(where, f"undocumented value on = {a['on']!r}")
-        check_when(err, where, a.get("when"))
+        check_when(err, where, a.get("when"), words)
         check_enum(err, where, "hint_in", a.get("hint_in"), HINT_IN)
         check_enum(err, where, "request", a.get("request"), REQUEST)
 
@@ -967,8 +973,12 @@ def main():
             d = tomllib.load(f)
     except (OSError, tomllib.TOMLDecodeError) as e:
         sys.exit(f"{path}: {getattr(e, 'strerror', None) or e}")
+    md = doc.read_text(encoding="utf-8")
+    words = doc_values(md)
     err = Errors()
-    check_schema(d, err)
+    for key in sorted(k for k, v in words.items() if not v):
+        err.add("navigation.md", f"no table of {key} values")
+    check_schema(d, err, words)
     ids = [n.get("id") for n in d.get("node", [])]
     for i in sorted({i for i in ids if ids.count(i) > 1}):
         err.add(i, "duplicate id")
@@ -976,7 +986,6 @@ def main():
         check_ids(d, err)
     if not err:
         gr = Graph(d)
-        md = doc.read_text(encoding="utf-8")
         opener, flow_opener = openers(gr)
         check_nodes(gr, err, opener)
         check_families(gr, err, md)
