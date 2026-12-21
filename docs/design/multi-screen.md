@@ -4,11 +4,11 @@ Every output shows a `home` toplevel of the shell; the HOME menu and notices are
 
 ## Secondary output, home in the foreground
 
-A companion view of the focused game: art (`companionArt`), "Paused" if suspended, title in display type, then three plain rows (label in body type, value in `textSecondary`): play time, last played, last save. In the library and settings it shows the same for the focused game, or the time and date when nothing applies. It updates with focus, cross-fading in `durationSlow`, and never takes focus.
+A companion view of the focused game: art (`companionArt`), "Paused" if suspended, title in display type, then three plain rows (as a [Row](design-system.md#components): label in body type in `textPrimary`, value in `textSecondary`): play time, last played, last save. In the library and settings it shows the same for the focused game, or the time and date when nothing applies. It updates with focus, cross-fading in `durationSlow`, and never takes focus.
 
 ## Secondary output during a one-screen game
 
-The compositor dims the secondary home. The shell shows the time (`companionClockSize`), "Now playing: <title>" and a line saying HOME opens the menu, in tertiary colours on flat `bgBase`. To limit burn-in on OLED panels the block moves to a new position within `burnInShift` every minute. Blanking the output after a period without input needs an idle signal that only the compositor can give, since the shell receives no input during play ([open question 5](README.md#open-questions)).
+The compositor dims the secondary home. The shell shows one block, its left edge at `marginX`, in `textTertiary` on flat `bgBase`: the time (`companionClockSize`), then a heading line "Now playing: <title>", then a caption line with the HOME glyph and "opens the menu". To limit burn-in on OLED panels the block moves to a new position within `burnInShift` every minute. Blanking the output after a period without input needs an idle signal that only the compositor can give, since the shell receives no input during play ([open question 5](README.md#open-questions)).
 
 ## Two-screen game on two outputs
 
@@ -28,3 +28,5 @@ A two-screen game alone on one output is shown side by side, as [`hearth-game-v1
 ## Arrangement
 
 With two outputs, Settings > Display > Screen arrangement shows both outputs as rectangles in their logical arrangement and, once the protocol carries it ([open question 4](README.md#open-questions)), lets the user choose the primary one.
+
+Controls: a T3 page (name in heading type) with one row per output, each a device row with the `tv` icon, the output's name as label and its size as value ("<name>", "1920 × 1080"), the current primary marked by `check` on the right. Focus starts on the current primary. A on another row makes it primary, at once (the HOME menu, notices and focus move to it as in [feedback.md](feedback.md#displays)); B returns to the Screen arrangement row. Hints: B Back, A Choose. The rectangles above are a picture and take no focus; every action is reachable with the rows.

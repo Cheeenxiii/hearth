@@ -37,7 +37,7 @@ Targets, all unverified: under 15 s from the power button to the first screen on
 | Booted version | Notice | Sound |
 |---|---|---|
 | The recorded version | "Updated to version <new>." (`check` icon, tone `success`, 3 s) | `notice`, after `boot` |
-| Older than the recorded version | "The update to version <new> didn't start. This console is back on version <current>." (`warning` icon, tone `warning`, 6 s) | `notice`, after `boot` |
+| Older than the recorded version | "The update to version <new> didn't start, so this console is back on version <current>" (`warning` icon, tone `warning`, 6 s) | `notice`, after `boot` |
 
 The record is then cleared. The notice appears on whatever screen is first (home or first boot), on the primary output.
 
@@ -56,22 +56,22 @@ The record is then cleared. The notice appears on whatever screen is first (home
 | Step | Title | Body | Control group | Leaves on |
 |---|---|---|---|---|
 | 1 | "Language" | "Choose the language of the console. You can change it later in Settings." | List of languages, each written in itself. Focus starts on the language matching the firmware's or the keyboard's locale if known, otherwise English. Focus moves apply nothing | A on a language: applied at once, next step |
-| 2 | "Your controller" | "Press [A glyph] to check that it responds" ([ButtonGlyph](design-system.md#components) of the confirm button, never a letter) | Rows: "Controller 1" with the value "Responds" and a `check` icon in `success` once the confirm button was pressed, then the device name with its connection (USB, Bluetooth) | A once the row shows the value |
-| 3 | "Date and time" | "This console works offline, so set its clock here." | Rows: "Time zone", "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
-| 4 | "Interface size" | "You can change it later in Settings > Display." | Rows "Standard", "Large", "Larger", the current one with a `check` icon, then a "Next" button | A on Next |
+| 2 | "Your controller" | "Press [A glyph] to check that it responds" ([ButtonGlyph](design-system.md#components) of the confirm button, never a letter) | One row per connected controller: "Controller <n>" with a second line in caption type, `textSecondary`, the device name and its connection ("Xbox Wireless Controller · USB"), and the value "Responds" with a `check` icon in `success` once that controller's confirm button was pressed | A once the row shows the value |
+| 3 | "Date and time" | "This console works offline, so set its clock here." | Rows: "Time zone" `chevron_right`, "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
+| 4 | "Interface size" | "You can change it later in Settings > Display." (the ">" drawn as `chevron_right`, [content.md](content.md)) | Rows "Standard", "Large", "Larger", the current one with a `check` icon, then a "Next" button | A on Next |
 | 5 | "Your games" | "Copy your games to a USB drive, then plug it into the console. Hearth offers to import them." | Buttons "How to prepare the drive" and "Go to home" (focused) | A on Go to home: home, with the step-5 record written |
 
 Details:
 
-- **Step 2, no controller.** If no controller is connected, the body reads "Connect a controller with a cable, or put a wireless one in pairing mode." While this step shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When the first controller connects, the body returns to "Press [A glyph] to check that it responds".
+- **Step 2, no controller.** If no controller is connected, the [no-controller state](feedback.md#no-controller) shows over the step, as over every screen, with its text "Connect a controller with a cable, or put a wireless one in pairing mode." While it shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When a controller connects, the state closes and the step shows its rows.
 - **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it replaces the rows with the list of zones, ordered by offset then city, focus on the zone matching the language's main country; A chooses and returns to the rows, B returns without change. L2 and R2 jump by offset.
-- **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) shows in `focusFill` within the focused row, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing. Hints while editing: ↑↓ "Adjust", B "Cancel", A "Keep". The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
+- **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn in `textOnFocus` fill with `focusFill` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing. Hints while editing: the vertical D-pad glyph "Adjust", B "Cancel", A "Keep". The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
 - **Step 4.** A on a size applies it at once to every output, focus stays on that row. It sets the same value as [Settings > Display > Interface size](content.md#display), which owns it.
 - **Step 5.** "How to prepare the drive" opens the same help page as the empty library ([content.md](content.md#import)). If a drive holding games is already plugged in, Go to home leads to the import flow instead of home.
 
 **Back.** Previous step; nothing on the first shown step (boundary sound). Inside the time zone list or a field being edited, B leaves that first.
 
-**HOME.** The [HOME menu](experience.md#the-home-menu): Volume, Brightness and Power, with no game section. Its power menu has no Sleep (Restart, Power off); no game can be open, so it has no warning body.
+**HOME.** The [HOME menu](experience.md#the-home-menu): Volume, Brightness and Power, with no game section. Its power menu has no Sleep (Restart, Power off, focus on Power off); no game can be open, so it has no warning body. The HOME menu has no "Console" header there, since no game entries are above it.
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
@@ -106,7 +106,7 @@ Details:
 
 **Failure.** If logind refuses or the kernel returns at once, the outputs fade back in and the notice "The console couldn't go to sleep." shows (Failure class: tone `danger`, 6 s, `error` sound). If the shell holds a block inhibitor (a write in progress), the power key shows "The console can't sleep until the update is finished." or "…until the installation is finished." (Info class, 6 s) and does nothing else.
 
-**Wake sources.** The power key and, on laptops, opening the lid. Waking from a controller depends on the device and its connection (unverified).
+**Wake sources.** HOME on a paired controller wakes the console where the hardware allows it; this is the target for every supported controller, so that a console in a dock needs no reach for the power key. Whether it works depends on the device and its connection (Bluetooth wake from the adapter, USB remote wake from a wired controller), and is unverified on every device until tested on it. The power key always wakes the console and is the fallback; on laptops, opening the lid wakes it too. The HOME press that wakes is the first action after waking and is swallowed (step 2 of Waking), so it does not also open the HOME menu.
 
 **Sound.** `accept` when Sleep is chosen in a menu; nothing for the power key, nothing on wake.
 
@@ -135,16 +135,15 @@ A notice that appears while dimmed or off does not wake the screen. Battery crit
 
 **Trigger.** A on Power in the [HOME menu](experience.md#the-home-menu); the power key's short press where sleep is unavailable. These are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
 
-**Template.** T6 Dialog over the current screen, on the primary output. No art.
+**Template.** T6 Dialog over the current screen, on the primary output; from the HOME menu, it opens over the menu, which keeps Power as its focused entry and draws it unfocused. No art. The body is a vertical list of Rows at `rowHeight`, each with an icon, and there is no button row.
 
 | Part | Text |
 |---|---|
 | Title | "Power" |
-| Body, no game open | none |
-| Body, a game open (paused or suspended) | "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
-| Buttons | "Sleep" (focused), "Restart", "Power off". Without sleep: "Restart" (focused), "Power off" |
+| Rows | "Sleep" (`bedtime`, focused), "Restart" (`restart_alt`), "Power off" (`power_settings_new`). Without sleep: "Restart", "Power off" (focused) |
+| Warning, a game open (paused or suspended) | A caption line under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
 
-The safe button is first and focused: Sleep keeps everything, including the game. No second confirmation: the warning is in the body when something would be lost.
+Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot), focus starts on "Power off". No second confirmation: the warning shows when something would be lost.
 
 **Back.** Closes the menu; focus returns to the Power entry of the HOME menu. **HOME.** Closes the menu and the HOME menu under it; the game is resumed when it was in the foreground, otherwise the screen under the HOME menu returns.
 
@@ -187,9 +186,9 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | Found, battery low (under 30 % and not charging) | "System update" | as Found | "Update" in `textDisabled` with the line "Connect the charger to update." in `textSecondary` beneath it; "Later" focused | B Later, A Choose |
 | Applying | "Updating" | "Keep the USB drive connected until the update is ready." | Progress bar with the percentage beneath, in tabular figures | B Back |
 | Ready | "Update ready" | "Restart to finish. The console restarts with version <new>." With a game open, a second paragraph: "Restarting closes <title>. Progress since the game's last save will be lost." | Buttons "Restart" (focused) and "Later" | B Later, A Choose |
-| Stopped, drive removed | "Update stopped" | "The USB drive was removed. This console is unchanged." | Button "Close" | A Close |
-| Stopped, damaged update | "Update stopped" | "The update on this USB drive is damaged. This console is unchanged." | Button "Close" | A Close |
-| Stopped, write failure | "Update stopped" | "The update couldn't be written. This console is unchanged." | Button "Close" | A Close |
+| Stopped, drive removed | "Update stopped" | "The USB drive was removed. This console is unchanged." | Button "Close" (focused) | A Close |
+| Stopped, damaged update | "Update stopped" | "The update on this USB drive is damaged. This console is unchanged." | Button "Close" (focused) | A Close |
+| Stopped, write failure | "Update stopped" | "The update couldn't be written. This console is unchanged." | Button "Close" (focused) | A Close |
 
 **Transitions.**
 
@@ -200,7 +199,7 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | Found | drive removed | the previous screen | notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)) |
 | Applying | job progress | Applying | the bar follows the job's `Progress` (0 to 100); never estimated |
 | Applying | B | the previous screen | the job continues; Settings > System > System update shows the bar |
-| Applying | job done | Ready (if the stage is shown), otherwise the notice "The system update is ready. Restart to finish." (Info class, 6 s) | record version <new> under `/var/lib/hearth/`; release the inhibitor |
+| Applying | job done | Ready (if the stage is shown), otherwise the notice "The system update is ready: restart to finish" (Info class, 6 s) | record version <new> under `/var/lib/hearth/`; release the inhibitor |
 | Applying | drive removed, verification or write error | Stopped (shown even if the player had left the stage) | the inactive slot is left unused; release the inhibitor |
 | Ready | Restart | [Power off and restart](#power-off-and-restart) | logind `Reboot` |
 | Ready | Later, B | the previous screen | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row |
@@ -241,14 +240,16 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 ## Installation
 
-**Trigger.** The console booted from a removable drive: the boot partition (`LoaderDevicePartUUID`) belongs to a drive that udisks2 reports as removable. The USB image is an installer only; it does not offer play.
+**Preparing and booting the drive.** The installer drive is prepared on a computer, outside the console: the one exception to [principle 7](experience.md#principles). The console boots from it with the firmware's own boot key, which belongs to the firmware and not to Hearth, so the documentation of each supported device names its key (there is no in-house hardware profile format, [ADR 0009](../adr/0009-inputplumber-and-standard-hardware-knowledge.md)). Steam Deck: hold Volume down and press Power to open the firmware's boot manager, then choose the drive (unverified: Valve's support pages [SteamOS Installation and Repair](https://help.steampowered.com/en/faqs/view/65B4-2AA3-5F37-4227) and [SteamOS Recovery and Troubleshooting](https://help.steampowered.com/en/faqs/view/1B71-EDF2-EB6D-2BB3) describe booting the recovery image, but their text could not be retrieved when this was written, so the combination is not confirmed against a Valve source). Once the installer runs, a controller is enough.
+
+**Trigger.** The console booted from a removable drive: the boot partition (`LoaderDevicePartUUID`) belongs to a drive that udisks2 reports as removable. The USB image is an installer only; it does not offer play. With no controller connected, the [no-controller state](feedback.md#no-controller) shows over the installer, whatever its state.
 
 **Flow**, T4 Stage on the primary output, status bar left: controllers; [StepDots](design-system.md#components) at the bottom left (three dots: language, install, done). Secondary outputs show the boot scene.
 
 | State | Title | Body | Control group | Hints |
 |---|---|---|---|---|
 | Language | "Language" | as [First boot](#first-boot) step 1 | Language list | A Choose |
-| Choose | "Install Hearth" | "Hearth will be installed on this console's internal storage. Everything on it will be erased, including any other system." | One row per internal drive large enough ("<model> · <size>", for example "Internal storage · 512 GB" when the model is unknown), then button "Install" | B Back, A Choose |
+| Choose | "Install Hearth" | "Hearth will be installed on this console's internal storage. Everything on it will be erased, including any other system." | One row per internal drive large enough ("<model> · <size>", for example "Internal storage · 512 GB" when the model is unknown), then button "Install". Focus starts on the first drive row, or on "Install" when there is a single drive; that single drive row then shows its check in `textSecondary` and is not focused | B Back, A Choose |
 | Choose, battery low (under 50 % and not charging) | "Install Hearth" | as Choose | "Install" in `textDisabled` with the line "Connect the charger to install." in `textSecondary` beneath it | B Back |
 | No drive | "Install Hearth" | "No internal storage large enough was found. Hearth needs at least 32 GB." (minimum unverified) | Button "Power off" | A Power off |
 | Confirm | T6 Dialog: "Erase <model>?" | "Everything on it will be deleted. This can't be undone." | "Cancel" (focused), "Erase and install" (danger) | B Cancel, A Choose |
@@ -260,7 +261,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 
-**Back.** Choose: back to Language. Installing: nothing. **HOME.** The HOME menu without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
+**Back.** Choose: back to Language. Installing: no way back, by design: B does nothing, no hint shows, and writing is never interrupted by a press. Done and Failed focus their first button. **HOME.** The HOME menu without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
 
 **Idle.** Dimming and screen off apply; sleep is blocked while Installing.
 
@@ -281,11 +282,13 @@ While a game is being played, the recovery client shows nothing and the player k
 | Failure | Title "The console couldn't start". Body "Restart it. If this keeps happening, a factory reset erases all data and may fix it." | Y "Factory reset", A "Restart" |
 | Confirm | Title "Erase everything?". Body "Games, saves and settings will be deleted. This can't be undone." | B "Cancel", Y "Erase" |
 
-The wordmark moves up by half the text block's height so wordmark and text together are centred. A restarts through logind. Y on Failure shows Confirm; Y on Confirm requests the factory reset and restarts; B returns to Failure. The erase needs two presses of Y, never A, so repeated presses of A cannot erase anything. Once the screen is shown, HOME, the power key's short press and every other action do nothing; the long press powers off. No sound.
+The wordmark moves up by half the text block's height so wordmark and text together are centred. A restarts through logind. Y on Failure shows Confirm; Y on Confirm requests the factory reset and restarts; B returns to Failure. The erase needs two presses of Y, never A, so repeated presses of A cannot erase anything. Once the screen is shown, HOME, the power key's short press and every other action do nothing; the long press powers off, the documented fallback. No sound.
+
+**Controllers on the failure screen.** The screen answers any controller that connects: paired controllers reconnect by themselves (they are trusted in BlueZ, which runs without the shell), and a wired one answers as it is plugged in. The recovery client registers no pairing agent and shows no [no-controller state](feedback.md#no-controller), so a controller that was never paired cannot be paired here; the power long press is the way out then. The screen keeps A, Y and B for the confirm, restart and erase actions above.
 
 **2. A new version cannot start** (M2). Handled by the boot trial ([Boot](#boot)): restarts, then the previous version and its notice.
 
-**3. No session can run.** When the session cannot run (the compositor or the recovery client cannot start within their limits), Plymouth shows flat `bgBase` and one sentence, without the wordmark: "The console couldn't start. Hold the power button to turn it off." The sentence is in English whatever the interface language, because choosing a translation would need a program running as root ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). No input other than the power key is read.
+**3. No session can run.** When the session cannot run (the compositor or the recovery client cannot start within their limits), Plymouth shows flat `bgBase` and one sentence, without the wordmark: "The console couldn't start. Hold the power button to turn it off." The sentence is in English whatever the interface language, because choosing a translation would need a program running as root ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). No input other than the power key is read: this is the one power-key-only case of the product, since no program that reads a controller can run, and the sentence names the power button for that reason.
 
 **Two screens.** Case 1: failure screen on the primary output, boot scene on the others. Case 3: the sentence on every output.
 
