@@ -64,7 +64,11 @@ winning, and gives the core that value when it asks for the option. A key the
 core does not declare, or a value it does not list for the key, is logged as a
 warning that names it, and the core's default applies: a core update that
 renames an option must not stop games from starting, and the core's level 2
-test runs with the manifest's options and fails on that warning.
+test runs with the manifest's options and fails on that warning. The host
+checks the options each time the core declares them (`SET_VARIABLES`) and when
+the core asks for an option it has not declared, so a core must declare its
+options before its first frame: later declarations are checked, but a core
+that asked earlier has already received its default.
 
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)

@@ -5,7 +5,7 @@
 //! looks like it runs in an emulator.
 #![allow(unsafe_code)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 use std::str::FromStr;
 
@@ -41,10 +41,14 @@ pub struct Environment {
     pub pixel_format: PixelFormat,
     save_directory: CString,
     system_directory: CString,
-    /// Option key to the value the host reports: the override when the core
-    /// declares that value, else the core's default.
-    variables: HashMap<CString, CString>,
+    /// What the manifest sets: option key to value.
     overrides: HashMap<CString, CString>,
+    /// What the core last declared with `SET_VARIABLES`: option key to its
+    /// values, the core's default first. The value the host reports for a key
+    /// is derived from this and `overrides` when the core asks.
+    declared: HashMap<CString, Vec<CString>>,
+    /// Override keys already reported as requested without being declared.
+    reported: HashSet<CString>,
 }
 
 impl Environment {
@@ -57,17 +61,9 @@ impl Environment {
             pixel_format: PixelFormat::Xrgb1555,
             save_directory,
             system_directory,
-            variables: HashMap::new(),
             overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
-        }
-    }
-
-    /// Warns about each override whose key the core did not declare.
-    pub fn warn_undeclared_overrides(&self) {
-        for key in self.overrides.keys() {
-            if !self.variables.contains_key(key) {
-                tracing::warn!(key = %key.to_string_lossy(), "the core declares no such option");
-            }
+            declared: HashMap::new(),
+            reported: HashSet::new(),
         }
     }
 
@@ -206,49 +202,56 @@ impl Environment {
         }
     }
 
+    /// Records the core's declaration of its options, which replaces any
+    /// earlier one, and warns about each override it does not declare.
+    ///
     /// # Safety
     /// `list` is null or an array of `retro_variable` ended by a null key.
     unsafe fn set_variables(&mut self, mut list: *const ffi::Variable) {
-        self.variables.clear();
-        loop {
-            // SAFETY: guaranteed by the caller; the array ends with a null key.
-            let Some(entry) = (unsafe { list.as_ref() }) else {
-                return;
-            };
+        self.declared.clear();
+        // SAFETY: guaranteed by the caller; the array ends with a null key.
+        while let Some(entry) = unsafe { list.as_ref() } {
             // SAFETY: keys are NUL-terminated strings; a null key ends the
             // array.
             let Some(key) = (unsafe { c_str(entry.key) }) else {
-                return;
+                break;
             };
             // SAFETY: values are null or NUL-terminated strings.
             match unsafe { c_str(entry.value) }.and_then(declared_values) {
                 Some(values) => {
-                    let chosen = self.overrides.get(key).and_then(|value| {
-                        let declared = values.contains(value);
-                        if !declared {
-                            tracing::warn!(
-                                key = %key.to_string_lossy(),
-                                value = %value.to_string_lossy(),
-                                "the core does not declare this value for the option"
-                            );
-                        }
-                        declared.then(|| value.clone())
-                    });
-                    if let Some(value) = chosen.or_else(|| values.into_iter().next()) {
-                        self.variables.insert(key.to_owned(), value);
+                    if let Some(value) = self.overrides.get(key).filter(|v| !values.contains(v)) {
+                        tracing::warn!(
+                            key = %key.to_string_lossy(),
+                            value = %value.to_string_lossy(),
+                            "the core does not declare this value for the option"
+                        );
                     }
+                    self.declared.insert(key.to_owned(), values);
                 }
                 None => tracing::warn!(key = %key.to_string_lossy(), "malformed core option"),
             }
             // SAFETY: the entry is not the terminator, so the next one exists.
             list = unsafe { list.add(1) };
         }
+        for key in self.undeclared_overrides() {
+            tracing::warn!(key = %key.to_string_lossy(), "the core declares no such option");
+        }
     }
 
+    /// The override keys the core's last declaration lacks.
+    fn undeclared_overrides(&self) -> impl Iterator<Item = &CString> {
+        self.overrides
+            .keys()
+            .filter(|key| !self.declared.contains_key(*key))
+    }
+
+    /// Answers a request for an option: the manifest's value when the core
+    /// lists it, else the core's default.
+    ///
     /// # Safety
     /// `variable` is null or a valid `retro_variable` whose key is a
     /// NUL-terminated string.
-    unsafe fn get_variable(&self, variable: *mut ffi::Variable) -> bool {
+    unsafe fn get_variable(&mut self, variable: *mut ffi::Variable) -> bool {
         // SAFETY: guaranteed by the caller.
         let Some(variable) = (unsafe { variable.as_mut() }) else {
             return false;
@@ -257,7 +260,21 @@ impl Environment {
         let Some(key) = (unsafe { c_str(variable.key) }) else {
             return false;
         };
-        match self.variables.get(key) {
+        let Some(values) = self.declared.get(key) else {
+            if self.overrides.contains_key(key) && self.reported.insert(key.to_owned()) {
+                tracing::warn!(
+                    key = %key.to_string_lossy(),
+                    "the core requests an option it has not declared"
+                );
+            }
+            return false;
+        };
+        let value = self
+            .overrides
+            .get(key)
+            .and_then(|wanted| values.iter().find(|value| *value == wanted))
+            .or_else(|| values.first());
+        match value {
             Some(value) => {
                 variable.value = value.as_ptr();
                 true
@@ -316,6 +333,63 @@ mod tests {
         );
         assert_eq!(values(c"Solar sensor level; 0"), Some(vec!["0".to_owned()]));
         assert_eq!(values(c"No values"), None);
+    }
+
+    /// The core declares `keys` and nothing else, each with values `a|b`.
+    fn declare(environment: &mut Environment, keys: &[&CStr]) {
+        let mut list: Vec<_> = keys
+            .iter()
+            .map(|key| ffi::Variable {
+                key: key.as_ptr(),
+                value: c"Option; a|b".as_ptr(),
+            })
+            .collect();
+        list.push(ffi::Variable {
+            key: std::ptr::null(),
+            value: std::ptr::null(),
+        });
+        // SAFETY: `list` is an array of `retro_variable` ended by a null key.
+        unsafe { environment.set_variables(list.as_ptr()) };
+    }
+
+    fn undeclared(environment: &Environment) -> Vec<String> {
+        let mut keys: Vec<_> = environment
+            .undeclared_overrides()
+            .map(|key| key.to_string_lossy().into_owned())
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    #[test]
+    fn a_redeclaration_is_checked_against_the_overrides_again() {
+        let overrides = ["one=a", "two=b"].iter().filter_map(|o| o.parse().ok());
+        let mut environment =
+            Environment::new(CString::default(), CString::default(), overrides.collect());
+        assert_eq!(undeclared(&environment), ["one", "two"]);
+        declare(&mut environment, &[c"one", c"two"]);
+        assert!(undeclared(&environment).is_empty());
+        declare(&mut environment, &[c"two"]);
+        assert_eq!(undeclared(&environment), ["one"]);
+    }
+
+    #[test]
+    fn an_overridden_option_requested_before_it_is_declared_is_reported_once() {
+        let overrides = ["one=a"].iter().filter_map(|o| o.parse().ok());
+        let mut environment =
+            Environment::new(CString::default(), CString::default(), overrides.collect());
+        let mut request = |key: &CStr| {
+            let mut variable = ffi::Variable {
+                key: key.as_ptr(),
+                value: std::ptr::null(),
+            };
+            // SAFETY: `variable` is a valid `retro_variable` with a NUL-terminated key.
+            unsafe { environment.get_variable(&mut variable) }
+        };
+        assert!(!request(c"one"));
+        assert!(!request(c"one"));
+        assert!(!request(c"other"));
+        assert_eq!(environment.reported.len(), 1);
     }
 
     /// Declares `key` with `declaration` as a core does, and reads it back.

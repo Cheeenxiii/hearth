@@ -158,7 +158,6 @@ impl CoreLibrary {
         // call, and stay alive in `Core` while the game is loaded.
         let loaded = self.call(None, || unsafe { load_game(&info) });
         ensure!(loaded, "the core refused the content");
-        self.environment.warn_undeclared_overrides();
         Ok(Core {
             library: self,
             _content: data,
