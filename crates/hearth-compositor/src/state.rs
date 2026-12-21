@@ -616,11 +616,6 @@ impl Hearth {
         self.last_mapping
     }
 
-    /// Whether `output` is on; outputs are turned off at level 0.
-    pub fn output_is_on(&self, output: &Output) -> bool {
-        self.entry(output).is_some_and(|e| e.level.is_on())
-    }
-
     /// The level `output` shows at `now`.
     pub fn output_level(&self, output: &Output, now: Instant) -> f32 {
         self.entry(output).map_or(1.0, |e| e.level.value(now))

@@ -5,12 +5,14 @@
 //!
 //! ```text
 //! connect NAME:WIDTHxHEIGHT[:PANEL-ORIENTATION] [MAKE/MODEL/SERIAL]
+//! replace NAME:WIDTHxHEIGHT[:PANEL-ORIENTATION] [MAKE/MODEL/SERIAL]
 //! disconnect NAME
 //! capture NAME PATH
 //! ```
 //!
 //! The reply is `ok` or `error MESSAGE`. A display connected without make,
-//! model and serial has no EDID.
+//! model and serial has no EDID. `replace` swaps the display of a connector
+//! for another in one change.
 //!
 //! `capture` writes the output's last frame as a PNG; the frame is the one
 //! that was scanned out, panel orientation included. Arguments are separated
@@ -35,6 +37,7 @@ const MAX_LINE: usize = 4096;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Connect(VirtualOutputSpec, Option<Identity>),
+    Replace(VirtualOutputSpec, Option<Identity>),
     Disconnect(String),
     Capture { output: String, path: PathBuf },
 }
@@ -45,6 +48,9 @@ impl Command {
         let command = match (words.next(), words.next(), words.next()) {
             (Some("connect"), Some(spec), identity) => {
                 Command::Connect(spec.parse()?, identity.map(parse_identity).transpose()?)
+            }
+            (Some("replace"), Some(spec), identity) => {
+                Command::Replace(spec.parse()?, identity.map(parse_identity).transpose()?)
             }
             (Some("disconnect"), Some(name), None) => Command::Disconnect(name.to_owned()),
             (Some("capture"), Some(name), Some(path)) => Command::Capture {
@@ -177,6 +183,7 @@ fn execute(state: &mut State, line: &str) -> anyhow::Result<()> {
     };
     match command {
         Command::Connect(spec, identity) => headless.connect(&mut state.hearth, spec, identity),
+        Command::Replace(spec, identity) => headless.replace(&mut state.hearth, spec, identity),
         Command::Disconnect(name) => headless.disconnect(&mut state.hearth, &name),
         Command::Capture { output, path } => headless.capture(&output, &path),
     }
@@ -195,6 +202,10 @@ mod tests {
         assert!(matches!(
             Command::parse("connect HDMI-A-1:1920x1080 Acme/TV/42")?,
             Command::Connect(_, Some(identity)) if identity.model == "TV"
+        ));
+        assert!(matches!(
+            Command::parse("replace HDMI-A-1:1280x720 Acme/TV/43")?,
+            Command::Replace(spec, Some(_)) if spec.mode.w == 1280
         ));
         assert_eq!(
             Command::parse("disconnect HDMI-A-1")?,

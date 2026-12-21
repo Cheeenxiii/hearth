@@ -3,7 +3,7 @@
 
 use anyhow::ensure;
 
-use crate::client::{Client, Fill, Role, ShellEvent, Window, WindowSpec};
+use crate::client::{Client, Fill, GlobalEvent, Role, ShellEvent, Window, WindowSpec};
 use crate::expected::{BG_BASE, opaque};
 use crate::harness::{Compositor, Frame};
 use crate::scenario::{
@@ -19,6 +19,12 @@ const MONITOR: &str = "DP-1";
 
 const CONNECT_TV: &str = "connect HDMI-A-1:1920x1080 Acme/TV-55/0042";
 const DISCONNECT_TV: &str = "disconnect HDMI-A-1";
+
+/// Wider than any framebuffer: this display cannot be lit.
+const CONNECT_UNLIGHTABLE: &str = "connect DP-1:2147483647x1";
+
+/// What the shell shows on the panel beside the external display.
+const COMPANION: [u8; 3] = [180, 170, 20];
 
 const BLACK: [u8; 4] = [0, 0, 0, 255];
 
@@ -53,6 +59,15 @@ fn configurations(shell: &Client) -> Vec<ShellEvent> {
         .filter(|e| matches!(e, ShellEvent::OutputConfiguration { .. }))
         .cloned()
         .collect()
+}
+
+/// Whether an event tells that `output` is at `level`.
+fn level(output: &str, level: f64) -> impl Fn(&ShellEvent) -> bool {
+    let told = ShellEvent::OutputLevel {
+        output: output.to_owned(),
+        level,
+    };
+    move |event| *event == told
 }
 
 /// Waits for the shell to have been told exactly `count` configurations and
@@ -213,9 +228,14 @@ fn with_the_policy_a_new_display_stays_off_until_the_shell_enables_it() -> anyho
 
     shell.configure_outputs(7, &[TV], TV)?;
     ensure!(nth_configuration(&mut shell, 3)? == configuration(7, &[TV], TV));
+    let replaced = [
+        GlobalEvent::Added("wl_output".to_owned()),
+        GlobalEvent::Removed,
+    ];
     ensure!(
-        shell.state.removed_globals.len() == 1,
-        "the wl_output of the panel stays"
+        shell.state.global_events == replaced,
+        "the outputs were replaced by {:?}",
+        shell.state.global_events
     );
     game.client
         .wait_toplevel(&screen, "the size of the display", |t| {
@@ -230,6 +250,11 @@ fn with_the_policy_a_new_display_stays_off_until_the_shell_enables_it() -> anyho
 
     compositor.control_ok(DISCONNECT_TV)?;
     ensure!(nth_configuration(&mut shell, 4)? == configuration(0, &[PANEL], PANEL));
+    ensure!(
+        shell.state.global_events[2..] == replaced,
+        "the unplugged output was replaced by {:?}",
+        &shell.state.global_events[2..]
+    );
     compositor.wait_nth_first_frame(PANEL, 2)?;
     capture_centre(&compositor, PANEL, opaque(GAME_A), 0)?;
     compositor.check_alive()
@@ -295,8 +320,7 @@ fn a_request_that_cannot_be_applied_changes_nothing() -> anyhow::Result<()> {
     let compositor = start_handheld()?;
     let mut shell = start_policy_shell(&compositor)?;
     compositor.control_ok(CONNECT_TV)?;
-    // Wider than any framebuffer: this display cannot be lit.
-    compositor.control_ok("connect DP-1:2147483647x1")?;
+    compositor.control_ok(CONNECT_UNLIGHTABLE)?;
     compositor.control_ok("connect DP-2:800x600")?;
     nth_configuration(&mut shell, 4)?;
     let [panel, tv, gone] = [PANEL, TV, "DP-2"].map(|c| shell.display(c).map(|d| d.id));
@@ -381,21 +405,11 @@ fn a_display_enabled_while_the_screen_is_off_stays_off() -> anyhow::Result<()> {
     shell.roundtrip()?;
     shell.configure_outputs(1, &[TV], TV)?;
     shell.bind_outputs()?;
-    let level = |output: &str, level: f64| {
-        let output = output.to_owned();
-        move |event: &ShellEvent| {
-            *event
-                == ShellEvent::OutputLevel {
-                    output: output.clone(),
-                    level,
-                }
-        }
-    };
     shell.wait_shell_event("the display at level 0", level(TV, 0.0))?;
 
     compositor.control_ok(DISCONNECT_TV)?;
     shell.bind_outputs()?;
-    shell.roundtrip()?;
+    shell.wait_shell_event_after("the panel at level 0", level(TV, 0.0), level(PANEL, 0.0))?;
     ensure!(
         !compositor.log()?.contains("first-frame output=HDMI-A-1"),
         "a display lit while the screen was off"
@@ -434,5 +448,159 @@ fn a_home_shown_on_a_display_that_is_turned_off_moves_to_the_primary() -> anyhow
         "{:?}",
         frame.pixel(100, 10)
     );
+    compositor.check_alive()
+}
+
+#[test]
+fn the_shell_is_told_the_configuration_before_the_primary_output() -> anyhow::Result<()> {
+    let compositor = start_handheld()?;
+    let mut shell = start_policy_shell(&compositor)?;
+    compositor.control_ok(CONNECT_TV)?;
+    shell.roundtrip()?;
+    shell.configure_outputs(1, &[PANEL, TV], PANEL)?;
+    shell.bind_outputs()?;
+    shell.state.shell_events.clear();
+    shell.configure_outputs(2, &[PANEL, TV], TV)?;
+    let expected = [
+        configuration(2, &[PANEL, TV], TV),
+        ShellEvent::PrimaryOutput(TV.to_owned()),
+    ];
+    ensure!(
+        shell.state.shell_events == expected,
+        "the shell was told {:?}",
+        shell.state.shell_events
+    );
+    compositor.check_alive()
+}
+
+#[test]
+fn the_home_of_a_display_that_is_turned_off_leaves_that_of_the_primary_shown() -> anyhow::Result<()>
+{
+    let compositor = start_handheld()?;
+    let mut shell = start_policy_shell(&compositor)?;
+    compositor.control_ok(CONNECT_TV)?;
+    shell.roundtrip()?;
+    shell.configure_outputs(1, &[PANEL, TV], TV)?;
+    shell.bind_outputs()?;
+    let home = show_home(&mut shell)?;
+    let companion = shell.show(
+        WindowSpec::opaque(COMPANION)
+            .role(Role::Home)
+            .on_output(PANEL),
+    )?;
+    capture_centre(&compositor, PANEL, opaque(COMPANION), 0)?;
+
+    shell.configure_outputs(2, &[TV], TV)?;
+    let activated = [&home, &companion].map(|w| shell.toplevel(w).is_activated());
+    ensure!(
+        activated == [true, false],
+        "home and companion activated: {activated:?}"
+    );
+    // A frame drawn after the change.
+    shell.draw(&home, Fill::Opaque(GAME_B))?;
+    capture_centre(&compositor, TV, opaque(GAME_B), 0)?;
+
+    // Alone, the companion is better than nothing.
+    shell.destroy_window(home)?;
+    shell.wait_toplevel(&companion, "the companion to be activated", |t| {
+        t.is_activated()
+    })?;
+    capture_centre(&compositor, TV, opaque(COMPANION), 0)?;
+    compositor.check_alive()
+}
+
+#[test]
+fn the_last_frame_retained_is_that_of_the_home_of_the_primary() -> anyhow::Result<()> {
+    let compositor = start_handheld()?;
+    let mut shell = start_policy_shell(&compositor)?;
+    compositor.control_ok(CONNECT_TV)?;
+    shell.roundtrip()?;
+    shell.configure_outputs(1, &[PANEL, TV], TV)?;
+    shell.bind_outputs()?;
+    show_home(&mut shell)?;
+    shell.show(
+        WindowSpec::opaque(COMPANION)
+            .role(Role::Home)
+            .on_output(PANEL),
+    )?;
+    shell.configure_outputs(2, &[TV], TV)?;
+    drop(shell);
+    compositor.wait_log("shell gone")?;
+    compositor.wait_log("home frame retained")?;
+    capture_centre(&compositor, TV, opaque(HOME), 0)?;
+    compositor.check_alive()
+}
+
+#[test]
+fn a_display_swapped_on_its_connector_is_another_display() -> anyhow::Result<()> {
+    let compositor = start_handheld()?;
+    let mut shell = start_policy_shell(&compositor)?;
+    let home = show_home(&mut shell)?;
+    compositor.control_ok(CONNECT_TV)?;
+    shell.roundtrip()?;
+    shell.configure_outputs(1, &[TV], TV)?;
+    let first = shell.display(TV)?.id;
+
+    // The first display that remains takes over, as after any removal.
+    compositor.control_ok("replace HDMI-A-1:1280x720 Acme/TV-32/0007")?;
+    ensure!(nth_configuration(&mut shell, 4)? == configuration(0, &[PANEL], PANEL));
+    let second = shell.display(TV)?;
+    ensure!(second.id != first, "the display keeps the id {first}");
+    ensure!(
+        second.identity == Some(["Acme", "TV-32", "0007"].map(str::to_owned)),
+        "the display is {second:?}"
+    );
+    shell.configure_outputs(2, &[TV], TV)?;
+    shell.wait_toplevel(&home, "the size of the second display", |t| {
+        t.size == (1280, 720)
+    })?;
+    compositor.check_alive()
+}
+
+#[test]
+fn the_next_display_stays_off_when_the_last_one_went_while_off() -> anyhow::Result<()> {
+    let compositor = Compositor::start(&["HDMI-A-1:1920x1080"])?;
+    compositor.wait_first_frame(TV)?;
+    let mut shell = start_policy_shell(&compositor)?;
+    shell.set_output_level(TV, 0.0, 0)?;
+    compositor.wait_log("output off")?;
+    compositor.control_ok(DISCONNECT_TV)?;
+    compositor.control_ok("connect DP-1:1280x720")?;
+    shell.bind_outputs()?;
+    shell.wait_shell_event("the display at level 0", level(MONITOR, 0.0))?;
+    shell.set_output_level(MONITOR, 1.0, 0)?;
+    compositor.wait_first_frame(MONITOR)?;
+    compositor.check_alive()
+}
+
+#[test]
+fn a_display_that_cannot_be_lit_does_not_replace_the_primary() -> anyhow::Result<()> {
+    let compositor = Compositor::start(&["HDMI-A-1:1920x1080"])?;
+    compositor.wait_first_frame(TV)?;
+    let mut shell = start_policy_shell(&compositor)?;
+    compositor.control_ok(CONNECT_UNLIGHTABLE)?;
+    compositor.control_ok("connect DP-2:800x600")?;
+    compositor.control_ok(DISCONNECT_TV)?;
+    ensure!(nth_configuration(&mut shell, 4)? == configuration(0, &["DP-2"], "DP-2"));
+    compositor.wait_first_frame("DP-2")?;
+    compositor.check_alive()
+}
+
+#[test]
+fn a_display_that_cannot_be_lit_is_tried_again_until_the_shell_decides() -> anyhow::Result<()> {
+    let compositor = start_handheld()?;
+    let tries = || -> anyhow::Result<usize> {
+        let log = compositor.log()?;
+        Ok(log.matches("cannot light DP-1").count())
+    };
+    compositor.control_ok(CONNECT_UNLIGHTABLE)?;
+    ensure!(tries()? == 1, "{} tries", tries()?);
+    compositor.control_ok(CONNECT_TV)?;
+    ensure!(tries()? == 2, "{} tries", tries()?);
+    compositor.wait_first_frame(TV)?;
+
+    let _shell = start_policy_shell(&compositor)?;
+    compositor.control_ok(DISCONNECT_TV)?;
+    ensure!(tries()? == 2, "{} tries", tries()?);
     compositor.check_alive()
 }

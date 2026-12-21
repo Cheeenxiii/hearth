@@ -89,9 +89,12 @@ struct Gpu {
     /// The node clients render with.
     render_node: DrmNode,
     /// The connectors with a display, as of the last scan.
-    connected: Vec<kms::Info>,
+    connected: Vec<Connector>,
     /// The enabled displays.
     surfaces: HashMap<crtc::Handle, Surface>,
+    /// Those disabled while another session had the display, whose CRTCs
+    /// can only be turned off once it is back.
+    retired: Vec<Surface>,
     dmabuf_global: DmabufGlobal,
     notifier: RegistrationToken,
     /// Snapshots of the shell's home toplevels, whose textures belong to
@@ -99,10 +102,25 @@ struct Gpu {
     snapshots: Snapshots<GlesRenderer>,
 }
 
+/// A connector and the display on it.
+struct Connector {
+    info: kms::Info,
+    /// Tells the display from one that took its place between two scans.
+    edid: Option<Vec<u8>>,
+}
+
+impl Connector {
+    fn has_same_display(&self, other: &Connector) -> bool {
+        self.info.handle() == other.info.handle() && self.edid == other.edid
+    }
+}
+
 /// A connector driven by a CRTC.
 struct Surface {
     output: Output,
     drm_output: GpuOutput,
+    /// False while the CRTC is to be off, at output level 0.
+    on: bool,
     /// None when the planes' formats could not be described; clients then
     /// keep the global default feedback.
     feedback: Option<SurfaceFeedback>,
@@ -268,15 +286,14 @@ impl Drm {
             .context("unknown output")?;
         if on {
             surface.drm_output.reset_buffers();
-            return Ok(());
+        } else if self.session.is_active() {
+            surface
+                .drm_output
+                .with_compositor(|compositor| compositor.clear())
+                .context("cannot turn the CRTC off")?;
         }
-        if !self.session.is_active() {
-            return Ok(());
-        }
-        surface
-            .drm_output
-            .with_compositor(|compositor| compositor.clear())
-            .context("cannot turn the CRTC off")
+        surface.on = on;
+        Ok(())
     }
 
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
@@ -336,7 +353,8 @@ impl Drm {
                 for surface in gpu.surfaces.values() {
                     surface.drm_output.reset_buffers();
                 }
-                gpu.keep_dark_outputs_off(hearth);
+                gpu.retired.clear();
+                gpu.keep_dark_outputs_off();
                 self.scan_connectors(hearth);
                 hearth.queue_redraw_all();
             }
@@ -406,6 +424,7 @@ impl Drm {
             render_node,
             connected: Vec::new(),
             surfaces: HashMap::new(),
+            retired: Vec::new(),
             dmabuf_global,
             notifier,
             snapshots: Snapshots::default(),
@@ -419,7 +438,11 @@ impl Drm {
         let Some(gpu) = self.gpu.take() else {
             return;
         };
-        let gone: Vec<String> = gpu.connected.iter().map(connector::name).collect();
+        let gone: Vec<String> = gpu
+            .connected
+            .iter()
+            .map(|c| connector::name(&c.info))
+            .collect();
         hearth.displays_changed(self, &gone, Vec::new());
         hearth
             .dmabuf_state
@@ -442,19 +465,29 @@ impl Drm {
                 return;
             }
         };
-        let absent_from = |others: &[kms::Info], connector: &kms::Info| {
-            others.iter().all(|o| o.handle() != connector.handle())
+        let connected: Vec<Connector> = connected
+            .into_iter()
+            .map(|info| {
+                let edid = connector::edid(device, info.handle()).unwrap_or_else(|error| {
+                    tracing::warn!("{}: {error:#}", connector::name(&info));
+                    None
+                });
+                Connector { info, edid }
+            })
+            .collect();
+        let absent_from = |others: &[Connector], connector: &Connector| {
+            !others.iter().any(|o| o.has_same_display(connector))
         };
         let gone: Vec<String> = gpu
             .connected
             .iter()
             .filter(|c| absent_from(&connected, c))
-            .map(connector::name)
+            .map(|c| connector::name(&c.info))
             .collect();
         let new: Vec<Description> = connected
             .iter()
             .filter(|c| absent_from(&gpu.connected, c))
-            .map(|c| connector::describe(device, &gpu.card, c))
+            .map(|c| connector::describe(&gpu.card, &c.info, c.edid.as_deref()))
             .collect();
         gpu.connected = connected;
         hearth.displays_changed(self, &gone, new);
@@ -496,10 +529,16 @@ impl DisplayDriver for Drm {
         gpu.enable(hearth, display, dark)
     }
 
-    /// Dropping the surface turns its CRTC off and frees it.
+    /// Dropping the surface turns its CRTC off and frees it, but only while
+    /// the session is active.
     fn disable(&mut self, output: &Output) {
+        let active = self.is_active();
         if let Some(gpu) = &mut self.gpu {
-            gpu.surfaces.retain(|_, surface| surface.output != *output);
+            let disabled = gpu.surfaces.extract_if(|_, s| s.output == *output);
+            let disabled: Vec<Surface> = disabled.map(|(_, surface)| surface).collect();
+            if !active {
+                gpu.retired.extend(disabled);
+            }
         }
     }
 }
@@ -539,11 +578,8 @@ impl Gpu {
     /// on every CRTC to fit a new one, an output that is off included, and
     /// a resumed session finds the display as the previous DRM master left
     /// it, so this runs after each of those.
-    fn keep_dark_outputs_off(&self, hearth: &Hearth) {
-        for surface in self.surfaces.values() {
-            if hearth.output_is_on(&surface.output) {
-                continue;
-            }
+    fn keep_dark_outputs_off(&self) {
+        for surface in self.surfaces.values().filter(|s| !s.on) {
             if let Err(error) = surface.drm_output.with_compositor(|c| c.clear()) {
                 let output = surface.output.name();
                 tracing::error!(output, %error, "cannot keep the output off");
@@ -551,11 +587,16 @@ impl Gpu {
         }
     }
 
-    /// A CRTC no output uses that can drive `connector`: the one that drives
-    /// it already, else the first.
-    fn free_crtc(&self, connector: &kms::Info) -> anyhow::Result<crtc::Handle> {
+    /// A CRTC smithay has no compositor for that can drive `connector`: the
+    /// one that drives it already, else the first. Smithay keeps the
+    /// compositor of an output whose first frame failed, and refuses its
+    /// CRTC from then on.
+    fn free_crtc(&mut self, connector: &kms::Info) -> anyhow::Result<crtc::Handle> {
+        let used: Vec<crtc::Handle> = self
+            .outputs
+            .with_compositors(|compositors| compositors.keys().copied().collect());
         let device = self.outputs.device();
-        let is_free = |crtc: &crtc::Handle| !self.surfaces.contains_key(crtc);
+        let is_free = |crtc: &crtc::Handle| !used.contains(crtc);
         let current = connector
             .current_encoder()
             .and_then(|encoder| device.get_encoder(encoder).ok()?.crtc())
@@ -583,9 +624,11 @@ impl Gpu {
         let info = self
             .connected
             .iter()
-            .find(|c| connector::name(c) == *name)
-            .with_context(|| format!("no display on {name}"))?;
-        let crtc = self.free_crtc(info)?;
+            .map(|c| &c.info)
+            .find(|info| connector::name(info) == *name)
+            .with_context(|| format!("no display on {name}"))?
+            .clone();
+        let crtc = self.free_crtc(&info)?;
         let drm_mode = info
             .modes()
             .iter()
@@ -627,13 +670,15 @@ impl Gpu {
         // the bandwidth, may commit a frame over every CRTC. Each output
         // that is on gets the elements its next frame is built from, so such
         // a commit shows the picture it already shows, and the new CRTC gets
-        // the standby fill, or black when it is to be off. The others, which
-        // are off, are committed black.
+        // the standby fill, or black when it is to be off. An output lit
+        // earlier in the same change keeps the standby fill until it has a
+        // place in the layout. The others, which are off, are committed black.
         let now = Instant::now();
         let mut standby =
             DrmOutputRenderElements::<GlesRenderer, OutputRenderElements<GlesRenderer>>::new();
-        for (&lit, surface) in &self.surfaces {
-            if !hearth.output_is_on(&surface.output) {
+        for (&lit, surface) in self.surfaces.iter().filter(|(_, s)| s.on) {
+            if !hearth.outputs().any(|o| *o == surface.output) {
+                standby.add_output(&lit, BG_BASE, []);
                 continue;
             }
             let layers = hearth.output_layers(&surface.output, now);
@@ -666,7 +711,7 @@ impl Gpu {
             hearth.abandon_frame(&surface.output);
             hearth.queue_redraw(&surface.output);
         }
-        self.keep_dark_outputs_off(hearth);
+        self.keep_dark_outputs_off();
         let drm_output = drm_output.with_context(|| format!("cannot drive {name}"))?;
         let feedback = self
             .surface_feedback(&drm_output)
@@ -685,6 +730,7 @@ impl Gpu {
             Surface {
                 output: output.clone(),
                 drm_output,
+                on: !dark,
                 feedback,
             },
         );

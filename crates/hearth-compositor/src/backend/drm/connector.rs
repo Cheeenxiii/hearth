@@ -38,22 +38,19 @@ pub fn connected(device: &impl ControlDevice) -> anyhow::Result<Vec<connector::I
         .collect())
 }
 
-/// Describes the display on `connector` of the GPU `card`, its sysfs name.
-pub fn describe(
-    device: &impl ControlDevice,
-    card: &str,
-    connector: &connector::Info,
-) -> Description {
+/// Describes the display on `connector` of the GPU `card`, its sysfs name,
+/// whose EDID is `edid`.
+pub fn describe(card: &str, connector: &connector::Info, edid: Option<&[u8]>) -> Description {
     let name = name(connector);
     let built_in = built_in_override(card, &name).unwrap_or_else(|| is_panel_connector(&name));
-    let identity = identity(device, connector.handle()).unwrap_or_else(|error| {
+    let identity = edid.map(identity).transpose().unwrap_or_else(|error| {
         tracing::warn!("{name}: {error:#}; the display has no identity");
         None
     });
     Description {
         connector: name,
         built_in,
-        identity,
+        identity: identity.flatten(),
     }
 }
 
@@ -71,12 +68,11 @@ fn built_in_override(card: &str, connector: &str) -> Option<bool> {
     }
 }
 
-/// The identity in the EDID of the display on `connector`, if it has one
-/// that gives any.
-fn identity(
+/// The EDID of the display on `connector`, if it has one.
+pub fn edid(
     device: &impl ControlDevice,
     connector: connector::Handle,
-) -> anyhow::Result<Option<Identity>> {
+) -> anyhow::Result<Option<Vec<u8>>> {
     let Some((info, raw)) = find_property(device, connector, "EDID")? else {
         return Ok(None);
     };
@@ -88,10 +84,15 @@ fn identity(
     else {
         return Ok(None);
     };
-    let edid = device
+    device
         .get_property_blob(blob)
-        .context("cannot read the EDID")?;
-    let info = Info::parse_edid(&edid).context("cannot parse the EDID")?;
+        .map(Some)
+        .context("cannot read the EDID")
+}
+
+/// The identity `edid` gives, if any.
+fn identity(edid: &[u8]) -> anyhow::Result<Option<Identity>> {
+    let info = Info::parse_edid(edid).context("cannot parse the EDID")?;
     let identity = Identity {
         make: info.make().unwrap_or_default(),
         model: info.model().unwrap_or_default(),

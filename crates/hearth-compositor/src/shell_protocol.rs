@@ -129,14 +129,14 @@ impl Dispatch<HearthShellV1, ()> for State {
             }
             hearth_shell_v1::Request::TakeOutputPolicy => {
                 tracing::info!("the shell takes the output policy");
-                state.hearth.displays.policy_taken = true;
+                state.hearth.displays.take_policy();
             }
             hearth_shell_v1::Request::ConfigureOutputs {
                 serial,
                 enabled,
                 primary,
             } => {
-                if !state.hearth.displays.policy_taken {
+                if !state.hearth.displays.policy_taken() {
                     shell.post_error(
                         hearth_shell_v1::Error::OutputPolicy,
                         "the shell has not taken the output policy",

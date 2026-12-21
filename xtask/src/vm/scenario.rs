@@ -1286,15 +1286,21 @@ mod tests {
         let primary =
             |connector: &str| compositor(P1, &format!("primary-output output={connector}"));
         assert_eq!(
-            evaluate(&[primary("Virtual-2"), frame_1(P1), frame_2(P1), started()]),
+            evaluate(&[
+                primary("Virtual-2"),
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                shell_started()
+            ]),
             Verdict::Passed
         );
         assert!(matches!(
-            evaluate(&[primary("Virtual-1"), frame_1(P1), frame_2(P1), started()]),
+            evaluate(&[primary("Virtual-1"), frame_1(P1), frame_2(P1), started(), shell_started()]),
             Verdict::Failed(reason) if reason.contains("primary output is Some(\"Virtual-1\")")
         ));
         assert!(matches!(
-            boot(&[primary("Virtual-2"), frame_1(P1), frame_2(P1), started()]),
+            boot(&[primary("Virtual-2"), frame_1(P1), frame_2(P1), started(), shell_started()]),
             Verdict::Failed(reason) if reason.contains("primary output")
         ));
     }

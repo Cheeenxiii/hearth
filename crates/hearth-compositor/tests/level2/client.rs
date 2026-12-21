@@ -149,6 +149,13 @@ pub enum KeyboardEvent {
     Leave(ObjectId),
 }
 
+/// A global that appeared, by interface, or was withdrawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GlobalEvent {
+    Added(String),
+    Removed,
+}
+
 /// A surface entering or leaving the output named `output`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SurfaceOutputEvent {
@@ -160,8 +167,8 @@ pub enum SurfaceOutputEvent {
 #[derive(Debug, Default)]
 pub struct ClientState {
     pub seat_capabilities: Option<wl_seat::Capability>,
-    /// Names of the globals the compositor has withdrawn.
-    pub removed_globals: Vec<u32>,
+    /// What became of the compositor's globals since the client connected.
+    pub global_events: Vec<GlobalEvent>,
     /// Outputs bound with `Client::bind_outputs`, in binding order.
     pub outputs: Vec<OutputInfo>,
     /// Toplevels created with `Client::create_window`, in creation order.
@@ -1063,7 +1070,7 @@ fn timespec(duration: Duration) -> anyhow::Result<Timespec> {
 }
 
 /// `GlobalListContents` tracks the globals itself; the client also records
-/// which ones were withdrawn.
+/// the order in which they come and go.
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for ClientState {
     fn event(
         state: &mut Self,
@@ -1073,9 +1080,11 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for ClientState {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_registry::Event::GlobalRemove { name } = event {
-            state.removed_globals.push(name);
-        }
+        state.global_events.push(match event {
+            wl_registry::Event::Global { interface, .. } => GlobalEvent::Added(interface),
+            wl_registry::Event::GlobalRemove { .. } => GlobalEvent::Removed,
+            _ => return,
+        });
     }
 }
 

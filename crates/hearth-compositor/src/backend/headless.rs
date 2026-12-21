@@ -4,9 +4,9 @@
 //! orientation reported as the kernel would, and a framebuffer. Frames are
 //! rendered with Pixman, so captures are exact and identical on every
 //! machine. A control socket plugs and unplugs displays and captures the
-//! framebuffers of those that are enabled. A virtual output that is off renders no frame, so its
-//! captures show the last frame it rendered: black, since outputs are
-//! turned off at the end of a fade to level 0.
+//! framebuffers of those that are enabled. A virtual output that is off
+//! renders no frame, so its captures show the last frame it rendered: black,
+//! since outputs are turned off at the end of a fade to level 0.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -123,25 +123,50 @@ impl Headless {
         if self.connected.iter().any(|c| c.name == spec.name) {
             anyhow::bail!("output {} is already connected", spec.name);
         }
+        let description = self.plug(spec, identity);
+        hearth.displays_changed(self, &[], vec![description]);
+        Ok(())
+    }
+
+    /// Plugs a virtual display in place of the one on its connector, faster
+    /// than a scan of the connectors notices.
+    pub fn replace(
+        &mut self,
+        hearth: &mut Hearth,
+        spec: VirtualOutputSpec,
+        identity: Option<Identity>,
+    ) -> anyhow::Result<()> {
+        let name = spec.name.clone();
+        self.unplug(&name)?;
+        let description = self.plug(spec, identity);
+        hearth.displays_changed(self, &[name], vec![description]);
+        Ok(())
+    }
+
+    /// Unplugs a virtual display.
+    pub fn disconnect(&mut self, hearth: &mut Hearth, name: &str) -> anyhow::Result<()> {
+        self.unplug(name)?;
+        hearth.displays_changed(self, &[name.to_owned()], Vec::new());
+        Ok(())
+    }
+
+    fn plug(&mut self, spec: VirtualOutputSpec, identity: Option<Identity>) -> Description {
         let description = Description {
             connector: spec.name.clone(),
             built_in: is_panel_connector(&spec.name),
             identity,
         };
         self.connected.push(spec);
-        hearth.displays_changed(self, &[], vec![description]);
-        Ok(())
+        description
     }
 
-    /// Unplugs a virtual display.
-    pub fn disconnect(&mut self, hearth: &mut Hearth, name: &str) -> anyhow::Result<()> {
+    fn unplug(&mut self, name: &str) -> anyhow::Result<()> {
         let index = self
             .connected
             .iter()
             .position(|c| c.name == name)
             .with_context(|| format!("no output named {name}"))?;
         self.connected.remove(index);
-        hearth.displays_changed(self, &[name.to_owned()], Vec::new());
         Ok(())
     }
 

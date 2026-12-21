@@ -45,9 +45,9 @@ impl ToplevelId {
 #[derive(Debug, Clone)]
 pub struct RetainedFrame {
     pub toplevel: ToplevelId,
-    /// The `mapping` of the toplevel: of two frames of one output, the
-    /// higher was on top.
-    pub mapping: u64,
+    /// Whether the toplevel had asked for that output, then its `mapping`:
+    /// of two frames of one output, the higher was the one shown.
+    pub rank: (bool, u64),
     pub output: Output,
     /// The toplevel's rectangle, relative to `output`.
     pub rect: Rectangle<i32, Logical>,
@@ -97,14 +97,15 @@ impl State {
         }
         let sizes = self.hearth.output_sizes();
         let outputs: Vec<Output> = self.hearth.layout_outputs().cloned().collect();
-        let Some((output, placement)) = layout::place(&self.hearth.role(toplevel), &sizes, false)
+        let role = self.hearth.role(toplevel);
+        let Some((output, placement)) = layout::place(&role, &sizes, false)
             .and_then(|p| outputs.get(p.output).map(|o| (o.clone(), p)))
         else {
             return;
         };
         let frame = RetainedFrame {
             toplevel: toplevel.id,
-            mapping: toplevel.mapping,
+            rank: (role != Role::StrayHome, toplevel.mapping),
             output,
             rect: placement.rect,
         };
@@ -112,7 +113,7 @@ impl State {
             .hearth
             .retained_frames
             .iter()
-            .any(|f| f.output == frame.output && f.mapping > frame.mapping)
+            .any(|f| f.output == frame.output && f.rank > frame.rank)
         {
             return;
         }
@@ -132,7 +133,7 @@ impl Hearth {
     pub fn is_live_home(&self, toplevel: &Toplevel) -> bool {
         toplevel.kind == ClientKind::Shell
             && toplevel.mapped
-            && matches!(self.role(toplevel), Role::Home { .. })
+            && matches!(self.role(toplevel), Role::Home { .. } | Role::StrayHome)
             && (!toplevel.client_connected() || self.shell_serves(toplevel))
     }
 
@@ -183,6 +184,7 @@ impl Hearth {
             .filter(|t| t.mapped && t.client_connected())
             .filter_map(|t| match self.role(t) {
                 Role::Home { output } => outputs.get(output).cloned(),
+                Role::StrayHome => outputs.first().cloned(),
                 Role::Overlay | Role::Notice | Role::Game { .. } | Role::Hidden => None,
             })
             .collect();

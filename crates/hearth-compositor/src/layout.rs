@@ -28,6 +28,9 @@ pub enum Role {
     Home {
         output: usize,
     },
+    /// Home screen of an output that is gone: that of the primary output
+    /// while it has no other.
+    StrayHome,
     Overlay,
     Notice,
     /// Screen 0 or 1 of a game.
@@ -131,7 +134,7 @@ pub fn place(role: &Role, outputs: &[Size<i32, Logical>], dual_screen: bool) -> 
     };
     match role {
         Role::Home { output } => outputs.get(*output).map(|&size| full(*output, size)),
-        Role::Overlay | Role::Notice => Some(full(0, primary)),
+        Role::StrayHome | Role::Overlay | Role::Notice => Some(full(0, primary)),
         Role::Game { screen: 0, .. } if dual_screen && outputs.len() == 1 => Some(half(0)),
         Role::Game { screen: 0, .. } => Some(full(0, primary)),
         Role::Game { screen: 1, .. } => match outputs.get(1) {
@@ -147,6 +150,16 @@ pub fn is_dual_screen(entries: &[Entry], instance_id: &str) -> bool {
     entries
         .iter()
         .any(|e| matches!(&e.role, Role::Game { instance_id: id, screen: 1 } if id == instance_id))
+}
+
+/// The role of the toplevels that are the home of `output`.
+pub fn home_role(entries: &[Entry], output: usize) -> Role {
+    let own = Role::Home { output };
+    if output == 0 && !entries.iter().any(|e| e.mapped && e.role == own) {
+        Role::StrayHome
+    } else {
+        own
+    }
 }
 
 /// The layers of every output, bottom to top, the compositor's image
@@ -222,11 +235,8 @@ fn foreground_layers(
     let home = |output: usize| {
         let mut layers: Vec<Layer> = retained_on(retained, output).collect();
         if shell_bound {
-            layers.extend(windows_with(
-                entries,
-                |r| *r == Role::Home { output },
-                outputs,
-            ));
+            let role = home_role(entries, output);
+            layers.extend(windows_with(entries, |r| *r == role, outputs));
         }
         layers
     };

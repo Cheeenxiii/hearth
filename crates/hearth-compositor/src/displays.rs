@@ -67,7 +67,10 @@ pub struct Displays {
     last_id: DisplayId,
     configuration: Configuration,
     /// Whether the shell object that exists has taken the output policy.
-    pub policy_taken: bool,
+    policy_taken: bool,
+    /// Displays that connected while no shell had the policy and could not
+    /// be lit, which the next change tries again.
+    unlit: Vec<DisplayId>,
     /// Whether the last primary output was at level 0, or fading to it,
     /// when the last display went.
     left_dark: bool,
@@ -80,6 +83,16 @@ impl Displays {
 
     pub fn configuration(&self) -> &Configuration {
         &self.configuration
+    }
+
+    /// Leaves the choice of the enabled displays to the shell.
+    pub fn take_policy(&mut self) {
+        self.policy_taken = true;
+        self.unlit.clear();
+    }
+
+    pub fn policy_taken(&self) -> bool {
+        self.policy_taken
     }
 
     /// Forgets what the shell object that was destroyed had set, but the
@@ -109,6 +122,7 @@ impl Displays {
             .position(|d| d.description.connector == connector)?;
         let id = self.connected.remove(index).id;
         self.configuration.enabled.retain(|&e| e != id);
+        self.unlit.retain(|&u| u != id);
         if self.configuration.primary == Some(id) {
             self.configuration.primary = None;
         }
@@ -180,13 +194,15 @@ pub trait DisplayDriver {
         dark: bool,
     ) -> anyhow::Result<Output>;
 
-    /// Turns `output` off and forgets it. Its display may be gone already.
+    /// Turns `output` off and forgets it. Its display may be gone already,
+    /// and another one may have taken its connector.
     fn disable(&mut self, output: &Output);
 }
 
 impl Hearth {
     /// Follows displays that came and went, those on the connectors
-    /// `removed` first, as one change.
+    /// `removed` first, as one change. A display replaced by another on the
+    /// same connector is in both lists.
     pub fn displays_changed(
         &mut self,
         driver: &mut impl DisplayDriver,
@@ -195,14 +211,15 @@ impl Hearth {
     ) {
         let dark = self.starts_dark();
         let changed = !removed.is_empty() || !connected.is_empty();
+        let mut gone = Vec::new();
         for connector in removed {
             let Some(id) = self.displays.disconnect(connector) else {
                 continue;
             };
             tracing::info!(connector, "display disconnected");
             if let Some(output) = self.output_of(id).cloned() {
-                self.remove_output(&output);
                 driver.disable(&output);
+                gone.push(output);
             }
             shell_protocol::send_display_removed(self, id);
         }
@@ -219,6 +236,7 @@ impl Hearth {
         for &id in &added {
             shell_protocol::send_display(self, id);
         }
+        added.append(&mut self.displays.unlit);
 
         let mut lit = Vec::new();
         let mut failed = Vec::new();
@@ -229,9 +247,12 @@ impl Hearth {
                 Err(id) => failed.push(id),
             }
         };
+        if !self.displays.policy_taken {
+            failed.retain(|id| added.contains(id));
+            self.displays.unlit = failed;
+        }
         if changed || target != self.displays.configuration {
-            self.apply_configuration(driver, target, lit, dark);
-            shell_protocol::send_output_configuration(self, 0);
+            self.apply_configuration(driver, target, lit, gone, dark, 0);
         }
     }
 
@@ -250,11 +271,11 @@ impl Hearth {
             let dark = self.starts_dark();
             let mut lit = Vec::new();
             if self.light(driver, &target, &mut lit, dark).is_ok() {
-                self.apply_configuration(driver, target, lit, dark);
-            } else {
-                for (_, output) in &lit {
-                    driver.disable(output);
-                }
+                self.apply_configuration(driver, target, lit, Vec::new(), dark, serial);
+                return;
+            }
+            for (_, output) in &lit {
+                driver.disable(output);
             }
         } else {
             tracing::warn!(?enabled, primary, "output configuration refused");
@@ -290,15 +311,19 @@ impl Hearth {
         Ok(())
     }
 
-    /// Makes `target` the configuration. The outputs `lit` for it, already
-    /// on, are announced and those it leaves out are withdrawn before
-    /// everything is placed again, once.
+    /// Makes `target` the configuration and tells the shell, in answer to the
+    /// request `serial` or to none. The outputs `lit` for it, already on, are
+    /// announced; then those it leaves out and those of the displays that are
+    /// `gone` are withdrawn, so that no client is left without an output in
+    /// between; then everything is placed again, once.
     fn apply_configuration(
         &mut self,
         driver: &mut impl DisplayDriver,
         target: Configuration,
         lit: Vec<(DisplayId, Output)>,
+        gone: Vec<Output>,
         dark: bool,
+        serial: u32,
     ) {
         let before = self.primary_output().cloned();
         let left_out: Vec<Output> = self
@@ -309,9 +334,6 @@ impl Hearth {
             .filter(|id| !target.enabled.contains(id))
             .filter_map(|&id| self.output_of(id).cloned())
             .collect();
-        for output in &left_out {
-            self.remove_output(output);
-        }
         for (id, output) in lit {
             if target.enabled.contains(&id) {
                 self.add_output(id, output, dark);
@@ -319,10 +341,14 @@ impl Hearth {
                 driver.disable(&output);
             }
         }
+        for output in left_out.iter().chain(&gone) {
+            self.remove_output(output);
+        }
         if target.primary.is_none() {
             self.displays.left_dark = dark;
         }
         self.displays.configuration = target;
+        shell_protocol::send_output_configuration(self, serial);
         self.outputs_changed(before.as_ref());
         for output in &left_out {
             driver.disable(output);
@@ -430,7 +456,7 @@ mod tests {
     #[test]
     fn a_new_display_changes_nothing_while_the_shell_has_the_policy() {
         let mut displays = displays(&["eDP-1"]);
-        displays.policy_taken = true;
+        displays.take_policy();
         plug(&mut displays, "HDMI-A-1");
         assert_eq!(displays.configuration, configuration(&[1], 1));
     }
@@ -438,7 +464,7 @@ mod tests {
     #[test]
     fn the_built_in_panel_replaces_a_primary_that_goes() {
         let mut displays = displays(&["HDMI-A-1", "eDP-1", "DP-1"]);
-        displays.policy_taken = true;
+        displays.take_policy();
         displays.configuration = configuration(&[1, 3], 1);
         unplug(&mut displays, "HDMI-A-1");
         assert_eq!(displays.configuration, configuration(&[2, 3], 2));
@@ -447,7 +473,7 @@ mod tests {
     #[test]
     fn without_a_built_in_panel_the_first_enabled_display_replaces_the_primary() {
         let mut displays = displays(&["HDMI-A-1", "DP-1", "DP-2"]);
-        displays.policy_taken = true;
+        displays.take_policy();
         displays.configuration = configuration(&[1, 3], 1);
         unplug(&mut displays, "HDMI-A-1");
         assert_eq!(displays.configuration, configuration(&[3], 3));
