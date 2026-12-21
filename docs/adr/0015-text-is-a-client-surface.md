@@ -1,6 +1,6 @@
 # 0015: Text is always a client's surface
 
-Status: accepted (2026-12-21). Amends [0006](0006-in-house-smithay-compositor.md) (the compositor's own image is a solid fill) and [0008](0008-no-in-house-privileged-code.md) (one Plymouth theme).
+Status: accepted (2026-12-21), amended by [0026](0026-display-switching-without-dialogs.md) (the recovery client does not take the output policy). Amends [0006](0006-in-house-smithay-compositor.md) (the compositor's own image is a solid fill) and [0008](0008-no-in-house-privileged-code.md) (one Plymouth theme).
 
 ## Context
 Three moments need text while no shell runs: the wordmark at boot, a sentence with button hints when the shell cannot start, and a sentence when the session itself cannot start. The compositor parses no fonts or images so that it does not crash ([0006](0006-in-house-smithay-compositor.md)). The shell already has everything text needs: Qt's text stack, the interface typeface, the `Hearth.Design` tokens and components, the button glyphs and the translations ([0010](0010-ui-toolkit-by-prototype.md)).

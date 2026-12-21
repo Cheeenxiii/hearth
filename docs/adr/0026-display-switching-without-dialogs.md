@@ -1,6 +1,6 @@
 # 0026: Display switching without dialogs
 
-Status: accepted (2026-12-21). Amends [0012](0012-shell-protocol-input-and-outputs.md): `set_primary_output` is replaced by `configure_outputs`, and the chosen primary is stored under the display identity instead of the connector name. Answers the "New display dialog" of [feedback.md](../design/feedback.md#displays), which is removed.
+Status: accepted (2026-12-21). Amends [0012](0012-shell-protocol-input-and-outputs.md): `set_primary_output` is replaced by `configure_outputs`, and the chosen primary is stored under the display identity instead of the connector name. Amends [0015](0015-text-is-a-client-surface.md): the recovery client does not take the output policy. Answers the "New display dialog" of [feedback.md](../design/feedback.md#displays), which is removed.
 
 ## Context
 A console in a dock changes screen with no question: the television takes over when the dock connects and the built-in screen returns when it disconnects. Hearth's design asked "Use the new display?" in a dialog on connection, deferred it during play, and paused the game and opened the HOME menu when a display disconnected. A dialog on every hotplug is friction for a device meant to be docked and undocked, and a pause on unplugging stops a game that has nowhere to wait: the built-in screen is there to take it.
