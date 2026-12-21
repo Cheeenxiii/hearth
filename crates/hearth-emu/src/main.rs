@@ -32,12 +32,14 @@ use crate::app::{App, Exit, Host};
 use crate::audio::Audio;
 use crate::control::{Control, State, Status};
 use crate::input::Gamepads;
-use crate::libretro::{Core, CoreLibrary, Environment, Memory};
+use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::video::{PictureSettings, Sharpness, Surround};
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
+/// Name of the empty system directory in the unit's runtime directory.
+const SYSTEM_DIRECTORY: &str = "system";
 /// Engine id when the process does not run in a game unit.
 const DEFAULT_ENGINE: &str = "hearth-emu";
 
@@ -71,6 +73,11 @@ struct Cli {
     /// Let the game make controllers vibrate.
     #[arg(long, action = ArgAction::Set, default_value_t = true, value_name = "BOOL")]
     vibration: bool,
+
+    /// A value for one of the core's options, in place of its default; given
+    /// again for the same key, the last one wins.
+    #[arg(long = "option", value_name = "KEY=VALUE")]
+    options: Vec<OptionOverride>,
 
     /// The game file.
     content: PathBuf,
@@ -134,15 +141,17 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let saves = SaveDirectory::open(&cli.save_dir, save_changes)
         .context("cannot open the save directory")
         .status(Exit::SaveFailed.status())?;
-    let save_directory = CString::new(
-        save::core_directory(&cli.save_dir)
-            .into_os_string()
-            .into_encoded_bytes(),
+    let save_directory = directory_string(&save::core_directory(&cli.save_dir))
+        .context("the save directory")
+        .status(STATUS_FAILURE)?;
+    let system_directory = create_system_directory()
+        .context("cannot create the system directory")
+        .status(STATUS_FAILURE)?;
+    let library = CoreLibrary::open(
+        &cli.core,
+        Environment::new(save_directory, system_directory, cli.options.clone()),
     )
-    .context("the save directory contains a NUL byte")
     .status(STATUS_FAILURE)?;
-    let library =
-        CoreLibrary::open(&cli.core, Environment::new(save_directory)).status(STATUS_FAILURE)?;
     let (name, needs) = library.system_info();
     tracing::info!(core = %name, "core loaded");
     let data = if needs.need_fullpath {
@@ -156,7 +165,14 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     };
     let mut core: Core = library.load(&cli.content, data).status(STATUS_CONTENT)?;
     let (geometry, timing) = core.av_info();
-    tracing::info!(?geometry, ?timing, "game loaded");
+    tracing::info!(
+        width = geometry.width,
+        height = geometry.height,
+        aspect = geometry.aspect,
+        fps = timing.fps,
+        sample_rate = timing.sample_rate,
+        "game loaded"
+    );
 
     restore(&mut core, saves.loaded());
     let saves = saves.start(
@@ -289,9 +305,9 @@ fn restore(core: &mut Core, loaded: &Snapshot) {
     }
 }
 
-/// `$RUNTIME_DIRECTORY/game.sock`: systemd sets `RUNTIME_DIRECTORY` from
-/// the unit's `RuntimeDirectory=`, the first entry when there are several.
-fn control_socket_path() -> anyhow::Result<PathBuf> {
+/// The unit's runtime directory: systemd sets `RUNTIME_DIRECTORY` from the
+/// unit's `RuntimeDirectory=`, the first entry when there are several.
+fn runtime_directory() -> anyhow::Result<PathBuf> {
     let directories =
         std::env::var_os("RUNTIME_DIRECTORY").context("RUNTIME_DIRECTORY is not set")?;
     let first = directories
@@ -299,7 +315,25 @@ fn control_socket_path() -> anyhow::Result<PathBuf> {
         .and_then(|d| d.split(':').next())
         .filter(|d| !d.is_empty())
         .context("RUNTIME_DIRECTORY is not a directory list")?;
-    Ok(PathBuf::from(first).join(CONTROL_SOCKET))
+    Ok(PathBuf::from(first))
+}
+
+fn control_socket_path() -> anyhow::Result<PathBuf> {
+    Ok(runtime_directory()?.join(CONTROL_SOCKET))
+}
+
+/// The directory a core is told to read its firmware from. Hearth ships and
+/// keeps none, so it is empty and lasts as long as the unit; some cores need
+/// the directory to exist, and create files of their own in it.
+fn create_system_directory() -> anyhow::Result<CString> {
+    let directory = runtime_directory()?.join(SYSTEM_DIRECTORY);
+    fs::create_dir_all(&directory)
+        .with_context(|| format!("cannot create {}", directory.display()))?;
+    directory_string(&directory)
+}
+
+fn directory_string(directory: &std::path::Path) -> anyhow::Result<CString> {
+    CString::new(directory.as_os_str().as_encoded_bytes()).context("the path contains a NUL byte")
 }
 
 /// Collects every child that has exited.

@@ -25,3 +25,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0019](0019-usr-image-and-state-partition.md) | The image carries /usr; state lives on a root partition created at first boot | accepted |
 | [0020](0020-offline-first-and-player-engines.md) | Offline first, online as a bonus; player engines in developer mode | accepted |
 | [0021](0021-game-visuals.md) | Game visuals: the package's cover, then an image beside the game, then the key-colour tile | accepted |
+| [0022](0022-libretro-cores.md) | One libretro core per system, built by Hearth from pinned sources | accepted |

@@ -252,6 +252,19 @@ impl Engine {
         self.saves.get(&system)
     }
 
+    /// The fixed values that follow each occurrence of `flag` in the engine's
+    /// arguments: `--option k=v` gives `k=v`. An occurrence followed by a
+    /// placeholder gives none.
+    pub fn flag_values(&self, flag: &str) -> Vec<&str> {
+        self.args
+            .windows(2)
+            .filter_map(|pair| match pair {
+                [Arg::Literal(name), Arg::Literal(value)] if name == flag => Some(value.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Absolute path of the engine's program.
     pub(crate) fn program(&self) -> &str {
         &self.program
@@ -435,6 +448,25 @@ resume_points = false
 
     fn manifest(systems: &str) -> String {
         format!("systems = [{systems}]\nexec = [\"/usr/bin/engine\"]\n")
+    }
+
+    #[test]
+    fn flag_values_are_the_fixed_arguments_after_a_flag() -> TestResult {
+        let engine = Engine::parse(
+            "core",
+            r#"
+systems = ["nes"]
+exec = [
+    "/usr/bin/hearth-emu", "--core", "/usr/lib/core.so", "--system", "{system}",
+    "--option", "a=1", "--option", "b=2", "{content}",
+]
+"#,
+        )?;
+        assert_eq!(engine.flag_values("--option"), ["a=1", "b=2"]);
+        assert_eq!(engine.flag_values("--core"), ["/usr/lib/core.so"]);
+        assert!(engine.flag_values("--system").is_empty());
+        assert!(engine.flag_values("--absent").is_empty());
+        Ok(())
     }
 
     #[test]

@@ -17,7 +17,7 @@ use wayland_protocols::wp::security_context::v1::client::{
     wp_security_context_manager_v1, wp_security_context_v1,
 };
 
-use crate::harness::TIMEOUT;
+use super::harness::TIMEOUT;
 
 #[allow(
     missing_docs,

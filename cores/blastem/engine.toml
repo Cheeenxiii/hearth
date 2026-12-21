@@ -1,0 +1,16 @@
+systems = ["md"]
+exec = [
+    "/usr/bin/hearth-emu",
+    "--core", "/usr/lib/libretro/blastem_libretro.so",
+    "--system", "{system}",
+    "--save-dir", "{save_dir}",
+    "--sharpness", "{sharpness}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    "{content}",
+]
+
+[saves.md]
+media = ["battery-ram"]
+resume_points = false

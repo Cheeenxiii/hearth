@@ -1,7 +1,0 @@
-# Game Boy Advance games, run by hearth-emu with the mGBA libretro core.
-systems = ["gba"]
-exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "--system", "{system}", "--save-dir", "{save_dir}", "--sharpness", "{sharpness}", "--surround", "{surround}", "--fill-screen", "{fill_screen}", "{content}"]
-
-[saves.gba]
-media = ["battery-ram", "command-chip"]
-resume_points = false
