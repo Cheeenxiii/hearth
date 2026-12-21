@@ -70,6 +70,29 @@ impl Action {
             Self::Accept | Self::Back | Self::Guide | Self::Quick => None,
         }
     }
+
+    /// What the action does once it acts; HOME and `quick` differ only in
+    /// when they act.
+    fn act(self) -> Act {
+        match self {
+            Self::Accept => Act::Accept,
+            Self::Back => Act::Back,
+            Self::Guide | Self::Quick => Act::Home,
+            Self::Up => Act::Move(Direction::Up),
+            Self::Down => Act::Move(Direction::Down),
+            Self::Left => Act::Move(Direction::Left),
+            Self::Right => Act::Move(Direction::Right),
+        }
+    }
+}
+
+/// A press, or a repeat of a held direction, as the screens act on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Act {
+    Accept,
+    Back,
+    Home,
+    Move(Direction),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -591,7 +614,7 @@ impl Shell {
                 self.guide_pressed = true;
                 return Vec::new();
             }
-            Action::Quick => return self.act(Action::Guide, false),
+            Action::Quick => return self.act(Act::Home, false),
             _ => {}
         }
         if let Some(direction) = action.direction() {
@@ -601,13 +624,13 @@ impl Shell {
                 next_ms: Some(self.now_ms + REPEAT_DELAY_MS),
             });
         }
-        self.act(action, false)
+        self.act(action.act(), false)
     }
 
     fn released(&mut self, action: Action) -> Vec<Effect> {
         if action == Action::Guide {
             return if std::mem::take(&mut self.guide_pressed) {
-                self.act(Action::Guide, false)
+                self.act(Act::Home, false)
             } else {
                 Vec::new()
             };
@@ -684,26 +707,19 @@ impl Shell {
             next_ms: Some(self.now_ms + held.interval_at(self.now_ms)),
             ..held
         });
-        let action = match held.direction {
-            Direction::Up => Action::Up,
-            Direction::Down => Action::Down,
-            Direction::Left => Action::Left,
-            Direction::Right => Action::Right,
-        };
-        self.act(action, true)
+        self.act(Act::Move(held.direction), true)
     }
 
-    /// Acts on a press, or on a repeat of a held direction. `quick` comes
-    /// as `Guide`.
-    fn act(&mut self, action: Action, repeat: bool) -> Vec<Effect> {
+    /// Acts on a press, or on a repeat of a held direction.
+    fn act(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         if self.screen.dialog_mut().is_some() {
             return self.act_dialog(action, repeat);
         }
         match self.screen {
-            Screen::Home { .. } if action == Action::Guide => self.open_menu_over_home(),
+            Screen::Home { .. } if action == Act::Home => self.open_menu_over_home(),
             Screen::Home { .. } => self.act_home(action, repeat),
             Screen::Launching { .. } => self.act_launching(action),
-            Screen::Playing if action == Action::Guide => self.pause_to_menu(),
+            Screen::Playing if action == Act::Home => self.pause_to_menu(),
             Screen::Playing => Vec::new(),
             Screen::HomeMenu { over, .. } => self.act_menu(over, action, repeat),
         }
@@ -725,8 +741,8 @@ impl Shell {
         }
     }
 
-    fn act_home(&mut self, action: Action, repeat: bool) -> Vec<Effect> {
-        if let Some(direction) = action.direction() {
+    fn act_home(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if let Act::Move(direction) = action {
             let moved = match self.home.view {
                 HomeView::Recent => self.home.move_recent(direction, self.recent().len()),
                 HomeView::Library => self.home.move_library(direction, self.library.len()),
@@ -738,7 +754,7 @@ impl Shell {
             };
         }
         match (self.home.view, self.home.row, action) {
-            (HomeView::Recent, HomeRow::Games, Action::Accept) => {
+            (HomeView::Recent, HomeRow::Games, Act::Accept) => {
                 match self.recent().get(self.home.recent_focus).copied() {
                     Some(game) => self.activate(game),
                     None => {
@@ -747,24 +763,22 @@ impl Shell {
                     }
                 }
             }
-            (HomeView::Recent, HomeRow::System, Action::Accept) => {
+            (HomeView::Recent, HomeRow::System, Act::Accept) => {
                 match self.home.system_button() {
                     Some(SystemButton::Library) => self.home.view = HomeView::Library,
                     None => {}
                 }
                 Vec::new()
             }
-            (HomeView::Recent, HomeRow::Games, Action::Back) => self.boundary(None, false),
-            (HomeView::Recent, HomeRow::System, Action::Back) => {
+            (HomeView::Recent, HomeRow::Games, Act::Back) => self.boundary(None, false),
+            (HomeView::Recent, HomeRow::System, Act::Back) => {
                 self.home.row = HomeRow::Games;
                 Vec::new()
             }
-            (HomeView::Library, _, Action::Accept)
-                if self.home.library_focus < self.library.len() =>
-            {
+            (HomeView::Library, _, Act::Accept) if self.home.library_focus < self.library.len() => {
                 self.activate(self.home.library_focus)
             }
-            (HomeView::Library, _, Action::Back) => {
+            (HomeView::Library, _, Act::Back) => {
                 self.home.show_recent(self.recent().len());
                 Vec::new()
             }
@@ -843,35 +857,32 @@ impl Shell {
         Effect::ShowGame { instance }
     }
 
-    fn act_dialog(&mut self, action: Action, repeat: bool) -> Vec<Effect> {
+    fn act_dialog(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         let Some(dialog) = self.screen.dialog_mut() else {
             return Vec::new();
         };
         match (action, dialog.focus) {
-            (Action::Left, DialogButton::Confirm) => {
+            (Act::Move(Direction::Left), DialogButton::Confirm) => {
                 dialog.focus = DialogButton::Cancel;
                 Vec::new()
             }
-            (Action::Right, DialogButton::Cancel) => {
+            (Act::Move(Direction::Right), DialogButton::Cancel) => {
                 dialog.focus = DialogButton::Confirm;
                 Vec::new()
             }
-            (Action::Accept, DialogButton::Confirm) => {
+            (Act::Accept, DialogButton::Confirm) => {
                 let confirm = dialog.confirm;
                 self.confirm(confirm)
             }
-            (Action::Accept, DialogButton::Cancel) | (Action::Back, _) => {
+            (Act::Accept, DialogButton::Cancel) | (Act::Back, _) => {
                 self.dismiss_dialog();
                 Vec::new()
             }
-            (Action::Guide, _) => match self.screen {
+            (Act::Home, _) => match self.screen {
                 Screen::HomeMenu { over, .. } => self.close_menu(over),
                 _ => self.open_menu_over_home(),
             },
-            (_, _) => match action.direction() {
-                Some(direction) => self.boundary(Some(direction), repeat),
-                None => Vec::new(),
-            },
+            (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
         }
     }
 
@@ -900,7 +911,7 @@ impl Shell {
         vec![Effect::StopGame]
     }
 
-    fn act_launching(&mut self, action: Action) -> Vec<Effect> {
+    fn act_launching(&mut self, action: Act) -> Vec<Effect> {
         let Screen::Launching {
             spinner,
             home_pressed,
@@ -910,11 +921,11 @@ impl Shell {
             return Vec::new();
         };
         match action {
-            Action::Guide if !*spinner => {
+            Act::Home if !*spinner => {
                 *home_pressed = true;
                 Vec::new()
             }
-            Action::Back | Action::Guide if *spinner => self.cancel_launch(),
+            Act::Back | Act::Home if *spinner => self.cancel_launch(),
             _ => Vec::new(),
         }
     }
@@ -937,13 +948,13 @@ impl Shell {
         }
     }
 
-    fn act_menu(&mut self, over: MenuOver, action: Action, repeat: bool) -> Vec<Effect> {
+    fn act_menu(&mut self, over: MenuOver, action: Act, repeat: bool) -> Vec<Effect> {
         let entries = self.menu_entries();
         let index = entries.iter().position(|&entry| entry == self.menu_entry);
         match action {
-            Action::Up | Action::Down => {
-                let next = match (index, action) {
-                    (Some(index), Action::Up) => index.checked_sub(1),
+            Act::Move(direction @ (Direction::Up | Direction::Down)) => {
+                let next = match (index, direction) {
+                    (Some(index), Direction::Up) => index.checked_sub(1),
                     (Some(index), _) => Some(index + 1),
                     (None, _) => None,
                 };
@@ -952,16 +963,12 @@ impl Shell {
                         self.menu_entry = entry;
                         Vec::new()
                     }
-                    None => action
-                        .direction()
-                        .map(|direction| self.boundary(Some(direction), repeat))
-                        .unwrap_or_default(),
+                    None => self.boundary(Some(direction), repeat),
                 }
             }
-            Action::Left => self.boundary(Some(Direction::Left), repeat),
-            Action::Right => self.boundary(Some(Direction::Right), repeat),
-            Action::Back | Action::Guide | Action::Quick => self.close_menu(over),
-            Action::Accept => match index.map(|_| self.menu_entry) {
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Back | Act::Home => self.close_menu(over),
+            Act::Accept => match index.map(|_| self.menu_entry) {
                 Some(MenuEntry::Resume) => self.resume_from_menu(over),
                 Some(MenuEntry::Home) => self.menu_home(over),
                 Some(MenuEntry::CloseGame) => {
