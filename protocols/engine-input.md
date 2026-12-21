@@ -23,7 +23,7 @@ use `wl_keyboard`.
   disconnected player's slot is given to the next gamepad that appears.
   Engines receive no other order. The compositor owns the player order the
   shell shows and lets the player change
-  ([ADR 0020](../docs/adr/0020-controllers-in-the-shell-protocol.md)): it has
+  ([ADR 0021](../docs/adr/0021-controllers-in-the-shell-protocol.md)): it has
   InputPlumber create the virtual gamepads in that order, so the rule above
   yields it, as it does in a native game. When the order changes, every
   gamepad disappears and the gamepads appear again in the new order; an

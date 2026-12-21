@@ -1,4 +1,4 @@
-//! Bridge to InputPlumber on the system bus (ADR 0011, 0020).
+//! Bridge to InputPlumber on the system bus (ADR 0011, 0021).
 //!
 //! The bridge writes each composite device's `InterceptMode` from the
 //! controller focus and the raw input stream, and turns the `InputEvent`
@@ -93,7 +93,7 @@ const MODE_PASS: u32 = 1;
 const MODE_GAMEPAD_ONLY: u32 = 3;
 
 /// The mode of a device: the controller under test keeps its gamepad
-/// events from the shell whatever the focus is (ADR 0020).
+/// events from the shell whatever the focus is (ADR 0021).
 fn mode_for(focus: ControllerFocus, is_tested: bool) -> u32 {
     if is_tested || focus == ControllerFocus::Game {
         MODE_PASS

@@ -133,7 +133,7 @@ Sound: `error` when the dialog opens.
 
 Source: the compositor, the only InputPlumber client, reports controllers to the shell ([technical-needs.md](technical-needs.md#controller-list-and-player-order)). Controller batteries come from UPower devices of type gaming input, matched to a controller through the device path the compositor reports (unverified).
 
-Player numbers are the compositor's ([ADR 0020](../adr/0020-controllers-in-the-shell-protocol.md)) and games follow them ([engine input](../../protocols/engine-input.md)): a controller takes the lowest free number, so player 1 is the oldest connected gamepad; during a game a freed number goes to the next gamepad that appears, and outside a game the numbers are closed up. A handheld's built-in controls are connected from boot and are player 1. The status bar on home shows one numbered dot per player, in order. The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
+Player numbers are the compositor's ([ADR 0021](../adr/0021-controllers-in-the-shell-protocol.md)) and games follow them ([engine input](../../protocols/engine-input.md)): a controller takes the lowest free number, so player 1 is the oldest connected gamepad; during a game a freed number goes to the next gamepad that appears, and outside a game the numbers are closed up. A handheld's built-in controls are connected from boot and are player 1. The status bar on home shows one numbered dot per player, in order. The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
 
 | Event | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|

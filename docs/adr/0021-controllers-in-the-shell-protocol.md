@@ -1,4 +1,4 @@
-# 0020: Controllers, player order and raw input in the shell protocol
+# 0021: Controllers, player order and raw input in the shell protocol
 
 Status: accepted (2026-12-21). Extends [0011](0011-input-focus-in-the-compositor.md) and [0012](0012-shell-protocol-input-and-outputs.md); answers the technical needs "Controller list and player order", "Player order request" and "Raw input of one controller" of the [design](../design/technical-needs.md#compositor-and-shell-protocol).
 

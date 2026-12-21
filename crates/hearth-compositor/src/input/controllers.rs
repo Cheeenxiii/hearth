@@ -1,5 +1,5 @@
 //! The controllers that InputPlumber presents as gamepads, and their player
-//! numbers (ADR 0020).
+//! numbers (ADR 0021).
 //!
 //! The registry holds no I/O: it takes the changes the compositor learns of
 //! (controllers connecting and going, games starting and ending, the

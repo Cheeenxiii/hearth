@@ -1,4 +1,4 @@
-//! Decoder of the reports of InputPlumber's debug target (ADR 0020).
+//! Decoder of the reports of InputPlumber's debug target (ADR 0021).
 //!
 //! The target (`org.shadowblip.Input.Debug`) publishes the capability report of
 //! its composite device in the `InputCapabilityReport` property and every change

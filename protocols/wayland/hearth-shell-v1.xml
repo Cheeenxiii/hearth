@@ -31,7 +31,7 @@
     The compositor owns input focus (ADR 0011). The shell decides what is in
     the foreground and receives controller actions and system keys whatever
     is focused. The compositor also reports the controllers and their player
-    order and, on request, the raw input of one of them (ADR 0020).
+    order and, on request, the raw input of one of them (ADR 0021).
   </description>
 
   <interface name="hearth_shell_v1" version="1">
@@ -214,7 +214,7 @@
         Sent on bind for every controller, in player order, and whenever one
         connects, whatever has focus. A controller is an InputPlumber
         composite device with a gamepad target, the virtual gamepad games
-        read (ADR 0020). The compositor then sends the new object's name, connection, device and
+        read (ADR 0021). The compositor then sends the new object's name, connection, device and
         player events, then controllers_done. id is unique among the
         controllers the compositor has reported since it started and is
         never reused: a shell that restarts finds a controller that stayed
@@ -341,7 +341,7 @@
     <description summary="one connected controller">
       Created by hearth_shell_v1.controller. The compositor is the only
       InputPlumber client and reads the controller's facts from InputPlumber
-      and udev (ADR 0020); the shell opens no device.
+      and udev (ADR 0021); the shell opens no device.
 
       Player numbers start at 1. A controller takes the lowest free number
       when it connects and keeps it. While a game is connected, a number
@@ -450,7 +450,7 @@
       from the state the stream starts at: every input at rest, but
       InputPlumber's first report is zeroed, so a stick it has not heard
       from reads -1 on both axes until it moves (an upstream defect, ADR
-      0020). Guide and the quick button are not part of the stream: they
+      0021). Guide and the quick button are not part of the stream: they
       stay actions.
     </description>
 

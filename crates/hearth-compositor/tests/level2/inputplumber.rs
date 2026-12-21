@@ -1,7 +1,7 @@
 //! A private system bus and a fake InputPlumber serving it.
 //!
 //! The fake implements the part of InputPlumber's D-Bus API the compositor
-//! uses (ADR 0011, 0020), as `src/` of InputPlumber 0.86.1 behaves:
+//! uses (ADR 0011, 0021), as `src/` of InputPlumber 0.86.1 behaves:
 //!
 //! - its bus name, an object manager, and composite devices with a writable
 //!   `InterceptMode` and the `TargetDevices` they have, which InputPlumber
