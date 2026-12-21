@@ -6,7 +6,7 @@ How the shell reports hardware and system events: notices, the level indicator, 
 
 ### Anatomy
 
-A notice is the [Notice component](design-system.md#components) on the notice layer, its sentence in `textPrimary`. A controller notice shows the player's numbered dot (`accent`, player number, `playerDot` across) instead of an icon; the dot or icon sits in an `iconSize` box, so the sentences of all notices start at the same x. A notice is one sentence with no final full stop. Text wraps to at most two lines; strings are written to fit one line in English at 1728 units.
+A notice is the [Notice component](design-system.md#components) on the notice layer, its sentence in `textPrimary`. A controller notice shows the player's numbered dot (`accent`, player number, `playerDot` across) instead of an icon; the dot or icon sits in an `iconSize` box, so the sentences of all notices start at the same x. A notice is one sentence with no final full stop. Text wraps to at most two lines; strings are written to fit one line in English at `noticeMaxWidth`.
 
 | Tone | Icon colour | Use |
 |---|---|---|

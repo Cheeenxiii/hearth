@@ -199,8 +199,8 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Home, Settings | power key, short press | asleep; same screen on waking | logind `Suspend` |
 | Settings | B from navigation | Home Recent | |
 | First boot | HOME | HOME menu, its power menu without Sleep | |
-| Any screen, or Playing | no gamepad and no keyboard, 5 s after the shell's first frame or waking | No-controller state, over the screen | over a game: pause the game first, as for the HOME menu |
-| No-controller state | a gamepad or keyboard connects | the screen, or the paused game, as it was | unmap the state |
+| Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the shell's first frame or of waking) | No-controller state, over the screen | over a game: map the HOME menu and pause the game first, as for HOME |
+| No-controller state | a gamepad or keyboard connects | the screen as it was; over a game, the HOME menu with Resume focused | unmap the state |
 
 "HOME menu" in the table is the state `HomeMenu`. HOME over a panel or a dialog opens the menu above it, and closing the menu returns to them; the one exception is a dialog over the HOME menu itself, where HOME closes both and resumes the game when it was in the foreground, or returns to the screen under the menu otherwise.
 
