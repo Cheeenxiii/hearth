@@ -330,7 +330,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `orphan-saves` | A save belongs to no game on the console (Settings > Storage > Saves without a game) |
 | `more-than-row` | The console holds more games than the recent row shows ([Home](experience.md#home)) |
 | `request-pending` | A power request of this node waits for logind's answer: logind has neither refused it nor started it ([Power requests](#system-events)) |
-| `screen-choice` | At least one external display is connected, the device has a built-in panel and its lid is not closed: the player can choose the display mode, which applies to the most recently connected external display ([multi-screen.md](multi-screen.md#display-modes)) |
+| `screen-choice` | At least one external display is connected, the device has a built-in panel and its lid is not closed: the player can choose the display mode, which applies to the external display in use ([multi-screen.md](multi-screen.md#display-modes)) |
 | `connecting` | The device of the focused row is connecting ([feedback.md](feedback.md#bluetooth-pairing)) |
 
 Focus rules. Values of `entry.fresh`:

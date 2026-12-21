@@ -92,7 +92,7 @@ Details:
 | Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` ([system event](navigation.md#system-events)) |
 | Sleep in the HOME menu or the power menu, or in the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the menu or dialog stays until sleep starts |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
-| Lid closed with no external display connected, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep`. The lid is logind's alone: with an external display connected it does not sleep the console, and logind re-checks it when the last external display disconnects (unverified). The shell's only role is the display mode while the lid is closed and docked ([multi-screen.md](multi-screen.md#lid)) |
+| Lid closed with no external display connected and no docking station attached, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep`. The lid is logind's alone: with an external display connected it does not sleep the console, and logind re-checks it when the last external display disconnects (unverified). logind also counts a docking station as docked (unverified on target devices). The shell's only role is the display mode while the lid is closed and docked ([multi-screen.md](multi-screen.md#lid)) |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
 

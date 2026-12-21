@@ -33,7 +33,7 @@ Language models converge on the most frequent choices in their training data, so
 
 ### Icons, decoration and motion
 
-17. Is there a decorative icon? Icons belong only on navigation entries and device rows, in the round action buttons and the status bar, at Home's bottom left (controllers and display mode), in the HOME menu's bottom row (display mode), and as status markers in notices; each comes from the [icon table](design-system.md#icons), and none sits on a value row, a heading or body text.
+17. Is there a decorative icon? Icons belong only on navigation entries and device rows, in the round action buttons and the status bar, at Home's bottom left (controllers and display mode), in the HOME menu's bottom row (display mode), and as status markers in notices; each comes from the [icon table](design-system.md#icons), and none sits on a heading, body text or a value row outside the HOME menu.
 18. Are there emojis, sparkles, arrows on buttons, decorative dots, lines or badges that carry no state?
 19. Is there a pulsing or blinking element that does not represent a changing state?
 20. Is there bounce or elastic easing, or animation on appearance for its own sake, beyond the short fades of [design-system.md](design-system.md#motion)?
