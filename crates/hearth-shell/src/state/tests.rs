@@ -1716,7 +1716,7 @@ fn home_before_the_spinner_acts_once_the_launch_fails() -> TestResult {
         [Effect::MapMenu, Effect::MapNotices]
     );
     assert_eq!(console.screen(), &menu_over_home());
-    assert_eq!(console.shell.menu_entries(), []);
+    assert_eq!(console.shell.menu_entries(), [MenuEntry::Home]);
     assert_eq!(console.notices(), [(NoticeKind::StartFailed, 2)]);
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     assert_eq!(
@@ -2017,25 +2017,69 @@ fn no_game_starts_before_the_recovered_one_is_adopted() -> TestResult {
 
 #[test]
 fn a_recovered_game_that_ends_before_adoption_is_forgotten() -> TestResult {
-    let mut shell = Shell::new(library(10)?);
-    shell.handle(
-        0,
-        Input::Recovered(Some(RecoveredGame {
-            game: 2,
-            instance: UNIT.into(),
-            paused: false,
-        })),
-    );
-    shell.handle(0, Input::GameExited(Exit::Normal));
+    for (end, foreground) in [
+        (Input::GameExited(Exit::Normal), None),
+        (Input::GameLost, Some(UNIT.to_owned())),
+    ] {
+        let mut shell = Shell::new(library(10)?);
+        shell.handle(
+            0,
+            Input::Recovered(Some(RecoveredGame {
+                game: 2,
+                instance: UNIT.into(),
+                paused: false,
+            })),
+        );
+        shell.handle(0, Input::GameMapped(UNIT.into()));
+        shell.handle(0, end);
+        shell.handle(0, Input::Foreground(foreground));
+        assert_eq!(shell.session_game(), None);
+        shell.handle(0, Input::GameGone(UNIT.into()));
+        shell.handle(0, Input::Foreground(None));
+        assert_eq!(shell.screen(), &home());
+        assert_eq!(
+            shell.handle(0, Input::Pressed(Action::Accept)),
+            [Effect::StartGame { game: 0 }]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_menu_over_the_library_leads_home_without_a_game() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.focus_in_library(4);
+    console.press(Action::Guide);
+    assert_eq!(console.shell.menu_entries(), [MenuEntry::Home]);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Home));
+    assert_eq!(console.press(Action::Accept), [Effect::UnmapMenu]);
+    assert_eq!(console.screen(), &home());
+    let home = console.shell.home();
+    assert_eq!((home.view, home.recent_focus), (HomeView::Recent, 0));
+    Ok(())
+}
+
+#[test]
+fn an_entry_that_comes_back_does_not_take_the_focus_of_the_menu() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.focus_in_library(4);
+    console.press(Action::Guide);
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    console.press(Action::Right);
     assert_eq!(
-        shell.handle(0, Input::Foreground(None)),
-        [Effect::Milestone(Milestone::HomeShown)]
+        console.press(Action::Accept),
+        [Effect::StopGame, Effect::UnmapMenu]
     );
-    assert_eq!(shell.session_game(), None);
+    console.press(Action::Guide);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Home));
+    console.input(Input::GameStopFailed);
     assert_eq!(
-        shell.handle(0, Input::Pressed(Action::Accept)),
-        [Effect::StartGame { game: 0 }]
+        console.shell.menu_entries(),
+        [MenuEntry::Resume, MenuEntry::Home, MenuEntry::CloseGame]
     );
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Home));
     Ok(())
 }
 

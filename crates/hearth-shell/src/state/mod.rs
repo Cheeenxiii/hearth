@@ -489,8 +489,9 @@ pub struct Shell {
     library: Library,
     home: Home,
     screen: Screen,
-    /// The HOME menu's focused entry, kept while the menu leaves.
-    menu_entry: MenuEntry,
+    /// The HOME menu's focused entry; none while the menu is closed or has
+    /// no entry.
+    menu_entry: Option<MenuEntry>,
     session: Option<Session>,
     /// Instance ids of the games that have mapped a toplevel.
     mapped: BTreeSet<String>,
@@ -532,7 +533,7 @@ impl Shell {
             library,
             home: Home::default(),
             screen: Screen::HOME,
-            menu_entry: MenuEntry::Resume,
+            menu_entry: None,
             session: None,
             mapped: BTreeSet::new(),
             foreground: None,
@@ -584,36 +585,36 @@ impl Shell {
         RecentRow::new(order, self.library.len())
     }
 
-    /// The entries the HOME menu shows: a game's entries while one is open,
-    /// Home only where home's recent row is not on screen already.
+    /// The entries of the HOME menu; none while it is closed. A game's
+    /// entries show while one is open, and Home where it leads elsewhere: not
+    /// over home's recent row, nor over a launch.
     pub fn menu_entries(&self) -> Vec<MenuEntry> {
-        if self.suspended_game().is_none() {
+        let Screen::HomeMenu { over, .. } = self.screen else {
             return Vec::new();
-        }
-        let recent_on_screen = matches!(
-            self.screen,
-            Screen::HomeMenu {
-                over: MenuOver::Home { .. },
-                ..
-            }
-        ) && self.home.view == HomeView::Recent;
-        let mut entries = vec![MenuEntry::Resume];
-        if !recent_on_screen {
-            entries.push(MenuEntry::Home);
-        }
-        entries.push(MenuEntry::CloseGame);
-        entries
+        };
+        let game_open = self.suspended_game().is_some();
+        let leads_home = match over {
+            MenuOver::Game => true,
+            MenuOver::Home { .. } => self.home.view != HomeView::Recent,
+            MenuOver::Launching { .. } => false,
+        };
+        [
+            (MenuEntry::Resume, game_open),
+            (MenuEntry::Home, leads_home),
+            (MenuEntry::CloseGame, game_open),
+        ]
+        .into_iter()
+        .filter_map(|(entry, shows)| shows.then_some(entry))
+        .collect()
     }
 
-    /// The focused entry of the HOME menu; the first when the one focused
-    /// before does not show any more.
+    /// The focused entry of the HOME menu; the first when none was focused
+    /// or the one focused before does not show any more.
     pub fn menu_entry(&self) -> Option<MenuEntry> {
         let entries = self.menu_entries();
-        entries
-            .iter()
-            .find(|&&entry| entry == self.menu_entry)
-            .or(entries.first())
-            .copied()
+        self.menu_entry
+            .filter(|entry| entries.contains(entry))
+            .or(entries.first().copied())
     }
 
     /// The game whose tile shows the spinner: a launch that takes long, and
@@ -747,6 +748,7 @@ impl Shell {
         }
         self.home
             .clamp(self.recent().elements(), self.library.len());
+        self.menu_entry = self.menu_entry();
         effects
     }
 
@@ -927,7 +929,7 @@ impl Shell {
                 ..
             } => {
                 self.dismiss_dialog();
-                self.menu_entry = MenuEntry::Resume;
+                self.menu_entry = None;
                 Vec::new()
             }
             Screen::Home { .. }
@@ -1282,7 +1284,6 @@ impl Shell {
 
     /// The HOME menu over a launch, which goes on under it.
     fn open_menu_over_launch(&mut self, game: usize) {
-        self.menu_entry = MenuEntry::Resume;
         self.screen = Screen::HomeMenu {
             over: MenuOver::Launching { game },
             dialog: None,
@@ -1297,7 +1298,6 @@ impl Shell {
             Screen::Launching {
                 home_pressed: true, ..
             } => {
-                self.menu_entry = MenuEntry::Resume;
                 self.screen = Screen::HomeMenu {
                     over: MenuOver::Home { dialog: None },
                     dialog: None,
@@ -1348,7 +1348,7 @@ impl Shell {
                 };
                 match next.and_then(|next| entries.get(next)) {
                     Some(&entry) => {
-                        self.menu_entry = entry;
+                        self.menu_entry = Some(entry);
                         Vec::new()
                     }
                     None => self.boundary(Some(direction), repeat),
@@ -1376,7 +1376,6 @@ impl Shell {
         let Screen::Home { dialog } = self.screen else {
             return Vec::new();
         };
-        self.menu_entry = MenuEntry::Resume;
         self.screen = Screen::HomeMenu {
             over: MenuOver::Home { dialog },
             dialog: None,
@@ -1387,7 +1386,6 @@ impl Shell {
     /// HOME during play: the menu opens over the game, which pauses. A game
     /// shown but not yet resumed stays paused.
     fn pause_to_menu(&mut self) -> Vec<Effect> {
-        self.menu_entry = MenuEntry::Resume;
         self.screen = Screen::MENU_OVER_GAME;
         match &mut self.awaited {
             Some(awaited) if awaited.effects.contains(&Effect::ResumeGame) => {
@@ -1675,9 +1673,6 @@ impl Shell {
             effects.push(Effect::Milestone(Milestone::GameLaunched { game }));
         }
         if under_menu {
-            if matches!(self.screen, Screen::Launching { .. }) {
-                self.menu_entry = MenuEntry::Resume;
-            }
             self.screen = Screen::MENU_OVER_GAME;
             effects.push(Effect::PauseGame);
         } else {
@@ -1733,7 +1728,6 @@ impl Shell {
         match (in_front, paused) {
             (true, false) => self.screen = Screen::Playing,
             (true, true) => {
-                self.menu_entry = MenuEntry::Resume;
                 self.screen = Screen::MENU_OVER_GAME;
             }
             (false, true) => self.enter_home(0),
@@ -1819,12 +1813,12 @@ impl Shell {
         }
     }
 
-    /// The supervisor lost track of the game and tried to stop it; it may
-    /// still show: home is brought to the front, as after a failed pause or
+    /// The supervisor lost track of the game and ended it; it may still
+    /// show: home is brought to the front, as after a failed pause or
     /// resume.
     fn lost(&mut self) -> Vec<Effect> {
         if self.session.is_none() {
-            return Vec::new();
+            return self.ended(None);
         }
         let mut effects = self.bring_home();
         effects.extend(self.ended(None));
