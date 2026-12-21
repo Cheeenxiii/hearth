@@ -379,9 +379,9 @@ fn install_cover(
     let Some(cover) = &candidate.cover else {
         return Ok(None);
     };
-    let bytes = match cover.read(archive) {
+    let bytes = match cover.read(candidate.path(), archive) {
         Ok(bytes) => bytes,
-        Err(error) if candidate.has_package_cover() => return Err(error.into()),
+        Err(error) if cover.declared => return Err(error.into()),
         Err(error) => {
             warn!(
                 path = %candidate.path().display(),

@@ -161,7 +161,7 @@ fn scan_finds_games_anywhere_and_lists_them_by_title() -> TestResult {
         .ok_or("interrupted")?;
     let titles: Vec<_> = contents.games.iter().map(Candidate::title).collect();
     assert_eq!(titles, ["advance wars", "Super Mario World"]);
-    assert_eq!(checked, 6);
+    assert_eq!(checked, 3);
     assert!(contents.refused.is_empty());
     assert!(contents.games.iter().all(|game| !game.already_on_console()));
     Ok(())
@@ -432,6 +432,38 @@ fn images_in_zip_archives_and_beside_them_are_covers() -> TestResult {
     assert_eq!(fs::read(sonic.cover.ok_or("cover")?)?, PNG);
     let ecco = console.library.game(&id_of(b"ecco"))?.ok_or("ecco")?;
     assert_eq!(fs::read(ecco.cover.ok_or("cover")?)?, JPEG);
+    Ok(())
+}
+
+#[test]
+fn an_image_that_cannot_be_used_leaves_the_game_without_a_cover() -> TestResult {
+    let console = Console::new()?;
+    console.put(
+        "pair.zip",
+        &zip(&[
+            ("Sonic.md", b"sonic"),
+            ("Sonic.png", b"not an image"),
+            ("Streets.gen", b"streets"),
+        ])?,
+    )?;
+    console.put("pair.png", PNG)?;
+    console.put("Metroid.gba", b"metroid")?;
+    let image = console.put("Metroid.png", PNG)?;
+
+    let contents = console.scan()?;
+    assert!(
+        contents
+            .games
+            .iter()
+            .all(|game| game.title() == "Metroid" || game.read_cover().is_none())
+    );
+    fs::remove_file(image)?;
+    let report = console.import(&contents.games)?;
+    assert_eq!(report.imported.len(), 3);
+    for rom in [b"sonic".as_slice(), b"streets", b"metroid"] {
+        let game = console.library.game(&id_of(rom))?.ok_or("not installed")?;
+        assert_eq!(game.cover, None);
+    }
     Ok(())
 }
 

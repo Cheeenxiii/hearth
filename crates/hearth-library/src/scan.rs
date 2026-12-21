@@ -94,13 +94,8 @@ impl Candidate {
     /// drive: call it off the UI thread.
     pub fn read_cover(&self) -> Option<Vec<u8>> {
         let cover = self.cover.as_ref()?;
-        let bytes = match cover.at {
-            CoverAt::File(_) => cover.read(None),
-            CoverAt::Entry(_) => {
-                package::open(self.path()).and_then(|mut archive| cover.read(Some(&mut archive)))
-            }
-        };
-        bytes
+        cover
+            .read(self.path(), None)
             .inspect_err(
                 |error| warn!(path = %self.path().display(), %error, "cannot read a cover"),
             )
@@ -115,11 +110,6 @@ impl Candidate {
                 ..FileName::of(path)
             },
         }
-    }
-
-    /// The candidate is a package that names its own cover.
-    pub(crate) fn has_package_cover(&self) -> bool {
-        matches!(&self.source, Source::Package { package, .. } if package.cover.is_some())
     }
 
     pub(crate) fn format(&self) -> GameFormat {
@@ -202,9 +192,10 @@ impl DriveContents {
 
 impl Library {
     /// Lists the games on the drive mounted at `drive` that `systems` run, calling
-    /// `checked` with the number of files examined so far. `None` when `interrupt` was
-    /// set. Fails only when the drive's root cannot be read; unreadable folders below it
-    /// are logged and skipped. Blocks on the drive: call it off the UI thread.
+    /// `checked` with the number of game files, packages and ZIP archives examined so
+    /// far. `None` when `interrupt` was set. Fails only when the drive's root cannot be
+    /// read; unreadable folders below it are logged and skipped. Blocks on the drive: call
+    /// it off the UI thread.
     pub fn scan(
         &self,
         drive: &Path,
@@ -251,10 +242,14 @@ impl Library {
                 if kind.is_dir() && depth < MAX_DEPTH {
                     pending.push((entry.path(), depth + 1));
                 } else if kind.is_file() {
-                    if let Ok(metadata) = entry.metadata() {
-                        images.add(&name, metadata.len(), entry.path());
+                    images.add(
+                        &name,
+                        || entry.metadata().ok().map(|metadata| metadata.len()),
+                        entry.path(),
+                    );
+                    if may_hold_games(&name) {
+                        found.push(entry.path());
                     }
-                    found.push(entry.path());
                 }
             }
             for path in found {
@@ -267,6 +262,8 @@ impl Library {
             }
         }
 
+        // Of files with the same name and size, listed once, one with a cover is kept.
+        contents.games.sort_by_key(|game| game.cover.is_none());
         let mut seen = HashSet::new();
         contents.games.retain(|game| seen.insert(game.source_key()));
         for game in &mut contents.games {
@@ -278,6 +275,15 @@ impl Library {
             .sort_by_cached_key(|game| (game.already_on_console, game.title.to_lowercase()));
         Ok(Some(contents))
     }
+}
+
+/// Whether a file of this name is a game file, a package or a ZIP archive.
+fn may_hold_games(name: &str) -> bool {
+    format::game_format(name).is_some()
+        || matches!(
+            format::extension_of(name).as_deref(),
+            Some(PACKAGE_EXTENSION | ZIP_EXTENSION)
+        )
 }
 
 /// Adds what the file at `path` holds to `contents`. `images` are those of its folder.
@@ -294,6 +300,7 @@ fn examine(
     let beside = images.beside(&name).map(|(path, art)| Cover {
         at: CoverAt::File(path.clone()),
         art,
+        declared: false,
     });
     let refuse = |contents: &mut DriveContents, reason: Reason| {
         contents.refused.push(NotImported {

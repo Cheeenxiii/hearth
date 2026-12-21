@@ -163,6 +163,7 @@ pub(crate) fn read_package(
             Some(Cover {
                 at: CoverAt::Entry(index),
                 art,
+                declared: true,
             })
         }
     };
@@ -195,7 +196,7 @@ pub(crate) fn games(archive: &mut Archive, systems: &[SystemId]) -> Vec<(Entry, 
                 size,
             }),
             Some(_) => {}
-            None => images.add(&name, size, index),
+            None => images.add(&name, || Some(size), index),
         }
     }
     games
@@ -204,6 +205,7 @@ pub(crate) fn games(archive: &mut Archive, systems: &[SystemId]) -> Vec<(Entry, 
             let cover = images.beside(&entry.name).map(|(&index, art)| Cover {
                 at: CoverAt::Entry(index),
                 art,
+                declared: false,
             });
             (entry, cover)
         })

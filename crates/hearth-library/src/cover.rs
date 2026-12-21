@@ -7,9 +7,10 @@
 //! headers are read; decoding is the shell's.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fs::File;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::format;
 use crate::package::{self, Archive, PackageError};
@@ -21,7 +22,7 @@ pub(crate) const COVER_LIMIT: u64 = 8 * 1024 * 1024;
 pub(crate) const SIDE_LIMIT: u32 = 4096;
 
 /// Image formats of covers.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ArtFormat {
     Png,
     Jpeg,
@@ -84,7 +85,9 @@ fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
-/// The size of a JPEG image, from its first start-of-frame segment.
+/// The size of a JPEG image, from its first start-of-frame segment, `None` when it is
+/// malformed or not Huffman-coded baseline, extended or progressive (`SOF0` to `SOF2`).
+/// A height of zero, deferred to a later segment, is returned as such and refused.
 fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let mut at = bytes.strip_prefix(&[0xff, 0xd8])?;
     loop {
@@ -101,7 +104,10 @@ fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
         }
         let length = usize::from(be_u16(at, 0)?);
         let segment = at.get(2..length)?;
-        if matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
+        if matches!(marker, 0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf) {
+            return None;
+        }
+        if matches!(marker, 0xc0..=0xc2) {
             let height = be_u16(segment, 1)?;
             let width = be_u16(segment, 3)?;
             return Some((u32::from(width), u32::from(height)));
@@ -123,26 +129,38 @@ fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
 pub(crate) struct Cover {
     pub at: CoverAt,
     pub art: ArtFormat,
+    /// Named by the candidate's package, so a cover that fails damages the package.
+    pub declared: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum CoverAt {
     /// A file on the drive.
     File(PathBuf),
-    /// An entry of the candidate's archive.
+    /// An entry of the archive at the candidate's path.
     Entry(usize),
 }
 
 impl Cover {
-    /// Reads and checks the cover, from `archive` when it is an entry of it. A cover that
-    /// fails the checks of [`ArtFormat::accepts`] is damaged.
-    pub(crate) fn read(&self, archive: Option<&mut Archive>) -> Result<Vec<u8>, PackageError> {
-        let bytes = match (&self.at, archive) {
-            (CoverAt::File(path), _) => read_limited(File::open(path).map_err(package::from_io)?)?,
-            (CoverAt::Entry(index), Some(archive)) => {
+    /// Reads and checks the cover of the candidate at `source`. An entry is read from
+    /// `archive`, the archive at `source` when the caller has it open, or else from the
+    /// archive opened here. A cover that fails the checks of [`ArtFormat::accepts`] is
+    /// damaged.
+    pub(crate) fn read(
+        &self,
+        source: &Path,
+        archive: Option<&mut Archive>,
+    ) -> Result<Vec<u8>, PackageError> {
+        let bytes = match &self.at {
+            CoverAt::File(path) => read_limited(File::open(path).map_err(package::from_io)?)?,
+            CoverAt::Entry(index) => {
+                let mut opened = None;
+                let archive = match archive {
+                    Some(archive) => archive,
+                    None => opened.insert(package::open(source)?),
+                };
                 read_limited(archive.by_index(*index).map_err(package::from_zip)?)?
             }
-            (CoverAt::Entry(_), None) => return Err(PackageError::Damaged),
         };
         if bytes.len() as u64 > COVER_LIMIT || !self.art.accepts(&bytes) {
             return Err(PackageError::Damaged);
@@ -172,6 +190,13 @@ struct Image<T> {
     at: T,
 }
 
+impl<T> Image<T> {
+    /// The image with the lowest rank is kept: a PNG first, then the first name.
+    fn rank(&self) -> (bool, &str) {
+        (self.art != ArtFormat::Png, &self.name)
+    }
+}
+
 impl<T> Default for Images<T> {
     fn default() -> Self {
         Self(HashMap::new())
@@ -179,13 +204,13 @@ impl<T> Default for Images<T> {
 }
 
 impl<T> Images<T> {
-    /// Adds `name` if it is named as a PNG or JPEG image and is no larger than
-    /// [`COVER_LIMIT`].
-    pub(crate) fn add(&mut self, name: &str, size: u64, at: T) {
+    /// Adds `name` if it is named as a PNG or JPEG image and its size, asked only then,
+    /// is no larger than [`COVER_LIMIT`].
+    pub(crate) fn add(&mut self, name: &str, size: impl FnOnce() -> Option<u64>, at: T) {
         let Some(art) = ArtFormat::of_name(name) else {
             return;
         };
-        if size > COVER_LIMIT {
+        if size().is_none_or(|size| size > COVER_LIMIT) {
             return;
         }
         let image = Image {
@@ -193,10 +218,14 @@ impl<T> Images<T> {
             art,
             at,
         };
-        match self.0.get(&key(name)) {
-            Some(kept) if (kept.art, &kept.name) <= (image.art, &image.name) => {}
-            _ => {
-                self.0.insert(key(name), image);
+        match self.0.entry(key(name)) {
+            Entry::Occupied(mut kept) => {
+                if image.rank() < kept.get().rank() {
+                    kept.insert(image);
+                }
+            }
+            Entry::Vacant(slot) => {
+                slot.insert(image);
             }
         }
     }
@@ -262,6 +291,9 @@ mod tests {
         assert!(!ArtFormat::Png.accepts(&png(512, 512, &[b"acTL"])));
         assert!(!ArtFormat::Jpeg.accepts(&jpeg(4097, 10)));
         assert!(!ArtFormat::Jpeg.accepts(&jpeg(10, 0)));
+        let mut arithmetic = jpeg(64, 64);
+        arithmetic[10] = 0xca;
+        assert!(!ArtFormat::Jpeg.accepts(&arithmetic));
         assert!(!ArtFormat::Jpeg.accepts(&png(512, 512, &[])));
         assert!(!ArtFormat::Png.accepts(&jpeg(512, 512)));
         let truncated = png(512, 512, &[]);
@@ -273,10 +305,10 @@ mod tests {
     #[test]
     fn images_match_files_by_folder_and_name_in_any_case() {
         let mut images = Images::default();
-        images.add("roms/Zelda (USA).PNG", 10, 1);
-        images.add("roms/Metroid.jpeg", 10, 2);
-        images.add("roms/Big.png", COVER_LIMIT + 1, 3);
-        images.add("roms/Notes.txt", 10, 4);
+        images.add("roms/Zelda (USA).PNG", || Some(10), 1);
+        images.add("roms/Metroid.jpeg", || Some(10), 2);
+        images.add("roms/Big.png", || Some(COVER_LIMIT + 1), 3);
+        images.add("roms/Notes.txt", || Some(10), 4);
         assert_eq!(
             images.beside("roms/zelda (usa).sfc"),
             Some((&1, ArtFormat::Png))
@@ -296,7 +328,7 @@ mod tests {
         for rotation in 0..names.len() {
             let mut images = Images::default();
             for name in names.iter().cycle().skip(rotation).take(names.len()) {
-                images.add(name, 10, *name);
+                images.add(name, || Some(10), *name);
             }
             assert_eq!(
                 images.beside("zelda.sfc"),
