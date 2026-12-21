@@ -1,21 +1,22 @@
 import QtQuick
 import Hearth.Design
 
-// A row of a panel's list, with an optional leading icon; focused, it
-// inverts.
+// A row of a panel's list, with an optional leading icon; focused, it has a
+// frame inside its edge.
 Rectangle {
     id: root
 
     required property Metrics metrics
     property alias text: label.text
-    // A Material Symbols name; empty for a row without an icon.
+    // A Phosphor name; empty for a row without an icon.
     property string icon: ""
     property bool focused: false
-    property bool danger: false
 
     height: metrics.rowHeight
     radius: metrics.radiusMedium
-    color: focused ? Tokens.focusFill : "transparent"
+    color: focused ? Tokens.bgElevated : "transparent"
+    border.color: Tokens.focusRing
+    border.width: focused ? metrics.focusFrameWidth : 0
 
     Icon {
         id: leading
@@ -26,11 +27,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         size: root.metrics.iconRow
         name: root.icon
-        color: {
-            if (root.danger)
-                return root.focused ? Tokens.dangerOnFocus : Tokens.danger;
-            return root.focused ? Tokens.textOnFocus : Tokens.textSecondary;
-        }
+        color: Tokens.textPrimary
     }
 
     UiText {
@@ -44,10 +41,5 @@ Rectangle {
         metrics: root.metrics
         textStyle: UiText.Body
         elide: Text.ElideRight
-        color: {
-            if (root.danger)
-                return root.focused ? Tokens.dangerOnFocus : Tokens.danger;
-            return root.focused ? Tokens.textOnFocus : Tokens.textPrimary;
-        }
     }
 }

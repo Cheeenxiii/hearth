@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 
-// Resolution-independent design tokens: colour, type families and weights,
+// Resolution-independent design tokens: colour, type family and weight,
 // motion. Sizes depend on the window and live in Metrics; input timing is
 // state and lives in the Rust shell.
 // Specification: docs/design/design-system.md.
@@ -15,7 +15,7 @@ QtObject {
     readonly property color stroke: Qt.rgba(1, 1, 1, 0.08)
     readonly property color strokeStrong: Qt.rgba(1, 1, 1, 0.16)
     readonly property color textPrimary: "#f2f3f5"
-    readonly property color textSecondary: "#b3b6bc"
+    readonly property color textSecondary: "#c3c6cc"
     readonly property color textTertiary: "#9a9ea5"
     readonly property color textDisabled: "#5a5d63"
     readonly property color accent: textPrimary
@@ -24,7 +24,6 @@ QtObject {
     readonly property color focusFill: textPrimary
     readonly property color textOnFocus: bgBase
     readonly property color danger: "#ff6b6b"
-    readonly property color dangerOnFocus: "#b3261e"
     readonly property color success: "#5fd38d"
     readonly property color warning: "#f2c14e"
 
@@ -33,9 +32,8 @@ QtObject {
     readonly property real keyLightness: 0.34
 
     // Type
-    readonly property string fontFamily: "Atkinson Hyperlegible Next"
-    readonly property int weightRegular: Font.Normal
-    readonly property int weightBold: Font.Bold
+    readonly property string fontFamily: "Manrope"
+    readonly property int fontWeight: Font.Medium
 
     // Motion, in milliseconds
     readonly property int durationFast: 100

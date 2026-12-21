@@ -22,11 +22,11 @@ Item {
     function icon(entry) {
         switch (entry) {
         case Shell.Resume:
-            return "play_arrow";
+            return "play";
         case Shell.ReturnHome:
-            return "home";
+            return "house";
         case Shell.CloseGame:
-            return "close";
+            return "x";
         default:
             return "";
         }
@@ -150,7 +150,6 @@ Item {
                         text: root.label(modelData)
                         icon: root.icon(modelData)
                         focused: index === root.shell.menuFocus
-                        danger: modelData === Shell.CloseGame
                     }
                 }
             }

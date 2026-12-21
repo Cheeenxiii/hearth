@@ -3,7 +3,7 @@
 //!
 //! `Tokens` is a singleton for colour, type families and motion; `Metrics`,
 //! created once per window, holds every size. `Icon` draws a vendored
-//! Material Symbols icon, whose path data the `Icons` singleton serves.
+//! Phosphor icon, whose path data the `Icons` singleton serves.
 
 pub mod bridge;
 pub mod icons;

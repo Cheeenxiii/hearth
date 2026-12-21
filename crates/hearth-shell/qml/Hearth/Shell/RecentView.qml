@@ -7,7 +7,7 @@ import Hearth.Shell
 // Home's recent view, laid out from the bottom: the place of the system
 // row, whose buttons come with their screens, the recent row (the
 // suspended game first, then the other games, then empty slots or the
-// Library tile) and, above it, the hero of the focused element.
+// Library tile) and, above it, the title of the focused tile.
 Item {
     id: root
 
@@ -51,33 +51,6 @@ Item {
         }
     }
 
-    // Empty on an empty slot.
-    Column {
-        visible: root.focusedGame >= 0 || root.libraryFocused
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: root.metrics.marginX
-        anchors.rightMargin: root.metrics.marginX
-        y: root.rowTop - root.metrics.space4 - height
-
-        UiText {
-            width: parent.width
-            metrics: root.metrics
-            textStyle: UiText.Display
-            elide: Text.ElideRight
-            text: root.focusedGame >= 0 ? root.shell.titleName(root.focusedGame) : qsTr("Library")
-        }
-
-        UiText {
-            width: parent.width
-            visible: root.libraryFocused
-            metrics: root.metrics
-            textStyle: UiText.Label
-            color: Tokens.textSecondary
-            text: Strings.gameCount(root.shell.rowCount())
-        }
-    }
-
     Row {
         x: root.metrics.marginX - root.scroll
         y: root.rowTop
@@ -101,6 +74,23 @@ Item {
 
                 width: root.metrics.homeTile
                 height: root.metrics.homeTile
+
+                // The title, over the focused tile and clear of its ring.
+                UiText {
+                    y: -root.metrics.focusGap - root.metrics.focusRingWidth - root.metrics.space3 - height
+                    width: parent.width
+                    metrics: root.metrics
+                    textStyle: UiText.Label
+                    elide: Text.ElideRight
+                    text: slot.library ? qsTr("Library") : slot.game >= 0 ? root.shell.titleName(slot.game) : ""
+                    opacity: slot.focused ? 1 : 0
+
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: Tokens.durationFast
+                        }
+                    }
+                }
 
                 GameTile {
                     anchors.fill: parent

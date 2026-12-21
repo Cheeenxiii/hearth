@@ -1,14 +1,14 @@
 import QtQuick
 import Hearth.Design
 
-// Indeterminate progress: the progress_activity icon, turning.
+// Indeterminate progress: the circle-notch icon, turning.
 Icon {
     id: root
 
     required property Metrics metrics
 
     size: metrics.iconSize
-    name: "progress_activity"
+    name: "circle-notch"
     color: Tokens.textSecondary
 
     RotationAnimation on rotation {

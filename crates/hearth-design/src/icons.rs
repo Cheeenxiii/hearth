@@ -1,41 +1,36 @@
-//! The vendored Material Symbols, as the path data the view fills.
+//! The vendored Phosphor icons, as the path data the view fills.
 //!
-//! Each icon is one SVG path in a 960-unit view box whose top is at -960
-//! (`assets/material-symbols/`). The files are embedded at build time; the
-//! view draws the path itself, in the colour of the text beside it, so no
-//! image is decoded and tinted.
+//! Each icon is one SVG path in a 256-unit view box (`assets/phosphor/`). The
+//! files are embedded at build time; the view draws the path itself, in the
+//! colour of the text beside it, so no image is decoded and tinted.
 
-/// Material Symbols names and their files.
+/// Phosphor names and their files, in the style that
+/// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
+/// is only lines.
 const ICONS: [(&str, &str); 7] = [
     (
-        "close",
-        include_str!("../assets/material-symbols/close.svg"),
+        "circle-notch",
+        include_str!("../assets/phosphor/circle-notch-bold.svg"),
     ),
     (
-        "grid_view",
-        include_str!("../assets/material-symbols/grid_view.svg"),
+        "game-controller",
+        include_str!("../assets/phosphor/game-controller-fill.svg"),
     ),
-    ("home", include_str!("../assets/material-symbols/home.svg")),
+    ("house", include_str!("../assets/phosphor/house-fill.svg")),
+    ("play", include_str!("../assets/phosphor/play-fill.svg")),
     (
-        "play_arrow",
-        include_str!("../assets/material-symbols/play_arrow.svg"),
-    ),
-    (
-        "progress_activity",
-        include_str!("../assets/material-symbols/progress_activity.svg"),
-    ),
-    (
-        "sports_esports",
-        include_str!("../assets/material-symbols/sports_esports.svg"),
+        "squares-four",
+        include_str!("../assets/phosphor/squares-four-fill.svg"),
     ),
     (
         "warning",
-        include_str!("../assets/material-symbols/warning.svg"),
+        include_str!("../assets/phosphor/warning-fill.svg"),
     ),
+    ("x", include_str!("../assets/phosphor/x-bold.svg")),
 ];
 
-/// The view box of every icon: x, y, width, height.
-pub const VIEW_BOX: [i32; 4] = [0, -960, 960, 960];
+/// The side of every icon's square view box, whose origin is its top left.
+pub const VIEW_BOX_SIZE: i32 = 256;
 
 /// The SVG path data of the icon called `name`.
 pub fn path(name: &str) -> Option<&'static str> {
@@ -57,7 +52,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_one_path_in_the_shared_view_box() {
-        let view_box = VIEW_BOX.map(|value| value.to_string()).join(" ");
+        let view_box = format!("0 0 {VIEW_BOX_SIZE} {VIEW_BOX_SIZE}");
         for (name, svg) in ICONS {
             assert_eq!(attribute(svg, "viewBox"), Some(view_box.as_str()), "{name}");
             assert_eq!(svg.matches("<path").count(), 1, "{name}");
@@ -70,6 +65,6 @@ mod tests {
 
     #[test]
     fn an_unknown_icon_has_no_path() {
-        assert_eq!(path("usb"), None);
+        assert_eq!(path("unknown"), None);
     }
 }

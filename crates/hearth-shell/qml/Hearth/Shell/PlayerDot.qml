@@ -17,7 +17,6 @@ Rectangle {
         anchors.centerIn: parent
         metrics: root.metrics
         textStyle: UiText.Caption
-        bold: true
         color: Tokens.textOnAccent
         text: root.player
     }

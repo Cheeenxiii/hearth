@@ -18,8 +18,8 @@ const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
 const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
 /// `focusRing`.
 const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
-/// `focusFill`, the focused entry of the HOME menu.
-const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
+/// `bgElevated`, the focused entry of the HOME menu inside its frame.
+const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
 // Sizes in design units, from design-system.md, "Sizes", except where noted.
 /// `marginX`.
@@ -27,9 +27,9 @@ const MARGIN_X: f64 = 64.0;
 /// `marginTop`.
 const MARGIN_TOP: f64 = 40.0;
 /// `statusBarHeight`.
-const STATUS_BAR_HEIGHT: f64 = 48.0;
+const STATUS_BAR_HEIGHT: f64 = 52.0;
 /// `homeTile`.
-const HOME_TILE: f64 = 304.0;
+const HOME_TILE: f64 = 360.0;
 /// `homeTileGap`.
 const HOME_TILE_GAP: f64 = 28.0;
 /// `homeRowGap`.
@@ -37,12 +37,14 @@ const HOME_ROW_GAP: f64 = 74.0;
 /// `systemRowBottom`.
 const SYSTEM_ROW_BOTTOM: f64 = 146.0;
 /// `systemButton`.
-const SYSTEM_BUTTON: f64 = 88.0;
+const SYSTEM_BUTTON: f64 = 96.0;
 /// `systemButtonGap`.
 const SYSTEM_BUTTON_GAP: f64 = 40.0;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
+/// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
+const FOCUS_FRAME_WIDTH: f64 = 4.0;
 /// Slots of the recent row: experience.md, "Home".
 pub const ROW_SLOTS: usize = 12;
 /// `space2`: the gaps of the controllers in the status bar, which the
@@ -57,15 +59,15 @@ const SPACE5: f64 = 32.0;
 /// gap until the T2 header of templates.md, "Templates", is built.
 const SPACE6: f64 = 48.0;
 /// The line of label type: design-system.md, "Type".
-const LABEL_LINE: f64 = 28.0;
+const LABEL_LINE: f64 = 38.0;
 /// `iconSize`.
-const ICON_SIZE: f64 = 34.0;
+const ICON_SIZE: f64 = 48.0;
 /// `playerDot`.
-const PLAYER_DOT: f64 = 32.0;
+const PLAYER_DOT: f64 = 40.0;
 /// `radiusLarge`, the corner of a tile.
 const RADIUS_LARGE: f64 = 22.0;
 /// `overlayPanelWidth`, the HOME menu's panel.
-const OVERLAY_PANEL_WIDTH: f64 = 480.0;
+const OVERLAY_PANEL_WIDTH: f64 = 640.0;
 /// `panelPaddingX`.
 const PANEL_PADDING_X: f64 = 32.0;
 /// `panelPaddingY`.
@@ -76,7 +78,7 @@ const PANEL_ART: f64 = 96.0;
 /// HOME menu.
 const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
-const ICON_ROW: f64 = 32.0;
+const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 
 /// The entries of the HOME menu over a game: Resume, Home and Close game.
@@ -377,8 +379,8 @@ impl Home {
     }
 
     /// The HOME menu over a game: its entries follow the header, each with
-    /// its icon, only the entry `focused` filled, and nothing follows the
-    /// last one.
+    /// its icon, only the entry `focused` filled and framed, and nothing
+    /// follows the last one.
     pub fn check_menu_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
         let left = self.px(PANEL_PADDING_X);
         let icon = left + self.px(ROW_PADDING);
@@ -387,7 +389,7 @@ impl Home {
             let top = self.px(PANEL_PADDING_Y + PANEL_ART + SPACE5 + entry as f64 * ROW_HEIGHT);
             let bottom = top + self.px(ROW_HEIGHT);
             let fill = if entry == focused {
-                FOCUS_FILL
+                BG_ELEVATED
             } else {
                 BG_RAISED
             };
@@ -397,11 +399,20 @@ impl Home {
                     "the HOME menu's entry {entry} is not as focus on {focused} fills it"
                 ));
             }
+            let edge = top + self.px(FOCUS_FRAME_WIDTH / 2.0);
+            let framed = frame.is(icon, edge, FOCUS_RING) == Some(true);
+            if framed != (entry == focused) {
+                failures.push(format!(
+                    "the HOME menu's entry {entry} has {} frame, focus on {focused}",
+                    if framed { "a" } else { "no" }
+                ));
+            }
+            let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
             let drawn = frame.differs_in(
                 icon,
-                top + INSET,
+                top + inside,
                 icon + self.px(ICON_ROW),
-                bottom - INSET,
+                bottom - inside,
                 fill,
             );
             if drawn != (entry < MENU_ENTRIES) {

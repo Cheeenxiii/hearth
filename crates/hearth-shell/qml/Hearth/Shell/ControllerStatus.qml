@@ -18,7 +18,7 @@ RowLayout {
     Icon {
         Layout.alignment: Qt.AlignVCenter
         size: root.metrics.iconSize
-        name: "sports_esports"
+        name: "game-controller"
         color: Tokens.textPrimary
     }
 
