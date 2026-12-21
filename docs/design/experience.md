@@ -124,7 +124,7 @@ A on another game while one is suspended opens the confirm dialog: "Close <title
 
 ### First boot (M5)
 
-Five steps on a T4 Stage, the first at the first screen after an installation or a factory reset; B goes back one step (nothing on the first step shown) and HOME opens the HOME menu, whose power menu has no Sleep. Specified in [lifecycle.md](lifecycle.md#first-boot).
+Five steps on a T4 Stage, the first at the first screen after an installation or a factory reset; B goes back one step (nothing on Language, the first) and HOME opens the HOME menu, whose power menu has no Sleep. Specified in [lifecycle.md](lifecycle.md#first-boot).
 
 ### Settings
 

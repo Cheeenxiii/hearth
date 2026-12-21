@@ -191,7 +191,7 @@ Behaviour:
 - Failure: value "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then press A." Focus stays.
 - **Gamepads pair without confirmation** ("Just Works", unverified: a gamepad has no display and no keyboard, so BlueZ should ask the agent nothing and the pairing complete on A on its row, or automatically in the [no-controller state](#no-controller) and in first boot step 2). A confirmation never stands between a player and a controller they cannot yet use.
 - `RequestConfirmation`: shown only for a device that can display a code (BlueZ asks for it only then): T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
-- `DisplayPasskey` (keyboards): T6 Dialog "Type <code> on the keyboard, then press Enter.", button "Cancel"; it closes on success.
+- `DisplayPasskey` (keyboards): T6 Dialog "Type <code> on the keyboard, then press Enter.", button "Cancel"; on success it closes with the pairing list, and the page that opened pairing returns as above ([Navigation stack](navigation.md#navigation-stack)).
 - Every pairing dialog focuses Cancel, and B cancels it.
 - `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
 - `RequestAuthorization` from a device not being paired here: rejected. `AuthorizeService`: accepted for trusted devices only.
@@ -226,7 +226,7 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 |---|---|---|---|
 | Drive mounted | Nothing opens. The result of the scan is one Info notice, owned by [content.md](content.md#drive-events-notice-layer): games found, nothing found, or an update found | | |
 | Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read" | 6 s |
-| Drive removed while an import or update screen shows it, before copying starts | The screen closes to the one it opened from; notice, info, `usb` icon | "USB drive removed" | 3 s |
+| Drive removed while an import or update state that uses it is on the stack, before copying starts | The flow closes to the screen that opened it, with any page above it ([Events of a node](navigation.md#navigation-stack)); notice, info, `usb` icon | "USB drive removed" | 3 s |
 | Drive removed otherwise | none | | |
 
 A drive with several partitions gives one notice, keyed by the drive. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).

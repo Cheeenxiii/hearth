@@ -128,7 +128,8 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. Plugging the drive back in returns to Choose, where the imported games are now "Already on the console".
 - **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
 - **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. HOME opens the HOME menu.
-- **Manage storage** is a row wherever it appears. From Import it opens the list of [Storage](#storage) > Games as a T4 page without the Settings navigation column, titled "Storage"; B returns to Import.
+- **Manage storage** is a row wherever it appears. From Import it opens the Games page of [Storage](#storage), the same page as in Settings, shown without the Settings navigation column; B returns to Import, and a removed drive closes it with the import ([Events of a node](navigation.md#navigation-stack)).
+- **Power during the copy.** The copy is a [write in progress](navigation.md#system-events): the power key shows the notice "Wait until the import finishes", the sleep timer does not fire, and the critical battery dialog offers only "OK", never "Stop importing", while the copy continues. At UPower's action level the console powers off ([feedback.md](feedback.md#critical-battery)) and the copy ends as when the drive is removed mid-copy (above).
 
 ### Import help
 

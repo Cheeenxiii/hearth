@@ -3,8 +3,8 @@
 The graph is declared below: the system events, then one node per screen, flow state and
 layer. Edit it here, then regenerate and check:
 
-    python3 tools/navigation/gen.py docs/design/navigation.toml
-    python3 tools/navigation/check.py docs/design/navigation.toml
+    python3 -B tools/navigation/gen.py docs/design/navigation.toml
+    python3 -B tools/navigation/check.py docs/design/navigation.toml
 """
 
 import argparse
@@ -16,7 +16,7 @@ SHELL, FIRST_BOOT, INSTALLER = "shell", "first-boot", "installer"
 SETUP = [SHELL, FIRST_BOOT, INSTALLER]
 
 ROOT, START, HOME_MENU, PLAYING = "Home Recent", "Boot", "HOME menu", "Playing"
-WRITES = ["Installer: Installing", "Update (applying)"]
+WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 
 
 @dataclass
@@ -128,7 +128,7 @@ EVENTS = [
     GlobalEvent("display-disconnected", [SHELL], HOME_MENU, "playing",
                 effect="a display the game uses disconnects: the game pauses; notice Display disconnected"),
     GlobalEvent("drive-removed", [SHELL], "Notice",
-                effect="an import or update state that shows the drive also follows its own event:drive-removed action"),
+                effect="an import or update state on the stack acts with its own event:drive-removed action instead"),
     GlobalEvent("update-ready", [SHELL], "Notice", "not update-stage-shown",
                 effect="Settings > System > System update shows Ready with its Restart row"),
     GlobalEvent("update-stopped", [SHELL], "Notice", "not update-stage-shown",
@@ -140,8 +140,6 @@ EVENTS = [
                 effect="during play, deferred to the next time home or the HOME menu appears"),
 ]
 
-FIRST_BOOT_RESUMED = ["Controller", "Date and time", "Interface size", "Your games"]
-
 BOOT = [
     screen("Boot", "boot", "lifecycle.md#boot", "none", "none", back="none", home="none", phase="boot",
            event="power on or restart",
@@ -150,9 +148,7 @@ BOOT = [
            actions=[event("first-screen-ready", ROOT), event("no-first-boot-record", "First boot: Language"),
                     event("first-boot-after-usb-install", "First boot: Controller",
                           effect="the installer chose the language"),
-                    *(event("first-boot-incomplete", f"First boot: {step}",
-                            effect="resume at the first step not completed")
-                      for step in FIRST_BOOT_RESUMED),
+                    event("first-boot-incomplete", "first-incomplete-step:First boot"),
                     event("removable-boot", "Installer: Language"), event("restart-limit", "Failure"),
                     event("no-session", "No session")]),
     screen("No session", "plymouth", "lifecycle.md#unrecoverable-failure", "none", "none", back="none", home="none",
@@ -174,10 +170,12 @@ BOOT = [
            actions=[event("restart", START)]),
 ]
 
+NO_GAME_SUSPENDED = "not game-suspended, not other-game-suspended"
+OTHER_GAME_SUSPENDED = "not game-suspended, other-game-suspended"
 GAME_ACTIONS = [
-    accept("game:not-suspended", "Play", "Launching"),
-    accept("game:suspended", "Resume", PLAYING),
-    accept("game:other-while-suspended", "Play", "Confirm (switch)"),
+    accept("game", "Play", "Launching", when=NO_GAME_SUSPENDED),
+    accept("game", "Resume", PLAYING, when="game-suspended"),
+    accept("game", "Play", "Confirm (switch)", when=OTHER_GAME_SUSPENDED),
     press("option", "Options", "Game options", on="game"),
 ]
 LAUNCH_FAILED = event("game-failed", "pop", effect="return to the screen that launched the game, tile focused; notice")
@@ -201,22 +199,22 @@ HOME = [
                     press("R2", "", effect="next letter, or page when the sort is not by name"),
                     accept("button:How to prepare the drive", "Open", "Import help")]),
     layer("Game options", "T5", "content.md#game-options", ret="opener", back_hint="Close",
-          actions=[accept("entry:Resume", "Choose", PLAYING, closes_layers=True),
-                   accept("entry:Play", "Choose", "Launching", closes_layers=True),
-                   accept("entry:Play-while-suspended", "Choose", "Confirm (switch)"),
+          actions=[accept("entry:Resume", "Choose", PLAYING, when="game-suspended", closes_layers=True),
+                   accept("entry:Play", "Choose", "Launching", when=NO_GAME_SUSPENDED, closes_layers=True),
+                   accept("entry:Play", "Choose", "Confirm (switch)", when=OTHER_GAME_SUSPENDED),
                    *toggle("Add to favourites", "Remove from favourites", effect="switch Favourite; the panel stays"),
                    accept("entry:Game details", "Choose", "Game details"),
-                   accept("entry:Close game", "Choose", "Confirm (close)"),
-                   accept("entry:Remove game", "Choose", "Remove game"),
+                   accept("entry:Close game", "Choose", "Confirm (close)", when="game-suspended"),
+                   accept("entry:Remove game", "Choose", "Remove game", when="not game-suspended"),
                    press("option", "", "pop")]),
     layer("Sort and filter", "T5", "content.md#sort-and-filter", back_hint="Close",
-          actions=[accept("row", "Choose", effect="set the sort or the platform; applied at once"),
+          actions=[accept("row:choice", "Choose", effect="set the sort or the platform; applied at once"),
                    *toggle("Turn on", "Turn off", effect="switch the Never played filter; applied at once"),
                    press("Y", "", "pop")]),
     screen("Game details", "T3", "content.md#game-details", ret="opener",
-           actions=[accept("row:Remove game", "Choose", "Remove game")]),
+           actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended")]),
     dialog("Remove game", "content.md#remove-a-game",
-           accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games|Storage games (import)",
+           accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games",
                   effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),
     dialog("Confirm (switch)", "experience.md#switch-games",
            accept("button:Close and play", "Close and play", "Launching", closes_layers=True,
@@ -283,14 +281,15 @@ SETTINGS_ROWS = [
 FORGET = accept("row:Forget this device", "Choose", "Forget device")
 
 
-def page(id, spec, *actions, template="T3", fresh="first", ret="stable-id", **kw):
-    return screen(id, template, spec, fresh, ret, actions=list(actions), **kw)
+def page(id, spec, *actions, template="T3", fresh="first", **kw):
+    """A page opened from a row: it returns to the element that opened the page above it."""
+    return screen(id, template, spec, fresh, "opener", actions=list(actions), **kw)
 
 
-def single_choice(id, spec, on, effect, *actions):
+def single_choice(id, spec, on, effect, *actions, target="pop"):
     """A single-choice page: it opens and returns on the current value; A applies it and returns."""
-    return page(id, spec, accept(on, "Choose", "pop", effect=effect), *actions,
-                fresh="current-value", ret="current-value")
+    return Node(id, "screen", "T3", spec, "current-value", "current-value",
+                actions=[accept(on, "Choose", target, effect=effect), *actions])
 
 
 SETTINGS = [
@@ -304,43 +303,43 @@ SETTINGS = [
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *toggle("Turn on", "Turn off", effect="switch the setting")]),
     page("Controller page", "content.md#controller-page",
-         accept("row:Test buttons", "Choose", "Controller test"), FORGET, ret="opener"),
+         accept("row:Test buttons", "Choose", "Controller test"), FORGET),
     page("Controller test", "content.md#controller-test",
          event("controller-disconnected", "pop-to:Settings",
                effect="the controller page closes too; the Controllers section shows, stable focus; notice"),
-         fresh="none", ret="fresh", home_hint="HOME Menu",
+         fresh="none", home_hint="HOME Menu",
          note="B may be the broken button on this page, so HOME is hinted as the second way out."),
-    page("Headphones page", "content.md#headphones-page", FORGET, ret="opener"),
+    page("Headphones page", "content.md#headphones-page", FORGET),
     dialog("Forget device", "content.md#forget-a-device",
            accept("button:Forget", "Forget", "pop-to:Settings",
                   effect="forget the device; the dialog and the device page close; stable focus")),
-    page("Button layout", "content.md#button-layout", fresh="none", ret="fresh"),
+    page("Button layout", "content.md#button-layout", fresh="none"),
     page("Change player order", "content.md#change-player-order",
          press("A", "Assign", effect="the controller that pressed A takes the next player number"),
          event("all-assigned", "pop", effect="the new order applies; the Change player order row is focused"),
-         template="T4", fresh="none", ret="fresh"),
+         template="T4", fresh="none"),
     page("Pairing", "feedback.md#bluetooth-pairing",
          accept("row:device-with-display", "Choose", "Pairing (confirm)"),
          accept("row:keyboard", "Choose", "Pairing (passkey)"),
          accept("row:gamepad", "Choose", effect="pair, trust and connect"),
          event("paired", "pop",
                effect="the page that opened pairing returns with the new device's row as its stored focus (stable-id)"),
-         template="T4", ret="opener"),
+         template="T4"),
     dialog("Pairing (confirm)", "feedback.md#bluetooth-pairing", accept("button:Pair", "Pair", "pop", effect="pair")),
     dialog("Pairing (passkey)", "feedback.md#bluetooth-pairing",
-           event("paired", "pop", effect="the dialog closes; Pairing then returns as on its own success")),
+           event("paired", "pop-to:Settings",
+                 effect="the dialog and the pairing page close; the new device's row is focused (stable-id)")),
     single_choice("Screen arrangement", "multi-screen.md#arrangement", "row:output", "make the output primary"),
-    page("Storage games", "content.md#storage", accept("row:game", "Choose", "Remove game"), ret="opener"),
-    page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save"), ret="opener"),
+    page("Storage games", "content.md#storage", accept("row:game", "Choose", "Remove game")),
+    page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save")),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
     single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language",
                   *language_jump()),
     page("Time zone: regions", "content.md#language-and-region",
-         accept("row:region", "Choose", "Time zone: cities"), fresh="current-value", ret="opener"),
-    page("Time zone: cities", "content.md#language-and-region",
-         accept("row:city", "Choose", "pop-to:Settings",
-                effect="apply the zone; the region list closes too and the Time zone row is focused"),
-         *letter_jump(), fresh="current-value", ret="current-value"),
+         accept("row:region", "Choose", "Time zone: cities"), fresh="current-value"),
+    single_choice("Time zone: cities", "content.md#language-and-region", "row:city",
+                  "apply the zone; the region list closes too and the Time zone row is focused", *letter_jump(),
+                  target="pop-to:Settings"),
     page("Date and time page", "content.md#language-and-region",
          accept("row:field", "Edit", "Editing (date/time field)")),
     layer("Editing (date/time field)", None, "lifecycle.md#first-boot", ret="none", home="replace",
@@ -351,18 +350,18 @@ SETTINGS = [
                    press("A", "Keep", "pop", effect="write the value through timedated")]),
     page("Update page", "lifecycle.md#update",
          accept("row:Install version", "Choose", "Update (found)"),
-         accept("row:Restart", "Choose", "Update (ready)"), ret="opener"),
+         accept("row:Restart", "Choose", "Update (ready)")),
     page("About", "content.md#about",
          accept("row:Legal notices", "Choose", "Legal notices"),
-         accept("row:Open-source licences", "Choose", "Licences"), ret="opener"),
-    page("Legal notices", "content.md#about", *text_page_keys(), fresh="none", ret="fresh"),
+         accept("row:Open-source licences", "Choose", "Licences")),
+    page("Legal notices", "content.md#about", *text_page_keys(), fresh="none"),
     page("Licences", "content.md#about",
-         accept("row:component", "Choose", "Licence text"), *letter_jump(), ret="opener"),
-    page("Licence text", "content.md#about", *text_page_keys(), fresh="none", ret="fresh"),
+         accept("row:component", "Choose", "Licence text"), *letter_jump()),
+    page("Licence text", "content.md#about", *text_page_keys(), fresh="none"),
     page("Factory reset (explain)", "lifecycle.md#factory-reset",
          accept("button:Erase everything", "Erase everything", "Factory reset (confirm)"),
          accept("button:Back", "Back", "pop"),
-         template="T4", fresh="safe-choice", ret="opener"),
+         template="T4", fresh="safe-choice"),
     dialog("Factory reset (confirm)", "lifecycle.md#factory-reset",
            accept("button:Erase", "Erase", "Shutting down",
                   effect="request the reset, a write in progress until it is carried out, then restart")),
@@ -374,8 +373,8 @@ GO_TO_LIBRARY = accept("button:Go to library", "Go to library", "Home Library", 
 MANAGE_STORAGE = "row:Manage storage"
 
 
-def import_state(name, *actions, step=None, fresh="primary-action", ret="opener"):
-    return Node("Import: " + name, "step", "T4", "content.md#import", fresh, ret, back="flow-opener",
+def import_state(name, *actions, step=None, fresh="primary-action"):
+    return Node("Import: " + name, "step", "T4", "content.md#import", fresh, "opener", back="flow-opener",
                 flow="Import", step=step, actions=list(actions))
 
 
@@ -383,64 +382,62 @@ IMPORT = [
     import_state("No drive", HELP, event("drive-present", "Import: Reading"),
                  event("several-drives", "Import: Several drives")),
     import_state("Reading", event("scan-found", "Import: Choose"), event("scan-empty", "Import: Nothing found"),
-                 event("scan-unreadable", "Import: Unreadable"), DRIVE_REMOVED, fresh="none", ret="fresh"),
+                 event("scan-unreadable", "Import: Unreadable"), DRIVE_REMOVED, fresh="none"),
     import_state("Unreadable", HELP, DRIVE_REMOVED),
     import_state("Nothing found", HELP, DRIVE_REMOVED),
-    import_state("Several drives", accept("row:drive", "Choose", "Import: Reading"), DRIVE_REMOVED,
-                 fresh="first", ret="stable-id"),
+    import_state("Several drives", accept("row:drive", "Choose", "Import: Reading"), DRIVE_REMOVED, fresh="first"),
     import_state("Choose",
                  accept("button:Import <k> games", "Import <k> games", "Import: Copy", when="selection-fits"),
                  accept("button:Import <k> games", "Import <k> games", when="not selection-fits",
                         effect="notice Not enough space for these games"),
-                 accept(MANAGE_STORAGE, "Choose", "Storage games (import)", when="not selection-fits"),
+                 accept(MANAGE_STORAGE, "Choose", "Storage games", when="not selection-fits"),
                  *toggle("Include", "Exclude", effect="include or exclude the game"),
                  DRIVE_REMOVED, step=1),
     import_state("Copy", accept("button:Stop importing", "Stop importing", "Stop importing"),
                  event("stop-confirmed", "Import: Done"), event("copy-done", "Import: Done"),
                  event("drive-removed", "Import: Drive removed"), event("storage-full", "Import: Storage full"),
                  step=2),
-    import_state("Done", GO_TO_LIBRARY, *text_page_keys(when="long-list"), step=3, ret="stable-id"),
+    import_state("Done", GO_TO_LIBRARY, *text_page_keys(when="long-list"), step=3),
     import_state("Drive removed", GO_TO_LIBRARY,
                  event("drive-present", "Import: Choose",
-                       effect="the drive is read again; the games imported are marked Already on the console"),
-                 ret="stable-id"),
-    import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games (import)"), GO_TO_LIBRARY,
+                       effect="the drive is read again; the games imported are marked Already on the console")),
+    import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games"), GO_TO_LIBRARY,
                  fresh="first"),
     dialog("Stop importing", "content.md#import",
            accept("button:Stop", "Stop", "pop", effect="discard the game being copied; the import shows Done")),
-    Node("Storage games (import)", "step", "T4", "content.md#storage", "first", "opener", flow="Import",
-         actions=[accept("row:game", "Choose", "Remove game"), DRIVE_REMOVED]),
-    screen("Import help", "T4", "content.md#import-help", "none", "fresh", phase=[SHELL, FIRST_BOOT]),
+    page("Import help", "content.md#import-help", template="T4", fresh="none", phase=[SHELL, FIRST_BOOT]),
 ]
 
 
-def first_boot_step(name, step, fresh, ret, *actions, back="previous-step", **kw):
+def first_boot_step(name, step, fresh, *actions, ret="opener", back="previous-step", **kw):
     return Node("First boot: " + name, "step", "T4", "lifecycle.md#first-boot", fresh, ret, back=back,
                 phase=FIRST_BOOT, flow="First boot", step=step, actions=list(actions), **kw)
 
 
 FIRST_BOOT_FLOW = [
-    first_boot_step("Language", 1, "current-value", "current-value",
+    first_boot_step("Language", 1, "current-value",
                     accept("row:language", "Choose", "First boot: Controller"), *language_jump(),
-                    back="none", back_reason="The root of the flow: no previous step exists."),
-    first_boot_step("Controller", 2, "first", "opener",
-                    accept("row:controller", "Responds", when="not focused-row-confirmed",
+                    ret="current-value", back="none",
+                    back_reason="The first step of the flow: no previous step exists."),
+    first_boot_step("Controller", 2, "first",
+                    accept("row:controller", "Check", when="not focused-row-confirmed",
                            effect="the row of the controller that pressed A shows Responds"),
                     accept("row:controller", "Choose", "First boot: Date and time", when="focused-row-confirmed")),
-    first_boot_step("Date and time", 3, "first", "stable-id",
-                    accept("row:Time zone", "Choose", "First boot: Time zone"),
+    first_boot_step("Date and time", 3, "first",
+                    accept("row:Time zone", "Choose", "First boot: Time zone: regions"),
                     accept("row:field", "Edit", "Editing (date/time field)"),
                     press("left-right", "Adjust", on="row:Time format", effect="cycle 24-hour, 12-hour"),
                     accept("button:Next", "Next", "First boot: Interface size")),
-    first_boot_step("Time zone", 3, "current-value", "current-value",
-                    accept("row:region", "Choose", effect="show the region's cities, the current one focused"),
-                    accept("row:city", "Choose", "previous-step",
-                           effect="apply the zone; Date and time shows with the Time zone row focused"),
-                    *letter_jump(on="row:city"),
-                    back_inner="From the city list, B returns to the region list with the region focused."),
-    first_boot_step("Interface size", 4, "current-value", "current-value",
-                    accept("row:size", "Choose", "First boot: Your games", effect="apply the size")),
-    first_boot_step("Your games", 5, "primary-action", "opener",
+    first_boot_step("Time zone: regions", 3, "current-value",
+                    accept("row:region", "Choose", "First boot: Time zone: cities"), back="pop"),
+    first_boot_step("Time zone: cities", 3, "current-value",
+                    accept("row:city", "Choose", "pop-to:First boot: Date and time",
+                           effect="apply the zone; the region list closes too and the Time zone row is focused"),
+                    *letter_jump(), ret="current-value", back="pop"),
+    first_boot_step("Interface size", 4, "current-value",
+                    accept("row:size", "Choose", "First boot: Your games", effect="apply the size"),
+                    ret="current-value"),
+    first_boot_step("Your games", 5, "primary-action",
                     accept("button:Import <n> games", "Import <n> games", "Import: Choose", when="drive-with-games",
                            clears_stack=True, effect="finish first boot; Import opens over Home"),
                     accept("button:Go to home", "Go to home", ROOT, clears_stack=True, effect="finish first boot"),
@@ -450,53 +447,53 @@ FIRST_BOOT_FLOW = [
 POWER_OFF = accept("button:Power off", "Power off", "Shutting down")
 
 
-def installer_step(name, step, fresh, ret, *actions, back="previous-step", **kw):
+def installer_step(name, step, fresh, *actions, ret="opener", back="previous-step", **kw):
     return Node("Installer: " + name, "step", "T4", "lifecycle.md#installation", fresh, ret, back=back,
                 phase=INSTALLER, flow="Installer", step=step, actions=list(actions), **kw)
 
 
 INSTALLER_FLOW = [
-    installer_step("Language", 1, "current-value", "current-value",
+    installer_step("Language", 1, "current-value",
                    accept("row:language", "Choose", "Installer: Choose", when="not no-internal-drive"),
                    accept("row:language", "Choose", "Installer: No drive", when="no-internal-drive"),
-                   *language_jump(),
-                   back="none", back_reason="The root of the flow: no previous step exists."),
-    installer_step("Choose", 2, "first", "opener",
+                   *language_jump(), ret="current-value",
+                   back="none", back_reason="The first step of the flow: no previous step exists."),
+    installer_step("Choose", 2, "first",
                    accept("button:Install", "Install", "Installer: Confirm", when="not battery-low"),
                    accept("button:Install", "Install", when="battery-low", effect="notice Connect the charger to install"),
                    accept("row:drive", "Choose", when="several-drives", effect="select the drive")),
-    installer_step("No drive", 2, "primary-action", "stable-id", POWER_OFF),
+    installer_step("No drive", 2, "primary-action", POWER_OFF),
     dialog("Installer: Confirm", "lifecycle.md#installation",
            accept("button:Erase and install", "Erase and install", "Installer: Installing"), phase=INSTALLER),
-    installer_step("Installing", 2, "none", "fresh",
+    installer_step("Installing", 2, "none",
                    event("install-done", "Installer: Done"), event("install-failed", "Installer: Failed"),
                    back="none", back_reason="Writing is never interrupted by a press."),
-    installer_step("Done", 3, "primary-action", "stable-id", POWER_OFF, back="none",
+    installer_step("Done", 3, "primary-action", POWER_OFF, back="none",
                    back_reason="The installation is complete and the only forward action is Power off, "
                                "which B must never trigger."),
-    installer_step("Failed", 2, "primary-action", "stable-id",
+    installer_step("Failed", 2, "primary-action",
                    accept("button:Try again", "Try again", "Installer: Installing"), POWER_OFF),
 ]
 
 LATER = accept("button:Later", "Later", "flow-opener")
 
 
-def update_state(name, fresh, ret, *actions, **kw):
-    return Node(f"Update ({name})", "step", "T4", "lifecycle.md#update", fresh, ret, back="flow-opener",
+def update_state(name, fresh, *actions, **kw):
+    return Node(f"Update ({name})", "step", "T4", "lifecycle.md#update", fresh, "opener", back="flow-opener",
                 flow="Update", actions=list(actions), **kw)
 
 
 UPDATE_FLOW = [
-    update_state("found", "primary-action", "stable-id",
+    update_state("found", "primary-action",
                  accept("button:Update", "Update", "Update (applying)", when="not battery-low"),
                  accept("button:Update", "Update", when="battery-low", effect="notice Connect the charger to update"),
                  LATER, DRIVE_REMOVED, back_hint="Later"),
-    update_state("applying", "none", "fresh",
+    update_state("applying", "none",
                  event("job-done", "Update (ready)"),
                  event("job-failed", "Update (stopped)", effect="drive removed, verification or write error")),
-    update_state("ready", "primary-action", "stable-id",
+    update_state("ready", "primary-action",
                  accept("button:Restart", "Restart", "Shutting down"), LATER, back_hint="Later"),
-    update_state("stopped", "primary-action", "stable-id",
+    update_state("stopped", "primary-action",
                  accept("button:Close", "Close", "flow-opener"), back_hint="Close"),
 ]
 

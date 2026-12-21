@@ -1,6 +1,6 @@
 """Check docs/design/navigation.toml against the schema and invariants of navigation.md#navigation-graph.
 
-    python3 tools/navigation/check.py docs/design/navigation.toml
+    python3 -B tools/navigation/check.py docs/design/navigation.toml
 
 The sets below are those of navigation.md#schema: a change to one is a change to both. The
 invariants are numbered as in navigation.md#invariants. Exits with status 1 on any error.
@@ -18,7 +18,7 @@ TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing", "home_hint_node"}
 META_ID_LISTS = {"writes", "back_exceptions", "home_exceptions"}
 META = {"version"} | META_IDS | META_ID_LISTS
-VERSION = 4
+VERSION = 5
 GLOBAL = {"event", "phases", "when", "target", "over", "effect"}
 GLOBAL_REQUIRED = {"event", "phases", "target", "over"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
@@ -43,19 +43,43 @@ HOME = {"menu", "close", "close-all", "replace", "deferred", "none"}
 HOME_ELSE = {"menu"}
 BUTTONS = {"A", "Y", "option", "L1", "R1", "L2", "R2", "left-right", "up-down"}
 ON_KINDS = {"game", "tile", "button", "entry", "row"}
-GAME_STATES = {"not-suspended", "suspended", "other-while-suspended"}
+ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
+ROW_FAMILIES = {"controller", "drive", "game", "save", "language", "region", "city", "component", "size", "output",
+                "device-with-display", "keyboard", "gamepad"}
+LABEL = re.compile(r"^[A-Z]")
 TARGET_KEYWORDS = {"pop", "previous-step", "flow-opener", "menu-underlay-or-home"}
+FIRST_INCOMPLETE = "first-incomplete-step:"
 HINT_IN = {"header"}
 OVER = {"current", "home-menu-if-playing"}
 CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "home-menu-open", "game-open",
-              "game-paused", "playing", "launching", "two-screen-game", "backlight", "sleep-available",
-              "battery-low", "several-drives", "no-internal-drive", "drive-with-games", "copy-running",
-              "selection-fits", "update-stage-shown", "toggled-on", "focused-row-confirmed", "long-list"}
+              "game-paused", "game-suspended", "other-game-suspended", "playing", "launching", "two-screen-game",
+              "backlight", "sleep-available", "battery-low", "several-drives", "no-internal-drive",
+              "drive-with-games", "copy-running", "selection-fits", "update-stage-shown", "toggled-on",
+              "focused-row-confirmed", "long-list"}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
-# Hints by the role of the focused element (navigation.md#button-grammar): the verb of A on a toggle row
-# that is off, and on the same row once it is on; the hints of a field being edited.
+# Types of the keys (invariant 13), by name: a key absent here is a string.
+IS = {
+    "a string": lambda v: type(v) is str,
+    "a number": lambda v: type(v) is int,
+    "true": lambda v: v is True,
+    "a list of strings": lambda v: type(v) is list and all(type(x) is str for x in v),
+    "a string or a list of strings": lambda v: type(v) is str or IS["a list of strings"](v),
+    "a table": lambda v: type(v) is dict,
+    "a list of tables": lambda v: type(v) is list and all(type(x) is dict for x in v),
+}
+TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list of tables",
+         "entry": "a table", "action": "a list of tables", "version": "a number", "step": "a number",
+         "editing": "true", "clears_stack": "true", "closes_layers": "true", "phases": "a list of strings",
+         "phase": "a string or a list of strings", **{k: "a list of strings" for k in META_ID_LISTS}}
+
+# Hints by role (navigation.md#hints-by-role): the labels A may read on a focused element, by its `on`
+# value or its kind; a button reads its own label or "Open". The verb of A on a toggle row that is off,
+# and on the same row once it is on; the hints of a field being edited.
 TOGGLE_VERBS = {"Turn on": "Turn off", "Include": "Exclude", "Add to favourites": "Remove from favourites"}
+ROLE_HINTS = {"game": {"Play", "Resume"}, "tile": {"Open"}, "entry": {"Choose"}, "row": {"Choose"},
+              "row:toggle": set(TOGGLE_VERBS) | set(TOGGLE_VERBS.values()), "row:field": {"Edit"},
+              "row:controller": {"Check", "Choose"}}
 EDITING_HINTS = {"A": "Keep", "up-down": "Adjust"}
 EDITING_BACK_HINT = "Cancel"
 
@@ -104,19 +128,17 @@ def is_overlay(n):
 def check_schema(d, err):
     for k in sorted(set(d) - TOP):
         err.add("file", f"undocumented table `{k}`")
+    if not check_types(err, "file", d):
+        return
     meta = d.get("meta", {})
     check_keys(err, "meta", meta, META, META)
-    if meta.get("version") != VERSION:
+    if check_types(err, "meta", meta) and meta.get("version") != VERSION:
         err.add("meta", f"version {meta.get('version')!r} is not {VERSION}")
-    for k in sorted(META_IDS & set(meta)):
-        if not isinstance(meta[k], str):
-            err.add("meta", f"{k} is not a node id")
-    for k in sorted(META_ID_LISTS & set(meta)):
-        if not (isinstance(meta[k], list) and all(isinstance(x, str) for x in meta[k])):
-            err.add("meta", f"{k} is not a list of node ids")
     for g in d.get("global_event", []):
         where = f"global_event {g.get('event')}"
         check_keys(err, where, g, GLOBAL, GLOBAL_REQUIRED)
+        if not check_types(err, where, g):
+            continue
         if not NAME.match(g.get("event", "")):
             err.add(where, "event name is not lowercase words joined by hyphens")
         for p in g.get("phases", []):
@@ -135,6 +157,17 @@ def check_keys(err, where, table, allowed, required):
         err.add(where, f"missing required key `{k}`")
 
 
+def check_types(err, where, table):
+    """Invariant 13: each key has its type, and a boolean is not a number. True when all do."""
+    ok = True
+    for k, v in table.items():
+        kind = TYPES.get(k, "a string")
+        if not IS[kind](v):
+            err.add(where, f"{k} = {v!r} is not {kind}")
+            ok = False
+    return ok
+
+
 def check_enum(err, where, key, v, allowed):
     if v is not None and v not in allowed:
         err.add(where, f"undocumented value {key} = {v!r}")
@@ -146,12 +179,26 @@ def check_when(err, where, when):
             err.add(where, f"undocumented condition {atom!r}")
 
 
+def valid_on(on):
+    """A kind alone, or a kind and a label; on a row, a role or a list family instead of a label."""
+    kind, sep, name = on.partition(":")
+    if kind not in ON_KINDS:
+        return False
+    if not sep:
+        return True
+    if kind == "game":
+        return False
+    return (kind == "row" and name in ROW_ROLES | ROW_FAMILIES) or bool(LABEL.match(name))
+
+
 def check_node_schema(err, n):
     i = n.get("id", "?")
     if n.get("kind") == "overlay":
         check_keys(err, i, n, OVERLAY, OVERLAY_REQUIRED)
     else:
         check_keys(err, i, n, NODE, NODE_REQUIRED)
+    if not check_types(err, i, n):
+        return
     check_enum(err, i, "kind", n.get("kind"), KIND)
     check_enum(err, i, "template", n.get("template"), TEMPLATE)
     for p in phases(n):
@@ -161,20 +208,21 @@ def check_node_schema(err, n):
         err.add(i, "`trigger = \"event\"` and `event` go together")
     entry = n.get("entry", {})
     check_keys(err, f"{i} entry", entry, ENTRY, ENTRY)
-    fresh = entry.get("fresh", "")
-    if fresh not in FRESH and not fresh.startswith("fixed:"):
-        err.add(i, f"undocumented value entry.fresh = {fresh!r}")
-    check_enum(err, i, "entry.return", entry.get("return"), RETURN)
+    if check_types(err, f"{i} entry", entry):
+        fresh = entry.get("fresh", "")
+        if fresh not in FRESH and not fresh.startswith("fixed:"):
+            err.add(i, f"undocumented value entry.fresh = {fresh!r}")
+        check_enum(err, i, "entry.return", entry.get("return"), RETURN)
     check_enum(err, i, "back", n.get("back"), BACK)
     check_enum(err, i, "home", n.get("home"), HOME)
     check_enum(err, i, "home_else", n.get("home_else"), HOME_ELSE)
-    if "editing" in n and n["editing"] is not True:
-        err.add(i, "editing is true or absent")
-    if "step" in n and not (isinstance(n["step"], int) and n["step"] >= 1):
+    if n.get("step", 1) < 1:
         err.add(i, "step is a number from 1")
     for a in n.get("action", []):
         where = f"{i} action {a.get('button')}"
         check_keys(err, where, a, ACTION, ACTION_REQUIRED)
+        if not check_types(err, where, a):
+            continue
         if "target" not in a and "effect" not in a:
             err.add(where, "neither target nor effect")
         b = a.get("button", "")
@@ -185,15 +233,10 @@ def check_node_schema(err, n):
             err.add(where, "button B: B is the node's `back`")
         else:
             check_enum(err, where, "button", b, BUTTONS)
-        if "on" in a:
-            kind, _, name = a["on"].partition(":")
-            if kind not in ON_KINDS or (kind == "game" and name and name not in GAME_STATES):
-                err.add(where, f"undocumented value on = {a['on']!r}")
+        if "on" in a and not valid_on(a["on"]):
+            err.add(where, f"undocumented value on = {a['on']!r}")
         check_when(err, where, a.get("when"))
         check_enum(err, where, "hint_in", a.get("hint_in"), HINT_IN)
-        for k in ("clears_stack", "closes_layers"):
-            if k in a and a[k] is not True:
-                err.add(where, f"{k} is true or absent")
 
 
 # ---- the graph
@@ -240,6 +283,26 @@ class Graph:
         return any(holds(g.get("when"), self.facts(i, p)) is not False
                    for p in phases(n) if p in g["phases"])
 
+    def first_steps(self, flow):
+        """The states that open a step of the flow: those of step 1, and those that a state of the step
+        before leads to."""
+        members = {i: n for i, n in self.nodes.items() if n.get("flow") == flow and "step" in n}
+        out = {i for i, n in members.items() if n["step"] == 1}
+        for i, n in members.items():
+            for a in self.actions(i):
+                t = a.get("target")
+                if t in members and members[t]["step"] == n["step"] + 1:
+                    out.add(t)
+        return out
+
+    def resolve(self, target):
+        """The nodes a target leads to: its id, or the states of `first-incomplete-step:<flow>`."""
+        if target in self.nodes:
+            return {target}
+        if target and target.startswith(FIRST_INCOMPLETE):
+            return self.first_steps(target[len(FIRST_INCOMPLETE):])
+        return set()
+
     def covered(self):
         """The nodes that the HOME menu or a global event opens over. A node whose `home` is `replace`
         closes first, so they open over the node under it instead."""
@@ -269,12 +332,15 @@ def check_nodes(gr, err):
     for i, n in N.items():
         if n["entry"]["return"] == "none" and i in covered:
             err.add(i, "entry.return = none, but the HOME menu or a global event opens over it")
+        if n["kind"] == "step" and n["entry"]["return"] not in ("opener", "current-value"):
+            err.add(i, "a flow state returns to its opener or, single-choice, to its current value")
         if (n["kind"] == "step") != bool(n.get("flow")):
             err.add(i, "kind = step and flow go together")
         if "step" in n and not n.get("flow"):
             err.add(i, "step outside a flow")
         for a in gr.actions(i):
             check_action(gr, err, i, a)
+        check_meanings(gr, err, i)
         if is_overlay(n):
             check_overlay(gr, err, i)
             continue
@@ -322,6 +388,9 @@ def check_action(gr, err, i, a):
         for x in ids:
             if x not in N:
                 err.add(i, f"pop-to names no node {x!r}")
+    elif t and t.startswith(FIRST_INCOMPLETE):
+        if not gr.resolve(t):
+            err.add(i, f"{t} names no flow with steps")
     elif t and t not in TARGET_KEYWORDS and t not in N:
         err.add(i, f"target missing {t}")
     if t == "menu-underlay-or-home" and n["kind"] != "layer":
@@ -340,28 +409,26 @@ def check_action(gr, err, i, a):
     if b in ("left-right", "up-down") and hint not in ("", "Adjust"):
         err.add(i, f"{b} hint {hint!r} is not Adjust")
     if b == "A" and "on" in a:
-        expected = role_hint(a)
-        if expected is not None and not expected(hint):
-            err.add(i, f"A on {a['on']} reads {hint!r}")
+        kind, _, name = a["on"].partition(":")
+        allowed = {name, "Open"} if kind == "button" else ROLE_HINTS.get(a["on"], ROLE_HINTS[kind])
+        if hint not in allowed:
+            err.add(i, f"A on {a['on']} reads {hint!r}, not one of {sorted(allowed)}")
 
 
-def role_hint(a):
-    """The rule for the label of A on the focused element's role, or None when the role leaves it free
-    or another check owns it (a toggle row)."""
-    kind, _, name = a["on"].partition(":")
-    if kind == "entry" or (kind == "row" and name == "section"):
-        return lambda h: h == "Choose"
-    if kind == "row" and name == "field":
-        return lambda h: h == "Edit"
-    if kind == "row" and name == "toggle":
-        return None
-    if kind == "row" and "target" in a:
-        return lambda h: h == "Choose"
-    if kind == "button":
-        return lambda h: h in (name, "Open")
-    if kind == "tile":
-        return lambda h: h == "Open"
-    return None
+def compatible(when, other):
+    """Two conditions can both hold: neither requires an atom that the other negates."""
+    wanted = dict(atoms(when))
+    return all(wanted.get(atom, value) == value for atom, value in atoms(other))
+
+
+def check_meanings(gr, err, i):
+    """Invariant 7: no two actions of one button accept a common element under conditions that can both hold."""
+    acts = [a for a in gr.actions(i) if not is_event(a)]
+    for a, b in itertools.combinations(acts, 2):
+        on, other = a.get("on"), b.get("on")
+        if (a["button"] == b["button"] and (accepts(on, other) or accepts(other, on))
+                and compatible(a.get("when"), b.get("when"))):
+            err.add(i, f"{a['button']} on {on or 'any focus'} and on {other or 'any focus'} can both act")
 
 
 def check_toggles(gr, err, i):
@@ -451,8 +518,10 @@ def openers(gr):
             t = a.get("target")
             if t in N:
                 pred[t].add(i)
-                if not is_event(a) and not a.get("closes_layers"):
-                    direct[t].add(gr.root if a.get("clears_stack") else i)
+                if a.get("clears_stack"):
+                    direct[t].add(gr.root)
+                elif not is_event(a) and not a.get("closes_layers"):
+                    direct[t].add(i)
     opener = {i: set(o) for i, o in direct.items()}
 
     def places(i):
@@ -474,10 +543,10 @@ def openers(gr):
         return set().union(*(under(o, seen + (i,)) for o in opener[i] if o not in seen))
 
     closing = [(i, a["target"]) for i in N for a in gr.actions(i)
-               if a.get("closes_layers") and a.get("target") in N and not is_event(a)]
-    replacing = [(i, a["target"]) for i in N for a in gr.actions(i)  # a restart leaves nothing under the start
-                 if is_event(a) and a.get("target") in N and a["target"] != gr.start
-                 and not (a.get("clears_stack") or a.get("closes_layers"))]
+               if a.get("closes_layers") and a.get("target") in N]
+    replacing = [(i, t) for i in N for a in gr.actions(i)  # a restart leaves nothing under the start
+                 if is_event(a) and not (a.get("clears_stack") or a.get("closes_layers"))
+                 for t in gr.resolve(a.get("target")) if t != gr.start]
     changed = True
     while changed:
         size = sum(map(len, opener.values()))
@@ -537,8 +606,8 @@ def reachable(gr, start):
     seen, todo = {start}, [start]
     while todo:
         i = todo.pop()
-        targets = [gr.root if a.get("target") == "menu-underlay-or-home" else a.get("target")
-                   for a in gr.actions(i)]
+        targets = [t for a in gr.actions(i) for t in gr.resolve(a.get("target"))]
+        targets += [gr.root] if any(a.get("target") == "menu-underlay-or-home" for a in gr.actions(i)) else []
         targets += [gr.home_menu] if gr.can_menu(i) else []
         targets += [g["target"] for g in gr.events if gr.applies(g, i)]
         for t in targets:
@@ -603,8 +672,6 @@ def check_back_chains(gr, err, opener, pred, flow_opener):
         if x not in m["back_exceptions"]:
             return False
         return not gr.in_shell(x) or gr.can_menu(x) or leaves(gr, x)
-
-
     counts = {"B": 0, "menu": 0, "events": 0}
     for i, n in N.items():
         if is_overlay(n):
