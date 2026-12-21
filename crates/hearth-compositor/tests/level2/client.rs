@@ -31,8 +31,12 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 
 use crate::harness::{SOCKET_NAME, TIMEOUT};
 use crate::protocols::hearth_game::hearth_game_v1;
-use crate::protocols::hearth_shell::hearth_shell_v1;
+use crate::protocols::hearth_shell::{
+    hearth_controller_input_v1, hearth_controller_v1, hearth_shell_v1,
+};
 
+pub use crate::protocols::hearth_shell::hearth_controller_input_v1::{Axis, Button};
+pub use crate::protocols::hearth_shell::hearth_controller_v1::ConnectionType;
 pub use crate::protocols::hearth_shell::hearth_shell_v1::{Action, ButtonLabels, Role, SystemKey};
 
 /// What the shell has been told, in arrival order.
@@ -59,6 +63,33 @@ pub enum ShellEvent {
         key: SystemKey,
         pressed: bool,
     },
+    /// An event of the controller object created for controller `id`.
+    Controller {
+        id: u32,
+        event: ControllerEvent,
+    },
+    ControllersDone,
+}
+
+/// What a controller object has been told.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ControllerEvent {
+    /// The object was created, announcing the controller.
+    Created,
+    Name(String),
+    Connection(ConnectionType),
+    Device(String),
+    Player(u32),
+    Active,
+    Removed,
+}
+
+/// What a raw input stream has been told, in arrival order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InputEvent {
+    Button { button: Button, pressed: bool },
+    Axis { axis: Axis, value: f64 },
+    Ended,
 }
 
 /// What a client has learned about one toplevel.
@@ -109,6 +140,11 @@ pub struct ClientState {
     /// Toplevels created with `Client::create_window`, in creation order.
     pub toplevels: Vec<ToplevelInfo>,
     pub shell_events: Vec<ShellEvent>,
+    /// Events of the raw input streams, in arrival order.
+    pub input_events: Vec<InputEvent>,
+    /// The controller objects the shell was given, by the id of their
+    /// controller.
+    controllers: Vec<(u32, hearth_controller_v1::HearthControllerV1)>,
     /// `wl_keyboard` focus events, in arrival order.
     pub keyboard_events: Vec<KeyboardEvent>,
     /// Highest `Client::roundtrip` serial the compositor has answered.
@@ -224,6 +260,7 @@ pub struct Client {
     /// the order of `ClientState::outputs`.
     outputs: Vec<(u32, wl_output::WlOutput)>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    input: Option<hearth_controller_input_v1::HearthControllerInputV1>,
     syncs: u64,
 }
 
@@ -256,6 +293,7 @@ impl Client {
             game: None,
             outputs: Vec::new(),
             keyboard: None,
+            input: None,
             syncs: 0,
         })
     }
@@ -383,6 +421,52 @@ impl Client {
             .context("hearth_shell_v1 is not bound")?
             .destroy();
         self.bind_shell()?;
+        self.roundtrip()
+    }
+
+    /// Asks for the controllers to be numbered in the order of `ids`.
+    pub fn set_player_order(&mut self, ids: &[u32]) -> anyhow::Result<()> {
+        let bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_ne_bytes()).collect();
+        self.set_player_order_bytes(bytes)
+    }
+
+    /// Like [`Client::set_player_order`], with an array of any length.
+    pub fn set_player_order_bytes(&mut self, bytes: Vec<u8>) -> anyhow::Result<()> {
+        self.shell()?.set_player_order(bytes);
+        self.connection.flush()?;
+        Ok(())
+    }
+
+    /// The object of the controller `id`.
+    fn controller(&self, id: u32) -> anyhow::Result<&hearth_controller_v1::HearthControllerV1> {
+        self.state
+            .controllers
+            .iter()
+            .find(|(controller, _)| *controller == id)
+            .map(|(_, object)| object)
+            .with_context(|| format!("no controller object for {id}"))
+    }
+
+    /// Asks for the raw input of the controller `id`, with the next
+    /// roundtrip or wait; a stream asked for before is left alive.
+    pub fn start_input(&mut self, id: u32) -> anyhow::Result<()> {
+        let input = self.controller(id)?.start_input(&self.queue.handle(), ());
+        self.input = Some(input);
+        Ok(())
+    }
+
+    /// Destroys the raw input stream.
+    pub fn destroy_input(&mut self) -> anyhow::Result<()> {
+        self.input.take().context("no raw input stream")?.destroy();
+        self.roundtrip()
+    }
+
+    /// Destroys the object of the controller `id`.
+    pub fn destroy_controller(&mut self, id: u32) -> anyhow::Result<()> {
+        self.controller(id)?.destroy();
+        self.state
+            .controllers
+            .retain(|(controller, _)| *controller != id);
         self.roundtrip()
     }
 
@@ -694,6 +778,29 @@ impl Client {
         Ok(())
     }
 
+    /// Like [`Client::wait_for`], running `retry` before each wait of
+    /// `interval`: for a source that keeps sending, such as a controller,
+    /// and may not be listened to yet.
+    pub fn wait_for_retrying(
+        &mut self,
+        what: &str,
+        interval: Duration,
+        mut retry: impl FnMut() -> anyhow::Result<()>,
+        done: impl Fn(&ClientState) -> bool,
+    ) -> anyhow::Result<()> {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            retry()?;
+            if self.dispatch_until(interval, &done)? {
+                return Ok(());
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "{what} did not happen within {TIMEOUT:?}"
+            );
+        }
+    }
+
     /// Dispatches events until `done` holds on the client's state, which
     /// returns true, or `timeout` passes, which returns false.
     fn dispatch_until(
@@ -1003,9 +1110,85 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
                 key,
                 pressed: pressed == hearth_shell_v1::State::Pressed,
             },
+            hearth_shell_v1::Event::Controller { controller, id } => {
+                state.controllers.push((id, controller));
+                ShellEvent::Controller {
+                    id,
+                    event: ControllerEvent::Created,
+                }
+            }
+            hearth_shell_v1::Event::ControllersDone => ShellEvent::ControllersDone,
             _ => return,
         };
         state.shell_events.push(event);
+    }
+
+    wayland_client::event_created_child!(ClientState, hearth_shell_v1::HearthShellV1, [
+        hearth_shell_v1::EVT_CONTROLLER_OPCODE => (hearth_controller_v1::HearthControllerV1, ()),
+    ]);
+}
+
+impl Dispatch<hearth_controller_v1::HearthControllerV1, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        controller: &hearth_controller_v1::HearthControllerV1,
+        event: hearth_controller_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some(id) = state
+            .controllers
+            .iter()
+            .find(|(_, object)| object == controller)
+            .map(|(id, _)| *id)
+        else {
+            return;
+        };
+        let event = match event {
+            hearth_controller_v1::Event::Name { name } => ControllerEvent::Name(name),
+            hearth_controller_v1::Event::Connection {
+                connection: WEnum::Value(connection),
+            } => ControllerEvent::Connection(connection),
+            hearth_controller_v1::Event::Device { syspath } => ControllerEvent::Device(syspath),
+            hearth_controller_v1::Event::Player { number } => ControllerEvent::Player(number),
+            hearth_controller_v1::Event::Active => ControllerEvent::Active,
+            hearth_controller_v1::Event::Removed => ControllerEvent::Removed,
+            _ => return,
+        };
+        state
+            .shell_events
+            .push(ShellEvent::Controller { id, event });
+    }
+}
+
+impl Dispatch<hearth_controller_input_v1::HearthControllerInputV1, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &hearth_controller_input_v1::HearthControllerInputV1,
+        event: hearth_controller_input_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let event = match event {
+            hearth_controller_input_v1::Event::Button {
+                button: WEnum::Value(button),
+                state: WEnum::Value(pressed),
+                ..
+            } => InputEvent::Button {
+                button,
+                pressed: pressed == hearth_shell_v1::State::Pressed,
+            },
+            hearth_controller_input_v1::Event::Axis {
+                axis: WEnum::Value(axis),
+                value,
+                ..
+            } => InputEvent::Axis { axis, value },
+            hearth_controller_input_v1::Event::Ended => InputEvent::Ended,
+            _ => return,
+        };
+        state.input_events.push(event);
     }
 }
 

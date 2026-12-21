@@ -1,0 +1,7 @@
+// The player chooses the console's language in the shell.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.locale1.set-locale" &&
+        subject.user === "hearth" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

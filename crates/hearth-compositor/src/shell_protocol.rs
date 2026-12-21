@@ -12,6 +12,7 @@ use smithay::reexports::wayland_server::{
 };
 use smithay::wayland::compositor::with_states;
 
+use crate::input::controllers::ControllerId;
 use crate::input::{ButtonLabels, ShellInput, SystemKey, UiAction};
 use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
 use crate::stage::Foreground;
@@ -73,6 +74,7 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
             send_primary_output_to(&shell, primary);
         }
         shell.button_labels(protocol_labels(state.hearth.button_labels));
+        state.hearth.bind_controllers(&shell);
         for (output, level) in state.hearth.unsettled_levels() {
             send_output_level_to(&shell, output, level);
         }
@@ -145,6 +147,22 @@ impl Dispatch<HearthShellV1, ()> for State {
                     );
                 }
             }
+            hearth_shell_v1::Request::SetPlayerOrder { controllers } => {
+                let (chunks, remainder) = controllers.as_chunks::<{ size_of::<ControllerId>() }>();
+                if !remainder.is_empty() {
+                    shell.post_error(
+                        hearth_shell_v1::Error::PlayerOrder,
+                        "the array is not a list of 32-bit ids",
+                    );
+                    return;
+                }
+                let ids: Vec<ControllerId> = chunks
+                    .iter()
+                    .copied()
+                    .map(ControllerId::from_ne_bytes)
+                    .collect();
+                state.hearth.set_player_order(&ids);
+            }
         }
     }
 
@@ -158,6 +176,8 @@ impl Dispatch<HearthShellV1, ()> for State {
             tracing::info!("shell gone");
             state.hearth.shell = None;
             state.hearth.shell_pressed.clear();
+            state.hearth.controller_objects.clear();
+            state.hearth.end_input(true);
             state.restore_output_levels();
             state.hearth.arrange();
         }
