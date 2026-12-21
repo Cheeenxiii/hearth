@@ -125,7 +125,7 @@ fn unplugging_an_output_moves_the_screen_on_it_to_the_remaining_one() -> anyhow:
         })?;
     let events = game.client.output_events(&bottom.surface);
     ensure!(
-        events.len() == 3 && events[0] == enter(SECOND) && events.contains(&leave(SECOND)),
+        events == [enter(SECOND), leave(SECOND), enter(FIRST)],
         "events: {events:?}"
     );
     ensure!(game.client.state.surface_outputs(&top.surface) == [FIRST]);
@@ -167,6 +167,54 @@ fn subsurfaces_enter_with_their_toplevel() -> anyhow::Result<()> {
         .wait_for("the game subsurface to enter", |state| {
             state.surface_outputs(&game_child.surface) == [FIRST]
         })
+}
+
+#[test]
+fn a_surface_taken_out_of_the_tree_leaves_its_output() -> anyhow::Result<()> {
+    let compositor = start_two_outputs()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_outputs()?;
+    let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let child = game
+        .client
+        .add_subsurface(&screen, (10, 10, 100, 100), GAME_B)?;
+    let surface = game.client.detach_subsurface(child, &screen)?;
+    ensure!(
+        game.client.output_events(&surface) == [enter(FIRST), leave(FIRST)],
+        "events: {:?}",
+        game.client.output_events(&surface)
+    );
+    ensure!(game.client.state.surface_outputs(&screen.surface) == [FIRST]);
+    Ok(())
+}
+
+#[test]
+fn a_surface_moved_to_another_toplevel_stays_on_its_output() -> anyhow::Result<()> {
+    let compositor = start_two_outputs()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_outputs()?;
+    let first = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let second = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let child = game
+        .client
+        .add_subsurface(&first, (10, 10, 100, 100), GAME_B)?;
+    let child = game
+        .client
+        .move_subsurface(child, &second, (10, 10, 100, 100), GAME_B)?;
+    game.client.destroy_toplevel(&first)?;
+    game.client.roundtrip()?;
+    ensure!(
+        game.client.output_events(&child.surface) == [enter(FIRST)],
+        "events: {:?}",
+        game.client.output_events(&child.surface)
+    );
+    Ok(())
 }
 
 #[test]

@@ -46,7 +46,7 @@ python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
 ```
 
-Once the image lands (M0):
+Image and VM:
 
 ```sh
 cargo xtask image                 # CI only
