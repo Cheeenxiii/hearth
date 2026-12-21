@@ -33,6 +33,9 @@ use crate::{recreate_dir, repo_root, run_command, spawn_error};
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Longer than logind's 5 s long press.
+const POWER_KEY_HOLD: Duration = Duration::from_secs(6);
+
 /// How long a passing scenario must keep holding before it is decided: twice the
 /// compositor unit's `WatchdogSec=`, so a missed watchdog or an early crash shows.
 const SETTLE_TIME: Duration = Duration::from_secs(10);
@@ -523,13 +526,20 @@ fn take_screenshots(qmp: &mut Qmp, outputs: &[Output], results: &ResultsDir) -> 
 
 /// Powers the guest off so it exports its results, forcing QEMU down if it hangs.
 ///
+/// The power key is held as a user would: logind leaves the short press to the
+/// shell and powers off on the long press whatever the session does.
+///
 /// Returns whether the guest powered off by itself.
 fn shut_down(vm: &mut Vm, qmp: Option<&mut Qmp>, timeout: Duration) -> bool {
     if !vm.is_running() {
         return false;
     }
     if let Some(qmp) = qmp {
-        if let Err(err) = qmp.execute("system_powerdown", None) {
+        let hold_power_key = json!({
+            "keys": [{ "type": "qcode", "data": "power" }],
+            "hold-time": POWER_KEY_HOLD.as_millis() as u64,
+        });
+        if let Err(err) = qmp.execute("send-key", Some(hold_power_key)) {
             eprintln!("warning: {err:#}");
         }
         if vm.wait_exit(timeout) {
