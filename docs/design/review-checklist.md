@@ -27,7 +27,7 @@ Language models converge on the most frequent choices in their training data, so
 11. Is content boxed in cards that are not independently actionable, cards inside cards, or a row of near-identical cards?
 12. Is there a "hero metric" block: a big number, a small label and supporting stats?
 13. Is everything centred? Only the elements listed in [templates.md](templates.md) are centred: the boot scene, the failure screen, the home system row and the jump letter.
-14. Do all elements share the same size, radius, shadow and spacing, so nothing leads?
+14. Do all elements share the same size, radius and spacing, so nothing leads?
 15. Is every element visible at once instead of disclosed when needed?
 16. Does the screen use a layout that is not one of the [templates](templates.md)?
 
@@ -60,7 +60,7 @@ Language models converge on the most frequent choices in their training data, so
 35. Does a button mean something else on this screen than its meaning in the [button grammar](navigation.md#button-grammar)? One button, one meaning, everywhere; B never confirms, destroys, powers off or opens anything.
 36. Is there a dead end or a trap: a screen with no B way back that is not in the [list of exceptions](navigation.md#exceptions-to-b), or a focusable element that does nothing? Is the focus on entry the one of its [screen type](navigation.md#focus-on-entry)?
 37. Is a hint shown for an action nothing focused accepts, or an action that matters left without a hint? Hints are derived from the accepted actions, never written per screen: A reads "Choose" on a row and the button's label on a button ([navigation.md](navigation.md#button-grammar)).
-38. Does [navigation.toml](navigation.toml) describe this screen, with its system events left to the [global events](navigation.md#system-events), and does its check still pass?
+38. Does [navigation.toml](navigation.toml) describe this screen, with its system events left to the [global events](navigation.md#system-events), and does its check still pass (`python3 tools/navigation/check.py docs/design/navigation.toml`, [Navigation graph](navigation.md#navigation-graph))?
 
 ## Limits of this list
 

@@ -108,7 +108,7 @@ Status bar: battery icon filled in five steps, then the percentage; icon `batter
 |---|---|---|---|---|---|
 | `WarningLevel` low (15 %), discharging | Notice, warning, `battery_alert` icon | "Battery low: <p> %" | 6 s | yes | yes |
 | `WarningLevel` critical (5 %), discharging | T6 Dialog, see below | | until answered | yes | pauses the game |
-| Each further percent after "Keep playing" | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
+| Each further percent after the dialog was closed | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
 | `State` charging or pending-charge, from discharging | Notice, success, `battery_charging_full` icon | "Charging: <p> %" | 3 s | yes | dropped |
 | `State` fully-charged | Notice, success | "Battery charged" | 3 s | yes | dropped |
 
@@ -117,15 +117,19 @@ Low and critical each show once per discharge; charging resets them. All on the 
 ### Critical battery
 
 1. In a game, the shell maps the HOME menu and pauses the game (`Pause()`, then `FreezeUnit`), so the cartridge save is written. On home, settings, first boot or the installer, nothing is paused.
-2. A T6 Dialog opens (over the HOME menu in a game):
-   - Title: "Battery almost empty"
-   - Body, in a game: "The game is paused. Connect the charger, or the console will sleep in <s> s." Elsewhere: "Connect the charger, or the console will sleep in <s> s." The count starts at 60 and updates each second.
-   - Buttons: "Sleep" (focused), then "Keep playing". "Keep playing" and B resume the game (Playing) when the dialog came from play; otherwise they close the dialog. Sleep stays focused. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
-3. At zero, or on "Sleep": the dialog and the layers under it close (over a game, the HOME menu stays), then logind `Suspend()`. On waking, if the battery is still critical and discharging, the dialog opens again with a new count.
+2. A T6 Dialog opens (over the HOME menu in a game), titled "Battery almost empty". Its body and buttons depend on the situation; focus is on the safe choice:
+
+   | Situation | Body | Buttons |
+   |---|---|---|
+   | Sleep available | In a game: "The game is paused. Connect the charger, or the console will sleep in <s> s." Elsewhere: "Connect the charger, or the console will sleep in <s> s." | "Sleep" (focused), then "Keep playing" when a game is paused under the dialog, otherwise "Close" |
+   | Sleep unavailable (first boot, the installer, devices that cannot sleep) | As above with "power off" for "sleep"; in a game it adds "Progress since the game's last save will be lost." | "Power off", then "Keep playing" or "Close" (focused): the safe choice |
+   | A write in progress ([System events](navigation.md#system-events)) | "Connect the charger now." | "OK" (focused) |
+
+   The count starts at 60 and updates each second. A game is paused under the dialog when a game is running and the HOME menu was mapped by this event or was already open over it. "Keep playing" closes the layers and resumes the game (Playing); "Close" and "OK" close the dialog. B closes the dialog only, one level, like [Controller lost](#controller-lost-during-a-game): over a game, the HOME menu stays. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
+3. At zero, or on "Sleep": the dialog and the layers under it close (over a game, the HOME menu stays), then logind `Suspend()`; where sleep is unavailable, the power off sequence starts. On waking, if the battery is still critical and discharging, the dialog opens again with a new count. During a write there is no count.
 4. Charger connected while the dialog is open: the dialog closes, the "Charging" notice shows, the game stays paused in the HOME menu with Resume focused.
-5. "Keep playing": the dialog does not return during this discharge; the per-percent notice replaces it.
-6. Where logind's `CanSuspend` is not `yes`, "sleep" becomes "power off" in the body and the button reads "Power off"; in a game the body adds "Progress since the game's last save will be lost."
-7. At UPower's action level (2 %), UPower powers off through logind (`CriticalPowerAction=PowerOff`). The shell holds a logind delay inhibitor (`shutdown:sleep`) for the whole session; on `PrepareForShutdown(true)` or `PrepareForSleep(true)` it pauses a running game (save written, 2 s at most), then releases the lock. The power-off sequence is in [lifecycle.md](lifecycle.md#power-off-and-restart).
+5. Once the dialog is closed without sleeping, it does not return during this discharge; the per-percent notice replaces it.
+6. At UPower's action level (2 %), UPower powers off through logind (`CriticalPowerAction=PowerOff`), during a write too. The shell holds a logind delay inhibitor (`shutdown:sleep`) for the whole session; on `PrepareForShutdown(true)` or `PrepareForSleep(true)` it pauses a running game (save written, 2 s at most), then releases the lock. The power-off sequence is in [lifecycle.md](lifecycle.md#power-off-and-restart).
 
 Sound: `error` when the dialog opens.
 
@@ -212,7 +216,7 @@ Source: the compositor. The shell sees outputs as `wl_output` globals (with `xdg
 
 ### New display dialog
 
-T6 Dialog on the primary output: title "Use the new display?", subtitle the output's description (make and model) when it has one, body "Home and games will show there. This display will show the time and the current game.", buttons "Keep this display" (focused) and "Use the new display". The choice is remembered per display (make, model and serial from the output description; uniqueness unverified) and applied without asking at the next connection, deferred like the dialog while a game runs. B closes the dialog and keeps the current primary output; the question is asked again at the next connection. Sound: `notice`.
+T6 Dialog on the primary output: title "Use the new display?", subtitle the output's description (make and model) when it has one, body "Home and games will show there. This display will show the time and the current game.", buttons "Keep this display" (focused) and "Use the new display". The choice is remembered per display (make, model and serial from the output description; uniqueness unverified) and applied without asking at the next connection, deferred like the dialog while a game runs. B closes the dialog and keeps the current primary output; the question is asked again at the next connection. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home). Sound: `notice`.
 
 ## USB drives
 

@@ -13,7 +13,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `context`, `select` | | Reserved; no effect |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
-| `l2`, `r2` | two glyphs, L2 and R2 | Previous, next letter or page in the library |
+| `l2`, `r2` | two glyphs, L2 and R2 | Previous, next jump: by letter or by page ([Button grammar](navigation.md#button-grammar)) |
 | `guide` | ⌂ | HOME: opens the HOME menu ([experience](experience.md#the-home-menu)); closes it when open |
 | `quick` | ··· | The same HOME menu (the Steam Deck's ··· button); no other meaning |
 

@@ -24,7 +24,7 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 | Not running, another game suspended | Play `play_arrow` · Favourite `star` · Game details `info` with `chevron_right` · Remove game `delete` (danger), after a `space4` gap | as above |
 
 - **Resume** and **Play** do what A does on the tile ([experience.md](experience.md#journeys)); Play on a game while another is suspended opens the switch dialog.
-- **Favourite**: a toggle row; A switches it, the panel stays open, the Favourites tab appears or disappears behind it. Stored in the library database. M3.
+- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. Stored in the library database. M3.
 - **Game details**, the only row with `chevron_right`, opens [Game details](#game-details); B there returns to this panel with the row focused.
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is absent while the game is suspended: a running game is closed first.
@@ -38,7 +38,7 @@ T5 Panel from the left, opened with Y in the library (screen action "Sort and fi
 | Section | Rows | Control | Default |
 |---|---|---|---|
 | Sort by | Last played · Name · Play time | One choice; A chooses | Last played |
-| Filter | Never played | Toggle row; A switches | Off |
+| Filter | Never played | Toggle row; A switches (hint "Turn on" or "Turn off") | Off |
 | Original platform | All · then one row per platform that has at least one game, in alphabetical order | One choice | All |
 | — | Reset (last, after the sections) | A restores the defaults; shown only when a value differs from its default | — |
 
@@ -47,7 +47,7 @@ T5 Panel from the left, opened with Y in the library (screen action "Sort and fi
 - The count "<n> games shown" is a caption line at the end of the list, after the last section and Reset.
 - The status bar count reads "<n> of <total> games" while a filter is active, "<total> games" otherwise.
 - The sort persists across restarts (shell settings). Filters reset when the player leaves the library.
-- Jump (L2, R2) moves by letter when sorted by name, by page otherwise.
+- Jump (L2, R2): by letter or by page, as in the [button grammar](navigation.md#button-grammar).
 - **No result**: the grid area shows "No games match these filters." in body type, left-aligned at the grid's first column. Y stays in the library header and has no hint in the hint bar.
 
 Hints: B Close, A Choose. Back: B closes the panel. HOME: the HOME menu over the panel.
@@ -104,8 +104,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Unreadable drive | "This USB drive can't be read" | "Prepare it on a computer as described in the help, then copy your games again." | Button "How to prepare the drive" | B Back, A Open |
 | Nothing found | "No games found" | "Hearth looks for games anywhere on the drive." | Button "How to prepare the drive" | B Back, A Open |
 | Several drives | "Choose a USB drive" | "Several USB drives are connected." | One row per drive: its label (or "USB drive" without one), value its size | B Back, A Choose |
-| Choose (step 1) | "<n> new games" | "On the USB drive “<label>”. Choose the games to copy to the console." then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, its cover at the start (`rowArt`, cropped square, radius `radiusSmall`; a game without a cover gets its key-colour tile with no title), then the title, size and a toggle right; games already on the console last, toggle off, value "Already on the console". A on a game row includes or excludes it | B Back, A Import <k> games, or Include / Exclude on a game row |
-| Not enough space | as Choose | Body adds, in `warning` with the `warning` icon: "Not enough space: <size> needed, <size> free. Turn off some games, or remove games from the console." | As Choose, with the button greyed ([Greyed buttons](navigation.md#within-a-screen): A on it shows the notice "Not enough space for these games") and a row "Manage storage" `chevron_right` under it. The button is enabled, and the state returns to Choose, once the selection fits | B Back (to Choose), A Import <k> games, Choose, or Include / Exclude |
+| Choose (step 1) | "<n> new games" | "On the USB drive “<label>”. Choose the games to copy to the console." then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, its cover at the start (`rowArt`, cropped square, radius `radiusSmall`; a game without a cover gets its key-colour tile with no title), then the title, size and a toggle right; games already on the console last, toggle off, value "Already on the console". A on a game row includes or excludes it. While the selection does not fit, the body adds, in `warning` with the `warning` icon, "Not enough space: <size> needed, <size> free. Turn off some games, or remove games from the console.", the button is greyed ([Greyed buttons](navigation.md#within-a-screen): A on it shows the notice "Not enough space for these games") and a row "Manage storage" `chevron_right` follows it; the button is enabled, and the row goes, once the selection fits | B Back, A Import <k> games, Choose on Manage storage, or Include / Exclude on a game row |
 | Copy (step 2) | "Importing games" | "Leave the drive plugged in until the end. You can go back home and play while games are copied." | Title of the game being copied (heading), "Game <i> of <k>", progress bar for the whole import, then one line: "<percent> % · <size> of <size>" at the start and, after 5 s of copying, "About <duration>" at the end, from the measured rate (for example "42 % · 540 MB of 1.3 GB", "About 2 min"); button "Stop importing" | B Back, A Stop importing |
 | Done (step 3) | "<n> games imported" (or "No games imported") | "They are in your library. You can unplug the drive." | Button "Go to library" (focused); row "Already on the console" with "<n> games" when any; section "Not imported": one row per file, its file name left (ellipsis in the middle), the reason right | B Back, A Go to library |
 | Drive removed | "The USB drive was removed" | "<n> of <k> games were imported. Plug the drive back in to import the rest." | Button "Go to library" | B Back, A Go to library |
@@ -125,10 +124,11 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Storage filled during the copy | "Not enough space" |
 
 - **Stop importing** never stops at once: it opens a T6 dialog, "Stop importing?", "Games already copied stay in your library.", buttons Cancel (focused), Stop. Stop discards the game being copied and shows Done.
-- **Drive removed before the copy** (Reading, Choose, Not enough space): the import closes to the screen it was opened from, with the notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)).
+- **Drive removed before the copy** (Reading, Unreadable drive, Nothing found, Several drives, Choose): the import closes to the screen it was opened from, with the notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)).
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. Plugging the drive back in returns to Choose, where the imported games are now "Already on the console".
 - **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
-- **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. Not enough space is the one state that returns to the one before it: B shows Choose with the selection as the player left it. HOME opens the HOME menu. "Manage storage" is a row wherever it appears.
+- **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. HOME opens the HOME menu.
+- **Manage storage** is a row wherever it appears. From Import it opens the list of [Storage](#storage) > Games as a T4 page without the Settings navigation column, titled "Storage"; B returns to Import.
 
 ### Import help
 
@@ -321,9 +321,9 @@ Settings > System > About. T3. M1.
 Section "Legal information":
 
 - **Legal notices** `chevron_right`: a text page with Hearth's copyright, warranty disclaimer and the statement that product names belong to their owners and that Hearth is not affiliated with them. Text to be written by the project owner (unverified).
-- **Open-source licences** `chevron_right` (description "The licence text of each open-source component of the console."): a list of every component of the image, name left, licence identifier right ("Qt · LGPL-3.0-only"), alphabetical; L2 and R2 jump by letter. A opens the component's licence text.
+- **Open-source licences** `chevron_right` (description "The licence text of each open-source component of the console."): a list of every component of the image, name left, licence identifier right ("Qt · LGPL-3.0-only"), alphabetical; L2 and R2 jump by letter ([button grammar](navigation.md#button-grammar)). A opens the component's licence text.
 
-Paragraphs (descriptions, body text, text pages such as legal notices and a licence) are in body type and at most `readingWidth` wide, from the start of the content column; rows are not limited. Up and down scroll by one line with the [navigation repeat](interaction.md#navigation-repeat), L2 and R2 by a page (legal notices and each licence text); the scroll uses the spring tokens. Hints: B Back, the L2 and R2 glyphs "Page" (together one hint).
+Paragraphs (descriptions, body text, text pages such as legal notices and a licence) are in body type and at most `readingWidth` wide, from the start of the content column; rows are not limited. Up and down scroll by one line with the [navigation repeat](interaction.md#navigation-repeat), L2 and R2 by a page ([button grammar](navigation.md#button-grammar)); the scroll uses the spring tokens. Hints: B Back, the L2 and R2 glyphs "Page" (together one hint).
 
 The licence list names components, emulator cores included, by their project names. This is a legal obligation and one of the deliberate exceptions to checklist item 26 ([experience.md](experience.md#principles)); it is reachable only from About.
 

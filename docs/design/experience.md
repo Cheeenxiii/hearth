@@ -78,7 +78,7 @@ A grid under the status bar, which shows "Library" and the game count instead of
 1. A on a tile that is not the suspended game. If a game is suspended, the confirm dialog opens first (see [Switch games](#switch-games)).
 2. `Launching`: the launch happens where the tile is, on home or in the library. A launch from a layer (Play in the game options panel, "Close and play" in the switch dialog) closes the layers first, and the spinner shows on the tile underneath. The focused tile keeps its place and nothing else moves; on home the row shows no suspended game and no "Paused" badge, because a suspended game is closed before another launches ([Switch games](#switch-games)). The game unit starts at the same time.
 3. When the game maps its first toplevel (`game_mapped`), the shell sends `show_game`; the compositor cross-fades the screen to the game. The stack is cleared to Home at that moment (Playing), so Home shows the game first when the player returns.
-4. Before the spinner shows, B does nothing and HOME is remembered: if pressed, the HOME menu opens as soon as the game maps, so a quick launch is never cancelled by a stray press and HOME still answers. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B cancels: the game is stopped and the screen that launched it stays, the tile focused. HOME opens the HOME menu over that screen and the launch continues; if the menu is still open when the game maps, the shell pauses the game and the menu stays open over Playing, gaining its game entries with focus unchanged. While the spinner shows, the only hint is B Cancel.
+4. Before the spinner shows, B does nothing and HOME is deferred: if pressed, the HOME menu opens as soon as the game maps, or over the launching screen if the launch ends, so a quick launch is never cancelled by a stray press and HOME still answers. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B cancels: the game is stopped and the screen that launched it stays, the tile focused. HOME opens the HOME menu over that screen and the launch continues; if the menu is still open when the game maps, the shell pauses the game and the menu stays open over Playing, gaining its game entries with focus unchanged. While the spinner shows, the only hint is B Cancel.
 5. If the game exits or fails to start before mapping, the shell returns to the screen that launched it, the tile focused, with the matching notice ([Notices](#notices)).
 
 Target: under 1 s from A to the game's first frame on a supported device, so the spinner is the exception.
@@ -101,7 +101,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
    | Section header "Console" | A [SectionHeader](design-system.md#components) above the rows below, in place of a separator; no header "Game" above the game entries, the game header is the heading | Game entries are above it (a game is open) |
    | Volume | Level row, icon `volume_up` (`volume_off` when muted), left and right in 5 % steps | Always |
    | Brightness | Level row, icon `brightness_medium`, left and right in 5 % steps | Only on an output with a backlight |
-   | Power, icon `power_settings_new` | Opens the power menu, a T6 Dialog ([lifecycle.md](lifecycle.md#power-menu)) | Always |
+   | Power, icon `power_settings_new` | Opens the power menu, a T6 Dialog ([lifecycle.md](lifecycle.md#power-menu)) | Not while a write is in progress ([System events](navigation.md#system-events)) |
 
    The menu has no footer: the status bar under it shows battery and time.
 
@@ -159,7 +159,7 @@ Volume, battery and controller notices are in [feedback.md](feedback.md).
 
 ## Power key
 
-A short press of the power key puts the console to sleep, or opens the power menu where sleep is unavailable and during first boot and the installer; a long press powers off. It is a system event, with the same rule on every screen ([navigation.md](navigation.md#system-events)); specified in [lifecycle.md](lifecycle.md#sleep-and-wake).
+A short press of the power key puts the console to sleep, or opens the power menu where sleep is unavailable and during first boot and the installer, or, while a write is in progress, only shows a notice; a long press powers off. It is a system event, with the same rule on every screen ([navigation.md](navigation.md#system-events)); specified in [lifecycle.md](lifecycle.md#sleep-and-wake).
 
 ## States and transitions
 
@@ -188,7 +188,7 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Launching (spinner) | B | the screen that launched it, tile focused | stop game |
 | Launching (spinner) | HOME or `quick` | HOME menu over that screen | map menu; the launch continues |
 | Launching (spinner), HOME menu open | game mapped | HOME menu over Playing, with the game's entries; focus unchanged | pause the game |
-| Launching | game exited or failed to start | the screen that launched it, tile focused | notice |
+| Launching | game exited or failed to start | the screen that launched it, tile focused; the HOME menu over it if HOME was pressed | notice |
 | Playing | HOME or `quick` | HOME menu, Resume focused | map menu; `Pause()`; `FreezeUnit` (after 2 s at most) |
 | Playing | power key, short press | HOME menu, then sleep | map menu; pause; logind `Suspend` |
 | Playing | game exited without a request | Home Recent, no game suspended | notice |
@@ -201,12 +201,13 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Home, Library, Settings, First boot, and panels and dialogs over them | HOME or `quick` | HOME menu over the screen | map menu |
 | Any screen of the shell, and layers over it | power key, short press | the layers close; asleep; the screen on waking ([System events](navigation.md#system-events)) | logind `Suspend` |
 | Any screen of the shell | power key, short press, sleep unavailable | Power menu over the screen | |
+| Any screen, a write in progress | power key, short press | the same screen | notice "Wait until <operation> finishes" |
 | Settings | B from navigation | Home Recent, Settings button focused | |
 | First boot | HOME | HOME menu, its power menu without Sleep | |
 | Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the shell's first frame or of waking) | No-controller state, over the screen | over a game: map the HOME menu and pause the game first, as for HOME |
 | No-controller state | a gamepad or keyboard connects | the screen as it was; over a game, the HOME menu with Resume focused | unmap the state |
 
-"HOME menu" in the table is the state `HomeMenu`. HOME over a panel or a dialog opens the menu above it, and closing the menu returns to them, except over a dialog on the HOME menu itself ([Exceptions to HOME](navigation.md#exceptions-to-home)).
+"HOME menu" in the table is the state `HomeMenu`. HOME over a panel or a dialog opens the menu above it, and closing the menu returns to them, except over a dialog that can open over the HOME menu itself ([Exceptions to HOME](navigation.md#exceptions-to-home)).
 
 After a shell restart the state is rebuilt from what the compositor resends on bind (`game_mapped`, `foreground`), the unit's `FreezerState` and the engine's `org.hearth.Game1` `State` ([engine units](../../protocols/engine-manifest.md#after-a-shell-restart)):
 
