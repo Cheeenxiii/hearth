@@ -106,11 +106,11 @@ impl Pad {
 }
 
 fn trigger(value: i32) -> u8 {
-    u8::try_from(value.clamp(0, 255)).unwrap_or_default()
+    value.clamp(0, 255) as u8
 }
 
 fn stick(value: i32) -> i16 {
-    i16::try_from(value.clamp(i16::MIN.into(), i16::MAX.into())).unwrap_or_default()
+    value.clamp(i16::MIN.into(), i16::MAX.into()) as i16
 }
 
 #[cfg(test)]

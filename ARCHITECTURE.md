@@ -101,4 +101,4 @@ Out of scope before beta: save states, PC stores, LAN sync, achievements, album,
 
 ## Open risks
 
-In order of risk, none tested yet: Smithay direct scan-out and synchronization on virtio-gpu and real GPUs; InputPlumber with generic external controllers, its added latency and its behavior with uhid in a VM; compositor session takeover from a user unit; maturity of the sysupdate D-Bus service in the snapshot's systemd; software OpenGL without `/dev/dri` for the headless engine and for the Qt Quick shell running on it; Qt Quick performance on a real GPU.
+In order of risk, none tested yet: Smithay direct scan-out and synchronization on virtio-gpu and real GPUs; InputPlumber with generic external controllers beyond the wired Xbox 360 controller the VM plugs in, and its added latency; compositor session takeover from a user unit; maturity of the sysupdate D-Bus service in the snapshot's systemd; software OpenGL without `/dev/dri` for the headless engine and for the Qt Quick shell running on it; Qt Quick performance on a real GPU.

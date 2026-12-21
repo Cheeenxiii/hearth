@@ -31,7 +31,6 @@ fn main() -> Result<()> {
         Recording::parse(&text).with_context(|| format!("parsing {}", args.recording.display()))?;
 
     let mut gadget = Gadget::connect().context("connecting the USB gamepad")?;
-    println!("gamepad connected");
     let mut pad = Pad::default();
     let mut deadline = Instant::now();
     for step in recording.steps() {

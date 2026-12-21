@@ -139,7 +139,7 @@ impl Gadget {
         // output queue moving.
         thread::spawn(move || {
             let mut command = [0; 64];
-            while output.read(&mut command).is_ok_and(|len| len > 0) {}
+            while output.read(&mut command).is_ok() {}
         });
         Ok(Self {
             _control: control,
