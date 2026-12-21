@@ -8,26 +8,31 @@
 //! by the game's exit if the game ended instead, otherwise, like a resume,
 //! only when it fails; a stop by the game's exit, or by `GameStopFailed`.
 //! A stop that finds no game is not answered: the game already ended by
-//! itself, and that exit was reported.
+//! itself, and that exit was reported. A game's end is preceded by
+//! `Played`, its record in the library, once its session is recorded.
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::future::{self, Either};
-use hearth_games::{Engines, Exit, Game, Games, Launch, PausedSave, Recovered, SystemId};
+use hearth_games::{Engines, Exit, Game, GameId, Games, Launch, PausedSave, Recovered, SystemId};
 use tracing::{error, info, warn};
 
-use crate::library::{Library, Title};
+use crate::library::Library;
 use crate::paths::Paths;
 use crate::settings::Settings;
-use crate::state::Input;
+use crate::state::{Input, RecoveredGame};
 
 #[derive(Debug, Clone)]
 pub enum Command {
-    Start(Title),
+    Start(hearth_library::Game),
     Pause,
     Resume,
     Stop,
+    /// The game came to the front: its session counts as play.
+    Shown,
     /// logind `Suspend`.
     Suspend,
 }
@@ -46,80 +51,133 @@ enum StartError {
 
 type Ended = Pin<Box<dyn Future<Output = hearth_games::Result<Exit>> + Send>>;
 
+/// The play time of the current game's session, recorded in the library
+/// when the game ends if the game ever came to the front. Time spent paused
+/// does not count.
+#[derive(Debug)]
+struct Session {
+    game: GameId,
+    shown: bool,
+    played: Duration,
+    running_since: Option<Instant>,
+}
+
+impl Session {
+    fn new(game: GameId, running: bool) -> Self {
+        Self {
+            game,
+            shown: false,
+            played: Duration::ZERO,
+            running_since: running.then(Instant::now),
+        }
+    }
+
+    fn paused(&mut self) {
+        if let Some(since) = self.running_since.take() {
+            self.played += since.elapsed();
+        }
+    }
+
+    fn resumed(&mut self) {
+        self.running_since.get_or_insert_with(Instant::now);
+    }
+
+    fn length(&self) -> Duration {
+        self.played
+            + self
+                .running_since
+                .map_or(Duration::ZERO, |since| since.elapsed())
+    }
+}
+
 pub struct Supervisor<R> {
     games: Games,
+    library: Arc<hearth_library::Library>,
     engines: Engines,
     paths: Paths,
     settings: Settings,
     current: Option<Game>,
+    session: Option<Session>,
     report: R,
 }
 
 impl<R: Fn(Input)> Supervisor<R> {
-    pub async fn connect(
+    pub fn new(
+        games: Games,
+        library: Arc<hearth_library::Library>,
         engines: Engines,
         paths: Paths,
         settings: Settings,
         report: R,
-    ) -> hearth_games::Result<Self> {
-        Ok(Self {
-            games: Games::connect().await?,
+    ) -> Self {
+        Self {
+            games,
+            library,
             engines,
             paths,
             settings,
             current: None,
+            session: None,
             report,
-        })
+        }
     }
 
-    /// Adopts the game a previous shell left running, if it is still in the
-    /// library; others are stopped, since nothing could show them. A unit
-    /// that cannot be read is logged and left to the next recovery.
-    pub async fn recover(&mut self, library: &Library) -> hearth_games::Result<()> {
-        for recovered in self.games.recover().await? {
-            match recovered {
-                Recovered::Running(game) => self.recover_game(game, false, library).await,
-                Recovered::Paused(game, save) => {
-                    log_paused_save(&game, save);
-                    self.recover_game(game, true, library).await;
-                }
-                Recovered::Exited { game, engine, exit } => {
-                    info!(%game, engine, ?exit, "a game ended while no shell ran");
+    /// Adopts the game a previous shell left running, if `games` lists it;
+    /// others are stopped, since nothing could show them. A unit that
+    /// cannot be read is logged and left to the next recovery. Reports
+    /// `Recovered` once, whatever the outcome.
+    pub async fn recover(&mut self, games: &Library) {
+        let mut adopted = None;
+        match self.games.recover().await {
+            Ok(recovered) => {
+                for recovered in recovered {
+                    match recovered {
+                        Recovered::Running(game) => {
+                            adopted = adopted.or(self.recover_game(game, false, games).await);
+                        }
+                        Recovered::Paused(game, save) => {
+                            log_paused_save(&game, save);
+                            adopted = adopted.or(self.recover_game(game, true, games).await);
+                        }
+                        Recovered::Exited { game, engine, exit } => {
+                            info!(%game, engine, ?exit, "a game ended while no shell ran");
+                        }
+                    }
                 }
             }
+            Err(error) => error!(%error, "cannot recover the game of a previous shell"),
         }
-        Ok(())
+        (self.report)(Input::Recovered(adopted));
     }
 
-    async fn recover_game(&mut self, game: Game, paused: bool, library: &Library) {
-        let index = library
-            .position(&game.id())
-            .filter(|_| self.current.is_none());
-        if let Err(error) = self.adopt_or_stop(game.clone(), index, paused).await {
-            error!(unit = %game.unit(), %error, "cannot recover the game");
-        }
-    }
-
-    async fn adopt_or_stop(
+    /// Adopts `game` if the shell can show it and has no game yet;
+    /// otherwise stops it.
+    async fn recover_game(
         &mut self,
         game: Game,
-        index: Option<usize>,
         paused: bool,
-    ) -> hearth_games::Result<()> {
+        games: &Library,
+    ) -> Option<RecoveredGame> {
+        let index = games
+            .position(&game.id())
+            .filter(|_| self.current.is_none());
         let Some(index) = index else {
             warn!(unit = %game.unit(), "stopping a game the shell cannot show");
-            let exit = game.stop().await?;
-            info!(unit = %game.unit(), ?exit, "stopped");
-            return Ok(());
+            match game.stop().await {
+                Ok(exit) => info!(unit = %game.unit(), ?exit, "stopped"),
+                Err(error) => error!(unit = %game.unit(), %error, "cannot stop the game"),
+            }
+            return None;
         };
         info!(unit = %game.unit(), paused, "recovered a running game");
-        (self.report)(Input::Recovered {
+        let recovered = RecoveredGame {
             game: index,
             instance: game.unit().to_string(),
             paused,
-        });
+        };
+        self.session = Some(Session::new(game.id(), !paused));
         self.current = Some(game);
-        Ok(())
+        Some(recovered)
     }
 
     /// Serves commands until the channel closes, and reports a game that
@@ -137,14 +195,14 @@ impl<R: Fn(Input)> Supervisor<R> {
                 }
                 Either::Left((Err(_), _)) => return,
                 Either::Right((result, _)) => {
-                    self.current = None;
-                    (self.report)(match result {
+                    let input = match result {
                         Ok(exit) => Input::GameExited(exit),
                         Err(error) => {
                             error!(%error, "lost track of the game unit");
                             Input::GameLost
                         }
-                    });
+                    };
+                    self.ended(input).await;
                     ended = self.watch();
                 }
             }
@@ -166,6 +224,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 let input = match self.start(&title).await {
                     Ok(game) => {
                         let instance = game.unit().to_string();
+                        self.session = Some(Session::new(game.id(), true));
                         self.current = Some(game);
                         Input::GameStarted { instance }
                     }
@@ -179,6 +238,12 @@ impl<R: Fn(Input)> Supervisor<R> {
                 };
                 (self.report)(input);
                 self.current.is_some()
+            }
+            Command::Shown => {
+                if let Some(session) = &mut self.session {
+                    session.shown = true;
+                }
+                false
             }
             Command::Pause => self.pause().await,
             Command::Resume => {
@@ -197,8 +262,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 };
                 match game.stop().await {
                     Ok(exit) => {
-                        self.current = None;
-                        (self.report)(Input::GameExited(exit));
+                        self.ended(Input::GameExited(exit)).await;
                         true
                     }
                     Err(error) => {
@@ -211,6 +275,27 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
+    /// The current game ended. A session that came to the front is recorded
+    /// in the library, whose new record reaches the state before the end.
+    async fn ended(&mut self, input: Input) {
+        self.current = None;
+        if let Some(session) = self.session.take().filter(|session| session.shown) {
+            let library = Arc::clone(&self.library);
+            let length = session.length();
+            let recorded = blocking::unblock(move || {
+                library.record_session(&session.game, SystemTime::now(), length)?;
+                library.game(&session.game)
+            })
+            .await;
+            match recorded {
+                Ok(Some(game)) => (self.report)(Input::Played(game)),
+                Ok(None) => {}
+                Err(error) => error!(%error, "cannot record the play session"),
+            }
+        }
+        (self.report)(input);
+    }
+
     /// Pauses the current game; returns whether it ended instead, as a game
     /// that cannot write its save does. That end is reported like any other.
     async fn pause(&mut self) -> bool {
@@ -221,12 +306,14 @@ impl<R: Fn(Input)> Supervisor<R> {
         match game.pause().await {
             Ok(save) => {
                 log_paused_save(game, save);
+                if let Some(session) = &mut self.session {
+                    session.paused();
+                }
                 false
             }
             Err(hearth_games::Error::Ended(exit)) => {
                 info!(unit = %game.unit(), ?exit, "the game ended instead of pausing");
-                self.current = None;
-                (self.report)(Input::GameExited(exit));
+                self.ended(Input::GameExited(exit)).await;
                 true
             }
             Err(error) => {
@@ -237,18 +324,25 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    async fn resume(&self) {
+    async fn resume(&mut self) {
         let Some(game) = &self.current else {
             (self.report)(Input::GameEffectFailed);
             return;
         };
-        if let Err(error) = game.resume().await {
-            error!(unit = %game.unit(), %error, "cannot resume the game");
-            (self.report)(Input::GameEffectFailed);
+        match game.resume().await {
+            Ok(()) => {
+                if let Some(session) = &mut self.session {
+                    session.resumed();
+                }
+            }
+            Err(error) => {
+                error!(unit = %game.unit(), %error, "cannot resume the game");
+                (self.report)(Input::GameEffectFailed);
+            }
         }
     }
 
-    async fn start(&self, title: &Title) -> Result<Game, StartError> {
+    async fn start(&self, title: &hearth_library::Game) -> Result<Game, StartError> {
         if self.current.is_some() {
             return Err(StartError::Busy);
         }

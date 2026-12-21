@@ -16,12 +16,14 @@ use cxx::UniquePtr;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
-    QMapPair_QString_QVariant, QString, QVariant,
+    QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
 use tracing::{debug, error};
 
 use crate::input::{self, Key, ShellAction, SystemKey};
-use crate::library::Title;
+use hearth_library::Game;
+
+use crate::library::key_hue;
 use crate::state::{
     self, Confirm, Dialog, DialogButton, Effect, HomeRow, HomeView, Input, MenuEntry, MenuOver,
     NoticeKind, SYSTEM_BUTTONS, Screen, Shell, SystemButton,
@@ -32,7 +34,7 @@ pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
 
 /// Roles of the title list model, from `Qt::UserRole`.
-const ROLES: [&str; 2] = ["name", "hue"];
+const ROLES: [&str; 3] = ["name", "hue", "cover"];
 
 pub struct ShellControllerRust {
     shell: Shell,
@@ -184,6 +186,7 @@ impl ShellController {
             Effect::PauseGame => Command::Pause,
             Effect::ResumeGame => Command::Resume,
             Effect::StopGame => Command::Stop,
+            Effect::GameShown => Command::Shown,
             Effect::Suspend => Command::Suspend,
             Effect::ShowHome => return self.home_requested(),
             Effect::ShowGame { instance } => {
@@ -210,17 +213,21 @@ impl ShellController {
 
     pub(crate) fn title_name(&self, row: i32) -> QString {
         self.title(row)
-            .map(|title| QString::from(title.name.as_str()))
+            .map(|title| QString::from(title.title.as_str()))
             .unwrap_or_default()
     }
 
     pub(crate) fn title_hue(&self, row: i32) -> i32 {
         self.title(row)
-            .map(|title| i32::from(title.key_hue()))
+            .map(|title| i32::from(key_hue(&title.id)))
             .unwrap_or_default()
     }
 
-    fn title(&self, row: i32) -> Option<&Title> {
+    pub(crate) fn title_cover(&self, row: i32) -> QUrl {
+        self.title(row).map(cover_url).unwrap_or_default()
+    }
+
+    fn title(&self, row: i32) -> Option<&Game> {
         usize::try_from(row)
             .ok()
             .and_then(|row| self.shell.library().get(row))
@@ -400,8 +407,9 @@ impl ShellController {
             return QVariant::default();
         };
         match role - ItemDataRole::UserRole.repr {
-            0 => QVariant::from(&QString::from(title.name.as_str())),
-            1 => QVariant::from(&i32::from(title.key_hue())),
+            0 => QVariant::from(&QString::from(title.title.as_str())),
+            1 => QVariant::from(&i32::from(key_hue(&title.id))),
+            2 => QVariant::from(&cover_url(title)),
             _ => QVariant::default(),
         }
     }
@@ -504,6 +512,15 @@ impl View {
     }
 }
 
+/// The game's cover as a local file URL; empty without one.
+fn cover_url(game: &Game) -> QUrl {
+    game.cover
+        .as_deref()
+        .and_then(|cover| cover.to_str())
+        .map(|cover| QUrl::from_local_file(&QString::from(cover)))
+        .unwrap_or_default()
+}
+
 /// Labels of a later protocol version are unknown: hints fall back to
 /// positions.
 fn known_labels(labels: ffi::ButtonLabels) -> ffi::ButtonLabels {
@@ -594,6 +611,7 @@ mod tests {
     #[test]
     fn the_view_follows_the_state() -> Result<(), InvalidGameId> {
         let mut shell = Shell::new(library(20)?);
+        shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         let home = View::of(&shell);
         assert!(home.screen == ffi::Screen::Home);
@@ -652,6 +670,7 @@ mod tests {
     #[test]
     fn the_menu_over_home_keeps_the_dialog_under_it() -> Result<(), InvalidGameId> {
         let mut shell = Shell::new(library(3)?);
+        shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         press(&mut shell, Action::Down);
         assert!(View::of(&shell).system_row_focused);

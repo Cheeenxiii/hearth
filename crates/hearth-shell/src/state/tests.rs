@@ -3,7 +3,7 @@
 use hearth_games::{Exit, InvalidGameId, Termination};
 
 use super::*;
-use crate::library::tests::library;
+use crate::library::tests::{library, played};
 
 const UNIT: &str = "hearth-game-1.service";
 const OTHER_UNIT: &str = "hearth-game-2.service";
@@ -11,10 +11,15 @@ const COLUMNS: usize = 6;
 
 type TestResult = Result<(), InvalidGameId>;
 
-/// A shell and its clock.
+/// A shell, its clock, and what the supervisor knows of the game's
+/// session.
 struct Console {
     shell: Shell,
     now: u64,
+    /// The open game, once `GameShown` made its session count as play.
+    shown: Option<usize>,
+    /// Sessions recorded so far, the clock of `last_played`.
+    sessions: u64,
 }
 
 impl Console {
@@ -22,14 +27,35 @@ impl Console {
         let mut console = Self {
             shell: Shell::new(library(len)?),
             now: 0,
+            shown: None,
+            sessions: 0,
         };
         console.input(Input::LibraryColumns(COLUMNS));
         console.input(Input::Foreground(None));
+        console.input(Input::Recovered(None));
         Ok(console)
     }
 
     fn input(&mut self, input: Input) -> Vec<Effect> {
-        self.shell.handle(self.now, input)
+        let effects = self.shell.handle(self.now, input);
+        if effects.contains(&Effect::GameShown) {
+            self.shown = self.shell.session_game();
+        }
+        effects
+    }
+
+    /// The game ends: the supervisor records a session that came to the
+    /// front, then reports the end.
+    fn end(&mut self, exit: Exit) -> Vec<Effect> {
+        if let Some(game) = self.shown.take() {
+            self.sessions += 1;
+            let record = played(game, self.sessions).map_err(|error| error.to_string());
+            assert_eq!(
+                record.map(|record| self.input(Input::Played(record))),
+                Ok(vec![])
+            );
+        }
+        self.input(Input::GameExited(exit))
     }
 
     /// A press and its release.
@@ -95,7 +121,7 @@ impl Console {
     /// The game's unit ends: the supervisor reports it, the compositor
     /// forgets its toplevels.
     fn exit(&mut self, exit: Exit, unit: &str) -> Vec<Effect> {
-        let effects = self.input(Input::GameExited(exit));
+        let effects = self.end(exit);
         self.input(Input::GameGone(unit.into()));
         effects
     }
@@ -112,9 +138,12 @@ impl Console {
         );
         assert_eq!(
             self.input(Input::GameMapped(unit.into())),
-            [Effect::ShowGame {
-                instance: unit.into()
-            }]
+            [
+                Effect::ShowGame {
+                    instance: unit.into()
+                },
+                Effect::GameShown
+            ]
         );
         assert_eq!(self.screen(), &Screen::Playing);
         assert_eq!(self.input(Input::Foreground(Some(unit.into()))), []);
@@ -369,9 +398,12 @@ fn a_game_shows_once_it_maps_whatever_comes_first() -> TestResult {
         console.input(Input::GameStarted {
             instance: UNIT.into()
         }),
-        [Effect::ShowGame {
-            instance: UNIT.into()
-        }]
+        [
+            Effect::ShowGame {
+                instance: UNIT.into()
+            },
+            Effect::GameShown
+        ]
     );
     assert_eq!(console.screen(), &Screen::Playing);
     assert_eq!(
@@ -411,6 +443,7 @@ fn back_does_nothing_and_home_waits_for_the_game_in_the_first_seconds() -> TestR
             Effect::ShowGame {
                 instance: UNIT.into()
             },
+            Effect::GameShown,
             Effect::MapMenu,
             Effect::PauseGame
         ],
@@ -452,7 +485,7 @@ fn a_launch_cancelled_before_it_starts_ends_silently() -> TestResult {
         []
     );
     assert_eq!(console.input(Input::GameMapped(UNIT.into())), []);
-    assert_eq!(console.input(Input::GameExited(Exit::Normal)), []);
+    assert_eq!(console.end(Exit::Normal), []);
     assert_eq!(console.notices(), []);
 
     console.focus_in_library(1);
@@ -473,7 +506,7 @@ fn a_game_that_ends_before_its_first_frame_returns_home_with_a_notice() -> TestR
     console.input(Input::GameStarted {
         instance: UNIT.into(),
     });
-    assert_eq!(console.input(Input::GameExited(Exit::Normal)), []);
+    assert_eq!(console.end(Exit::Normal), []);
     assert_eq!(console.screen(), &home());
     assert_eq!(console.notices(), [(NoticeKind::StartFailed, 2)]);
     assert_eq!(
@@ -673,7 +706,7 @@ fn closing_from_the_menu_shows_home_then_stops_the_game() -> TestResult {
         console.input(Input::Foreground(None)),
         [Effect::UnmapMenu, Effect::StopGame]
     );
-    assert_eq!(console.input(Input::GameExited(Exit::Normal)), []);
+    assert_eq!(console.end(Exit::Normal), []);
     assert_eq!(console.shell.session_game(), None);
     assert_eq!(console.shell.recent(), [3, 1]);
     assert_eq!(
@@ -737,10 +770,7 @@ fn playing_another_game_asks_then_closes_the_suspended_one() -> TestResult {
         console.screen(),
         Screen::Launching { game: 4, .. }
     ));
-    assert_eq!(
-        console.input(Input::GameExited(Exit::Normal)),
-        [Effect::StartGame { game: 4 }]
-    );
+    assert_eq!(console.end(Exit::Normal), [Effect::StartGame { game: 4 }]);
     assert_eq!(console.notices(), []);
     Ok(())
 }
@@ -891,10 +921,7 @@ fn a_game_chosen_while_another_closes_starts_once_it_has_ended() -> TestResult {
         console.input(Input::Foreground(None)),
         [Effect::UnmapMenu, Effect::StopGame]
     );
-    assert_eq!(
-        console.input(Input::GameExited(Exit::Normal)),
-        [Effect::StartGame { game: 6 }]
-    );
+    assert_eq!(console.end(Exit::Normal), [Effect::StartGame { game: 6 }]);
     Ok(())
 }
 
@@ -941,7 +968,7 @@ fn a_crash_while_closing_is_silent() -> TestResult {
     console.press(Action::Right);
     console.press(Action::Accept);
     console.input(Input::Foreground(None));
-    console.input(Input::GameExited(Exit::Crashed(Termination::Signal(9))));
+    console.end(Exit::Crashed(Termination::Signal(9)));
     assert_eq!(console.notices(), []);
     Ok(())
 }
@@ -950,7 +977,7 @@ fn a_crash_while_closing_is_silent() -> TestResult {
 fn notices_last_six_seconds() -> TestResult {
     let mut console = Console::new(10)?;
     console.play(0, UNIT);
-    console.input(Input::GameExited(Exit::GpuFailed));
+    console.end(Exit::GpuFailed);
     assert_eq!(console.notices(), [(NoticeKind::DisplayFailed, 0)]);
     console.press(Action::Right);
     assert_eq!(console.notices().len(), 1, "a press does not dismiss it");
@@ -993,7 +1020,7 @@ fn a_failed_pause_shows_home_and_stops_the_game() -> TestResult {
         [],
         "already closing"
     );
-    assert_eq!(console.input(Input::GameExited(Exit::Normal)), []);
+    assert_eq!(console.end(Exit::Normal), []);
     assert_eq!(console.notices().len(), 1);
     Ok(())
 }
@@ -1097,11 +1124,11 @@ fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
     assert_eq!(
         shell.handle(
             100,
-            Input::Recovered {
+            Input::Recovered(Some(RecoveredGame {
                 game: 3,
                 instance: UNIT.into(),
                 paused: false
-            }
+            }))
         ),
         []
     );
@@ -1118,9 +1145,12 @@ fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
     );
     assert_eq!(
         shell.handle(200, Input::GameMapped(UNIT.into())),
-        [Effect::ShowGame {
-            instance: UNIT.into()
-        }]
+        [
+            Effect::ShowGame {
+                instance: UNIT.into()
+            },
+            Effect::GameShown
+        ]
     );
     Ok(())
 }
@@ -1133,13 +1163,13 @@ fn a_restarted_shell_watches_a_running_game_in_front() -> TestResult {
     assert_eq!(
         shell.handle(
             0,
-            Input::Recovered {
+            Input::Recovered(Some(RecoveredGame {
                 game: 2,
                 instance: UNIT.into(),
                 paused: false
-            }
+            }))
         ),
-        []
+        [Effect::GameShown]
     );
     assert_eq!(shell.screen(), &Screen::Playing);
     assert_eq!(shell.recent(), [2]);
@@ -1151,16 +1181,16 @@ fn a_restarted_shell_maps_the_menu_over_a_paused_game_in_front() -> TestResult {
     let mut shell = Shell::new(library(10)?);
     shell.handle(
         0,
-        Input::Recovered {
+        Input::Recovered(Some(RecoveredGame {
             game: 4,
             instance: UNIT.into(),
             paused: true,
-        },
+        })),
     );
     shell.handle(0, Input::GameMapped(UNIT.into()));
     assert_eq!(
         shell.handle(0, Input::Foreground(Some(UNIT.into()))),
-        [Effect::MapMenu]
+        [Effect::GameShown, Effect::MapMenu]
     );
     assert_eq!(shell.screen(), &menu_over_game());
     assert_eq!(shell.menu_entry(), Some(MenuEntry::Resume));
@@ -1169,18 +1199,21 @@ fn a_restarted_shell_maps_the_menu_over_a_paused_game_in_front() -> TestResult {
 
 #[test]
 fn a_restarted_shell_keeps_a_game_suspended_behind_home() -> TestResult {
-    for (paused, effects) in [(true, vec![]), (false, vec![Effect::PauseGame])] {
+    for (paused, effects) in [
+        (true, vec![Effect::GameShown]),
+        (false, vec![Effect::GameShown, Effect::PauseGame]),
+    ] {
         let mut shell = Shell::new(library(10)?);
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(None));
         assert_eq!(
             shell.handle(
                 0,
-                Input::Recovered {
+                Input::Recovered(Some(RecoveredGame {
                     game: 1,
                     instance: UNIT.into(),
                     paused
-                }
+                }))
             ),
             effects
         );
@@ -1199,5 +1232,21 @@ fn the_grid_follows_the_columns_the_view_lays_out() -> TestResult {
     console.press(Action::Accept);
     console.press(Action::Down);
     assert_eq!(console.shell.home().library_focus, 5);
+    Ok(())
+}
+
+#[test]
+fn games_start_only_once_recovery_is_done() -> TestResult {
+    let mut shell = Shell::new(library(10)?);
+    shell.handle(0, Input::Foreground(None));
+    shell.handle(0, Input::Pressed(Action::Accept));
+    assert_eq!(shell.home().view, HomeView::Library, "home answers at once");
+    assert_eq!(shell.handle(0, Input::Pressed(Action::Accept)), []);
+    assert_eq!(shell.screen(), &home());
+    shell.handle(0, Input::Recovered(None));
+    assert_eq!(
+        shell.handle(0, Input::Pressed(Action::Accept)),
+        [Effect::StartGame { game: 0 }]
+    );
     Ok(())
 }

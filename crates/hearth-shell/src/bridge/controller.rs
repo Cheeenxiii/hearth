@@ -20,6 +20,8 @@ pub mod ffi {
         type QVariant = cxx_qt_lib::QVariant;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qurl.h");
+        type QUrl = cxx_qt_lib::QUrl;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/qlist.h");
@@ -274,6 +276,10 @@ pub mod ffi {
         /// row.
         #[qinvokable]
         fn title_hue(self: &ShellController, row: i32) -> i32;
+        /// The cover of the game at a library row, a local file; empty for a
+        /// game without one.
+        #[qinvokable]
+        fn title_cover(self: &ShellController, row: i32) -> QUrl;
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);

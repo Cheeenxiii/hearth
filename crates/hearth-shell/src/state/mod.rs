@@ -96,14 +96,13 @@ pub enum Input {
     GameMapped(String),
     /// `hearth_shell_v1.game_gone`.
     GameGone(String),
-    /// On startup: a game that survived a shell restart, and whether its
-    /// unit is frozen. Arrives before any game effect is issued, before or
-    /// after the first `Foreground`.
-    Recovered {
-        game: usize,
-        instance: String,
-        paused: bool,
-    },
+    /// On startup, once: the game that survived a shell restart, if any.
+    /// Arrives before or after the first `Foreground`; until it does, no
+    /// game effect is issued.
+    Recovered(Option<RecoveredGame>),
+    /// The library's record of a game after a session of it ended; arrives
+    /// before the end is reported.
+    Played(hearth_library::Game),
     /// A `StartGame` succeeded: the unit runs and its control socket is
     /// connected.
     GameStarted {
@@ -132,6 +131,9 @@ pub enum Effect {
     /// Thaw, then `Resume()`.
     ResumeGame,
     StopGame,
+    /// The open game came to the front for the first time: its session
+    /// counts as play, recorded in the library when it ends.
+    GameShown,
     /// logind `Suspend`, after the game effects issued before it.
     Suspend,
     ShowHome,
@@ -274,6 +276,9 @@ struct Session {
     instance: Option<String>,
     /// Set when a stop is requested; the game then ends without a notice.
     stopping: Option<AfterStop>,
+    /// Whether the game has come to the front once; it then leads the
+    /// recent row.
+    shown: bool,
 }
 
 impl Session {
@@ -282,6 +287,7 @@ impl Session {
             game,
             instance,
             stopping: None,
+            shown: false,
         }
     }
 }
@@ -294,11 +300,13 @@ struct Wait {
     effects: Vec<Effect>,
 }
 
+/// A game that survived a shell restart.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Recovered {
-    game: usize,
-    instance: String,
-    paused: bool,
+pub struct RecoveredGame {
+    pub game: usize,
+    pub instance: String,
+    /// Whether its unit is frozen or its engine paused.
+    pub paused: bool,
 }
 
 /// A held direction and when it repeats next.
@@ -322,9 +330,6 @@ impl Held {
 #[derive(Debug, Clone)]
 pub struct Shell {
     library: Library,
-    /// Games by last play, most recent first; in memory until the library
-    /// keeps play history (M3).
-    history: Vec<usize>,
     home: Home,
     screen: Screen,
     /// The HOME menu's focused entry, kept while the menu leaves.
@@ -336,8 +341,10 @@ pub struct Shell {
     mapped: HashSet<String>,
     /// The last `Foreground`, once one has arrived.
     foreground: Option<Option<String>>,
+    /// Until `Recovered` arrives, games cannot be started.
+    recovering: bool,
     /// A recovered game, until the first `Foreground` is known.
-    recovered: Option<Recovered>,
+    recovered: Option<RecoveredGame>,
     wait: Option<Wait>,
     /// Whether the effects issued so far leave the HOME menu mapped.
     menu_mapped: bool,
@@ -353,7 +360,6 @@ impl Shell {
     pub fn new(library: Library) -> Self {
         Self {
             library,
-            history: Vec::new(),
             home: Home::default(),
             screen: Screen::HOME,
             menu_entry: MenuEntry::Resume,
@@ -361,6 +367,7 @@ impl Shell {
             session: None,
             mapped: HashSet::new(),
             foreground: None,
+            recovering: true,
             recovered: None,
             wait: None,
             menu_mapped: false,
@@ -384,9 +391,23 @@ impl Shell {
         &self.home
     }
 
-    /// The games of the recent row, in order; the Library tile follows.
-    pub fn recent(&self) -> &[usize] {
-        &self.history[..self.history.len().min(RECENT_GAMES)]
+    /// The games of the recent row, in order: the open game once it has
+    /// shown, then the others by last play; the Library tile follows.
+    pub fn recent(&self) -> Vec<usize> {
+        let open = self
+            .session
+            .as_ref()
+            .filter(|session| session.shown)
+            .map(|session| session.game);
+        open.into_iter()
+            .chain(
+                self.library
+                    .by_last_play()
+                    .into_iter()
+                    .filter(|&game| Some(game) != open),
+            )
+            .take(RECENT_GAMES)
+            .collect()
     }
 
     /// The entries the HOME menu shows: a game's entries while one is open,
@@ -493,17 +514,14 @@ impl Shell {
                 self.mapped.remove(&instance);
                 Vec::new()
             }
-            Input::Recovered {
-                game,
-                instance,
-                paused,
-            } => {
-                self.recovered = Some(Recovered {
-                    game,
-                    instance,
-                    paused,
-                });
+            Input::Recovered(recovered) => {
+                self.recovering = false;
+                self.recovered = recovered;
                 self.adopt()
+            }
+            Input::Played(game) => {
+                self.library.update(game);
+                Vec::new()
             }
             Input::GameStarted { instance } => self.started(instance),
             Input::GameStartFailed(exit) => self.start_failed(exit),
@@ -678,8 +696,13 @@ impl Shell {
         }
     }
 
-    /// A on a game, from the recent row or the library.
+    /// A on a game, from the recent row or the library. A game a previous
+    /// shell left running may still be adopted: nothing starts until
+    /// recovery is done.
     fn activate(&mut self, game: usize) -> Vec<Effect> {
+        if self.recovering {
+            return Vec::new();
+        }
         let Some(session) = &mut self.session else {
             return self.start(game);
         };
@@ -1058,8 +1081,8 @@ impl Shell {
         else {
             return Vec::new();
         };
-        self.played(game);
         let mut effects = vec![Effect::ShowGame { instance }];
+        effects.extend(self.shown());
         if home_pressed {
             self.menu_entry = MenuEntry::Resume;
             self.screen = Screen::MENU_OVER_GAME;
@@ -1070,9 +1093,15 @@ impl Shell {
         effects
     }
 
-    fn played(&mut self, game: usize) {
-        self.history.retain(|&played| played != game);
-        self.history.insert(0, game);
+    /// The open game has come to the front for the first time.
+    fn shown(&mut self) -> Vec<Effect> {
+        match &mut self.session {
+            Some(session) if !session.shown => {
+                session.shown = true;
+                vec![Effect::GameShown]
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// Rebuilds the state a previous shell left, once both the recovered
@@ -1083,7 +1112,7 @@ impl Shell {
         if self.foreground.is_none() {
             return Vec::new();
         }
-        let Some(Recovered {
+        let Some(RecoveredGame {
             game,
             instance,
             paused,
@@ -1102,26 +1131,21 @@ impl Shell {
                 Vec::new()
             };
         }
-        self.played(game);
+        let mut effects = self.shown();
         match (in_front, paused) {
-            (true, false) => {
-                self.screen = Screen::Playing;
-                Vec::new()
-            }
+            (true, false) => self.screen = Screen::Playing,
             (true, true) => {
                 self.menu_entry = MenuEntry::Resume;
                 self.screen = Screen::MENU_OVER_GAME;
-                vec![Effect::MapMenu]
+                effects.push(Effect::MapMenu);
             }
-            (false, true) => {
-                self.enter_home(0);
-                Vec::new()
-            }
+            (false, true) => self.enter_home(0),
             (false, false) => {
                 self.enter_home(0);
-                vec![Effect::PauseGame]
+                effects.push(Effect::PauseGame);
             }
         }
+        effects
     }
 
     fn start_failed(&mut self, exit: Option<Exit>) -> Vec<Effect> {

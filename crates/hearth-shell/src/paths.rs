@@ -1,26 +1,33 @@
-//! Where the shell finds engines and games and keeps saves.
+//! Where the shell finds engines, the library and its catalog, and keeps
+//! saves.
 
 use std::path::{Path, PathBuf};
 
 use hearth_games::GameId;
 
+/// Catalog files installed by the image (ADR 0018).
+pub const CATALOG_DIR: &str = "/usr/share/hearth/catalog";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     /// Engine manifests (`protocols/engine-manifest.md`).
     pub engines: PathBuf,
-    /// Game files offered on the home screen (M1: one flat folder).
-    pub games: PathBuf,
+    /// The game library (`hearth-library`).
+    pub library: PathBuf,
+    /// Catalog files that name games by their hash.
+    pub catalog: PathBuf,
     /// One directory of cartridge saves per game id.
     pub saves: PathBuf,
 }
 
 impl Paths {
-    /// Paths of an installed system: engines from the image, player data
-    /// under `data`, normally `/var/lib/hearth`.
-    pub fn new(engines: PathBuf, data: &Path) -> Self {
+    /// Paths of an installed system: engines and catalog from the image,
+    /// player data under `data`, normally `/var/lib/hearth`.
+    pub fn new(engines: PathBuf, catalog: PathBuf, data: &Path) -> Self {
         Self {
             engines,
-            games: data.join("games"),
+            library: data.join("library"),
+            catalog,
             saves: data.join("saves"),
         }
     }

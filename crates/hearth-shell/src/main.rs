@@ -4,22 +4,22 @@
 //! lives; the game supervisor runs on its own thread and reports back
 //! through the Qt event loop.
 
-use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 
 use anyhow::{Context, anyhow};
 use clap::Parser;
+use cxx_qt::CxxQtThread;
 use cxx_qt_lib::QGuiApplication;
-use hearth_games::Engines;
+use hearth_games::{Engines, Games};
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::ShellController;
 use hearth_shell::library::Library;
-use hearth_shell::paths::Paths;
+use hearth_shell::paths::{CATALOG_DIR, Paths};
 use hearth_shell::settings::Settings;
-use hearth_shell::state::{Input, Shell};
+use hearth_shell::state::Shell;
 use hearth_shell::supervisor::{Command, Supervisor};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -27,9 +27,13 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Cli {
-    /// Player data: games and saves.
+    /// Player data: the library and saves.
     #[arg(long, value_name = "DIR", default_value = "/var/lib/hearth")]
     data_dir: PathBuf,
+
+    /// Catalog files that name games.
+    #[arg(long, value_name = "DIR", default_value = CATALOG_DIR)]
+    catalog: PathBuf,
 
     /// Engine manifests.
     #[arg(long, value_name = "DIR", default_value = hearth_games::ENGINES_DIR)]
@@ -58,38 +62,34 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let paths = Paths::new(cli.engines, &cli.data_dir);
+    let paths = Paths::new(cli.engines, cli.catalog, &cli.data_dir);
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
-    let library = match Library::scan(&paths.games, &engines) {
-        Ok(library) => library,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            info!(dir = %paths.games.display(), "no games folder yet");
-            Library::default()
-        }
-        Err(error) => {
-            return Err(anyhow!(error).context(format!(
-                "cannot list the games in {}",
-                paths.games.display()
-            )));
-        }
-    };
-    info!(titles = library.len(), "library scanned");
 
-    hearth_shell::bridge::init();
-    let mut app = QGuiApplication::new();
+    // The supervisor thread opens the library and connects to systemd, then
+    // waits for the Qt side before it recovers a game and serves commands.
     let (commands, receiver) = async_channel::unbounded::<Command>();
-    let controller = ShellController::create(Shell::new(library.clone()), commands);
-    let mut host = Host::bind(controller)?;
-    let qt_thread = host
-        .qt_thread()
-        .ok_or_else(|| anyhow!("the shell controller is gone"))?;
-
-    let (ready, started) = mpsc::channel();
+    let (ready, opened) = mpsc::sync_channel(1);
+    let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
     let supervisor = thread::Builder::new()
         .name("supervisor".into())
         .spawn(move || {
             async_io::block_on(async move {
+                let (games, store, library) = match open(&engines, &paths).await {
+                    Ok(opened) => opened,
+                    Err(error) => {
+                        if ready.send(Err(error)).is_err() {
+                            error!("the shell ended before the supervisor started");
+                        }
+                        return;
+                    }
+                };
+                if ready.send(Ok(library.clone())).is_err() {
+                    return;
+                }
+                let Ok(qt_thread) = controller_ready.recv() else {
+                    return;
+                };
                 let report = move |input| {
                     if qt_thread
                         .queue(move |controller| controller.handle_now(input))
@@ -98,24 +98,28 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         warn!("a game report arrived after the shell closed");
                     }
                 };
-                match start_supervisor(engines, paths, &library, report).await {
-                    Ok(supervisor) => {
-                        if ready.send(Ok(())).is_ok() {
-                            supervisor.run(receiver).await;
-                        }
-                    }
-                    Err(error) => {
-                        if ready.send(Err(error)).is_err() {
-                            error!("the shell ended before the supervisor started");
-                        }
-                    }
-                }
+                let mut supervisor =
+                    Supervisor::new(games, store, engines, paths, Settings::default(), report);
+                supervisor.recover(&library).await;
+                supervisor.run(receiver).await;
             });
         })
         .context("cannot start the supervisor thread")?;
-    started
+    let library = opened
         .recv()
         .map_err(|_| anyhow!("the supervisor thread ended"))??;
+    info!(games = library.len(), "library opened");
+
+    hearth_shell::bridge::init();
+    let mut app = QGuiApplication::new();
+    let controller = ShellController::create(Shell::new(library), commands);
+    let mut host = Host::bind(controller)?;
+    let qt_thread = host
+        .qt_thread()
+        .ok_or_else(|| anyhow!("the shell controller is gone"))?;
+    bound
+        .send(qt_thread)
+        .map_err(|_| anyhow!("the supervisor thread ended"))?;
 
     host.load()?;
     let code = match app.as_mut() {
@@ -129,20 +133,21 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     Ok(code)
 }
 
-/// Connects the supervisor and adopts the game a previous shell left
-/// running, before any game effect can be issued.
-async fn start_supervisor<R: Fn(Input)>(
-    engines: Engines,
-    paths: Paths,
-    library: &Library,
-    report: R,
-) -> anyhow::Result<Supervisor<R>> {
-    let mut supervisor = Supervisor::connect(engines, paths, Settings::default(), report)
+/// Opens the library and connects to systemd: without them the shell has
+/// nothing to offer. Returns the games the state starts with.
+async fn open(
+    engines: &Engines,
+    paths: &Paths,
+) -> anyhow::Result<(Games, Arc<hearth_library::Library>, Library)> {
+    let (root, catalog) = (paths.library.clone(), paths.catalog.clone());
+    let store = blocking::unblock(move || hearth_library::Library::open(&root, &catalog))
         .await
-        .context("cannot reach systemd")?;
-    supervisor
-        .recover(library)
+        .with_context(|| format!("cannot open the library in {}", paths.library.display()))?;
+    let store = Arc::new(store);
+    let reader = Arc::clone(&store);
+    let games = blocking::unblock(move || reader.games())
         .await
-        .context("cannot recover the game of a previous shell")?;
-    Ok(supervisor)
+        .context("cannot read the library")?;
+    let systemd = Games::connect().await.context("cannot reach systemd")?;
+    Ok((systemd, store, Library::playable(games, engines)))
 }
