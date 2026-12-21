@@ -6,15 +6,15 @@ What the shell needs from other components, gathered from the design documents s
 
 ### Standby fill and boot scene
 
-Where the compositor has nothing to show on an output it shows one solid fill of `bgBase`, with no mark of its own; the shell's first committed frame is the boot scene (`bgBase` and the Wordmark on every output), committed before the library or the first screen is loaded, and the shell cross-fades to the first screen itself ([lifecycle.md](lifecycle.md#boot)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) (M1). To implement: remove the compositor's drawn mark and update its level 2 expectations; split the shell's QML so that the boot scene commits first; change the rule of [`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) that outputs without a shell show black. Unverified: Qt Quick committing a first frame before the rest of the QML tree is loaded. Target: boot scene within 500 ms of the shell's start on a Steam Deck, measured at level 4 ([ADR 0015](../adr/0015-text-is-a-client-surface.md)).
+Where the compositor has nothing to show on an output it shows one solid fill of `bgBase`, with no mark of its own; the shell's first committed frame is the boot scene (`bgBase` and the Wordmark on every output), committed before the library or the first screen is loaded, and the shell cross-fades to the first screen itself ([lifecycle.md](lifecycle.md#boot)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) (M1). The compositor's solid fill is built and covered at level 2, and [`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) states it. To implement: split the shell's QML so that the boot scene commits first. Unverified: Qt Quick committing a first frame before the rest of the QML tree is loaded. Target: boot scene within 500 ms of the shell's start on a Steam Deck, measured at level 4 ([ADR 0015](../adr/0015-text-is-a-client-surface.md)).
 
-### Last frame kept across a shell restart
+### Retained frame across a shell restart
 
-While no `hearth_shell_v1` object is bound, the compositor keeps showing, on each output, the last frame of the toplevel that had the home role there, from its own reference to that frame's texture, and keeps a game's state as it was, so that a shell restart is invisible ([lifecycle.md](lifecycle.md#unrecoverable-failure)). On bind it tells the shell, per output, whether it holds a frame, and the shell shows the boot scene only where it does not. State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) (M1). To implement: the retained frame and the per-output event in `hearth-shell-v1`, whose rule "outputs whose foreground is home show black" becomes "the retained frame, else the standby fill".
+After the shell's client disconnects, the compositor keeps showing, on each output, the last frame of the toplevel that had the home role there, from its own reference to that frame's textures, and keeps a game's state as it was, so that a shell restart is invisible ([lifecycle.md](lifecycle.md#unrecoverable-failure)). On bind it tells the shell, per output, whether it holds a frame, and the shell shows the boot scene only where it does not. State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) and [ADR 0017](../adr/0017-shell-restart-and-output-power.md): the retained frame of each output's home toplevel (subsurfaces included) stays until a new home maps; overlays and notices are withdrawn; `retained_frame(output)` reports the retained frames on bind. Built and covered at level 2.
 
 ### Output power and dimming
 
-A request such as `set_output_state(output, state, duration_ms)` with the states `on`, `dimmed` (the picture at `idleDimLevel`) and `off` (fade to black, then DPMS off), and a `done` event once the fade ends. The shell uses `dimmed` only for outputs without a backlight it controls; for internal panels it lowers the backlight itself ([lifecycle.md](lifecycle.md#idle), [Backlight](#backlight)). Sleep and wake use `off` and `on` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: not in `hearth-shell-v1`.
+A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims an output without a backlight it controls to `idleDimLevel`; for internal panels it lowers the backlight itself ([lifecycle.md](lifecycle.md#idle), [Backlight](#backlight)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
 
 ### Failure screen
 
@@ -38,7 +38,7 @@ Button and axis events of a single controller, for the test page ([content.md](c
 
 ### Mute and brightness keys
 
-`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: the enum has `volume_up`, `volume_down` and `power` only.
+`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified).
 
 ### Primary output choice
 

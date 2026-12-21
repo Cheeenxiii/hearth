@@ -3,13 +3,16 @@
 //!
 //! Every output shows, from bottom to top: the compositor's image, the
 //! foreground (cross-faded during a transition), the dimming layer, then on
-//! the primary output overlays and notices. Output 0 is the primary output;
-//! the others follow in connection order.
+//! the primary output overlays and notices. A retained frame (ADR 0017) is
+//! the home of its output until a live home replaces it, whether or not the
+//! shell is bound. Output 0 is the primary output; the others follow in
+//! connection order.
 
 use std::time::Instant;
 
 use smithay::utils::{Logical, Rectangle, Size};
 
+use crate::retained::ToplevelId;
 use crate::stage::{Foreground, Stage};
 
 /// Opacity of the dimming layer under a mapped overlay.
@@ -43,6 +46,15 @@ pub struct Entry {
     pub mapped: bool,
 }
 
+/// A retained frame, as far as the layout is concerned: the toplevel whose
+/// snapshot it shows, and where that toplevel was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retained {
+    pub toplevel: ToplevelId,
+    pub output: usize,
+    pub rect: Rectangle<i32, Logical>,
+}
+
 /// One layer of an output, bottom to top.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Layer {
@@ -50,6 +62,13 @@ pub enum Layer {
     /// the output, with `alpha` as opacity.
     Window {
         window: usize,
+        rect: Rectangle<i32, Logical>,
+        alpha: f32,
+    },
+    /// The snapshot of `toplevel` at `rect`, relative to the output, with
+    /// `alpha` as opacity.
+    Retained {
+        toplevel: ToplevelId,
         rect: Rectangle<i32, Logical>,
         alpha: f32,
     },
@@ -101,10 +120,12 @@ pub fn is_dual_screen(entries: &[Entry], instance_id: &str) -> bool {
 }
 
 /// The layers of every output, bottom to top, the compositor's image
-/// excluded. Shell toplevels are shown only while `shell_bound`.
+/// excluded. Shell toplevels are shown only while `shell_bound`; retained
+/// frames always are.
 pub fn arrange(
     outputs: &[Size<i32, Logical>],
     entries: &[Entry],
+    retained: &[Retained],
     stage: &Stage,
     shell_bound: bool,
     now: Instant,
@@ -115,13 +136,21 @@ pub fn arrange(
             let mut layers = Vec::new();
             match &crossfade {
                 Some(fade) => {
-                    let from = foreground_layers(output, fade.from, outputs, entries, shell_bound);
+                    let from = foreground_layers(
+                        output,
+                        fade.from,
+                        outputs,
+                        entries,
+                        retained,
+                        shell_bound,
+                    );
                     layers.extend(from);
                     let to = foreground_layers(
                         output,
                         stage.foreground(),
                         outputs,
                         entries,
+                        retained,
                         shell_bound,
                     );
                     layers.extend(to.into_iter().map(|layer| layer.faded(fade.progress)));
@@ -132,15 +161,14 @@ pub fn arrange(
                         stage.foreground(),
                         outputs,
                         entries,
+                        retained,
                         shell_bound,
                     ));
                 }
             }
-            if shell_bound {
-                let dim = stage.dim(now) * OVERLAY_DIM;
-                if dim > 0.0 {
-                    layers.push(Layer::Dim { alpha: dim });
-                }
+            let dim = stage.dim(now) * OVERLAY_DIM;
+            if dim > 0.0 {
+                layers.push(Layer::Dim { alpha: dim });
             }
             if output == 0 && shell_bound {
                 for role in [Role::Overlay, Role::Notice] {
@@ -158,14 +186,19 @@ fn foreground_layers(
     foreground: &Foreground,
     outputs: &[Size<i32, Logical>],
     entries: &[Entry],
+    retained: &[Retained],
     shell_bound: bool,
 ) -> Vec<Layer> {
     let home = |output: usize| {
+        let mut layers: Vec<Layer> = retained_on(retained, output).collect();
         if shell_bound {
-            windows_with(entries, |r| *r == Role::Home { output }, outputs)
-        } else {
-            Vec::new()
+            layers.extend(windows_with(
+                entries,
+                |r| *r == Role::Home { output },
+                outputs,
+            ));
         }
+        layers
     };
     match foreground {
         Foreground::Home => home(output),
@@ -183,7 +216,7 @@ fn foreground_layers(
                         .get(*window)
                         .and_then(|e| place(&e.role, outputs, dual))
                         .is_some_and(|p| p.output == output),
-                    Layer::Dim { .. } => false,
+                    Layer::Retained { .. } | Layer::Dim { .. } => false,
                 })
                 .collect();
             if output == 0 || !on_output.is_empty() {
@@ -197,6 +230,18 @@ fn foreground_layers(
             }
         }
     }
+}
+
+/// The retained frame of `output`, if it holds one.
+fn retained_on(retained: &[Retained], output: usize) -> impl Iterator<Item = Layer> + '_ {
+    retained
+        .iter()
+        .filter(move |r| r.output == output)
+        .map(|r| Layer::Retained {
+            toplevel: r.toplevel,
+            rect: r.rect,
+            alpha: 1.0,
+        })
 }
 
 /// Mapped toplevels whose role satisfies `matches`, in mapping order.
@@ -232,6 +277,15 @@ impl Layer {
                 alpha,
             } => Layer::Window {
                 window,
+                rect,
+                alpha: alpha * factor,
+            },
+            Layer::Retained {
+                toplevel,
+                rect,
+                alpha,
+            } => Layer::Retained {
+                toplevel,
                 rect,
                 alpha: alpha * factor,
             },
@@ -323,7 +377,7 @@ mod tests {
             entry(Role::Hidden),
         ];
         let later = now + crate::stage::DIM_FADE;
-        let layers = arrange(&outputs, &entries, &stage, true, later);
+        let layers = arrange(&outputs, &entries, &[], &stage, true, later);
         assert_eq!(
             layers[0],
             vec![
@@ -346,7 +400,7 @@ mod tests {
         let now = Instant::now();
         let stage = Stage::new(now);
         let entries = [entry(Role::Home { output: 0 }), entry(Role::Notice)];
-        let layers = arrange(&[size(800, 600)], &entries, &stage, false, now);
+        let layers = arrange(&[size(800, 600)], &entries, &[], &stage, false, now);
         assert_eq!(layers, vec![Vec::new()]);
     }
 
@@ -362,7 +416,7 @@ mod tests {
         ];
         let outputs = [size(1280, 800), size(1920, 1080)];
         stage.finish();
-        let layers = arrange(&outputs, &entries, &stage, true, now + TRANSITION);
+        let layers = arrange(&outputs, &entries, &[], &stage, true, now + TRANSITION);
         assert_eq!(layers[0], vec![window(2, rect(0, 0, 1280, 800))]);
         assert_eq!(
             layers[1],
@@ -387,7 +441,7 @@ mod tests {
         ];
         let outputs = [size(1280, 800), size(1920, 1080)];
         stage.finish();
-        let layers = arrange(&outputs, &entries, &stage, true, now + TRANSITION);
+        let layers = arrange(&outputs, &entries, &[], &stage, true, now + TRANSITION);
         assert_eq!(layers[0], vec![window(1, rect(0, 0, 1280, 800))]);
         assert_eq!(layers[1], vec![window(2, rect(0, 0, 1920, 1080))]);
     }
@@ -401,6 +455,7 @@ mod tests {
         let layers = arrange(
             &[size(1280, 800)],
             &entries,
+            &[],
             &stage,
             true,
             now + TRANSITION / 2,
@@ -425,6 +480,86 @@ mod tests {
         }
     }
 
+    fn retained(output: usize, rect: Rectangle<i32, Logical>) -> Retained {
+        Retained {
+            toplevel: ToplevelId::default(),
+            output,
+            rect,
+        }
+    }
+
+    fn retained_layer(frame: &Retained) -> Layer {
+        Layer::Retained {
+            toplevel: frame.toplevel,
+            rect: frame.rect,
+            alpha: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_retained_frame_is_the_home_of_its_output_without_the_shell() {
+        let now = Instant::now();
+        let stage = Stage::new(now);
+        let outputs = [size(1280, 800), size(1920, 1080)];
+        let second = retained(1, rect(0, 0, 1920, 1080));
+        let layers = arrange(
+            &outputs,
+            &[],
+            std::slice::from_ref(&second),
+            &stage,
+            false,
+            now,
+        );
+        assert_eq!(layers[0], Vec::new());
+        assert_eq!(layers[1], vec![retained_layer(&second)]);
+    }
+
+    #[test]
+    fn a_retained_frame_lies_under_the_live_home() {
+        let now = Instant::now();
+        let stage = Stage::new(now);
+        let full = rect(0, 0, 800, 600);
+        let home = retained(0, full);
+        let entries = [entry(Role::Home { output: 0 })];
+        let layers = arrange(
+            &[size(800, 600)],
+            &entries,
+            std::slice::from_ref(&home),
+            &stage,
+            true,
+            now,
+        );
+        assert_eq!(layers, vec![vec![retained_layer(&home), window(0, full)]]);
+    }
+
+    #[test]
+    fn a_retained_frame_shows_dimmed_on_the_output_a_game_leaves_unused() {
+        let now = Instant::now();
+        let mut stage = Stage::new(now);
+        stage.show_game("g", true, true, now);
+        stage.finish();
+        let second = retained(1, rect(0, 0, 1920, 1080));
+        let entries = [entry(game(0))];
+        let outputs = [size(1280, 800), size(1920, 1080)];
+        let layers = arrange(
+            &outputs,
+            &entries,
+            std::slice::from_ref(&second),
+            &stage,
+            false,
+            now + TRANSITION,
+        );
+        assert_eq!(
+            layers[1],
+            vec![
+                retained_layer(&second),
+                Layer::Dim {
+                    alpha: IDLE_OUTPUT_DIM
+                }
+            ]
+        );
+    }
+
     #[test]
     fn unmapped_toplevels_are_not_shown() {
         let now = Instant::now();
@@ -433,7 +568,7 @@ mod tests {
             role: Role::Home { output: 0 },
             mapped: false,
         }];
-        let layers = arrange(&[size(800, 600)], &entries, &stage, true, now);
+        let layers = arrange(&[size(800, 600)], &entries, &[], &stage, true, now);
         assert_eq!(layers, vec![Vec::new()]);
     }
 }

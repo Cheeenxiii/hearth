@@ -19,7 +19,7 @@ use wayland_client::backend::protocol::ProtocolError;
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm,
-    wl_shm_pool, wl_surface,
+    wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
 };
 use wayland_client::{
     Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle, WEnum, backend::ObjectId,
@@ -36,10 +36,17 @@ use crate::protocols::hearth_shell::hearth_shell_v1;
 pub use crate::protocols::hearth_shell::hearth_shell_v1::{Action, ButtonLabels, Role, SystemKey};
 
 /// What the shell has been told, in arrival order.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ShellEvent {
     /// The primary output, by name.
     PrimaryOutput(String),
+    /// An output, by name, reached `level`.
+    OutputLevel {
+        output: String,
+        level: f64,
+    },
+    /// The compositor holds a frame on an output, by name.
+    RetainedFrame(String),
     ButtonLabels(ButtonLabels),
     Foreground(String),
     GameMapped(String),
@@ -174,7 +181,13 @@ pub struct Window {
     index: usize,
     pub surface: wl_surface::WlSurface,
     pub toplevel: xdg_toplevel::XdgToplevel,
-    _xdg_surface: xdg_surface::XdgSurface,
+    xdg_surface: xdg_surface::XdgSurface,
+}
+
+/// A subsurface of a toplevel; it goes with the client.
+pub struct Subsurface {
+    _surface: wl_surface::WlSurface,
+    _subsurface: wl_subsurface::WlSubsurface,
 }
 
 /// A security context the shell created: games connect to its socket, and
@@ -193,6 +206,7 @@ impl GameSocket {
 
 struct Globals {
     compositor: wl_compositor::WlCompositor,
+    subcompositor: wl_subcompositor::WlSubcompositor,
     shm: wl_shm::WlShm,
     wm_base: xdg_wm_base::XdgWmBase,
 }
@@ -228,6 +242,7 @@ impl Client {
         let qh = queue.handle();
         let globals = Globals {
             compositor: globals_list.bind(&qh, 1..=4, ())?,
+            subcompositor: globals_list.bind(&qh, 1..=1, ())?,
             shm: globals_list.bind(&qh, 1..=1, ())?,
             wm_base: globals_list.bind(&qh, 1..=7, ())?,
         };
@@ -360,6 +375,30 @@ impl Client {
         self.roundtrip()
     }
 
+    /// Destroys the `hearth_shell_v1` object and binds a new one in the
+    /// same request batch, so the compositor handles both at once.
+    pub fn rebind_shell(&mut self) -> anyhow::Result<()> {
+        self.shell
+            .take()
+            .context("hearth_shell_v1 is not bound")?
+            .destroy();
+        self.bind_shell()?;
+        self.roundtrip()
+    }
+
+    /// Asks for the output named `name` to fade to `level` in
+    /// `duration_ms`.
+    pub fn set_output_level(
+        &mut self,
+        name: &str,
+        level: f64,
+        duration_ms: u32,
+    ) -> anyhow::Result<()> {
+        let output = self.output_named(name)?;
+        self.shell()?.set_output_level(&output, level, duration_ms);
+        self.roundtrip()
+    }
+
     /// Chooses the primary output by name, or the default with `None`.
     pub fn set_primary_output(&mut self, name: Option<&str>) -> anyhow::Result<()> {
         let output = name.map(|name| self.output_named(name)).transpose()?;
@@ -431,7 +470,7 @@ impl Client {
             index,
             surface,
             toplevel,
-            _xdg_surface: xdg_surface,
+            xdg_surface,
         }
     }
 
@@ -478,6 +517,15 @@ impl Client {
             width > 0 && height > 0,
             "configured with size {width}x{height}"
         );
+        let buffer = self.buffer(width, height, fill)?;
+        window.surface.attach(Some(&buffer), 0, 0);
+        window.surface.damage_buffer(0, 0, width, height);
+        window.surface.commit();
+        self.roundtrip()
+    }
+
+    /// A buffer of `width` by `height` pixels showing `fill`.
+    fn buffer(&self, width: i32, height: i32, fill: Fill) -> anyhow::Result<wl_buffer::WlBuffer> {
         let qh = self.queue.handle();
         let (format, pixel) = match fill {
             Fill::Opaque([r, g, b]) => (wl_shm::Format::Xrgb8888, [b, g, r, 0xff]),
@@ -498,10 +546,54 @@ impl Client {
             .create_pool(file.as_fd(), stride * height, &qh, ());
         let buffer = pool.create_buffer(0, width, height, stride, format, &qh, ());
         pool.destroy();
-        window.surface.attach(Some(&buffer), 0, 0);
-        window.surface.damage_buffer(0, 0, width, height);
-        window.surface.commit();
-        self.roundtrip()
+        Ok(buffer)
+    }
+
+    /// Creates a surface without a role.
+    pub fn create_surface(&self) -> wl_surface::WlSurface {
+        self.globals
+            .compositor
+            .create_surface(&self.queue.handle(), ())
+    }
+
+    /// Adds an opaque subsurface of `rgb` to `parent`, at `rect` (x, y,
+    /// width, height) relative to it, and commits the parent to apply it.
+    pub fn add_subsurface(
+        &mut self,
+        parent: &Window,
+        rect: (i32, i32, i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<Subsurface> {
+        let surface = self.create_surface();
+        self.attach_subsurface(surface, parent, rect, rgb)
+    }
+
+    /// Makes `surface`, created earlier, an opaque subsurface of `rgb` of
+    /// `parent`, as `add_subsurface` does.
+    pub fn attach_subsurface(
+        &mut self,
+        surface: wl_surface::WlSurface,
+        parent: &Window,
+        rect: (i32, i32, i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<Subsurface> {
+        let qh = self.queue.handle();
+        let (x, y, width, height) = rect;
+        let subsurface =
+            self.globals
+                .subcompositor
+                .get_subsurface(&surface, &parent.surface, &qh, ());
+        subsurface.set_position(x, y);
+        let buffer = self.buffer(width, height, Fill::Opaque(rgb))?;
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, width, height);
+        surface.commit();
+        parent.surface.commit();
+        self.roundtrip()?;
+        Ok(Subsurface {
+            _surface: surface,
+            _subsurface: subsurface,
+        })
     }
 
     /// Asks for a frame callback of `window` and commits it.
@@ -512,6 +604,14 @@ impl Client {
         window.surface.commit();
         self.connection.flush()?;
         Ok(())
+    }
+
+    /// Destroys the toplevel and its surface.
+    pub fn destroy_window(&mut self, window: Window) -> anyhow::Result<()> {
+        window.toplevel.destroy();
+        window.xdg_surface.destroy();
+        window.surface.destroy();
+        self.roundtrip()
     }
 
     /// Attaches no buffer to the toplevel any more.
@@ -862,6 +962,21 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
                     .unwrap_or_default();
                 ShellEvent::PrimaryOutput(name)
             }
+            hearth_shell_v1::Event::OutputLevel { output, level } => ShellEvent::OutputLevel {
+                output: output
+                    .data::<usize>()
+                    .and_then(|index| state.outputs.get(*index))
+                    .map(|info| info.name.clone())
+                    .unwrap_or_default(),
+                level,
+            },
+            hearth_shell_v1::Event::RetainedFrame { output } => ShellEvent::RetainedFrame(
+                output
+                    .data::<usize>()
+                    .and_then(|index| state.outputs.get(*index))
+                    .map(|info| info.name.clone())
+                    .unwrap_or_default(),
+            ),
             hearth_shell_v1::Event::ButtonLabels {
                 labels: WEnum::Value(labels),
             } => ShellEvent::ButtonLabels(labels),
@@ -914,6 +1029,8 @@ macro_rules! ignore_events {
 
 ignore_events!(
     wl_compositor::WlCompositor,
+    wl_subcompositor::WlSubcompositor,
+    wl_subsurface::WlSubsurface,
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,

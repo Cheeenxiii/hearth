@@ -1,11 +1,10 @@
 //! The scene the compositor is expected to draw, computed independently of
-//! its code: the compositor's image in logical space, then its placement on
-//! the physical panel for each panel orientation.
+//! its code: the design system's `bgBase` for the compositor's image, and
+//! the placement of a picture on the physical panel for each panel
+//! orientation.
 
-/// The backdrop as captured: `scene::BACKDROP` in 8-bit RGBA.
-pub const BACKDROP: [u8; 4] = [16, 19, 24, 255];
-/// The ember mark as captured: `scene::EMBER` in 8-bit RGBA.
-pub const EMBER: [u8; 4] = [232, 162, 58, 255];
+/// The compositor's image as captured: `bgBase` (`#14110f`) in 8-bit RGBA.
+pub const BG_BASE: [u8; 4] = [0x14, 0x11, 0x0f, 255];
 
 /// The opaque capture of a pixel painted with `rgb`.
 pub fn opaque(rgb: [u8; 3]) -> [u8; 4] {
@@ -110,34 +109,10 @@ impl Rect {
     }
 }
 
-/// The ember mark in logical coordinates: a fifth of the width, centred,
-/// three quarters down.
-pub fn ember(logical: (u32, u32)) -> Rect {
-    let (w, h) = logical;
-    let ember_w = (w / 5).max(1);
-    let ember_h = (h / 60).max(2);
-    Rect {
-        x: (w - ember_w) / 2,
-        y: h * 3 / 4 - ember_h / 2,
-        w: ember_w,
-        h: ember_h,
-    }
-}
-
 /// Expected colour of every physical pixel of a panel showing only the
 /// compositor's image.
-pub fn compositor_image(
-    mode: (u32, u32),
-    orientation: Orientation,
-) -> impl Fn(u32, u32) -> [u8; 4] {
-    let ember = orientation.to_panel(ember(orientation.logical_size(mode)), mode);
-    move |x, y| {
-        if ember.contains(x, y) {
-            EMBER
-        } else {
-            BACKDROP
-        }
-    }
+pub fn compositor_image(_x: u32, _y: u32) -> [u8; 4] {
+    BG_BASE
 }
 
 #[cfg(test)]
@@ -145,28 +120,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deck_ember_lies_along_the_left_edge_of_the_panel() {
+    fn deck_panel_turns_a_picture_a_quarter_counter_clockwise() {
         let mode = (800, 1280);
         let orientation = Orientation::RightSideUp;
-        let ember = orientation.to_panel(ember(orientation.logical_size(mode)), mode);
+        let logical = orientation.logical_size(mode);
+        assert_eq!(logical, (1280, 800));
+        let picture = Rect {
+            x: 100,
+            y: 0,
+            w: 200,
+            h: 50,
+        };
         assert_eq!(
-            ember,
+            orientation.to_panel(picture, mode),
             Rect {
-                x: 193,
-                y: 512,
-                w: 13,
-                h: 256
+                x: 750,
+                y: 100,
+                w: 50,
+                h: 200
             }
         );
     }
 
     #[test]
-    fn every_orientation_keeps_the_ember_on_the_panel() {
+    fn every_orientation_keeps_a_picture_on_the_panel() {
+        let mode = (800, 1280);
         for orientation in Orientation::ALL {
-            let mode = (800, 1280);
-            let ember = orientation.to_panel(ember(orientation.logical_size(mode)), mode);
+            let (w, h) = orientation.logical_size(mode);
+            let corner = Rect {
+                x: w - 10,
+                y: h - 20,
+                w: 10,
+                h: 20,
+            };
+            let panel = orientation.to_panel(corner, mode);
             assert!(
-                ember.x + ember.w <= mode.0 && ember.y + ember.h <= mode.1,
+                panel.x + panel.w <= mode.0 && panel.y + panel.h <= mode.1,
                 "{orientation:?}"
             );
         }

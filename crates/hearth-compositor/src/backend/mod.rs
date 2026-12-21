@@ -11,8 +11,11 @@ pub mod headless;
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::output::Output;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Point};
 
 use crate::layout::Layer;
+use crate::retained::ToplevelId;
 use crate::state::{FrameId, Hearth};
 
 pub enum Backend {
@@ -44,6 +47,42 @@ impl Backend {
         match self {
             Backend::Drm(drm) => drm.render(hearth, output, frame, layers),
             Backend::Headless(headless) => headless.render(hearth, output, frame, layers),
+        }
+    }
+
+    /// Replaces the snapshot of toplevel `id` with the textures of the
+    /// surface tree of `root`, with the root surface at `origin` in the
+    /// frame.
+    pub fn snapshot(&mut self, id: ToplevelId, root: &WlSurface, origin: Point<i32, Logical>) {
+        match self {
+            Backend::Drm(drm) => drm.snapshot(id, root, origin),
+            Backend::Headless(headless) => headless.snapshot(id, root, origin),
+        }
+    }
+
+    /// Whether the backend holds a snapshot of toplevel `id`. It stops
+    /// holding all of them when its renderer is lost.
+    pub fn holds_snapshot(&self, id: ToplevelId) -> bool {
+        match self {
+            Backend::Drm(drm) => drm.holds_snapshot(id),
+            Backend::Headless(headless) => headless.holds_snapshot(id),
+        }
+    }
+
+    /// Drops the snapshots of the toplevels for which `wanted` is false.
+    pub fn retain_snapshots(&mut self, wanted: impl Fn(ToplevelId) -> bool) {
+        match self {
+            Backend::Drm(drm) => drm.retain_snapshots(wanted),
+            Backend::Headless(headless) => headless.retain_snapshots(wanted),
+        }
+    }
+
+    /// Turns `output` on or off. The core renders no frame for an output
+    /// that is off.
+    pub fn set_output_power(&mut self, output: &Output, on: bool) -> anyhow::Result<()> {
+        match self {
+            Backend::Drm(drm) => drm.set_output_power(output, on),
+            Backend::Headless(_) => Ok(()),
         }
     }
 

@@ -8,9 +8,11 @@ mod focus;
 mod foreground;
 mod harness;
 mod inputplumber;
+mod output_levels;
 mod primary;
 mod protocol_errors;
 mod protocols;
+mod retained_frames;
 mod roles;
 mod scenario;
 mod screens;
@@ -46,7 +48,7 @@ fn single_output(name: &str, mode: (u32, u32), orientation: Orientation) -> anyh
         mode.0,
         mode.1
     );
-    frame.check(expected::compositor_image(mode, orientation))
+    frame.check(expected::compositor_image)
 }
 
 #[test]
@@ -55,9 +57,43 @@ fn deck_panel_is_rotated_before_the_first_frame() -> anyhow::Result<()> {
 }
 
 #[test]
-fn every_panel_orientation_shows_the_image_upright() -> anyhow::Result<()> {
+fn every_panel_orientation_is_announced_before_the_first_frame() -> anyhow::Result<()> {
     for orientation in Orientation::ALL {
         single_output("eDP-1", (800, 1280), orientation)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_client_is_upright_on_every_panel_orientation() -> anyhow::Result<()> {
+    const HOME: [u8; 3] = [40, 120, 200];
+    const MARK: [u8; 3] = [230, 160, 60];
+    let mode = (800, 1280);
+    for orientation in Orientation::ALL {
+        let spec = format!("eDP-1:{}x{}:{}", mode.0, mode.1, orientation.spelling());
+        let compositor = Compositor::start(&[&spec])?;
+        compositor.wait_first_frame("eDP-1")?;
+        let mut client = Client::connect(compositor.runtime_dir())?;
+        client.bind_shell()?;
+        let window = client.show(WindowSpec::opaque(HOME).role(Role::Home))?;
+        let (width, _) = orientation.logical_size(mode);
+        let mark = expected::Rect {
+            x: width / 2,
+            y: 0,
+            w: width / 4,
+            h: 80,
+        };
+        client.add_subsurface(
+            &window,
+            (mark.x as i32, mark.y as i32, mark.w as i32, mark.h as i32),
+            MARK,
+        )?;
+        let on_panel = orientation.to_panel(mark, mode);
+        compositor
+            .capture_until("eDP-1", |f| {
+                f.pixel(on_panel.x, on_panel.y) == expected::opaque(MARK)
+            })?
+            .check(|x, y| expected::opaque(if on_panel.contains(x, y) { MARK } else { HOME }))?;
     }
     Ok(())
 }
@@ -79,16 +115,10 @@ fn dual_output() -> anyhow::Result<()> {
     ensure!(compositor.wait_first_frame("HDMI-A-1")? == (1920, 1080));
     compositor
         .capture("eDP-1")?
-        .check(expected::compositor_image(
-            (800, 1280),
-            Orientation::RightSideUp,
-        ))?;
+        .check(expected::compositor_image)?;
     compositor
         .capture("HDMI-A-1")?
-        .check(expected::compositor_image(
-            (1920, 1080),
-            Orientation::Normal,
-        ))
+        .check(expected::compositor_image)
 }
 
 #[test]
@@ -99,10 +129,7 @@ fn hotplug() -> anyhow::Result<()> {
     ensure!(compositor.wait_first_frame("HDMI-A-1")? == (1920, 1080));
     compositor
         .capture("HDMI-A-1")?
-        .check(expected::compositor_image(
-            (1920, 1080),
-            Orientation::Normal,
-        ))?;
+        .check(expected::compositor_image)?;
     let reply = compositor.control("connect HDMI-A-1:1280x720")?;
     ensure!(
         reply.starts_with("error "),
@@ -121,7 +148,7 @@ fn hot_unplug() -> anyhow::Result<()> {
     compositor.check_alive()?;
     compositor
         .capture("DP-1")?
-        .check(expected::compositor_image((1280, 720), Orientation::Normal))?;
+        .check(expected::compositor_image)?;
     let reply = compositor.control("capture HDMI-A-1 /dev/null")?;
     ensure!(
         reply.starts_with("error "),
@@ -139,7 +166,7 @@ fn hot_unplug() -> anyhow::Result<()> {
     compositor.wait_nth_first_frame("DP-1", 2)?;
     compositor
         .capture("DP-1")?
-        .check(expected::compositor_image((1280, 720), Orientation::Normal))
+        .check(expected::compositor_image)
 }
 
 #[test]
@@ -289,11 +316,8 @@ fn fullscreen_client_covers_the_rotated_panel() -> anyhow::Result<()> {
     ensure!((frame.width, frame.height) == (800, 1280));
     frame.check(|_, _| expected)?;
 
-    drop(client);
+    client.destroy_window(window)?;
     compositor
-        .capture_until("eDP-1", |f| f.pixel(0, 0) == expected::BACKDROP)?
-        .check(expected::compositor_image(
-            (800, 1280),
-            Orientation::RightSideUp,
-        ))
+        .capture_until("eDP-1", |f| f.pixel(0, 0) == expected::BG_BASE)?
+        .check(expected::compositor_image)
 }

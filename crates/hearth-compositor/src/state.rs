@@ -31,7 +31,9 @@ use crate::backend::{Backend, RenderOutcome};
 use crate::input::inputplumber::InputPlumber;
 use crate::input::{ButtonLabels, ControllerEvent, ControllerFocus, UiAction};
 use crate::layout::Layer;
+use crate::output_level::{OutputLevel, RESTORE_FADE};
 use crate::protocols::hearth_shell::hearth_shell_v1::HearthShellV1;
+use crate::retained::{RetainedFrame, ToplevelId};
 use crate::scene::CompositorImage;
 use crate::service::Service;
 use crate::stage::Stage;
@@ -97,6 +99,11 @@ pub struct Hearth {
     /// shell: what the shell was told last, or is told on bind.
     pub button_labels: ButtonLabels,
     pub inputplumber: InputPlumber,
+    /// The last frame of the home toplevel of each output, shown after the
+    /// shell's client disconnected (ADR 0017); at most one per output.
+    pub retained_frames: Vec<RetainedFrame>,
+    last_toplevel: ToplevelId,
+    last_mapping: u64,
     game_disconnects: Sender<String>,
     outputs: Vec<OutputEntry>,
     /// The output the shell chose with `set_primary_output`; always a
@@ -120,6 +127,13 @@ struct OutputEntry {
     stalled_since: Option<Instant>,
     failures: u32,
     first_frame_shown: bool,
+    level: OutputLevel,
+    /// Ends the running level fade when its time is up.
+    level_timer: Option<RegistrationToken>,
+    /// The black frame rendered at the end of a fade to 0; once it is on
+    /// screen, the next redraw that finds nothing to draw turns the output
+    /// off.
+    black_frame: Option<FrameId>,
 }
 
 impl OutputEntry {
@@ -244,6 +258,9 @@ impl Hearth {
             shell_pressed: HashMap::new(),
             button_labels: ButtonLabels::Position,
             inputplumber,
+            retained_frames: Vec::new(),
+            last_mapping: 0,
+            last_toplevel: ToplevelId::default(),
             game_disconnects,
             outputs: Vec::new(),
             primary_choice: None,
@@ -314,6 +331,9 @@ impl Hearth {
             stalled_since: None,
             failures: 0,
             first_frame_shown: false,
+            level: OutputLevel::new(Instant::now()),
+            level_timer: None,
+            black_frame: None,
         });
         self.primary_maybe_changed(primary.as_ref());
     }
@@ -330,6 +350,10 @@ impl Hearth {
         }
         let entry = self.outputs.remove(index);
         tracing::info!(output = output.name(), "output disconnected");
+        if let Some(timer) = entry.level_timer {
+            self.loop_handle.remove(timer);
+        }
+        self.end_retained_frame_on(output);
         self.space.unmap_output(output);
         self.display_handle
             .disable_global::<State>(entry.global.clone());
@@ -415,8 +439,9 @@ impl Hearth {
         }
     }
 
+    /// Asks for a frame of `output`; an output that is off shows none.
     pub fn queue_redraw(&mut self, output: &Output) {
-        let Some(entry) = self.entry_mut(output) else {
+        let Some(entry) = self.entry_mut(output).filter(|e| e.level.is_on()) else {
             return;
         };
         entry.redraw = match entry.redraw {
@@ -454,6 +479,7 @@ impl Hearth {
         if presented {
             entry.stalled_since = None;
         }
+        let black_shown = presented && entry.black_frame.take() == Some(frame);
         if presented && !entry.first_frame_shown {
             entry.first_frame_shown = true;
             let size = logical_size(&entry.output);
@@ -464,7 +490,7 @@ impl Hearth {
             );
         }
         entry.redraw = Redraw::Idle;
-        if queued {
+        if queued || black_shown {
             self.queue_redraw(output);
         }
         self.check_ready();
@@ -534,10 +560,11 @@ impl Hearth {
         }
     }
 
-    /// Signals readiness once the socket listens and every output shows its
-    /// first frame.
+    /// Signals readiness once the socket listens and every output that is on
+    /// shows its first frame.
     fn check_ready(&mut self) {
-        if !self.listening || !self.outputs.iter().all(|e| e.first_frame_shown) {
+        let shown = |e: &OutputEntry| e.first_frame_shown || !e.level.is_on();
+        if !self.listening || !self.outputs.iter().all(shown) {
             return;
         }
         if self.outputs.is_empty() && !self.service.is_ready() {
@@ -562,6 +589,155 @@ impl Hearth {
         self.service.stopping();
     }
 
+    /// An id no toplevel had before.
+    pub fn next_toplevel_id(&mut self) -> ToplevelId {
+        self.last_toplevel = self.last_toplevel.next();
+        self.last_toplevel
+    }
+
+    /// A position in the sequence of mappings that no toplevel had before.
+    pub fn next_mapping(&mut self) -> u64 {
+        self.last_mapping += 1;
+        self.last_mapping
+    }
+
+    /// Whether `output` is on; outputs are turned off at level 0.
+    pub fn output_is_on(&self, output: &Output) -> bool {
+        self.entry(output).is_some_and(|e| e.level.is_on())
+    }
+
+    /// The level `output` shows now.
+    pub fn output_level(&self, output: &Output) -> f32 {
+        self.entry(output)
+            .map_or(1.0, |e| e.level.value(Instant::now()))
+    }
+
+    /// The outputs whose level is not settled at 1, with the level each is
+    /// at or fading to.
+    pub fn unsettled_levels(&self) -> impl Iterator<Item = (&Output, f32)> {
+        let now = Instant::now();
+        self.outputs
+            .iter()
+            .filter(move |e| !e.level.is_normal(now))
+            .map(|e| (&e.output, e.level.target()))
+    }
+
+    /// The level `output` is at or fading to, unless it is settled at 1.
+    pub fn unsettled_level(&self, output: &Output) -> Option<f32> {
+        self.unsettled_levels()
+            .find(|(candidate, _)| *candidate == output)
+            .map(|(_, level)| level)
+    }
+
+    /// Starts a fade of `output` to `level`; the output is on.
+    fn start_output_fade(&mut self, output: &Output, level: f32, duration: Duration) {
+        let Some(entry) = self.entry_mut(output) else {
+            return;
+        };
+        entry.level.fade_to(level, duration, Instant::now());
+        entry.black_frame = None;
+        if let Some(previous) = entry.level_timer.take() {
+            self.loop_handle.remove(previous);
+        }
+        let ended = output.clone();
+        let timer =
+            self.loop_handle
+                .insert_source(Timer::from_duration(duration), move |_, _, state| {
+                    state.hearth.output_fade_ended(&ended);
+                    TimeoutAction::Drop
+                });
+        match timer {
+            Ok(token) => {
+                if let Some(entry) = self.entry_mut(output) {
+                    entry.level_timer = Some(token);
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "cannot time a level fade; ending it now");
+                self.output_fade_ended(output);
+            }
+        }
+        self.queue_redraw(output);
+    }
+
+    /// Whether `output` is off while a fade to `level` asks for a picture,
+    /// so it must be turned on before the fade starts.
+    fn output_needs_power_on(&self, output: &Output, level: f32) -> bool {
+        self.entry(output)
+            .is_some_and(|e| e.level.needs_power_on(level))
+    }
+
+    /// Records that the fade of `output` has ended and queues a redraw. A
+    /// level above 0 is reported once the output is on; 0 is reported once
+    /// it is off.
+    fn output_fade_ended(&mut self, output: &Output) {
+        let Some(entry) = self.entry_mut(output) else {
+            return;
+        };
+        entry.level_timer = None;
+        entry.level.end_fade();
+        let level = entry.level.target();
+        let reported = (level > 0.0) == entry.level.is_on();
+        tracing::info!(output = output.name(), level, "output level reached");
+        if reported {
+            shell_protocol::send_output_level(self, output, level);
+        }
+        self.queue_redraw(output);
+    }
+
+    /// Records that `output` was turned on for a fade.
+    fn output_turned_on(&mut self, output: &Output) {
+        if let Some(entry) = self.entry_mut(output) {
+            entry.level.set_on(true);
+            tracing::info!(output = output.name(), "output on");
+        }
+        self.queue_redraw(output);
+    }
+
+    /// Records that `output` was turned off: it shows no frame, and no
+    /// frame is outstanding, until it is turned on.
+    fn output_turned_off(&mut self, output: &Output) {
+        let Some(entry) = self.entry_mut(output) else {
+            return;
+        };
+        entry.level.set_on(false);
+        entry.redraw = Redraw::Idle;
+        entry.stalled_since = None;
+        entry.failures = 0;
+        entry.black_frame = None;
+        tracing::info!(output = output.name(), "output off");
+        shell_protocol::send_output_level(self, output, 0.0);
+        self.check_ready();
+    }
+
+    /// Records that `output` could not be turned off: it stays on showing
+    /// black, which is the level the shell is told.
+    fn output_stays_on_black(&mut self, output: &Output) {
+        if let Some(entry) = self.entry_mut(output) {
+            entry.level.turn_off_failed();
+        }
+        shell_protocol::send_output_level(self, output, 0.0);
+    }
+
+    /// Whether `output` is on, at the end of a fade to 0.
+    fn output_awaits_off(&self, output: &Output) -> bool {
+        self.entry(output).is_some_and(|e| e.level.awaits_off())
+    }
+
+    /// Redraws the outputs whose level still moves.
+    fn queue_redraw_fading_outputs(&mut self) {
+        let now = Instant::now();
+        let fading: Vec<Output> = self
+            .outputs
+            .iter()
+            .filter(|e| e.level.is_fading(now))
+            .map(|e| e.output.clone())
+            .collect();
+        for output in &fading {
+            self.queue_redraw(output);
+        }
+    }
+
     fn layout_width(&self) -> i32 {
         self.outputs.iter().map(|e| logical_size(&e.output).w).sum()
     }
@@ -576,6 +752,55 @@ impl Hearth {
 }
 
 impl State {
+    /// Fades `output` to `level` in `duration`, turning it on first when it
+    /// is off. An output that cannot be turned on starts no fade.
+    pub fn set_output_level(&mut self, output: &Output, level: f32, duration: Duration) {
+        if self.hearth.output_needs_power_on(output, level) {
+            match self.backend.set_output_power(output, true) {
+                Ok(()) => self.hearth.output_turned_on(output),
+                Err(error) => {
+                    tracing::error!(
+                        output = output.name(),
+                        "cannot turn the output on: {error:#}"
+                    );
+                    return;
+                }
+            }
+        }
+        self.hearth.start_output_fade(output, level, duration);
+    }
+
+    /// Returns every output to level 1, as the shell object is destroyed.
+    pub fn restore_output_levels(&mut self) {
+        let unsettled: Vec<Output> = self
+            .hearth
+            .unsettled_levels()
+            .map(|(output, _)| output.clone())
+            .collect();
+        for output in &unsettled {
+            self.set_output_level(output, 1.0, RESTORE_FADE);
+        }
+    }
+
+    /// Turns `output` off, once its last frame has shown black; whether it
+    /// is off now.
+    fn turn_off_output(&mut self, output: &Output) -> bool {
+        match self.backend.set_output_power(output, false) {
+            Ok(()) => {
+                self.hearth.output_turned_off(output);
+                true
+            }
+            Err(error) => {
+                tracing::error!(
+                    output = output.name(),
+                    "cannot turn the output off: {error:#}"
+                );
+                self.hearth.output_stays_on_black(output);
+                false
+            }
+        }
+    }
+
     fn redraw_queued_outputs(&mut self) {
         self.hearth.redraw_scheduled = false;
         let queued: Vec<Output> = self
@@ -589,10 +814,17 @@ impl State {
             let Some(frame) = self.hearth.entry_mut(&output).map(OutputEntry::next_frame) else {
                 continue;
             };
+            let black = self.hearth.output_awaits_off(&output);
             let layers = self.hearth.output_layers(&output);
             let outcome = self
                 .backend
                 .render(&mut self.hearth, &output, frame, &layers);
+            if black
+                && matches!(outcome, Ok(RenderOutcome::NoDamage))
+                && self.turn_off_output(&output)
+            {
+                continue;
+            }
             let Some(entry) = self.hearth.entry_mut(&output) else {
                 continue;
             };
@@ -606,6 +838,9 @@ impl State {
                 Ok(RenderOutcome::Submitted) => {
                     entry.rendered(frame);
                     entry.stalled_since.get_or_insert_with(Instant::now);
+                    if black {
+                        entry.black_frame = Some(frame);
+                    }
                 }
                 Ok(RenderOutcome::NoDamage) => {
                     entry.rendered(frame);
@@ -623,6 +858,7 @@ impl State {
         if self.hearth.stage.is_animating(Instant::now()) {
             self.hearth.queue_redraw_all();
         }
+        self.hearth.queue_redraw_fading_outputs();
     }
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
@@ -634,6 +870,12 @@ impl State {
             let focus = self.hearth.keyboard_focus.clone();
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
+        let backend = &self.backend;
+        self.hearth
+            .retain_frames_held(|id| backend.holds_snapshot(id));
+        let hearth = &self.hearth;
+        self.backend
+            .retain_snapshots(|id| hearth.wants_snapshot(id));
         if let Err(error) = self.hearth.display_handle.flush_clients() {
             tracing::warn!(%error, "cannot flush clients");
         }

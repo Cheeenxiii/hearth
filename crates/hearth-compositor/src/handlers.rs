@@ -59,6 +59,7 @@ impl CompositorHandler for State {
             root = parent;
         }
         self.hearth.toplevel_committed(&root);
+        self.snapshot_home(&root);
     }
 }
 
@@ -108,6 +109,7 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.retain_frame_of_gone_client(surface.wl_surface());
         self.hearth.remove_toplevel(&surface);
     }
 

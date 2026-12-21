@@ -68,6 +68,9 @@ pub enum SystemKey {
     VolumeUp,
     VolumeDown,
     Power,
+    Mute,
+    BrightnessUp,
+    BrightnessDown,
 }
 
 impl SystemKey {
@@ -79,6 +82,9 @@ impl SystemKey {
             Keysym::XF86_AudioRaiseVolume => Some(SystemKey::VolumeUp),
             Keysym::XF86_AudioLowerVolume => Some(SystemKey::VolumeDown),
             Keysym::XF86_PowerOff => Some(SystemKey::Power),
+            Keysym::XF86_AudioMute => Some(SystemKey::Mute),
+            Keysym::XF86_MonBrightnessUp => Some(SystemKey::BrightnessUp),
+            Keysym::XF86_MonBrightnessDown => Some(SystemKey::BrightnessDown),
             _ => None,
         }
     }
@@ -150,11 +156,14 @@ mod tests {
     }
 
     #[test]
-    fn media_and_power_keys_are_system_keys() {
+    fn media_brightness_and_power_keys_are_system_keys() {
         let keys = [
             (Keysym::XF86_AudioRaiseVolume, SystemKey::VolumeUp),
             (Keysym::XF86_AudioLowerVolume, SystemKey::VolumeDown),
             (Keysym::XF86_PowerOff, SystemKey::Power),
+            (Keysym::XF86_AudioMute, SystemKey::Mute),
+            (Keysym::XF86_MonBrightnessUp, SystemKey::BrightnessUp),
+            (Keysym::XF86_MonBrightnessDown, SystemKey::BrightnessDown),
         ];
         for (keysym, key) in keys {
             assert_eq!(SystemKey::from_keysym(keysym), Some(key));
@@ -168,7 +177,8 @@ mod tests {
             Keysym::Escape,
             Keysym::a,
             Keysym::Super_L,
-            Keysym::XF86_AudioMute,
+            Keysym::XF86_AudioMicMute,
+            Keysym::XF86_KbdBrightnessUp,
         ] {
             assert_eq!(SystemKey::from_keysym(keysym), None, "{keysym:?}");
         }

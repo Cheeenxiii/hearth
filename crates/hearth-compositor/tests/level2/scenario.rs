@@ -21,6 +21,9 @@ pub const GAME_ENGINE: &str = "org.hearth";
 /// Length of the cross-fade between two foregrounds.
 pub const TRANSITION: Duration = Duration::from_millis(250);
 
+/// Length of the dimming fade when an overlay appears or goes.
+pub const DIM_FADE: Duration = Duration::from_millis(150);
+
 /// Opacity of the dimming layer under an overlay.
 pub const OVERLAY_DIM: f32 = 0.6;
 

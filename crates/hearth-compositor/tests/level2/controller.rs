@@ -7,10 +7,12 @@ use anyhow::ensure;
 use tempfile::TempDir;
 
 use crate::client::{Action, ButtonLabels, ShellEvent, SystemKey, WindowSpec};
+use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::inputplumber::{FakeInputPlumber, SystemBus};
 use crate::scenario::{
-    GAME_A, connect_game, foreground_game, return_home, show_home, show_overlay, start_shell,
+    DIM_FADE, GAME_A, capture_centre, connect_game, foreground_game, return_home, show_home,
+    show_overlay, start_shell,
 };
 
 /// `InterceptMode` while the shell has focus: only the gamepad reaches
@@ -441,4 +443,39 @@ fn a_controller_of_unknown_labels_keeps_position_glyphs() -> anyhow::Result<()> 
         shell.state.shell_events
     );
     Ok(())
+}
+
+#[test]
+fn an_overlay_withdrawn_with_the_shell_gives_the_controller_back_to_the_game() -> anyhow::Result<()>
+{
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    show_overlay(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+
+    drop(shell);
+    rig.wait_mode(GAME_MODE)
+}
+
+#[test]
+fn an_overlay_is_withdrawn_when_a_connected_shell_destroys_its_object() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    show_overlay(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+
+    shell.destroy_shell()?;
+    rig.wait_mode(GAME_MODE)?;
+    std::thread::sleep(DIM_FADE);
+    capture_centre(&rig.compositor, "HDMI-A-1", opaque(GAME_A), 0)?;
+    game.client
+        .wait_toplevel(&window, "the game to be activated", |t| t.is_activated())
 }

@@ -1,6 +1,7 @@
 //! `hearth_shell_v1`: roles, foreground control and input for the shell.
 
 use std::cell::Cell;
+use std::time::Duration;
 
 use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::output::Output;
@@ -72,6 +73,12 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
             send_primary_output_to(&shell, primary);
         }
         shell.button_labels(protocol_labels(state.hearth.button_labels));
+        for (output, level) in state.hearth.unsettled_levels() {
+            send_output_level_to(&shell, output, level);
+        }
+        for output in state.hearth.retained_outputs() {
+            send_retained_frame_to(&shell, output);
+        }
         let games: Vec<String> = state.hearth.mapped_games().map(str::to_owned).collect();
         for instance_id in games {
             shell.game_mapped(instance_id);
@@ -119,6 +126,25 @@ impl Dispatch<HearthShellV1, ()> for State {
                 let output = output.as_ref().and_then(Output::from_resource);
                 state.hearth.choose_primary_output(output);
             }
+            hearth_shell_v1::Request::SetOutputLevel {
+                output,
+                level,
+                duration,
+            } => {
+                if let Some(output) = Output::from_resource(&output) {
+                    tracing::info!(
+                        output = output.name(),
+                        level,
+                        duration,
+                        "output level requested"
+                    );
+                    state.set_output_level(
+                        &output,
+                        level as f32,
+                        Duration::from_millis(u64::from(duration)),
+                    );
+                }
+            }
         }
     }
 
@@ -132,6 +158,8 @@ impl Dispatch<HearthShellV1, ()> for State {
             tracing::info!("shell gone");
             state.hearth.shell = None;
             state.hearth.shell_pressed.clear();
+            state.restore_output_levels();
+            state.hearth.arrange();
         }
     }
 }
@@ -190,14 +218,50 @@ pub fn send_primary_output(hearth: &Hearth) {
     }
 }
 
-/// Sends `primary_output` for a `wl_output` the shell has just bound, when
-/// it is the primary output's.
+/// Sends what the shell is told of an output on bind, for a `wl_output` it
+/// has just bound: `primary_output`, `output_level` and `retained_frame`,
+/// each when it applies to the output.
 pub fn output_bound(hearth: &Hearth, output: &Output, wl_output: &WlOutput) {
-    if let Some(shell) = &hearth.shell
-        && hearth.primary_output() == Some(output)
-        && shell.id().same_client_as(&wl_output.id())
-    {
+    let Some(shell) = &hearth.shell else {
+        return;
+    };
+    if !shell.id().same_client_as(&wl_output.id()) {
+        return;
+    }
+    if hearth.primary_output() == Some(output) {
         shell.primary_output(wl_output);
+    }
+    if let Some(level) = hearth.unsettled_level(output) {
+        shell.output_level(wl_output, f64::from(level));
+    }
+    if hearth.holds_retained_frame(output) {
+        shell.retained_frame(wl_output);
+    }
+}
+
+/// Sends `output_level` with every `wl_output` the shell bound for
+/// `output`.
+pub fn send_output_level(hearth: &Hearth, output: &Output, level: f32) {
+    if let Some(shell) = &hearth.shell {
+        send_output_level_to(shell, output, level);
+    }
+}
+
+fn send_output_level_to(shell: &HearthShellV1, output: &Output, level: f32) {
+    let Some(client) = shell.client() else {
+        return;
+    };
+    for wl_output in output.client_outputs(&client) {
+        shell.output_level(&wl_output, f64::from(level));
+    }
+}
+
+fn send_retained_frame_to(shell: &HearthShellV1, output: &Output) {
+    let Some(client) = shell.client() else {
+        return;
+    };
+    for wl_output in output.client_outputs(&client) {
+        shell.retained_frame(&wl_output);
     }
 }
 
@@ -242,6 +306,9 @@ pub fn send_input(hearth: &Hearth, input: ShellInput) {
                 SystemKey::VolumeUp => hearth_shell_v1::SystemKey::VolumeUp,
                 SystemKey::VolumeDown => hearth_shell_v1::SystemKey::VolumeDown,
                 SystemKey::Power => hearth_shell_v1::SystemKey::Power,
+                SystemKey::Mute => hearth_shell_v1::SystemKey::Mute,
+                SystemKey::BrightnessUp => hearth_shell_v1::SystemKey::BrightnessUp,
+                SystemKey::BrightnessDown => hearth_shell_v1::SystemKey::BrightnessDown,
             };
             shell.system_key(key, state(pressed), time_ms);
         }

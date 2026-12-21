@@ -52,6 +52,7 @@ impl Input {
             QUICK_EVENT => UiAction::Quick,
             "ui_volume_up" => return Some(Input::SystemKey(SystemKey::VolumeUp)),
             "ui_volume_down" => return Some(Input::SystemKey(SystemKey::VolumeDown)),
+            "ui_volume_mute" => return Some(Input::SystemKey(SystemKey::Mute)),
             _ => return None,
         };
         Some(Input::Action(action))
@@ -245,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn volume_events_are_system_keys() {
+    fn volume_and_mute_events_are_system_keys() {
         let mut decoder = Decoder::default();
         assert_eq!(
             decoder.decode("pad", "ui_volume_up", 1.0, 7),
@@ -263,6 +264,14 @@ mod tests {
                 time_ms: 7
             }]
         );
+        assert_eq!(
+            decoder.decode("pad", "ui_volume_mute", 1.0, 7),
+            [ShellInput::SystemKey {
+                key: SystemKey::Mute,
+                pressed: true,
+                time_ms: 7
+            }]
+        );
     }
 
     #[test]
@@ -272,7 +281,6 @@ mod tests {
             "ui_l3",
             "ui_r3",
             "ui_quick2",
-            "ui_volume_mute",
             "ui_osk",
             "ui_touch",
             "none",

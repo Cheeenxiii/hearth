@@ -12,6 +12,7 @@ use smithay::desktop::Window;
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Size};
 use smithay::wayland::security_context::SecurityContext;
@@ -20,6 +21,7 @@ use smithay::wayland::shell::xdg::ToplevelSurface;
 use crate::game_protocol;
 use crate::input::{ButtonLabels, ControllerFocus, ShellInput, UiAction, monotonic_ms};
 use crate::layout::{self, Entry, Layer, Role};
+use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
 use crate::stage::{Foreground, Request, TRANSITION};
 use crate::state::{Hearth, logical_size};
@@ -54,16 +56,25 @@ impl ClientKind {
 /// A toplevel and what the compositor knows about it.
 #[derive(Debug)]
 pub struct Toplevel {
+    pub id: ToplevelId,
     pub window: Window,
     pub kind: ClientKind,
     /// The output asked for with `xdg_toplevel.set_fullscreen`.
     pub requested_output: Option<Output>,
     pub mapped: bool,
+    /// Where the toplevel was last mapped in the sequence of all mappings;
+    /// 0 for one that never was.
+    pub mapping: u64,
 }
 
 impl Toplevel {
     pub fn surface(&self) -> Option<&WlSurface> {
         self.window.toplevel().map(ToplevelSurface::wl_surface)
+    }
+
+    /// Whether the client of the toplevel is still connected.
+    pub fn client_connected(&self) -> bool {
+        self.surface().is_some_and(|s| s.client().is_some())
     }
 }
 
@@ -76,11 +87,14 @@ pub struct Game {
 
 impl Hearth {
     pub fn add_toplevel(&mut self, surface: ToplevelSurface, kind: ClientKind) {
+        let id = self.next_toplevel_id();
         self.toplevels.push(Toplevel {
+            id,
             window: Window::new_wayland_window(surface),
             kind,
             requested_output: None,
             mapped: false,
+            mapping: 0,
         });
         self.arrange();
     }
@@ -128,16 +142,28 @@ impl Hearth {
         }
 
         let mapped = with_renderer_surface_state(root, |s| s.buffer().is_some()).unwrap_or(false);
-        let toplevel = &mut self.toplevels[index];
-        if toplevel.mapped != mapped {
-            toplevel.mapped = mapped;
-            if let (true, ClientKind::Game(instance_id)) = (mapped, toplevel.kind.clone()) {
+        if self.toplevels[index].mapped == mapped {
+            self.queue_redraw_showing(index);
+            return;
+        }
+        self.toplevels[index].mapped = mapped;
+        if mapped {
+            let kind = self.toplevels[index].kind.clone();
+            self.raise_mapped(index);
+            if let ClientKind::Game(instance_id) = kind {
                 self.game_toplevel_mapped(&instance_id);
             }
-            self.arrange();
-        } else {
-            self.queue_redraw_showing(index);
         }
+        self.arrange();
+    }
+
+    /// Puts the toplevel at `index`, which has just been mapped, above the
+    /// toplevels mapped before it.
+    fn raise_mapped(&mut self, index: usize) {
+        let mapping = self.next_mapping();
+        let mut toplevel = self.toplevels.remove(index);
+        toplevel.mapping = mapping;
+        self.toplevels.push(toplevel);
     }
 
     pub fn game_connected(&mut self, instance_id: &str) {
@@ -255,7 +281,7 @@ impl Hearth {
             .collect()
     }
 
-    fn role(&self, toplevel: &Toplevel) -> Role {
+    pub fn role(&self, toplevel: &Toplevel) -> Role {
         let Some(surface) = toplevel.surface() else {
             return Role::Hidden;
         };
@@ -284,7 +310,7 @@ impl Hearth {
             .unwrap_or(0)
     }
 
-    fn output_sizes(&self) -> Vec<Size<i32, Logical>> {
+    pub fn output_sizes(&self) -> Vec<Size<i32, Logical>> {
         self.layout_outputs().map(logical_size).collect()
     }
 
@@ -296,6 +322,7 @@ impl Hearth {
         let mut layers = layout::arrange(
             &self.output_sizes(),
             &self.entries(),
+            &self.retained_entries(),
             &self.stage,
             self.shell_bound(),
             Instant::now(),
@@ -310,6 +337,7 @@ impl Hearth {
     /// Applies the current roles, outputs and foreground: places every
     /// toplevel, configures it, and moves keyboard and controller focus.
     pub fn arrange(&mut self) {
+        self.end_replaced_retained_frames();
         let outputs: Vec<Output> = self.layout_outputs().cloned().collect();
         let sizes = self.output_sizes();
         let entries = self.entries();
@@ -490,7 +518,7 @@ impl Hearth {
             Layer::Window { window, alpha, .. } if *alpha > 0.0 => {
                 self.toplevels.get(*window).map(|t| &t.window)
             }
-            Layer::Window { .. } | Layer::Dim { .. } => None,
+            Layer::Window { .. } | Layer::Retained { .. } | Layer::Dim { .. } => None,
         })
     }
 
@@ -500,6 +528,7 @@ impl Hearth {
         let layers = layout::arrange(
             &self.output_sizes(),
             &self.entries(),
+            &self.retained_entries(),
             &self.stage,
             self.shell_bound(),
             Instant::now(),

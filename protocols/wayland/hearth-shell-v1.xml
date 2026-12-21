@@ -36,14 +36,33 @@
   <interface name="hearth_shell_v1" version="1">
     <description summary="shell control">
       Global singleton. On bind, the compositor sends primary_output,
-      button_labels, game_mapped for every mapped game, then foreground, so
-      that a shell restarted while a game runs recovers the current state.
+      button_labels, output_level for every output whose level is not settled
+      at 1, retained_frame for every output that holds one, game_mapped for
+      every mapped game, then foreground, so that a shell restarted while a
+      game runs recovers the current state. An output the shell binds after
+      the hearth_shell_v1 object is told its primary_output, output_level
+      and retained_frame when it binds it.
       The primary output choice is the shell's setting: the shell sends
       set_primary_output (null for the default) right after binding.
 
       While no hearth_shell_v1 object exists, the foreground is unchanged,
-      overlays and notices are withdrawn, and outputs whose foreground is
-      home show the compositor's own image.
+      every output is at level 1 (or fading back to it), and nothing of the
+      shell is shown but its retained frames (ADR 0015). Overlays and notices
+      are withdrawn when the shell goes: no overlay stays, nothing is dimmed,
+      and keyboard focus and controller input are those of a foreground with
+      no overlay.
+
+      When the shell's client disconnects, the compositor retains for each
+      output the last frame of the toplevel that had the home role there,
+      subsurfaces included, and keeps showing it. A client that destroys the
+      object but stays connected leaves no retained frame, whenever it
+      disconnects afterwards: an output where home was the foreground shows
+      the frame retained from an earlier shell if it holds one, else the
+      compositor's own image, a solid fill of the design system's bgBase
+      colour, as does any output without a retained frame. A retained frame
+      ends when a home toplevel of the next shell maps on its output, when
+      the output is disconnected, or when the GPU or its renderer is lost.
+      The compositor draws nothing else.
     </description>
 
     <enum name="error">
@@ -116,6 +135,52 @@
         Sent on bind and when the primary output changes: the output chosen
         with set_primary_output while it is connected, else the first
         connected output.
+      </description>
+      <arg name="output" type="object" interface="wl_output"/>
+    </event>
+
+    <request name="set_output_level">
+      <description summary="dim, turn off or turn on an output">
+        Fades the output's picture to level, from 1 (normal) to 0 (black),
+        in duration milliseconds. At 0 the output is turned off once the
+        fade ends; if the compositor cannot turn it off, the output stays on
+        showing black until the next request. A level above 0 turns it on
+        before the fade starts. A level outside 0..1 is clamped to that
+        range. The level lasts until the next request, until the output is
+        disconnected, or until this object is destroyed, which returns every
+        output to 1 in a fade of 250 ms. A request that comes during a fade
+        starts a new fade from the current level.
+      </description>
+      <arg name="output" type="object" interface="wl_output"/>
+      <arg name="level" type="fixed"/>
+      <arg name="duration" type="uint" summary="milliseconds"/>
+    </request>
+
+    <event name="output_level">
+      <description summary="an output reached a requested level">
+        Sent whenever a fade ends, whether the shell requested it with
+        set_output_level or the compositor started it to return an output to
+        level 1 after the shell object was destroyed, and on bind for every
+        output whose level is not settled at 1, with the level it has
+        reached or is fading to. A shell that binds during such a fade is
+        thus told the level twice. At level 0 the event is sent once the
+        output is off, or, if the compositor could not turn it off, once that
+        failed: the output then stays on showing black, and the compositor
+        tries again only on the next set_output_level.
+      </description>
+      <arg name="output" type="object" interface="wl_output"/>
+      <arg name="level" type="fixed"/>
+    </event>
+
+    <event name="retained_frame">
+      <description summary="the compositor holds a frame on this output">
+        Sent on bind for every output that holds a retained frame: the last
+        frame of the previous shell's home toplevel, which the compositor
+        shows until the frame ends (see the description of the interface).
+        The shell shows its boot scene only on outputs without one, so a
+        restart after a crash goes from the old frame to the new screen with
+        no wordmark in between. An output with no such event shows the
+        compositor's own image.
       </description>
       <arg name="output" type="object" interface="wl_output"/>
     </event>
@@ -205,6 +270,9 @@
       <entry name="volume_up" value="0"/>
       <entry name="volume_down" value="1"/>
       <entry name="power" value="2"/>
+      <entry name="mute" value="3"/>
+      <entry name="brightness_up" value="4"/>
+      <entry name="brightness_down" value="5"/>
     </enum>
 
     <event name="system_key">

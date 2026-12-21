@@ -6,8 +6,8 @@
 //! is configured, panel orientation included, before `Drm::new` returns,
 //! which is before the Wayland socket exists. Keyboards are read through
 //! libinput; pointers and touch screens are ignored, since Hearth never
-//! shows a cursor. System keys (volume, power) and Super are taken from the
-//! keyboard stream and sent to the shell.
+//! shows a cursor. System keys (volume, mute, brightness, power) and Super
+//! are taken from the keyboard stream and sent to the shell.
 
 mod gles;
 
@@ -36,7 +36,8 @@ use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags, connector, crtc};
 use smithay::reexports::input::Libinput;
 use smithay::reexports::rustix::fs::OFlags;
-use smithay::utils::{DeviceFd, SERIAL_COUNTER};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{DeviceFd, Logical, Point, SERIAL_COUNTER};
 use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::renderer::element::utils::select_dmabuf_feedback;
 use smithay::backend::renderer::element::{
@@ -53,7 +54,8 @@ use crate::backend::{Backend, RenderOutcome};
 use crate::input::{self, ShellInput, SystemKey, UiAction};
 use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
-use crate::scene::{self, BACKDROP, OutputRenderElements};
+use crate::retained::{Snapshots, ToplevelId};
+use crate::scene::{self, BG_BASE, OutputRenderElements};
 use crate::state::{FrameId, Hearth, State};
 
 /// Scan-out formats, in order of preference.
@@ -86,6 +88,9 @@ struct Gpu {
     surfaces: HashMap<crtc::Handle, Surface>,
     dmabuf_global: DmabufGlobal,
     notifier: RegistrationToken,
+    /// Snapshots of the shell's home toplevels, whose textures belong to
+    /// this renderer and go with it.
+    snapshots: Snapshots<GlesRenderer>,
 }
 
 /// A connector driven by a CRTC.
@@ -202,11 +207,12 @@ impl Drm {
             .values_mut()
             .find(|s| &s.output == output)
             .context("render requested for an unknown output")?;
-        let elements = scene::output_elements(&mut gpu.renderer, hearth, output, layers)?;
+        let elements =
+            scene::output_elements(&mut gpu.renderer, hearth, output, layers, &gpu.snapshots)?;
 
         let result = surface
             .drm_output
-            .render_frame(&mut gpu.renderer, &elements, BACKDROP, FrameFlags::DEFAULT)
+            .render_frame(&mut gpu.renderer, &elements, BG_BASE, FrameFlags::DEFAULT)
             .context("cannot render a frame")?;
         let is_empty = result.is_empty;
         if let Some(feedback) = &surface.feedback {
@@ -220,6 +226,46 @@ impl Drm {
             .queue_frame(frame)
             .context("cannot queue a frame")?;
         Ok(RenderOutcome::Submitted)
+    }
+
+    pub fn snapshot(&mut self, id: ToplevelId, root: &WlSurface, origin: Point<i32, Logical>) {
+        if let Some(gpu) = &mut self.gpu {
+            gpu.snapshots.take(&mut gpu.renderer, id, root, origin);
+        }
+    }
+
+    pub fn holds_snapshot(&self, id: ToplevelId) -> bool {
+        self.gpu.as_ref().is_some_and(|gpu| gpu.snapshots.holds(id))
+    }
+
+    pub fn retain_snapshots(&mut self, wanted: impl Fn(ToplevelId) -> bool) {
+        if let Some(gpu) = &mut self.gpu {
+            gpu.snapshots.retain(wanted);
+        }
+    }
+
+    /// Turns the CRTC of `output` off (DPMS off, planes disabled, pending
+    /// frame dropped) or prepares it to be lit again: the next queued frame
+    /// enables it, and its buffers are reset so that frame is drawn whole
+    /// (unverified: level 3 exercises DPMS).
+    pub fn set_output_power(&mut self, output: &Output, on: bool) -> anyhow::Result<()> {
+        let gpu = self.gpu.as_mut().context("no GPU")?;
+        let surface = gpu
+            .surfaces
+            .values_mut()
+            .find(|s| &s.output == output)
+            .context("unknown output")?;
+        if on {
+            surface.drm_output.reset_buffers();
+            return Ok(());
+        }
+        if !self.session.is_active() {
+            return Ok(());
+        }
+        surface
+            .drm_output
+            .with_compositor(|compositor| compositor.clear())
+            .context("cannot turn the CRTC off")
     }
 
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
@@ -279,6 +325,7 @@ impl Drm {
                 for surface in gpu.surfaces.values() {
                     surface.drm_output.reset_buffers();
                 }
+                gpu.keep_dark_outputs_off(hearth);
                 self.scan_connectors(hearth);
                 hearth.queue_redraw_all();
             }
@@ -345,6 +392,7 @@ impl Drm {
             surfaces: HashMap::new(),
             dmabuf_global,
             notifier,
+            snapshots: Snapshots::default(),
         }));
         tracing::info!(device = %path.display(), "GPU opened");
         self.scan_connectors(hearth);
@@ -465,6 +513,22 @@ impl Gpu {
         Ok(SurfaceFeedback { render, scanout })
     }
 
+    /// Clears the CRTC of every output that is off. Smithay commits a frame
+    /// on every CRTC to fit a new one, an output that is off included, and
+    /// a resumed session finds the display as the previous DRM master left
+    /// it, so this runs after each of those.
+    fn keep_dark_outputs_off(&self, hearth: &Hearth) {
+        for surface in self.surfaces.values() {
+            if hearth.output_is_on(&surface.output) {
+                continue;
+            }
+            if let Err(error) = surface.drm_output.with_compositor(|c| c.clear()) {
+                let output = surface.output.name();
+                tracing::error!(output, %error, "cannot keep the output off");
+            }
+        }
+    }
+
     fn connector_connected(
         &mut self,
         hearth: &mut Hearth,
@@ -505,6 +569,28 @@ impl Gpu {
             None,
         );
 
+        // Smithay commits a first frame on the new CRTC, and, to fit it in
+        // the bandwidth, may commit a frame over every CRTC. Each output
+        // that is on gets the elements its next frame is built from, so such
+        // a commit shows the picture it already shows, and the new CRTC gets
+        // the standby fill. The others, which are off, are committed black.
+        let mut standby =
+            DrmOutputRenderElements::<GlesRenderer, OutputRenderElements<GlesRenderer>>::new();
+        for (&lit, surface) in &self.surfaces {
+            if !hearth.output_is_on(&surface.output) {
+                continue;
+            }
+            let layers = hearth.output_layers(&surface.output);
+            let elements = scene::output_elements(
+                &mut self.renderer,
+                hearth,
+                &surface.output,
+                &layers,
+                &self.snapshots,
+            )?;
+            standby.add_output(&lit, BG_BASE, elements);
+        }
+        standby.add_output(&crtc, BG_BASE, []);
         let drm_output = self
             .outputs
             .initialize_output::<_, OutputRenderElements<GlesRenderer>>(
@@ -514,14 +600,15 @@ impl Gpu {
                 &output,
                 None,
                 &mut self.renderer,
-                &DrmOutputRenderElements::default(),
+                &standby,
             );
-        // To fit the new CRTC in the bandwidth, smithay may commit a frame
-        // over every lit output, which drops the completions they wait for.
+        // Those commits drop the completions the lit outputs wait for, and
+        // light the outputs that are off, black.
         for surface in self.surfaces.values() {
             hearth.abandon_frame(&surface.output);
             hearth.queue_redraw(&surface.output);
         }
+        self.keep_dark_outputs_off(hearth);
         let drm_output = drm_output.with_context(|| format!("cannot drive {name}"))?;
         let feedback = self
             .surface_feedback(&drm_output)

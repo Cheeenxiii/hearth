@@ -4,7 +4,9 @@
 //! orientation reported as the kernel would, and a framebuffer. Frames are
 //! rendered with Pixman, so captures are exact and identical on every
 //! machine. A control socket plugs and unplugs outputs and captures their
-//! framebuffers.
+//! framebuffers. A virtual output that is off renders no frame, so its
+//! captures show the last frame it rendered: black, since outputs are
+//! turned off at the end of a fade to level 0.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -20,12 +22,14 @@ use smithay::backend::renderer::{Bind, ExportMem};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::pixman::{FormatCode, Image};
-use smithay::utils::{Physical, Rectangle, Size};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Physical, Point, Rectangle, Size};
 
 use crate::backend::RenderOutcome;
 use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
-use crate::scene::{self, BACKDROP};
+use crate::retained::{Snapshots, ToplevelId};
+use crate::scene::{self, BG_BASE};
 use crate::state::{FrameId, Hearth};
 
 /// Refresh rate of virtual outputs, in mHz.
@@ -84,6 +88,7 @@ impl FromStr for VirtualOutputSpec {
 pub struct Headless {
     renderer: PixmanRenderer,
     outputs: Vec<VirtualOutput>,
+    snapshots: Snapshots<PixmanRenderer>,
 }
 
 struct VirtualOutput {
@@ -100,6 +105,7 @@ impl Headless {
         Ok(Headless {
             renderer: PixmanRenderer::new().context("cannot create the Pixman renderer")?,
             outputs: Vec::new(),
+            snapshots: Snapshots::default(),
         })
     }
 
@@ -178,7 +184,8 @@ impl Headless {
             .iter_mut()
             .find(|v| &v.output == output)
             .context("render requested for an unknown output")?;
-        let elements = scene::output_elements(&mut self.renderer, hearth, output, layers)?;
+        let elements =
+            scene::output_elements(&mut self.renderer, hearth, output, layers, &self.snapshots)?;
 
         let age = usize::from(virtual_output.has_frame);
         let mut framebuffer = self.renderer.bind(&mut virtual_output.framebuffer)?;
@@ -187,7 +194,7 @@ impl Headless {
             &mut framebuffer,
             age,
             &elements,
-            BACKDROP,
+            BG_BASE,
         )?;
         if result.damage.is_none() {
             return Ok(RenderOutcome::NoDamage);
@@ -206,6 +213,18 @@ impl Headless {
             )
             .map_err(|e| e.error)?;
         Ok(RenderOutcome::Submitted)
+    }
+
+    pub fn snapshot(&mut self, id: ToplevelId, root: &WlSurface, origin: Point<i32, Logical>) {
+        self.snapshots.take(&mut self.renderer, id, root, origin);
+    }
+
+    pub fn holds_snapshot(&self, id: ToplevelId) -> bool {
+        self.snapshots.holds(id)
+    }
+
+    pub fn retain_snapshots(&mut self, wanted: impl Fn(ToplevelId) -> bool) {
+        self.snapshots.retain(wanted);
     }
 
     /// Writes the last frame of `name`, as scanned out (panel orientation
