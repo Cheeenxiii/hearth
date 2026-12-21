@@ -138,7 +138,7 @@ Rows: label on the left, value on the right. Value rows cycle with left and righ
 
 The game fills the output at the largest scale that fits, centred, keeping its aspect ratio. The bars that remain are black by default.
 
-One global setting group, Settings > Display > "Game picture" ([content.md](content.md#display)), in plain words: "Sharpness" (Sharp, Soft), "Around the picture" (Black bars, Blurred picture) and "Fill the screen" (stretches to the full output; off by default).
+One global setting group, Settings > Display > "Game picture" ([content.md](content.md#display)), in plain words: "Picture" (Sharp, Soft, Original screen), "Around the picture" (Black bars, Blurred picture) and "Fill the screen" (stretches to the full output; off by default).
 
 "Blurred picture" fills the bars with the game's own frame, blurred and darkened. The game's toplevel covers the whole output, so the bars are part of the game host's own frame: `hearth-emu` draws the fill from the game's frame, and the shell passes the settings when it starts the game and, for an open game, through properties of its D-Bus interface ([ADR 0016](../adr/0016-game-host-draws-around-the-picture.md)). The compositor draws no blur; under the HOME menu it only dims the game.
 
@@ -156,6 +156,8 @@ A failure notice is shown only for an exit the shell did not request: a game the
 | Content unreadable | "<title> can't be read and may be damaged" | 6 s |
 | Display failure | "<title> couldn't display its picture" | 6 s |
 | Start failed | "<title> couldn't start" | 6 s |
+| Pause or resume failed: the game stopped answering and the shell closed it | "<title> stopped responding and was closed" | 6 s |
+| Close failed: the game is still open | "<title> couldn't be closed" | 6 s |
 
 Volume, battery and controller notices are in [feedback.md](feedback.md).
 

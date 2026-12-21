@@ -9,11 +9,18 @@ use anyhow::{Context, ensure};
 use crate::support::harness::{Game, Launch, Session};
 
 /// Contents the test core accepts.
-const CONTENT: &[u8] = b"HEARTH-TEST content";
+pub const CONTENT: &[u8] = b"HEARTH-TEST content";
 
-/// Launches games with the test core, as a game of the Game Boy Advance.
+/// Contents the test core takes for a picture twice as tall.
+pub const TALL_CONTENT: &[u8] = b"HEARTH-TEST content TALL";
+
+/// Launches games with the test core, by default as a game of the Game Boy
+/// Advance.
 pub trait TestGames {
     fn launch(&self) -> anyhow::Result<Game>;
+    /// Starts the game host as a game of `system`, with `content` and
+    /// `options`.
+    fn launch_as(&self, system: &str, content: &[u8], options: &[&str]) -> anyhow::Result<Game>;
     /// Starts the game host with `content` as the game.
     fn launch_with(&self, content: &[u8]) -> anyhow::Result<Game>;
     /// Starts the game host with `options` on its command line, as the
@@ -27,18 +34,27 @@ impl TestGames for Session {
     }
 
     fn launch_with(&self, content: &[u8]) -> anyhow::Result<Game> {
-        launch(self, content, &[])
+        self.launch_as("gba", content, &[])
     }
 
     fn launch_with_options(&self, options: &[&str]) -> anyhow::Result<Game> {
-        launch(self, CONTENT, options)
+        self.launch_as("gba", CONTENT, options)
+    }
+
+    fn launch_as(&self, system: &str, content: &[u8], options: &[&str]) -> anyhow::Result<Game> {
+        launch(self, system, content, options)
     }
 }
 
-fn launch(session: &Session, content: &[u8], options: &[&str]) -> anyhow::Result<Game> {
+fn launch(
+    session: &Session,
+    system: &str,
+    content: &[u8],
+    options: &[&str],
+) -> anyhow::Result<Game> {
     session.start_game(&Launch {
         core: test_core()?,
-        system: "gba",
+        system,
         file_name: "game.test",
         content,
         options,

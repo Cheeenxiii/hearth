@@ -80,9 +80,10 @@
     <property name="SaveError" type="s" access="read"/>
 
     <!--
-      How the picture is filtered when it is scaled: "sharp" (sharp-bilinear)
-      or "soft" (bilinear). The three picture properties are the shell's
-      settings (docs/adr/0016-game-host-draws-around-the-picture.md); the
+      How the game's pixels are drawn: "sharp" (sharp-bilinear), "soft"
+      (bilinear) or "original" (the screen the game's system was made for,
+      docs/adr/0024-original-screen.md). The three picture properties are the
+      shell's settings (docs/adr/0016-game-host-draws-around-the-picture.md); the
       engine starts with their values from its command line
       (protocols/engine-manifest.md) and keeps none beyond its lifetime.
       A write returns once the engine has committed a frame drawn with the
@@ -94,19 +95,19 @@
       order with the other announcements, before the call that made it
       returns.
     -->
-    <property name="Sharpness" type="s" access="readwrite"/>
+    <property name="Picture" type="s" access="readwrite"/>
 
     <!--
       What fills the toplevel around the picture: "black", or "blurred", the
       game's own frame scaled to cover the toplevel, blurred and darkened
       (docs/design/design-system.md, "Fill blur" and "Fill brightness").
-      Written like Sharpness; other values are refused with InvalidArgs.
+      Written like Picture; other values are refused with InvalidArgs.
     -->
     <property name="Surround" type="s" access="readwrite"/>
 
     <!--
       Whether the picture is stretched to the whole toplevel instead of
-      keeping its aspect ratio. Written like Sharpness.
+      keeping its aspect ratio. Written like Picture.
     -->
     <property name="FillScreen" type="b" access="readwrite"/>
 

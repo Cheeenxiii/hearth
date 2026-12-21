@@ -6,7 +6,6 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use smithay::desktop::{Space, Window};
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
 use smithay::reexports::calloop::channel::{self, Sender};
@@ -28,10 +27,13 @@ use smithay::wayland::socket::ListeningSocketSource;
 
 use crate::accept::Resilient;
 use crate::backend::{Backend, RenderOutcome};
-use crate::input::inputplumber::InputPlumber;
-use crate::input::{ButtonLabels, ControllerEvent, ControllerFocus, UiAction};
+use crate::controller_protocol::InputStream;
+use crate::input::controllers::{ControllerId, Registry};
+use crate::input::inputplumber::{Event, InputPlumber};
+use crate::input::{ButtonLabels, ControllerFocus, UiAction};
 use crate::layout::Layer;
 use crate::output_level::{OutputLevel, RESTORE_FADE};
+use crate::protocols::hearth_shell::hearth_controller_v1::HearthControllerV1;
 use crate::protocols::hearth_shell::hearth_shell_v1::HearthShellV1;
 use crate::retained::{RetainedFrame, ToplevelId};
 use crate::scene::CompositorImage;
@@ -74,7 +76,6 @@ pub struct Hearth {
     pub loop_handle: LoopHandle<'static, State>,
     loop_signal: LoopSignal,
     pub clock: Clock<Monotonic>,
-    pub space: Space<Window>,
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub shm_state: ShmState,
@@ -99,6 +100,15 @@ pub struct Hearth {
     /// shell: what the shell was told last, or is told on bind.
     pub button_labels: ButtonLabels,
     pub inputplumber: InputPlumber,
+    /// The controllers InputPlumber presents as gamepads, and their player
+    /// numbers; the shell's objects of them exist while it is bound.
+    pub controllers: Registry,
+    pub controller_objects: HashMap<ControllerId, HearthControllerV1>,
+    /// The raw input of one controller, while the shell reads it.
+    pub input_stream: Option<InputStream>,
+    /// The number of the next raw input stream, which the bridge tells from
+    /// earlier ones.
+    pub next_input_stream: u64,
     /// The last frame of the home toplevel of each output, shown after the
     /// shell's client disconnected (ADR 0019); at most one per output.
     pub retained_frames: Vec<RetainedFrame>,
@@ -231,9 +241,7 @@ impl Hearth {
         let inputplumber = InputPlumber::start(
             &loop_handle,
             controller_focus,
-            |event: ControllerEvent, state: &mut State| {
-                state.hearth.shell_input(event.input, event.labels);
-            },
+            |event: Event, state: &mut State| state.hearth.bridge_event(event),
         )?;
 
         Ok(Hearth {
@@ -241,7 +249,6 @@ impl Hearth {
             loop_handle,
             loop_signal,
             clock: Clock::new(),
-            space: Space::default(),
             compositor_state,
             xdg_shell_state,
             shm_state,
@@ -258,6 +265,10 @@ impl Hearth {
             shell_pressed: HashMap::new(),
             button_labels: ButtonLabels::Position,
             inputplumber,
+            controllers: Registry::default(),
+            controller_objects: HashMap::new(),
+            input_stream: None,
+            next_input_stream: 0,
             retained_frames: Vec::new(),
             last_mapping: 0,
             last_toplevel: ToplevelId::default(),
@@ -314,7 +325,6 @@ impl Hearth {
         let location = Point::from((self.layout_width(), 0));
         output.change_current_state(None, None, None, Some(location));
         let global = output.create_global::<State>(&self.display_handle);
-        self.space.map_output(&output, location);
         let image = CompositorImage::new(logical_size(&output));
         tracing::info!(
             output = output.name(),
@@ -354,7 +364,7 @@ impl Hearth {
             self.loop_handle.remove(timer);
         }
         self.end_retained_frame_on(output);
-        self.space.unmap_output(output);
+        self.leave_output(output);
         self.display_handle
             .disable_global::<State>(entry.global.clone());
         let global = entry.global;
@@ -378,7 +388,6 @@ impl Hearth {
             entry
                 .output
                 .change_current_state(None, None, None, Some(location));
-            self.space.map_output(&entry.output, location);
             x += logical_size(&entry.output).w;
         }
         self.primary_maybe_changed(primary.as_ref());
@@ -854,7 +863,6 @@ impl State {
             }
             self.hearth.send_frame_callbacks(&output, &layers);
         }
-        self.hearth.space.refresh();
         if self.hearth.stage.is_animating(Instant::now()) {
             self.hearth.queue_redraw_all();
         }
@@ -862,8 +870,10 @@ impl State {
     }
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
-    /// where the layout put it, and sends the events queued for clients.
+    /// where the layout put it, forgets the surfaces of clients that are
+    /// gone, and sends the events queued for clients.
     pub fn after_dispatch(&mut self) {
+        self.hearth.forget_dead_surfaces();
         if let Some(keyboard) = self.hearth.seat.get_keyboard()
             && keyboard.current_focus() != self.hearth.keyboard_focus
         {

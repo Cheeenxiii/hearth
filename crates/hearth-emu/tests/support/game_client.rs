@@ -27,9 +27,9 @@ trait Game1 {
     #[zbus(property)]
     fn save_error(&self) -> zbus::Result<String>;
     #[zbus(property)]
-    fn sharpness(&self) -> zbus::Result<String>;
+    fn picture(&self) -> zbus::Result<String>;
     #[zbus(property)]
-    fn set_sharpness(&self, value: &str) -> zbus::Result<()>;
+    fn set_picture(&self, value: &str) -> zbus::Result<()>;
     #[zbus(property)]
     fn surround(&self) -> zbus::Result<String>;
     #[zbus(property)]
@@ -91,15 +91,15 @@ impl GameClient {
         zbus::block_on(self.proxy.save_error()).context("cannot read SaveError")
     }
 
-    /// Reads the `Sharpness` property: `"sharp"` or `"soft"`.
-    pub fn sharpness(&self) -> anyhow::Result<String> {
-        zbus::block_on(self.proxy.sharpness()).context("cannot read Sharpness")
+    /// Reads the `Picture` property: `"sharp"` or `"soft"`.
+    pub fn picture(&self) -> anyhow::Result<String> {
+        zbus::block_on(self.proxy.picture()).context("cannot read Picture")
     }
 
-    /// Writes `Sharpness`; returns when the engine has committed a frame drawn
+    /// Writes `Picture`; returns when the engine has committed a frame drawn
     /// with the value, or refused it.
-    pub fn set_sharpness(&self, value: &str) -> zbus::Result<()> {
-        zbus::block_on(self.proxy.set_sharpness(value))
+    pub fn set_picture(&self, value: &str) -> zbus::Result<()> {
+        zbus::block_on(self.proxy.set_picture(value))
     }
 
     /// Reads the `Surround` property: `"black"` or `"blurred"`.

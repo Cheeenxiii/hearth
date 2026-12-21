@@ -34,7 +34,7 @@ use crate::control::{Control, State, Status};
 use crate::input::Gamepads;
 use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
-use crate::video::{PictureSettings, Sharpness, Surround};
+use crate::video::{Game, Kind, Picture, PictureSettings, Surround};
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
@@ -58,9 +58,9 @@ struct Cli {
     #[arg(long, value_name = "DIR")]
     save_dir: PathBuf,
 
-    /// How the picture is filtered when it is scaled.
+    /// How the game's pixels are drawn.
     #[arg(long, value_enum, default_value_t)]
-    sharpness: Sharpness,
+    picture: Picture,
 
     /// What fills the screen around the picture.
     #[arg(long, value_enum, default_value_t)]
@@ -181,11 +181,12 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     );
 
     let picture = PictureSettings {
-        sharpness: cli.sharpness,
+        picture: cli.picture,
         surround: cli.surround,
         fill_screen: cli.fill_screen,
     };
-    let display = wayland::Display::connect(&engine, core.pixel_format(), geometry, picture)
+    let game = Game::new(Kind::of_system(&cli.system), timing.fps);
+    let display = wayland::Display::connect(&engine, core.pixel_format(), geometry, picture, game)
         .map_err(|error| match error {
             wayland::ConnectError::Wayland(error) => Failure {
                 status: Exit::WaylandLost.status(),
@@ -258,14 +259,21 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         })
         .map_err(|e| e.error)
         .status(STATUS_FAILURE)?;
-    notify(NotifyState::Ready);
-    tracing::info!(socket = %socket.display(), "ready");
-
     // The first frame is emulated before anything is shown, so the window
-    // never appears empty; frame callbacks drive the rest.
-    app.display_frame();
+    // never appears empty; frame callbacks drive the rest. A game that starts
+    // with "Original screen" is reported ready once the compositor placed it.
+    app.start(move || {
+        notify(NotifyState::Ready);
+        tracing::info!(socket = %socket.display(), "ready");
+    });
 
-    let loop_result = event_loop.run(None, &mut app, App::after_dispatch);
+    // `run` forgets a stop requested before it: a game that is already
+    // ending does not enter the loop.
+    let loop_result = if app.exiting() {
+        Ok(())
+    } else {
+        event_loop.run(None, &mut app, App::after_dispatch)
+    };
     // The save comes first: the control socket stays open until it is
     // written, so a pending call only ends with the process.
     let exit = app

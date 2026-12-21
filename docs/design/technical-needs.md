@@ -22,11 +22,11 @@ When `hearth-shell.service` reaches its start limit, `hearth-recovery` draws the
 
 ### Controller list and player order
 
-The compositor reports to the shell each controller that holds a player slot: a stable id, its name as the device reports it, its player number, the device path (to match UPower batteries) and its connection (USB, Bluetooth); it reports every connect and disconnect, including a loss during play ([feedback.md](feedback.md#controllers), [content.md](content.md#controllers)). The shell never opens an input device ([ADR 0011](../adr/0011-input-focus-in-the-compositor.md)). State: not in `hearth-shell-v1`; the matching of UPower devices to controllers is unverified.
+The compositor reports to the shell each controller that holds a player slot: a stable id, its name as the device reports it, its player number, the device path (to match UPower batteries) and its connection (USB, Bluetooth); it reports every connect and disconnect, including a loss during play ([feedback.md](feedback.md#controllers), [content.md](content.md#controllers)). The shell never opens an input device ([ADR 0011](../adr/0011-input-focus-in-the-compositor.md)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_shell_v1.controller` creates one `hearth_controller_v1` per controller (`name`, `connection`, `device`, `player`, `active`, `removed`), with `controllers_done` after each change; a controller's battery is the UPower device whose `NativePath` lies directly under `device`. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: InputPlumber's `TargetDevices` and object manager as the list of controllers, the udev lookup and the UPower match.
 
 ### Player order request
 
-A request through which the shell sets the order of the players after the player has pressed A on each controller in turn ([content.md](content.md#change-player-order)). State: [engine input](../../protocols/engine-input.md) defines player 1 as the oldest connected gamepad, with no override; the override must be specified there and in `hearth-shell-v1`.
+A request through which the shell sets the order of the players after the player has pressed A on each controller in turn ([content.md](content.md#change-player-order)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_shell_v1.set_player_order(ids)`; the compositor has InputPlumber create the virtual gamepads again in that order (`GamepadOrder`), so games that number gamepads by order of appearance follow it, hearth-emu by [engine input](../../protocols/engine-input.md) with no order passed to it. `hearth_controller_v1.active` tells which controller pressed A. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: InputPlumber's behaviour on a write of `GamepadOrder`; the order seen by native games.
 
 ### Controller family
 
@@ -34,7 +34,7 @@ The family of the active controller, so that hints show the matching button glyp
 
 ### Raw input of one controller
 
-Button and axis events of a single controller, for the test page ([content.md](content.md#controller-test)). State: not in `hearth-shell-v1`; until it exists the page is not shipped.
+Button and axis events of a single controller, for the test page ([content.md](content.md#controller-test)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_controller_v1.start_input` returns a `hearth_controller_input_v1` with `button` and `axis` events, fed from an InputPlumber debug target while that controller is in intercept mode 1; granted only while no game is connected, because that input also reaches the controller's virtual gamepad. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: the debug target, its report format and its re-creation by a write of `GamepadOrder` in the pinned InputPlumber.
 
 ### Mute and brightness keys
 
@@ -60,7 +60,7 @@ Delivery of the device's quick button, which opens the HOME menu like HOME, and 
 
 ### Picture settings
 
-The game host draws the picture, its sharpness, the fill of the bars and "Fill the screen" ([experience.md](experience.md#the-game-picture), [content.md](content.md#display)). State: decided by [ADR 0016](../adr/0016-game-host-draws-around-the-picture.md) and implemented in `hearth-emu` and `hearth-games`: the `{sharpness}`, `{surround}` and `{fill_screen}` placeholders of the engine manifest ([engine-manifest.md](../../protocols/engine-manifest.md)), the `Sharpness`, `Surround` and `FillScreen` properties of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml), and the blur pass with its design-system values, tested at level 2 (cost on a low-end GPU unverified). To implement: the shell's settings, which pass the values to `Launch`, and its resume sequence (thaw, write changed properties, `Resume()`, show).
+The game host draws the picture, its rendering, the fill of the bars and "Fill the screen" ([experience.md](experience.md#the-game-picture), [content.md](content.md#display)). State: decided by [ADR 0016](../adr/0016-game-host-draws-around-the-picture.md) and implemented in `hearth-emu` and `hearth-games`: the `{picture}`, `{surround}` and `{fill_screen}` placeholders of the engine manifest ([engine-manifest.md](../../protocols/engine-manifest.md)), the `Picture`, `Surround` and `FillScreen` properties of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml), and the blur pass with its design-system values, tested at level 2 (cost on a low-end GPU unverified). The value `original` is decided by [ADR 0024](../adr/0024-original-screen.md) and implemented for `nes`, `snes`, `md` and `gba` at the levels Reference, Fast and Lightest of its ladder (Full and HD are not ported yet); its thresholds and its look on real GPUs and panels are unverified until level 3 and a device. To implement: the shell's settings, which pass the values to `Launch`, and its resume sequence (thaw, write changed properties, `Resume()`, show).
 
 ### Atomic saves
 
@@ -78,11 +78,11 @@ Vibration of the controller from the game, forwarded by the game host and InputP
 
 ### Boot loader and kernel command line
 
-State: decided by [ADR 0014](../adr/0014-no-splash-before-the-compositor.md); the settings are not written in the image ([lifecycle.md](lifecycle.md#boot)). To implement: systemd-boot with `timeout 0` and the editor off; a unified kernel image without a splash section; the kernel command line `quiet loglevel=3 systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0` with `fbcon=vc:2-6`; no getty (`NAutoVTs=0`, `ReserveVT=0`); GPU drivers in the initrd; a restart on failure in the initrd or on the way to the session; Plymouth's boot and shutdown units masked; `hearth-session.service` ordered after only what a logind session needs. Boot counting with 3 tries on every unified kernel image, the `+3` suffix written by sysupdate, is placed in the image by [ADR 0001](../adr/0001-mkosi-on-pinned-arch.md). Unverified on the pinned kernel: `fbcon=vc:2-6` and deferred takeover; the compositor's first commit not being a mode set. Targets: the compositor's first frame within 3 s of the kernel's start on a Steam Deck (level 4, with level 3 recording the interval on the twin); the level 3 boot scenario samples the display from power on and from the power off request.
+State: decided by [ADR 0014](../adr/0014-no-splash-before-the-compositor.md) ([lifecycle.md](lifecycle.md#boot)). In the image: systemd-boot with `timeout 0` and the editor off; a unified kernel image without a splash section; the kernel command line `quiet loglevel=3 systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0` with `fbcon=vc:2-6`; no getty (`NAutoVTs=0`, `ReserveVT=0`); GPU drivers in the initrd; a restart when boot fails in the initrd or after it, or enters rescue mode (emergency and rescue units that restart the machine, `panic=5`, `systemd.crash_action=reboot`). Level 3 scenarios prove the restart from emergency mode, in the initrd and after it, and from rescue mode; the kernel panic and service manager crash restarts, the boot loader settings and the absence of text on screen are not exercised yet. To implement: Plymouth's boot and shutdown units masked once its package is in the image; `hearth-session.service` ordered after only what a logind session needs. Boot counting with 3 tries on every unified kernel image, the `+3` suffix written by sysupdate, is placed in the image by [ADR 0001](../adr/0001-mkosi-on-pinned-arch.md). Unverified on the pinned kernel: `fbcon=vc:2-6` and deferred takeover; the compositor's first commit not being a mode set. Targets: the compositor's first frame within 3 s of the kernel's start on a Steam Deck (level 4, with level 3 recording the interval on the twin); the level 3 boot scenario samples the display from power on and from the power off request.
 
 ### Splash before the compositor
 
-None. State: decided by [ADR 0014](../adr/0014-no-splash-before-the-compositor.md): nothing draws before the compositor or after it, so the firmware's picture or a dark screen shows until the compositor's first frame, a flat `bgBase`. On hardware whose driver cannot keep the firmware's picture the screen is dark in between. Nothing remains to implement beyond [Boot loader and kernel command line](#boot-loader-and-kernel-command-line); the image note that early KMS avoids a firmware framebuffer hand-over is to be reworded ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
+None. State: decided by [ADR 0014](../adr/0014-no-splash-before-the-compositor.md): nothing draws before the compositor or after it, so the firmware's picture or a dark screen shows until the compositor's first frame, a flat `bgBase`. On hardware whose driver cannot keep the firmware's picture the screen is dark in between. Nothing remains to implement beyond [Boot loader and kernel command line](#boot-loader-and-kernel-command-line).
 
 ### Boot confirmation
 
@@ -94,7 +94,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### logind configuration
 
-`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth-shell-v1` and [ADR 0011](../adr/0011-input-focus-in-the-compositor.md) assume the power key settings; none is written.
+`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: in the image (`logind.conf.d/50-hearth.conf`); every level 3 scenario ends by holding the power key, which proves logind's long press handling; the short press, the suspend key and the lid are unverified until level 4.
 
 ### Backlight
 
@@ -106,23 +106,23 @@ WirePlumber keeps one level per output device, and PipeWire's default sink chang
 
 ### Battery thresholds
 
-UPower's `WarningLevel` thresholds are set in `/etc/UPower/UPower.conf`: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: not written in the image.
+UPower's `WarningLevel` thresholds are set in `/etc/UPower/UPower.conf`: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: in the image; unverified, since the VM twins have no battery.
 
 ### USB mounting
 
-udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: the polkit rule is not written; unverified.
+udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: in the image: `/etc/udisks2/mount_options.conf` makes read-only the default and the only choice, and udisks2's own policy lets the session mount without a prompt; the level 3 services scenario mounts a USB drive from the session and checks that a writable mount is refused.
 
 ### Time and time zone
 
-The shell sets the clock and the time zone through timedated (`SetTime`, `SetTimezone`) without a prompt ([lifecycle.md](lifecycle.md#first-boot), [content.md](content.md#settings)). State: the polkit rule is not written.
+The shell sets the clock and the time zone through timedated (`SetTime`, `SetTimezone`) without a prompt ([lifecycle.md](lifecycle.md#first-boot), [content.md](content.md#settings)). State: the polkit rule is in the image; the level 3 services scenario sets the time zone from the session.
 
 ### Interface language
 
-The interface language is the system locale: the shell sets it through localed (`SetLocale`) and keeps no copy in its own settings; `hearth-recovery` reads it the same way ([content.md](content.md#language-and-region), [lifecycle.md](lifecycle.md#first-boot)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md); the localed polkit rule is not written.
+The interface language is the system locale: the shell sets it through localed (`SetLocale`) and keeps no copy in its own settings; `hearth-recovery` reads it the same way ([content.md](content.md#language-and-region), [lifecycle.md](lifecycle.md#first-boot)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md); the localed polkit rule is in the image.
 
 ### Bluetooth
 
-BlueZ runs on the system bus; the shell registers one agent and drives discovery and pairing ([feedback.md](feedback.md#bluetooth-pairing)). The first gamepad-class device in pairing mode is paired without a question while the first-boot controller step shows ([lifecycle.md](lifecycle.md#first-boot)). State: not specified beyond the design; unverified.
+BlueZ runs on the system bus; the shell registers one agent and drives discovery and pairing ([feedback.md](feedback.md#bluetooth-pairing)). The first gamepad-class device in pairing mode is paired without a question while the first-boot controller step shows ([lifecycle.md](lifecycle.md#first-boot)). State: BlueZ is in the image and starts when an adapter appears; the agent and pairing are not specified beyond the design and are unverified, since the VM twins have no adapter.
 
 ### Update source
 
@@ -146,11 +146,11 @@ The shell reads `LoaderDevicePartUUID` (readable by the session user, unverified
 
 ### polkit rules
 
-For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-install@*.service`, `hearth-update@*.service`, `hearth-factory-reset.service` and the boot-confirmation unit; `org.freedesktop.sysupdate1` update actions if that path is used ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)). State: not written.
+For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-install@*.service`, `hearth-update@*.service`, `hearth-factory-reset.service` and the boot-confirmation unit; `org.freedesktop.sysupdate1` update actions if that path is used ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds the timedated and localed rules; the unit rules wait for their units.
 
 ### Log size
 
-journald keeps the shell's and the game host's logs under a size limit, so that logs never take the space of games and saves; no screen shows them ([content.md](content.md#storage), [review-checklist.md](review-checklist.md)). State: not written.
+journald keeps the shell's and the game host's logs under a size limit, so that logs never take the space of games and saves; no screen shows them ([content.md](content.md#storage), [review-checklist.md](review-checklist.md)). State: in the image: persistent logs, at most 256 MB.
 
 ## Library and packages
 

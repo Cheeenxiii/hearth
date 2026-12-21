@@ -1,8 +1,8 @@
 # Hardware twins
 
 A twin describes everything the guest software sees of one machine: its
-identity (DMI) and its screens. Game controllers will be added later as uhid
-replays. Twins are test data, not product code: `cargo xtask vm --twin <name>`
+identity (DMI) and its screens. Game controllers will be added later as USB gadgets
+on the guest's dummy host controller, replaying recordings. Twins are test data, not product code: `cargo xtask vm --twin <name>`
 boots the image in QEMU as that machine.
 
 Each `<name>.toml` file holds:

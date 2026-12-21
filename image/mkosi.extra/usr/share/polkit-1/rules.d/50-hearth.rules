@@ -1,0 +1,15 @@
+// What the player's session does without a prompt: the language, the clock and
+// the time zone from the shell's settings. Mounting USB drives needs no rule:
+// udisks2 allows it to the active local session, and mounts read-only
+// (/etc/udisks2/mount_options.conf).
+polkit.addRule(function (action, subject) {
+    var actions = [
+        "org.freedesktop.locale1.set-locale",
+        "org.freedesktop.timedate1.set-time",
+        "org.freedesktop.timedate1.set-timezone",
+    ];
+    if (actions.indexOf(action.id) >= 0 &&
+        subject.user === "hearth" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

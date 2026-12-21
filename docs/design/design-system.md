@@ -2,7 +2,7 @@
 
 Hearth draws no art of its own: the typeface, icons, button glyphs and sounds are existing works under free licences, listed with their sources in [assets.md](assets.md). The only shapes the shell draws are interface primitives (rectangles, rounded rectangles, rings, bars).
 
-The QML module `Hearth.Design`, added with the `hearth-shell` crate (M1) under `crates/hearth-shell/qml/Hearth/Design/`, implements this document: `Tokens`, a singleton for colour, type families and motion, and `Metrics`, one per window, for every size. Once it lands it owns the values; the token names are given here so the two can be compared, and a disagreement is a defect. QML elsewhere uses these names and never a literal colour, size or duration. Input timing (navigation repeat) is state, owned by the Rust shell ([interaction.md](interaction.md#navigation-repeat)).
+The QML module `Hearth.Design`, in the `hearth-design` crate shared by the shell and the recovery client ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), implements this document: `Tokens`, a singleton for colour, type families and motion, and `Metrics`, one per window, for every size. It owns the values; the token names are given here so the two can be compared, and a disagreement is a defect. QML elsewhere uses these names and never a literal colour, size or duration. Input timing (navigation repeat) and the spinner's timing are state, owned by the Rust shell ([interaction.md](interaction.md#navigation-repeat), [Spinner](#components)).
 
 ## Units and scaling
 
@@ -60,6 +60,8 @@ Atkinson Hyperlegible Next for Latin scripts, chosen for legibility at a distanc
 | body | 26 / 34 | regular | Rows, body text |
 | label | 22 / 28 | regular | Hints, tabs, tile titles, values |
 | caption | 19 / 24 | regular | Secondary lines, section headers (sentence case) |
+
+In `Tokens`, the family is `fontFamily` and the weights `weightRegular` and `weightBold`; in `Metrics`, each style has `<style>Size` and `<style>Line` (`displaySize`, `displayLine`, and so on).
 
 Figures: clocks (status bar, companion clock) and dates use proportional figures (`pnum`). Values that update in place (level percentages, progress, sizes, stick values) use tabular figures (`tnum`), so they do not shift as digits change. Atkinson Hyperlegible Next, in the Google Fonts build named in [assets.md](assets.md), offers `pnum` and `tnum` and no alternate zero (no `zero`, `ss01` or other stylistic feature), so display sizes keep the font's own zero. Text is in sentence case everywhere, headers included.
 
@@ -134,7 +136,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 | **Notice** | Bar, radius `radiusMedium`, `bgElevated`, `noticeHeight` high, at most `noticeMaxWidth` wide, notices stacked together sharing the width of the widest; a status icon at `iconSize` in the tone's colour, in an `iconSize`-wide box so that the sentences align, then one sentence in label type. Top right of the primary output at `marginTop`, the level indicator's place; stacked notices go downward `space2` apart. Rules and placement in [feedback.md](feedback.md#notice-rules). While a notice shows, the status bar's right group under it is hidden, as under the level indicator. |
 | **LevelIndicator** | Bar `levelIndicatorWidth` by `noticeHeight`, `bgElevated`: icon, a track (`sliderTrack`, `strokeStrong`, `accent` fill, no knob), the value in label type. Rules in [feedback.md](feedback.md#volume-and-brightness). |
 | **StatusBar** | `statusBarHeight` at `marginTop`; controllers left (one `sports_esports` icon, then the numbered player dots), battery and time right in label type, time at `clockSize` bold in proportional figures. Dimmed, not hidden, while a panel is open. |
-| **Spinner** | The Material Symbols `progress_activity` icon at `iconSize`, `textSecondary`, one turn per `spinnerPeriod`; once shown, it stays at least `spinnerMinimum`. On a launching tile it is drawn in `textPrimary` over `scrim` covering the tile, so it reads on any art. |
+| **Spinner** | The Material Symbols `progress_activity` icon at `iconSize`, `textSecondary`, one turn per `spinnerPeriod`; once shown, it stays at least 500 ms, a timer of the Rust state. On a launching tile it is drawn in `textPrimary` over `scrim` covering the tile, so it reads on any art. |
 | **ScrollIndicator** | A bar `scrollIndicatorWidth` wide, radius `scrollIndicatorRadius`: track `stroke`, thumb `textTertiary`, thumb length proportional to the visible part of the list. Shown only when a list overflows, `space4` to the right of the list it scrolls; in the library grid (T2) and the import list (T4). |
 | **Jump letter** | `jumpLetter` square, `bgOverlay`, display type, centred on the grid. While it shows (600 ms), a `bgBase` scrim at 40 % covers the grid under it. |
 | **StepDots** | First boot and import steps: `stepDot` circles in `strokeStrong`, the current one a pill `stepDotActive` wide in `accent`. |
@@ -200,7 +202,8 @@ Other values in `Tokens`:
 | Token | Value | Use |
 |---|---|---|
 | `idleDimLevel` | 0.3 | Picture or backlight level while idle-dimmed ([lifecycle.md](lifecycle.md#idle)) |
-| `spinnerPeriod`, `spinnerMinimum` | 1000 ms, 500 ms | Spinner turn; shortest time a spinner shows |
+| `spinnerPeriod` | 1000 ms | Spinner turn |
+| `keySaturation`, `keyLightness` | 0.32, 0.34 | Saturation and lightness of a game's key colour ([GameTile](#components)) |
 | `scrollSpring`, `scrollDamping` | 4.0, 0.45 | Scrolling spring |
 
 ## Sound

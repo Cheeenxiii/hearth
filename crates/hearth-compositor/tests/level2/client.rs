@@ -31,8 +31,12 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 
 use crate::harness::{SOCKET_NAME, TIMEOUT};
 use crate::protocols::hearth_game::hearth_game_v1;
-use crate::protocols::hearth_shell::hearth_shell_v1;
+use crate::protocols::hearth_shell::{
+    hearth_controller_input_v1, hearth_controller_v1, hearth_shell_v1,
+};
 
+pub use crate::protocols::hearth_shell::hearth_controller_input_v1::{Axis, Button};
+pub use crate::protocols::hearth_shell::hearth_controller_v1::ConnectionType;
 pub use crate::protocols::hearth_shell::hearth_shell_v1::{Action, ButtonLabels, Role, SystemKey};
 
 /// What the shell has been told, in arrival order.
@@ -59,6 +63,33 @@ pub enum ShellEvent {
         key: SystemKey,
         pressed: bool,
     },
+    /// An event of the controller object created for controller `id`.
+    Controller {
+        id: u32,
+        event: ControllerEvent,
+    },
+    ControllersDone,
+}
+
+/// What a controller object has been told.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ControllerEvent {
+    /// The object was created, announcing the controller.
+    Created,
+    Name(String),
+    Connection(ConnectionType),
+    Device(String),
+    Player(u32),
+    Active,
+    Removed,
+}
+
+/// What a raw input stream has been told, in arrival order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InputEvent {
+    Button { button: Button, pressed: bool },
+    Axis { axis: Axis, value: f64 },
+    Ended,
 }
 
 /// What a client has learned about one toplevel.
@@ -98,6 +129,13 @@ pub enum KeyboardEvent {
     Leave(ObjectId),
 }
 
+/// A surface entering or leaving the output named `output`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SurfaceOutputEvent {
+    Enter(String),
+    Leave(String),
+}
+
 /// Events the client has received.
 #[derive(Debug, Default)]
 pub struct ClientState {
@@ -109,8 +147,16 @@ pub struct ClientState {
     /// Toplevels created with `Client::create_window`, in creation order.
     pub toplevels: Vec<ToplevelInfo>,
     pub shell_events: Vec<ShellEvent>,
+    /// Events of the raw input streams, in arrival order.
+    pub input_events: Vec<InputEvent>,
+    /// The controller objects the shell was given, by the id of their
+    /// controller.
+    controllers: Vec<(u32, hearth_controller_v1::HearthControllerV1)>,
     /// `wl_keyboard` focus events, in arrival order.
     pub keyboard_events: Vec<KeyboardEvent>,
+    /// `wl_surface` enter and leave events, in arrival order: the surface,
+    /// whether it entered, and the index in `outputs` of the output.
+    surface_output_events: Vec<(ObjectId, bool, usize)>,
     /// Highest `Client::roundtrip` serial the compositor has answered.
     synced: u64,
 }
@@ -186,7 +232,7 @@ pub struct Window {
 
 /// A subsurface of a toplevel; it goes with the client.
 pub struct Subsurface {
-    _surface: wl_surface::WlSurface,
+    pub surface: wl_surface::WlSurface,
     _subsurface: wl_subsurface::WlSubsurface,
 }
 
@@ -224,6 +270,7 @@ pub struct Client {
     /// the order of `ClientState::outputs`.
     outputs: Vec<(u32, wl_output::WlOutput)>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    input: Option<hearth_controller_input_v1::HearthControllerInputV1>,
     syncs: u64,
 }
 
@@ -256,6 +303,7 @@ impl Client {
             game: None,
             outputs: Vec::new(),
             keyboard: None,
+            input: None,
             syncs: 0,
         })
     }
@@ -296,6 +344,12 @@ impl Client {
         Ok(self.state.outputs.clone())
     }
 
+    /// The `wl_surface` enter and leave events of `surface`, in arrival
+    /// order. Only outputs bound with `Client::bind_outputs` are announced.
+    pub fn output_events(&self, surface: &wl_surface::WlSurface) -> Vec<SurfaceOutputEvent> {
+        self.state.output_events(surface)
+    }
+
     /// Waits until the compositor has processed everything sent so far.
     pub fn roundtrip(&mut self) -> anyhow::Result<()> {
         self.syncs += 1;
@@ -304,10 +358,16 @@ impl Client {
         self.wait_for("a roundtrip", |state| state.synced >= serial)
     }
 
-    /// Roundtrips and returns the protocol error the compositor posts.
+    /// Sends what is pending and returns the protocol error the compositor
+    /// posts.
+    ///
+    /// Nothing is sent after the offending requests: the compositor closes
+    /// the connection once it has posted the error, and a write to a closed
+    /// connection fails and stops the connection from reading the error
+    /// that is already in the socket.
     pub fn expect_protocol_error(&mut self) -> anyhow::Result<ProtocolError> {
-        let error = match self.roundtrip() {
-            Ok(()) => bail!("the compositor posted no protocol error"),
+        let error = match self.dispatch_until(TIMEOUT, |_| false) {
+            Ok(_) => bail!("the compositor posted no protocol error within {TIMEOUT:?}"),
             Err(error) => error,
         };
         match error.downcast::<WaylandError>() {
@@ -383,6 +443,52 @@ impl Client {
             .context("hearth_shell_v1 is not bound")?
             .destroy();
         self.bind_shell()?;
+        self.roundtrip()
+    }
+
+    /// Asks for the controllers to be numbered in the order of `ids`.
+    pub fn set_player_order(&mut self, ids: &[u32]) -> anyhow::Result<()> {
+        let bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_ne_bytes()).collect();
+        self.set_player_order_bytes(bytes)
+    }
+
+    /// Like [`Client::set_player_order`], with an array of any length.
+    pub fn set_player_order_bytes(&mut self, bytes: Vec<u8>) -> anyhow::Result<()> {
+        self.shell()?.set_player_order(bytes);
+        self.connection.flush()?;
+        Ok(())
+    }
+
+    /// The object of the controller `id`.
+    fn controller(&self, id: u32) -> anyhow::Result<&hearth_controller_v1::HearthControllerV1> {
+        self.state
+            .controllers
+            .iter()
+            .find(|(controller, _)| *controller == id)
+            .map(|(_, object)| object)
+            .with_context(|| format!("no controller object for {id}"))
+    }
+
+    /// Asks for the raw input of the controller `id`, with the next
+    /// roundtrip or wait; a stream asked for before is left alive.
+    pub fn start_input(&mut self, id: u32) -> anyhow::Result<()> {
+        let input = self.controller(id)?.start_input(&self.queue.handle(), ());
+        self.input = Some(input);
+        Ok(())
+    }
+
+    /// Destroys the raw input stream.
+    pub fn destroy_input(&mut self) -> anyhow::Result<()> {
+        self.input.take().context("no raw input stream")?.destroy();
+        self.roundtrip()
+    }
+
+    /// Destroys the object of the controller `id`.
+    pub fn destroy_controller(&mut self, id: u32) -> anyhow::Result<()> {
+        self.controller(id)?.destroy();
+        self.state
+            .controllers
+            .retain(|(controller, _)| *controller != id);
         self.roundtrip()
     }
 
@@ -591,7 +697,7 @@ impl Client {
         parent.surface.commit();
         self.roundtrip()?;
         Ok(Subsurface {
-            _surface: surface,
+            surface,
             _subsurface: subsurface,
         })
     }
@@ -611,6 +717,24 @@ impl Client {
         window.toplevel.destroy();
         window.xdg_surface.destroy();
         window.surface.destroy();
+        self.roundtrip()
+    }
+
+    /// Destroys the `xdg_toplevel`, leaving its surface and `xdg_surface`.
+    pub fn destroy_toplevel(&mut self, window: &Window) -> anyhow::Result<()> {
+        window.toplevel.destroy();
+        self.roundtrip()
+    }
+
+    /// Sets the window geometry of `window`, which takes effect with a
+    /// commit.
+    pub fn set_window_geometry(
+        &mut self,
+        window: &Window,
+        (x, y, width, height): (i32, i32, i32, i32),
+    ) -> anyhow::Result<()> {
+        window.xdg_surface.set_window_geometry(x, y, width, height);
+        window.surface.commit();
         self.roundtrip()
     }
 
@@ -694,6 +818,29 @@ impl Client {
         Ok(())
     }
 
+    /// Like [`Client::wait_for`], running `retry` before each wait of
+    /// `interval`: for a source that keeps sending, such as a controller,
+    /// and may not be listened to yet.
+    pub fn wait_for_retrying(
+        &mut self,
+        what: &str,
+        interval: Duration,
+        mut retry: impl FnMut() -> anyhow::Result<()>,
+        done: impl Fn(&ClientState) -> bool,
+    ) -> anyhow::Result<()> {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            retry()?;
+            if self.dispatch_until(interval, &done)? {
+                return Ok(());
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "{what} did not happen within {TIMEOUT:?}"
+            );
+        }
+    }
+
     /// Dispatches events until `done` holds on the client's state, which
     /// returns true, or `timeout` passes, which returns false.
     fn dispatch_until(
@@ -735,6 +882,37 @@ impl Client {
             .rposition(|info| info.name == name)
             .with_context(|| format!("no output named {name}; outputs: {infos:?}"))?;
         Ok(self.outputs[index].1.clone())
+    }
+}
+
+impl ClientState {
+    /// The enter and leave events of `surface`, in arrival order.
+    pub fn output_events(&self, surface: &wl_surface::WlSurface) -> Vec<SurfaceOutputEvent> {
+        let id = surface.id();
+        self.surface_output_events
+            .iter()
+            .filter(|(surface, ..)| *surface == id)
+            .map(|&(_, enter, output)| {
+                let name = self.outputs[output].name.clone();
+                if enter {
+                    SurfaceOutputEvent::Enter(name)
+                } else {
+                    SurfaceOutputEvent::Leave(name)
+                }
+            })
+            .collect()
+    }
+
+    /// The names of the outputs `surface` has entered and not left.
+    pub fn surface_outputs(&self, surface: &wl_surface::WlSurface) -> Vec<String> {
+        let mut outputs: Vec<String> = Vec::new();
+        for event in self.output_events(surface) {
+            match event {
+                SurfaceOutputEvent::Enter(name) => outputs.push(name),
+                SurfaceOutputEvent::Leave(name) => outputs.retain(|n| *n != name),
+            }
+        }
+        outputs
     }
 }
 
@@ -803,6 +981,29 @@ impl Dispatch<wl_output::WlOutput, usize> for ClientState {
             wl_output::Event::Name { name } => info.name = name,
             _ => {}
         }
+    }
+}
+
+impl Dispatch<wl_surface::WlSurface, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        surface: &wl_surface::WlSurface,
+        event: wl_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let (output, enter) = match event {
+            wl_surface::Event::Enter { output } => (output, true),
+            wl_surface::Event::Leave { output } => (output, false),
+            _ => return,
+        };
+        let Some(&output) = output.data::<usize>() else {
+            unreachable!("every wl_output is bound with its index");
+        };
+        state
+            .surface_output_events
+            .push((surface.id(), enter, output));
     }
 }
 
@@ -1003,9 +1204,85 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
                 key,
                 pressed: pressed == hearth_shell_v1::State::Pressed,
             },
+            hearth_shell_v1::Event::Controller { controller, id } => {
+                state.controllers.push((id, controller));
+                ShellEvent::Controller {
+                    id,
+                    event: ControllerEvent::Created,
+                }
+            }
+            hearth_shell_v1::Event::ControllersDone => ShellEvent::ControllersDone,
             _ => return,
         };
         state.shell_events.push(event);
+    }
+
+    wayland_client::event_created_child!(ClientState, hearth_shell_v1::HearthShellV1, [
+        hearth_shell_v1::EVT_CONTROLLER_OPCODE => (hearth_controller_v1::HearthControllerV1, ()),
+    ]);
+}
+
+impl Dispatch<hearth_controller_v1::HearthControllerV1, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        controller: &hearth_controller_v1::HearthControllerV1,
+        event: hearth_controller_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some(id) = state
+            .controllers
+            .iter()
+            .find(|(_, object)| object == controller)
+            .map(|(id, _)| *id)
+        else {
+            return;
+        };
+        let event = match event {
+            hearth_controller_v1::Event::Name { name } => ControllerEvent::Name(name),
+            hearth_controller_v1::Event::Connection {
+                connection: WEnum::Value(connection),
+            } => ControllerEvent::Connection(connection),
+            hearth_controller_v1::Event::Device { syspath } => ControllerEvent::Device(syspath),
+            hearth_controller_v1::Event::Player { number } => ControllerEvent::Player(number),
+            hearth_controller_v1::Event::Active => ControllerEvent::Active,
+            hearth_controller_v1::Event::Removed => ControllerEvent::Removed,
+            _ => return,
+        };
+        state
+            .shell_events
+            .push(ShellEvent::Controller { id, event });
+    }
+}
+
+impl Dispatch<hearth_controller_input_v1::HearthControllerInputV1, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &hearth_controller_input_v1::HearthControllerInputV1,
+        event: hearth_controller_input_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let event = match event {
+            hearth_controller_input_v1::Event::Button {
+                button: WEnum::Value(button),
+                state: WEnum::Value(pressed),
+                ..
+            } => InputEvent::Button {
+                button,
+                pressed: pressed == hearth_shell_v1::State::Pressed,
+            },
+            hearth_controller_input_v1::Event::Axis {
+                axis: WEnum::Value(axis),
+                value,
+                ..
+            } => InputEvent::Axis { axis, value },
+            hearth_controller_input_v1::Event::Ended => InputEvent::Ended,
+            _ => return,
+        };
+        state.input_events.push(event);
     }
 }
 
@@ -1034,7 +1311,6 @@ ignore_events!(
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
-    wl_surface::WlSurface,
     hearth_game_v1::HearthGameV1,
     wp_security_context_manager_v1::WpSecurityContextManagerV1,
     wp_security_context_v1::WpSecurityContextV1,

@@ -167,7 +167,7 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 | Screen off after | 1 min, 2 min, 5 min, 10 min, 30 min, Never | 5 min | "The screen dims, then turns off when the console isn't used. Any button wakes it." | M1 | shell, [lifecycle.md](lifecycle.md#idle) |
 | Sleep after † | 10 min, 30 min, 1 h, Never | 30 min | "The console goes to sleep when it isn't used. A paused game stays paused." (hidden where the device cannot sleep) | M1 | shell, lifecycle.md |
 | *Game picture* (section) | | | | | |
-| Sharpness | Sharp, Soft | Sharp | "Sharp keeps every pixel crisp. Soft smooths the picture." | M1 polish | shell; applied by the game host ([technical-needs.md](technical-needs.md#picture-settings)) |
+| Picture | Sharp, Soft, Original screen | Sharp | "Sharp keeps every pixel crisp. Soft smooths the picture. Original screen shows each game as it looked on its console's own screen." | M1 polish | shell; applied by the game host ([technical-needs.md](technical-needs.md#picture-settings)) |
 | Around the picture | Black bars, Blurred picture | Black bars | "What fills the screen around the picture when its shape differs from the screen's." | M1 polish | as above |
 | Fill the screen | Toggle | Off | "Stretches the picture to the whole screen." | M1 polish | as above |
 | *Screens* (section) † | | | | | |
@@ -256,9 +256,9 @@ Opened from "Test buttons". Heading "Controller <n> · Test buttons", in heading
 Description: "Press buttons and move the sticks: each value changes when the controller reports it."
 
 - Only events of this controller change the page; other controllers keep navigating.
-- B leaves (pressing it proves it works) and returns to the controller page. The hints are "HOME Menu" and "B Back", in that order (primary action last). This is the one screen where HOME has a hint, because B may be the button under test. For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
-- Controller disconnected while open: the test closes to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
-- Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until then the page is not shipped.
+- B leaves (pressing it proves it works) and returns to the controller row. The hints are "HOME Menu" and "B Back", in that order (primary action last). This is the one screen where HOME has a hint, because B may be the button under test. For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
+- Controller disconnected while open: the page returns to Settings > Controllers, and the notice of [feedback.md](feedback.md#controllers) shows.
+- Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until it is built the page is not shipped. The compositor grants raw input only while no game is open ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)): with a game open, a controller row has no chevron and opens nothing.
 
 ### Headphones page
 

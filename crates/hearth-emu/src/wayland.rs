@@ -12,16 +12,22 @@ use calloop::generic::Generic;
 use calloop::{Interest, LoopHandle, Mode, PostAction};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_callback, wl_compositor, wl_registry, wl_surface};
-use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, delegate_noop};
+use wayland_client::protocol::{wl_callback, wl_compositor, wl_output, wl_registry, wl_surface};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use crate::app::App;
 use crate::libretro::{Geometry, PixelFormat};
-use crate::video::{Configured, PictureSettings, Window, WindowError};
+use crate::video::{
+    Configured, Game, OutputGeometry, PictureSettings, Screen, Window, WindowError,
+};
+
+/// The newest `wl_output` this client understands: version 4 names the
+/// connector.
+const OUTPUT_VERSION: u32 = 4;
 
 /// What the compositor said since the last dispatch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
     /// Size of a toplevel configure; zero leaves it to the client.
     Size(i32, i32),
@@ -29,14 +35,51 @@ pub enum Event {
     Configure(u32),
     /// The frame callback fired: the compositor wants the next frame.
     FrameDone,
+    /// The compositor placed the game on an output, shown by this screen.
+    Entered(Screen),
 }
 
 #[derive(Debug, Default)]
-pub struct Events(Vec<Event>);
+pub struct Events {
+    queue: Vec<Event>,
+    /// What each bound `wl_output` reported, by the index that is its user
+    /// data.
+    outputs: Vec<OutputGeometry>,
+    /// The output the toplevel's surface entered, if the compositor said.
+    entered: Option<usize>,
+}
 
 impl Events {
     pub fn drain(&mut self) -> std::vec::Drain<'_, Event> {
-        self.0.drain(..)
+        self.queue.drain(..)
+    }
+
+    /// The output the game is shown on: the one its surface entered or, when
+    /// the compositor has not said, the only one there is.
+    pub fn screen(&self) -> Screen {
+        let output = match (self.entered, self.outputs.as_slice()) {
+            (Some(index), outputs) => outputs.get(index),
+            (None, [only]) => Some(only),
+            (None, _) => None,
+        };
+        output.map_or(Screen::UNKNOWN, Screen::from_output)
+    }
+
+    fn bind_output(
+        &mut self,
+        registry: &wl_registry::WlRegistry,
+        name: u32,
+        version: u32,
+        handle: &QueueHandle<Events>,
+    ) {
+        let index = self.outputs.len();
+        self.outputs.push(OutputGeometry::default());
+        registry.bind::<wl_output::WlOutput, _, _>(
+            name,
+            version.min(OUTPUT_VERSION),
+            handle,
+            index,
+        );
     }
 }
 
@@ -74,11 +117,14 @@ impl Display {
         format: PixelFormat,
         geometry: Geometry,
         settings: PictureSettings,
+        game: Game,
     ) -> Result<Display, ConnectError> {
-        Display::try_connect(app_id, format, geometry, settings).map_err(|error| match error {
-            WindowError::Gpu(error) => ConnectError::Gpu(error),
-            WindowError::Other(error) => ConnectError::Wayland(error),
-        })
+        Display::try_connect(app_id, format, geometry, settings, game).map_err(
+            |error| match error {
+                WindowError::Gpu(error) => ConnectError::Gpu(error),
+                WindowError::Other(error) => ConnectError::Wayland(error),
+            },
+        )
     }
 
     fn try_connect(
@@ -86,6 +132,7 @@ impl Display {
         format: PixelFormat,
         geometry: Geometry,
         settings: PictureSettings,
+        game: Game,
     ) -> Result<Display, WindowError> {
         let connection = Connection::connect_to_env().context("cannot reach the compositor")?;
         let (globals, mut queue) = registry_queue_init::<Events>(&connection)
@@ -97,6 +144,11 @@ impl Display {
         let wm_base: xdg_wm_base::XdgWmBase = globals
             .bind(&handle, 1..=6, ())
             .context("the compositor lacks xdg_wm_base")?;
+        let mut events = Events::default();
+        bind_outputs(&globals, &handle, &mut events);
+        queue
+            .roundtrip(&mut events)
+            .context("the compositor connection broke")?;
         let surface = compositor.create_surface(&handle, ());
         let xdg_surface = wm_base.get_xdg_surface(&surface, &handle, ());
         let toplevel = xdg_surface.get_toplevel(&handle, ());
@@ -104,7 +156,6 @@ impl Display {
         toplevel.set_fullscreen(None);
         surface.commit();
 
-        let mut events = Events::default();
         let mut requested = (0, 0);
         let serial = loop {
             queue
@@ -120,7 +171,7 @@ impl Display {
                         );
                     }
                     Event::Configure(s) => serial = Some(s),
-                    Event::FrameDone => {}
+                    Event::FrameDone | Event::Entered(_) => {}
                 }
             }
             if let Some(serial) = serial {
@@ -134,7 +185,7 @@ impl Display {
             requested,
             serial,
         };
-        let window = Window::new(&connection, configured, format, geometry, settings)?;
+        let window = Window::new(&connection, configured, format, geometry, settings, game)?;
         Ok(Display {
             connection,
             queue,
@@ -255,19 +306,92 @@ impl Wayland {
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Events {
+    /// Binds an output that appears later, so that a game that started with
+    /// no display can still be placed on one that is connected afterwards.
     fn event(
-        _: &mut Events,
-        _: &wl_registry::WlRegistry,
-        _: wl_registry::Event,
+        events: &mut Events,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
         _: &GlobalListContents,
         _: &Connection,
-        _: &QueueHandle<Events>,
+        handle: &QueueHandle<Events>,
     ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+            && interface == wl_output::WlOutput::interface().name
+        {
+            tracing::info!("an output appeared");
+            events.bind_output(registry, name, version, handle);
+        }
     }
 }
 
 delegate_noop!(Events: ignore wl_compositor::WlCompositor);
-delegate_noop!(Events: ignore wl_surface::WlSurface);
+
+impl Dispatch<wl_surface::WlSurface, ()> for Events {
+    fn event(
+        events: &mut Events,
+        _: &wl_surface::WlSurface,
+        event: wl_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Events>,
+    ) {
+        if let wl_surface::Event::Enter { output } = event {
+            events.entered = output.data::<usize>().copied();
+            let screen = events.screen();
+            events.queue.push(Event::Entered(screen));
+        }
+    }
+}
+
+/// Binds every output the compositor has, so that the one the game is shown
+/// on can be told from the others.
+fn bind_outputs(
+    globals: &wayland_client::globals::GlobalList,
+    handle: &QueueHandle<Events>,
+    events: &mut Events,
+) {
+    let advertised: Vec<(u32, u32)> = globals.contents().with_list(|list| {
+        list.iter()
+            .filter(|global| global.interface == wl_output::WlOutput::interface().name)
+            .map(|global| (global.name, global.version))
+            .collect()
+    });
+    for (name, version) in advertised {
+        events.bind_output(globals.registry(), name, version, handle);
+    }
+}
+
+impl Dispatch<wl_output::WlOutput, usize> for Events {
+    fn event(
+        events: &mut Events,
+        _: &wl_output::WlOutput,
+        event: wl_output::Event,
+        index: &usize,
+        _: &Connection,
+        _: &QueueHandle<Events>,
+    ) {
+        let Some(output) = events.outputs.get_mut(*index) else {
+            return;
+        };
+        match event {
+            wl_output::Event::Geometry {
+                subpixel,
+                transform,
+                ..
+            } => {
+                output.subpixel = subpixel.into_result().ok();
+                output.transform = transform.into_result().ok();
+            }
+            wl_output::Event::Name { name } => output.name = Some(name),
+            _ => {}
+        }
+    }
+}
 
 impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Events {
     fn event(
@@ -294,7 +418,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Events {
         _: &QueueHandle<Events>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
-            events.0.push(Event::Configure(serial));
+            events.queue.push(Event::Configure(serial));
         }
     }
 }
@@ -310,7 +434,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Events {
     ) {
         match event {
             xdg_toplevel::Event::Configure { width, height, .. } => {
-                events.0.push(Event::Size(width, height));
+                events.queue.push(Event::Size(width, height));
             }
             // The game's life belongs to the shell, through its unit.
             xdg_toplevel::Event::Close => tracing::info!("the compositor asked to close"),
@@ -329,7 +453,7 @@ impl Dispatch<wl_callback::WlCallback, ()> for Events {
         _: &QueueHandle<Events>,
     ) {
         if let wl_callback::Event::Done { .. } = event {
-            events.0.push(Event::FrameDone);
+            events.queue.push(Event::FrameDone);
         }
     }
 }
