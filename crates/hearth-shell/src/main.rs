@@ -20,6 +20,7 @@ use hearth_shell::controller::ShellController;
 use hearth_shell::library::Library;
 use hearth_shell::logind;
 use hearth_shell::paths::{CATALOG_DIR, Paths};
+use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::Shell;
 use hearth_shell::supervisor::{Command, Supervisor};
@@ -131,6 +132,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         .send(qt_thread)
         .map_err(|_| anyhow!("the supervisor thread ended"))?;
 
+    if let Some(interval_ms) = service::watchdog_interval_ms() {
+        host.start_watchdog(interval_ms);
+        info!(interval_ms, "watchdog enabled");
+    }
     host.load()?;
     let code = match app.as_mut() {
         Some(app) => app.exec(),

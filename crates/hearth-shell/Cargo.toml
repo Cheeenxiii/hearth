@@ -21,6 +21,7 @@ hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
 hearth-library = { path = "../hearth-library" }
 rustix = { version = "1", features = ["time"] }
+sd-notify = "0.5"
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

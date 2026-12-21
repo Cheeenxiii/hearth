@@ -2,6 +2,7 @@
 
 #include "hearth-shell/cpp/controller_factory.h"
 #include "hearth-shell/src/bridge/controller.cxxqt.h"
+#include "hearth-shell/src/bridge/host.cxx.h"
 #include "hearth-shell/src/bridge/input.cxx.h"
 
 #include <QtCore/QLoggingCategory>
@@ -225,6 +226,12 @@ ShellHost::ShellHost(ShellController &controller)
 
 ShellHost::~ShellHost() = default;
 
+void ShellHost::startWatchdog(std::int32_t intervalMs)
+{
+    connect(&m_watchdog, &QTimer::timeout, this, [] { notifyWatchdog(); });
+    m_watchdog.start(intervalMs);
+}
+
 bool ShellHost::bind()
 {
     if (QGuiApplication::platformName() != QStringLiteral("wayland")) {
@@ -266,6 +273,10 @@ bool ShellHost::load()
     // window once its last notice has faded out.
     connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
     connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));
+    // The scene graph may swap on its render thread; readiness is reported
+    // from the event loop.
+    connect(&m_home, &QQuickWindow::frameSwapped, this, [] { notifyReady(); },
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
     m_loaded = true;
     if (m_primary) {
         m_home.setScreen(m_primary);

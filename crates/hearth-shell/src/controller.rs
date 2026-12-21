@@ -25,6 +25,7 @@ use crate::input::{self, Key, ShellAction, SystemKey};
 use hearth_library::Game;
 
 use crate::library::key_hue;
+use crate::milestones::{Moment, milestones};
 use crate::settings::UiScale;
 use crate::state::{
     self, Confirm, ControllerEvent, Dialog, DialogButton, Effect, HomeRow, HomeView, Input,
@@ -82,10 +83,14 @@ impl ShellController {
         })
     }
 
-    /// Feeds one input, at `now_ms`, to the state machine, publishes what
-    /// changed and runs the effects in order.
+    /// Feeds one input, at `now_ms`, to the state machine, logs its
+    /// milestones, publishes what changed and runs the effects in order.
     pub fn handle(mut self: Pin<&mut Self>, now_ms: u64, input: Input) {
+        let before = Moment::of(&self.shell);
         let effects = self.as_mut().rust_mut().shell.handle(now_ms, input);
+        for milestone in milestones(&before, &Moment::of(&self.shell), &effects) {
+            milestone.log(self.shell.library());
+        }
         let view = View::of(&self.shell);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
         self.as_mut().publish(&before);

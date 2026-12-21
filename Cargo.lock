@@ -1300,6 +1300,7 @@ dependencies = [
  "hearth-library",
  "pkg-config",
  "rustix 1.1.6",
+ "sd-notify",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",

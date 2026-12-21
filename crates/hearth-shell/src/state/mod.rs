@@ -467,6 +467,11 @@ impl Shell {
         &self.screen
     }
 
+    /// Whether the compositor last reported home as the foreground.
+    pub fn home_in_front(&self) -> bool {
+        self.foreground == Some(None)
+    }
+
     pub fn home(&self) -> &Home {
         &self.home
     }
