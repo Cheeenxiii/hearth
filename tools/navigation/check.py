@@ -38,6 +38,7 @@ EVENT_PHASES = {"shell", "first-boot", "installer"}
 TRIGGER = {"action", "event"}
 FRESH = {"first", "current-value", "safe-choice", "primary-action", "none"}
 RETURN = {"opener", "current-value", "stable-id", "fresh", "none"}
+FLOW_RETURN = {"opener", "current-value"}
 REQUEST = {"sleep", "power-off", "restart", "reset"}
 BACK = {"pop", "previous-step", "flow-opener", "none"}
 HOME = {"menu", "close", "close-all", "replace", "deferred", "none"}
@@ -251,7 +252,7 @@ def check_node_schema(err, n):
             err.add(i, f"undocumented value entry.fresh = {fresh!r}")
         check_enum(err, i, "entry.return", entry.get("return"), RETURN)
     check_enum(err, i, "back", n.get("back"), BACK)
-    check_when(err, i, n.get("input_held_when"))
+    check_enum(err, i, "input_held_when", n.get("input_held_when"), {PENDING})
     check_enum(err, i, "home", n.get("home"), HOME)
     check_enum(err, i, "home_else", n.get("home_else"), HOME_ELSE)
     if n.get("step", 1) < 1:
@@ -424,9 +425,11 @@ def check_nodes(gr, err, opener):
         for e in n.get("admits", []):
             if e not in opening:
                 err.add(i, f"admits {e!r}, which is no global event that opens a layer or a screen")
-        if n["kind"] == "step" and (n["entry"]["return"] == "current-value") != (
-                n["entry"]["fresh"] == "current-value"):
-            err.add(i, "a flow state returns to its current value exactly when it is single-choice")
+        if n["kind"] == "step":
+            if n["entry"]["return"] not in FLOW_RETURN:
+                err.add(i, f"a flow state returns by one of {sorted(FLOW_RETURN)}")
+            if (n["entry"]["return"] == "current-value") != (n["entry"]["fresh"] == "current-value"):
+                err.add(i, "a flow state returns to its current value exactly when it is single-choice")
         if (n["kind"] == "step") != bool(n.get("flow")):
             err.add(i, "kind = step and flow go together")
         if "step" in n and not n.get("flow"):
@@ -872,7 +875,7 @@ def check_families(gr, err, md):
 
 
 def check_exception_tables(gr, err, md):
-    """Invariant 12: the exceptions tables of navigation.md name exactly the exceptions of the graph."""
+    """Invariant 12: the exceptions tables of navigation.md name exactly the exceptions of the graph, each once."""
     N = gr.nodes
     wanted = {"Exceptions to B": back_exceptions(N), "Exceptions to HOME": home_exceptions(N)}
     for title, want in wanted.items():
@@ -883,7 +886,10 @@ def check_exception_tables(gr, err, md):
         got = set()
         for line in section.group(1).splitlines():
             if line.startswith("|") and not line.startswith("|---"):
-                got |= set(re.findall(r"`([^`]+)`", line.split("|")[1]))
+                row = set(re.findall(r"`([^`]+)`", line.split("|")[1]))
+                for x in sorted(got & row):
+                    err.add(f"navigation.md {title}", f"`{x}` is listed in two rows")
+                got |= row
         for x in sorted(want - got):
             err.add(f"navigation.md {title}", f"`{x}` missing")
         for x in sorted(got - want):

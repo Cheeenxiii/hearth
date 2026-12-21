@@ -163,7 +163,7 @@ Whenever no device can drive the interface (no gamepad and no keyboard), and aft
 When any player's controller disappears while the state is Playing, whatever the cause (out of battery, turned off, out of range, unplugged):
 
 1. The shell maps the HOME menu and pauses the game as for HOME.
-2. A T6 Dialog opens over the HOME menu: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
+2. A T6 Dialog opens over the HOME menu: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game, or, when no game is paused under the dialog any more, "Close", which closes it. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
 3. B returns to the HOME menu. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
 4. A controller taking the lost slot closes the dialog; the HOME menu stays, focus as it was, and the "Controller <n> connected" notice shows.
 5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key still requests sleep, and its long press powers off; a power menu does not open over the no-controller state ([Idle and the no-controller state](navigation.md#system-events)).

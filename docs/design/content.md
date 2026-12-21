@@ -296,9 +296,9 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 | Row | Value | Action |
 |---|---|---|
-| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) (A shows the notice "Close <title> first"); description "Games, largest first. Choose one to remove it." Removing the last game closes the page. With no game the row is read-only, value "0 games", without `chevron_right` |
+| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) (A shows the notice "Close <title> first"); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([a list that empties](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `chevron_right` |
 | Saves | size | read-only |
-| Saves without a game `chevron_right` † | "<n> saves · <size>" (shown when any) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete |
+| Saves without a game `chevron_right` † | "<n> saves · <size>" (shown when any) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete. Deleting the last save closes the page ([a list that empties](navigation.md#navigation-stack)) |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |
 | Free space | size | read-only |
 | (usage bar) | "<used> used of <total>" and a [ProgressBar](design-system.md#components) without percentage for used space, under the last row, so the first row sits at the same y as the first navigation row | — |

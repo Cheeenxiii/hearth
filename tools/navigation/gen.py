@@ -20,6 +20,7 @@ ASLEEP, SHUTTING_DOWN = "Asleep", "Shutting down"
 MENU_IF_PLAYING = "home-menu-if-playing"
 REQUEST_SLEEP = "request sleep from logind"
 WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
+GREYED = "greyed while the request is pending: no notice"
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 SECTIONS = ["Display", "Sound", "Controllers", "Games", "Storage", "Language and region", "System"]
 PENDING = "request-pending"
@@ -76,22 +77,15 @@ class Node:
     admits: list[str] | None = None
     actions: list[Action] = field(default_factory=list)
 
-    def __post_init__(self):
-        if any(a.request for a in self.actions):
-            self.input_held_when = PENDING
-            self.actions = while_pending(self.actions)
 
-
-def while_pending(actions):
-    """Each A choice acts only while no power request waits for logind's answer; while one does, it is greyed.
-    A choice that is already greyed for a write in progress stays as it is."""
+def held(*actions):
+    """The A choices of a node that waits for logind's answer to a power request (`input_held_when = PENDING`):
+    each acts only while no request is pending, and is greyed, with no notice, while one is. The node lists
+    its other choices (those of a write in progress) outside."""
     out = []
     for a in actions:
-        if a.button != "A" or "write-in-progress" in (a.when or "").split(", "):
-            out.append(a)
-            continue
         out += [replace(a, when=", ".join(filter(None, [a.when, "not " + PENDING]))),
-                Action("A", a.on, ", ".join(filter(None, [a.when, PENDING])), hint=a.hint, effect=WAIT_NOTICE)]
+                Action("A", a.on, ", ".join(filter(None, [a.when, PENDING])), hint=a.hint, effect=GREYED)]
     return out
 
 
@@ -115,10 +109,16 @@ def layer(id, template, spec, fresh="first", ret="stable-id", **kw):
     return Node(id, "layer", template, spec, fresh, ret, **kw)
 
 
-def dialog(id, spec, *actions, **kw):
-    """A T6 dialog that focuses its safe choice and closes with Cancel or B."""
+def dialog(id, spec, *actions, pending=False, **kw):
+    """A T6 dialog that focuses its safe choice and closes with Cancel or B. A dialog that sends a power request
+    holds B and HOME while it is pending (`pending`), and Cancel is held with its other choices."""
     kw.setdefault("back_hint", "Cancel")
-    return layer(id, "T6", spec, "safe-choice", actions=[*actions, accept("button:Cancel", "Cancel", "pop")], **kw)
+    if pending:
+        kw["input_held_when"] = PENDING
+    return layer(id, "T6", spec, "safe-choice", actions=[*actions, *(held(CANCEL) if pending else [CANCEL])], **kw)
+
+
+CANCEL = accept("button:Cancel", "Cancel", "pop")
 
 
 def toggle(on_hint, off_hint, **kw):
@@ -134,8 +134,8 @@ def text_page_keys(**kw):
 
 def request(on, hint, kind, when=None, effect=None):
     """A power request to logind (`sleep`, `power-off`, `restart` or `reset`): logind's prepare-for-sleep or
-    prepare-for-shutdown event shows the result. The node that sends it holds B and HOME, and greys its
-    choices, until logind answers."""
+    prepare-for-shutdown event shows the result. The node that sends it holds B and HOME until logind answers
+    (`input_held_when`), and lists its choices in `held`."""
     return accept(on, hint, when=when, request=kind, effect=effect or "request " + kind.replace("-", " "))
 
 
@@ -200,17 +200,19 @@ BOOT = [
            phase="failure", event="no session can run",
            back_reason="Only the power key is read.", home_reason="No program that reads a controller runs."),
     screen("Failure", "recovery", "lifecycle.md#unrecoverable-failure", ret="opener", back="none", home="none",
-           phase="failure", event="shell-start-limit",
+           phase="failure", event="shell-start-limit", input_held_when=PENDING,
            back_reason="The recovery client has no previous place.",
            home_reason="The recovery client has no HOME menu.",
-           actions=[request("row:Restart", "Choose", "restart"), event("request-refused", effect="the screen stays"),
-                    accept("row:Factory reset", "Choose", "Failure (confirm)"),
+           actions=[*held(request("row:Restart", "Choose", "restart")),
+                    event("request-refused", effect="the screen stays"),
+                    *held(accept("row:Factory reset", "Choose", "Failure (confirm)")),
                     event("prepare-for-shutdown", SHUTTING_DOWN,
                           effect="no global event applies in the failure phase: the recovery client follows logind")]),
     Node("Failure (confirm)", "layer", "recovery", "lifecycle.md#unrecoverable-failure", "safe-choice", "none",
-         home="none", phase="failure", back_hint="Cancel", home_reason="The recovery client has no HOME menu.",
-         actions=[request("button:Erase", "Erase", "reset", effect="request the factory reset"),
-                  event("request-refused", effect="the dialog stays"), accept("button:Cancel", "Cancel", "pop")]),
+         home="none", phase="failure", back_hint="Cancel", input_held_when=PENDING,
+         home_reason="The recovery client has no HOME menu.",
+         actions=[*held(request("button:Erase", "Erase", "reset", effect="request the factory reset")),
+                  event("request-refused", effect="the dialog stays"), *held(CANCEL)]),
     screen(SHUTTING_DOWN, "boot", "lifecycle.md#power-off-and-restart", "none", "none", back="none", home="none",
            phase="shutdown", event="prepare-for-shutdown",
            back_reason="No effect once the sequence has started.",
@@ -313,10 +315,12 @@ HOME = [
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
                          effect="change the brightness in 5 % steps")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
-          actions=[request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
-                   request("row:Restart", "Choose", "restart", "not write-in-progress"),
+          input_held_when=PENDING,
+          actions=[*held(request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress",
+                                 REQUEST_SLEEP),
+                         request("row:Restart", "Choose", "restart", "not write-in-progress")),
                    accept("row:Restart", "Choose", when="write-in-progress", effect=WAIT_NOTICE),
-                   request("row:Power off", "Choose", "power-off", "not write-in-progress"),
+                   *held(request("row:Power off", "Choose", "power-off", "not write-in-progress")),
                    event("request-refused", effect="the matching notice; the menu stays")]),
     screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", phase="sleep",
            event="prepare-for-sleep",
@@ -346,6 +350,7 @@ SETTINGS_ROWS = [
     ("System update", "Update page"), ("About", "About"), ("Factory reset", "Factory reset (explain)"),
 ]
 FORGET = accept("row:Forget this device", "Choose", "Forget device")
+LIST_EMPTIED = event("list-emptied", "pop", effect="the page closes; the row that opened it follows stable focus")
 
 
 def page(id, spec, *actions, template="T3", fresh="first", **kw):
@@ -401,10 +406,8 @@ SETTINGS = [
     page("Storage games", "content.md#storage",
          accept("row:game", "Choose", "Remove game", when="not game-suspended"),
          accept("row:game", "Choose", when="game-suspended", effect="notice Close <title> first"),
-         event("last-game-removed", "pop",
-               effect="the page closes; the Games on the console row that opened it is read-only now, so stable "
-                      "focus applies")),
-    page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save")),
+         LIST_EMPTIED),
+    page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save"), LIST_EMPTIED),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
     single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language",
                   *language_jump()),
@@ -437,10 +440,10 @@ SETTINGS = [
          accept("button:Back", "Back", "pop"),
          template="T4", fresh="safe-choice"),
     dialog("Factory reset (confirm)", "lifecycle.md#factory-reset",
-           request("button:Erase", "Erase", "reset", "not write-in-progress",
-                   "request the factory reset, a write in progress until logind restarts"),
+           *held(request("button:Erase", "Erase", "reset", "not write-in-progress",
+                         "request the factory reset, a write in progress until logind restarts")),
            event("request-refused", effect="notice The console couldn't be reset; the dialog stays"),
-           accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE)),
+           accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE), pending=True),
 ]
 
 HELP = accept("button:How to prepare the drive", "Open", "Import help")
@@ -527,7 +530,7 @@ FIRST_BOOT_FLOW = [
 ]
 
 CHARGER_NOTICE = "notice Connect the charger to install"
-POWER_OFF = [request("button:Power off", "Power off", "power-off"),
+POWER_OFF = [*held(request("button:Power off", "Power off", "power-off")),
              event("request-refused", effect="notice The console couldn't power off")]
 
 
@@ -546,19 +549,20 @@ INSTALLER_FLOW = [
                    accept("button:Install", "Install", "Installer: Confirm", when="not battery-low"),
                    accept("button:Install", "Install", when="battery-low", effect=CHARGER_NOTICE),
                    accept("row:drive", "Choose", when="several-drives", effect="select the drive")),
-    installer_step("No drive", 2, "primary-action", *POWER_OFF),
+    installer_step("No drive", 2, "primary-action", *POWER_OFF, input_held_when=PENDING),
     dialog("Installer: Confirm", "lifecycle.md#installation",
            accept("button:Erase and install", "Erase and install", "Installer: Installing", closes_layers=True),
            phase=INSTALLER),
     installer_step("Installing", 2, "none",
                    event("install-done", "Installer: Done"), event("install-failed", "Installer: Failed"),
                    back="none", back_reason="Writing is never interrupted by a press."),
-    installer_step("Done", 3, "primary-action", *POWER_OFF, back="none",
+    installer_step("Done", 3, "primary-action", *POWER_OFF, input_held_when=PENDING, back="none",
                    back_reason="The installation is complete and the only forward action is Power off, "
                                "which B must never trigger."),
     installer_step("Failed", 2, "primary-action",
-                   accept("button:Try again", "Try again", "Installer: Installing", when="not battery-low"),
-                   accept("button:Try again", "Try again", when="battery-low", effect=CHARGER_NOTICE), *POWER_OFF),
+                   *held(accept("button:Try again", "Try again", "Installer: Installing", when="not battery-low"),
+                         accept("button:Try again", "Try again", when="battery-low", effect=CHARGER_NOTICE)),
+                   *POWER_OFF, input_held_when=PENDING),
 ]
 
 LATER = accept("button:Later", "Later", "flow-opener")
@@ -579,10 +583,10 @@ UPDATE_FLOW = [
                  event("update-stopped", "Update (stopped)", effect="a verification or write error"),
                  event("drive-removed", "Update (stopped)")),
     update_state("ready", "primary-action",
-                 request("button:Restart", "Restart", "restart", "not write-in-progress"),
+                 *held(request("button:Restart", "Restart", "restart", "not write-in-progress")),
                  event("request-refused", effect="notice The console couldn't restart"),
                  accept("button:Restart", "Restart", when="write-in-progress", effect=WAIT_NOTICE),
-                 LATER, back_hint="Later"),
+                 *held(LATER), back_hint="Later", input_held_when=PENDING),
     update_state("stopped", "primary-action",
                  accept("button:Close", "Close", "flow-opener"), back_hint="Close"),
 ]
@@ -608,16 +612,19 @@ SYSTEM_LAYERS = [
           event="controller-lost",
           actions=[accept("button:Continue without it", "Continue without it", PLAYING, when="game-paused",
                           closes_layers=True),
+                   accept("button:Close", "Close", "pop", when="not game-paused"),
                    event("no-controller", "No-controller state",
                          effect="no gamepad and no keyboard remain: the no-controller state replaces the dialog"),
                    event("controller-reconnected", "pop", effect="the HOME menu stays, focus as it was; notice")]),
     layer("Battery critical", "T6", "feedback.md#critical-battery", "safe-choice", home="close-all", home_else="menu",
-          phase=SETUP, event="battery-critical", back_hint="Close",
-          actions=[request("button:Sleep", "Sleep", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
-                   request("button:Power off", "Power off", "power-off", "not sleep-available, not write-in-progress"),
-                   accept("button:Keep playing", "Keep playing", PLAYING, when="game-paused, not write-in-progress",
-                          closes_layers=True),
-                   accept("button:Close", "Close", "pop", when="not game-paused, not write-in-progress"),
+          phase=SETUP, event="battery-critical", back_hint="Close", input_held_when=PENDING,
+          actions=[*held(request("button:Sleep", "Sleep", "sleep", "sleep-available, not write-in-progress",
+                                 REQUEST_SLEEP),
+                         request("button:Power off", "Power off", "power-off",
+                                 "not sleep-available, not write-in-progress"),
+                         accept("button:Keep playing", "Keep playing", PLAYING,
+                                when="game-paused, not write-in-progress", closes_layers=True),
+                         accept("button:Close", "Close", "pop", when="not game-paused, not write-in-progress")),
                    accept("button:OK", "OK", "pop", when="write-in-progress"),
                    event("countdown-end", when="not write-in-progress",
                          effect="request sleep, or power off where sleep is unavailable"),
