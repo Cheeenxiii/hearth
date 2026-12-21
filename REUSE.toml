@@ -5,3 +5,42 @@ path = ["**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 The Hearth Authors"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Shaders ported from libretro/slang-shaders keep the licence and the
+# copyright of the file they come from (ADR 0024).
+
+[[annotations]]
+path = "crates/hearth-emu/shaders/cathode-retro/**"
+precedence = "override"
+SPDX-FileCopyrightText = "The Cathode-Retro authors (DeadlyRedCube); hunterk"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "crates/hearth-emu/shaders/guest/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2018-2025 guest(r)"
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
+[[annotations]]
+path = "crates/hearth-emu/shaders/motionblur/**"
+precedence = "override"
+SPDX-FileCopyrightText = "The authors of libretro/slang-shaders, after Harlequin's Game Boy and LCD shaders"
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
+[[annotations]]
+path = "crates/hearth-emu/shaders/lottes/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Timothy Lottes; hunterk"
+SPDX-License-Identifier = "Unlicense"
+
+[[annotations]]
+path = "crates/hearth-emu/shaders/handheld/gba-color.frag"
+precedence = "override"
+SPDX-FileCopyrightText = "Pokefan531; hunterk; crashGG"
+SPDX-License-Identifier = "LicenseRef-Public-Domain"
+
+[[annotations]]
+path = "crates/hearth-emu/shaders/handheld/lcd3x.frag"
+precedence = "override"
+SPDX-FileCopyrightText = "Gigaherz"
+SPDX-License-Identifier = "LicenseRef-Public-Domain"

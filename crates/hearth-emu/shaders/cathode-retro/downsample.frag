@@ -1,0 +1,27 @@
+// A port of DeadlyRedCube's Cathode-Retro shader to slang format, based on a
+// snapshot from https://github.com/DeadlyRedCube/Cathode-Retro circa Nov. 2023,
+// ported by hunterk. License: MIT.
+//
+// Port to GLSL ES 3.00 for hearth-emu of libretro/slang-shaders
+// crt/shaders/cathode-retro/cathode-retro-util-downsample-2x-horz.slang (as read on 2026-12-21).
+// The horizontal and the vertical pass are one shader here, told which way
+// to filter. Half the size of the source along that way, with a Lanczos
+// filter of four taps that the linear filtering of the texture makes of two
+// samples each.
+
+uniform sampler2D Source;
+uniform vec2 direction;
+
+const int SAMPLE_COUNT = 4;
+const float COEFFS[SAMPLE_COUNT] = float[SAMPLE_COUNT](-0.051, 0.551, 0.551, -0.051);
+const float OFFSETS[SAMPLE_COUNT] =
+    float[SAMPLE_COUNT](-2.67647052, -0.712341249, 0.712341189, 2.67647052);
+
+void main() {
+    vec4 v = vec4(0.0);
+    for (int i = 0; i < SAMPLE_COUNT; i++) {
+        vec2 c = vTexCoord + direction * SourceSize.zw * OFFSETS[i];
+        v += texture(Source, c) * COEFFS[i];
+    }
+    FragColor = v;
+}

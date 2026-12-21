@@ -16,10 +16,15 @@ const FALLBACK_FRAME_PERIOD: Duration = Duration::from_micros(16_667);
 const BUDGET_DIVISOR: u32 = 4;
 
 /// The screen a system was made for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
-    /// A cathode-ray television, usually fed by composite video.
-    Television,
+    /// A cathode-ray television fed by composite video.
+    Television {
+        /// Colorburst cycles that a scanline gains over the one before: the
+        /// part of a cycle by which a line is longer than a whole number of
+        /// them.
+        phase_per_scanline: f32,
+    },
     /// A handheld's unlit LCD.
     HandheldLcd,
 }
@@ -28,7 +33,14 @@ impl Kind {
     /// The screen of a system, if it has a row in ADR 0024.
     pub fn of_system(system: &str) -> Option<Kind> {
         match system {
-            "nes" | "snes" | "md" => Some(Kind::Television),
+            // 341 dots of 2/3 of a cycle: 227 1/3 cycles a line.
+            "nes" | "snes" => Some(Kind::Television {
+                phase_per_scanline: 1.0 / 3.0,
+            }),
+            // 3420 master clocks of 1/15 of a cycle: 228 cycles a line.
+            "md" => Some(Kind::Television {
+                phase_per_scanline: 0.0,
+            }),
             "gba" => Some(Kind::HandheldLcd),
             _ => None,
         }
@@ -36,19 +48,22 @@ impl Kind {
 }
 
 /// How much of the television the GPU draws, richest first.
+///
+/// ADR 0024 also names Full and HD, which draw crt-guest-advanced where
+/// Fast draws its fast variant; they are not ported yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
-    /// Composite video, then the full television.
-    Full,
-    /// The television for pictures of any size, without composite video.
-    Hd,
+    /// Composite video, then cathode-retro's own tube.
+    Reference,
+    /// Composite video, then the fast variant of crt-guest-advanced.
     Fast,
-    /// One pass, about as cheap as the plain picture.
+    /// One pass, about as cheap as the plain picture, without composite
+    /// video.
     Lightest,
 }
 
 impl Level {
-    pub const ALL: [Level; 4] = [Level::Full, Level::Hd, Level::Fast, Level::Lightest];
+    pub const ALL: [Level; 3] = [Level::Reference, Level::Fast, Level::Lightest];
 }
 
 /// The phosphor mask of a television.
@@ -113,19 +128,17 @@ impl Game {
     }
 }
 
-pub struct Inputs<'a> {
+pub struct Inputs {
     pub kind: Option<Kind>,
     /// The game's picture, in pixels.
     pub frame: (u32, u32),
     /// The picture as drawn on the output, in pixels.
     pub picture: (u32, u32),
     pub screen: Screen,
-    /// Measured frame times by level; none when the GPU cannot time itself.
-    pub measured: Option<Measured<'a>>,
-    pub frame_period: Duration,
 }
 
-pub fn choose(inputs: &Inputs<'_>) -> Rendering {
+/// What to draw for a picture, with the television at `level`.
+pub fn choose(inputs: &Inputs, level: Level) -> Rendering {
     let Some(kind) = inputs.kind else {
         return Rendering::Soft;
     };
@@ -133,8 +146,8 @@ pub fn choose(inputs: &Inputs<'_>) -> Rendering {
     let per_line = ratio(inputs.picture.1, inputs.frame.1);
     let per_pixel = per_line.min(ratio(inputs.picture.0, inputs.frame.0));
     match kind {
-        Kind::Television => Rendering::Television(Television {
-            level: level(inputs.measured, inputs.frame_period),
+        Kind::Television { .. } => Rendering::Television(Television {
+            level,
             mask: mask(per_line, inputs.screen.subpixel),
             scanlines: match inputs.screen.panel {
                 Panel::BuiltIn => Scanlines::Soft,
@@ -149,7 +162,7 @@ pub fn choose(inputs: &Inputs<'_>) -> Rendering {
 
 /// The richest level that takes less than a quarter of a frame; the fast
 /// one when nothing was measured; the lightest when none is cheap enough.
-fn level(measured: Option<Measured<'_>>, frame_period: Duration) -> Level {
+pub fn level(measured: Option<Measured<'_>>, frame_period: Duration) -> Level {
     let Some(measured) = measured else {
         return Level::Fast;
     };
@@ -183,16 +196,21 @@ mod tests {
     use super::*;
 
     const PERIOD: Duration = Duration::from_micros(16_667);
+    const TELEVISION: Kind = Kind::Television {
+        phase_per_scanline: 0.0,
+    };
 
-    fn inputs(kind: Kind, frame: (u32, u32), picture: (u32, u32)) -> Inputs<'static> {
+    fn inputs(kind: Kind, frame: (u32, u32), picture: (u32, u32)) -> Inputs {
         Inputs {
             kind: Some(kind),
             frame,
             picture,
             screen: Screen::UNKNOWN,
-            measured: None,
-            frame_period: PERIOD,
         }
+    }
+
+    fn at_fast(inputs: &Inputs) -> Rendering {
+        choose(inputs, Level::Fast)
     }
 
     fn television(rendering: Rendering) -> Television {
@@ -216,23 +234,26 @@ mod tests {
     #[test]
     fn systems_without_a_row_draw_soft() {
         assert_eq!(Kind::of_system("ps1"), None);
-        let mut soft = inputs(Kind::Television, (256, 240), (1067, 800));
+        let mut soft = inputs(TELEVISION, (256, 240), (1067, 800));
         soft.kind = Kind::of_system("3ds");
-        assert_eq!(choose(&soft), Rendering::Soft);
+        assert_eq!(at_fast(&soft), Rendering::Soft);
     }
 
     #[test]
     fn systems_have_the_screen_of_their_row() {
         for system in ["nes", "snes", "md"] {
-            assert_eq!(Kind::of_system(system), Some(Kind::Television));
+            assert!(matches!(
+                Kind::of_system(system),
+                Some(Kind::Television { .. })
+            ));
         }
         assert_eq!(Kind::of_system("gba"), Some(Kind::HandheldLcd));
     }
 
     #[test]
     fn the_mask_needs_three_output_pixels_per_line() {
-        let below = television(choose(&inputs(Kind::Television, (256, 240), (1920, 719))));
-        let at = television(choose(&inputs(Kind::Television, (256, 240), (1920, 720))));
+        let below = television(at_fast(&inputs(TELEVISION, (256, 240), (1920, 719))));
+        let at = television(at_fast(&inputs(TELEVISION, (256, 240), (1920, 720))));
         assert_eq!(below.mask, Mask::None);
         assert_eq!(at.mask, Mask::Stripes(2));
     }
@@ -240,9 +261,12 @@ mod tests {
     #[test]
     fn known_horizontal_subpixels_align_the_mask_to_them() {
         for subpixel in [Subpixel::HorizontalRgb, Subpixel::HorizontalBgr] {
-            let mut aligned = inputs(Kind::Television, (256, 240), (1067, 800));
+            let mut aligned = inputs(TELEVISION, (256, 240), (1067, 800));
             aligned.screen.subpixel = subpixel;
-            assert_eq!(television(choose(&aligned)).mask, Mask::Subpixels(subpixel));
+            assert_eq!(
+                television(at_fast(&aligned)).mask,
+                Mask::Subpixels(subpixel)
+            );
         }
     }
 
@@ -250,30 +274,37 @@ mod tests {
     fn stripes_are_never_thinner_than_two_pixels_without_known_subpixels() {
         for (lines, expected) in [(3.0, 2), (4.4, 2), (5.0, 2), (7.4, 2), (7.6, 3), (12.0, 4)] {
             let picture = (1000, (240.0 * lines) as u32);
-            let rendering = television(choose(&inputs(Kind::Television, (256, 240), picture)));
+            let rendering = television(at_fast(&inputs(TELEVISION, (256, 240), picture)));
             assert_eq!(rendering.mask, Mask::Stripes(expected), "{lines} lines");
         }
     }
 
     #[test]
     fn a_subpixel_stripe_gives_way_to_wider_ones_when_lines_are_tall() {
-        let mut tall = inputs(Kind::Television, (256, 240), (1067, 240 * 6));
+        let mut tall = inputs(TELEVISION, (256, 240), (1067, 240 * 6));
         tall.screen.subpixel = Subpixel::HorizontalRgb;
-        assert_eq!(television(choose(&tall)).mask, Mask::Stripes(2));
+        assert_eq!(television(at_fast(&tall)).mask, Mask::Stripes(2));
     }
 
     #[test]
     fn built_in_panels_get_soft_scanlines() {
-        let mut panel = inputs(Kind::Television, (256, 240), (1067, 800));
-        assert_eq!(television(choose(&panel)).scanlines, Scanlines::Crisp);
+        let mut panel = inputs(TELEVISION, (256, 240), (1067, 800));
+        assert_eq!(television(at_fast(&panel)).scanlines, Scanlines::Crisp);
         panel.screen.panel = Panel::BuiltIn;
-        assert_eq!(television(choose(&panel)).scanlines, Scanlines::Soft);
+        assert_eq!(television(at_fast(&panel)).scanlines, Scanlines::Soft);
     }
 
     #[test]
     fn without_timer_queries_the_fast_level_is_taken() {
-        let rendering = television(choose(&inputs(Kind::Television, (256, 240), (1067, 800))));
-        assert_eq!(rendering.level, Level::Fast);
+        assert_eq!(level(None, PERIOD), Level::Fast);
+    }
+
+    #[test]
+    fn the_level_is_the_one_the_decision_is_made_at() {
+        for level in Level::ALL {
+            let case = inputs(TELEVISION, (256, 240), (1067, 800));
+            assert_eq!(television(choose(&case, level)).level, level);
+        }
     }
 
     #[test]
@@ -281,39 +312,32 @@ mod tests {
         let budget = PERIOD / 4;
         let ms = Duration::from_millis;
         let cases: [(&[(Level, Duration)], Level); 5] = [
-            (&[(Level::Full, ms(1)), (Level::Hd, ms(1))], Level::Full),
             (
-                &[(Level::Full, budget), (Level::Hd, budget - ms(1))],
-                Level::Hd,
+                &[(Level::Reference, ms(1)), (Level::Fast, ms(1))],
+                Level::Reference,
             ),
             (
-                &[
-                    (Level::Full, ms(9)),
-                    (Level::Hd, ms(5)),
-                    (Level::Fast, ms(2)),
-                ],
+                &[(Level::Reference, budget), (Level::Fast, budget - ms(1))],
                 Level::Fast,
             ),
             (
-                &[
-                    (Level::Full, ms(9)),
-                    (Level::Hd, ms(9)),
-                    (Level::Fast, ms(9)),
-                ],
+                &[(Level::Reference, ms(9)), (Level::Fast, ms(2))],
+                Level::Fast,
+            ),
+            (
+                &[(Level::Reference, ms(9)), (Level::Fast, ms(9))],
                 Level::Lightest,
             ),
             (&[], Level::Lightest),
         ];
         for (measured, expected) in cases {
-            let mut case = inputs(Kind::Television, (256, 240), (1067, 800));
-            case.measured = Some(measured);
-            assert_eq!(television(choose(&case)).level, expected, "{measured:?}");
+            assert_eq!(level(Some(measured), PERIOD), expected, "{measured:?}");
         }
     }
 
     #[test]
     fn the_lcd_grid_needs_three_output_pixels_per_game_pixel() {
-        let grid = |picture| match choose(&inputs(Kind::HandheldLcd, (240, 160), picture)) {
+        let grid = |picture| match at_fast(&inputs(Kind::HandheldLcd, (240, 160), picture)) {
             Rendering::Lcd(lcd) => lcd.grid,
             other => panic!("not an LCD: {other:?}"),
         };
