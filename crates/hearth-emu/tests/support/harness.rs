@@ -38,6 +38,8 @@ pub struct Launch<'a> {
     pub content: &'a [u8],
     /// Command line arguments between the fixed ones and the game file.
     pub options: &'a [&'a str],
+    /// The unit's `CACHE_DIRECTORY`, if it has one.
+    pub cache: Option<&'a Path>,
 }
 
 /// `hearth-compositor`, built next to this test by `cargo test --workspace`,
@@ -162,6 +164,8 @@ impl Session {
             .env("HEARTH_ENGINE", "hearth-emu")
             .env("RUST_LOG", "info")
             .env_remove("JOURNAL_STREAM")
+            .env_remove("CACHE_DIRECTORY")
+            .envs(launch.cache.map(|cache| ("CACHE_DIRECTORY", cache)))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(File::create(&log)?)

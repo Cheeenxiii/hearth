@@ -763,6 +763,63 @@ fn shows_a_plain_picture(frame: &Frame) -> bool {
     reds.iter().sum::<f32>() / reds.len() as f32 > 60.0 && !has_scanlines(frame)
 }
 
+/// The level that a television game settled at, and where it came from.
+fn television_level(game: &harness::Game) -> anyhow::Result<(String, String)> {
+    let log = game.log();
+    let line = log
+        .lines()
+        .find(|line| line.contains("television level"))
+        .with_context(|| format!("no level was logged; log:\n{log}"))?;
+    let get = |name| {
+        field(line, name)
+            .map(str::to_owned)
+            .with_context(|| format!("no field {name} in: {line}"))
+    };
+    Ok((get("level")?, get("source")?))
+}
+
+#[test]
+fn the_level_of_a_television_is_remembered_in_the_engine_s_cache() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let cache = tempfile::tempdir()?;
+    let options = ["--picture", "original"];
+
+    let first = session.launch_cached(NES, &options, cache.path())?;
+    first.connect()?;
+    let (level, source) = television_level(&first)?;
+    ensure!(source == "measurement", "log:\n{}", first.log());
+    let entries =
+        std::fs::read_dir(cache.path().join("original-screen"))?.collect::<Result<Vec<_>, _>>()?;
+    ensure!(entries.len() == 1, "{entries:?}");
+    drop(first);
+
+    let second = session.launch_cached(NES, &options, cache.path())?;
+    second.connect()?;
+    ensure!(
+        television_level(&second)? == (level, "memory".to_owned()),
+        "log:\n{}",
+        second.log()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_television_without_a_cache_is_measured_every_time() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    for _ in 0..2 {
+        let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
+        game.connect()?;
+        ensure!(
+            television_level(&game)?.1 == "measurement",
+            "log:\n{}",
+            game.log()
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn the_television_draws_scanlines_with_the_period_of_the_game_lines() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());

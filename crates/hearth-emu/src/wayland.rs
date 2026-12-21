@@ -19,7 +19,7 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 use crate::app::App;
 use crate::libretro::{Geometry, PixelFormat};
 use crate::video::{
-    Configured, Game, OutputGeometry, PictureSettings, Screen, Window, WindowError,
+    Cache, Configured, Game, OutputGeometry, PictureSettings, Screen, Window, WindowError,
 };
 
 /// The newest `wl_output` this client understands: version 4 names the
@@ -118,13 +118,14 @@ impl Display {
         geometry: Geometry,
         settings: PictureSettings,
         game: Game,
+        cache: Cache,
     ) -> Result<Display, ConnectError> {
-        Display::try_connect(app_id, format, geometry, settings, game).map_err(
-            |error| match error {
+        Display::try_connect(app_id, format, geometry, settings, game, cache).map_err(|error| {
+            match error {
                 WindowError::Gpu(error) => ConnectError::Gpu(error),
                 WindowError::Other(error) => ConnectError::Wayland(error),
-            },
-        )
+            }
+        })
     }
 
     fn try_connect(
@@ -133,6 +134,7 @@ impl Display {
         geometry: Geometry,
         settings: PictureSettings,
         game: Game,
+        cache: Cache,
     ) -> Result<Display, WindowError> {
         let connection = Connection::connect_to_env().context("cannot reach the compositor")?;
         let (globals, mut queue) = registry_queue_init::<Events>(&connection)
@@ -185,7 +187,15 @@ impl Display {
             requested,
             serial,
         };
-        let window = Window::new(&connection, configured, format, geometry, settings, game)?;
+        let window = Window::new(
+            &connection,
+            configured,
+            format,
+            geometry,
+            settings,
+            game,
+            cache,
+        )?;
         Ok(Display {
             connection,
             queue,

@@ -47,6 +47,9 @@ pub struct Options {
     /// A file the sandbox must hide.
     #[arg(long)]
     forbid_file: Vec<PathBuf>,
+    /// The directory `$CACHE_DIRECTORY` must name.
+    #[arg(long)]
+    cache_dir: PathBuf,
     #[arg(long)]
     system: String,
     #[arg(long)]
@@ -141,6 +144,21 @@ fn write_report(options: &Options) -> anyhow::Result<()> {
     check(
         "save-dir-writable".to_owned(),
         reachable(fs::write(options.save_dir.join("written"), b"save")),
+    );
+    let cache_dir = env::var_os("CACHE_DIRECTORY");
+    check(
+        "cache-directory".to_owned(),
+        match &cache_dir {
+            Some(dir) if Path::new(dir) == options.cache_dir => Ok(()),
+            other => Err(format!("{other:?}")),
+        },
+    );
+    check(
+        "cache-writable".to_owned(),
+        match &cache_dir {
+            Some(dir) => reachable(fs::write(Path::new(dir).join("written"), b"cache")),
+            None => Err("CACHE_DIRECTORY unset".to_owned()),
+        },
     );
     check(
         "content-readable".to_owned(),

@@ -9,6 +9,7 @@ mod rendering;
 mod screen;
 mod settings;
 
+pub use self::original::Cache;
 pub use self::rendering::{Game, Kind};
 pub use self::screen::{OutputGeometry, Screen};
 pub use self::settings::{Picture, PictureSettings, Surround};
@@ -36,6 +37,7 @@ pub struct Window {
     size: (u32, u32),
     settings: PictureSettings,
     game: Game,
+    cache: Cache,
     /// The rendering of "Original screen", fixed once settled.
     settled: Option<Settled>,
 }
@@ -89,6 +91,7 @@ impl Window {
         geometry: Geometry,
         settings: PictureSettings,
         game: Game,
+        cache: Cache,
     ) -> Result<Window, WindowError> {
         let size = window_size(configured.requested, geometry);
         let (width, height) = to_i32(size)?;
@@ -109,6 +112,7 @@ impl Window {
             size,
             settings,
             game,
+            cache,
             settled: None,
         })
     }
@@ -181,6 +185,7 @@ impl Window {
             &inputs,
             picture,
             self.game.frame_period,
+            &self.cache,
         ) {
             Ok(state) => state,
             Err(error) => {
