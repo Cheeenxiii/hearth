@@ -23,26 +23,26 @@ Autologin opens a logind session through `PAMName=`; the session starts a user t
 - **Socket**: `$XDG_RUNTIME_DIR/wayland-hearth`, created once the outputs present at startup carry their mode and panel transform. Client units set `WAYLAND_DISPLAY=wayland-hearth`.
 - **Service**: `READY=1` once the socket listens and every output shows its first frame; `WATCHDOG=1` every half `WatchdogSec=`, withheld while an output has had a frame to show for more than one second without showing it (unverified: no level 2 scenario can stall a frame; the VM fault tests will); `STOPPING=1` on SIGTERM. A panic aborts, so systemd-coredump records it (unverified until the level 3 crash scenario).
 - **Journal**: `first-frame output=<name> <W>x<H>` for each output, hot-plugged ones included, with the size clients see (a Steam Deck LCD panel reads `1280x800`).
-- **Globals**: `wl_compositor`, `wl_subcompositor`, `wl_shm`, `linux-dmabuf` (DRM engine), `wl_output` with `xdg-output`, `xdg_wm_base`, and a `wl_seat` with a keyboard only. Toplevels are shown fullscreen on the primary output, the first connected one; popups are dismissed.
+- **Globals**: `wl_compositor`, `wl_subcompositor`, `wl_shm`, `linux-dmabuf` (DRM engine), `wl_output` with `xdg-output`, `xdg_wm_base`, and a `wl_seat` with a keyboard only. In M0, toplevels are shown fullscreen on the primary output, the first connected one; popups are dismissed. From M1, placement follows the roles and screens of [`protocols/`](protocols/README.md).
 - **DRM engine** (unverified: it has not run yet; level 3 exercises it): the seat's primary GPU through libseat, the preferred mode of every connected connector, its `panel orientation` property as the output transform, connector hot-plug, session pause and resume.
 - **Headless engine**, a display backend rather than a test hook: the session never starts it, and it is reachable only with `--headless`. `hearth-compositor --headless --output NAME:WIDTHxHEIGHT[:ORIENTATION] --control PATH`, where the size is the panel's native mode and the orientation one of `normal`, `upside-down`, `left-side-up`, `right-side-up`. The control socket takes one command per line and answers `ok` or `error MESSAGE`: `connect SPEC`, `disconnect NAME`, `capture NAME PATH` (the last frame as scanned out, as an RGBA PNG).
 
 ## Games (M1; dual screen M4)
 
-A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine: command, outputs, cooperative or opaque. In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops per output.
+A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)).
 
-Pause has two phases: cooperative (the host finishes the frame, drains audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). Opaque engines get the second phase only.
+Pause has two phases: cooperative (the host finishes the frame, corks and discards its audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). A host that does not acknowledge within 2 s gets the second phase only.
 
 ## Privileges and IPC (M1-M3)
 
 Hearth ships no code that runs as root ([0008](docs/adr/0008-no-in-house-privileged-code.md)). udisks2 mounts USB drives read-only (M3); logind powers off and reboots (M1); systemd-sysupdate applies updates (M2); template system units install to disk (`hearth-install@<disk>.service`, systemd-repart; M2) and export logs (M5); polkit authorizes.
 
-- Compositor and shell (M1): a private Wayland protocol (foreground a game, show the overlay, capture a frame), offered to the shell only.
-- Shell, game host and system services (M1): D-Bus, through zbus. The game host exposes `Pause`, `Resume`, `Stop` and play-time and save signals.
+- Compositor and shell (M1): the private Wayland protocol [`hearth-shell-v1`](protocols/wayland/hearth-shell-v1.xml) (foreground, controller actions and system keys); shell windows are `xdg_toplevel`s given a role (home, overlay, notice) through that protocol. Games connect through a `wp_security_context_v1` created by the shell and never see this global; they get [`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml) (screen assignment). All interfaces are listed in [`protocols/`](protocols/README.md).
+- Shell, game host and system services (M1): D-Bus, through zbus. The game host serves [`org.hearth.Game1`](protocols/dbus/org.hearth.Game1.xml) over peer-to-peer D-Bus on a socket in its unit's runtime directory, since game units reach no bus; engines are described by [manifests](protocols/engine-manifest.md), which also define the game sandbox.
 
 ## Input and hardware knowledge (M1)
 
-InputPlumber is the single owner of controllers and exposes a normalized virtual gamepad; its intercept mode withdraws input from the game while the overlay is shown ([0009](docs/adr/0009-inputplumber-and-standard-hardware-knowledge.md)). Focus routing is Hearth's: an input broker (M1), designed against InputPlumber's API. The shell receives HOME and reserved buttons over D-Bus whatever the game's state. Buttons follow their label, not their position.
+InputPlumber is the single owner of controllers and exposes a normalized virtual gamepad; its intercept mode withdraws input from the game while the overlay is shown ([0009](docs/adr/0009-inputplumber-and-standard-hardware-knowledge.md)). The compositor owns input focus for every device ([0011](docs/adr/0011-input-focus-in-the-compositor.md)): it sets InputPlumber's intercept mode from what is on screen and forwards HOME, navigation and system keys to the shell over `hearth-shell-v1`, whatever the game's state. The shell never opens an input device. Buttons follow their label, not their position; InputPlumber profiles apply that rule.
 
 No code or data file in Hearth names a machine. Hardware knowledge lives in the kernel (panel orientation quirks), udev hwdb (Hearth-specific properties matched by DMI), InputPlumber profiles and `modprobe.d`.
 
@@ -69,7 +69,7 @@ One active at a time; each closes with a scenario passing in CI on the real imag
 |---|---|---|
 | M0 Foundation | `hearth-compositor` (DRM and headless engines), session as user units, image with `/var`, VM harness | The VM boots to the compositor's frame on one and two outputs, rotated panel included; hot-plug without a crash; a crash triggered from outside leaves a log and a dump |
 | M0b UI prototype | Home and overlay prototyped in Slint and in Qt Quick, outside the product | Done: Qt Quick, recorded in ADR 0010 |
-| M1 One game | libretro host with mGBA in a transient unit, two-phase pause, sound, input broker with InputPlumber, Steam Deck twin | Ten minutes of replayed play; 50 home-to-game round trips; shell killed during play while the game continues; real power-off |
+| M1 One game | libretro host with mGBA in a transient unit, two-phase pause, sound, input focus in the compositor with InputPlumber, Steam Deck twin | Ten minutes of replayed play; 50 home-to-game round trips; shell killed during play while the game continues; real power-off |
 | M2 Installable and updatable | dm-verity, signed UKI, A/B, installation, rollback | Update interrupted at 100 random instants: the VM always boots again, data intact |
 | M3 Library and import | Library, USB import (raw ROMs, `.hearth` packages), settings, NES, SNES, Mega Drive | In a VM without network: games imported, corrupt package rejected, cover art without restart, save restored |
 | M4 Breadth and dual screen | PS1, DS, 3DS, touch; compositor dual-screen support exists since M0 | In a two-screen VM: ten minutes on both, second screen added and removed without a crash |

@@ -1,0 +1,61 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  org.hearth.Game1: control interface of a game engine.
+
+  Transport: peer-to-peer D-Bus, not a bus. The engine listens on
+  $XDG_RUNTIME_DIR/<unit>/game.sock, in the unit's RuntimeDirectory, and
+  serves this interface at /org/hearth/Game1 to the connections it accepts.
+  Game units have no access to the session or system bus
+  (protocols/engine-manifest.md), and the socket path identifies the unit,
+  so nothing here is self-reported.
+
+  The shell is the only client. It combines these methods with systemd unit
+  freezing:
+
+    pause:  map the overlay; Pause(); FreezeUnit. If Pause() has not
+            returned within 2 s, the shell freezes the unit anyway.
+    resume: ThawUnit; Resume(); unmap the overlay.
+    home:   pause first, then hearth_shell_v1.show_home. A game is never
+            hidden while running.
+    stop:   ThawUnit if frozen; StopUnit. On SIGTERM the engine writes its
+            cartridge save and exits with status 0 (TimeoutStopSec=5).
+
+  Methods raise no D-Bus errors of their own: an engine that cannot obey
+  exits with one of the statuses in protocols/engine-manifest.md.
+
+  Rendering: the engine never blocks on frame callbacks (swap interval 0,
+  loop driven by wl_surface.frame).
+
+  Audio: the engine plays one PipeWire stream with media.role=Game and
+  application.id=<engine id>. Volume belongs to the shell, which sets it on
+  the default sink.
+-->
+<node>
+  <interface name="org.hearth.Game1">
+
+    <!--
+      Returns once the engine has finished or abandoned the current frame,
+      stopped emulation, corked its audio stream and discarded buffered audio,
+      and written the cartridge save to disk. Returns immediately when
+      already paused.
+    -->
+    <method name="Pause"/>
+
+    <!-- Resumes emulation. Returns immediately when already running. -->
+    <method name="Resume"/>
+
+    <!--
+      "running" or "paused". Changes are announced with PropertiesChanged.
+      The socket is created once the core is loaded, so a connected client
+      never sees a loading engine.
+    -->
+    <property name="State" type="s" access="read"/>
+
+    <!--
+      Seconds of emulation since the engine started, pauses excluded.
+      Updated, and announced with PropertiesChanged, on every pause.
+    -->
+    <property name="PlayTime" type="t" access="read"/>
+  </interface>
+</node>

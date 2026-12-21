@@ -12,7 +12,7 @@ Write `hearth-compositor` on [Smithay](https://github.com/Smithay/smithay). It:
 - assigns fixed roles: home and overlay belong to the shell; the game is an ordinary xdg-shell client placed on one or two outputs;
 - composes and animates: fade between home and game, dimming and blur of the game under the overlay, direct scan-out of the game when nothing covers it;
 - never draws a cursor and parses no content (images, fonts, databases), so that it does not crash;
-- exposes a small private Wayland protocol to the shell only: bring a game to the foreground, show the overlay, capture a frame.
+- exposes a small private Wayland protocol to the shell only ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml)): foreground, controller actions and system keys; roles (home, overlay, notice) attached to the shell's ordinary `xdg_toplevel`s.
 
 It has two engines: DRM/KMS with libseat and libinput, and a headless engine with virtual outputs and exact capture for tests. It is a `Type=notify` user unit with a watchdog. The logind session opened with `PAMName=` starts a user target; `hearth-compositor.service` then `hearth-shell.service` are ordered by systemd. No startup script.
 

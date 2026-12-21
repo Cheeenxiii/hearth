@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="hearth_game_v1">
+  <description summary="screen assignment for dual-screen games">
+    Game clients connect through a security context created by the shell,
+    with sandbox engine "org.hearth" and an instance id. The compositor
+    advertises hearth_game_v1 only to those clients.
+
+    A game shows one xdg_toplevel per screen. Single-screen systems need
+    nothing from this protocol: their only toplevel is screen 0. Dual-screen
+    systems (DS, 3DS) assign each toplevel a screen. The compositor shows
+    screen 0 on the primary output and screen 1 on the next connected output,
+    or both side by side on the primary output when it is the only one, and
+    configures each toplevel with the size it is shown at.
+  </description>
+
+  <interface name="hearth_game_v1" version="1">
+    <enum name="error">
+      <entry name="invalid_screen" value="0" summary="screen index above 1"/>
+      <entry name="screen_taken" value="1" summary="another toplevel of this client has this screen"/>
+      <entry name="already_configured" value="2" summary="the toplevel has already been committed"/>
+    </enum>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="set_screen">
+      <description summary="assign a toplevel to a screen">
+        Must be sent before the toplevel's initial commit. Valid screens are
+        0 and 1.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="screen" type="uint"/>
+    </request>
+  </interface>
+</protocol>

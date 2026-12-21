@@ -11,6 +11,7 @@ Milestone M0 (foundation) is in progress. The repository holds documentation and
 The repository currently holds licensing, documentation and CI. Items marked (M0) arrive with milestone M0.
 
 ```
+protocols/                interfaces between components (Wayland, D-Bus, engine manifest)
 docs/adr/                 architecture decision records
 docs/hardware-log.md      log of sessions on real hardware
 .github/workflows/        CI: REUSE compliance; Rust jobs (M0)

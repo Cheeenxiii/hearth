@@ -1,0 +1,40 @@
+# Interfaces between components
+
+Hearth's processes talk through the interfaces in this directory. Each has
+one provider; every change to one is reviewed as an interface change. All
+binaries of an image ship together, so there is no version negotiation: a
+version number changes only when an interface is replaced, and contract
+tests on both sides keep provider and consumers in agreement.
+
+| Interface | Provider | Consumers | Transport | Milestone |
+|---|---|---|---|---|
+| [`wayland/hearth-shell-v1.xml`](wayland/hearth-shell-v1.xml) | `hearth-compositor` | `hearth-shell` | Wayland, clients outside any security context | M1 |
+| [`wayland/hearth-game-v1.xml`](wayland/hearth-game-v1.xml) | `hearth-compositor` | engines | Wayland, security-context clients only | M4 |
+| [`dbus/org.hearth.Game1.xml`](dbus/org.hearth.Game1.xml) | engine (`hearth-emu`) | `hearth-shell` | peer-to-peer D-Bus on a per-unit socket | M1 |
+| [`engine-manifest.md`](engine-manifest.md) | image (`/usr/share/hearth/engines/`) | `hearth-shell` | files, systemd units | M1 |
+| [`engine-input.md`](engine-input.md) | InputPlumber, configured by the image | engines | evdev | M1 |
+
+Standard interfaces used instead of private ones:
+
+- `xdg_toplevel` for every window, shell and game; `hearth_shell_v1.set_role`
+  only labels the shell's toplevels. With Qt Quick, the shell sends it from a
+  direct-connected handler of `QtWaylandClient::QWaylandWindow::wlSurfaceCreated`
+  (Qt private API, in the cxx-qt bridge's C++ side), on every surface
+  creation. Unverified until M1.
+- `wp_security_context_v1` to tell game connections from the shell's.
+- `org.freedesktop.systemd1` for game units, freezing and stopping.
+- InputPlumber's D-Bus API on the system bus, used by the compositor only
+  ([ADR 0011](../docs/adr/0011-input-focus-in-the-compositor.md)).
+
+Compositor obligations that follow from these contracts:
+
+- A client's security context is recorded when it connects; globals check it
+  in `can_view`. Clients whose context lacks sandbox engine `org.hearth` or
+  an instance id get no `hearth_game_v1`, and their toplevels are not shown.
+- A game that is not the foreground receives no frame callbacks and no
+  focus, and its toplevels carry the `suspended` state. A frozen game reads
+  nothing, so the compositor sends it only what it cannot avoid (configure
+  and `wl_output` events). Raising its outgoing buffer limit
+  (`wayland_server::Client::set_max_buffer_size`) needs the
+  `wayland-server/libwayland_1_23` feature and libwayland-server 1.23 or later;
+  whether to rely on it is decided in M1.

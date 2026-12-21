@@ -1,13 +1,13 @@
 # 0009: InputPlumber owns controllers; hardware knowledge in standard places
 
-Status: accepted (2026-12-21). Supersedes [0004](0004-hardware-profiles-as-data.md).
+Status: accepted (2026-12-21), amended by [0011](0011-input-focus-in-the-compositor.md). Supersedes [0004](0004-hardware-profiles-as-data.md).
 
 ## Context
 Wayland has no gamepad protocol, so every program opens `/dev/input` itself. With the shell and the game both reading the same controller, focus was a convention between two programs: with a hung game or a third-party emulator, presses made in the overlay, and HOME, reach the game. The target is any Linux hardware, so the diversity of handhelds (proprietary protocols, back paddles, gyroscopes) is the problem to solve, not a single machine.
 
 ## Decision
 - [InputPlumber](https://github.com/ShadowBlip/InputPlumber) is the single owner of controllers. It takes the physical devices and exposes a normalized virtual gamepad. Its intercept mode lets an overlay withdraw input from the game. Per-machine profiles are YAML, selected by DMI.
-- Focus routing is Hearth's: an input broker (M1), designed against InputPlumber's API, decides where input goes. The shell receives HOME and reserved buttons over D-Bus whatever the game's state. The game host always reads a virtual gamepad of known layout, with no mapping database. "The button follows its label" applies in one place.
+- Focus routing is Hearth's. [0011](0011-input-focus-in-the-compositor.md) places it in the compositor, which forwards HOME and reserved buttons to the shell whatever the game's state. The game host always reads a virtual gamepad of known layout, with no mapping database. "The button follows its label" applies in one place.
 - No in-house hardware profile format. Hearth reads standard properties:
 
 | Knowledge | Where it lives |

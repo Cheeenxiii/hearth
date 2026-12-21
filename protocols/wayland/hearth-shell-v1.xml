@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="hearth_shell_v1">
+  <description summary="foreground control and input for the Hearth shell">
+    The private protocol between hearth-compositor and hearth-shell.
+
+    Shell windows are ordinary xdg_toplevels; the shell gives each one a role
+    with set_role before its first buffer, and its output with
+    xdg_toplevel.set_fullscreen (a null output means the primary output):
+
+      home     home screen of that output; shown while home is in the
+               foreground. Keyboard focus goes to the primary output's home.
+      overlay  modal layer above the foreground while mapped. While one is
+               mapped, the game is dimmed and receives no input, and the
+               shell has focus.
+      notice   non-modal layer above everything (volume, toasts): no
+               dimming, no input, no change of focus.
+
+    Overlays and notices are always shown on the primary output, whatever
+    output was requested. The size comes from the usual xdg configure
+    sequence: the compositor sends the output's logical size. Outputs use an
+    integer wl_output scale. While a single-screen game is the foreground,
+    other outputs show their home, dimmed. A toplevel without a role is not
+    shown.
+
+    The compositor advertises hearth_shell_v1 only to clients outside a
+    security context. Games connect through one created by the shell
+    (protocols/engine-manifest.md), so they never see this global. This
+    separates roles; it is a security boundary only while game units cannot
+    reach the compositor's main socket (see ADR 0011).
+
+    The compositor owns input focus (ADR 0011). The shell decides what is in
+    the foreground and receives controller actions and system keys whatever
+    is focused.
+  </description>
+
+  <interface name="hearth_shell_v1" version="1">
+    <description summary="shell control">
+      Global singleton. On bind, the compositor sends primary_output,
+      game_mapped for every mapped game, then foreground, so that a shell
+      restarted while a game runs recovers the current state.
+
+      While no hearth_shell_v1 object exists, the foreground is unchanged,
+      overlays and notices are withdrawn, and outputs whose foreground is
+      home show black.
+    </description>
+
+    <enum name="error">
+      <entry name="already_bound" value="0"
+             summary="another hearth_shell_v1 object exists"/>
+      <entry name="role" value="1"
+             summary="the surface already has a shell role, or has already attached a buffer"/>
+    </enum>
+
+    <request name="destroy" type="destructor"/>
+
+    <enum name="role">
+      <entry name="home" value="0"/>
+      <entry name="overlay" value="1"/>
+      <entry name="notice" value="2"/>
+    </enum>
+
+    <request name="set_role">
+      <description summary="give a shell window its role">
+        Must be sent before the first commit that attaches a buffer; a
+        toplevel without a role is never shown. The surface must get the
+        xdg_toplevel role; the shell role lasts as long as the surface. A
+        toolkit that recreates a window's surface (Qt does on hide and show)
+        sets the role again on each new surface.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="role" type="uint" enum="role"/>
+    </request>
+
+    <request name="show_home">
+      <description summary="make home the foreground">
+        The compositor transitions to the home toplevels. Game toplevels
+        stay mapped, are hidden, and receive the xdg_toplevel suspended
+        state. A foreground event follows when the transition completes.
+      </description>
+    </request>
+
+    <request name="show_game">
+      <description summary="make a game the foreground">
+        Makes the game with this security context instance id the
+        foreground. Its toplevels are shown once it has mapped one; until
+        then the current foreground stays. If no game with this instance id
+        is connected, or it disconnects first, the request has no effect
+        other than a foreground event naming the actual foreground.
+      </description>
+      <arg name="instance_id" type="string"/>
+    </request>
+
+    <event name="foreground">
+      <description summary="the foreground changed">
+        Sent on bind and when a transition completes.
+      </description>
+      <arg name="instance_id" type="string" summary="the game's instance id, empty for home"/>
+    </event>
+
+    <event name="primary_output">
+      <description summary="the output that hosts screen 0 and the overlay">
+        Sent on bind and when the primary output changes. In M1 it is the
+        first connected output.
+      </description>
+      <arg name="output" type="object" interface="wl_output"/>
+    </event>
+
+    <event name="game_mapped">
+      <description summary="a game mapped its first toplevel">
+        Sent once per instance id, when the first toplevel of a client with
+        that instance id is mapped, and on bind for every mapped game.
+      </description>
+      <arg name="instance_id" type="string"/>
+    </event>
+
+    <event name="game_gone">
+      <description summary="a game disconnected">
+        Sent when the last connection with this instance id closes. If the
+        game was the foreground, home becomes the foreground.
+      </description>
+      <arg name="instance_id" type="string"/>
+    </event>
+
+    <enum name="action">
+      <description summary="controller actions">
+        Actions emitted by InputPlumber's D-Bus target (InputEvent), turned
+        into presses and releases by the compositor (ADR 0011). Which
+        physical button produces which action, label correction included,
+        belongs to InputPlumber profiles. The stick and the D-pad both
+        produce up, down, left and right. The shell implements key repeat,
+        and treats wl_keyboard keys from keyboards InputPlumber does not
+        manage as navigation too.
+      </description>
+      <entry name="accept" value="0"/>
+      <entry name="back" value="1"/>
+      <entry name="context" value="2"/>
+      <entry name="action" value="3"/>
+      <entry name="option" value="4"/>
+      <entry name="select" value="5"/>
+      <entry name="up" value="6"/>
+      <entry name="down" value="7"/>
+      <entry name="left" value="8"/>
+      <entry name="right" value="9"/>
+      <entry name="l1" value="10"/>
+      <entry name="r1" value="11"/>
+      <entry name="l2" value="12"/>
+      <entry name="r2" value="13"/>
+      <entry name="guide" value="14" summary="HOME"/>
+      <entry name="quick" value="15" summary="secondary system button, where the device has one"/>
+    </enum>
+
+    <enum name="state">
+      <entry name="released" value="0"/>
+      <entry name="pressed" value="1"/>
+    </enum>
+
+    <event name="action">
+      <description summary="a controller action changed state">
+        Sent while the shell has focus (home in the foreground, or an
+        overlay mapped), and for guide in every state, including while a
+        game is the foreground or hung.
+      </description>
+      <arg name="action" type="uint" enum="action"/>
+      <arg name="state" type="uint" enum="state"/>
+      <arg name="time" type="uint" summary="milliseconds, CLOCK_MONOTONIC"/>
+    </event>
+
+    <enum name="system_key">
+      <entry name="volume_up" value="0"/>
+      <entry name="volume_down" value="1"/>
+      <entry name="power" value="2"/>
+    </enum>
+
+    <event name="system_key">
+      <description summary="a system key changed state">
+        Sent whatever has focus. No other client receives these keys. The
+        shell owns the power key: logind is configured to ignore a short
+        press (HandlePowerKey=ignore) and to power off on a long press
+        (HandlePowerKeyLongPress=poweroff).
+      </description>
+      <arg name="key" type="uint" enum="system_key"/>
+      <arg name="state" type="uint" enum="state"/>
+      <arg name="time" type="uint" summary="milliseconds, CLOCK_MONOTONIC"/>
+    </event>
+  </interface>
+</protocol>
