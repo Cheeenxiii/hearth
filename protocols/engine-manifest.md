@@ -181,6 +181,7 @@ reported. A running unit
 gets its control socket reconnected; a frozen one is thawed for as long as it
 takes to reconnect and call `Pause`, then frozen again. A running unit whose
 engine reports `State` `paused`, left by a shell that ended between `Pause`
-and the freeze, is paused again and frozen. A unit that cannot be
+and the freeze, is paused again and frozen; so is one whose engine does not
+answer `State` within 2 s. A unit that cannot be
 recovered is stopped. Security context sockets of units that are gone are
 deleted. The compositor resends `game_mapped` and `foreground` on bind.

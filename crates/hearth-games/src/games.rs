@@ -238,8 +238,10 @@ impl Games {
 
     /// Finds the game units left by a previous shell. Units that are starting or stopping
     /// are waited for; ended units are read, then released. A frozen game is thawed for as
-    /// long as it takes to connect to it and ask it to pause, then frozen again. A unit
-    /// that cannot be recovered is stopped.
+    /// long as it takes to connect to it and ask it to pause, then frozen again. A running
+    /// game whose engine reports itself paused, or does not answer, is paused again and
+    /// frozen. Each step has the 2 s cooperation budget, so one unit can take about 6 s. A
+    /// unit that cannot be recovered is stopped.
     pub async fn recover(&self) -> Result<Vec<Recovered>> {
         let _exclusive = self.0.exclusive.lock().await;
         let paths = &self.0.paths;
@@ -292,8 +294,10 @@ impl Games {
                 }
                 let game = Game::attach(handle, game, engine, paths).await?;
                 // A shell that ended between `Pause` and the freeze left the engine paused
-                // in a thawed unit: that game is paused too.
-                if !frozen && !game.engine_paused().await? {
+                // in a thawed unit: that game is paused too, as is one whose engine does
+                // not say, which `pause` then freezes whatever the engine does.
+                let paused = frozen || game.engine_paused().await != Some(false);
+                if !paused {
                     return Ok(Some(Recovered::Running(game)));
                 }
                 match game.pause().await {
@@ -672,15 +676,19 @@ impl Game {
         &self.0.engine
     }
 
-    /// Whether the engine reports itself paused, read within the cooperation budget; an
-    /// engine that does not answer in time counts as running.
-    async fn engine_paused(&self) -> Result<bool> {
+    /// Whether the engine reports itself paused, read within the cooperation budget; `None`
+    /// if it did not answer.
+    async fn engine_paused(&self) -> Option<bool> {
         let budget = async_io::Timer::after(COOPERATION_BUDGET);
         match future::select(pin!(self.0.control.state()), budget).await {
-            Either::Left((state, _)) => Ok(state? == "paused"),
+            Either::Left((Ok(state), _)) => Some(state == "paused"),
+            Either::Left((Err(error), _)) => {
+                tracing::warn!(unit = %self.0.unit.name, "State failed: {error}");
+                None
+            }
             Either::Right(_) => {
                 tracing::warn!(unit = %self.0.unit.name, "State not read within {COOPERATION_BUDGET:?}");
-                Ok(false)
+                None
             }
         }
     }
