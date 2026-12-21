@@ -7,24 +7,67 @@
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_uint, c_void};
+use std::str::FromStr;
 
 use super::core::{c_str, set_rumble_state};
 use super::{Frontend, Geometry, PixelFormat, Timing, ffi};
+
+/// A value for one of the core's options, in place of the core's default:
+/// `--option <key>=<value>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionOverride {
+    key: CString,
+    value: CString,
+}
+
+impl FromStr for OptionOverride {
+    type Err = String;
+
+    fn from_str(argument: &str) -> Result<OptionOverride, String> {
+        let (key, value) = argument
+            .split_once('=')
+            .filter(|(key, _)| !key.is_empty())
+            .ok_or("expected <key>=<value>")?;
+        let c_string = |text: &str| CString::new(text).map_err(|_| "contains a NUL byte");
+        Ok(OptionOverride {
+            key: c_string(key)?,
+            value: c_string(value)?,
+        })
+    }
+}
 
 /// The host's side of the environment, alive as long as the core.
 pub struct Environment {
     pub pixel_format: PixelFormat,
     save_directory: CString,
-    /// Option key to the value the host reports: the core's default.
+    system_directory: CString,
+    /// Option key to the value the host reports: the override when the core
+    /// declares that value, else the core's default.
     variables: HashMap<CString, CString>,
+    overrides: HashMap<CString, CString>,
 }
 
 impl Environment {
-    pub fn new(save_directory: CString) -> Environment {
+    pub fn new(
+        save_directory: CString,
+        system_directory: CString,
+        overrides: Vec<OptionOverride>,
+    ) -> Environment {
         Environment {
             pixel_format: PixelFormat::Xrgb1555,
             save_directory,
+            system_directory,
             variables: HashMap::new(),
+            overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
+        }
+    }
+
+    /// Warns about each override whose key the core did not declare.
+    pub fn warn_undeclared_overrides(&self) {
+        for key in self.overrides.keys() {
+            if !self.variables.contains_key(key) {
+                tracing::warn!(key = %key.to_string_lossy(), "the core declares no such option");
+            }
         }
     }
 
@@ -62,9 +105,10 @@ impl Environment {
                 }
             }
             ffi::ENVIRONMENT_GET_SYSTEM_DIRECTORY => {
-                // The image ships no firmware: a null directory says so.
-                // SAFETY: the command takes `const char **`.
-                unsafe { write(data.cast::<*const c_char>(), std::ptr::null()) };
+                // The image ships no firmware: the directory is empty.
+                // SAFETY: the command takes `const char **`; the string lives
+                // as long as the core.
+                unsafe { write(data.cast::<*const c_char>(), self.system_directory.as_ptr()) };
                 true
             }
             ffi::ENVIRONMENT_GET_SAVE_DIRECTORY => {
@@ -177,9 +221,22 @@ impl Environment {
                 return;
             };
             // SAFETY: values are null or NUL-terminated strings.
-            match unsafe { c_str(entry.value) }.and_then(default_value) {
-                Some(default) => {
-                    self.variables.insert(key.to_owned(), default);
+            match unsafe { c_str(entry.value) }.and_then(declared_values) {
+                Some(values) => {
+                    let chosen = self.overrides.get(key).and_then(|value| {
+                        let declared = values.contains(value);
+                        if !declared {
+                            tracing::warn!(
+                                key = %key.to_string_lossy(),
+                                value = %value.to_string_lossy(),
+                                "the core does not declare this value for the option"
+                            );
+                        }
+                        declared.then(|| value.clone())
+                    });
+                    if let Some(value) = chosen.or_else(|| values.into_iter().next()) {
+                        self.variables.insert(key.to_owned(), value);
+                    }
                 }
                 None => tracing::warn!(key = %key.to_string_lossy(), "malformed core option"),
             }
@@ -210,13 +267,16 @@ impl Environment {
     }
 }
 
-/// The default of a legacy option, `"Description; default|other|..."`.
-fn default_value(declaration: &CStr) -> Option<CString> {
+/// The values of a legacy option, `"Description; default|other|..."`, the
+/// default first.
+fn declared_values(declaration: &CStr) -> Option<Vec<CString>> {
     let declaration = declaration.to_bytes();
     let separator = declaration.windows(2).position(|w| w == b"; ")?;
-    let values = &declaration[separator + 2..];
-    let default = values.split(|&b| b == b'|').next()?;
-    CString::new(default).ok()
+    let values = declaration[separator + 2..]
+        .split(|&b| b == b'|')
+        .map(|value| CString::new(value).ok())
+        .collect::<Option<Vec<_>>>()?;
+    (!values.is_empty()).then_some(values)
 }
 
 /// # Safety
@@ -239,17 +299,80 @@ unsafe fn read<T: Copy>(pointer: *const T) -> Option<T> {
 mod tests {
     use super::*;
 
+    fn values(declaration: &CStr) -> Option<Vec<String>> {
+        declared_values(declaration).map(|values| {
+            values
+                .into_iter()
+                .map(|v| v.into_string().unwrap_or_default())
+                .collect()
+        })
+    }
+
     #[test]
     fn the_first_listed_value_is_the_default() {
-        let parse = |s: &CStr| default_value(s).map(|v| v.into_string().unwrap_or_default());
-        assert_eq!(parse(c"Color correction; OFF|GBA|Auto"), Some("OFF".into()));
-        assert_eq!(parse(c"Solar sensor level; 0"), Some("0".into()));
-        assert_eq!(parse(c"No values"), None);
+        assert_eq!(
+            values(c"Color correction; OFF|GBA|Auto"),
+            Some(vec!["OFF".into(), "GBA".into(), "Auto".into()])
+        );
+        assert_eq!(values(c"Solar sensor level; 0"), Some(vec!["0".to_owned()]));
+        assert_eq!(values(c"No values"), None);
+    }
+
+    /// Declares `key` with `declaration` as a core does, and reads it back.
+    fn declare_and_read(overrides: &[&str], key: &CStr, declaration: &CStr) -> Option<String> {
+        let overrides = overrides.iter().filter_map(|o| o.parse().ok()).collect();
+        let mut environment = Environment::new(CString::default(), CString::default(), overrides);
+        let list = [
+            ffi::Variable {
+                key: key.as_ptr(),
+                value: declaration.as_ptr(),
+            },
+            ffi::Variable {
+                key: std::ptr::null(),
+                value: std::ptr::null(),
+            },
+        ];
+        // SAFETY: `list` is an array of `retro_variable` ended by a null key.
+        unsafe { environment.set_variables(list.as_ptr()) };
+        let mut variable = ffi::Variable {
+            key: key.as_ptr(),
+            value: std::ptr::null(),
+        };
+        // SAFETY: `variable` is a valid `retro_variable` with a NUL-terminated key.
+        let found = unsafe { environment.get_variable(&mut variable) };
+        found.then(|| {
+            // SAFETY: a found variable's value is a NUL-terminated string.
+            unsafe { CStr::from_ptr(variable.value) }
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+
+    #[test]
+    fn an_override_replaces_the_default_when_the_core_declares_its_value() {
+        let value = declare_and_read(&["mode=b"], c"mode", c"Mode; a|b|c");
+        assert_eq!(value.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn an_override_the_core_does_not_declare_leaves_the_default() {
+        let value = declare_and_read(&["mode=z"], c"mode", c"Mode; a|b|c");
+        assert_eq!(value.as_deref(), Some("a"));
+        let value = declare_and_read(&[], c"mode", c"Mode; a|b|c");
+        assert_eq!(value.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn an_option_is_a_key_and_a_value() {
+        assert!("mode=b".parse::<OptionOverride>().is_ok());
+        assert!("mode=".parse::<OptionOverride>().is_ok());
+        assert!("mode".parse::<OptionOverride>().is_err());
+        assert!("=b".parse::<OptionOverride>().is_err());
     }
 
     #[test]
     fn the_rumble_interface_is_answered_and_refuses_outside_a_frame() {
-        let mut environment = Environment::new(CString::default());
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
         let mut interface = std::mem::MaybeUninit::<ffi::RumbleInterface>::uninit();
         // SAFETY: the command takes a `struct retro_rumble_interface *`.
         let answered = unsafe {

@@ -90,20 +90,27 @@ impl CoreLibrary {
             environment: Box::new(environment),
             _library: library,
         };
-        // SAFETY: the callbacks are valid `extern "C"` functions for the
-        // life of the process. libretro requires `set_environment` before
-        // `retro_init` and the others before the first `retro_run`.
+        let set_environment = library.api.set_environment;
+        // SAFETY: the environment callback is a valid `extern "C"` function
+        // for the life of the process, and libretro requires it before
+        // `retro_init`. Cores declare their options and ask for what they
+        // need from inside this call, so it runs with the environment.
+        library.call(None, || unsafe { set_environment(environment_callback) });
+        let init = library.api.init;
+        // SAFETY: called once, after `set_environment`, as libretro requires.
+        library.call(None, || unsafe { init() });
+        // After `retro_init`, as RetroArch does: some cores create the
+        // machine these callbacks belong to in `retro_init`.
+        // SAFETY: the callbacks are valid `extern "C"` functions for the life
+        // of the process, and libretro requires them before the first
+        // `retro_run`.
         unsafe {
-            (library.api.set_environment)(environment_callback);
             (library.api.set_video_refresh)(video_refresh);
             (library.api.set_audio_sample)(audio_sample);
             (library.api.set_audio_sample_batch)(audio_sample_batch);
             (library.api.set_input_poll)(input_poll);
             (library.api.set_input_state)(input_state);
         }
-        let init = library.api.init;
-        // SAFETY: called once, after `set_environment`, as libretro requires.
-        library.call(None, || unsafe { init() });
         Ok(library)
     }
 
@@ -151,6 +158,7 @@ impl CoreLibrary {
         // call, and stay alive in `Core` while the game is loaded.
         let loaded = self.call(None, || unsafe { load_game(&info) });
         ensure!(loaded, "the core refused the content");
+        self.environment.warn_undeclared_overrides();
         Ok(Core {
             library: self,
             _content: data,

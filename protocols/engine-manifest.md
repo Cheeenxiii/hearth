@@ -39,6 +39,17 @@ make controllers vibrate. `hearth-emu` takes it as `--vibration`, as in
 `"--vibration", "{vibration}"` (default `true`), and the property `Vibration`
 changes it in a running engine.
 
+A core's own options are fixed by the manifest, never by the player: `exec`
+carries `"--option", "<key>=<value>"` for each option of the core whose value
+the engine must set (the others keep the core's default), as in
+`"--option", "mesen_overscan_up=8px", "--option", "mesen_overscan_down=8px"`.
+`hearth-emu` takes `--option` any number of times, the last one for a key
+winning, and gives the core that value when it asks for the option. A key the
+core does not declare, or a value it does not list for the key, is logged as a
+warning that names it, and the core's default applies: a core update that
+renames an option must not stop games from starting, and the core's level 2
+test runs with the manifest's options and fails on that warning.
+
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
 and reads controllers as described in [engine input](engine-input.md).
@@ -121,7 +132,8 @@ The shell drives game units through the `hearth-games` library.
    - `AddRef=yes`: the unit stays loaded, with its exit status, until the
      shell has read it and calls `Unref` (and `ResetFailedUnit` if it failed),
      or until the shell leaves the bus;
-   - `RuntimeDirectory=<unit name>` for the control socket;
+   - `RuntimeDirectory=<unit name>` for the control socket and the empty
+     `system` directory that cores are given as their firmware directory;
    - `Environment`: `WAYLAND_DISPLAY=<absolute path of the security context
      socket>`, `HEARTH_GAME=<game id>`, `HEARTH_ENGINE=<engine id>`;
    - the sandbox below.
