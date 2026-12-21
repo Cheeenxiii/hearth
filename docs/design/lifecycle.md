@@ -73,7 +73,7 @@ Details:
 
 **Back.** The previous step ([Navigation stack](navigation.md#navigation-stack)), also when first boot started later in the sequence (after a USB install, or resumed); on Language B does nothing ([Exceptions to B](navigation.md#exceptions-to-b)). In the city list B returns to the regions, and in a field being edited it ends editing first.
 
-**HOME.** The [HOME menu](experience.md#the-home-menu) with Volume, Brightness, Screen (with `screen-choice`) and Power only: no Home entry and no game entries. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body.
+**HOME.** The [HOME menu](experience.md#the-home-menu) with Volume, Screen (with `screen-choice`), Brightness and Power only: no Home entry and no game entries. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body.
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
@@ -263,7 +263,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 
-**Back.** Choose and No drive: back to Language, its current value focused. Failed: back to Choose, Install focused. Installing and Done: [Exceptions to B](navigation.md#exceptions-to-b). Done and Failed focus their first button. **HOME.** The HOME menu with Volume, Brightness, Screen (with `screen-choice`) and Power only, without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
+**Back.** Choose and No drive: back to Language, its current value focused. Failed: back to Choose, Install focused. Installing and Done: [Exceptions to B](navigation.md#exceptions-to-b). Done and Failed focus their first button. **HOME.** The HOME menu with Volume, Screen (with `screen-choice`), Brightness and Power only, without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
 
 **Idle.** Dimming and screen off apply; sleep is unavailable in the installer ([System events](navigation.md#system-events)).
 
