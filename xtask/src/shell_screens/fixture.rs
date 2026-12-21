@@ -49,10 +49,11 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         return Ok(());
     }
     for (index, title) in titles.iter().enumerate() {
-        // Distinct contents: a game's id is the hash of its file.
+        // What the test core accepts, and distinct contents: a game's id is
+        // the hash of its file.
         fs::write(
             drive.join(format!("{title}.gba")),
-            format!("hearth shell screens {index}"),
+            format!("HEARTH-TEST shell screens {index}"),
         )?;
     }
     let interrupt = Interrupt::new();

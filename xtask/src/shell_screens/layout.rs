@@ -18,6 +18,8 @@ const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
 const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
 /// `focusRing`.
 const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
+/// `focusFill`, the focused entry of the HOME menu.
+const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
 
 // Sizes in design units, from design-system.md, "Sizes", except where noted.
 /// `marginX`.
@@ -46,10 +48,11 @@ pub const ROW_SLOTS: usize = 12;
 /// `space2`: the gaps of the controllers in the status bar, which the
 /// design leaves to `ControllerStatus.qml`.
 const SPACE2: f64 = 8.0;
-/// `space4`: the label under a focused system button (design-system.md,
-/// "Components", SystemButton, places the label beneath it), and the inset
-/// of the Library tile's text.
+/// `space4`: from a system button to the label under it (design-system.md,
+/// "Components", SystemButton).
 const SPACE4: f64 = 24.0;
+/// `space5`: from the header of the HOME menu to its entries.
+const SPACE5: f64 = 32.0;
 /// `space6`: from the status bar to the library grid, `LibraryView.qml`'s
 /// gap until the T2 header of templates.md, "Templates", is built.
 const SPACE6: f64 = 48.0;
@@ -65,6 +68,27 @@ const RADIUS_LARGE: f64 = 22.0;
 const OVERLAY_PANEL_WIDTH: f64 = 480.0;
 /// `panelPaddingX`.
 const PANEL_PADDING_X: f64 = 32.0;
+/// `panelPaddingY`.
+const PANEL_PADDING_Y: f64 = 40.0;
+/// `panelArt`, the height of the HOME menu's header over a game.
+const PANEL_ART: f64 = 96.0;
+/// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of the
+/// HOME menu.
+const ROW_HEIGHT: f64 = 80.0;
+const ROW_PADDING: f64 = 28.0;
+const ICON_ROW: f64 = 32.0;
+const RADIUS_MEDIUM: f64 = 16.0;
+
+/// The entries of the HOME menu over a game: Resume, Home and Close game.
+pub const MENU_ENTRIES: usize = 3;
+/// The picture of hearth-emu's test core, by quarter: top left, top right,
+/// bottom left, bottom right.
+const GAME_QUARTERS: [[u8; 3]; 4] = [
+    [0xff, 0x00, 0x00],
+    [0x00, 0xff, 0x00],
+    [0x00, 0x00, 0xff],
+    [0xff, 0xff, 0xff],
+];
 
 /// The stand-in controllers, each a player dot in the status bar.
 const CONTROLLERS: usize = 2;
@@ -200,6 +224,20 @@ impl Home {
         self.px(MARGIN_X) + offset * self.px(HOME_TILE + HOME_TILE_GAP)
     }
 
+    /// Whether the focus ring is drawn at the left of a tile that starts at
+    /// `left`, on a line `y` that crosses it: whether `focusRing` shows
+    /// anywhere across the ring's width, wherever its edges round to; `None`
+    /// when that is not wholly in the frame.
+    fn ringed(&self, frame: &Frame, left: f64, y: f64) -> Option<bool> {
+        let mut x = left - self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+        let mut ringed = false;
+        while x < left - self.px(FOCUS_GAP) {
+            ringed |= frame.is(x, y, FOCUS_RING)?;
+            x += 1.0;
+        }
+        Some(ringed)
+    }
+
     /// The recent row of `tiles` elements, focus on `focus`: a tile starts
     /// at `marginX` and the tile before it, if any, shows its edge in the
     /// margin; nothing follows the last tile; only the focused tile has the
@@ -207,7 +245,6 @@ impl Home {
     pub fn check_row(&self, frame: &Frame, focus: usize, tiles: usize) -> Vec<String> {
         let first = self.first(focus, tiles);
         let y = self.row_middle();
-        let ring = self.px(FOCUS_GAP + FOCUS_RING_WIDTH / 2.0);
         let mut failures = Vec::new();
         for tile in 0..tiles {
             let left = self.tile_left(tile, first);
@@ -220,7 +257,7 @@ impl Home {
                     "the gap before tile {tile} at x = {gap:.0} is drawn"
                 ));
             }
-            let ringed = frame.is(left - ring, y, FOCUS_RING);
+            let ringed = self.ringed(frame, left, y);
             match (tile == focus, ringed) {
                 (true, Some(false)) => failures.push(format!("tile {tile} has no focus ring")),
                 (false, Some(true)) => {
@@ -327,5 +364,53 @@ impl Home {
     pub fn shows_menu(&self, frame: &Frame) -> bool {
         let x = self.px(OVERLAY_PANEL_WIDTH - PANEL_PADDING_X / 2.0);
         frame.is_background(x, self.height / 2.0) == Some(false)
+    }
+
+    /// Whether the test core's game shows, its picture centred.
+    pub fn shows_the_game(&self, frame: &Frame) -> bool {
+        let (x, y) = (self.width / 2.0, self.height / 2.0);
+        let away = self.height / 8.0;
+        [(-away, -away), (away, -away), (-away, away), (away, away)]
+            .into_iter()
+            .zip(GAME_QUARTERS)
+            .all(|((dx, dy), colour)| frame.is(x + dx, y + dy, colour) == Some(true))
+    }
+
+    /// The HOME menu over a game: its entries follow the header, each with
+    /// its icon, only the entry `focused` filled, and nothing follows the
+    /// last one.
+    pub fn check_menu_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
+        let left = self.px(PANEL_PADDING_X);
+        let icon = left + self.px(ROW_PADDING);
+        let mut failures = Vec::new();
+        for entry in 0..=MENU_ENTRIES {
+            let top = self.px(PANEL_PADDING_Y + PANEL_ART + SPACE5 + entry as f64 * ROW_HEIGHT);
+            let bottom = top + self.px(ROW_HEIGHT);
+            let fill = if entry == focused {
+                FOCUS_FILL
+            } else {
+                BG_RAISED
+            };
+            // Between the entry's edge, past its corner, and its icon.
+            if frame.is(left + self.px(RADIUS_MEDIUM), (top + bottom) / 2.0, fill) != Some(true) {
+                failures.push(format!(
+                    "the HOME menu's entry {entry} is not as focus on {focused} fills it"
+                ));
+            }
+            let drawn = frame.differs_in(
+                icon,
+                top + INSET,
+                icon + self.px(ICON_ROW),
+                bottom - INSET,
+                fill,
+            );
+            if drawn != (entry < MENU_ENTRIES) {
+                failures.push(format!(
+                    "the HOME menu has {} entry {entry}",
+                    if drawn { "an" } else { "no" }
+                ));
+            }
+        }
+        failures
     }
 }
