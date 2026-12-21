@@ -27,7 +27,7 @@ use hearth_games::Exit;
 use crate::library::Library;
 
 pub use home::{Home, HomeRow, HomeView, RECENT_GAMES, SYSTEM_BUTTONS, SystemButton};
-pub use notices::{MAX_NOTICES, NOTICE_MS, Notice, NoticeKind, Notices};
+pub use notices::{MAX_NOTICES, NOTICE_MS, Notice, NoticeKind, Notices, Subject};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -122,6 +122,12 @@ pub enum Input {
     GameExited(Exit),
     /// The supervisor can no longer watch the game unit.
     GameLost,
+    /// logind's `PrepareForSleep(true)`: the system is about to suspend.
+    GoingToSleep,
+    /// logind's `PrepareForSleep(false)`: the system woke up.
+    Woke,
+    /// logind refused to suspend.
+    SleepFailed,
 }
 
 /// Work for the main loop, in the order returned.
@@ -138,8 +144,14 @@ pub enum Effect {
     /// The open game came to the front for the first time: its session
     /// counts as play, recorded in the library when it ends.
     GameShown,
-    /// logind `Suspend`, after the game effects issued before it.
+    /// logind `Suspend`. The shell pauses a game when logind announces
+    /// the sleep, whoever asked for it.
     Suspend,
+    /// Releases the sleep inhibitor, after the game effects issued before
+    /// it: the system may suspend.
+    AllowSleep,
+    /// Takes the sleep inhibitor again.
+    DelaySleep,
     ShowHome,
     ShowGame {
         instance: String,
@@ -559,6 +571,16 @@ impl Shell {
             Input::GameEffectFailed => self.control_failed(),
             Input::GameStopFailed => self.stop_failed(),
             Input::GameExited(exit) => self.ended(Some(exit)),
+            Input::GoingToSleep => self.going_to_sleep(),
+            Input::Woke => {
+                self.notices.show_waiting(self.now_ms);
+                vec![Effect::DelaySleep]
+            }
+            Input::SleepFailed => {
+                self.notices
+                    .push(NoticeKind::SleepFailed, Subject::Console, self.now_ms);
+                Vec::new()
+            }
             Input::GameLost => self.ended(None),
         }
     }
@@ -605,20 +627,25 @@ impl Shell {
             return Vec::new();
         }
         match self.power_pressed_ms.take() {
-            Some(since) if self.now_ms.saturating_sub(since) < POWER_LONG_PRESS_MS => self.sleep(),
+            Some(since) if self.now_ms.saturating_sub(since) < POWER_LONG_PRESS_MS => {
+                vec![Effect::Suspend]
+            }
             _ => Vec::new(),
         }
     }
 
-    /// A game is paused under the HOME menu before the console sleeps, and
-    /// the menu greets the player on waking.
-    fn sleep(&mut self) -> Vec<Effect> {
-        let mut effects = if self.screen == Screen::Playing {
-            self.pause_to_menu()
-        } else {
-            Vec::new()
+    /// logind is about to suspend, whatever asked for it. A game playing
+    /// is paused under the HOME menu, which greets the player on waking; a
+    /// launch is cancelled. The shell then lets the system sleep.
+    fn going_to_sleep(&mut self) -> Vec<Effect> {
+        let mut effects = match self.screen {
+            Screen::Playing => self.pause_to_menu(),
+            Screen::Launching { .. } => self.cancel_launch(),
+            Screen::Home { .. } | Screen::HomeMenu { .. } => Vec::new(),
         };
-        effects.push(Effect::Suspend);
+        self.held = None;
+        self.notices.withdraw();
+        effects.push(Effect::AllowSleep);
         effects
     }
 
@@ -1248,8 +1275,11 @@ impl Shell {
             Some(AfterStop::Start(next)) => self.begin(next),
             Some(AfterStop::Home) => Vec::new(),
             None => {
-                self.notices
-                    .push(NoticeKind::of_start(exit), session.game, self.now_ms);
+                self.notices.push(
+                    NoticeKind::of_start(exit),
+                    Subject::Game(session.game),
+                    self.now_ms,
+                );
                 if self.is_launching(session.game) {
                     self.enter_home(self.home.recent_focus);
                 }
@@ -1286,7 +1316,8 @@ impl Shell {
                     None => Some(NoticeKind::Crashed),
                 };
                 if let Some(kind) = notice {
-                    self.notices.push(kind, session.game, self.now_ms);
+                    self.notices
+                        .push(kind, Subject::Game(session.game), self.now_ms);
                 }
             }
         }
@@ -1321,8 +1352,11 @@ impl Shell {
             return Vec::new();
         };
         session.stopping = Some(AfterStop::Home);
-        self.notices
-            .push(NoticeKind::Unresponsive, session.game, self.now_ms);
+        self.notices.push(
+            NoticeKind::Unresponsive,
+            Subject::Game(session.game),
+            self.now_ms,
+        );
         self.wait = None;
         self.menu_until = None;
         let mut effects = Vec::new();
@@ -1341,7 +1375,7 @@ impl Shell {
         let game = session.game;
         let after = session.stopping.take();
         self.notices
-            .push(NoticeKind::CloseFailed, game, self.now_ms);
+            .push(NoticeKind::CloseFailed, Subject::Game(game), self.now_ms);
         if let Some(AfterStop::Start(next)) = after
             && self.is_launching(next)
         {

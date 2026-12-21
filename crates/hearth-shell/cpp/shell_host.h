@@ -41,6 +41,7 @@ protected:
 
 private Q_SLOTS:
     void hideMenu();
+    void hideNotices();
 
 private:
     friend class ShellProtocol;

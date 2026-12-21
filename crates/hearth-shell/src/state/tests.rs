@@ -87,11 +87,15 @@ impl Console {
         self.shell.screen()
     }
 
+    /// The notices about games, and the games they are about.
     fn notices(&self) -> Vec<(NoticeKind, usize)> {
         self.shell
             .notices()
             .iter()
-            .map(|notice| (notice.kind, notice.game))
+            .filter_map(|notice| match notice.subject {
+                Subject::Game(game) => Some((notice.kind, game)),
+                Subject::Console => None,
+            })
             .collect()
     }
 
@@ -1074,24 +1078,16 @@ fn a_failed_stop_keeps_the_game_suspended() -> TestResult {
 }
 
 #[test]
-fn the_power_key_sleeps_after_pausing_a_game() -> TestResult {
+fn the_power_key_only_asks_for_sleep() -> TestResult {
     let mut console = Console::new(10)?;
+    console.play(0, UNIT);
     assert_eq!(console.input(Input::PowerKey { pressed: true }), []);
+    console.now += 300;
     assert_eq!(
         console.input(Input::PowerKey { pressed: false }),
         [Effect::Suspend]
     );
-    assert_eq!(console.screen(), &home());
-
-    console.play(0, UNIT);
-    console.input(Input::PowerKey { pressed: true });
-    console.now += 300;
-    assert_eq!(
-        console.input(Input::PowerKey { pressed: false }),
-        [Effect::MapMenu, Effect::PauseGame, Effect::Suspend]
-    );
-    assert_eq!(console.screen(), &menu_over_game());
-    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Resume));
+    assert_eq!(console.screen(), &Screen::Playing, "sleep has not begun");
 
     console.input(Input::PowerKey { pressed: true });
     console.now += POWER_LONG_PRESS_MS;
@@ -1100,6 +1096,58 @@ fn the_power_key_sleeps_after_pausing_a_game() -> TestResult {
         [],
         "logind powers off on a long press"
     );
+    Ok(())
+}
+
+#[test]
+fn sleep_pauses_the_game_under_the_menu_before_it_lets_the_system_sleep() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.play(0, UNIT);
+    console.exit(Exit::Crashed(Termination::Unknown), UNIT);
+    console.play(1, UNIT);
+    assert_eq!(console.notices().len(), 1);
+    assert_eq!(
+        console.input(Input::GoingToSleep),
+        [Effect::MapMenu, Effect::PauseGame, Effect::AllowSleep]
+    );
+    assert_eq!(console.screen(), &menu_over_game());
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Resume));
+    assert_eq!(console.notices(), [], "notices are withdrawn");
+    assert_eq!(console.input(Input::Woke), [Effect::DelaySleep]);
+    assert_eq!(console.screen(), &menu_over_game(), "the game stays paused");
+    Ok(())
+}
+
+#[test]
+fn sleep_cancels_a_launch_and_leaves_home_as_it_is() -> TestResult {
+    let mut console = Console::new(10)?;
+    assert_eq!(console.input(Input::GoingToSleep), [Effect::AllowSleep]);
+    assert_eq!(console.screen(), &home());
+    console.input(Input::Woke);
+
+    console.focus_in_library(3);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.input(Input::GoingToSleep),
+        [Effect::StopGame, Effect::AllowSleep]
+    );
+    assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
+fn a_refused_sleep_shows_its_notice() -> TestResult {
+    let mut console = Console::new(10)?;
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.input(Input::SleepFailed), []);
+    let notices: Vec<_> = console
+        .shell
+        .notices()
+        .iter()
+        .map(|notice| (notice.kind, notice.subject))
+        .collect();
+    assert_eq!(notices, [(NoticeKind::SleepFailed, Subject::Console)]);
     Ok(())
 }
 

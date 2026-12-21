@@ -21,6 +21,7 @@ use hearth_games::{Engines, Exit, Game, GameId, Games, Launch, PausedSave, Recov
 use tracing::{error, info, warn};
 
 use crate::library::Library;
+use crate::logind;
 use crate::paths::Paths;
 use crate::settings::Settings;
 use crate::state::{Input, RecoveredGame};
@@ -35,6 +36,10 @@ pub enum Command {
     Shown,
     /// logind `Suspend`.
     Suspend,
+    /// Releases the sleep inhibitor: the system may suspend.
+    AllowSleep,
+    /// Takes the sleep inhibitor again.
+    DelaySleep,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -98,6 +103,8 @@ pub struct Supervisor<R> {
     settings: Settings,
     current: Option<Game>,
     session: Option<Session>,
+    /// logind's delay inhibitor for sleep, held while the console is awake.
+    sleep_delay: Option<zbus::OwnedFd>,
     report: R,
 }
 
@@ -118,6 +125,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             settings,
             current: None,
             session: None,
+            sleep_delay: None,
             report,
         }
     }
@@ -183,6 +191,7 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// Serves commands until the channel closes, and reports a game that
     /// ends by itself.
     pub async fn run(mut self, commands: async_channel::Receiver<Command>) {
+        self.delay_sleep().await;
         let mut ended = self.watch();
         loop {
             match future::select(Box::pin(commands.recv()), ended).await {
@@ -251,9 +260,18 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::Suspend => {
-                if let Err(error) = suspend().await {
+                if let Err(error) = logind::suspend().await {
                     error!(%error, "cannot put the console to sleep");
+                    (self.report)(Input::SleepFailed);
                 }
+                false
+            }
+            Command::AllowSleep => {
+                self.sleep_delay = None;
+                false
+            }
+            Command::DelaySleep => {
+                self.delay_sleep().await;
                 false
             }
             Command::Stop => {
@@ -272,6 +290,16 @@ impl<R: Fn(Input)> Supervisor<R> {
                     }
                 }
             }
+        }
+    }
+
+    async fn delay_sleep(&mut self) {
+        if self.sleep_delay.is_some() {
+            return;
+        }
+        match logind::delay_sleep().await {
+            Ok(fd) => self.sleep_delay = Some(fd),
+            Err(error) => error!(%error, "cannot delay sleep: games are not paused before it"),
         }
     }
 
@@ -381,18 +409,4 @@ fn log_paused_save(game: &Game, save: PausedSave) {
             warn!(unit = %game.unit(), "paused without the engine reporting its save");
         }
     }
-}
-
-/// Asks logind to suspend the system, as the user of the active session.
-async fn suspend() -> zbus::Result<()> {
-    let bus = zbus::Connection::system().await?;
-    bus.call_method(
-        Some("org.freedesktop.login1"),
-        "/org/freedesktop/login1",
-        Some("org.freedesktop.login1.Manager"),
-        "Suspend",
-        &(false,),
-    )
-    .await?;
-    Ok(())
 }

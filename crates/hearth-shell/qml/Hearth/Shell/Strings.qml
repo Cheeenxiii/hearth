@@ -27,6 +27,8 @@ QtObject {
             return qsTr("%1 stopped responding and was closed.").arg(title);
         case Shell.CloseFailed:
             return qsTr("%1 couldn't be closed.").arg(title);
+        case Shell.SleepFailed:
+            return qsTr("The console couldn't go to sleep.");
         default:
             return "";
         }

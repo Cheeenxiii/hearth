@@ -13,10 +13,12 @@ use anyhow::{Context, anyhow};
 use clap::Parser;
 use cxx_qt::CxxQtThread;
 use cxx_qt_lib::QGuiApplication;
+use futures_util::future::{self, Either};
 use hearth_games::{Engines, Games};
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::ShellController;
 use hearth_shell::library::Library;
+use hearth_shell::logind;
 use hearth_shell::paths::{CATALOG_DIR, Paths};
 use hearth_shell::settings::Settings;
 use hearth_shell::state::Shell;
@@ -95,13 +97,20 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         .queue(move |controller| controller.handle_now(input))
                         .is_err()
                     {
-                        warn!("a game report arrived after the shell closed");
+                        warn!("a report arrived after the shell closed");
                     }
                 };
+                let sleep_report = report.clone();
                 let mut supervisor =
                     Supervisor::new(games, store, engines, paths, Settings::default(), report);
                 supervisor.recover(&library).await;
-                supervisor.run(receiver).await;
+                // Sleep is followed for as long as the supervisor serves.
+                let served = Box::pin(supervisor.run(receiver));
+                if let Either::Right(((), served)) =
+                    future::select(served, Box::pin(logind::watch_sleep(sleep_report))).await
+                {
+                    served.await;
+                }
             });
         })
         .context("cannot start the supervisor thread")?;

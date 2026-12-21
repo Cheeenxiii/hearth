@@ -106,6 +106,7 @@ pub mod ffi {
         StartFailed,
         Unresponsive,
         CloseFailed,
+        SleepFailed,
     }
 
     /// `hearth_shell_v1.button_labels`: the labels printed on the face
@@ -203,7 +204,8 @@ pub mod ffi {
         fn menu_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
         fn menu_focus(self: &ShellController) -> i32;
-        /// Newest first, each `{ kind: NoticeKind, game: row }`.
+        /// Newest first, each `{ kind: NoticeKind, game: row }`; `game` is
+        /// -1 for a notice about the console, and identifies the notice.
         fn notices(self: &ShellController) -> QList_QVariant;
         fn button_labels(self: &ShellController) -> ButtonLabels;
 

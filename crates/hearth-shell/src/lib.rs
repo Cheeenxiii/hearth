@@ -4,6 +4,7 @@ pub mod bridge;
 pub mod controller;
 pub mod input;
 pub mod library;
+pub mod logind;
 pub mod paths;
 pub mod settings;
 pub mod state;

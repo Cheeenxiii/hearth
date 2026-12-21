@@ -189,8 +189,10 @@ bool ShellHost::load()
         || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
         return false;
     }
-    // The menu window leaves once its panel has slid out.
+    // The menu window leaves once its panel has slid out, and the notice
+    // window once its last notice has faded out.
     connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
+    connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));
     m_loaded = true;
     if (m_primary) {
         m_home.setScreen(m_primary);
@@ -268,10 +270,15 @@ void ShellHost::hideMenu()
 
 void ShellHost::showNotices()
 {
+    if (!m_controller.notices().isEmpty() && !m_notices.isVisible()) {
+        showLayer(m_notices);
+    }
+}
+
+void ShellHost::hideNotices()
+{
     if (m_controller.notices().isEmpty()) {
         m_notices.hide();
-    } else if (!m_notices.isVisible()) {
-        showLayer(m_notices);
     }
 }
 

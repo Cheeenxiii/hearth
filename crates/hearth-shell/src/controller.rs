@@ -26,7 +26,7 @@ use hearth_library::Game;
 use crate::library::key_hue;
 use crate::state::{
     self, Confirm, Dialog, DialogButton, Effect, HomeRow, HomeView, Input, MenuEntry, MenuOver,
-    NoticeKind, SYSTEM_BUTTONS, Screen, Shell, SystemButton,
+    NoticeKind, SYSTEM_BUTTONS, Screen, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -187,6 +187,8 @@ impl ShellController {
             Effect::StopGame => Command::Stop,
             Effect::GameShown => Command::Shown,
             Effect::Suspend => Command::Suspend,
+            Effect::AllowSleep => Command::AllowSleep,
+            Effect::DelaySleep => Command::DelaySleep,
             Effect::ShowHome => return self.home_requested(),
             Effect::ShowGame { instance } => {
                 return self.game_requested(&QString::from(instance.as_str()));
@@ -499,7 +501,7 @@ impl View {
             notices: shell
                 .notices()
                 .iter()
-                .map(|notice| (notice_kind(notice.kind), index(notice.game)))
+                .map(|notice| (notice_kind(notice.kind), subject_game(notice.subject)))
                 .collect(),
         }
     }
@@ -565,6 +567,15 @@ fn notice_kind(kind: NoticeKind) -> ffi::NoticeKind {
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
+        NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
+    }
+}
+
+/// The game a notice is about; -1 for the console.
+fn subject_game(subject: Subject) -> i32 {
+    match subject {
+        Subject::Game(game) => index(game),
+        Subject::Console => -1,
     }
 }
 
