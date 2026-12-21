@@ -1,34 +1,43 @@
 //! Wayland protocol handlers.
 //!
-//! The globals are the minimum a fullscreen client needs: surfaces, shared
-//! memory and dmabuf buffers, outputs, `xdg_shell` toplevels and a seat with
-//! a keyboard. The seat never has a pointer, so no client can show a cursor.
+//! The standard globals are the minimum a fullscreen client needs: surfaces,
+//! shared memory and dmabuf buffers, outputs, `xdg_shell` toplevels and a
+//! seat with a keyboard. The seat never has a pointer, so no client can show
+//! a cursor. The shell also sees `wp_security_context_manager_v1`, through
+//! which it connects games.
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
-use smithay::desktop::Window;
 use smithay::input::{Seat, SeatHandler, SeatState};
-use smithay::reexports::wayland_server::Client;
+use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
+use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{SERIAL_COUNTER, Serial};
+use smithay::reexports::wayland_server::{Client, Resource};
+use smithay::utils::Serial;
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, get_parent,
 };
 use smithay::wayland::dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier};
 use smithay::wayland::output::OutputHandler;
+use smithay::wayland::security_context::{
+    SecurityContext, SecurityContextHandler, SecurityContextListenerSource,
+};
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
-    delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat, delegate_shm,
-    delegate_xdg_shell,
+    delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat,
+    delegate_security_context, delegate_shm, delegate_xdg_shell,
 };
 
+use crate::accept::Resilient;
+use crate::shell_protocol;
 use crate::state::{ClientState, State};
+use crate::windows::ClientKind;
 
 impl CompositorHandler for State {
     fn compositor_state(&mut self) -> &mut CompositorState {
@@ -49,59 +58,7 @@ impl CompositorHandler for State {
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
-        let Some(window) = self
-            .hearth
-            .space
-            .elements()
-            .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == &root))
-            .cloned()
-        else {
-            return;
-        };
-        window.on_commit();
-        self.hearth.space.refresh();
-        if let Some(toplevel) = window.toplevel()
-            && !toplevel.is_initial_configure_sent()
-        {
-            toplevel.send_configure();
-        }
-        for output in self.hearth.space.outputs_for_element(&window) {
-            self.hearth.queue_redraw(&output);
-        }
-    }
-}
-
-impl State {
-    /// Gives the keyboard to `window` and marks it as the only activated
-    /// window.
-    fn focus(&mut self, window: Option<Window>) {
-        for other in self.hearth.space.elements() {
-            if Some(other) != window.as_ref() && other.set_activated(false) {
-                send_pending_configure(other);
-            }
-        }
-        if let Some(window) = &window
-            && window.set_activated(true)
-        {
-            send_pending_configure(window);
-        }
-        let surface = window
-            .as_ref()
-            .and_then(|w| w.toplevel())
-            .map(|t| t.wl_surface().clone());
-        if let Some(keyboard) = self.hearth.seat.get_keyboard() {
-            keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
-        }
-    }
-}
-
-/// Sends a window's pending state, once the client has received its
-/// initial configure.
-fn send_pending_configure(window: &Window) {
-    if let Some(toplevel) = window.toplevel()
-        && toplevel.is_initial_configure_sent()
-    {
-        toplevel.send_pending_configure();
+        self.hearth.toplevel_committed(&root);
     }
 }
 
@@ -142,29 +99,25 @@ impl XdgShellHandler for State {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        let window = Window::new_wayland_window(surface);
-        self.hearth.space.map_element(window.clone(), (0, 0), true);
-        self.hearth.layout_windows();
-        self.focus(Some(window));
+        let kind = surface
+            .wl_surface()
+            .client()
+            .and_then(|client| client.get_data::<ClientState>().map(|d| d.kind.clone()))
+            .unwrap_or(ClientKind::Untrusted);
+        self.hearth.add_toplevel(surface, kind);
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        let Some(window) = self
-            .hearth
-            .space
-            .elements()
-            .find(|w| w.toplevel() == Some(&surface))
-            .cloned()
-        else {
-            return;
-        };
-        let outputs = self.hearth.space.outputs_for_element(&window);
-        self.hearth.space.unmap_elem(&window);
-        let next = self.hearth.space.elements().last().cloned();
-        self.focus(next);
-        for output in outputs {
-            self.hearth.queue_redraw(&output);
-        }
+        self.hearth.remove_toplevel(&surface);
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
+        let output = output.as_ref().and_then(Output::from_resource);
+        self.hearth.request_fullscreen_output(&surface, output);
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.hearth.request_fullscreen_output(&surface, None);
     }
 
     /// Popups are dismissed.
@@ -195,7 +148,28 @@ impl SeatHandler for State {
     fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
 }
 
-impl OutputHandler for State {}
+impl OutputHandler for State {
+    fn output_bound(&mut self, output: Output, wl_output: WlOutput) {
+        shell_protocol::output_bound(&self.hearth, &output, &wl_output);
+    }
+}
+
+impl SecurityContextHandler for State {
+    fn context_created(&mut self, source: SecurityContextListenerSource, context: SecurityContext) {
+        let kind = ClientKind::from_security_context(Some(&context));
+        tracing::info!(?kind, app_id = ?context.app_id, "security context created");
+        let source = Resilient::new(source, "security context");
+        let inserted = self
+            .hearth
+            .loop_handle
+            .insert_source(source, move |stream, _, state| {
+                state.hearth.insert_client(stream, kind.clone());
+            });
+        if let Err(error) = inserted {
+            tracing::error!(error = %error.error, "cannot listen on a security context");
+        }
+    }
+}
 
 delegate_compositor!(State);
 delegate_shm!(State);
@@ -203,3 +177,4 @@ delegate_dmabuf!(State);
 delegate_xdg_shell!(State);
 delegate_seat!(State);
 delegate_output!(State);
+delegate_security_context!(State);

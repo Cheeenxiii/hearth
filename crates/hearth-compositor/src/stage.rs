@@ -1,0 +1,340 @@
+//! What is in the foreground, and the transitions between foregrounds.
+//!
+//! The foreground is home or one game. The shell asks for a change; the
+//! compositor cross-fades from the current foreground to the new one and
+//! reports the change once the fade completes. A game becomes the foreground
+//! only once it has mapped a toplevel, so the screen never shows a game
+//! without a frame.
+
+use std::time::{Duration, Instant};
+
+/// Length of the cross-fade between two foregrounds.
+pub const TRANSITION: Duration = Duration::from_millis(250);
+/// Length of the dimming fade when an overlay appears or goes.
+pub const DIM_FADE: Duration = Duration::from_millis(150);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Foreground {
+    Home,
+    /// A game, by its security context instance id.
+    Game(String),
+}
+
+impl Foreground {
+    /// The instance id `hearth_shell_v1.foreground` reports: empty for home.
+    pub fn instance_id(&self) -> &str {
+        match self {
+            Foreground::Home => "",
+            Foreground::Game(id) => id,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Transition {
+    from: Foreground,
+    started: Instant,
+}
+
+/// A value fading linearly between 0 and 1.
+#[derive(Debug, Clone, Copy)]
+struct Fade {
+    target: bool,
+    from: f32,
+    started: Instant,
+}
+
+impl Fade {
+    fn new(now: Instant) -> Fade {
+        Fade {
+            target: false,
+            from: 0.0,
+            started: now,
+        }
+    }
+
+    fn value(&self, now: Instant) -> f32 {
+        let progress = progress(self.started, now, DIM_FADE);
+        let to = if self.target { 1.0 } else { 0.0 };
+        self.from + (to - self.from) * progress
+    }
+
+    fn set(&mut self, target: bool, now: Instant) {
+        if self.target != target {
+            self.from = self.value(now);
+            self.target = target;
+            self.started = now;
+        }
+    }
+
+    fn is_settled(&self, now: Instant) -> bool {
+        progress(self.started, now, DIM_FADE) >= 1.0
+    }
+}
+
+#[derive(Debug)]
+pub struct Stage {
+    /// The foreground being shown, or being faded to.
+    foreground: Foreground,
+    transition: Option<Transition>,
+    /// A game the shell asked for that has not mapped a toplevel yet.
+    pending_game: Option<String>,
+    dim: Fade,
+}
+
+/// The cross-fade in progress: `from` is drawn opaque, the foreground on top
+/// of it with `progress` as its opacity.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Crossfade<'a> {
+    pub from: &'a Foreground,
+    pub progress: f32,
+}
+
+impl Stage {
+    pub fn new(now: Instant) -> Stage {
+        Stage {
+            foreground: Foreground::Home,
+            transition: None,
+            pending_game: None,
+            dim: Fade::new(now),
+        }
+    }
+
+    /// The foreground shown, or being faded to. Focus follows it.
+    pub fn foreground(&self) -> &Foreground {
+        &self.foreground
+    }
+
+    pub fn crossfade(&self, now: Instant) -> Option<Crossfade<'_>> {
+        self.transition.as_ref().map(|t| Crossfade {
+            from: &t.from,
+            progress: ease(progress(t.started, now, TRANSITION)),
+        })
+    }
+
+    /// Opacity of the dimming layer under overlays, from 0 to 1.
+    pub fn dim(&self, now: Instant) -> f32 {
+        ease(self.dim.value(now))
+    }
+
+    pub fn set_overlay_mapped(&mut self, mapped: bool, now: Instant) {
+        self.dim.set(mapped, now);
+    }
+
+    /// Ends the running cross-fade, when its time is up. Returns the
+    /// foreground to report, if a cross-fade ran.
+    pub fn finish(&mut self) -> Option<&Foreground> {
+        self.transition.take().map(|_| &self.foreground)
+    }
+
+    /// Whether a cross-fade runs; its completion reports the foreground.
+    pub fn in_transition(&self) -> bool {
+        self.transition.is_some()
+    }
+
+    /// Whether something still moves, so outputs must be redrawn.
+    pub fn is_animating(&self, now: Instant) -> bool {
+        self.transition.is_some() || !self.dim.is_settled(now)
+    }
+
+    pub fn show_home(&mut self, now: Instant) -> Request {
+        self.pending_game = None;
+        self.switch_to(Foreground::Home, now)
+    }
+
+    /// Asks for a game. `mapped` tells whether it has mapped a toplevel; if
+    /// it has not, the request waits for `game_mapped`.
+    pub fn show_game(
+        &mut self,
+        instance_id: &str,
+        connected: bool,
+        mapped: bool,
+        now: Instant,
+    ) -> Request {
+        if !connected {
+            self.pending_game = None;
+            return Request::Unchanged;
+        }
+        if mapped {
+            self.pending_game = None;
+            self.switch_to(Foreground::Game(instance_id.to_owned()), now)
+        } else {
+            self.pending_game = Some(instance_id.to_owned());
+            Request::Pending
+        }
+    }
+
+    pub fn game_mapped(&mut self, instance_id: &str, now: Instant) -> Request {
+        if self.pending_game.as_deref() == Some(instance_id) {
+            self.pending_game = None;
+            self.switch_to(Foreground::Game(instance_id.to_owned()), now)
+        } else {
+            Request::Ignored
+        }
+    }
+
+    /// A game disconnected: if it was the foreground, home takes its place;
+    /// if the shell was waiting for it, the wait ends unanswered.
+    pub fn game_gone(&mut self, instance_id: &str, now: Instant) -> Request {
+        let was_pending = self.pending_game.as_deref() == Some(instance_id);
+        if was_pending {
+            self.pending_game = None;
+        }
+        if let Some(transition) = &mut self.transition
+            && transition.from == Foreground::Game(instance_id.to_owned())
+        {
+            if self.foreground == Foreground::Home {
+                self.transition = None;
+                return Request::Unchanged;
+            }
+            transition.from = Foreground::Home;
+        }
+        if self.foreground == Foreground::Game(instance_id.to_owned()) {
+            self.switch_to(Foreground::Home, now)
+        } else if was_pending {
+            Request::Unchanged
+        } else {
+            Request::Ignored
+        }
+    }
+
+    fn switch_to(&mut self, foreground: Foreground, now: Instant) -> Request {
+        if self.foreground == foreground {
+            return Request::Unchanged;
+        }
+        let from = std::mem::replace(&mut self.foreground, foreground);
+        self.transition = Some(Transition { from, started: now });
+        Request::Started
+    }
+}
+
+/// What a request did to the foreground.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// A cross-fade started; the foreground is reported when it completes.
+    Started,
+    /// The request waits for the game to map a toplevel.
+    Pending,
+    /// A request of the shell changes nothing; the current foreground is
+    /// reported at once, or when the running cross-fade completes.
+    Unchanged,
+    /// An event that does not concern the foreground; nothing is reported.
+    Ignored,
+}
+
+fn progress(started: Instant, now: Instant, length: Duration) -> f32 {
+    let elapsed = now.saturating_duration_since(started);
+    (elapsed.as_secs_f32() / length.as_secs_f32()).min(1.0)
+}
+
+/// Ease-in-out (smoothstep).
+fn ease(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(id: &str) -> Foreground {
+        Foreground::Game(id.to_owned())
+    }
+
+    #[test]
+    fn a_game_becomes_the_foreground_once_it_maps() {
+        let start = Instant::now();
+        let mut stage = Stage::new(start);
+        assert_eq!(stage.show_game("a", true, false, start), Request::Pending);
+        assert_eq!(stage.foreground(), &Foreground::Home);
+        assert_eq!(stage.game_mapped("b", start), Request::Ignored);
+        assert_eq!(stage.game_mapped("a", start), Request::Started);
+        assert_eq!(stage.foreground(), &game("a"));
+        assert!(
+            stage
+                .crossfade(start)
+                .is_some_and(|c| c.from == &Foreground::Home)
+        );
+        assert_eq!(stage.finish(), Some(&game("a")));
+        assert_eq!(stage.finish(), None);
+        assert!(stage.crossfade(start + TRANSITION).is_none());
+    }
+
+    #[test]
+    fn unknown_games_and_repeated_requests_change_nothing() {
+        let start = Instant::now();
+        let mut stage = Stage::new(start);
+        assert_eq!(
+            stage.show_game("a", false, false, start),
+            Request::Unchanged
+        );
+        assert_eq!(stage.show_home(start), Request::Unchanged);
+        assert_eq!(stage.show_game("a", true, true, start), Request::Started);
+        assert_eq!(stage.show_game("a", true, true, start), Request::Unchanged);
+    }
+
+    #[test]
+    fn home_takes_over_when_the_foreground_game_goes() {
+        let start = Instant::now();
+        let mut stage = Stage::new(start);
+        stage.show_game("a", true, true, start);
+        stage.finish();
+        assert_eq!(stage.game_gone("b", start), Request::Ignored);
+        assert_eq!(stage.game_gone("a", start + TRANSITION), Request::Started);
+        assert_eq!(stage.foreground(), &Foreground::Home);
+    }
+
+    #[test]
+    fn a_game_gone_mid_fade_is_not_drawn() {
+        let start = Instant::now();
+        let mut stage = Stage::new(start);
+        stage.show_game("a", true, true, start);
+        stage.finish();
+        stage.show_game("b", true, true, start + TRANSITION);
+        stage.game_gone("a", start + TRANSITION);
+        assert!(
+            stage
+                .crossfade(start + TRANSITION)
+                .is_some_and(|c| c.from == &Foreground::Home)
+        );
+    }
+
+    #[test]
+    fn a_game_gone_while_fading_home_ends_the_fade() {
+        let start = Instant::now();
+        let mut stage = Stage::new(start);
+        stage.show_game("a", true, true, start);
+        stage.finish();
+        stage.show_home(start + TRANSITION);
+        assert_eq!(stage.game_gone("a", start + TRANSITION), Request::Unchanged);
+        assert!(!stage.in_transition());
+    }
+
+    #[test]
+    fn a_pending_game_is_dropped_by_show_home_or_its_departure() {
+        let start = Instant::now();
+        let mut stage = Stage::new(start);
+        stage.show_game("a", true, false, start);
+        stage.show_home(start);
+        assert_eq!(stage.game_mapped("a", start), Request::Ignored);
+        stage.show_game("a", true, false, start);
+        assert_eq!(stage.game_gone("a", start), Request::Unchanged);
+        assert_eq!(stage.game_mapped("a", start), Request::Ignored);
+    }
+
+    #[test]
+    fn dimming_fades_in_and_out_from_where_it_is() {
+        let start = Instant::now();
+        let mut stage = Stage::new(start);
+        assert_eq!(stage.dim(start), 0.0);
+        stage.set_overlay_mapped(true, start);
+        assert!(stage.is_animating(start));
+        assert_eq!(stage.dim(start + DIM_FADE), 1.0);
+        let half = start + DIM_FADE + DIM_FADE / 2;
+        stage.set_overlay_mapped(false, start + DIM_FADE);
+        let midway = stage.dim(half);
+        assert!(midway > 0.0 && midway < 1.0);
+        stage.set_overlay_mapped(true, half);
+        assert!((stage.dim(half) - midway).abs() < 1e-6);
+        assert!(!stage.is_animating(half + DIM_FADE));
+    }
+}

@@ -12,6 +12,7 @@ pub mod headless;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::output::Output;
 
+use crate::layout::Layer;
 use crate::state::{FrameId, Hearth};
 
 pub enum Backend {
@@ -38,10 +39,11 @@ impl Backend {
         hearth: &mut Hearth,
         output: &Output,
         frame: FrameId,
+        layers: &[Layer],
     ) -> anyhow::Result<RenderOutcome> {
         match self {
-            Backend::Drm(drm) => drm.render(hearth, output, frame),
-            Backend::Headless(headless) => headless.render(hearth, output, frame),
+            Backend::Drm(drm) => drm.render(hearth, output, frame, layers),
+            Backend::Headless(headless) => headless.render(hearth, output, frame, layers),
         }
     }
 

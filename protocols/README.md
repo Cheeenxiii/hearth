@@ -34,7 +34,6 @@ Compositor obligations that follow from these contracts:
 - A game that is not the foreground receives no frame callbacks and no
   focus, and its toplevels carry the `suspended` state. A frozen game reads
   nothing, so the compositor sends it only what it cannot avoid (configure
-  and `wl_output` events). Raising its outgoing buffer limit
-  (`wayland_server::Client::set_max_buffer_size`) needs the
-  `wayland-server/libwayland_1_23` feature and libwayland-server 1.23 or later;
-  whether to rely on it is decided in M1.
+  and `wl_output` events). That traffic grows only with foreground changes
+  and output hot-plugs, which the kernel socket buffer absorbs, so the
+  Wayland server's buffer limit is not raised.

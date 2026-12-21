@@ -1,0 +1,439 @@
+//! Where each toplevel goes and what each output shows, from the roles of
+//! `hearth-shell-v1`, the screens of `hearth-game-v1` and the stage.
+//!
+//! Every output shows, from bottom to top: the compositor's image, the
+//! foreground (cross-faded during a transition), the dimming layer, then on
+//! the primary output overlays and notices. Outputs are indexed in
+//! connection order; output 0 is the primary output.
+
+use std::time::Instant;
+
+use smithay::utils::{Logical, Rectangle, Size};
+
+use crate::stage::{Foreground, Stage};
+
+/// Opacity of the dimming layer under a mapped overlay.
+pub const OVERLAY_DIM: f32 = 0.6;
+/// Opacity of the dimming layer over the home of an output that a
+/// single-screen game leaves unused.
+pub const IDLE_OUTPUT_DIM: f32 = 0.6;
+
+/// What a toplevel is, as far as placement is concerned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Role {
+    /// Home screen of an output.
+    Home {
+        output: usize,
+    },
+    Overlay,
+    Notice,
+    /// Screen 0 or 1 of a game.
+    Game {
+        instance_id: String,
+        screen: u32,
+    },
+    /// Never shown: a shell toplevel without a role, or an untrusted client.
+    Hidden,
+}
+
+/// A toplevel known to the layout: its role and whether it has a buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub role: Role,
+    pub mapped: bool,
+}
+
+/// One layer of an output, bottom to top.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Layer {
+    /// Toplevel `window` (an index into the entries) at `rect`, relative to
+    /// the output, with `alpha` as opacity.
+    Window {
+        window: usize,
+        rect: Rectangle<i32, Logical>,
+        alpha: f32,
+    },
+    /// Black over the whole output with `alpha` as opacity.
+    Dim { alpha: f32 },
+}
+
+/// The rectangle of a toplevel, relative to the output it is placed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    pub output: usize,
+    pub rect: Rectangle<i32, Logical>,
+}
+
+/// Where a toplevel with `role` goes. A screen-1 toplevel goes on the second
+/// output, or beside screen 0 on the primary output when it is alone; a
+/// dual-screen game always splits the primary output when alone.
+pub fn place(role: &Role, outputs: &[Size<i32, Logical>], dual_screen: bool) -> Option<Placement> {
+    let primary = *outputs.first()?;
+    let full = |output: usize, size: Size<i32, Logical>| Placement {
+        output,
+        rect: Rectangle::from_size(size),
+    };
+    let half = |index: i32| {
+        let width = primary.w / 2;
+        Placement {
+            output: 0,
+            rect: Rectangle::new((index * width, 0).into(), (width, primary.h).into()),
+        }
+    };
+    match role {
+        Role::Home { output } => outputs.get(*output).map(|&size| full(*output, size)),
+        Role::Overlay | Role::Notice => Some(full(0, primary)),
+        Role::Game { screen: 0, .. } if dual_screen && outputs.len() == 1 => Some(half(0)),
+        Role::Game { screen: 0, .. } => Some(full(0, primary)),
+        Role::Game { screen: 1, .. } => match outputs.get(1) {
+            Some(&size) => Some(full(1, size)),
+            None => Some(half(1)),
+        },
+        Role::Game { .. } | Role::Hidden => None,
+    }
+}
+
+/// Whether the game `instance_id` has a screen-1 toplevel.
+pub fn is_dual_screen(entries: &[Entry], instance_id: &str) -> bool {
+    entries
+        .iter()
+        .any(|e| matches!(&e.role, Role::Game { instance_id: id, screen: 1 } if id == instance_id))
+}
+
+/// The layers of every output, bottom to top, the compositor's image
+/// excluded. Shell toplevels are shown only while `shell_bound`.
+pub fn arrange(
+    outputs: &[Size<i32, Logical>],
+    entries: &[Entry],
+    stage: &Stage,
+    shell_bound: bool,
+    now: Instant,
+) -> Vec<Vec<Layer>> {
+    let crossfade = stage.crossfade(now);
+    (0..outputs.len())
+        .map(|output| {
+            let mut layers = Vec::new();
+            match &crossfade {
+                Some(fade) => {
+                    let from = foreground_layers(output, fade.from, outputs, entries, shell_bound);
+                    layers.extend(from);
+                    let to = foreground_layers(
+                        output,
+                        stage.foreground(),
+                        outputs,
+                        entries,
+                        shell_bound,
+                    );
+                    layers.extend(to.into_iter().map(|layer| layer.faded(fade.progress)));
+                }
+                None => {
+                    layers.extend(foreground_layers(
+                        output,
+                        stage.foreground(),
+                        outputs,
+                        entries,
+                        shell_bound,
+                    ));
+                }
+            }
+            if shell_bound {
+                let dim = stage.dim(now) * OVERLAY_DIM;
+                if dim > 0.0 {
+                    layers.push(Layer::Dim { alpha: dim });
+                }
+            }
+            if output == 0 && shell_bound {
+                for role in [Role::Overlay, Role::Notice] {
+                    layers.extend(windows_with(entries, |r| *r == role, outputs));
+                }
+            }
+            layers
+        })
+        .collect()
+}
+
+/// What `foreground` shows on `output`.
+fn foreground_layers(
+    output: usize,
+    foreground: &Foreground,
+    outputs: &[Size<i32, Logical>],
+    entries: &[Entry],
+    shell_bound: bool,
+) -> Vec<Layer> {
+    let home = |output: usize| {
+        if shell_bound {
+            windows_with(entries, |r| *r == Role::Home { output }, outputs)
+        } else {
+            Vec::new()
+        }
+    };
+    match foreground {
+        Foreground::Home => home(output),
+        Foreground::Game(instance_id) => {
+            let dual = is_dual_screen(entries, instance_id);
+            let game = windows_with(
+                entries,
+                |r| matches!(r, Role::Game { instance_id: id, .. } if id == instance_id),
+                outputs,
+            );
+            let on_output: Vec<Layer> = game
+                .into_iter()
+                .filter(|layer| match layer {
+                    Layer::Window { window, .. } => entries
+                        .get(*window)
+                        .and_then(|e| place(&e.role, outputs, dual))
+                        .is_some_and(|p| p.output == output),
+                    Layer::Dim { .. } => false,
+                })
+                .collect();
+            if output == 0 || !on_output.is_empty() {
+                on_output
+            } else {
+                let mut layers = home(output);
+                layers.push(Layer::Dim {
+                    alpha: IDLE_OUTPUT_DIM,
+                });
+                layers
+            }
+        }
+    }
+}
+
+/// Mapped toplevels whose role satisfies `matches`, in mapping order.
+fn windows_with(
+    entries: &[Entry],
+    matches: impl Fn(&Role) -> bool,
+    outputs: &[Size<i32, Logical>],
+) -> Vec<Layer> {
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.mapped && matches(&e.role))
+        .filter_map(|(window, e)| {
+            let dual = match &e.role {
+                Role::Game { instance_id, .. } => is_dual_screen(entries, instance_id),
+                _ => false,
+            };
+            place(&e.role, outputs, dual).map(|p| Layer::Window {
+                window,
+                rect: p.rect,
+                alpha: 1.0,
+            })
+        })
+        .collect()
+}
+
+impl Layer {
+    fn faded(self, factor: f32) -> Layer {
+        match self {
+            Layer::Window {
+                window,
+                rect,
+                alpha,
+            } => Layer::Window {
+                window,
+                rect,
+                alpha: alpha * factor,
+            },
+            Layer::Dim { alpha } => Layer::Dim {
+                alpha: alpha * factor,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::TRANSITION;
+
+    fn size(w: i32, h: i32) -> Size<i32, Logical> {
+        Size::from((w, h))
+    }
+
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Logical> {
+        Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    fn entry(role: Role) -> Entry {
+        Entry { role, mapped: true }
+    }
+
+    fn game(screen: u32) -> Role {
+        Role::Game {
+            instance_id: "g".into(),
+            screen,
+        }
+    }
+
+    fn window(window: usize, rect: Rectangle<i32, Logical>) -> Layer {
+        Layer::Window {
+            window,
+            rect,
+            alpha: 1.0,
+        }
+    }
+
+    #[test]
+    fn screens_go_to_their_outputs_or_side_by_side() {
+        let two = [size(1280, 800), size(1920, 1080)];
+        let one = [size(1280, 800)];
+        assert_eq!(
+            place(&game(1), &two, true),
+            Some(Placement {
+                output: 1,
+                rect: rect(0, 0, 1920, 1080)
+            })
+        );
+        assert_eq!(
+            place(&game(0), &two, true).map(|p| p.rect),
+            Some(rect(0, 0, 1280, 800))
+        );
+        assert_eq!(
+            place(&game(0), &one, true).map(|p| p.rect),
+            Some(rect(0, 0, 640, 800))
+        );
+        assert_eq!(
+            place(&game(1), &one, true).map(|p| p.rect),
+            Some(rect(640, 0, 640, 800))
+        );
+        assert_eq!(
+            place(&game(0), &one, false).map(|p| p.rect),
+            Some(rect(0, 0, 1280, 800))
+        );
+        assert_eq!(
+            place(&Role::Overlay, &two, false).map(|p| p.output),
+            Some(0)
+        );
+        assert_eq!(place(&Role::Home { output: 2 }, &two, false), None);
+        assert_eq!(place(&Role::Hidden, &two, false), None);
+        assert_eq!(place(&Role::Overlay, &[], false), None);
+    }
+
+    #[test]
+    fn an_overlay_on_the_primary_dims_every_output() {
+        let now = Instant::now();
+        let mut stage = Stage::new(now);
+        stage.set_overlay_mapped(true, now);
+        let outputs = [size(1280, 800), size(1920, 1080)];
+        let entries = [
+            entry(Role::Home { output: 0 }),
+            entry(Role::Home { output: 1 }),
+            entry(Role::Overlay),
+            entry(Role::Hidden),
+        ];
+        let later = now + crate::stage::DIM_FADE;
+        let layers = arrange(&outputs, &entries, &stage, true, later);
+        assert_eq!(
+            layers[0],
+            vec![
+                window(0, rect(0, 0, 1280, 800)),
+                Layer::Dim { alpha: OVERLAY_DIM },
+                window(2, rect(0, 0, 1280, 800)),
+            ]
+        );
+        assert_eq!(
+            layers[1],
+            vec![
+                window(1, rect(0, 0, 1920, 1080)),
+                Layer::Dim { alpha: OVERLAY_DIM },
+            ]
+        );
+    }
+
+    #[test]
+    fn without_the_shell_only_games_are_shown() {
+        let now = Instant::now();
+        let stage = Stage::new(now);
+        let entries = [entry(Role::Home { output: 0 }), entry(Role::Notice)];
+        let layers = arrange(&[size(800, 600)], &entries, &stage, false, now);
+        assert_eq!(layers, vec![Vec::new()]);
+    }
+
+    #[test]
+    fn a_single_screen_game_dims_the_other_output() {
+        let now = Instant::now();
+        let mut stage = Stage::new(now);
+        stage.show_game("g", true, true, now);
+        let entries = [
+            entry(Role::Home { output: 0 }),
+            entry(Role::Home { output: 1 }),
+            entry(game(0)),
+        ];
+        let outputs = [size(1280, 800), size(1920, 1080)];
+        stage.finish();
+        let layers = arrange(&outputs, &entries, &stage, true, now + TRANSITION);
+        assert_eq!(layers[0], vec![window(2, rect(0, 0, 1280, 800))]);
+        assert_eq!(
+            layers[1],
+            vec![
+                window(1, rect(0, 0, 1920, 1080)),
+                Layer::Dim {
+                    alpha: IDLE_OUTPUT_DIM
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dual_screen_game_takes_both_outputs() {
+        let now = Instant::now();
+        let mut stage = Stage::new(now);
+        stage.show_game("g", true, true, now);
+        let entries = [
+            entry(Role::Home { output: 1 }),
+            entry(game(0)),
+            entry(game(1)),
+        ];
+        let outputs = [size(1280, 800), size(1920, 1080)];
+        stage.finish();
+        let layers = arrange(&outputs, &entries, &stage, true, now + TRANSITION);
+        assert_eq!(layers[0], vec![window(1, rect(0, 0, 1280, 800))]);
+        assert_eq!(layers[1], vec![window(2, rect(0, 0, 1920, 1080))]);
+    }
+
+    #[test]
+    fn a_transition_draws_the_new_foreground_over_the_old() {
+        let now = Instant::now();
+        let mut stage = Stage::new(now);
+        stage.show_game("g", true, true, now);
+        let entries = [entry(Role::Home { output: 0 }), entry(game(0))];
+        let layers = arrange(
+            &[size(1280, 800)],
+            &entries,
+            &stage,
+            true,
+            now + TRANSITION / 2,
+        );
+        match layers[0].as_slice() {
+            [
+                Layer::Window {
+                    window: 0,
+                    alpha: from,
+                    ..
+                },
+                Layer::Window {
+                    window: 1,
+                    alpha: to,
+                    ..
+                },
+            ] => {
+                assert_eq!(*from, 1.0);
+                assert!(*to > 0.0 && *to < 1.0);
+            }
+            other => panic!("unexpected layers {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unmapped_toplevels_are_not_shown() {
+        let now = Instant::now();
+        let stage = Stage::new(now);
+        let entries = [Entry {
+            role: Role::Home { output: 0 },
+            mapped: false,
+        }];
+        let layers = arrange(&[size(800, 600)], &entries, &stage, true, now);
+        assert_eq!(layers, vec![Vec::new()]);
+    }
+}

@@ -40,7 +40,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
             pkg-config libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
-            libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data
+            libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data dbus
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2

@@ -1,0 +1,119 @@
+//! Building blocks shared by the scenarios: a shell with a home window,
+//! games connected through security contexts, and pixel waits.
+
+use std::time::Duration;
+
+use anyhow::ensure;
+
+use crate::client::{Client, Fill, GameSocket, Role, ShellEvent, Window, WindowSpec};
+use crate::expected;
+use crate::harness::{Compositor, Frame};
+
+/// Colour of the home window.
+pub const HOME: [u8; 3] = [30, 160, 90];
+/// Colours of the games' windows.
+pub const GAME_A: [u8; 3] = [200, 60, 40];
+pub const GAME_B: [u8; 3] = [40, 90, 210];
+
+/// Sandbox engine of the security contexts the shell creates for games.
+pub const GAME_ENGINE: &str = "org.hearth";
+
+/// Length of the cross-fade between two foregrounds.
+pub const TRANSITION: Duration = Duration::from_millis(250);
+
+/// Opacity of the dimming layer under an overlay.
+pub const OVERLAY_DIM: f32 = 0.6;
+
+/// Opacity of the dimming layer over the home of an output that a
+/// single-screen game leaves unused.
+pub const IDLE_OUTPUT_DIM: f32 = 0.6;
+
+/// Per-channel difference allowed in a blended pixel.
+pub const BLEND_TOLERANCE: u8 = 2;
+
+/// The shell: a client of the main socket with `hearth_shell_v1` bound.
+pub fn start_shell(compositor: &Compositor) -> anyhow::Result<Client> {
+    let mut shell = Client::connect(compositor.runtime_dir())?;
+    shell.bind_shell()?;
+    shell.roundtrip()?;
+    Ok(shell)
+}
+
+/// The shell's home window on the primary output, once it has focus.
+pub fn show_home(shell: &mut Client) -> anyhow::Result<Window> {
+    let home = shell.show(WindowSpec::opaque(HOME).role(Role::Home))?;
+    shell.wait_toplevel(&home, "home to be activated", |t| t.is_activated())?;
+    Ok(home)
+}
+
+/// A game: a client of a game's security context socket.
+pub struct Game {
+    pub client: Client,
+    _socket: GameSocket,
+}
+
+/// Connects a game with instance id `instance_id`, as the shell's security
+/// context allows it.
+pub fn connect_game(shell: &mut Client, instance_id: &str) -> anyhow::Result<Game> {
+    let socket = shell.create_game_socket(Some(GAME_ENGINE), Some(instance_id))?;
+    let client = Client::connect_to(socket.path())?;
+    Ok(Game {
+        client,
+        _socket: socket,
+    })
+}
+
+/// Asks for the game as the foreground and waits for the shell to be told
+/// that the transition is complete.
+pub fn foreground_game(shell: &mut Client, instance_id: &str) -> anyhow::Result<()> {
+    shell.shell()?.show_game(instance_id.to_owned());
+    shell.wait_shell_event(&format!("foreground {instance_id}"), |event| {
+        *event == ShellEvent::Foreground(instance_id.to_owned())
+    })
+}
+
+/// Asks for home as the foreground, while the game `instance_id` is it,
+/// and waits for the shell to be told that the transition is complete.
+pub fn return_home(shell: &mut Client, instance_id: &str) -> anyhow::Result<()> {
+    shell.shell()?.show_home();
+    shell.wait_shell_event_after(
+        "the foreground to be home",
+        |event| *event == ShellEvent::Foreground(instance_id.to_owned()),
+        |event| *event == ShellEvent::Foreground(String::new()),
+    )
+}
+
+/// A transparent overlay: it shows the dimmed foreground behind it.
+pub fn show_overlay(shell: &mut Client) -> anyhow::Result<Window> {
+    shell.show(WindowSpec::new(Fill::Transparent).role(Role::Overlay))
+}
+
+/// Captures the centre of `output` until it is `want`.
+pub fn capture_centre(
+    compositor: &Compositor,
+    output: &str,
+    want: [u8; 4],
+    tolerance: u8,
+) -> anyhow::Result<Frame> {
+    compositor.capture_until(output, |frame| {
+        expected::near(
+            frame.pixel(frame.width / 2, frame.height / 2),
+            want,
+            tolerance,
+        )
+    })
+}
+
+/// Fails unless the shell never heard of a mapped game.
+pub fn ensure_no_game_mapped(shell: &Client) -> anyhow::Result<()> {
+    ensure!(
+        !shell
+            .state
+            .shell_events
+            .iter()
+            .any(|event| matches!(event, ShellEvent::GameMapped(_))),
+        "the shell was told of a mapped game: {:?}",
+        shell.state.shell_events
+    );
+    Ok(())
+}

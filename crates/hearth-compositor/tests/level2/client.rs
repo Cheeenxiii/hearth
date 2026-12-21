@@ -1,35 +1,110 @@
-//! A minimal Wayland client: follows the globals, reads the seat
-//! capabilities and the outputs, and shows a fullscreen toplevel filled with
-//! one colour from shared memory.
+//! A Wayland client for the scenarios: follows the globals, the seat and the
+//! outputs, shows toplevels filled with one colour from shared memory, and
+//! speaks `hearth_shell_v1` or `hearth_game_v1` when it is the shell or a
+//! game.
 
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::AsFd;
-use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, ensure};
+use anyhow::{Context, bail, ensure};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{MemfdFlags, memfd_create};
+use tempfile::TempDir;
+use wayland_client::backend::WaylandError;
+use wayland_client::backend::protocol::ProtocolError;
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_output, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm,
+    wl_shm_pool, wl_surface,
 };
-use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum};
+use wayland_client::{
+    Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle, WEnum, backend::ObjectId,
+};
+use wayland_protocols::wp::security_context::v1::client::{
+    wp_security_context_manager_v1, wp_security_context_v1,
+};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use crate::harness::{SOCKET_NAME, TIMEOUT};
+use crate::protocols::hearth_game::hearth_game_v1;
+use crate::protocols::hearth_shell::hearth_shell_v1;
+
+pub use crate::protocols::hearth_shell::hearth_shell_v1::{Action, Role, SystemKey};
+
+/// What the shell has been told, in arrival order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellEvent {
+    /// The primary output, by name.
+    PrimaryOutput(String),
+    Foreground(String),
+    GameMapped(String),
+    GameGone(String),
+    Action {
+        action: Action,
+        pressed: bool,
+    },
+    SystemKey {
+        key: SystemKey,
+        pressed: bool,
+    },
+}
+
+/// What a client has learned about one toplevel.
+#[derive(Debug, Default, Clone)]
+pub struct ToplevelInfo {
+    /// The initial configure has arrived.
+    pub configured: bool,
+    pub size: (i32, i32),
+    pub states: Vec<xdg_toplevel::State>,
+    /// Frame callbacks requested with `Client::request_frame` that have
+    /// completed.
+    pub frames: u32,
+}
+
+impl ToplevelInfo {
+    pub fn is_fullscreen(&self) -> bool {
+        self.has(xdg_toplevel::State::Fullscreen)
+    }
+
+    pub fn is_activated(&self) -> bool {
+        self.has(xdg_toplevel::State::Activated)
+    }
+
+    pub fn is_suspended(&self) -> bool {
+        self.has(xdg_toplevel::State::Suspended)
+    }
+
+    fn has(&self, state: xdg_toplevel::State) -> bool {
+        self.states.contains(&state)
+    }
+}
+
+/// Keyboard focus moving to or from a surface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyboardEvent {
+    Enter(ObjectId),
+    Leave(ObjectId),
+}
 
 /// Events the client has received.
 #[derive(Debug, Default)]
 pub struct ClientState {
     pub seat_capabilities: Option<wl_seat::Capability>,
-    pub configure_serial: Option<u32>,
-    pub toplevel_size: (i32, i32),
-    pub toplevel_states: Vec<xdg_toplevel::State>,
     /// Names of the globals the compositor has withdrawn.
     pub removed_globals: Vec<u32>,
     /// Outputs bound with `Client::bind_outputs`, in binding order.
     pub outputs: Vec<OutputInfo>,
+    /// Toplevels created with `Client::create_window`, in creation order.
+    pub toplevels: Vec<ToplevelInfo>,
+    pub shell_events: Vec<ShellEvent>,
+    /// `wl_keyboard` focus events, in arrival order.
+    pub keyboard_events: Vec<KeyboardEvent>,
+    /// Highest `Client::roundtrip` serial the compositor has answered.
+    synced: u64,
 }
 
 /// What a client learns about one `wl_output`.
@@ -41,26 +116,129 @@ pub struct OutputInfo {
     pub current_mode: Option<(i32, i32)>,
 }
 
+/// What a window shows.
+#[derive(Debug, Clone, Copy)]
+pub enum Fill {
+    /// Every pixel is this colour, opaque.
+    Opaque([u8; 3]),
+    /// Every pixel is fully transparent: the window is mapped, and shows
+    /// what is behind it.
+    Transparent,
+}
+
+/// How a window is created and mapped.
+#[derive(Debug, Clone, Copy)]
+pub struct WindowSpec<'a> {
+    pub fill: Fill,
+    /// The `hearth_shell_v1` role, for the shell's windows.
+    pub role: Option<Role>,
+    /// The output to be fullscreen on, by name.
+    pub output: Option<&'a str>,
+    /// The `hearth_game_v1` screen, for a game's windows.
+    pub screen: Option<u32>,
+}
+
+impl<'a> WindowSpec<'a> {
+    pub fn new(fill: Fill) -> WindowSpec<'a> {
+        WindowSpec {
+            fill,
+            role: None,
+            output: None,
+            screen: None,
+        }
+    }
+
+    pub fn opaque(rgb: [u8; 3]) -> WindowSpec<'a> {
+        WindowSpec::new(Fill::Opaque(rgb))
+    }
+
+    pub fn role(mut self, role: Role) -> WindowSpec<'a> {
+        self.role = Some(role);
+        self
+    }
+
+    pub fn on_output(mut self, output: &'a str) -> WindowSpec<'a> {
+        self.output = Some(output);
+        self
+    }
+
+    pub fn screen(mut self, screen: u32) -> WindowSpec<'a> {
+        self.screen = Some(screen);
+        self
+    }
+}
+
+/// A toplevel of a client.
+pub struct Window {
+    index: usize,
+    pub surface: wl_surface::WlSurface,
+    pub toplevel: xdg_toplevel::XdgToplevel,
+    _xdg_surface: xdg_surface::XdgSurface,
+}
+
+/// A security context the shell created: games connect to its socket, and
+/// the compositor stops listening on it when it is dropped.
+pub struct GameSocket {
+    path: PathBuf,
+    _dir: TempDir,
+    _close: UnixStream,
+}
+
+impl GameSocket {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+struct Globals {
+    compositor: wl_compositor::WlCompositor,
+    shm: wl_shm::WlShm,
+    wm_base: xdg_wm_base::XdgWmBase,
+}
+
 /// A connection to the compositor, with its globals.
 pub struct Client {
-    pub queue: EventQueue<ClientState>,
+    connection: Connection,
+    queue: EventQueue<ClientState>,
     pub state: ClientState,
     globals_list: GlobalList,
+    globals: Globals,
+    shell: Option<hearth_shell_v1::HearthShellV1>,
+    game: Option<hearth_game_v1::HearthGameV1>,
+    outputs: Vec<wl_output::WlOutput>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    syncs: u64,
 }
 
 impl Client {
+    /// Connects to the compositor's main socket, as the shell.
     pub fn connect(runtime_dir: &Path) -> anyhow::Result<Client> {
-        let stream = UnixStream::connect(runtime_dir.join(SOCKET_NAME))
-            .with_context(|| format!("cannot connect to {SOCKET_NAME}"))?;
-        // A compositor that stops answering makes blocking reads fail
-        // instead of hanging the suite.
-        stream.set_read_timeout(Some(TIMEOUT))?;
+        Client::connect_to(&runtime_dir.join(SOCKET_NAME))
+    }
+
+    /// Connects to the socket at `path`: the main one, or a game's.
+    pub fn connect_to(path: &Path) -> anyhow::Result<Client> {
+        let stream = UnixStream::connect(path)
+            .with_context(|| format!("cannot connect to {}", path.display()))?;
         let connection = Connection::from_socket(stream)?;
         let (globals_list, queue) = registry_queue_init::<ClientState>(&connection)?;
+        let qh = queue.handle();
+        let globals = Globals {
+            compositor: globals_list.bind(&qh, 1..=4, ())?,
+            shm: globals_list.bind(&qh, 1..=1, ())?,
+            wm_base: globals_list.bind(&qh, 1..=7, ())?,
+        };
         Ok(Client {
+            connection,
             queue,
             state: ClientState::default(),
             globals_list,
+            globals,
+            shell: None,
+            game: None,
+            outputs: Vec::new(),
+            keyboard: None,
+            syncs: 0,
         })
     }
 
@@ -73,29 +251,51 @@ impl Client {
 
     /// Binds every advertised `wl_output` and returns what each announces.
     pub fn bind_outputs(&mut self) -> anyhow::Result<Vec<OutputInfo>> {
-        let qh = self.queue.handle();
-        let names: Vec<(u32, u32)> = self.globals_list.contents().with_list(|globals| {
-            globals
-                .iter()
-                .filter(|g| g.interface == "wl_output")
-                .map(|g| (g.name, g.version))
-                .collect()
-        });
-        self.state.outputs.clear();
-        for (index, (name, version)) in names.into_iter().enumerate() {
-            self.state.outputs.push(OutputInfo::default());
-            let _output: wl_output::WlOutput =
-                self.globals_list
+        if self.outputs.is_empty() {
+            let qh = self.queue.handle();
+            let names: Vec<(u32, u32)> = self.globals_list.contents().with_list(|globals| {
+                globals
+                    .iter()
+                    .filter(|g| g.interface == "wl_output")
+                    .map(|g| (g.name, g.version))
+                    .collect()
+            });
+            for (index, (name, version)) in names.into_iter().enumerate() {
+                self.state.outputs.push(OutputInfo::default());
+                let output = self
+                    .globals_list
                     .registry()
                     .bind(name, version.min(4), &qh, index);
+                self.outputs.push(output);
+            }
+            self.roundtrip()?;
         }
-        self.roundtrip()?;
         Ok(self.state.outputs.clone())
     }
 
+    /// Waits until the compositor has processed everything sent so far.
     pub fn roundtrip(&mut self) -> anyhow::Result<()> {
-        self.queue.roundtrip(&mut self.state)?;
-        Ok(())
+        self.syncs += 1;
+        let serial = self.syncs;
+        self.connection.display().sync(&self.queue.handle(), serial);
+        self.wait_for("a roundtrip", |state| state.synced >= serial)
+    }
+
+    /// Roundtrips and returns the protocol error the compositor posts.
+    pub fn expect_protocol_error(&mut self) -> anyhow::Result<ProtocolError> {
+        let error = match self.roundtrip() {
+            Ok(()) => bail!("the compositor posted no protocol error"),
+            Err(error) => error,
+        };
+        match error.downcast::<WaylandError>() {
+            Ok(WaylandError::Protocol(error)) => Ok(error),
+            Ok(other) => Err(other.into()),
+            Err(error) => match error.downcast::<DispatchError>() {
+                Ok(DispatchError::Backend(WaylandError::Protocol(error))) => Ok(error),
+                Ok(other) => Err(other.into()),
+                Err(error) => Err(error),
+            },
+        }
     }
 
     /// Binds the seat and returns the capabilities it announces.
@@ -107,81 +307,320 @@ impl Client {
             .context("the seat announced no capabilities")
     }
 
-    /// Creates a toplevel, waits for its first configure and fills it with
-    /// `rgb`. The window lives as long as the returned value.
-    pub fn show_toplevel(mut self, rgb: [u8; 3]) -> anyhow::Result<Window> {
+    /// Binds the seat and its keyboard, to learn where keyboard focus goes.
+    pub fn bind_keyboard(&mut self) -> anyhow::Result<()> {
         let qh = self.queue.handle();
-        let compositor: wl_compositor::WlCompositor = self.globals_list.bind(&qh, 1..=4, ())?;
-        let shm: wl_shm::WlShm = self.globals_list.bind(&qh, 1..=1, ())?;
-        let wm_base: xdg_wm_base::XdgWmBase = self.globals_list.bind(&qh, 1..=5, ())?;
+        let seat: wl_seat::WlSeat = self.globals_list.bind(&qh, 1..=7, ())?;
+        self.keyboard = Some(seat.get_keyboard(&qh, ()));
+        self.roundtrip()
+    }
 
-        let surface = compositor.create_surface(&qh, ());
-        let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
-        let toplevel = xdg_surface.get_toplevel(&qh, ());
-        surface.commit();
+    /// Whether the keyboard focus is on `window`.
+    pub fn has_keyboard_focus(&self, window: &Window) -> bool {
+        keyboard_focus(&self.state.keyboard_events, &window.surface.id())
+    }
+
+    /// Waits until `window` has the keyboard focus (or has lost it).
+    pub fn wait_keyboard_focus(
+        &mut self,
+        window: &Window,
+        what: &str,
+        focused: bool,
+    ) -> anyhow::Result<()> {
+        let id = window.surface.id();
+        self.wait_for(what, |state| {
+            keyboard_focus(&state.keyboard_events, &id) == focused
+        })
+    }
+
+    /// Binds `hearth_shell_v1`, which only the shell sees.
+    pub fn bind_shell(&mut self) -> anyhow::Result<&hearth_shell_v1::HearthShellV1> {
+        let shell = self.globals_list.bind(&self.queue.handle(), 1..=1, ())?;
+        Ok(self.shell.insert(shell))
+    }
+
+    pub fn shell(&self) -> anyhow::Result<&hearth_shell_v1::HearthShellV1> {
+        self.shell.as_ref().context("hearth_shell_v1 is not bound")
+    }
+
+    /// Binds `hearth_game_v1`, which only games see.
+    pub fn bind_game(&mut self) -> anyhow::Result<&hearth_game_v1::HearthGameV1> {
+        let game = self.globals_list.bind(&self.queue.handle(), 1..=1, ())?;
+        Ok(self.game.insert(game))
+    }
+
+    fn game(&self) -> anyhow::Result<&hearth_game_v1::HearthGameV1> {
+        self.game.as_ref().context("hearth_game_v1 is not bound")
+    }
+
+    /// Asks the compositor, as the shell, to let clients connect to a new
+    /// socket as a game: with the given sandbox engine and instance id, or
+    /// without them.
+    pub fn create_game_socket(
+        &mut self,
+        sandbox_engine: Option<&str>,
+        instance_id: Option<&str>,
+    ) -> anyhow::Result<GameSocket> {
+        let qh = self.queue.handle();
+        let manager: wp_security_context_manager_v1::WpSecurityContextManagerV1 =
+            self.globals_list.bind(&qh, 1..=1, ())?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("socket");
+        let listener = UnixListener::bind(&path)?;
+        let (close, close_peer) = UnixStream::pair()?;
+        let context = manager.create_listener(listener.as_fd(), close_peer.as_fd(), &qh, ());
+        if let Some(engine) = sandbox_engine {
+            context.set_sandbox_engine(engine.to_owned());
+        }
+        if let Some(id) = instance_id {
+            context.set_instance_id(id.to_owned());
+        }
+        context.commit();
+        context.destroy();
+        manager.destroy();
         self.roundtrip()?;
-        let serial = self
-            .state
-            .configure_serial
-            .context("no configure after the initial commit")?;
-        xdg_surface.ack_configure(serial);
+        Ok(GameSocket {
+            path,
+            _dir: dir,
+            _close: close,
+        })
+    }
 
-        let (width, height) = self.state.toplevel_size;
+    /// Creates a toplevel without committing it.
+    pub fn create_window(&mut self) -> Window {
+        let qh = self.queue.handle();
+        let index = self.state.toplevels.len();
+        self.state.toplevels.push(ToplevelInfo::default());
+        let surface = self.globals.compositor.create_surface(&qh, ());
+        let xdg_surface = self.globals.wm_base.get_xdg_surface(&surface, &qh, index);
+        let toplevel = xdg_surface.get_toplevel(&qh, index);
+        Window {
+            index,
+            surface,
+            toplevel,
+            _xdg_surface: xdg_surface,
+        }
+    }
+
+    /// Assigns the toplevel to a `hearth_game_v1` screen. Sent before the
+    /// first commit.
+    pub fn set_screen(&self, window: &Window, screen: u32) -> anyhow::Result<()> {
+        self.game()?.set_screen(&window.toplevel, screen);
+        Ok(())
+    }
+
+    /// Creates a toplevel, sets what `spec` asks for before the first
+    /// commit, and maps it.
+    pub fn show(&mut self, spec: WindowSpec) -> anyhow::Result<Window> {
+        let window = self.create_window();
+        if let Some(role) = spec.role {
+            self.shell()?.set_role(&window.surface, role);
+        }
+        if let Some(screen) = spec.screen {
+            self.set_screen(&window, screen)?;
+        }
+        if let Some(name) = spec.output {
+            let output = self.output_named(name)?.clone();
+            window.toplevel.set_fullscreen(Some(&output));
+        }
+        self.map(&window, spec.fill)?;
+        Ok(window)
+    }
+
+    /// Commits the toplevel, waits for its initial configure and attaches a
+    /// buffer of the configured size.
+    pub fn map(&mut self, window: &Window, fill: Fill) -> anyhow::Result<()> {
+        window.surface.commit();
+        self.wait_for("the initial configure", |state| {
+            state.toplevels[window.index].configured
+        })?;
+        self.draw(window, fill)
+    }
+
+    /// Attaches a new buffer of the size the compositor last configured, for
+    /// a toplevel that was resized.
+    pub fn draw(&mut self, window: &Window, fill: Fill) -> anyhow::Result<()> {
+        let (width, height) = self.state.toplevels[window.index].size;
         ensure!(
             width > 0 && height > 0,
             "configured with size {width}x{height}"
         );
+        let qh = self.queue.handle();
+        let (format, pixel) = match fill {
+            Fill::Opaque([r, g, b]) => (wl_shm::Format::Xrgb8888, [b, g, r, 0xff]),
+            Fill::Transparent => (wl_shm::Format::Argb8888, [0; 4]),
+        };
         let stride = width * 4;
-        let pixel = [rgb[2], rgb[1], rgb[0], 0xff];
         let pixels: Vec<u8> = pixel
             .iter()
             .copied()
             .cycle()
             .take((stride * height) as usize)
             .collect();
-        let fd = memfd_create("hearth-level2", MemfdFlags::CLOEXEC)?;
-        let mut file = File::from(fd);
+        let mut file = File::from(memfd_create("hearth-level2", MemfdFlags::CLOEXEC)?);
         file.write_all(&pixels)?;
-        let pool = shm.create_pool(file.as_fd(), stride * height, &qh, ());
-        let buffer =
-            pool.create_buffer(0, width, height, stride, wl_shm::Format::Xrgb8888, &qh, ());
+        let pool = self
+            .globals
+            .shm
+            .create_pool(file.as_fd(), stride * height, &qh, ());
+        let buffer = pool.create_buffer(0, width, height, stride, format, &qh, ());
+        pool.destroy();
+        window.surface.attach(Some(&buffer), 0, 0);
+        window.surface.damage_buffer(0, 0, width, height);
+        window.surface.commit();
+        self.roundtrip()
+    }
 
-        surface.attach(Some(&buffer), 0, 0);
-        surface.damage_buffer(0, 0, width, height);
-        surface.commit();
-        self.roundtrip()?;
+    /// Asks for a frame callback of `window` and commits it.
+    pub fn request_frame(&mut self, window: &Window) -> anyhow::Result<()> {
+        window
+            .surface
+            .frame(&self.queue.handle(), FrameRequest(window.index));
+        window.surface.commit();
+        self.connection.flush()?;
+        Ok(())
+    }
 
-        Ok(Window {
-            client: self,
-            _objects: (surface, xdg_surface, toplevel, pool, buffer, file),
+    /// Attaches no buffer to the toplevel any more.
+    pub fn unmap(&mut self, window: &Window) -> anyhow::Result<()> {
+        window.surface.attach(None, 0, 0);
+        window.surface.commit();
+        self.roundtrip()
+    }
+
+    /// What the compositor has told the client about `window`.
+    pub fn toplevel(&self, window: &Window) -> &ToplevelInfo {
+        &self.state.toplevels[window.index]
+    }
+
+    /// Waits until `window` satisfies `condition`.
+    pub fn wait_toplevel(
+        &mut self,
+        window: &Window,
+        what: &str,
+        condition: impl Fn(&ToplevelInfo) -> bool,
+    ) -> anyhow::Result<()> {
+        self.wait_for(what, |state| condition(&state.toplevels[window.index]))
+    }
+
+    /// Waits until `window` has completed `count` frame callbacks.
+    pub fn wait_frames(&mut self, window: &Window, count: u32) -> anyhow::Result<()> {
+        self.wait_toplevel(window, "a frame callback", |t| t.frames >= count)
+    }
+
+    /// Dispatches events for `within`, and tells whether `window` completed
+    /// `count` frame callbacks in that time.
+    pub fn frames_within(
+        &mut self,
+        window: &Window,
+        count: u32,
+        within: Duration,
+    ) -> anyhow::Result<bool> {
+        self.dispatch_until(within, |state| {
+            state.toplevels[window.index].frames >= count
         })
     }
-}
 
-/// A mapped toplevel and the connection that keeps it alive.
-pub struct Window {
-    pub client: Client,
-    _objects: (
-        wl_surface::WlSurface,
-        xdg_surface::XdgSurface,
-        xdg_toplevel::XdgToplevel,
-        wl_shm_pool::WlShmPool,
-        wl_buffer::WlBuffer,
-        File,
-    ),
-}
-
-impl Window {
-    pub fn size(&self) -> (i32, i32) {
-        self.client.state.toplevel_size
+    /// Waits until the shell has received an event satisfying `condition`.
+    pub fn wait_shell_event(
+        &mut self,
+        what: &str,
+        condition: impl Fn(&ShellEvent) -> bool,
+    ) -> anyhow::Result<()> {
+        self.wait_for(what, |state| state.shell_events.iter().any(&condition))
     }
 
-    pub fn is_fullscreen(&self) -> bool {
-        self.client
-            .state
-            .toplevel_states
-            .contains(&xdg_toplevel::State::Fullscreen)
+    /// Waits until an event satisfying `condition` follows one satisfying
+    /// `after`.
+    pub fn wait_shell_event_after(
+        &mut self,
+        what: &str,
+        after: impl Fn(&ShellEvent) -> bool,
+        condition: impl Fn(&ShellEvent) -> bool,
+    ) -> anyhow::Result<()> {
+        self.wait_for(what, |state| {
+            state
+                .shell_events
+                .iter()
+                .position(&after)
+                .is_some_and(|i| state.shell_events[i + 1..].iter().any(&condition))
+        })
     }
+
+    /// Dispatches events until `done` holds on the client's state, or
+    /// `TIMEOUT` passes.
+    pub fn wait_for(
+        &mut self,
+        what: &str,
+        done: impl Fn(&ClientState) -> bool,
+    ) -> anyhow::Result<()> {
+        ensure!(
+            self.dispatch_until(TIMEOUT, done)?,
+            "{what} did not happen within {TIMEOUT:?}"
+        );
+        Ok(())
+    }
+
+    /// Dispatches events until `done` holds on the client's state, which
+    /// returns true, or `timeout` passes, which returns false.
+    fn dispatch_until(
+        &mut self,
+        timeout: Duration,
+        done: impl Fn(&ClientState) -> bool,
+    ) -> anyhow::Result<bool> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            self.queue.dispatch_pending(&mut self.state)?;
+            if done(&self.state) {
+                return Ok(true);
+            }
+            self.connection.flush()?;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(false);
+            }
+            if let Some(guard) = self.queue.prepare_read() {
+                let fd = guard.connection_fd();
+                let mut fds = [PollFd::new(&fd, PollFlags::IN | PollFlags::ERR)];
+                if poll(&mut fds, Some(&timespec(remaining)?))? > 0 {
+                    match guard.read() {
+                        Ok(_) => {}
+                        Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+            }
+        }
+    }
+
+    fn output_named(&mut self, name: &str) -> anyhow::Result<&wl_output::WlOutput> {
+        let infos = self.bind_outputs()?;
+        let index = infos
+            .iter()
+            .position(|info| info.name == name)
+            .with_context(|| format!("no output named {name}; outputs: {infos:?}"))?;
+        Ok(&self.outputs[index])
+    }
+}
+
+/// Whether the last focus event of `surface` is an enter.
+fn keyboard_focus(events: &[KeyboardEvent], surface: &ObjectId) -> bool {
+    events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            KeyboardEvent::Enter(id) if id == surface => Some(true),
+            KeyboardEvent::Leave(id) if id == surface => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
+fn timespec(duration: Duration) -> anyhow::Result<Timespec> {
+    Ok(Timespec {
+        tv_sec: duration.as_secs().try_into()?,
+        tv_nsec: duration.subsec_nanos().into(),
+    })
 }
 
 /// `GlobalListContents` tracks the globals itself; the client also records
@@ -250,6 +689,62 @@ impl Dispatch<wl_seat::WlSeat, ()> for ClientState {
     }
 }
 
+impl Dispatch<wl_callback::WlCallback, u64> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        serial: &u64,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            state.synced = state.synced.max(*serial);
+        }
+    }
+}
+
+/// Identifies the toplevel a frame callback was requested for.
+struct FrameRequest(usize);
+
+impl Dispatch<wl_callback::WlCallback, FrameRequest> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        request: &FrameRequest,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event
+            && let Some(toplevel) = state.toplevels.get_mut(request.0)
+        {
+            toplevel.frames += 1;
+        }
+    }
+}
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_keyboard::Event::Enter { surface, .. } => state
+                .keyboard_events
+                .push(KeyboardEvent::Enter(surface.id())),
+            wl_keyboard::Event::Leave { surface, .. } => state
+                .keyboard_events
+                .push(KeyboardEvent::Leave(surface.id())),
+            _ => {}
+        }
+    }
+}
+
 impl Dispatch<xdg_wm_base::XdgWmBase, ()> for ClientState {
     fn event(
         _: &mut Self,
@@ -265,38 +760,45 @@ impl Dispatch<xdg_wm_base::XdgWmBase, ()> for ClientState {
     }
 }
 
-impl Dispatch<xdg_surface::XdgSurface, ()> for ClientState {
+/// Acknowledges every configure at once: the scenarios do not resize.
+impl Dispatch<xdg_surface::XdgSurface, usize> for ClientState {
     fn event(
         state: &mut Self,
-        _: &xdg_surface::XdgSurface,
+        xdg_surface: &xdg_surface::XdgSurface,
         event: xdg_surface::Event,
-        _: &(),
+        index: &usize,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
-            state.configure_serial = Some(serial);
+            xdg_surface.ack_configure(serial);
+            if let Some(toplevel) = state.toplevels.get_mut(*index) {
+                toplevel.configured = true;
+            }
         }
     }
 }
 
-impl Dispatch<xdg_toplevel::XdgToplevel, ()> for ClientState {
+impl Dispatch<xdg_toplevel::XdgToplevel, usize> for ClientState {
     fn event(
         state: &mut Self,
         _: &xdg_toplevel::XdgToplevel,
         event: xdg_toplevel::Event,
-        _: &(),
+        index: &usize,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let Some(info) = state.toplevels.get_mut(*index) else {
+            return;
+        };
         if let xdg_toplevel::Event::Configure {
             width,
             height,
             states,
         } = event
         {
-            state.toplevel_size = (width, height);
-            state.toplevel_states = states
+            info.size = (width, height);
+            info.states = states
                 .chunks_exact(4)
                 .filter_map(|c| {
                     let value = u32::from_ne_bytes([c[0], c[1], c[2], c[3]]);
@@ -304,6 +806,53 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for ClientState {
                 })
                 .collect();
         }
+    }
+}
+
+impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &hearth_shell_v1::HearthShellV1,
+        event: hearth_shell_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let event = match event {
+            hearth_shell_v1::Event::PrimaryOutput { output } => {
+                let name = output
+                    .data::<usize>()
+                    .and_then(|index| state.outputs.get(*index))
+                    .map(|info| info.name.clone())
+                    .unwrap_or_default();
+                ShellEvent::PrimaryOutput(name)
+            }
+            hearth_shell_v1::Event::Foreground { instance_id } => {
+                ShellEvent::Foreground(instance_id)
+            }
+            hearth_shell_v1::Event::GameMapped { instance_id } => {
+                ShellEvent::GameMapped(instance_id)
+            }
+            hearth_shell_v1::Event::GameGone { instance_id } => ShellEvent::GameGone(instance_id),
+            hearth_shell_v1::Event::Action {
+                action: WEnum::Value(action),
+                state: WEnum::Value(pressed),
+                ..
+            } => ShellEvent::Action {
+                action,
+                pressed: pressed == hearth_shell_v1::State::Pressed,
+            },
+            hearth_shell_v1::Event::SystemKey {
+                key: WEnum::Value(key),
+                state: WEnum::Value(pressed),
+                ..
+            } => ShellEvent::SystemKey {
+                key,
+                pressed: pressed == hearth_shell_v1::State::Pressed,
+            },
+            _ => return,
+        };
+        state.shell_events.push(event);
     }
 }
 
@@ -331,4 +880,7 @@ ignore_events!(
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
     wl_surface::WlSurface,
+    hearth_game_v1::HearthGameV1,
+    wp_security_context_manager_v1::WpSecurityContextManagerV1,
+    wp_security_context_v1::WpSecurityContextV1,
 );

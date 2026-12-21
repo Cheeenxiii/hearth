@@ -6,7 +6,8 @@
 //! is configured, panel orientation included, before `Drm::new` returns,
 //! which is before the Wayland socket exists. Keyboards are read through
 //! libinput; pointers and touch screens are ignored, since Hearth never
-//! shows a cursor.
+//! shows a cursor. System keys (volume, power) are taken from the keyboard
+//! stream and sent to the shell.
 
 mod gles;
 
@@ -21,7 +22,7 @@ use smithay::backend::drm::compositor::FrameFlags;
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
-use smithay::backend::input::{Event, InputEvent, KeyboardKeyEvent};
+use smithay::backend::input::{Event, InputEvent, KeyState, KeyboardKeyEvent};
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -35,10 +36,21 @@ use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags, c
 use smithay::reexports::input::Libinput;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, SERIAL_COUNTER};
-use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal};
+use smithay::backend::allocator::format::FormatSet;
+use smithay::backend::renderer::element::utils::select_dmabuf_feedback;
+use smithay::backend::renderer::element::{
+    RenderElementStates, default_primary_scanout_output_compare,
+};
+use smithay::desktop::utils::{
+    surface_primary_scanout_output, update_surface_primary_scanout_output,
+};
+use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
+use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal};
 use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 
 use crate::backend::{Backend, RenderOutcome};
+use crate::input::{ShellInput, SystemKey};
+use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
 use crate::scene::{self, BACKDROP, OutputRenderElements};
 use crate::state::{FrameId, Hearth, State};
@@ -67,6 +79,8 @@ pub struct Drm {
 struct Gpu {
     outputs: OutputManager,
     renderer: GlesRenderer,
+    /// The node clients render with.
+    render_node: DrmNode,
     scanner: DrmScanner,
     surfaces: HashMap<crtc::Handle, Surface>,
     dmabuf_global: DmabufGlobal,
@@ -77,6 +91,17 @@ struct Gpu {
 struct Surface {
     output: Output,
     drm_output: GpuOutput,
+    /// None when the planes' formats could not be described; clients then
+    /// keep the global default feedback.
+    feedback: Option<SurfaceFeedback>,
+}
+
+/// The dmabuf feedback sent to the surfaces shown on one output: `scanout`
+/// to those the CRTC's planes show directly, so their clients allocate
+/// buffers the planes accept; `render` to the others.
+struct SurfaceFeedback {
+    render: DmabufFeedback,
+    scanout: DmabufFeedback,
 }
 
 impl Drm {
@@ -165,6 +190,7 @@ impl Drm {
         hearth: &mut Hearth,
         output: &Output,
         frame: FrameId,
+        layers: &[Layer],
     ) -> anyhow::Result<RenderOutcome> {
         if !self.session.is_active() {
             return Ok(RenderOutcome::Inactive);
@@ -175,16 +201,16 @@ impl Drm {
             .values_mut()
             .find(|s| &s.output == output)
             .context("render requested for an unknown output")?;
-        let image = hearth
-            .compositor_image(output)
-            .context("output has no compositor image")?;
-        let elements = scene::output_elements(&mut gpu.renderer, &hearth.space, output, image);
+        let elements = scene::output_elements(&mut gpu.renderer, hearth, output, layers)?;
 
-        let is_empty = surface
+        let result = surface
             .drm_output
             .render_frame(&mut gpu.renderer, &elements, BACKDROP, FrameFlags::DEFAULT)
-            .context("cannot render a frame")?
-            .is_empty;
+            .context("cannot render a frame")?;
+        let is_empty = result.is_empty;
+        if let Some(feedback) = &surface.feedback {
+            send_feedback(hearth, output, layers, &result.states, feedback);
+        }
         if is_empty {
             return Ok(RenderOutcome::NoDamage);
         }
@@ -313,6 +339,7 @@ impl Drm {
         self.gpu = Some(Box::new(Gpu {
             outputs,
             renderer,
+            render_node,
             scanner: DrmScanner::new(),
             surfaces: HashMap::new(),
             dmabuf_global,
@@ -407,6 +434,36 @@ impl Drm {
 }
 
 impl Gpu {
+    /// Feedback for the surfaces shown through `drm_output`: the scan-out
+    /// tranche lists the formats both its planes and the renderer accept.
+    fn surface_feedback(&self, drm_output: &GpuOutput) -> anyhow::Result<SurfaceFeedback> {
+        let render_formats = self.renderer.dmabuf_formats();
+        let (scanout_device, plane_formats) = drm_output.with_compositor(|compositor| {
+            let surface = compositor.surface();
+            let planes = surface.planes();
+            let formats: FormatSet = planes
+                .primary
+                .iter()
+                .chain(&planes.overlay)
+                .flat_map(|plane| plane.formats.iter().copied())
+                .filter(|format| render_formats.contains(format))
+                .collect();
+            (surface.device_fd().dev_id(), formats)
+        });
+        let scanout_device = scanout_device.context("cannot identify the KMS device")?;
+        let main_device = self.render_node.dev_id();
+        let builder = DmabufFeedbackBuilder::new(main_device, render_formats.clone());
+        let render = builder
+            .clone()
+            .build()
+            .context("cannot describe the render formats")?;
+        let scanout = builder
+            .add_preference_tranche(scanout_device, Some(TrancheFlags::Scanout), plane_formats)
+            .build()
+            .context("cannot describe the scan-out formats")?;
+        Ok(SurfaceFeedback { render, scanout })
+    }
+
     fn connector_connected(
         &mut self,
         hearth: &mut Hearth,
@@ -465,12 +522,19 @@ impl Gpu {
             hearth.queue_redraw(&surface.output);
         }
         let drm_output = drm_output.with_context(|| format!("cannot drive {name}"))?;
+        let feedback = self
+            .surface_feedback(&drm_output)
+            .inspect_err(|error| {
+                tracing::warn!("{name}: {error:#}; no scan-out feedback");
+            })
+            .ok();
         tracing::info!(output = name, %orientation, "connector lit");
         self.surfaces.insert(
             crtc,
             Surface {
                 output: output.clone(),
                 drm_output,
+                feedback,
             },
         );
         hearth.add_output(output);
@@ -478,19 +542,56 @@ impl Gpu {
     }
 }
 
-/// Keyboard input goes to the focused client.
+/// Tells the clients shown on `output` which buffers to allocate, from
+/// whether the last frame scanned their surfaces out.
+fn send_feedback(
+    hearth: &Hearth,
+    output: &Output,
+    layers: &[Layer],
+    states: &RenderElementStates,
+    feedback: &SurfaceFeedback,
+) {
+    for window in hearth.visible_windows(layers) {
+        window.with_surfaces(|surface, data| {
+            update_surface_primary_scanout_output(
+                surface,
+                output,
+                data,
+                states,
+                default_primary_scanout_output_compare,
+            );
+        });
+        window.send_dmabuf_feedback(output, surface_primary_scanout_output, |surface, _| {
+            select_dmabuf_feedback(surface, states, &feedback.render, &feedback.scanout)
+        });
+    }
+}
+
+/// System keys go to the shell; other keys go to the focused client.
 fn keyboard_key(state: &mut State, event: &impl KeyboardKeyEvent<LibinputInputBackend>) {
     let Some(keyboard) = state.hearth.seat.get_keyboard() else {
         return;
     };
-    keyboard.input::<(), _>(
+    let time_ms = Event::time_msec(event);
+    let key_state = event.state();
+    let system_key = keyboard.input(
         state,
         event.key_code(),
-        event.state(),
+        key_state,
         SERIAL_COUNTER.next_serial(),
-        Event::time_msec(event),
-        |_, _, _| FilterResult::Forward,
+        time_ms,
+        |_, _, keysym| match SystemKey::from_keysym(keysym.modified_sym()) {
+            Some(key) => FilterResult::Intercept(key),
+            None => FilterResult::Forward,
+        },
     );
+    if let Some(key) = system_key {
+        state.hearth.shell_input(ShellInput::SystemKey {
+            key,
+            pressed: key_state == KeyState::Pressed,
+            time_ms,
+        });
+    }
 }
 
 /// The kernel's connector name, such as `eDP-1` or `HDMI-A-1`.

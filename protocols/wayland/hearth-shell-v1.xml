@@ -10,8 +10,8 @@
       home     home screen of that output; shown while home is in the
                foreground. Keyboard focus goes to the primary output's home.
       overlay  modal layer above the foreground while mapped. While one is
-               mapped, the game is dimmed and receives no input, and the
-               shell has focus.
+               mapped, every output is dimmed under it, the game receives
+               no input, and the shell has focus.
       notice   non-modal layer above everything (volume, toasts): no
                dimming, no input, no change of focus.
 
@@ -41,7 +41,7 @@
 
       While no hearth_shell_v1 object exists, the foreground is unchanged,
       overlays and notices are withdrawn, and outputs whose foreground is
-      home show black.
+      home show the compositor's own image.
     </description>
 
     <enum name="error">

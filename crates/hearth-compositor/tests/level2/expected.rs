@@ -7,6 +7,25 @@ pub const BACKDROP: [u8; 4] = [16, 19, 24, 255];
 /// The ember mark as captured: `scene::EMBER` in 8-bit RGBA.
 pub const EMBER: [u8; 4] = [232, 162, 58, 255];
 
+/// The opaque capture of a pixel painted with `rgb`.
+pub fn opaque(rgb: [u8; 3]) -> [u8; 4] {
+    [rgb[0], rgb[1], rgb[2], 255]
+}
+
+/// The capture of `rgb` under black at `alpha` opacity, which the
+/// compositor blends in 8 bits.
+pub fn dimmed(rgb: [u8; 3], alpha: f32) -> [u8; 4] {
+    let scale = |channel: u8| (f32::from(channel) * (1.0 - alpha)).round() as u8;
+    [scale(rgb[0]), scale(rgb[1]), scale(rgb[2]), 255]
+}
+
+/// Whether two captured pixels differ by at most `tolerance` per channel.
+pub fn near(got: [u8; 4], want: [u8; 4], tolerance: u8) -> bool {
+    got.iter()
+        .zip(want)
+        .all(|(g, w)| g.abs_diff(w) <= tolerance)
+}
+
 /// How a panel is mounted, as the kernel reports it on the connector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Orientation {

@@ -2,8 +2,17 @@
 //! container. Each scenario starts its own compositor.
 
 mod client;
+mod controller;
 mod expected;
+mod focus;
+mod foreground;
 mod harness;
+mod inputplumber;
+mod protocol_errors;
+mod protocols;
+mod roles;
+mod scenario;
+mod screens;
 
 use std::os::unix::process::ExitStatusExt;
 use std::time::Duration;
@@ -13,7 +22,7 @@ use rustix::process::Signal;
 use wayland_client::protocol::wl_output::Transform;
 use wayland_client::protocol::wl_seat::Capability;
 
-use crate::client::Client;
+use crate::client::{Client, Role, WindowSpec};
 use crate::expected::Orientation;
 use crate::harness::{Compositor, SOCKET_NAME, Supervision};
 
@@ -263,20 +272,23 @@ fn fullscreen_client_covers_the_rotated_panel() -> anyhow::Result<()> {
     const CLIENT: [u8; 3] = [40, 120, 200];
     let compositor = Compositor::start(&["eDP-1:800x1280:right-side-up"])?;
     compositor.wait_first_frame("eDP-1")?;
-    let window = Client::connect(compositor.runtime_dir())?.show_toplevel(CLIENT)?;
-    ensure!(window.is_fullscreen(), "the toplevel is not fullscreen");
+    let mut client = Client::connect(compositor.runtime_dir())?;
+    client.bind_shell()?;
+    let window = client.show(WindowSpec::opaque(CLIENT).role(Role::Home))?;
+    let toplevel = client.toplevel(&window);
+    ensure!(toplevel.is_fullscreen(), "the toplevel is not fullscreen");
     ensure!(
-        window.size() == (1280, 800),
+        toplevel.size == (1280, 800),
         "the toplevel is {:?}",
-        window.size()
+        toplevel.size
     );
 
-    let expected = [CLIENT[0], CLIENT[1], CLIENT[2], 255];
+    let expected = expected::opaque(CLIENT);
     let frame = compositor.capture_until("eDP-1", |f| f.pixel(0, 0) == expected)?;
     ensure!((frame.width, frame.height) == (800, 1280));
     frame.check(|_, _| expected)?;
 
-    drop(window);
+    drop(client);
     compositor
         .capture_until("eDP-1", |f| f.pixel(0, 0) == expected::BACKDROP)?
         .check(expected::compositor_image(

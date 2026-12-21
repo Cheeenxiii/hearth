@@ -1,0 +1,129 @@
+//! Misuse of the private protocols ends the connection with the documented
+//! error and leaves the compositor running.
+
+use anyhow::ensure;
+use wayland_client::backend::protocol::ProtocolError;
+
+use crate::client::{Client, Role, WindowSpec};
+use crate::harness::Compositor;
+use crate::protocols::hearth_game::hearth_game_v1;
+use crate::protocols::hearth_shell::hearth_shell_v1;
+use crate::scenario::{GAME_A, connect_game, start_shell};
+
+const OUTPUT: &str = "HDMI-A-1";
+
+fn start() -> anyhow::Result<Compositor> {
+    let compositor = Compositor::start(&[&format!("{OUTPUT}:1920x1080")])?;
+    compositor.wait_first_frame(OUTPUT)?;
+    Ok(compositor)
+}
+
+fn ensure_error(error: &ProtocolError, interface: &str, code: u32) -> anyhow::Result<()> {
+    ensure!(
+        error.object_interface == interface && error.code == code,
+        "expected error {code} on {interface}, got {error:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_second_shell_is_refused() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let _shell = start_shell(&compositor)?;
+    let mut second = Client::connect(compositor.runtime_dir())?;
+    second.bind_shell()?;
+    let error = second.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_shell_v1",
+        hearth_shell_v1::Error::AlreadyBound as u32,
+    )?;
+    compositor.check_alive()
+}
+
+#[test]
+fn a_surface_takes_one_role_only() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let window = shell.create_window();
+    shell.shell()?.set_role(&window.surface, Role::Home);
+    shell.shell()?.set_role(&window.surface, Role::Overlay);
+    let error = shell.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_shell_v1",
+        hearth_shell_v1::Error::Role as u32,
+    )?;
+    compositor.check_alive()
+}
+
+#[test]
+fn a_role_comes_before_the_first_buffer() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let window = shell.show(WindowSpec::opaque(GAME_A))?;
+    shell.shell()?.set_role(&window.surface, Role::Home);
+    let error = shell.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_shell_v1",
+        hearth_shell_v1::Error::Role as u32,
+    )?;
+    compositor.check_alive()
+}
+
+#[test]
+fn a_screen_above_one_is_refused() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "ds")?;
+    game.client.bind_game()?;
+    let window = game.client.create_window();
+    game.client.set_screen(&window, 2)?;
+    let error = game.client.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_game_v1",
+        hearth_game_v1::Error::InvalidScreen as u32,
+    )?;
+    compositor.check_alive()
+}
+
+#[test]
+fn a_screen_is_taken_by_one_toplevel_only() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "ds")?;
+    game.client.bind_game()?;
+    let first = game.client.create_window();
+    let second = game.client.create_window();
+    game.client.set_screen(&first, 1)?;
+    game.client.set_screen(&second, 1)?;
+    let error = game.client.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_game_v1",
+        hearth_game_v1::Error::ScreenTaken as u32,
+    )?;
+    compositor.check_alive()
+}
+
+#[test]
+fn a_screen_comes_before_the_first_commit() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "ds")?;
+    game.client.bind_game()?;
+    let window = game.client.create_window();
+    window.surface.commit();
+    game.client
+        .wait_toplevel(&window, "the initial configure", |t| t.configured)?;
+    game.client.set_screen(&window, 1)?;
+    let error = game.client.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_game_v1",
+        hearth_game_v1::Error::AlreadyConfigured as u32,
+    )?;
+    compositor.check_alive()
+}

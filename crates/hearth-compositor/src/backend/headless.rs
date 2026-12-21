@@ -23,6 +23,7 @@ use smithay::reexports::pixman::{FormatCode, Image};
 use smithay::utils::{Physical, Rectangle, Size};
 
 use crate::backend::RenderOutcome;
+use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
 use crate::scene::{self, BACKDROP};
 use crate::state::{FrameId, Hearth};
@@ -170,16 +171,14 @@ impl Headless {
         hearth: &mut Hearth,
         output: &Output,
         frame: FrameId,
+        layers: &[Layer],
     ) -> anyhow::Result<RenderOutcome> {
         let virtual_output = self
             .outputs
             .iter_mut()
             .find(|v| &v.output == output)
             .context("render requested for an unknown output")?;
-        let image = hearth
-            .compositor_image(output)
-            .context("output has no compositor image")?;
-        let elements = scene::output_elements(&mut self.renderer, &hearth.space, output, image);
+        let elements = scene::output_elements(&mut self.renderer, hearth, output, layers)?;
 
         let age = usize::from(virtual_output.has_frame);
         let mut framebuffer = self.renderer.bind(&mut virtual_output.framebuffer)?;

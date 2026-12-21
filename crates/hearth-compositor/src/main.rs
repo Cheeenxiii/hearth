@@ -4,13 +4,21 @@
 //! client connects, draws its own image on every output, and shows clients
 //! fullscreen above it. It never draws a cursor.
 
+mod accept;
 mod backend;
 mod display_source;
+mod game_protocol;
 mod handlers;
+mod input;
+mod layout;
 mod orientation;
+mod protocols;
 mod scene;
 mod service;
+mod shell_protocol;
+mod stage;
 mod state;
+mod windows;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -100,7 +108,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     hearth.listen(display)?;
 
     let mut state = State { hearth, backend };
-    event_loop.run(None, &mut state, State::flush_clients)?;
+    event_loop.run(None, &mut state, State::after_dispatch)?;
     drop(control_socket);
     Ok(())
 }

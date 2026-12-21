@@ -25,7 +25,8 @@
     <request name="set_screen">
       <description summary="assign a toplevel to a screen">
         Must be sent before the toplevel's initial commit. Valid screens are
-        0 and 1.
+        0 and 1. A toplevel committed without a screen is screen 0. If two
+        toplevels end up on one screen, the one mapped last is shown.
       </description>
       <arg name="toplevel" type="object" interface="xdg_toplevel"/>
       <arg name="screen" type="uint"/>

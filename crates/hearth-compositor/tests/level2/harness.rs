@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail, ensure};
 use tempfile::TempDir;
 
+use crate::inputplumber::SystemBus;
+
 /// Upper bound for anything the compositor is asked to do.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(10);
@@ -45,7 +47,26 @@ impl Compositor {
     }
 
     pub fn start_with(outputs: &[&str], supervision: Supervision) -> anyhow::Result<Compositor> {
+        Compositor::launch(outputs, supervision, None)
+    }
+
+    /// Starts the compositor with `bus` as its system bus.
+    pub fn start_with_bus(outputs: &[&str], bus: &SystemBus) -> anyhow::Result<Compositor> {
+        Compositor::launch(outputs, Supervision::None, Some(bus))
+    }
+
+    /// Without a bus, the system bus address points to nothing, so that no
+    /// scenario reaches the host's bus.
+    fn launch(
+        outputs: &[&str],
+        supervision: Supervision,
+        bus: Option<&SystemBus>,
+    ) -> anyhow::Result<Compositor> {
         let dir = tempfile::tempdir()?;
+        let bus_address = match bus {
+            Some(bus) => bus.address().to_owned(),
+            None => format!("unix:path={}", dir.path().join("absent").display()),
+        };
         let log = File::create(dir.path().join("compositor.log"))?;
         let mut command = Command::new(env!("CARGO_BIN_EXE_hearth-compositor"));
         command
@@ -54,6 +75,7 @@ impl Compositor {
             .arg(dir.path().join("control"))
             .env("XDG_RUNTIME_DIR", dir.path())
             .env("RUST_LOG", "info")
+            .env("DBUS_SYSTEM_BUS_ADDRESS", bus_address)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("NOTIFY_SOCKET")
             .env_remove("WATCHDOG_USEC")
@@ -121,6 +143,14 @@ impl Compositor {
             }
             thread::sleep(POLL);
         }
+    }
+
+    /// Waits until the compositor has logged a line containing `needle`.
+    pub fn wait_log(&self, needle: &str) -> anyhow::Result<()> {
+        self.wait_until(
+            || self.log().is_ok_and(|log| log.contains(needle)),
+            &format!("the log line `{needle}`"),
+        )
     }
 
     /// Waits for an sd_notify datagram carrying the assignment `state`

@@ -1,29 +1,42 @@
-//! Compositor state shared by both backends: outputs, windows, the seat and
+//! Compositor state shared by both backends: outputs, clients, the seat and
 //! frame scheduling.
 
+use std::collections::HashMap;
+use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use smithay::desktop::{Space, Window};
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
+use smithay::reexports::calloop::channel::{self, Sender};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::reexports::calloop::{LoopHandle, LoopSignal};
-use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
-use smithay::reexports::wayland_server::backend::{ClientData, GlobalId};
+use smithay::reexports::calloop::{LoopHandle, LoopSignal, RegistrationToken};
+use smithay::reexports::wayland_server::backend::{
+    ClientData, ClientId, DisconnectReason, GlobalId,
+};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
-use smithay::utils::{Clock, Logical, Monotonic, Point, Size};
+use smithay::utils::{Clock, Logical, Monotonic, Point, SERIAL_COUNTER, Size};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::dmabuf::DmabufState;
 use smithay::wayland::output::OutputManagerState;
+use smithay::wayland::security_context::SecurityContextState;
 use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::socket::ListeningSocketSource;
 
+use crate::accept::Resilient;
 use crate::backend::{Backend, RenderOutcome};
-use crate::display_source;
+use crate::input::inputplumber::InputPlumber;
+use crate::input::{ControllerFocus, UiAction};
+use crate::layout::Layer;
+use crate::protocols::hearth_shell::hearth_shell_v1::HearthShellV1;
 use crate::scene::CompositorImage;
 use crate::service::Service;
+use crate::stage::Stage;
+use crate::windows::{ClientKind, Game, Toplevel};
+use crate::{display_source, game_protocol, shell_protocol};
 
 /// Name of the Wayland socket in `$XDG_RUNTIME_DIR`. It is part of the
 /// session's contract: client units set `WAYLAND_DISPLAY` to it.
@@ -66,6 +79,22 @@ pub struct Hearth {
     pub dmabuf_state: DmabufState,
     pub seat_state: SeatState<State>,
     pub seat: Seat<State>,
+    pub toplevels: Vec<Toplevel>,
+    pub games: HashMap<String, Game>,
+    pub stage: Stage,
+    /// Ends the running transition when its time is up.
+    pub transition_timer: Option<RegistrationToken>,
+    /// The shell's `hearth_shell_v1` object, while it exists.
+    pub shell: Option<HearthShellV1>,
+    /// The surface that should have keyboard focus; applied after each
+    /// dispatch, since the seat needs the whole state to move focus.
+    pub keyboard_focus: Option<WlSurface>,
+    pub controller_focus: ControllerFocus,
+    /// Controller actions forwarded pressed to the shell and not released,
+    /// with the number of controllers holding each.
+    pub shell_pressed: HashMap<UiAction, u32>,
+    pub inputplumber: InputPlumber,
+    game_disconnects: Sender<String>,
     outputs: Vec<OutputEntry>,
     redraw_scheduled: bool,
     listening: bool,
@@ -128,13 +157,23 @@ enum Redraw {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrameId(u64);
 
-/// Per-client data required by the compositor protocol.
-#[derive(Default)]
+/// Per-client data: who the client is, and the compositor protocol's state.
 pub struct ClientState {
     pub compositor: CompositorClientState,
+    pub kind: ClientKind,
+    /// Reports the disconnection of a game client to the event loop.
+    game_disconnects: Option<Sender<String>>,
 }
 
-impl ClientData for ClientState {}
+impl ClientData for ClientState {
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
+        if let (ClientKind::Game(instance_id), Some(sender)) = (&self.kind, &self.game_disconnects)
+            && sender.send(instance_id.clone()).is_err()
+        {
+            tracing::error!(instance_id, "cannot report a game disconnection");
+        }
+    }
+}
 
 impl Hearth {
     pub fn new(
@@ -151,6 +190,31 @@ impl Hearth {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display_handle, "seat0");
         seat.add_keyboard(Default::default(), KEY_REPEAT_DELAY_MS, KEY_REPEAT_RATE_HZ)?;
+        SecurityContextState::new::<State, _>(&display_handle, |client| {
+            client
+                .get_data::<ClientState>()
+                .is_some_and(|data| data.kind == ClientKind::Shell)
+        });
+        shell_protocol::create_global(&display_handle);
+        game_protocol::create_global(&display_handle);
+
+        let (game_disconnects, disconnections) = channel::channel::<String>();
+        loop_handle
+            .insert_source(disconnections, |event, _, state| {
+                if let channel::Event::Msg(instance_id) = event {
+                    state.hearth.game_disconnected(&instance_id);
+                }
+            })
+            .map_err(|e| e.error)?;
+
+        let controller_focus = ControllerFocus::Shell;
+        let inputplumber = InputPlumber::start(
+            &loop_handle,
+            controller_focus,
+            |input, state: &mut State| {
+                state.hearth.shell_input(input);
+            },
+        )?;
 
         Ok(Hearth {
             display_handle,
@@ -164,6 +228,16 @@ impl Hearth {
             dmabuf_state: DmabufState::new(),
             seat_state,
             seat,
+            toplevels: Vec::new(),
+            games: HashMap::new(),
+            stage: Stage::new(Instant::now()),
+            transition_timer: None,
+            shell: None,
+            keyboard_focus: None,
+            controller_focus,
+            shell_pressed: HashMap::new(),
+            inputplumber,
+            game_disconnects,
             outputs: Vec::new(),
             redraw_scheduled: false,
             listening: false,
@@ -174,16 +248,10 @@ impl Hearth {
     /// Opens the Wayland socket. Called once the outputs present at startup
     /// are configured, so no client ever sees an unrotated output.
     pub fn listen(&mut self, display: Display<State>) -> anyhow::Result<()> {
-        let socket = ListeningSocketSource::with_name(SOCKET_NAME)?;
+        let socket = Resilient::new(ListeningSocketSource::with_name(SOCKET_NAME)?, SOCKET_NAME);
         self.loop_handle
             .insert_source(socket, |stream, _, state| {
-                let client = state
-                    .hearth
-                    .display_handle
-                    .insert_client(stream, Arc::new(ClientState::default()));
-                if let Err(error) = client {
-                    tracing::warn!(%error, "rejected a client");
-                }
+                state.hearth.insert_client(stream, ClientKind::Shell);
             })
             .map_err(|e| e.error)?;
         display_source::insert(&self.loop_handle, display)?;
@@ -191,6 +259,27 @@ impl Hearth {
         self.listening = true;
         self.check_ready();
         Ok(())
+    }
+
+    /// Accepts a client connected to the main socket (the shell) or to the
+    /// socket of a security context.
+    pub fn insert_client(&mut self, stream: UnixStream, kind: ClientKind) {
+        let game = match &kind {
+            ClientKind::Game(instance_id) => Some(instance_id.clone()),
+            ClientKind::Shell | ClientKind::Untrusted => None,
+        };
+        let data = ClientState {
+            compositor: CompositorClientState::default(),
+            kind,
+            game_disconnects: game.is_some().then(|| self.game_disconnects.clone()),
+        };
+        if let Err(error) = self.display_handle.insert_client(stream, Arc::new(data)) {
+            tracing::warn!(%error, "rejected a client");
+            return;
+        }
+        if let Some(instance_id) = game {
+            self.game_connected(&instance_id);
+        }
     }
 
     /// Adds an output whose mode and panel transform are already set.
@@ -217,8 +306,10 @@ impl Hearth {
             failures: 0,
             first_frame_shown: false,
         });
-        self.layout_windows();
-        self.queue_redraw(&output);
+        if self.outputs.len() == 1 {
+            shell_protocol::send_primary_output(self);
+        }
+        self.arrange();
     }
 
     /// Removes a disconnected output and moves its windows to the new
@@ -256,8 +347,10 @@ impl Hearth {
             self.space.map_output(&entry.output, location);
             x += logical_size(&entry.output).w;
         }
-        self.layout_windows();
-        self.queue_redraw_all();
+        if index == 0 {
+            shell_protocol::send_primary_output(self);
+        }
+        self.arrange();
         self.check_ready();
     }
 
@@ -272,29 +365,6 @@ impl Hearth {
     /// The compositor's own image for `output`.
     pub fn compositor_image(&self, output: &Output) -> Option<&CompositorImage> {
         self.entry(output).map(|e| &e.image)
-    }
-
-    /// Places every window fullscreen on the primary output.
-    pub fn layout_windows(&mut self) {
-        let Some(primary) = self.primary_output().cloned() else {
-            return;
-        };
-        let Some(geometry) = self.space.output_geometry(&primary) else {
-            return;
-        };
-        let windows: Vec<Window> = self.space.elements().cloned().collect();
-        for window in windows {
-            if let Some(toplevel) = window.toplevel() {
-                toplevel.with_pending_state(|state| {
-                    state.size = Some(geometry.size);
-                    state.states.set(xdg_toplevel::State::Fullscreen);
-                });
-                if toplevel.is_initial_configure_sent() {
-                    toplevel.send_pending_configure();
-                }
-            }
-            self.space.map_element(window, geometry.loc, false);
-        }
     }
 
     pub fn queue_redraw_all(&mut self) {
@@ -396,10 +466,10 @@ impl Hearth {
         }
     }
 
-    fn send_frame_callbacks(&self, output: &Output) {
+    fn send_frame_callbacks(&self, output: &Output, layers: &[Layer]) {
         let time = self.clock.now();
         let throttle = Some(refresh_interval(output));
-        for window in self.space.elements_for_output(output) {
+        for window in self.visible_windows(layers) {
             window.send_frame(output, time, throttle, |_, _| Some(output.clone()));
         }
     }
@@ -478,7 +548,10 @@ impl State {
             let Some(frame) = self.hearth.entry_mut(&output).map(OutputEntry::next_frame) else {
                 continue;
             };
-            let outcome = self.backend.render(&mut self.hearth, &output, frame);
+            let layers = self.hearth.output_layers(&output);
+            let outcome = self
+                .backend
+                .render(&mut self.hearth, &output, frame, &layers);
             let Some(entry) = self.hearth.entry_mut(&output) else {
                 continue;
             };
@@ -503,14 +576,23 @@ impl State {
                     continue;
                 }
             }
-            self.hearth.send_frame_callbacks(&output);
+            self.hearth.send_frame_callbacks(&output, &layers);
         }
         self.hearth.space.refresh();
+        if self.hearth.stage.is_animating(Instant::now()) {
+            self.hearth.queue_redraw_all();
+        }
     }
 
-    /// Runs after every dispatch of the event loop: sends the events queued
-    /// for clients.
-    pub fn flush_clients(&mut self) {
+    /// Runs after every dispatch of the event loop: moves keyboard focus
+    /// where the layout put it, and sends the events queued for clients.
+    pub fn after_dispatch(&mut self) {
+        if let Some(keyboard) = self.hearth.seat.get_keyboard()
+            && keyboard.current_focus() != self.hearth.keyboard_focus
+        {
+            let focus = self.hearth.keyboard_focus.clone();
+            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+        }
         if let Err(error) = self.hearth.display_handle.flush_clients() {
             tracing::warn!(%error, "cannot flush clients");
         }
