@@ -160,6 +160,15 @@ trait Service {
     fn control_group(&self) -> zbus::Result<String>;
 }
 
+#[proxy(
+    interface = "org.hearth.Game1",
+    default_service = "org.hearth.Game1",
+    default_path = "/org/hearth/Game1"
+)]
+trait Game1 {
+    fn pause(&self) -> zbus::Result<()>;
+}
+
 type Outcome = Result<(), String>;
 
 fn fail(detail: impl Display) -> String {
@@ -717,6 +726,19 @@ impl Run {
         self.record("recover-frozen", frozen);
         self.clean_up();
 
+        let paused = async {
+            let unit = self.start_elsewhere(&[])?;
+            // As a shell that ended between `Pause` and the freeze leaves it.
+            pause_engine(&unit).await?;
+            let recover = self.recover_single(&unit, Some(PausedSave::Written));
+            let game = within(Duration::from_secs(5), recover).await??;
+            self.expect_state(&game, GameState::Frozen).await?;
+            self.stop_normally(&game).await
+        }
+        .await;
+        self.record("recover-paused", paused);
+        self.clean_up();
+
         let save_failed = async {
             let unit = self.start_elsewhere(&["--save-error", "no-space"])?;
             systemctl(&["freeze", &unit])?;
@@ -835,4 +857,23 @@ async fn wait_save(
             _ => {}
         }
     }
+}
+
+/// Calls `Pause` on the engine of `unit` over its control socket, without freezing it.
+async fn pause_engine(unit: &str) -> Outcome {
+    let socket = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap_or_default())
+        .join(unit)
+        .join("game.sock");
+    let stream = UnixStream::connect(&socket).map_err(fail)?;
+    let connection = zbus::connection::Builder::unix_stream(stream)
+        .p2p()
+        .build()
+        .await
+        .map_err(fail)?;
+    Game1Proxy::new(&connection)
+        .await
+        .map_err(fail)?
+        .pause()
+        .await
+        .map_err(fail)
 }

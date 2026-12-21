@@ -144,9 +144,9 @@ exits with status 6.
 A game unit reaches only what it needs: it cannot open the compositor's main
 socket, the session or system bus, the network, another process's files
 through `/proc`, or any user file but its content and saves. The
-`hearth-games` systemd checks verify this in CI against a stock systemd user
-manager; on Hearth's image it is unverified until the level 3 scenario
-passes. A missing GPU, input directory or sound server
+`hearth-games` systemd checks verify this in CI, against a stock systemd user
+manager and, in the VM `games` scenario, on Hearth's image against its
+compositor. A missing GPU, input directory or sound server
 does not stop the unit from starting: the engine reports it through its exit
 status. Paths are absolute: systemd does not expand specifiers such as `%t` in
 properties passed to `StartTransientUnit`, so the shell substitutes
@@ -179,6 +179,9 @@ gives its `ExecMainCode`/`ExecMainStatus` and is released; a unit that ended
 with status 0 while no shell held a reference has been collected and is not
 reported. A running unit
 gets its control socket reconnected; a frozen one is thawed for as long as it
-takes to reconnect and call `Pause`, then frozen again. A unit that cannot be
+takes to reconnect and call `Pause`, then frozen again. A running unit whose
+engine reports `State` `paused`, left by a shell that ended between `Pause`
+and the freeze, is paused again and frozen; so is one whose engine does not
+answer `State` within 2 s. A unit that cannot be
 recovered is stopped. Security context sockets of units that are gone are
 deleted. The compositor resends `game_mapped` and `foreground` on bind.
