@@ -33,8 +33,9 @@ use crate::{recreate_dir, repo_root, run_command, spawn_error};
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Longer than logind's 5 s long press.
-const POWER_KEY_HOLD: Duration = Duration::from_secs(6);
+/// logind's long press is 5 s, timed from when it reads the key down; the margin covers
+/// a guest that a slow emulator stalls.
+const POWER_KEY_HOLD: Duration = Duration::from_secs(8);
 
 /// How long a passing scenario must keep holding before it is decided: twice the
 /// compositor unit's `WatchdogSec=`, so a missed watchdog or an early crash shows.

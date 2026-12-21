@@ -94,7 +94,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### logind configuration
 
-`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: in the image (`logind.conf.d/50-hearth.conf`); every level 3 scenario ends by holding the power key, which proves the long press; the short press, the suspend key and the lid are unverified until level 4.
+`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: in the image (`logind.conf.d/50-hearth.conf`); every level 3 scenario ends by holding the power key, which proves logind's long press handling; the short press, the suspend key and the lid are unverified until level 4.
 
 ### Backlight
 
