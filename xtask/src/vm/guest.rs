@@ -105,8 +105,11 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
 }
 
 /// Extra kernel command line arguments, handed to systemd-stub.
-pub fn kernel_cmdline(outputs: &[Output]) -> String {
+pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
     let mut cmdline = format!("console=ttyS0 systemd.wants={RESULTS_SERVICE}");
+    if scenario == Scenario::Emergency {
+        cmdline.push_str(" rd.systemd.unit=emergency.target");
+    }
     for output in outputs {
         if let Some(orientation) = output.panel_orientation {
             let _ = write!(
@@ -167,11 +170,11 @@ mod tests {
             parse("Virtual-2=1920x1080"),
         ];
         assert_eq!(
-            kernel_cmdline(&outputs),
+            kernel_cmdline(Scenario::Boot, &outputs),
             "console=ttyS0 systemd.wants=hearth-vm-results.service \
              video=Virtual-1:panel_orientation=right_side_up"
         );
-        assert!(!kernel_cmdline(&outputs[1..]).contains("video="));
+        assert!(!kernel_cmdline(Scenario::Boot, &outputs[1..]).contains("video="));
     }
 
     #[test]

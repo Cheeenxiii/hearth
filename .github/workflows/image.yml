@@ -87,6 +87,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario crash --label crash
 
+      - name: "VM: boot failure restarts the machine"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario emergency --label emergency
+
       - name: Upload VM results
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4

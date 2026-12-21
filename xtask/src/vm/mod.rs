@@ -276,7 +276,7 @@ pub fn run(args: &Args) -> Result<()> {
         JournalFiles::create(&results.journal_export(), &results.journal_text())?;
 
     let credentials = guest::credentials(args.scenario, journal.port());
-    let kernel_cmdline = guest::kernel_cmdline(&outputs);
+    let kernel_cmdline = guest::kernel_cmdline(args.scenario, &outputs);
     let qemu_args = qemu::args(&qemu::Config {
         accel,
         memory_mib: args.memory,
@@ -346,10 +346,14 @@ pub fn run(args: &Args) -> Result<()> {
 
     // Entries that arrived after the decision, up to power-off, must not change it.
     let verdict = match verdict {
+        Verdict::Passed if args.scenario.stops_by_itself() => {
+            scenario::evaluate_stop(args.scenario, &outputs, &observations)
+        }
         Verdict::Passed => scenario::evaluate(args.scenario, &outputs, &observations),
         decided => decided,
     };
     let failure = match verdict {
+        Verdict::Passed if args.scenario.stops_by_itself() => None,
         Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
         Verdict::Passed => check_screenshots(&results, &outputs)
             .or_else(|| check_collected(&results, &observations.core_dumps)),
@@ -397,8 +401,13 @@ fn watch(
     let mut settled_at = None;
     loop {
         if let Some(status) = vm.0.try_wait()? {
-            let reason = format!("QEMU exited early with {status}, see qemu.log");
-            return Ok((Verdict::Failed(reason), observations));
+            // QEMU runs with -no-reboot: a guest that powers off or restarts ends it.
+            let verdict = if status.success() {
+                scenario::evaluate_stop(scenario, outputs, &observations)
+            } else {
+                Verdict::Failed(format!("QEMU exited early with {status}, see qemu.log"))
+            };
+            return Ok((verdict, observations));
         }
         let until = settled_at.unwrap_or(deadline);
         let remaining = until.saturating_duration_since(Instant::now());

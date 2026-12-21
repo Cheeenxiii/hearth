@@ -118,6 +118,8 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         config.accel.name(),
         "-cpu",
         cpu,
+        // A guest restart ends QEMU like a power-off, so that it is seen.
+        "-no-reboot",
     ]
     .map(String::from)
     .into();
