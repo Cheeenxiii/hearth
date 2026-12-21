@@ -1,6 +1,6 @@
 # Navigation
 
-The model that decides where a button goes, where focus lands and how the player gets back. It is normative: every screen, panel and dialog of the design follows it, and a document that disagrees with it is corrected, not the model. [interaction.md](interaction.md) defines the actions the shell receives; this document defines what they do. The model is also written as a graph in [navigation.toml](navigation.toml), which the checker verifies in CI and which the shell's tests will check against the shell (planned; [Navigation graph](#navigation-graph)).
+The model that decides where a button goes, where focus lands and how the player gets back. It is normative: every screen, panel and dialog of the design follows it, and a document that disagrees with it is corrected, not the model. [interaction.md](interaction.md) defines the actions the shell receives; this document defines what they do. The model is also written as a graph in [navigation.toml](navigation.toml), which the checker verifies in CI and which the shell's tests check against the shell ([Navigation graph](#navigation-graph)).
 
 The bar is the system software of a PlayStation 5 or a Nintendo Switch: everything works with a controller, a button means one thing, and the player is never lost.
 
@@ -17,7 +17,7 @@ Each rule below answers a defect of an earlier Hearth prototype, named N1 to N12
 7. **A layer owns the input (N8).** A dialog that lets a button through to the screen under it, two focus rings, or a direction still held across a change of layer cause actions the player did not choose. A layer takes every input while open.
 8. **Each action lives where it belongs (N10).** Per-game actions forced onto one surface, and a close without confirmation, lose progress silently. Game actions are in the game options panel; closing a game asks first.
 9. **Press, not release (N11).** Acting on release or repeating a confirm makes a double action. HOME acts on release; every other button acts on press. Only directions and jumps repeat.
-10. **The spec is the build (N12).** A model that drifts from the code is worse than none. The model is a graph: the checker verifies it on the file in CI; the shell's tests will check that the shell's states and transitions match the graph, so the invariants hold for the shell (planned, [ADR 0025](../adr/0025-navigation-graph-tooling.md)).
+10. **The spec is the build (N12).** A model that drifts from the code is worse than none. The model is a graph: the checker verifies it on the file in CI; the shell's tests check that the shell's states and transitions match the graph, so the invariants hold for the shell ([ADR 0025](../adr/0025-navigation-graph-tooling.md)).
 
 Focus memory is not a general rule: each type of screen follows what the Switch and the PS5 do ([Focus on entry](#focus-on-entry)).
 
@@ -204,7 +204,7 @@ HOME opens the HOME menu everywhere except in these places. Each is listed here 
 
 ## Navigation graph
 
-[navigation.toml](navigation.toml) is the machine-readable form of this model: every screen, step of a flow and layer of [inventory.md](inventory.md) is a node, with its entry focus rules, its way back, its HOME rule and its actions, and every system event is a global event. CI checks the file now (see below); the shell's tests will walk the graph from the milestone that implements the model (planned). The tooling is Python, and the shell's tests will check the shell against the graph, not re-implement the invariants ([ADR 0025](../adr/0025-navigation-graph-tooling.md)). When the table of [States and transitions](experience.md#states-and-transitions) and the graph differ, the difference is a defect.
+[navigation.toml](navigation.toml) is the machine-readable form of this model: every screen, step of a flow and layer of [inventory.md](inventory.md) is a node, with its entry focus rules, its way back, its HOME rule and its actions, and every system event is a global event. CI checks the file (see below), and the shell's tests walk the shell's states against the graph (`crates/hearth-shell/src/state/conformance.rs`): every state the shell reaches is a node, every A, B, HOME and system event leads where the graph says, and focus lands on the node's entry rule. Nodes the shell does not implement yet are not walked. The tooling is Python, and the shell's tests check the shell against the graph, not re-implement the invariants ([ADR 0025](../adr/0025-navigation-graph-tooling.md)). When the table of [States and transitions](experience.md#states-and-transitions) and the graph differ, the difference is a defect.
 
 The file is the output of [tools/navigation/gen.py](../../tools/navigation/gen.py), which declares the graph: edit the generator, not the file. [tools/navigation/check.py](../../tools/navigation/check.py) checks the file against this schema and the invariants below, and rejects any key or value that the schema does not document. CI checks the graph with both, as [AGENTS.md](../../AGENTS.md#verification) has them (`-B` leaves no bytecode cache in the tree):
 
@@ -356,7 +356,7 @@ Values of `entry.return`, the focus when the node shows again after a node above
 
 ### Invariants
 
-The checker checks these on the file in CI; the shell's tests will check that the shell's states and transitions match the graph, so the invariants hold for the shell (planned, [ADR 0025](../adr/0025-navigation-graph-tooling.md)).
+The checker checks these on the file in CI; the shell's tests check that the shell's states and transitions match the graph, so the invariants hold for the shell ([ADR 0025](../adr/0025-navigation-graph-tooling.md)).
 
 1. **Reachability.** Every node that can appear in the `shell` phase is reachable from the root by actions (`first-incomplete-step:<flow>` reaching each state it resolves to), HOME (from every node whose `home` is `menu` or `replace`, or whose `home_else` is `menu`) and global events with a target (from every node they apply to). Every other node is reachable from `start`. A node with `trigger = "event"` names its event and is the target of a global event or of an event action.
 2. **Targets exist.** Every `target` that is not a keyword names a node, and every id of a `pop-to` names a node under this one on the stack: each one, not only one of them.

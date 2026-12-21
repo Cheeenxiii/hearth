@@ -18,7 +18,7 @@ Status: accepted (2026-12-21)
 - CI runs `check.py`, and `gen.py` followed by `diff` to prove the file is up to date ([AGENTS.md](../../AGENTS.md#verification)).
 - The repository gains a Python tool, with no dependency and no bytecode cache in the tree (`-B`).
 - The checker reads the conditions and the values of `back`, `entry.fresh` and `entry.return` from the tables of `navigation.md`, and compares the list families and the exception tables with it. The other schema sets (keys, the remaining enums, the version, the implications between conditions, the hint labels) are hand copies of `navigation.md`, so a change to one is a change to both.
-- The shell's conformance tests are planned with the milestone that implements the model; until then the graph is checked on the file only.
+- The shell's conformance tests (`crates/hearth-shell/src/state/conformance.rs`) parse the file with the `toml` crate, a test dependency, and walk the states the shell reaches; the nodes the shell does not implement yet are not walked.
 
 ## What would change this
 - A Rust consumer that needs the invariants at runtime, or a Rust toolchain in the documentation workflow: the checker moves to Rust and `check.py` is removed.

@@ -5,7 +5,8 @@
 //! at a given time, and returns the [`Effect`]s the main loop must run, in
 //! order. The view renders the screen and the focus; it never decides
 //! anything itself. `docs/design/experience.md` ("States and transitions")
-//! is the specification.
+//! is the specification, and `docs/design/navigation.toml` its graph, which
+//! the `conformance` tests walk.
 //!
 //! Game effects run one after the other on the game supervisor; display
 //! effects run at once on the compositor connection. Game effects that the
@@ -16,6 +17,8 @@
 //! leaving it for another foreground until that foreground is in front.
 //! The notice layer is mapped while notices show.
 
+#[cfg(test)]
+mod conformance;
 mod controllers;
 mod home;
 mod notices;

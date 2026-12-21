@@ -35,6 +35,7 @@ pkg-config = "0.3"
 
 [dev-dependencies]
 tempfile.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true
