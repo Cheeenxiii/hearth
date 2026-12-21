@@ -72,11 +72,11 @@ It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its 
 | Owner | WirePlumber keeps the level of each output device; the shell sets the default sink's volume ([`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml)). Each output (speakers, headphones, TV, Bluetooth) keeps its own level. |
 | Steps | 5 % steps, 0 to 100, on the perceptual (cubic) scale WirePlumber exposes, unverified. A held key repeats as [navigation repeat](interaction.md#navigation-repeat) does. |
 | Limits | At 100 or 0 a further press nudges the indicator by `boundaryNudge` and plays `boundary` outside a game. |
-| Mute | Level 0 is silent and shows the `volume_off` icon. A `mute` key, where the device has one, toggles mute and keeps the level; volume up while muted unmutes at the kept level plus one step; volume down while muted lowers the kept level and stays muted. Needs a `mute` system key ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)). |
+| Mute | Level 0 is silent and shows the `speaker-x` icon. A `mute` key, where the device has one, toggles mute and keeps the level; volume up while muted unmutes at the kept level plus one step; volume down while muted lowers the kept level and stays muted. Needs a `mute` system key ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)). |
 | Sound | `toggle` at the new level, outside a game only; none while muted. |
 | Strings | Value: the number. Muted: "Muted". |
 
-Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `volume_up`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.
+Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `speaker-high`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.
 
 | Output kind | String |
 |---|---|
@@ -102,14 +102,14 @@ Telling the kinds apart from PipeWire node properties (`device.form-factor`, por
 
 Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/etc/UPower/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` and never compares percentages itself. Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
 
-Status area: battery icon filled in five steps, then the percentage; icon `battery_alert` in `warning` at low and in `danger` at critical, `battery_charging_full` while charging.
+Status area: battery icon filled in five steps, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging.
 
 | Event (UPower) | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
-| `WarningLevel` low (15 %), discharging | Notice, warning, `battery_alert` icon | "Battery low: <p> %" | 6 s | yes | yes |
+| `WarningLevel` low (15 %), discharging | Notice, warning, `battery-low` icon | "Battery low: <p> %" | 6 s | yes | yes |
 | `WarningLevel` critical (5 %), discharging | T6 Dialog, see below | | until answered | yes | pauses the game |
 | Each further percent after the dialog was closed | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
-| `State` charging or pending-charge, from discharging | Notice, success, `battery_charging_full` icon | "Charging: <p> %" | 3 s | yes | dropped |
+| `State` charging or pending-charge, from discharging | Notice, success, `battery-charging` icon | "Charging: <p> %" | 3 s | yes | dropped |
 | `State` fully-charged | Notice, success | "Battery charged" | 3 s | yes | dropped |
 
 Low and critical each show once per discharge; charging resets them. All on the primary output.
@@ -137,13 +137,13 @@ Sound: `error` when the dialog opens.
 
 Source: the compositor, the only InputPlumber client, reports controllers to the shell ([technical-needs.md](technical-needs.md#controller-list-and-player-order)). Controller batteries come from UPower devices of type gaming input, matched to a controller through the device path the compositor reports (unverified).
 
-Player numbers are the compositor's ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)) and games follow them ([engine input](../../protocols/engine-input.md)): a controller takes the lowest free number, so player 1 is the oldest connected gamepad; during a game a freed number goes to the next gamepad that appears, and outside a game the numbers are closed up. A handheld's built-in controls are connected from boot and are player 1. Home shows, at the bottom left, one `sports_esports` icon, then one numbered dot per player, in order ([Home](experience.md#home)). The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
+Player numbers are the compositor's ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)) and games follow them ([engine input](../../protocols/engine-input.md)): a controller takes the lowest free number, so player 1 is the oldest connected gamepad; during a game a freed number goes to the next gamepad that appears, and outside a game the numbers are closed up. A handheld's built-in controls are connected from boot and are player 1. Home shows, at the bottom left, one `game-controller` icon, then one numbered dot per player, in order ([Home](experience.md#home)). The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
 
 | Event | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
 | Controller connected | Notice, player dot | "Controller <n> connected" | 3 s | yes | yes |
-| Controller disconnected, not playing | Notice, info, `sports_esports` icon | "Controller <n> disconnected" | 3 s | yes | — |
-| Controller battery low (UPower `WarningLevel` low, or `BatteryLevel` low for devices that report levels only) | Notice, warning, `battery_alert` icon | "Controller <n> battery low" | 6 s | yes | yes |
+| Controller disconnected, not playing | Notice, info, `game-controller` icon | "Controller <n> disconnected" | 3 s | yes | — |
+| Controller battery low (UPower `WarningLevel` low, or `BatteryLevel` low for devices that report levels only) | Notice, warning, `battery-low` icon | "Controller <n> battery low" | 6 s | yes | yes |
 | Controller lost during play | HOME menu and T6 Dialog, below | | until answered | — | pauses |
 
 Low battery shows once per controller per connection.
@@ -207,15 +207,15 @@ Source: the compositor. The shell sees every connected output, enabled or not, a
 
 | Event | What happens | Feedback |
 |---|---|---|
-| Display connected, built-in panel present | The mode remembered for the display applies to it, which becomes the external display in use; other external displays stay off; External for a display never seen ([multi-screen.md](multi-screen.md#hotplug)). When the picture moves, Home, the HOME menu, notices and a running game move to the primary output; the game is not paused ([Game continuity](multi-screen.md#game-continuity)). | The picture moves: notice, info, `tv` icon: "Now showing on <display name>", 3 s, on the new primary. The remembered mode leaves the picture where it was (for example This screen): none |
+| Display connected, built-in panel present | The mode remembered for the display applies to it, which becomes the external display in use; other external displays stay off; External for a display never seen ([multi-screen.md](multi-screen.md#hotplug)). When the picture moves, Home, the HOME menu, notices and a running game move to the primary output; the game is not paused ([Game continuity](multi-screen.md#game-continuity)). | The picture moves: notice, info, `monitor` icon: "Now showing on <display name>", 3 s, on the new primary. The remembered mode leaves the picture where it was (for example This screen): none |
 | Display disconnected, then the same output connected again during sleep or within 5 s of waking | The disconnect applied at once; the return restores what the output had (its remembered mode, or, without a built-in panel, its place as primary, whether chosen or not), accepting one brief switch ([multi-screen.md](multi-screen.md#hotplug)). The 5 s window is a timer of the shell's Rust state. | None for the return, which withdraws the notice of the disconnect |
 | Lid closed or opened, and the display that shows the picture changes | The mode of the [lid](multi-screen.md#lid) applies. The lid's sleep is logind's, never the shell's. | The same notice, "Now showing on <display name>", 3 s |
-| Display connected, no built-in panel | The shell enables it and creates a `home` toplevel for it. If it is the primary chosen in [Screen arrangement](multi-screen.md#arrangement), it becomes primary again, and Home, the HOME menu, notices and a running game move to it; otherwise the primary stays and the new output shows the companion view ([multi-screen.md](multi-screen.md)). | The picture moves: notice, info, `tv` icon: "Now showing on <display name>", 3 s, on the new primary. Otherwise none |
-| Display disconnected, it was the primary, built-in panel present | The compositor makes the built-in panel primary at once, enabling it if it was off, and reports it; the shell then applies its policy. The mode remembered for the display is kept. A running game moves with it and is not paused. | Notice, info, `tv` icon: "Now showing on this screen", 3 s |
-| Display disconnected, it was the primary, no built-in panel, another remains | The compositor makes the first enabled output primary and reports it. The HOME menu, notices and focus move to it; shell windows take the new size from the configure sequence and lay out again without animation. A running game moves with it and is not paused. | Notice, info, `tv` icon: "Now showing on <display name>", 3 s, on the new primary |
+| Display connected, no built-in panel | The shell enables it and creates a `home` toplevel for it. If it is the primary chosen in [Screen arrangement](multi-screen.md#arrangement), it becomes primary again, and Home, the HOME menu, notices and a running game move to it; otherwise the primary stays and the new output shows the companion view ([multi-screen.md](multi-screen.md)). | The picture moves: notice, info, `monitor` icon: "Now showing on <display name>", 3 s, on the new primary. Otherwise none |
+| Display disconnected, it was the primary, built-in panel present | The compositor makes the built-in panel primary at once, enabling it if it was off, and reports it; the shell then applies its policy. The mode remembered for the display is kept. A running game moves with it and is not paused. | Notice, info, `monitor` icon: "Now showing on this screen", 3 s |
+| Display disconnected, it was the primary, no built-in panel, another remains | The compositor makes the first enabled output primary and reports it. The HOME menu, notices and focus move to it; shell windows take the new size from the configure sequence and lay out again without animation. A running game moves with it and is not paused. | Notice, info, `monitor` icon: "Now showing on <display name>", 3 s, on the new primary |
 | Secondary output disabled, disconnected or made primary | Its companion is withdrawn. The toplevel of a disabled or disconnected output is destroyed, and a two-screen game that used it continues on the primary output ([multi-screen.md](multi-screen.md#one-output)). | None |
 | Last output disconnected (only without a built-in panel) | A running game is not paused: it keeps running unseen, and nothing is drawn. This is accepted for the reason a docked handheld console keeps running when its television is unplugged: reconnecting resumes the picture, and the HOME button works on the next output. When an output returns, it shows what was on screen. Compositor behaviour with no output is unverified. | None |
-| `configure_outputs` refused | The outputs stay as they were. The Screen row returns to the mode in effect, and no mode or chosen primary is stored. | Notice, failure, danger, `tv` icon: "The console couldn't switch screens", 6 s |
+| `configure_outputs` refused | The outputs stay as they were. The Screen row returns to the mode in effect, and no mode or chosen primary is stored. | Notice, failure, danger, `monitor` icon: "The console couldn't switch screens", 6 s |
 | Output mode or size changed | Shell windows lay out again without animation. | None |
 
 The notice names the display as it reports itself (the make and model of its identity) and, for the built-in panel, says "this screen"; with no make and model it reads "Now showing on the external display", and never shows a connector name. It is one sentence with no final full stop ([Anatomy](#anatomy)). All display notices share one key, so the latest replaces the text in place and a quick unplug and replug shows one notice. The notice shows only when the picture moves to another display: the player's own change with the Screen row shows none, nor does a connection that leaves the picture where it was.
@@ -228,7 +228,7 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 |---|---|---|---|
 | Drive mounted | Nothing opens. The result of the scan is one Info notice, owned by [content.md](content.md#drive-events-notice-layer): games found, nothing found, or an update found | | |
 | Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read" | 6 s |
-| Drive removed | A node on the stack that reads the drive acts by its own rule ([Events of a node](navigation.md#navigation-stack)): Import before the copy and Update found close with the notice, info, `usb` icon; Copy and Storage full → Drive removed; Applying → Stopped. The copy's own notice is [content.md](content.md#import)'s | "USB drive removed" | 3 s |
+| Drive removed | A node on the stack that reads the drive acts by its own rule ([Events of a node](navigation.md#navigation-stack)): Import before the copy and Update found close with the notice, info, `download-simple` icon; Copy and Storage full → Drive removed; Applying → Stopped. The copy's own notice is [content.md](content.md#import)'s | "USB drive removed" | 3 s |
 
 A drive with several partitions gives one notice, keyed by the drive. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).
 
@@ -243,10 +243,10 @@ Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/l
 
 | Event | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
-| Crossed into almost full | Notice, warning, `hard_drive` icon | "Storage almost full: <size> left" | 6 s | yes | deferred |
-| Crossed into full | Notice, warning, `hard_drive` icon | "Storage full: remove games in Settings to free space" | 6 s | yes | deferred |
+| Crossed into almost full | Notice, warning, `hard-drive` icon | "Storage almost full: <size> left" | 6 s | yes | deferred |
+| Crossed into full | Notice, warning, `hard-drive` icon | "Storage full: remove games in Settings to free space" | 6 s | yes | deferred |
 | Import that does not fit | T4 Stage of [content.md](content.md#import) | | | | |
-| Save failed for lack of space | Notice, danger, `hard_drive` icon | "Couldn't save <title>: storage is full, so keep the game open and free some space" | 6 s | yes | yes |
+| Save failed for lack of space | Notice, danger, `hard-drive` icon | "Couldn't save <title>: storage is full, so keep the game open and free some space" | 6 s | yes | yes |
 | Save failed, other cause | Notice, danger | "<title> couldn't save" | 6 s | yes | yes |
 
 Almost full and full show once per boot and each time free space crosses the threshold downward. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").

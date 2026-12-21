@@ -4,9 +4,9 @@ Hearth draws no art of its own. Every typeface, icon, button glyph and sound in 
 
 | Asset | Use | Version | Source | Licence |
 |---|---|---|---|---|
-| Atkinson Hyperlegible Next | Interface typeface, weights 400 and 700 | As packaged by the image (the mockups use the Google Fonts build of 2025-09-05); a fontTools check of the Google Fonts files shows `pnum` and `tnum` and no `zero`, `ss01` or other alternate zero | [googlefonts/atkinson-hyperlegible-next](https://github.com/googlefonts/atkinson-hyperlegible-next) | OFL-1.1 |
-| Noto Sans, Noto Sans CJK, Noto Sans Arabic | Fallback for Greek, Cyrillic, CJK and Arabic text | As packaged by the image's distribution | [notofonts](https://github.com/notofonts) | OFL-1.1 |
-| Material Symbols Rounded | Icons, weight 400, unfilled | 0.51.0 (npm `@material-symbols/svg-400`) | [google/material-design-icons](https://github.com/google/material-design-icons) | Apache-2.0 |
+| Manrope | Interface typeface, weight 500 of the variable font | 4.505, the Google Fonts build; a fontTools check of the file shows `pnum` and `tnum`, no alternate zero and no U+202F | [google/fonts, ofl/manrope](https://github.com/google/fonts/tree/main/ofl/manrope) | OFL-1.1 |
+| Noto Sans, Noto Sans CJK, Noto Sans Arabic | Fallback for the scripts Manrope lacks, CJK and Arabic among them | As packaged by the image's distribution | [notofonts](https://github.com/notofonts) | OFL-1.1 |
+| Phosphor | Icons, fill style, bold for line glyphs ([Icons](design-system.md#icons)) | 2.1.1 (npm `@phosphor-icons/core`) | [phosphor-icons/core](https://github.com/phosphor-icons/core) | MIT |
 | Kenney Input Prompts | Controller button glyphs | 1.5 | [kenney.nl/assets/input-prompts](https://www.kenney.nl/assets/input-prompts) | CC0-1.0 |
 | Kenney Interface Sounds | Interface sounds | 1.0 (WAV files from the 1.0.0 release of [Calinou/kenney-interface-sounds](https://github.com/Calinou/kenney-interface-sounds)) | [kenney.nl/assets/interface-sounds](https://kenney.nl/assets/interface-sounds) | CC0-1.0 |
 
@@ -16,7 +16,7 @@ Fonts come from the image's packages and are found through fontconfig; the shell
 
 ## Licensing
 
-Each vendored directory gets its own annotation in `REUSE.toml`, which overrides the repository-wide GPL-3.0-or-later default for those paths, with the upstream copyright line and SPDX identifier, and `LICENSES/` gains `Apache-2.0.txt`, `CC0-1.0.txt` and `OFL-1.1.txt` (the boot scene and the failure screens render the wordmark in Atkinson Hyperlegible Next). Settings > System > About > Open source licences lists every asset above with its licence text, read from the files the image installs.
+Each vendored directory gets its own annotation in `REUSE.toml`, which overrides the repository-wide GPL-3.0-or-later default for those paths, with the upstream copyright line and SPDX identifier, and `LICENSES/` gains `CC0-1.0.txt`, `MIT.txt` and `OFL-1.1.txt` (the boot scene and the failure screens render the wordmark in Manrope). Settings > System > About > Open source licences lists every asset above with its licence text, read from the files the image installs.
 
 ## Adding an asset
 
