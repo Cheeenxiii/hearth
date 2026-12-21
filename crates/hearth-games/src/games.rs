@@ -86,7 +86,8 @@ pub struct Launch<'a> {
 pub enum Recovered {
     /// The game runs.
     Running(Game),
-    /// The game was frozen: it has been thawed to reconnect, then paused again.
+    /// The game was paused: frozen, or paused by its engine in a unit left thawed. It has
+    /// been paused again, and frozen.
     Paused(Game, PausedSave),
     /// The unit ended while no shell watched it.
     Exited {
@@ -237,8 +238,10 @@ impl Games {
 
     /// Finds the game units left by a previous shell. Units that are starting or stopping
     /// are waited for; ended units are read, then released. A frozen game is thawed for as
-    /// long as it takes to connect to it and ask it to pause, then frozen again. A unit
-    /// that cannot be recovered is stopped.
+    /// long as it takes to connect to it and ask it to pause, then frozen again. A running
+    /// game whose engine reports itself paused, or does not answer, is paused again and
+    /// frozen. Each step has the 2 s cooperation budget, so one unit can take about 6 s. A
+    /// unit that cannot be recovered is stopped.
     pub async fn recover(&self) -> Result<Vec<Recovered>> {
         let _exclusive = self.0.exclusive.lock().await;
         let paths = &self.0.paths;
@@ -283,10 +286,20 @@ impl Games {
         let paths = &self.0.paths;
         Ok(Some(match handle.settle().await? {
             Settled::Exited(exit) => Recovered::Exited { game, engine, exit },
-            Settled::Active if handle.frozen().await? => {
+            Settled::Active => {
                 // A frozen engine cannot accept the control connection.
-                manager.thaw_unit(handle.name.as_str()).await?;
+                let frozen = handle.frozen().await?;
+                if frozen {
+                    manager.thaw_unit(handle.name.as_str()).await?;
+                }
                 let game = Game::attach(handle, game, engine, paths).await?;
+                // A shell that ended between `Pause` and the freeze left the engine paused
+                // in a thawed unit: that game is paused too, as is one whose engine does
+                // not say, which `pause` then freezes whatever the engine does.
+                let paused = frozen || game.engine_paused().await != Some(false);
+                if !paused {
+                    return Ok(Some(Recovered::Running(game)));
+                }
                 match game.pause().await {
                     Ok(save) => Recovered::Paused(game, save),
                     Err(Error::Ended(exit)) => Recovered::Exited {
@@ -297,7 +310,6 @@ impl Games {
                     Err(error) => return Err(error),
                 }
             }
-            Settled::Active => Recovered::Running(Game::attach(handle, game, engine, paths).await?),
         }))
     }
 
@@ -662,6 +674,23 @@ impl Game {
 
     pub fn engine(&self) -> &str {
         &self.0.engine
+    }
+
+    /// Whether the engine reports itself paused, read within the cooperation budget; `None`
+    /// if it did not answer.
+    async fn engine_paused(&self) -> Option<bool> {
+        let budget = async_io::Timer::after(COOPERATION_BUDGET);
+        match future::select(pin!(self.0.control.state()), budget).await {
+            Either::Left((Ok(state), _)) => Some(state == "paused"),
+            Either::Left((Err(error), _)) => {
+                tracing::warn!(unit = %self.0.unit.name, "State failed: {error}");
+                None
+            }
+            Either::Right(_) => {
+                tracing::warn!(unit = %self.0.unit.name, "State not read within {COOPERATION_BUDGET:?}");
+                None
+            }
+        }
     }
 
     pub async fn state(&self) -> Result<GameState> {
