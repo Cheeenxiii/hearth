@@ -7,6 +7,7 @@ mod qemu;
 mod qmp;
 mod random;
 mod receiver;
+mod save;
 mod scenario;
 mod twin;
 
@@ -157,13 +158,28 @@ impl ResultsDir {
         self.guest().join("coredump")
     }
 
+    /// Saves the guest exported during shutdown, one directory per game.
+    fn guest_saves(&self) -> PathBuf {
+        self.guest().join("saves")
+    }
+
     /// Removable USB drive of the services scenario.
     fn usb_drive(&self) -> PathBuf {
         self.0.join("usb-drive.img")
     }
 
-    fn screenshot(&self, output: &Output) -> PathBuf {
-        self.0.join(format!("screen-{}.png", output.connector))
+    /// Picture of `output` at the end of the scenario, or of the screen `name` during it.
+    fn screenshot(&self, output: &Output, name: Option<&str>) -> PathBuf {
+        let connector = &output.connector;
+        self.0.join(match name {
+            Some(name) => format!("screen-{connector}-{name}.png"),
+            None => format!("screen-{connector}.png"),
+        })
+    }
+
+    /// File that tells the guest that the screen `name` has been captured.
+    fn captured(&self, name: &str) -> PathBuf {
+        self.guest().join(format!("captured-{name}"))
     }
 
     /// Creates the directory empty, refusing to wipe anything but a previous run.
@@ -379,6 +395,7 @@ pub fn run(args: &Args) -> Result<()> {
         results.0.display()
     );
 
+    let mut screenshots = Vec::new();
     let (verdict, mut observations) = watch(
         &mut vm,
         &mut journal,
@@ -386,9 +403,16 @@ pub fn run(args: &Args) -> Result<()> {
         args.scenario,
         &outputs,
         timeout,
+        |name| {
+            let mut qmp = Qmp::connect(&results.qmp_socket())?;
+            screenshots.extend(take_screenshots(&mut qmp, &outputs, &results, Some(name))?);
+            let captured = results.captured(name);
+            File::create(&captured)
+                .map(drop)
+                .with_context(|| format!("failed to create {}", captured.display()))
+        },
     )?;
 
-    let mut screenshots = Vec::new();
     // A guest whose boots end before the session restarts until it is stopped; there is
     // nothing to show or power off.
     let powered_off = if args.scenario.ends_before_session() {
@@ -399,7 +423,10 @@ pub fn run(args: &Args) -> Result<()> {
         if vm.is_running() {
             match Qmp::connect(&results.qmp_socket()) {
                 Ok(mut connection) => {
-                    screenshots = take_screenshots(&mut connection, &outputs, &results);
+                    match take_screenshots(&mut connection, &outputs, &results, None) {
+                        Ok(names) => screenshots.extend(names),
+                        Err(err) => eprintln!("warning: {err:#}"),
+                    }
                     qmp = Some(connection);
                 }
                 Err(err) => eprintln!("warning: {err:#}"),
@@ -425,10 +452,14 @@ pub fn run(args: &Args) -> Result<()> {
         Verdict::Passed => check_screenshots(&results, &outputs)
             .or_else(|| check_collected(&results, &observations.core_dumps))
             .or_else(|| {
-                args.scenario
-                    .plays()
-                    .then(|| observations.play.check_power_off())
-                    .flatten()
+                if !args.scenario.plays() {
+                    return None;
+                }
+                observations.play.check_power_off().or_else(|| {
+                    save::check(args.scenario, &results.guest_saves())
+                        .err()
+                        .map(|err| format!("{err:#}"))
+                })
             }),
         Verdict::Failed(reason) => Some(reason),
         Verdict::Pending => Some("scenario did not complete".to_owned()),
@@ -464,6 +495,7 @@ pub fn run(args: &Args) -> Result<()> {
 ///
 /// A passing scenario is decided once it has held for `SETTLE_TIME`, which may extend
 /// past `timeout`. Entries that arrive after the decision are left in `journal`.
+/// `capture` takes a picture of each screen the guest asks for by name.
 fn watch(
     vm: &mut Vm,
     journal: &mut JournalReceiver,
@@ -471,6 +503,7 @@ fn watch(
     scenario: Scenario,
     outputs: &[Output],
     timeout: Duration,
+    mut capture: impl FnMut(&str) -> Result<()>,
 ) -> Result<(Verdict, Observations)> {
     let deadline = Instant::now() + timeout;
     let mut observations = Observations::default();
@@ -498,6 +531,9 @@ fn watch(
         if let Some(record) = journal.next(remaining.min(POLL_INTERVAL))? {
             files.append(&record)?;
             observations.record(&record.entry);
+            if let Some(name) = scenario::capture_request(&record.entry) {
+                capture(name)?;
+            }
             match scenario::evaluate(scenario, outputs, &observations) {
                 Verdict::Passed => {
                     settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
@@ -509,30 +545,31 @@ fn watch(
     }
 }
 
-/// Dumps every output to a PNG file and returns the names of the files written.
-fn take_screenshots(qmp: &mut Qmp, outputs: &[Output], results: &ResultsDir) -> Vec<String> {
+/// Dumps every output to a PNG file, of the screen `name` if the scenario goes on, and
+/// returns the names of the files written.
+fn take_screenshots(
+    qmp: &mut Qmp,
+    outputs: &[Output],
+    results: &ResultsDir,
+    name: Option<&str>,
+) -> Result<Vec<String>> {
     let mut written = Vec::new();
     for (head, output) in outputs.iter().enumerate() {
-        let path = results.screenshot(output);
+        let path = results.screenshot(output, name);
         let arguments = json!({
             "filename": path.display().to_string(),
             "device": qemu::GPU_ID,
             "head": head,
             "format": "png",
         });
-        match qmp.execute("screendump", Some(arguments)) {
-            Ok(_) => {
-                if let Some(name) = path.file_name() {
-                    written.push(name.to_string_lossy().into_owned());
-                }
-            }
-            Err(err) => eprintln!(
-                "warning: screenshot of {} failed: {err:#}",
-                output.connector
-            ),
-        }
+        qmp.execute("screendump", Some(arguments))
+            .with_context(|| format!("screenshot of {} failed", output.connector))?;
+        written.extend(
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+        );
     }
-    written
+    Ok(written)
 }
 
 /// Powers the guest off so it exports its results, forcing QEMU down if it hangs.
@@ -573,7 +610,7 @@ fn shut_down(vm: &mut Vm, qmp: Option<&mut Qmp>, timeout: Duration) -> bool {
 /// Checks that every output's screenshot exists and has the output's mode as its size.
 fn check_screenshots(results: &ResultsDir, outputs: &[Output]) -> Option<String> {
     outputs.iter().find_map(|output| {
-        let path = results.screenshot(output);
+        let path = results.screenshot(output, None);
         let expected = (output.mode.width, output.mode.height);
         match png_size(&path) {
             Ok(size) if size == expected => None,

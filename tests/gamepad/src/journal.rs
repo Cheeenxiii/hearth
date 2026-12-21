@@ -11,7 +11,26 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 /// A journal entry's text fields.
-pub type Entry = HashMap<String, String>;
+type Entry = HashMap<String, String>;
+
+/// An entry to wait for: what `identifier` logs with exactly `message` and `fields`.
+#[derive(Clone, Copy, Debug)]
+pub struct Event {
+    pub identifier: &'static str,
+    pub message: &'static str,
+    pub fields: &'static [(&'static str, &'static str)],
+}
+
+impl Event {
+    fn matches(&self, entry: &Entry) -> bool {
+        field(entry, "SYSLOG_IDENTIFIER") == Some(self.identifier)
+            && field(entry, "MESSAGE") == Some(self.message)
+            && self
+                .fields
+                .iter()
+                .all(|&(name, value)| field(entry, name) == Some(value))
+    }
+}
 
 /// Follows the journal from the start of the boot. Each wait consumes the
 /// entries up to the one it found, so that a sequence of waits matches events
@@ -43,49 +62,25 @@ impl Journal {
         Ok(Self { child, entries })
     }
 
-    /// Waits for the next entry that `identifier` logged with exactly `message`.
-    pub fn wait(&mut self, identifier: &str, message: &str, timeout: Duration) -> Result<Entry> {
-        self.wait_for(identifier, message, None, timeout)
-    }
-
-    /// Waits for the next entry that `identifier` logged with exactly `message` and the
-    /// field `name` set to `value`.
-    pub fn wait_with(
-        &mut self,
-        identifier: &str,
-        message: &str,
-        (name, value): (&str, &str),
-        timeout: Duration,
-    ) -> Result<Entry> {
-        self.wait_for(identifier, message, Some((name, value)), timeout)
-    }
-
-    fn wait_for(
-        &mut self,
-        identifier: &str,
-        message: &str,
-        with: Option<(&str, &str)>,
-        timeout: Duration,
-    ) -> Result<Entry> {
+    /// Waits until each of `events` was logged, in any order: programs log on their own, so
+    /// two that follow from the same press have no order between them.
+    pub fn wait(&mut self, events: &[Event], timeout: Duration) -> Result<()> {
+        let mut awaited = events.to_vec();
         let deadline = Instant::now() + timeout;
-        loop {
+        while !awaited.is_empty() {
             let remaining = deadline.saturating_duration_since(Instant::now());
             match self.entries.recv_timeout(remaining) {
                 Ok(entry) => {
                     let entry = entry?;
-                    if field(&entry, "SYSLOG_IDENTIFIER") == Some(identifier)
-                        && field(&entry, "MESSAGE") == Some(message)
-                        && with.is_none_or(|(name, value)| field(&entry, name) == Some(value))
-                    {
-                        return Ok(entry);
-                    }
+                    awaited.retain(|event| !event.matches(&entry));
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    bail!("{identifier} did not log {message:?} within {timeout:?}")
+                    bail!("not logged within {timeout:?}: {awaited:?}")
                 }
                 Err(RecvTimeoutError::Disconnected) => bail!("journalctl stopped"),
             }
         }
+        Ok(())
     }
 }
 
@@ -96,7 +91,7 @@ impl Drop for Journal {
     }
 }
 
-pub fn field<'a>(entry: &'a Entry, name: &str) -> Option<&'a str> {
+fn field<'a>(entry: &'a Entry, name: &str) -> Option<&'a str> {
     entry.get(name).map(String::as_str)
 }
 

@@ -67,9 +67,8 @@ const ENGINE_EXITING: &str = "save written; exiting";
 /// Prefix of the transient user units of games.
 pub const GAME_UNIT_PREFIX: &str = "hearth-game-";
 
-/// What logind logs when the power key is held past its long press.
-const LOGIND_IDENTIFIER: &str = "systemd-logind";
-const POWER_KEY_LONG_PRESS: &str = "Power key pressed long.";
+/// `MESSAGE_ID` of logind's entry about the power key held past its long press.
+const POWER_KEY_LONG_PRESS_MESSAGE_ID: &str = "3e0117101eb243c1b9a50db3494ab10b";
 
 /// Trips from the game to home and back in the round trips scenario.
 pub const ROUND_TRIPS: u32 = 50;
@@ -116,7 +115,7 @@ pub enum Scenario {
     /// its save as the console powers off.
     Play,
     /// As `play`, but instead of playing, the player goes from the game to home and back
-    /// fifty times; the same game process carries on throughout.
+    /// fifty times, then plays on; the same game process carries on throughout.
     RoundTrips,
     /// As `play`, but the shell is killed during play: the game carries on, the shell comes
     /// back once, and the player goes to home and back through it.
@@ -230,31 +229,31 @@ pub struct Play {
 
 impl Play {
     fn record(&mut self, entry: &Entry) -> bool {
+        let is_game = |unit: Option<&str>| unit.is_some_and(|u| u.starts_with(GAME_UNIT_PREFIX));
+        let unit = entry.text("_SYSTEMD_USER_UNIT");
         let identifier = entry.text("SYSLOG_IDENTIFIER");
         let message = entry.text("MESSAGE");
-        let pid = entry.text("_PID").and_then(|pid| pid.parse::<u32>().ok());
-        match (identifier, message) {
-            (Some(SHELL_IDENTIFIER), Some(GAME_LAUNCHED)) => self.games_launched += 1,
-            (Some(SHELL_IDENTIFIER), Some(GAME_RESUMED)) => self.games_resumed += 1,
-            (Some(ENGINE_IDENTIFIER), Some(ENGINE_STARTING)) => self.engines.extend(pid),
-            (Some(ENGINE_IDENTIFIER), Some(ENGINE_EXITING)) => {
-                let exits = if self.power_off {
-                    &mut self.exits_at_power_off
-                } else {
-                    &mut self.exits_in_play
-                };
-                exits.extend(pid);
+        let message_id = entry.text("MESSAGE_ID");
+        if unit == Some(SHELL_UNIT) && identifier == Some(SHELL_IDENTIFIER) {
+            match message {
+                Some(GAME_LAUNCHED) => self.games_launched += 1,
+                Some(GAME_RESUMED) => self.games_resumed += 1,
+                _ => return false,
             }
-            (Some(LOGIND_IDENTIFIER), Some(POWER_KEY_LONG_PRESS)) => self.power_off = true,
-            _ => {
-                let game_unit = entry
-                    .text("USER_UNIT")
-                    .is_some_and(|unit| unit.starts_with(GAME_UNIT_PREFIX));
-                if !(game_unit && entry.text("MESSAGE_ID") == Some(UNIT_FAILED_MESSAGE_ID)) {
-                    return false;
-                }
-                self.game_unit_failed = true;
+        } else if is_game(unit) && identifier == Some(ENGINE_IDENTIFIER) {
+            let pid = entry.text("_PID").and_then(|pid| pid.parse::<u32>().ok());
+            match message {
+                Some(ENGINE_STARTING) => self.engines.extend(pid),
+                Some(ENGINE_EXITING) if self.power_off => self.exits_at_power_off.extend(pid),
+                Some(ENGINE_EXITING) => self.exits_in_play.extend(pid),
+                _ => return false,
             }
+        } else if message_id == Some(POWER_KEY_LONG_PRESS_MESSAGE_ID) {
+            self.power_off = true;
+        } else if is_game(entry.text("USER_UNIT")) && message_id == Some(UNIT_FAILED_MESSAGE_ID) {
+            self.game_unit_failed = true;
+        } else {
+            return false;
         }
         true
     }
@@ -414,6 +413,9 @@ fn done_counts(counts: &str) -> Option<(u32, u32, u32)> {
 impl Observations {
     /// Takes note of `entry` if it reports a compositor first frame or core dump.
     pub fn record(&mut self, entry: &Entry) {
+        if self.play.record(entry) {
+            return;
+        }
         if let Some((pid, frame)) = first_frame(entry) {
             match self.runs.iter_mut().find(|run| run.pid == pid) {
                 Some(run) => run.first_frames.push(frame),
@@ -454,7 +456,6 @@ impl Observations {
                 GamepadEvent::Done => self.gamepad.done = true,
                 GamepadEvent::Failed => self.gamepad.failed = true,
             }
-        } else if self.play.record(entry) {
         } else if let Some(finished) = services_end(entry) {
             self.services.get_or_insert(finished);
         } else if let Some(message) = games_check_message(entry) {
@@ -817,6 +818,20 @@ fn compositor_message(entry: &Entry) -> Option<&str> {
         return None;
     }
     entry.text("MESSAGE")
+}
+
+/// Name of the screen the virtual gamepad asks a picture of, if `entry` asks for one with
+/// `capture <name>`. It holds the screen until the harness has taken the picture.
+pub fn capture_request(entry: &Entry) -> Option<&str> {
+    if entry.text("_SYSTEMD_UNIT")? != GAMEPAD_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != GAMEPAD_IDENTIFIER
+    {
+        return None;
+    }
+    let name = entry.text("MESSAGE")?.strip_prefix("capture ")?;
+    name.bytes()
+        .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+        .then_some(name)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1418,6 +1433,25 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn captures_are_requested_by_the_gamepad_only() {
+        let request = |unit, message| {
+            entry(&[
+                ("_SYSTEMD_UNIT", unit),
+                ("SYSLOG_IDENTIFIER", GAMEPAD_IDENTIFIER),
+                ("MESSAGE", message),
+            ])
+        };
+        for (unit, message, expected) in [
+            (GAMEPAD_UNIT, "capture home-menu", Some("home-menu")),
+            (GAMEPAD_UNIT, "capture ../home", None),
+            (GAMEPAD_UNIT, "done", None),
+            ("other.service", "capture home-menu", None),
+        ] {
+            assert_eq!(capture_request(&request(unit, message)), expected);
+        }
+    }
+
     fn services_unit(message_id: &str, job_result: &str) -> Entry {
         entry(&[
             ("USER_UNIT", SERVICES_UNIT),
@@ -1565,8 +1599,11 @@ mod tests {
         ));
     }
 
-    fn logged(identifier: &str, pid: &str, message: &str) -> Entry {
+    const GAME_UNIT: &str = "hearth-game-0123456789abcdef0123456789abcdef.service";
+
+    fn logged(unit: &str, identifier: &str, pid: &str, message: &str) -> Entry {
         entry(&[
+            ("_SYSTEMD_USER_UNIT", unit),
             ("SYSLOG_IDENTIFIER", identifier),
             ("_PID", pid),
             ("MESSAGE", message),
@@ -1576,19 +1613,19 @@ mod tests {
     const ENGINE: &str = "1200";
 
     fn launched() -> Entry {
-        logged(SHELL_IDENTIFIER, "700", GAME_LAUNCHED)
+        logged(SHELL_UNIT, SHELL_IDENTIFIER, "700", GAME_LAUNCHED)
     }
 
     fn resumed() -> Entry {
-        logged(SHELL_IDENTIFIER, "700", GAME_RESUMED)
+        logged(SHELL_UNIT, SHELL_IDENTIFIER, "700", GAME_RESUMED)
     }
 
     fn engine(message: &str) -> Entry {
-        logged(ENGINE_IDENTIFIER, ENGINE, message)
+        logged(GAME_UNIT, ENGINE_IDENTIFIER, ENGINE, message)
     }
 
     fn long_press() -> Entry {
-        logged(LOGIND_IDENTIFIER, "400", POWER_KEY_LONG_PRESS)
+        entry(&[("MESSAGE_ID", POWER_KEY_LONG_PRESS_MESSAGE_ID)])
     }
 
     /// A session that started the game and drove it to the end.
@@ -1617,12 +1654,8 @@ mod tests {
 
     #[test]
     fn play_fails_on_an_exit_a_second_game_host_or_a_failed_game_unit() {
-        let second = logged(ENGINE_IDENTIFIER, "1300", ENGINE_STARTING);
-        let failed_unit = unit_event(
-            "hearth-game-0123456789abcdef0123456789abcdef.service",
-            UNIT_FAILED_MESSAGE_ID,
-            "",
-        );
+        let second = logged(GAME_UNIT, ENGINE_IDENTIFIER, "1300", ENGINE_STARTING);
+        let failed_unit = unit_event(GAME_UNIT, UNIT_FAILED_MESSAGE_ID, "");
         for (extra, reason) in [
             (engine(ENGINE_EXITING), "exited during play"),
             (second, "2 game host processes"),

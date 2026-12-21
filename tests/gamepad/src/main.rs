@@ -45,8 +45,10 @@ enum Mode {
         #[arg(long, value_parser = parse_seconds)]
         seconds: Duration,
     },
-    /// Starts the first game, then goes from it to home and back.
+    /// Starts the first game, goes from it to home and back, with
+    /// pictures of the first trip, then plays on.
     RoundTrips {
+        recording: PathBuf,
         #[arg(long)]
         count: u32,
     },
@@ -66,13 +68,16 @@ fn main() -> Result<()> {
             driver.launch_first_game()?;
             driver.play(&recording, seconds)?;
         }
-        Mode::RoundTrips { count } => {
+        Mode::RoundTrips { recording, count } => {
+            let recording = read(&recording)?;
             let mut driver = Driver::start()?;
             driver.launch_first_game()?;
-            for _ in 0..count {
+            driver.round_trip_with_pictures()?;
+            for _ in 1..count {
                 driver.round_trip()?;
             }
             println!("{count} round trips");
+            driver.replay(&recording)?;
         }
         Mode::KillShell { recording } => {
             let recording = read(&recording)?;

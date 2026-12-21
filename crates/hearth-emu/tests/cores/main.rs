@@ -218,7 +218,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
     picture.wait_for(&session, game.first, &first)?;
 
     wait_until(
-        || harness::saved_ram(&saves).is_some_and(|ram| game.is_saved(&ram)),
+        || hearth_test_save::saved_ram(&saves).is_some_and(|ram| game.is_saved(&ram)),
         "the save to be committed",
     )
     .with_context(|| format!("log:\n{}", first.log()))?;
@@ -233,7 +233,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
     first.wait_notification("STOPPING=1")?;
     ensure!(first.exit_code()? == 0, "log:\n{}", first.log());
     ensure!(
-        harness::saved_ram(&saves).is_some_and(|ram| game.is_saved(&ram)),
+        hearth_test_save::saved_ram(&saves).is_some_and(|ram| game.is_saved(&ram)),
         "the save is gone after SIGTERM"
     );
 

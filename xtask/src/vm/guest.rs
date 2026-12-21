@@ -106,7 +106,7 @@ const LIBRARY_BINARY: &str = "hearth-test-library";
 pub const TEST_ROM: &str = "games/hearth-test.gba";
 
 /// Seconds of play in the play scenario.
-const PLAY_SECONDS: u32 = 600;
+pub const PLAY_SECONDS: u32 = 600;
 
 /// The files `scenario` needs in the payload; a scenario that needs none takes no
 /// payload.
@@ -171,13 +171,33 @@ User=hearth
 ExecStart=/run/payload/hearth-test-library /run/payload/games
 ";
 
+/// System unit that exports the player's saves when the VM shuts down, in the scenarios
+/// that play. The game runs under the player's user manager, so the unit starts before
+/// that manager and stops after it, once the game has written its save.
+const SAVES_SERVICE: &str = "hearth-vm-saves.service";
+
+const SAVES_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Export the player's saves to the VM test host
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/hearthvm /var/lib/hearth
+Before=hearth-session.service user@1000.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /run/hearthvm/
+";
+
 /// System unit of the scenarios that use a gamepad: plugs a USB gamepad into the guest's
 /// dummy host controller once InputPlumber runs, and replays a recording through it or
 /// drives the console with it. Play lasts minutes, so the start has no time limit.
 fn gamepad_unit(scenario: Scenario) -> String {
     let mode = match scenario {
         Scenario::Play => format!("play /run/payload/{PLAY_RECORDING} --seconds {PLAY_SECONDS}"),
-        Scenario::RoundTrips => format!("round-trips --count {ROUND_TRIPS}"),
+        Scenario::RoundTrips => {
+            format!("round-trips /run/payload/{PLAY_RECORDING} --count {ROUND_TRIPS}")
+        }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
     };
@@ -186,7 +206,7 @@ fn gamepad_unit(scenario: Scenario) -> String {
 [Unit]
 Description=Drive the console with a USB gamepad (VM {} scenario)
 ConditionPathExists=!/etc/initrd-release
-RequiresMountsFor=/run/payload /sys/kernel/config
+RequiresMountsFor=/run/hearthvm /run/payload /sys/kernel/config
 Wants=inputplumber.service
 After=inputplumber.service
 
@@ -302,6 +322,10 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
                 LIBRARY_SERVICE_UNIT,
             ),
             Credential::new(
+                format!("systemd.extra-unit.{SAVES_SERVICE}"),
+                SAVES_SERVICE_UNIT,
+            ),
+            Credential::new(
                 format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
                 gamepad_unit(scenario),
             ),
@@ -360,7 +384,8 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
             let _ = write!(
                 cmdline,
-                " systemd.wants={LIBRARY_SERVICE} systemd.wants={GAMEPAD_UNIT}"
+                " systemd.wants={LIBRARY_SERVICE} systemd.wants={SAVES_SERVICE} \
+                 systemd.wants={GAMEPAD_UNIT}"
             );
         }
         Scenario::Boot | Scenario::Crash | Scenario::Services => {}
@@ -528,7 +553,8 @@ mod tests {
             "ExecStart=/run/payload/{GAMEPAD_BINARY} replay /run/payload/{GAMEPAD_RECORDING}\n"
         )));
         assert!(gamepad_unit(Scenario::RoundTrips).contains(&format!(
-            "ExecStart=/run/payload/{GAMEPAD_BINARY} round-trips --count {ROUND_TRIPS}\n"
+            "ExecStart=/run/payload/{GAMEPAD_BINARY} round-trips /run/payload/{PLAY_RECORDING} \
+             --count {ROUND_TRIPS}\n"
         )));
         assert!(LIBRARY_SERVICE_UNIT.contains(&format!(
             "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/games\n"
