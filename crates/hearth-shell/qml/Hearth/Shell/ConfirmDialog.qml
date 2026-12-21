@@ -111,17 +111,25 @@ Item {
                 text: qsTr("Progress since the game's last save will be lost.")
             }
 
+            // From the body's x across the content width, shared by the two
+            // buttons (templates.md, T6).
             Row {
-                anchors.right: parent.right
-                spacing: root.metrics.space4
+                id: buttons
+
+                readonly property real buttonWidth: (width - spacing) / 2
+
+                width: parent.width
+                spacing: root.metrics.space3
 
                 PillButton {
+                    width: buttons.buttonWidth
                     metrics: root.metrics
                     focused: root.focusIndex === 0
                     text: qsTr("Cancel")
                 }
 
                 PillButton {
+                    width: buttons.buttonWidth
                     metrics: root.metrics
                     focused: root.focusIndex === 1
                     text: root.kind === Shell.SwitchDialog ? qsTr("Close and play") : qsTr("Close")
