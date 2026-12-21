@@ -176,7 +176,9 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
                 error,
             },
         })?;
+    tracing::info!("window configured");
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
+    tracing::info!("audio thread ready");
     let gamepads = Gamepads::open().status(STATUS_FAILURE)?;
 
     let handle = event_loop.handle();

@@ -182,7 +182,6 @@ impl Session {
         let wayland =
             lock(&self.shell).create_game_socket(&dir.path().join("wayland"), &instance_id)?;
         let notify = UnixDatagram::bind(dir.path().join("notify"))?;
-        notify.set_read_timeout(Some(TIMEOUT))?;
         let log = dir.path().join("game.log");
         let child = Command::new(env!("CARGO_BIN_EXE_hearth-emu"))
             .arg("--core")
@@ -274,12 +273,25 @@ pub struct Game {
 impl Game {
     /// Waits for the service manager notification `state` (`READY=1`).
     pub fn wait_notification(&self, state: &str) -> anyhow::Result<()> {
+        let deadline = Instant::now() + TIMEOUT;
         let mut buffer = [0; 4096];
         loop {
-            let len = self
-                .notify
-                .recv(&mut buffer)
-                .with_context(|| format!("no {state} notification; log:\n{}", self.log()))?;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            ensure!(
+                !remaining.is_zero(),
+                "hearth-emu sent no {state} within {TIMEOUT:?}; its log:\n{}",
+                self.log()
+            );
+            self.notify.set_read_timeout(Some(remaining))?;
+            let len = match self.notify.recv(&mut buffer) {
+                Ok(len) => len,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(error) => {
+                    return Err(error).with_context(|| {
+                        format!("cannot read the notifications; log:\n{}", self.log())
+                    });
+                }
+            };
             let message = String::from_utf8_lossy(&buffer[..len]);
             if message.lines().any(|line| line == state) {
                 return Ok(());
