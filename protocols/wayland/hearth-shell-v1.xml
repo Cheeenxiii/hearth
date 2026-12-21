@@ -239,8 +239,8 @@
     <request name="set_player_order">
       <description summary="choose who is player 1, 2 and so on">
         The listed controllers get the player numbers from 1, in the order
-        given; controllers not listed follow in their present order. The
-        array must hold whole ids, else the player_order error is posted. An id
+        given; controllers not listed follow in their present order, before
+        the built-in ones if the list ends with these. The array must hold whole ids, else the player_order error is posted. An id
         that names no connected controller is ignored, as is the second
         mention of an id. The compositor sends the player events that
         result, then controllers_done, and makes InputPlumber create the
@@ -347,14 +347,13 @@
       InputPlumber client and reads the controller's facts from InputPlumber
       and udev (ADR 0023); the shell opens no device.
 
-      Player numbers start at 1. A controller takes the lowest free number
-      when it connects. While a game is connected, controllers keep their
-      numbers, and a number freed by a removal stays free until a
-      controller takes it, as it does in running games. While no game is
-      connected, numbers are closed up, order kept, and a controller that
-      connects goes before the built-in ones that end the order, whose
-      numbers change; one that connected during a game does so when the
-      last game goes. The compositor keeps InputPlumber's virtual gamepads in
+      Player numbers start at 1. A controller takes the lowest free
+      number. While a game is connected, controllers keep their numbers, and
+      a number freed by a removal stays free until a controller takes it, as
+      it does in running games. While no game is connected, numbers are
+      closed up, order kept, and the built-in controllers are the last
+      players unless the last set_player_order put one before another
+      controller. The compositor keeps InputPlumber's virtual gamepads in
       player order, so that a game that numbers gamepads by order of
       appearance agrees with these numbers (protocols/engine-input.md).
     </description>

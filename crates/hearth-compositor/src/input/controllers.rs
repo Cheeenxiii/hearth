@@ -69,9 +69,10 @@ pub struct Registry {
     /// The controller of player `n` is `slots[n - 1]`. A slot is empty only
     /// while a game is connected, after a controller left.
     slots: Vec<Option<ControllerId>>,
-    /// The controllers that took a number after all the others while a game
-    /// was connected. They take their place once the last game goes.
-    joined_in_game: Vec<ControllerId>,
+    /// The order the player chose last has a built-in controller before one
+    /// that is not. Otherwise the built-in ones are the last players
+    /// whenever no game is connected.
+    built_in_first: bool,
     games: usize,
     streaming: bool,
     deferred: Option<Write>,
@@ -80,9 +81,7 @@ pub struct Registry {
 
 impl Registry {
     /// Takes the controllers that went and those that connected, in this
-    /// order. A new controller takes a number that is free, else a number
-    /// after the others, and before the built-in ones if no game is
-    /// connected.
+    /// order. A new controller takes the lowest free number.
     pub fn update(&mut self, removed: &[String], added: Vec<ControllerInfo>) -> Vec<Delta> {
         let before = self.numbers();
         let mut deltas = Vec::new();
@@ -121,14 +120,24 @@ impl Registry {
     pub fn set_order(&mut self, ids: &[ControllerId]) -> Vec<Delta> {
         let before = self.numbers();
         let mut order: Vec<ControllerId> = Vec::new();
-        let present = self.slots.iter().flatten().copied();
-        for id in ids.iter().copied().chain(present) {
+        for &id in ids {
             if self.controllers.contains_key(&id) && !order.contains(&id) {
                 order.push(id);
             }
         }
+        let built_in: Vec<bool> = order.iter().map(|&id| self.is_built_in(id)).collect();
+        if built_in.contains(&true) && built_in.contains(&false) {
+            self.built_in_first = !built_in.is_sorted();
+        }
+        for id in self.slots.iter().flatten() {
+            if !order.contains(id) {
+                order.push(*id);
+            }
+        }
         self.slots = order.into_iter().map(Some).collect();
-        self.joined_in_game.clear();
+        if self.games == 0 {
+            self.close_up();
+        }
         let mut deltas = self.player_changes(&before);
         deltas.push(Delta::Done);
         deltas.extend(self.write(Write::Requested));
@@ -136,8 +145,7 @@ impl Registry {
     }
 
     /// The number of games connected changed. When the last game goes, the
-    /// numbers are closed up, the controllers that joined during play take
-    /// their place before the built-in ones, and the order is written again.
+    /// numbers are closed up and the order is written again.
     pub fn games_changed(&mut self, games: usize) -> Vec<Delta> {
         let last_went = self.games > 0 && games == 0;
         self.games = games;
@@ -152,10 +160,6 @@ impl Registry {
         }
         let before = self.numbers();
         self.close_up();
-        for id in std::mem::take(&mut self.joined_in_game) {
-            self.slots.retain(|slot| *slot != Some(id));
-            self.place(id);
-        }
         let mut deltas = self.player_changes(&before);
         if !deltas.is_empty() {
             deltas.push(Delta::Done);
@@ -247,32 +251,9 @@ impl Registry {
         self.controllers.insert(id, info);
         match self.slots.iter_mut().find(|slot| slot.is_none()) {
             Some(slot) => *slot = Some(id),
-            None if self.games == 0 => self.place(id),
-            None => {
-                self.slots.push(Some(id));
-                self.joined_in_game.push(id);
-            }
+            None => self.slots.push(Some(id)),
         }
         id
-    }
-
-    /// Numbers a controller that has no slot, when no slot is empty: after
-    /// the others, but a controller the player connected goes before the
-    /// built-in ones that end the order. Whoever picks up a controller to
-    /// play on a handheld is player 1 with it, unless the player ordered
-    /// the controllers otherwise.
-    fn place(&mut self, id: ControllerId) {
-        let after = if self.is_built_in(id) {
-            0
-        } else {
-            self.slots
-                .iter()
-                .rev()
-                .flatten()
-                .take_while(|id| self.is_built_in(**id))
-                .count()
-        };
-        self.slots.insert(self.slots.len() - after, Some(id));
     }
 
     fn is_built_in(&self, id: ControllerId) -> bool {
@@ -281,7 +262,6 @@ impl Registry {
 
     fn remove(&mut self, id: ControllerId) {
         self.controllers.remove(&id);
-        self.joined_in_game.retain(|joined| *joined != id);
         for slot in &mut self.slots {
             if *slot == Some(id) {
                 *slot = None;
@@ -292,9 +272,17 @@ impl Registry {
         }
     }
 
-    /// Drops the empty slots, which keeps the order.
+    /// Drops the empty slots, and puts the built-in controllers last unless
+    /// the player chose otherwise: they are there from boot, and whoever
+    /// connects another controller to a handheld means to play with it. The
+    /// order is otherwise kept.
     fn close_up(&mut self) {
         self.slots.retain(Option::is_some);
+        if !self.built_in_first {
+            let mut slots = std::mem::take(&mut self.slots);
+            slots.sort_by_key(|slot| slot.is_some_and(|id| self.is_built_in(id)));
+            self.slots = slots;
+        }
     }
 
     /// Drops the empty slots after the last controller, which are no holes.
@@ -425,29 +413,21 @@ mod tests {
     }
 
     #[test]
-    fn a_new_controller_leaves_an_order_that_starts_with_the_built_in_one() {
-        let mut registry = Registry::default();
-        connect_built_in(&mut registry, "deck");
-        connect(&mut registry, &["a"]);
-        registry.set_order(&[0, 1]);
-        connect(&mut registry, &["b"]);
-        assert_eq!(numbers(&registry), [(0, 1), (1, 2), (2, 3)]);
-    }
-
-    #[test]
-    fn a_controller_that_joins_a_game_goes_before_the_built_in_one_after_it() {
+    fn controllers_that_joined_a_game_go_before_the_built_in_one_after_it() {
         let mut registry = Registry::default();
         connect_built_in(&mut registry, "deck");
         registry.games_changed(1);
         connect(&mut registry, &["a"]);
-        assert_eq!(numbers(&registry), [(0, 1), (1, 2)]);
+        connect(&mut registry, &["b"]);
+        assert_eq!(numbers(&registry), [(0, 1), (1, 2), (2, 3)]);
         assert_eq!(
             registry.games_changed(0),
             [
                 player(1, 1),
-                player(0, 2),
+                player(2, 2),
+                player(0, 3),
                 Delta::Done,
-                write(&["a", "deck"])
+                write(&["a", "b", "deck"])
             ]
         );
     }
@@ -462,6 +442,53 @@ mod tests {
         connect(&mut registry, &["a"]);
         registry.games_changed(0);
         assert_eq!(numbers(&registry), [(3, 1), (1, 2), (2, 3)]);
+    }
+
+    #[test]
+    fn an_order_with_the_built_in_controller_first_outlives_reconnections() {
+        let mut registry = Registry::default();
+        connect_built_in(&mut registry, "deck");
+        connect(&mut registry, &["a"]);
+        registry.set_order(&[0, 1]);
+        disconnect(&mut registry, &["a"]);
+        connect(&mut registry, &["a", "b"]);
+        assert_eq!(numbers(&registry), [(0, 1), (2, 2), (3, 3)]);
+    }
+
+    #[test]
+    fn an_order_with_the_built_in_controller_last_keeps_it_last() {
+        let mut registry = Registry::default();
+        connect_built_in(&mut registry, "deck");
+        connect(&mut registry, &["a"]);
+        registry.set_order(&[0, 1]);
+        registry.set_order(&[1, 0]);
+        connect(&mut registry, &["b"]);
+        assert_eq!(numbers(&registry), [(1, 1), (2, 2), (0, 3)]);
+    }
+
+    #[test]
+    fn a_controller_missing_from_an_order_goes_before_the_built_in_one() {
+        let mut registry = Registry::default();
+        connect_built_in(&mut registry, "deck");
+        connect(&mut registry, &["a", "b"]);
+        registry.set_order(&[1, 0]);
+        assert_eq!(numbers(&registry), [(1, 1), (2, 2), (0, 3)]);
+        disconnect(&mut registry, &["a", "b"]);
+        connect(&mut registry, &["c"]);
+        assert_eq!(numbers(&registry), [(3, 1), (0, 2)]);
+    }
+
+    #[test]
+    fn an_order_of_built_in_controllers_only_keeps_the_choice_made_before() {
+        let mut registry = Registry::default();
+        connect_built_in(&mut registry, "left");
+        connect_built_in(&mut registry, "right");
+        connect(&mut registry, &["a"]);
+        registry.set_order(&[0, 1, 2]);
+        disconnect(&mut registry, &["a"]);
+        registry.set_order(&[1, 0]);
+        connect(&mut registry, &["a"]);
+        assert_eq!(numbers(&registry), [(1, 1), (0, 2), (3, 3)]);
     }
 
     #[test]
