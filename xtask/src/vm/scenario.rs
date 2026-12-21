@@ -17,6 +17,9 @@ use super::output::Output;
 /// User unit of the compositor.
 pub const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
 
+/// User unit of the shell.
+pub const SHELL_UNIT: &str = "hearth-shell.service";
+
 /// `SYSLOG_IDENTIFIER` of the compositor's journal entries.
 const COMPOSITOR_IDENTIFIER: &str = "hearth-compositor";
 
@@ -30,8 +33,8 @@ const FIRST_FRAME_PREFIX: &str = "first-frame output=";
 /// `MESSAGE_ID` of the entry systemd-coredump logs for each core dump.
 const COREDUMP_MESSAGE_ID: &str = "fc2e22bc6ee647b6b90729ab34a250b1";
 
-/// `MESSAGE_ID`s of the user manager's entries about a unit: started (the compositor
-/// signalled readiness), failed, and restart scheduled.
+/// `MESSAGE_ID`s of the user manager's entries about a unit: started (the unit signalled
+/// readiness), failed, and restart scheduled.
 const UNIT_STARTED_MESSAGE_ID: &str = "39f53479d3a045ac8e11786248231fbf";
 const UNIT_FAILED_MESSAGE_ID: &str = "d9b373ed55a64feb8242e02dbe79a49c";
 const UNIT_RESTART_MESSAGE_ID: &str = "5eb03494b6584870a536b337290809b3";
@@ -67,7 +70,7 @@ pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scenario {
-    /// Every output shows a first frame at the expected size.
+    /// Every output shows a first frame at the expected size and the shell is ready.
     Boot,
     /// The compositor is aborted once ready, dumps core, restarts and shows every output again.
     Crash,
@@ -152,12 +155,10 @@ pub struct Observations {
     pub runs: Vec<CompositorRun>,
     /// Compositor core dumps, in order of arrival.
     pub core_dumps: Vec<CoreDump>,
-    /// Times the user manager reported the compositor unit started, that is ready.
-    pub unit_starts: u32,
-    /// Times the user manager reported the compositor unit failed.
-    pub unit_failures: u32,
-    /// Times the user manager scheduled a restart of the compositor unit.
-    pub unit_restarts: u32,
+    /// What the user manager reported of the compositor unit.
+    pub compositor_unit: UnitEvents,
+    /// What the user manager reported of the shell unit.
+    pub shell_unit: UnitEvents,
     /// What the system manager reported in each boot, in order of first entry.
     pub boots: Vec<Boot>,
     /// Results of the `hearth-games` checks.
@@ -170,6 +171,34 @@ pub struct Observations {
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
+}
+
+/// What the user manager reported of a `Type=notify` user unit.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct UnitEvents {
+    /// Times the unit started, that is signalled readiness.
+    pub starts: u32,
+    pub failures: u32,
+    /// Times the user manager scheduled a restart.
+    pub restarts: u32,
+}
+
+impl UnitEvents {
+    /// Counts the user manager's entry about `unit`, if `entry` is one.
+    fn record(&mut self, unit: &str, entry: &Entry) -> bool {
+        if entry.text("USER_UNIT") != Some(unit) {
+            return false;
+        }
+        match entry.text("MESSAGE_ID") {
+            Some(UNIT_STARTED_MESSAGE_ID) if entry.text("JOB_RESULT") == Some("done") => {
+                self.starts += 1;
+            }
+            Some(UNIT_FAILED_MESSAGE_ID) => self.failures += 1,
+            Some(UNIT_RESTART_MESSAGE_ID) => self.restarts += 1,
+            _ => {}
+        }
+        true
+    }
 }
 
 /// How the replay of the controller scenario went.
@@ -310,13 +339,8 @@ impl Observations {
             self.games
                 .error
                 .get_or_insert_with(|| format!("{GAMES_CHECK_UNIT} failed"));
-        } else if let Some(message_id) = compositor_unit_event(entry) {
-            match message_id {
-                UNIT_STARTED_MESSAGE_ID => self.unit_starts += 1,
-                UNIT_FAILED_MESSAGE_ID => self.unit_failures += 1,
-                UNIT_RESTART_MESSAGE_ID => self.unit_restarts += 1,
-                _ => {}
-            }
+        } else if !self.compositor_unit.record(COMPOSITOR_UNIT, entry) {
+            self.shell_unit.record(SHELL_UNIT, entry);
         }
     }
 
@@ -358,11 +382,12 @@ pub enum Verdict {
 /// Decides `scenario` from the observations so far.
 ///
 /// - Boot passes once one compositor process showed every output and the user manager
-///   reported the unit started, with no other compositor process, core dump, unit
-///   failure or restart.
+///   reported the compositor and shell units started, with no other compositor process,
+///   core dump, or failure, restart or second start of either unit.
 /// - Crash passes once a process P1 showed every output and dumped core, and a later
-///   process P2 showed every output, with the unit started twice, failed and restarted
-///   at most once, and no third process. A core dump of a process that had not shown
+///   process P2 showed every output, with each unit started twice, failed and restarted
+///   at most once, and no third process: the shell, which loses its compositor, comes
+///   back once with it. A core dump of a process that had not shown
 ///   every output fails: a dead process logs no more frames.
 /// - Initrd and system failure pass once two boots each logged the failure of the
 ///   injected unit and entered emergency mode; rescue passes once two boots entered
@@ -427,13 +452,19 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
                     core_dump.pid
                 ));
             }
-            if observations.unit_failures > 0 || observations.unit_restarts > 0 {
-                return Verdict::Failed(format!("{COMPOSITOR_UNIT} failed or restarted"));
+            let (compositor, shell) = (&observations.compositor_unit, &observations.shell_unit);
+            for (unit, events) in [(COMPOSITOR_UNIT, compositor), (SHELL_UNIT, shell)] {
+                if events.failures > 0 || events.restarts > 0 {
+                    return Verdict::Failed(format!("{unit} failed or restarted"));
+                }
+                if events.starts > 1 {
+                    return Verdict::Failed(format!("{unit} started more than once"));
+                }
             }
-            if processes > 1 || observations.unit_starts > 1 {
+            if processes > 1 {
                 return Verdict::Failed("the compositor started more than once".to_owned());
             }
-            if complete.is_empty() || observations.unit_starts == 0 {
+            if complete.is_empty() || compositor.starts == 0 || shell.starts == 0 {
                 Verdict::Pending
             } else {
                 Verdict::Passed
@@ -461,12 +492,16 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
             }
         }
         Scenario::Crash => {
-            if observations.unit_failures > 1 || observations.unit_restarts > 1 {
-                return Verdict::Failed(format!(
-                    "{COMPOSITOR_UNIT} failed or restarted more than once"
-                ));
+            let (compositor, shell) = (&observations.compositor_unit, &observations.shell_unit);
+            for (unit, events) in [(COMPOSITOR_UNIT, compositor), (SHELL_UNIT, shell)] {
+                if events.failures > 1 || events.restarts > 1 {
+                    return Verdict::Failed(format!("{unit} failed or restarted more than once"));
+                }
+                if events.starts > 2 {
+                    return Verdict::Failed(format!("{unit} started more than twice"));
+                }
             }
-            if processes > 2 || observations.unit_starts > 2 {
+            if processes > 2 {
                 return Verdict::Failed("the compositor started more than twice".to_owned());
             }
             match observations.core_dumps.as_slice() {
@@ -479,7 +514,8 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
                             core_dump.pid
                         ));
                     };
-                    if position + 1 < complete.len() && observations.unit_starts == 2 {
+                    if position + 1 < complete.len() && compositor.starts == 2 && shell.starts == 2
+                    {
                         Verdict::Passed
                     } else {
                         Verdict::Pending
@@ -650,18 +686,6 @@ fn games_check_failed(entry: &Entry) -> bool {
         && entry.text("MESSAGE_ID") == Some(UNIT_FAILED_MESSAGE_ID)
 }
 
-/// The `MESSAGE_ID` of a user manager entry about the compositor unit.
-fn compositor_unit_event(entry: &Entry) -> Option<&str> {
-    if entry.text("USER_UNIT")? != COMPOSITOR_UNIT {
-        return None;
-    }
-    let message_id = entry.text("MESSAGE_ID")?;
-    if message_id == UNIT_STARTED_MESSAGE_ID && entry.text("JOB_RESULT")? != "done" {
-        return None;
-    }
-    Some(message_id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -705,25 +729,37 @@ mod tests {
         core_dump(COMPOSITOR_EXE, pid)
     }
 
-    fn unit_event(message_id: &str, job_result: &str) -> Entry {
+    fn unit_event(unit: &str, message_id: &str, job_result: &str) -> Entry {
         entry(&[
             ("_SYSTEMD_USER_UNIT", "init.scope"),
-            ("USER_UNIT", COMPOSITOR_UNIT),
+            ("USER_UNIT", unit),
             ("MESSAGE_ID", message_id),
             ("JOB_RESULT", job_result),
         ])
     }
 
     fn started() -> Entry {
-        unit_event(UNIT_STARTED_MESSAGE_ID, "done")
+        unit_event(COMPOSITOR_UNIT, UNIT_STARTED_MESSAGE_ID, "done")
     }
 
     fn failed() -> Entry {
-        unit_event(UNIT_FAILED_MESSAGE_ID, "")
+        unit_event(COMPOSITOR_UNIT, UNIT_FAILED_MESSAGE_ID, "")
     }
 
     fn restarted() -> Entry {
-        unit_event(UNIT_RESTART_MESSAGE_ID, "")
+        unit_event(COMPOSITOR_UNIT, UNIT_RESTART_MESSAGE_ID, "")
+    }
+
+    fn shell_started() -> Entry {
+        unit_event(SHELL_UNIT, UNIT_STARTED_MESSAGE_ID, "done")
+    }
+
+    fn shell_failed() -> Entry {
+        unit_event(SHELL_UNIT, UNIT_FAILED_MESSAGE_ID, "")
+    }
+
+    fn shell_restarted() -> Entry {
+        unit_event(SHELL_UNIT, UNIT_RESTART_MESSAGE_ID, "")
     }
 
     fn boot(entries: &[Entry]) -> Verdict {
@@ -760,7 +796,7 @@ mod tests {
 
     /// `entries` after a boot that passes.
     fn after_boot(entries: Vec<Entry>) -> Vec<Entry> {
-        let mut booted = vec![frame_1(P1), frame_2(P1), started()];
+        let mut booted = vec![frame_1(P1), frame_2(P1), started(), shell_started()];
         booted.extend(entries);
         booted
     }
@@ -916,19 +952,26 @@ mod tests {
     }
 
     #[test]
-    fn boot_passes_once_every_output_is_shown_and_the_unit_started() {
+    fn boot_passes_once_every_output_is_shown_and_both_units_started() {
         assert_eq!(boot(&[frame_1(P1)]), Verdict::Pending);
-        assert_eq!(boot(&[frame_1(P1), started()]), Verdict::Pending);
+        assert_eq!(
+            boot(&[frame_1(P1), started(), shell_started()]),
+            Verdict::Pending
+        );
         assert_eq!(boot(&[frame_1(P1), frame_2(P1)]), Verdict::Pending);
         assert_eq!(
             boot(&[frame_1(P1), frame_2(P1), started()]),
+            Verdict::Pending
+        );
+        assert_eq!(
+            boot(&[frame_1(P1), frame_2(P1), started(), shell_started()]),
             Verdict::Passed
         );
     }
 
     #[test]
     fn boot_ignores_a_start_job_that_did_not_succeed() {
-        let timed_out = unit_event(UNIT_STARTED_MESSAGE_ID, "timeout");
+        let timed_out = unit_event(COMPOSITOR_UNIT, UNIT_STARTED_MESSAGE_ID, "timeout");
         assert_eq!(
             boot(&[frame_1(P1), frame_2(P1), timed_out]),
             Verdict::Pending
@@ -945,13 +988,17 @@ mod tests {
             boot(&[frame_1(P1), frame_2(P1), started(), started()]),
             Verdict::Failed(reason) if reason.contains("more than once")
         ));
+        assert!(matches!(
+            boot(&[frame_1(P1), frame_2(P1), started(), shell_started(), shell_started()]),
+            Verdict::Failed(reason) if reason == "hearth-shell.service started more than once"
+        ));
     }
 
     #[test]
     fn boot_fails_on_a_unit_failure_or_restart() {
-        for event in [failed(), restarted()] {
+        for event in [failed(), restarted(), shell_failed(), shell_restarted()] {
             assert!(matches!(
-                boot(&[frame_1(P1), frame_2(P1), started(), event]),
+                boot(&[frame_1(P1), frame_2(P1), started(), shell_started(), event]),
                 Verdict::Failed(reason) if reason.contains("failed or restarted")
             ));
         }
@@ -964,7 +1011,7 @@ mod tests {
             evaluate(
                 Scenario::Boot,
                 &sideways,
-                &observe(&[frame_1(P1), started()])
+                &observe(&[frame_1(P1), started(), shell_started()])
             ),
             Verdict::Passed
         );
@@ -1010,7 +1057,7 @@ mod tests {
     #[test]
     fn other_core_dumps_are_ignored() {
         let other = core_dump("/usr/bin/pipewire", "500");
-        let observations = observe(&[frame_1(P1), other, frame_2(P1), started()]);
+        let observations = observe(&[frame_1(P1), other, frame_2(P1), started(), shell_started()]);
         assert!(observations.core_dumps.is_empty());
         assert_eq!(
             evaluate(Scenario::Boot, &outputs(), &observations),
@@ -1034,6 +1081,7 @@ mod tests {
                 frame_1(P1),
                 frame_2(P1),
                 started(),
+                shell_started(),
                 compositor_dump(P1),
                 failed(),
                 restarted(),
@@ -1047,15 +1095,40 @@ mod tests {
                 frame_1(P1),
                 frame_2(P1),
                 started(),
+                shell_started(),
                 compositor_dump(P1),
                 failed(),
                 restarted(),
                 frame_2(P2),
                 frame_1(P2),
                 started(),
+                shell_started(),
             ]),
             Verdict::Passed
         );
+    }
+
+    #[test]
+    fn crash_requires_the_shell_to_come_back() {
+        assert_eq!(
+            crash(&[
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                shell_started(),
+                compositor_dump(P1),
+                shell_failed(),
+                shell_restarted(),
+                frame_1(P2),
+                frame_2(P2),
+                started(),
+            ]),
+            Verdict::Pending
+        );
+        assert!(matches!(
+            crash(&[shell_restarted(), shell_restarted()]),
+            Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
+        ));
     }
 
     #[test]
@@ -1069,9 +1142,11 @@ mod tests {
                 frame_1(P1),
                 frame_2(P1),
                 started(),
+                shell_started(),
                 frame_1(P2),
                 frame_2(P2),
                 started(),
+                shell_started(),
                 compositor_dump(P1),
             ]),
             Verdict::Passed
@@ -1081,10 +1156,12 @@ mod tests {
                 frame_1(P1),
                 frame_2(P1),
                 started(),
+                shell_started(),
                 frame_1(P2),
                 compositor_dump(P1),
                 frame_2(P2),
                 started(),
+                shell_started(),
             ]),
             Verdict::Passed
         );
@@ -1115,7 +1192,7 @@ mod tests {
         let controller =
             |entries: &[Entry]| evaluate(Scenario::Controller, &outputs(), &observe(entries));
         let booted = |more: Vec<Entry>| -> Vec<Entry> {
-            let mut entries = vec![frame_1(P1), frame_2(P1), started()];
+            let mut entries = vec![frame_1(P1), frame_2(P1), started(), shell_started()];
             entries.extend(more);
             entries
         };
@@ -1164,7 +1241,13 @@ mod tests {
             Verdict::Pending
         );
         assert_eq!(
-            services(&[frame_1(P1), frame_2(P1), started(), finished()]),
+            services(&[
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                shell_started(),
+                finished()
+            ]),
             Verdict::Passed
         );
         for failure in [
