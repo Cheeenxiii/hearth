@@ -6,7 +6,7 @@
 //! image is decoded and tinted.
 
 /// Material Symbols names and their files.
-const ICONS: [(&str, &str); 6] = [
+const ICONS: [(&str, &str); 7] = [
     (
         "close",
         include_str!("../assets/material-symbols/close.svg"),
@@ -23,6 +23,10 @@ const ICONS: [(&str, &str); 6] = [
     (
         "progress_activity",
         include_str!("../assets/material-symbols/progress_activity.svg"),
+    ),
+    (
+        "sports_esports",
+        include_str!("../assets/material-symbols/sports_esports.svg"),
     ),
     (
         "warning",

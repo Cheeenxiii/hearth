@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use super::Original;
 use super::Picture;
+use super::cache::{Cache, Key};
 use super::pass::Image;
 use super::timing::{self, Capabilities, Timing};
 use crate::libretro::PixelFormat;
@@ -28,6 +29,8 @@ pub struct Probe<'a> {
     pub picture: Picture,
     pub inputs: &'a Inputs,
     pub frame_period: Duration,
+    /// Where the level of a television is kept between runs.
+    pub cache: &'a Cache,
 }
 
 /// The chain the game keeps for its lifetime.
@@ -52,7 +55,10 @@ impl Settled {
 /// richest level that takes less than a quarter of a frame on the GPU, and,
 /// when a level cannot be built, at the next one down: the lightest is the
 /// end of the ladder. A GPU that cannot be timed gets the fast level, and
-/// one without targets of floats the lightest.
+/// one without targets of floats the lightest. The level is remembered, and
+/// taken without measuring, until the GPU, its driver, the output, the
+/// game's picture or the game host's rendering sources change; a level that cannot be built is forgotten and measured
+/// again.
 ///
 /// The vertex array that draws a triangle from `gl_VertexID` must be bound.
 pub fn settle(
@@ -105,12 +111,43 @@ fn television(
     phase_per_scanline: f32,
     probe: &Probe<'_>,
 ) -> anyhow::Result<(Original, Level)> {
+    let key = Key::new(gl, format, probe.inputs, probe.frame_period);
+    if let Some(level) = probe.cache.recall(&key) {
+        match television_at(gl, format, phase_per_scanline, level, probe) {
+            Ok(original) => {
+                tracing::info!(level = level.name(), source = "memory", "television level");
+                return Ok((original, level));
+            }
+            Err(error) => {
+                tracing::warn!(?level, "cannot build the remembered level: {error:#}");
+                probe.cache.forget(&key);
+            }
+        }
+    }
     let capabilities = Capabilities::of(gl);
-    ladder(
+    let climbed = ladder(
         capabilities.float_targets,
         |level| television_at(gl, format, phase_per_scanline, level, probe),
         |original, level| judge(gl, original, level, probe, capabilities),
-    )
+    )?;
+    tracing::info!(
+        level = climbed.level.name(),
+        source = "measurement",
+        "television level"
+    );
+    if climbed.clean {
+        probe.cache.remember(&key, climbed.level);
+    }
+    Ok((climbed.chain, climbed.level))
+}
+
+/// What the ladder settled on.
+struct Climbed<T> {
+    chain: T,
+    level: Level,
+    /// Whether every level it tried was built and timed, so that the level
+    /// is the GPU's and not what a failure left.
+    clean: bool,
 }
 
 /// Climbs the levels from the cheapest, keeping the richest that fits, and
@@ -122,8 +159,9 @@ fn ladder<T>(
     floats: bool,
     mut build: impl FnMut(Level) -> anyhow::Result<T>,
     mut judge: impl FnMut(&mut T, Level) -> anyhow::Result<Verdict>,
-) -> anyhow::Result<(T, Level)> {
+) -> anyhow::Result<Climbed<T>> {
     let mut best = None;
+    let mut clean = true;
     if floats {
         for level in MEASURED_LEVELS {
             let outcome = build(level).and_then(|mut candidate| {
@@ -135,21 +173,30 @@ fn ladder<T>(
                 Ok((_, Verdict::TooSlow)) => break,
                 Ok((candidate, Verdict::Unmeasured(reason))) => {
                     tracing::info!(reason, "cannot time the GPU, so the screen is not measured");
+                    clean = false;
                     if level == rendering::UNMEASURED_LEVEL {
                         best = Some((candidate, level));
                     }
                     break;
                 }
-                Err(error) => tracing::warn!(?level, "cannot build or time the level: {error:#}"),
+                Err(error) => {
+                    tracing::warn!(?level, "cannot build or time the level: {error:#}");
+                    clean = false;
+                }
             }
         }
     } else {
         tracing::info!("the GPU has no targets of floats, which the composite signal needs");
     }
-    match best {
-        Some(chain) => Ok(chain),
-        None => build(Level::Lightest).map(|candidate| (candidate, Level::Lightest)),
-    }
+    let (chain, level) = match best {
+        Some(chain) => chain,
+        None => (build(Level::Lightest)?, Level::Lightest),
+    };
+    Ok(Climbed {
+        chain,
+        level,
+        clean,
+    })
 }
 
 enum Verdict {
@@ -204,7 +251,11 @@ mod tests {
     type Verdicts = fn() -> anyhow::Result<Verdict>;
 
     /// A ladder over levels that are built, or not, and judged as given.
-    fn climb(floats: bool, failing: &[Level], verdicts: [Verdicts; 2]) -> anyhow::Result<Level> {
+    fn climb_clean(
+        floats: bool,
+        failing: &[Level],
+        verdicts: [Verdicts; 2],
+    ) -> anyhow::Result<Climbed<()>> {
         let build = |level| {
             if failing.contains(&level) {
                 anyhow::bail!("{level:?} fails")
@@ -215,7 +266,17 @@ mod tests {
             Level::Fast => verdicts[0](),
             _ => verdicts[1](),
         };
-        ladder(floats, build, judge).map(|(_, level)| level)
+        ladder(floats, build, judge)
+    }
+
+    fn climb(floats: bool, failing: &[Level], verdicts: [Verdicts; 2]) -> anyhow::Result<Level> {
+        climb_clean(floats, failing, verdicts).map(|climbed| climbed.level)
+    }
+
+    fn is_clean(floats: bool, failing: &[Level], verdicts: [Verdicts; 2]) -> Option<bool> {
+        climb_clean(floats, failing, verdicts)
+            .ok()
+            .map(|climbed| climbed.clean)
     }
 
     fn fits() -> anyhow::Result<Verdict> {
@@ -287,5 +348,25 @@ mod tests {
             error.map(|e| e.to_string()),
             Some("Lightest fails".to_owned())
         );
+    }
+
+    #[test]
+    fn a_level_is_clean_when_nothing_failed_to_build_or_be_timed() {
+        assert_eq!(is_clean(true, &[], [fits, fits]), Some(true));
+        assert_eq!(is_clean(true, &[], [fits, too_slow]), Some(true));
+        assert_eq!(is_clean(true, &[], [too_slow, fits]), Some(true));
+        assert_eq!(is_clean(false, &[], [fits, fits]), Some(true));
+    }
+
+    #[test]
+    fn a_level_is_not_clean_after_a_failure_to_build_or_time() {
+        assert_eq!(
+            is_clean(true, &[Level::Reference], [fits, fits]),
+            Some(false)
+        );
+        assert_eq!(is_clean(true, &[Level::Fast], [fits, fits]), Some(false));
+        assert_eq!(is_clean(true, &[], [fits, fails]), Some(false));
+        assert_eq!(is_clean(true, &[], [fits, unmeasured]), Some(false));
+        assert_eq!(is_clean(true, &[], [unmeasured, fits]), Some(false));
     }
 }

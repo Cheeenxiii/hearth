@@ -2,6 +2,7 @@
 
 #include "hearth-shell/cpp/controller_factory.h"
 #include "hearth-shell/src/bridge/controller.cxxqt.h"
+#include "hearth-shell/src/bridge/host.cxx.h"
 #include "hearth-shell/src/bridge/input.cxx.h"
 
 #include <QtCore/QLoggingCategory>
@@ -13,6 +14,8 @@
 #include <QtWaylandClient/QWaylandClientExtensionTemplate>
 #include <QtWaylandClient/private/qwaylandscreen_p.h>
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
+
+#include <map>
 
 #include "qwayland-hearth-shell-v1.h"
 
@@ -52,6 +55,36 @@ static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::PlayStation) == Pr
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Nintendo) == Protocol::button_labels_nintendo);
 
 } // namespace
+
+// One hearth_controller_v1. Its player number and its removal go to the
+// controller; the status bar shows nothing else of it yet. The object is
+// destroyed once removed, as the protocol asks.
+class ControllerProxy : public QtWayland::hearth_controller_v1
+{
+public:
+    ControllerProxy(ShellProtocol &protocol, ShellController &controller,
+                    ::hearth_controller_v1 *object, std::uint32_t id)
+        : QtWayland::hearth_controller_v1(object)
+        , m_protocol(protocol)
+        , m_controller(controller)
+        , m_id(id)
+    {
+    }
+
+    ~ControllerProxy() override { destroy(); }
+
+    ControllerProxy(const ControllerProxy &) = delete;
+    ControllerProxy &operator=(const ControllerProxy &) = delete;
+
+protected:
+    void hearth_controller_v1_player(std::uint32_t number) override;
+    void hearth_controller_v1_removed() override;
+
+private:
+    ShellProtocol &m_protocol;
+    ShellController &m_controller;
+    std::uint32_t m_id;
+};
 
 // The hearth_shell_v1 object. Its events go to the controller, except the
 // output events: the primary output places the host's windows.
@@ -101,12 +134,16 @@ protected:
         qCInfo(lcHost) << "output" << outputName(output) << "shows a retained frame";
     }
 
-    // Controllers are not shown yet, so each one is forgotten as it is
-    // announced: the protocol allows destroying it at any time, and the
-    // compositor then keeps no state for it.
-    void hearth_shell_v1_controller(::hearth_controller_v1 *controller, std::uint32_t) override
+    void hearth_shell_v1_controller(::hearth_controller_v1 *controller, std::uint32_t id) override
     {
-        hearth_controller_v1_destroy(controller);
+        m_controllers.insert_or_assign(
+            id, std::make_unique<ControllerProxy>(*this, m_host.m_controller, controller, id));
+        m_host.m_controller.controllerConnected(id);
+    }
+
+    void hearth_shell_v1_controllers_done() override
+    {
+        m_host.m_controller.controllersDone();
     }
 
     void hearth_shell_v1_button_labels(std::uint32_t labels) override
@@ -135,6 +172,16 @@ protected:
     }
 
 private:
+    friend class ControllerProxy;
+
+    // Called from the proxy's own event handler, which touches nothing of
+    // the proxy after it returns.
+    void controllerRemoved(std::uint32_t id)
+    {
+        m_host.m_controller.controllerRemoved(id);
+        m_controllers.erase(id);
+    }
+
     static QString outputName(::wl_output *output)
     {
         auto *screen = QtWaylandClient::QWaylandScreen::fromWlOutput(output);
@@ -142,7 +189,19 @@ private:
     }
 
     ShellHost &m_host;
+    // Destroyed before the shell object, which the base class destroys.
+    std::map<std::uint32_t, std::unique_ptr<ControllerProxy>> m_controllers;
 };
+
+void ControllerProxy::hearth_controller_v1_player(std::uint32_t number)
+{
+    m_controller.controllerPlayer(m_id, number);
+}
+
+void ControllerProxy::hearth_controller_v1_removed()
+{
+    m_protocol.controllerRemoved(m_id);
+}
 
 ShellHost::ShellHost(ShellController &controller)
     : m_controller(controller)
@@ -166,6 +225,12 @@ ShellHost::ShellHost(ShellController &controller)
 }
 
 ShellHost::~ShellHost() = default;
+
+void ShellHost::startWatchdog(std::int32_t intervalMs)
+{
+    connect(&m_watchdog, &QTimer::timeout, this, [] { notifyWatchdog(); });
+    m_watchdog.start(intervalMs);
+}
 
 bool ShellHost::bind()
 {
@@ -208,6 +273,10 @@ bool ShellHost::load()
     // window once its last notice has faded out.
     connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
     connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));
+    // The scene graph may swap on its render thread; readiness is reported
+    // from the event loop.
+    connect(&m_home, &QQuickWindow::frameSwapped, this, [] { notifyReady(); },
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
     m_loaded = true;
     if (m_primary) {
         m_home.setScreen(m_primary);

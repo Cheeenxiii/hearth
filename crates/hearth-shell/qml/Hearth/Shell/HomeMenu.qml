@@ -19,13 +19,6 @@ Item {
 
     signal dismissed
 
-    onMappedChanged: {
-        if (mapped)
-            date.refresh();
-        else
-            midnight.stop();
-    }
-
     function icon(entry) {
         switch (entry) {
         case Shell.Resume:
@@ -122,30 +115,17 @@ Item {
             }
 
             // Without a game: the date only, since the status bar shows the
-            // time. It is read when the menu maps, and again at midnight.
+            // time.
             UiText {
-                id: date
-
-                function refresh() {
-                    const now = new Date();
-                    text = now.toLocaleDateString(Qt.locale(), Locale.LongFormat);
-                    const next = new Date(now);
-                    next.setHours(24, 0, 0, 0);
-                    midnight.interval = next - now;
-                    midnight.restart();
-                }
-
                 visible: root.game < 0
                 width: parent.width
                 metrics: metrics
                 textStyle: UiText.Heading
-                wrapMode: Text.Wrap
-
-                Timer {
-                    id: midnight
-
-                    onTriggered: date.refresh()
+                font.features: {
+                    "pnum": 1
                 }
+                wrapMode: Text.Wrap
+                text: WallClock.date
             }
 
             Column {

@@ -34,7 +34,7 @@ use crate::control::{Control, State, Status};
 use crate::input::Gamepads;
 use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
-use crate::video::{Game, Kind, Picture, PictureSettings, Surround};
+use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Surround};
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
@@ -186,17 +186,24 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         fill_screen: cli.fill_screen,
     };
     let game = Game::new(Kind::of_system(&cli.system), timing.fps);
-    let display = wayland::Display::connect(&engine, core.pixel_format(), geometry, picture, game)
-        .map_err(|error| match error {
-            wayland::ConnectError::Wayland(error) => Failure {
-                status: Exit::WaylandLost.status(),
-                error,
-            },
-            wayland::ConnectError::Gpu(error) => Failure {
-                status: Exit::Gpu.status(),
-                error,
-            },
-        })?;
+    let display = wayland::Display::connect(
+        &engine,
+        core.pixel_format(),
+        geometry,
+        picture,
+        game,
+        Cache::new(cache_directory()),
+    )
+    .map_err(|error| match error {
+        wayland::ConnectError::Wayland(error) => Failure {
+            status: Exit::WaylandLost.status(),
+            error,
+        },
+        wayland::ConnectError::Gpu(error) => Failure {
+            status: Exit::Gpu.status(),
+            error,
+        },
+    })?;
     tracing::info!("window configured");
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
     tracing::info!("audio thread ready");
@@ -324,6 +331,18 @@ fn runtime_directory() -> anyhow::Result<PathBuf> {
         .filter(|d| !d.is_empty())
         .context("RUNTIME_DIRECTORY is not a directory list")?;
     Ok(PathBuf::from(first))
+}
+
+/// The engine's cache, if the unit has one: systemd sets `CACHE_DIRECTORY`
+/// from the unit's `CacheDirectory=`, the first entry when there are several.
+fn cache_directory() -> Option<PathBuf> {
+    let directories = std::env::var_os("CACHE_DIRECTORY")?;
+    let first = directories
+        .to_str()?
+        .split(':')
+        .next()
+        .filter(|d| !d.is_empty())?;
+    Some(PathBuf::from(first))
 }
 
 fn control_socket_path() -> anyhow::Result<PathBuf> {

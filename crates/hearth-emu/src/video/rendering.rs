@@ -82,6 +82,16 @@ impl Level {
             Level::Lightest => "lightest",
         }
     }
+
+    /// The level that [`Level::name`] gives `name` to.
+    pub fn named(name: &str) -> Option<Level> {
+        match name {
+            "reference" => Some(Level::Reference),
+            "fast" => Some(Level::Fast),
+            "lightest" => Some(Level::Lightest),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -310,6 +320,14 @@ mod tests {
         assert_eq!(television(at_fast(&panel)).scanlines, Scanlines::Crisp);
         panel.screen.panel = Panel::BuiltIn;
         assert_eq!(television(at_fast(&panel)).scanlines, Scanlines::Soft);
+    }
+
+    #[test]
+    fn a_level_is_found_by_its_name() {
+        for level in Level::ALL {
+            assert_eq!(Level::named(level.name()), Some(level));
+        }
+        assert_eq!(Level::named("full"), None);
     }
 
     #[test]

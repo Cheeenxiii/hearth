@@ -419,6 +419,7 @@ fn settle_with(headless: &Headless, kind: Kind) -> anyhow::Result<Settled> {
         },
         inputs: &inputs,
         frame_period: Duration::from_micros(16_667),
+        cache: &Cache::default(),
     };
     // SAFETY: the context is current and the objects are its own.
     unsafe {

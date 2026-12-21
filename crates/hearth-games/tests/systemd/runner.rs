@@ -19,15 +19,17 @@ use hearth_games::{
 };
 use zbus::{Connection, proxy};
 
-use crate::engine::{PAUSE_RECEIVED, REPORT};
+use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT};
 
 pub const ENGINE_ID: &str = "probe";
 
 /// Checks the probe engine reports besides one `hidden:<path>` per target.
-const PROBE_CHECKS: [&str; 5] = [
+const PROBE_CHECKS: [&str; 7] = [
     "no-ipv4",
     "no-ipv6",
     "save-dir-writable",
+    "cache-directory",
+    "cache-writable",
     "content-readable",
     "display-reachable",
 ];
@@ -55,13 +57,35 @@ impl Target {
     }
 }
 
+/// The cache root of the user manager: `$XDG_CACHE_HOME`, else `$HOME/.cache`.
+fn cache_root() -> PathBuf {
+    env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".cache"))
+}
+
+/// Directory of the engines' caches.
+fn engines_cache_dir() -> PathBuf {
+    cache_root().join("hearth/engines")
+}
+
+/// What `sandbox_targets` planted: files, and the directory of another engine's cache that
+/// holds one of them.
+struct Planted {
+    _files: Vec<tempfile::NamedTempFile>,
+    _other_engine_cache: tempfile::TempDir,
+}
+
 /// The targets present on this machine, and the files planted to serve as targets.
-fn sandbox_targets(
-    player_data: &Path,
-) -> anyhow::Result<(Vec<Target>, Vec<tempfile::NamedTempFile>)> {
+fn sandbox_targets(player_data: &Path) -> anyhow::Result<(Vec<Target>, Planted)> {
     let runtime_dir = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap_or_default());
     let home = PathBuf::from(env::var_os("HOME").unwrap_or_default());
-    let planted = vec![
+    fs::create_dir_all(engines_cache_dir())?;
+    let other_engine_cache = tempfile::Builder::new()
+        .prefix("hearth-games-planted-")
+        .tempdir_in(engines_cache_dir())?;
+    let files = vec![
         tempfile::Builder::new()
             .prefix("hearth-games-planted-")
             .tempfile_in(env::temp_dir())?,
@@ -75,6 +99,10 @@ fn sandbox_targets(
         tempfile::Builder::new()
             .prefix("hearth-games-planted-")
             .tempfile_in(player_data)?,
+        // Stands for another engine's cache.
+        tempfile::Builder::new()
+            .prefix("planted-")
+            .tempfile_in(other_engine_cache.path())?,
     ];
     // Another process's root directory is the way around mount namespaces: this one's,
     // and the user service manager's.
@@ -94,16 +122,16 @@ fn sandbox_targets(
         sockets.push(runtime_dir.join(display));
     }
     sockets.extend(roots.iter().map(|root| reroot(root, &bus)));
-    let mut files: Vec<PathBuf> = planted.iter().map(|file| file.path().to_owned()).collect();
+    let mut hidden: Vec<PathBuf> = files.iter().map(|file| file.path().to_owned()).collect();
     for root in &roots {
-        files.extend(planted.iter().map(|file| reroot(root, file.path())));
+        hidden.extend(files.iter().map(|file| reroot(root, file.path())));
     }
 
     let mut targets = Vec::new();
     for target in sockets
         .into_iter()
         .map(Target::Socket)
-        .chain(files.into_iter().map(Target::File))
+        .chain(hidden.into_iter().map(Target::File))
     {
         if target.reachable() {
             targets.push(target);
@@ -111,7 +139,13 @@ fn sandbox_targets(
             println!("target={} absent", target.path().display());
         }
     }
-    Ok((targets, planted))
+    Ok((
+        targets,
+        Planted {
+            _files: files,
+            _other_engine_cache: other_engine_cache,
+        },
+    ))
 }
 
 /// The main process of `user@<uid>.service`.
@@ -189,7 +223,7 @@ struct Run {
     game: GameId,
     /// What the probe engine must not reach.
     targets: Vec<Target>,
-    _planted: Vec<tempfile::NamedTempFile>,
+    _planted: Option<Planted>,
     save_dirs: HashMap<UnitName, PathBuf>,
     launches: usize,
     passed: usize,
@@ -252,9 +286,10 @@ impl Run {
         }
         let game = GameId::of_file(&content)?;
         let (targets, planted) = if probe_sandbox {
-            sandbox_targets(&player_data)?
+            let (targets, planted) = sandbox_targets(&player_data)?;
+            (targets, Some(planted))
         } else {
-            (Vec::new(), Vec::new())
+            (Vec::new(), None)
         };
         Ok(Self {
             games,
@@ -307,6 +342,8 @@ impl Run {
         }
         exec.extend(
             [
+                "--cache-dir",
+                &engines_cache_dir().join(ENGINE_ID).display().to_string(),
                 "--system",
                 "{system}",
                 "--save-dir",
@@ -557,7 +594,18 @@ impl Run {
         }
         .await;
         self.record("stop", stopped);
+        self.record("cache-on-host", self.cache_file_on_host());
         self.clean_up();
+    }
+
+    /// Checks that the file the probe wrote in `$CACHE_DIRECTORY` is in the engine's cache
+    /// directory of the host, which `CacheDirectory=` makes and the unit binds, and removes it.
+    fn cache_file_on_host(&self) -> Outcome {
+        let file = engines_cache_dir().join(ENGINE_ID).join(CACHE_FILE);
+        if !file.is_file() {
+            return Err(format!("{} is absent", file.display()));
+        }
+        fs::remove_file(&file).map_err(fail)
     }
 
     async fn uncooperative(&mut self) {

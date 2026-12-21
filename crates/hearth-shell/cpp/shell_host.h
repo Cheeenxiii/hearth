@@ -18,10 +18,10 @@ class ShellController;
 class ShellProtocol;
 
 // The Qt side of the shell: the hearth_shell_v1 connection, the home,
-// HOME menu and notice windows, keyboard input and the tick timer. It holds no
-// application state; it forwards events to the controller and carries out
-// the display effects the controller signals, once the controller has
-// returned from the input that caused them.
+// HOME menu and notice windows, keyboard input, the tick timer and the
+// watchdog timer. It holds no application state; it forwards events to the
+// controller and carries out the display effects the controller signals,
+// once the controller has returned from the input that caused them.
 class ShellHost : public QObject
 {
     Q_OBJECT
@@ -34,8 +34,11 @@ public:
     // platform is not Wayland or the compositor does not offer the global.
     bool bind();
     // Loads the views and gives their windows a role. The home window shows
-    // once the compositor names the primary output.
+    // once the compositor names the primary output; readiness is reported
+    // once its first frame is swapped.
     bool load();
+    // Pings the service manager's watchdog every intervalMs.
+    void startWatchdog(std::int32_t intervalMs);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -61,6 +64,7 @@ private:
     QQuickView m_menu;
     QQuickView m_notices;
     QTimer m_tick;
+    QTimer m_watchdog;
     QPointer<QScreen> m_primary;
     bool m_loaded = false;
     // As last requested; the windows stay until the panel is out and the

@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::fill::Fill;
-use super::original::{self, Original, Probe, Settled};
+use super::original::{self, Cache, Original, Probe, Settled};
 use super::rendering::{Inputs, Kind, Rendering, State};
 use crate::libretro::{Frame, PixelFormat};
 use crate::video::layout::{self, Rect};
@@ -291,6 +291,7 @@ impl Renderer {
         inputs: &Inputs,
         picture: original::Picture,
         frame_period: Duration,
+        cache: &Cache,
     ) -> anyhow::Result<State> {
         let frame = self.latest().context("the core has drawn no frame yet")?;
         // SAFETY: the context is current and the objects are its own.
@@ -300,6 +301,7 @@ impl Renderer {
             picture,
             inputs,
             frame_period,
+            cache,
         };
         let settled = original::settle(gl, self.format, kind, &probe);
         let state = settled.state();

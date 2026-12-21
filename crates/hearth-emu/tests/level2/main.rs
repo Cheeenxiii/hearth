@@ -654,6 +654,7 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
 
 /// A game of the NES, whose picture is shown at 5x vertically.
 const NES: &str = "nes";
+const MEGA_DRIVE: &str = "md";
 /// Columns of the red quadrant clear of the test core's markers, and as wide
 /// as a whole number of periods of any mask.
 const QUADRANT: std::ops::Range<u32> = 300..600;
@@ -761,6 +762,81 @@ fn settled_states(game: &harness::Game) -> anyhow::Result<Vec<Settled>> {
 fn shows_a_plain_picture(frame: &Frame) -> bool {
     let reds = red_by_row(frame);
     reds.iter().sum::<f32>() / reds.len() as f32 > 60.0 && !has_scanlines(frame)
+}
+
+/// The level that a television game settled at, and where it came from.
+fn television_level(game: &harness::Game) -> anyhow::Result<(String, String)> {
+    let log = game.log();
+    let line = log
+        .lines()
+        .find(|line| line.contains("television level"))
+        .with_context(|| format!("no level was logged; log:\n{log}"))?;
+    let get = |name| {
+        field(line, name)
+            .map(str::to_owned)
+            .with_context(|| format!("no field {name} in: {line}"))
+    };
+    Ok((get("level")?, get("source")?))
+}
+
+#[test]
+fn the_level_of_a_television_is_remembered_in_the_engine_s_cache() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let cache = tempfile::tempdir()?;
+    let options = ["--picture", "original"];
+
+    let entries = || -> anyhow::Result<usize> {
+        Ok(std::fs::read_dir(cache.path().join("original-screen"))?.count())
+    };
+
+    let first = session.launch_cached(NES, &options, cache.path())?;
+    first.connect()?;
+    let (level, source) = television_level(&first)?;
+    ensure!(source == "measurement", "log:\n{}", first.log());
+    ensure!(
+        entries()? == 1,
+        "the first run left no entry, perhaps because the GPU could not be timed; log:\n{}",
+        first.log()
+    );
+    drop(first);
+
+    let second = session.launch_cached(NES, &options, cache.path())?;
+    second.connect()?;
+    ensure!(
+        television_level(&second)? == (level, "memory".to_owned()),
+        "log:\n{}",
+        second.log()
+    );
+    ensure!(entries()? == 1, "the second run changed the entries");
+    drop(second);
+
+    // Another television system is another key, so it is measured.
+    let third = session.launch_cached(MEGA_DRIVE, &options, cache.path())?;
+    third.connect()?;
+    ensure!(
+        television_level(&third)?.1 == "measurement",
+        "log:\n{}",
+        third.log()
+    );
+    ensure!(entries()? == 2, "log:\n{}", third.log());
+    Ok(())
+}
+
+#[test]
+fn a_television_without_a_cache_is_measured_every_time() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    for _ in 0..2 {
+        let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
+        game.connect()?;
+        ensure!(
+            television_level(&game)?.1 == "measurement",
+            "log:\n{}",
+            game.log()
+        );
+    }
+    Ok(())
 }
 
 #[test]

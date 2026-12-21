@@ -7,6 +7,7 @@
 //! any other picture. Everything stays on the GPU.
 #![allow(unsafe_code)]
 
+mod cache;
 mod handheld;
 mod pass;
 mod settle;
@@ -17,6 +18,7 @@ use std::rc::Rc;
 
 use anyhow::Context as _;
 
+pub use self::cache::Cache;
 use self::handheld::Lcd;
 pub use self::pass::Image;
 use self::pass::{Filter, Format, Pass, Target, Wrap};

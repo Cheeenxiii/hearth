@@ -163,6 +163,8 @@ The shell drives game units through the `hearth-games` library.
      or until the shell leaves the bus;
    - `RuntimeDirectory=<unit name>` for the control socket and the empty
      `system` directory that cores are given as their firmware directory;
+   - `CacheDirectory=hearth/engines/<engine id>`, which systemd creates under
+     the user manager's cache root and names in `$CACHE_DIRECTORY`;
    - `Environment`: `WAYLAND_DISPLAY=<absolute path of the security context
      socket>`, `HEARTH_GAME=<game id>`, `HEARTH_ENGINE=<engine id>`;
    - the sandbox below.
@@ -203,6 +205,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/run` | empty (`TemporaryFileSystem=`), which hides the session and system buses and every system socket; only the entries listed under `$XDG_RUNTIME_DIR` are bound back in |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
+| `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/dri` and `/dev/input` (`BindPaths=` and `DeviceAllow=char-drm rw`, `char-input rw`; GPU and controller access from the sandbox unverified until level 3) |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |

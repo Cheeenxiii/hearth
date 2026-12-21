@@ -675,7 +675,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
 
     #[test]
     fn refuses_an_invalid_engine_id() {
-        for id in ["", "Emu", "a_b", "a.b", "a/b", "é"] {
+        for id in ["", "Emu", "a_b", "a.b", "a/b", "..", "é"] {
             assert_eq!(
                 Engine::parse(id, EXAMPLE),
                 Err(ManifestError::InvalidId(id.to_owned())),
