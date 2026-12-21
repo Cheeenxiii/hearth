@@ -13,7 +13,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `context`, `select` | | Reserved; no effect |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
-| `l2`, `r2` | L2, R2 | Previous, next letter or page in the library |
+| `l2`, `r2` | two glyphs, L2 and R2 | Previous, next letter or page in the library |
 | `guide` | ⌂ | HOME: opens the HOME menu ([experience](experience.md#the-home-menu)) |
 | `quick` | ··· | The same HOME menu (the Steam Deck's ··· button); no other meaning |
 
@@ -21,7 +21,7 @@ A press acts on press, except `guide`, which acts on release. Keyboard keys from
 
 ## Button glyphs
 
-Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. Until the shell knows the family ([open question 1](README.md#open-questions)), the generic set of Kenney Input Prompts is used. First boot names the confirm button by its glyph, never by a letter in text.
+Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. Until the shell knows the family ([open question 1](README.md#open-questions)), the generic set of Kenney Input Prompts is used. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action while nothing focused can perform it: a hint appears only when a focused target accepts that button.
 
 ## Focus
 
@@ -29,9 +29,9 @@ Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph compon
 - **Containers** (the recent row, the system row, a grid, a list, a dialog's buttons) remember their last focused child. Entering a container restores it; entering for the first time picks the child nearest to the element focus came from, along the axis of movement.
 - **No wrap-around.** At an edge the focused element nudges by `boundaryNudge` in the direction pressed and back (`durationFast`), and the boundary sound plays. A held direction stops at the edge without repeating the nudge.
 - **Grids** keep the column on up and down. Down from a column with no item in the last row goes to the last item.
-- **Lists** in panels move one row at a time; the list scrolls so the focused row keeps one row of context above and below it.
+- **Lists** in panels move one row at a time; the list scrolls by whole rows so the focused row keeps one row of context above and below it, and a panel header's opaque edge never cuts a row: the row above is fully inside the fade band or out of view.
 - **Stable focus.** When the focused element disappears (a game removed, a tab emptied), focus goes to the next element, otherwise to the previous one, otherwise to the container's parent.
-- **Modal layers** (panel, dialog) take focus on open and give it back, unchanged, on close.
+- **Modal layers** (panel, dialog) take focus on open and give it back, unchanged, on close. Only the top layer shows focus: a layer under a dialog draws its focused element in the unfocused style.
 - **Destructive choices** default to the safe button (Cancel).
 
 ## Navigation repeat
@@ -51,7 +51,7 @@ HOME opens the [HOME menu](experience.md#the-home-menu) on every screen, over pa
 | Confirm dialog over home | Cancel | HOME menu over the dialog |
 | Confirm dialog over the HOME menu | Back to the HOME menu | Resume the game, or close the menu when no game is in the foreground |
 | Launching, before the spinner | Nothing | Remembered: the HOME menu opens when the game maps |
-| Launching, spinner shown | Cancel the launch | Cancel the launch |
+| Launching, spinner shown (hint: B Cancel) | Cancel the launch | Cancel the launch |
 | Playing | Received by the game | HOME menu |
 | HOME menu | Close (resume the game when one is playing) | Close (same) |
 | Settings, content column | Navigation column | HOME menu |
