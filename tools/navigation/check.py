@@ -55,6 +55,7 @@ FIRST_INCOMPLETE = "first-incomplete-step:"
 FIXED = "fixed:"
 HINT_IN = {"header"}
 OVER = {"current", "home-menu-if-playing"}
+GAME_OPEN = {"game-open", "game-paused", "game-suspended", "other-game-suspended", "playing"}
 IMPLIES = {"drive-with-games": {"drive-mounted"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -492,8 +493,6 @@ def check_nodes(gr, err, opener):
             err.add(i, "home_hint without home_reason")
         if b == "previous-step" and gr.in_shell(i):
             err.add(i, "previous-step in the shell")
-        if n.get("ends_with_game") and (n["kind"] != "layer" or b != "pop"):
-            err.add(i, "ends_with_game on a node that is not a layer that B closes")
         if n.get("editing"):
             check_editing(gr, err, i)
         check_state_labels(gr, err, i)
@@ -506,6 +505,21 @@ def check_event_tables(gr, err):
         shared = set(g["phases"]) & set(h["phases"])
         if g["event"] == h["event"] and shared and compatible(g.get("when"), h.get("when")):
             err.add(f"global_event {g['event']}", "two tables share a phase under conditions that can both hold")
+
+
+def check_ends_with_game(gr, err):
+    """Invariant 11: `ends_with_game` is on exactly the layers that B closes and that open only under a condition on
+    an open game (GAME_OPEN)."""
+    conditions = {i: [] for i in gr.nodes}
+    for source in [*gr.events, *(a for i in gr.nodes for a in gr.actions(i))]:
+        if source.get("target") in conditions:
+            conditions[source["target"]].append({atom for atom, wanted in atoms(source.get("when")) if wanted})
+    for i, n in gr.nodes.items():
+        about_game = (n["kind"] == "layer" and n["back"] == "pop" and bool(conditions[i])
+                      and all(c & GAME_OPEN for c in conditions[i]))
+        if about_game != n.get("ends_with_game", False):
+            err.add(i, "ends_with_game " + ("missing: it opens only while a game is open" if about_game else
+                                            "on a node that is not a layer about the open game"))
 
 
 def check_overlay_targets(gr, err):
@@ -994,6 +1008,7 @@ def main():
         check_flows(gr, err)
         check_event_nodes(gr, err)
         check_event_tables(gr, err)
+        check_ends_with_game(gr, err)
         check_pop_to(gr, err, opener)
         check_reachability(gr, err)
         counts = check_back_chains(gr, err, opener, flow_opener)

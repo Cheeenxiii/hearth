@@ -153,11 +153,11 @@ A failure notice is shown only for an exit the shell did not request: a game the
 
 | Event | Text | Duration |
 |---|---|---|
-| Game crashed, or the shell lost it (the supervisor no longer follows it, or home came to the front unasked) and closed it | "<title> stopped unexpectedly, and your last save is safe" (a save is durable within 5 s of the game writing it, [ADR 0013](../adr/0013-game-saves.md)) | 6 s |
+| Game crashed, or the supervisor lost it | "<title> stopped unexpectedly, and your last save is safe" (a save is durable within 5 s of the game writing it, [ADR 0013](../adr/0013-game-saves.md)) | 6 s |
 | Display connection lost (status 6) | "<title> was closed when the display restarted, and its save was kept" | 6 s |
 | Save failed at the end of the game (status 7) | "<title> was closed because its progress couldn't be saved, perhaps because storage is full" | 6 s |
 | Content unreadable | "<title> can't be read and may be damaged" | 6 s |
-| Display failure, or the game's picture gone while it still runs and the shell closed it | "<title> couldn't display its picture" | 6 s |
+| Display failure, or the game's picture gone or behind home unasked, with its unit still running 5 s later: the shell closed it | "<title> couldn't display its picture" | 6 s |
 | Start failed | "<title> couldn't start" | 6 s |
 | Pause or resume failed: the game stopped answering and the shell closed it | "<title> stopped responding and was closed" | 6 s |
 | Close failed: the game is still open | "<title> couldn't be closed" | 6 s |
@@ -200,11 +200,11 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | Launching, with or without its spinner | game exited or failed to start | the screen that launched it, tile focused; then a [deferred](navigation.md#schema) HOME acts | notice |
 | Playing | HOME or `quick` | HOME menu, Resume focused | map menu; `Pause()`; `FreezeUnit` (after 2 s at most) |
 | Playing | game exited without a request | Home Recent, the stack cleared, no game suspended | notice when it is a failure |
-| Playing | pause or resume failed, picture gone while the unit runs, supervisor lost the game, or home in front unasked | as above | `show_home` unless home is in front; stop game; notice |
+| Playing | pause or resume failed, picture gone while the unit runs, supervisor lost the game, or home in front unasked | as above | `show_home` unless home is in front; stop the game, after 5 s when only its picture is gone; notice ([End of a game](navigation.md#end-of-a-game)) |
 | HOME menu, over a game, and dialogs over it | the game ends in one of the ways above | HOME menu over Home Recent, without the game's entries; the close and controller lost dialogs closed | as above |
-| Any place with a game suspended behind it | that game exits by itself, or fails | the same place, stable focus; the close and switch dialogs closed without acting ([End of a game](navigation.md#navigation-stack)) | stop game when it failed; notice when it is a failure |
-| Any place, after Close | the stop failed | the same place; the game stays suspended and first | notice |
-| Launching, after "Close and play" | the stop of the suspended game failed | the screen that launched it, tile focused | notice; nothing starts |
+| Any place with a game suspended behind it | that game exits by itself, or fails | the same place, stable focus; the close and switch dialogs closed without acting ([End of a game](navigation.md#end-of-a-game)) | stop game when it failed; notice when it is a failure |
+| Any place, after Close on a suspended game | the stop failed | the same place; the game stays suspended and first | notice |
+| Launching, after "Close and play" | the stop of the suspended game failed | the screen that launched it, tile focused; then a [deferred](navigation.md#schema) HOME acts | notice; nothing starts |
 | HOME menu, over a game | Resume, B, HOME, `quick` | Playing | thaw, `Resume()`, unmap menu after the slide |
 | HOME menu | Home, over any screen but Home (`Home Recent`), whichever row is focused | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `show_home`; on `foreground`: unmap menu |
 | HOME menu, over another screen | Resume | Playing | `show_game`; on `foreground`: thaw, `Resume()`, unmap menu |

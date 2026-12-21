@@ -80,7 +80,7 @@ effect = "a suspended game exits by itself, or fails and the shell stops it: it 
 [[global_event]]
 event = "stop-failed"
 phases = ["shell"]
-effect = "a game that the shell stopped is still open: nothing moves, the game stays suspended; notice"
+effect = "a suspended game that the player closed is still open: nothing moves, it stays suspended; notice"
 
 [[global_event]]
 event = "battery-critical"
@@ -692,7 +692,7 @@ clears_stack = true
 [[node.action]]
 button = "event:game-failed"
 target = "Home Recent"
-effect = "the game cannot go on, though its unit may still run: a pause or resume failed, its picture is gone, the supervisor lost it, or home came to the front unasked. The shell stops the unit; notice"
+effect = "the game cannot go on, though its unit may still run: a pause or resume failed, its picture is gone, the supervisor lost it, or home came to the front unasked. The shell makes sure that the unit ends; notice"
 hint = ""
 clears_stack = true
 

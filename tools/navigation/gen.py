@@ -166,7 +166,7 @@ EVENTS = [
                 effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
                        "the place on screen stays, and a failure shows its notice"),
     GlobalEvent("stop-failed", [SHELL],
-                effect="a game that the shell stopped is still open: nothing moves, the game stays suspended; notice"),
+                effect="a suspended game that the player closed is still open: nothing moves, it stays suspended; notice"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
@@ -330,7 +330,7 @@ HOME = [
                     event("game-failed", ROOT, clears_stack=True,
                           effect="the game cannot go on, though its unit may still run: a pause or resume failed, its "
                                  "picture is gone, the supervisor lost it, or home came to the front unasked. The "
-                                 "shell stops the unit; notice")]),
+                                 "shell makes sure that the unit ends; notice")]),
     layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:entry:Resume|row:Volume", "opener", home="close",
           phase=SETUP, back_hint="Close",
           actions=[*held(
