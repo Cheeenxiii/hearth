@@ -4,15 +4,17 @@
 //! known within seconds of the drive being mounted. Titles of raw files are cleaned file
 //! names; a package gives its own. A candidate whose file name and size match the source
 //! of a game installed earlier is marked as already on the console (a heuristic: the copy
-//! decides by game id).
+//! decides by game id). Covers are found by name, as [`crate::cover`] describes, and read
+//! only when shown.
 
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use hearth_games::SystemId;
-use tracing::warn;
+use tracing::{debug, warn};
 
+use crate::cover::{Cover, CoverAt, Images};
 use crate::format::{self, GameFormat, PACKAGE_EXTENSION, ZIP_EXTENSION};
 use crate::interrupt::Interrupt;
 use crate::library::{Library, Result};
@@ -29,6 +31,7 @@ pub struct Candidate {
     size: u64,
     already_on_console: bool,
     pub(crate) source: Source,
+    pub(crate) cover: Option<Cover>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -84,6 +87,19 @@ impl Candidate {
     /// A game of the same file name and size is installed.
     pub fn already_on_console(&self) -> bool {
         self.already_on_console
+    }
+
+    /// The game's cover, PNG or JPEG: the cover of its package, or the image beside it
+    /// with the same name. `None` when there is none or it cannot be shown. Reads the
+    /// drive: call it off the UI thread.
+    pub fn read_cover(&self) -> Option<Vec<u8>> {
+        let cover = self.cover.as_ref()?;
+        cover
+            .read(self.path(), None)
+            .inspect_err(
+                |error| debug!(path = %self.path().display(), %error, "cannot read a cover"),
+            )
+            .ok()
     }
 
     pub fn file_name(&self) -> FileName {
@@ -176,9 +192,10 @@ impl DriveContents {
 
 impl Library {
     /// Lists the games on the drive mounted at `drive` that `systems` run, calling
-    /// `checked` with the number of files examined so far. `None` when `interrupt` was
-    /// set. Fails only when the drive's root cannot be read; unreadable folders below it
-    /// are logged and skipped. Blocks on the drive: call it off the UI thread.
+    /// `checked` with the number of game files, packages and ZIP archives examined so
+    /// far. `None` when `interrupt` was set. Fails only when the drive's root cannot be
+    /// read; unreadable folders below it are logged and skipped. Blocks on the drive: call
+    /// it off the UI thread.
     pub fn scan(
         &self,
         drive: &Path,
@@ -200,6 +217,10 @@ impl Library {
                 }
             };
             root = false;
+            // The whole folder is listed first, so that a game file finds the image
+            // beside it wherever the folder lists it.
+            let mut images = Images::default();
+            let mut found = Vec::new();
             for entry in entries {
                 if interrupt.get().is_some() {
                     return Ok(None);
@@ -211,7 +232,8 @@ impl Library {
                         continue;
                     }
                 };
-                if format::is_system_entry(&entry.file_name().to_string_lossy()) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if format::is_system_entry(&name) {
                     continue;
                 }
                 let Ok(kind) = entry.file_type() else {
@@ -220,13 +242,25 @@ impl Library {
                 if kind.is_dir() && depth < MAX_DEPTH {
                     pending.push((entry.path(), depth + 1));
                 } else if kind.is_file() {
-                    files += 1;
-                    examine(&entry.path(), systems, &mut contents);
-                    checked(files);
+                    images.add(&name, entry.path());
+                    if may_hold_games(&name) {
+                        found.push(entry.path());
+                    }
                 }
+            }
+            for path in found {
+                if interrupt.get().is_some() {
+                    return Ok(None);
+                }
+                files += 1;
+                examine(&path, systems, &images, &mut contents);
+                checked(files);
             }
         }
 
+        // Of files with the same name and size, listed once, one with an image beside it
+        // is kept.
+        contents.games.sort_by_key(|game| game.cover.is_none());
         let mut seen = HashSet::new();
         contents.games.retain(|game| seen.insert(game.source_key()));
         for game in &mut contents.games {
@@ -240,12 +274,31 @@ impl Library {
     }
 }
 
-/// Adds what the file at `path` holds to `contents`.
-fn examine(path: &Path, systems: &[SystemId], contents: &mut DriveContents) {
+/// Whether a file of this name is a game file, a package or a ZIP archive.
+fn may_hold_games(name: &str) -> bool {
+    format::game_format(name).is_some()
+        || matches!(
+            format::extension_of(name).as_deref(),
+            Some(PACKAGE_EXTENSION | ZIP_EXTENSION)
+        )
+}
+
+/// Adds what the file at `path` holds to `contents`. `images` are those of its folder.
+fn examine(
+    path: &Path,
+    systems: &[SystemId],
+    images: &Images<PathBuf>,
+    contents: &mut DriveContents,
+) {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let beside = images.beside(&name).map(|(path, art)| Cover {
+        at: CoverAt::File(path.clone()),
+        art,
+        declared: false,
+    });
     let refuse = |contents: &mut DriveContents, reason: Reason| {
         contents.refused.push(NotImported {
             file: FileName::of(path),
@@ -266,6 +319,7 @@ fn examine(path: &Path, systems: &[SystemId], contents: &mut DriveContents) {
                     path: path.to_owned(),
                     format,
                 },
+                cover: beside,
             }),
             Err(_) => refuse(contents, Reason::Unreadable),
         }
@@ -293,6 +347,7 @@ fn examine(path: &Path, systems: &[SystemId], contents: &mut DriveContents) {
                 title: package.title.clone(),
                 size: package.game.size,
                 already_on_console: false,
+                cover: package.cover.clone().or(beside),
                 source: Source::Package {
                     path: path.to_owned(),
                     file_size,
@@ -303,11 +358,15 @@ fn examine(path: &Path, systems: &[SystemId], contents: &mut DriveContents) {
         }
         return;
     }
-    for entry in package::games(&mut archive, systems) {
+    // The image beside an archive is the cover of the one game it holds.
+    let games = package::games(&mut archive, systems);
+    let alone = games.len() == 1;
+    for (entry, cover) in games {
         contents.games.push(Candidate {
             title: title::clean(format::stem(&entry.name)),
             size: entry.size,
             already_on_console: false,
+            cover: cover.or_else(|| beside.clone().filter(|_| alone)),
             source: Source::ZipEntry {
                 path: path.to_owned(),
                 entry,
