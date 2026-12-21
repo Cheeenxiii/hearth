@@ -1,6 +1,6 @@
 """Check docs/design/navigation.toml against the schema and invariants of navigation.md#navigation-graph.
 
-    python3 -B tools/navigation/check.py docs/design/navigation.toml
+    python3 -B tools/navigation/check.py docs/design/navigation.toml [--doc docs/design/navigation.md]
 
 The sets below are those of navigation.md#schema: a change to one is a change to both. The
 invariants are numbered as in navigation.md#invariants. Exits with status 1 on any error.
@@ -18,17 +18,17 @@ TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing", "home_hint_node"}
 META_ID_LISTS = {"writes"}
 META = {"version", "sections"} | META_IDS | META_ID_LISTS
-VERSION = 9
+VERSION = 10
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
-        "back_none_when", "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint",
+        "input_held_when", "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint",
         "editing", "ended_by_events", "admits", "action"}
 NODE_REQUIRED = {"id", "kind", "spec", "entry", "back", "home"}
 OVERLAY = {"id", "kind", "template", "phase", "trigger", "event", "spec", "entry", "action"}
 OVERLAY_REQUIRED = {"id", "kind", "spec", "entry", "trigger", "event"}
 ENTRY = {"fresh", "return"}
-ACTION = {"button", "on", "when", "target", "effect", "hint", "hint_in", "clears_stack", "closes_layers"}
+ACTION = {"button", "on", "when", "target", "effect", "request", "hint", "hint_in", "clears_stack", "closes_layers"}
 ACTION_REQUIRED = {"button", "hint"}
 
 KIND = {"screen", "layer", "step", "overlay"}
@@ -38,6 +38,7 @@ EVENT_PHASES = {"shell", "first-boot", "installer"}
 TRIGGER = {"action", "event"}
 FRESH = {"first", "current-value", "safe-choice", "primary-action", "none"}
 RETURN = {"opener", "current-value", "stable-id", "fresh", "none"}
+REQUEST = {"sleep", "power-off", "restart", "reset"}
 BACK = {"pop", "previous-step", "flow-opener", "none"}
 HOME = {"menu", "close", "close-all", "replace", "deferred", "none"}
 HOME_ELSE = {"menu"}
@@ -48,6 +49,7 @@ ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
 ROW_FAMILIES = {"controller", "drive", "game", "save", "language", "region", "city", "component", "size", "output",
                 "device-with-display", "keyboard", "gamepad", "audio-device"}
 LABEL = re.compile(r"^[A-Z]")
+PENDING = "request-pending"
 TARGET_KEYWORDS = {"pop", "previous-step", "flow-opener", "pop-layers"}
 FIRST_INCOMPLETE = "first-incomplete-step:"
 FIXED = "fixed:"
@@ -138,12 +140,14 @@ def is_return_time(a):
 
 def back_exceptions(nodes):
     """The nodes whose B does nothing, always or under a condition (navigation.md#exceptions-to-b)."""
-    return {i for i, n in nodes.items() if n.get("back") == "none" or "back_none_when" in n}
+    return {i for i, n in nodes.items() if n.get("back") == "none" or "input_held_when" in n}
 
 
 def home_exceptions(nodes):
-    """The nodes where HOME does nothing or acts later (navigation.md#exceptions-to-home)."""
-    return {i for i, n in nodes.items() if n.get("home") in ("none", "deferred")}
+    """The nodes where HOME does not simply open the HOME menu: it does nothing, acts later, closes the node
+    first, or is held (navigation.md#exceptions-to-home)."""
+    return {i for i, n in nodes.items()
+            if n.get("home") in ("none", "deferred", "close-all", "replace") or "input_held_when" in n}
 
 
 # ---- schema: keys, required keys and values (invariants 9 and 13)
@@ -185,16 +189,16 @@ def check_keys(err, where, table, allowed, required):
 
 
 def check_types(err, where, table):
-    """Invariant 13: each key has its type, a boolean is not a number, and no string is empty but a `hint`,
-    where the empty string means no hint. True when all keys have their type."""
+    """Invariant 13: each key has its type, a boolean is not a number, no list is empty, and no string is empty
+    but a `hint`, where the empty string means no hint. True when all keys have their type."""
     ok = True
     for k, v in table.items():
         kind = TYPES.get(k, "a string")
         if not IS[kind](v):
             err.add(where, f"{k} = {v!r} is not {kind}")
             ok = False
-        elif k != "hint" and (v == "" or (type(v) is list and "" in v)):
-            err.add(where, f"{k} is or holds an empty string")
+        elif v == [] or (k != "hint" and (v == "" or (type(v) is list and "" in v))):
+            err.add(where, f"{k} is empty or holds an empty string")
     return ok
 
 
@@ -247,7 +251,7 @@ def check_node_schema(err, n):
             err.add(i, f"undocumented value entry.fresh = {fresh!r}")
         check_enum(err, i, "entry.return", entry.get("return"), RETURN)
     check_enum(err, i, "back", n.get("back"), BACK)
-    check_when(err, i, n.get("back_none_when"))
+    check_when(err, i, n.get("input_held_when"))
     check_enum(err, i, "home", n.get("home"), HOME)
     check_enum(err, i, "home_else", n.get("home_else"), HOME_ELSE)
     if n.get("step", 1) < 1:
@@ -271,6 +275,7 @@ def check_node_schema(err, n):
             err.add(where, f"undocumented value on = {a['on']!r}")
         check_when(err, where, a.get("when"))
         check_enum(err, where, "hint_in", a.get("hint_in"), HINT_IN)
+        check_enum(err, where, "request", a.get("request"), REQUEST)
 
 
 def check_ids(d, err):
@@ -419,8 +424,9 @@ def check_nodes(gr, err, opener):
         for e in n.get("admits", []):
             if e not in opening:
                 err.add(i, f"admits {e!r}, which is no global event that opens a layer or a screen")
-        if n["kind"] == "step" and n["entry"]["return"] not in ("opener", "current-value"):
-            err.add(i, "a flow state returns to its opener or, single-choice, to its current value")
+        if n["kind"] == "step" and (n["entry"]["return"] == "current-value") != (
+                n["entry"]["fresh"] == "current-value"):
+            err.add(i, "a flow state returns to its current value exactly when it is single-choice")
         if (n["kind"] == "step") != bool(n.get("flow")):
             err.add(i, "kind = step and flow go together")
         if "step" in n and not n.get("flow"):
@@ -432,10 +438,10 @@ def check_nodes(gr, err, opener):
             check_overlay(gr, err, i)
             continue
         b, h = n["back"], n["home"]
-        if (b == "none" or "back_none_when" in n) and not n.get("back_reason"):
-            err.add(i, "back = none or back_none_when without back_reason")
-        if b == "none" and "back_none_when" in n:
-            err.add(i, "back_none_when on a node whose back is none")
+        if b == "none" and not n.get("back_reason"):
+            err.add(i, "back = none without back_reason")
+        if any("request" in a for a in gr.actions(i)) != (n.get("input_held_when") == PENDING):
+            err.add(i, f"a power request and input_held_when = {PENDING!r} go together")
         if b in ("flow-opener", "previous-step") and not n.get("flow"):
             err.add(i, f"back = {b} outside a flow")
         if h in ("none", "deferred") and not n.get("home_reason"):
@@ -868,8 +874,7 @@ def check_families(gr, err, md):
 def check_exception_tables(gr, err, md):
     """Invariant 12: the exceptions tables of navigation.md name exactly the exceptions of the graph."""
     N = gr.nodes
-    other_home = {i for i, n in N.items() if n.get("home") in ("close-all", "replace")}
-    wanted = {"Exceptions to B": back_exceptions(N), "Exceptions to HOME": home_exceptions(N) | other_home}
+    wanted = {"Exceptions to B": back_exceptions(N), "Exceptions to HOME": home_exceptions(N)}
     for title, want in wanted.items():
         section = re.search(r"^### " + re.escape(title) + r"\n(.*?)(?=^#)", md, re.S | re.M)
         if not section:
@@ -888,7 +893,11 @@ def check_exception_tables(gr, err, md):
 def main():
     parser = argparse.ArgumentParser(description="Check the navigation graph.")
     parser.add_argument("graph", type=Path, help="the navigation.toml to check")
-    path = parser.parse_args().graph
+    parser.add_argument("--doc", type=Path, help="navigation.md, for its tables (default: beside the graph)")
+    args = parser.parse_args()
+    path, doc = args.graph, args.doc or args.graph.with_name("navigation.md")
+    if not doc.is_file():
+        sys.exit(f"{doc}: no such file; name navigation.md with --doc")
     with path.open("rb") as f:
         d = tomllib.load(f)
     err = Errors()
@@ -900,7 +909,7 @@ def main():
         check_ids(d, err)
     if not err:
         gr = Graph(d)
-        md = (path.parent / "navigation.md").read_text(encoding="utf-8")
+        md = doc.read_text(encoding="utf-8")
         opener, flow_opener = openers(gr)
         check_nodes(gr, err, opener)
         check_families(gr, err, md)

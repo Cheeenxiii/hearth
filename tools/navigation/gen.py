@@ -8,7 +8,7 @@ layer. Edit it here, then regenerate and check:
 """
 
 import argparse
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from check import VERSION
 
@@ -23,9 +23,6 @@ WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 SECTIONS = ["Display", "Sound", "Controllers", "Games", "Storage", "Language and region", "System"]
 PENDING = "request-pending"
-WAITING = {"back_none_when": PENDING,
-           "back_reason": "Until logind answers, a request sent cannot be withdrawn: the dialog waits, its choices "
-                          "greyed."}
 
 
 @dataclass
@@ -35,6 +32,7 @@ class Action:
     when: str | None = None
     target: str | None = None
     effect: str | None = None
+    request: str | None = None
     hint: str = ""
     hint_in: str | None = None
     clears_stack: bool = False
@@ -66,7 +64,7 @@ class Node:
     flow: str | None = None
     step: int | None = None
     event: str | None = None
-    back_none_when: str | None = None
+    input_held_when: str | None = None
     back_reason: str | None = None
     back_hint: str | None = None
     back_inner: str | None = None
@@ -77,6 +75,24 @@ class Node:
     ended_by_events: bool = False
     admits: list[str] | None = None
     actions: list[Action] = field(default_factory=list)
+
+    def __post_init__(self):
+        if any(a.request for a in self.actions):
+            self.input_held_when = PENDING
+            self.actions = while_pending(self.actions)
+
+
+def while_pending(actions):
+    """Each A choice acts only while no power request waits for logind's answer; while one does, it is greyed.
+    A choice that is already greyed for a write in progress stays as it is."""
+    out = []
+    for a in actions:
+        if a.button != "A" or "write-in-progress" in (a.when or "").split(", "):
+            out.append(a)
+            continue
+        out += [replace(a, when=", ".join(filter(None, [a.when, "not " + PENDING]))),
+                Action("A", a.on, ", ".join(filter(None, [a.when, PENDING])), hint=a.hint, effect=WAIT_NOTICE)]
+    return out
 
 
 def accept(on, hint, target=None, **kw):
@@ -99,21 +115,10 @@ def layer(id, template, spec, fresh="first", ret="stable-id", **kw):
     return Node(id, "layer", template, spec, fresh, ret, **kw)
 
 
-def cancel(waits=False):
-    """The Cancel button of a dialog; greyed while a power request of the dialog waits for logind's answer."""
-    if not waits:
-        return [accept("button:Cancel", "Cancel", "pop")]
-    return [accept("button:Cancel", "Cancel", "pop", when="not " + PENDING),
-            accept("button:Cancel", "Cancel", when=PENDING, effect=WAIT_NOTICE)]
-
-
-def dialog(id, spec, *actions, waits=False, **kw):
-    """A T6 dialog that focuses its safe choice and closes with Cancel or B. A dialog that makes a power request
-    waits for logind's answer with Cancel greyed and B doing nothing."""
+def dialog(id, spec, *actions, **kw):
+    """A T6 dialog that focuses its safe choice and closes with Cancel or B."""
     kw.setdefault("back_hint", "Cancel")
-    if waits:
-        kw.update(WAITING)
-    return layer(id, "T6", spec, "safe-choice", actions=[*actions, *cancel(waits)], **kw)
+    return layer(id, "T6", spec, "safe-choice", actions=[*actions, accept("button:Cancel", "Cancel", "pop")], **kw)
 
 
 def toggle(on_hint, off_hint, **kw):
@@ -127,11 +132,11 @@ def text_page_keys(**kw):
             press("L2", "Page", effect="previous page", **kw), press("R2", "Page", effect="next page", **kw)]
 
 
-def request(on, hint, what, refused, when=None):
-    """A power request to logind: logind's prepare-for-sleep or prepare-for-shutdown event shows the result, and
-    a refusal leaves the node as it is."""
-    return [accept(on, hint, when=when, effect="request " + what),
-            event("request-refused", effect=refused)]
+def request(on, hint, kind, when=None, effect=None):
+    """A power request to logind (`sleep`, `power-off`, `restart` or `reset`): logind's prepare-for-sleep or
+    prepare-for-shutdown event shows the result. The node that sends it holds B and HOME, and greys its
+    choices, until logind answers."""
+    return accept(on, hint, when=when, request=kind, effect=effect or "request " + kind.replace("-", " "))
 
 
 def letter_jump(**kw):
@@ -198,15 +203,14 @@ BOOT = [
            phase="failure", event="shell-start-limit",
            back_reason="The recovery client has no previous place.",
            home_reason="The recovery client has no HOME menu.",
-           actions=[*request("row:Restart", "Choose", "restart", "the screen stays"),
+           actions=[request("row:Restart", "Choose", "restart"), event("request-refused", effect="the screen stays"),
                     accept("row:Factory reset", "Choose", "Failure (confirm)"),
                     event("prepare-for-shutdown", SHUTTING_DOWN,
                           effect="no global event applies in the failure phase: the recovery client follows logind")]),
     Node("Failure (confirm)", "layer", "recovery", "lifecycle.md#unrecoverable-failure", "safe-choice", "none",
          home="none", phase="failure", back_hint="Cancel", home_reason="The recovery client has no HOME menu.",
-         actions=[*request("button:Erase", "Erase", "the factory reset", "the dialog stays", when="not " + PENDING),
-                  accept("button:Erase", "Erase", when=PENDING, effect=WAIT_NOTICE), *cancel(waits=True)],
-         **WAITING),
+         actions=[request("button:Erase", "Erase", "reset", effect="request the factory reset"),
+                  event("request-refused", effect="the dialog stays"), accept("button:Cancel", "Cancel", "pop")]),
     screen(SHUTTING_DOWN, "boot", "lifecycle.md#power-off-and-restart", "none", "none", back="none", home="none",
            phase="shutdown", event="prepare-for-shutdown",
            back_reason="No effect once the sequence has started.",
@@ -309,16 +313,11 @@ HOME = [
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
                          effect="change the brightness in 5 % steps")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
-          actions=[accept("row:Sleep", "Choose", when=f"sleep-available, not write-in-progress, not {PENDING}",
-                          effect=REQUEST_SLEEP),
-                   accept("row:Restart", "Choose", when=f"not write-in-progress, not {PENDING}",
-                          effect="request restart"),
-                   accept("row:Restart", "Choose", when=f"write-in-progress, not {PENDING}", effect=WAIT_NOTICE),
-                   accept("row:Power off", "Choose", when=f"not write-in-progress, not {PENDING}",
-                          effect="request power off"),
-                   accept("row", "Choose", when=PENDING, effect=WAIT_NOTICE),
-                   event("request-refused", effect="the matching notice; the menu stays")],
-          **WAITING),
+          actions=[request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
+                   request("row:Restart", "Choose", "restart", "not write-in-progress"),
+                   accept("row:Restart", "Choose", when="write-in-progress", effect=WAIT_NOTICE),
+                   request("row:Power off", "Choose", "power-off", "not write-in-progress"),
+                   event("request-refused", effect="the matching notice; the menu stays")]),
     screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", phase="sleep",
            event="prepare-for-sleep",
            back_reason="Any input wakes the console and is swallowed.",
@@ -438,9 +437,10 @@ SETTINGS = [
          accept("button:Back", "Back", "pop"),
          template="T4", fresh="safe-choice"),
     dialog("Factory reset (confirm)", "lifecycle.md#factory-reset",
-           *request("button:Erase", "Erase", "the factory reset, a write in progress until logind restarts",
-                    "notice The console couldn't be reset; the dialog stays", when="not write-in-progress"),
-           accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE), waits=True),
+           request("button:Erase", "Erase", "reset", "not write-in-progress",
+                   "request the factory reset, a write in progress until logind restarts"),
+           event("request-refused", effect="notice The console couldn't be reset; the dialog stays"),
+           accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE)),
 ]
 
 HELP = accept("button:How to prepare the drive", "Open", "Import help")
@@ -527,7 +527,8 @@ FIRST_BOOT_FLOW = [
 ]
 
 CHARGER_NOTICE = "notice Connect the charger to install"
-POWER_OFF = request("button:Power off", "Power off", "power off", "notice The console couldn't power off")
+POWER_OFF = [request("button:Power off", "Power off", "power-off"),
+             event("request-refused", effect="notice The console couldn't power off")]
 
 
 def installer_step(name, step, fresh, *actions, ret="opener", back="previous-step", **kw):
@@ -578,8 +579,8 @@ UPDATE_FLOW = [
                  event("update-stopped", "Update (stopped)", effect="a verification or write error"),
                  event("drive-removed", "Update (stopped)")),
     update_state("ready", "primary-action",
-                 *request("button:Restart", "Restart", "restart", "notice The console couldn't restart",
-                          when="not write-in-progress"),
+                 request("button:Restart", "Restart", "restart", "not write-in-progress"),
+                 event("request-refused", effect="notice The console couldn't restart"),
                  accept("button:Restart", "Restart", when="write-in-progress", effect=WAIT_NOTICE),
                  LATER, back_hint="Later"),
     update_state("stopped", "primary-action",
@@ -612,10 +613,8 @@ SYSTEM_LAYERS = [
                    event("controller-reconnected", "pop", effect="the HOME menu stays, focus as it was; notice")]),
     layer("Battery critical", "T6", "feedback.md#critical-battery", "safe-choice", home="close-all", home_else="menu",
           phase=SETUP, event="battery-critical", back_hint="Close",
-          actions=[accept("button:Sleep", "Sleep", when="sleep-available, not write-in-progress",
-                          effect=REQUEST_SLEEP),
-                   accept("button:Power off", "Power off", when="not sleep-available, not write-in-progress",
-                          effect="request power off"),
+          actions=[request("button:Sleep", "Sleep", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
+                   request("button:Power off", "Power off", "power-off", "not sleep-available, not write-in-progress"),
                    accept("button:Keep playing", "Keep playing", PLAYING, when="game-paused, not write-in-progress",
                           closes_layers=True),
                    accept("button:Close", "Close", "pop", when="not game-paused, not write-in-progress"),
@@ -661,7 +660,7 @@ def table(name, pairs):
 def action_lines(a):
     return table("[[node.action]]", [
         ("button", a.button), ("on", a.on), ("when", a.when), ("target", a.target), ("effect", a.effect),
-        ("hint", a.hint), ("hint_in", a.hint_in), ("clears_stack", a.clears_stack),
+        ("request", a.request), ("hint", a.hint), ("hint_in", a.hint_in), ("clears_stack", a.clears_stack),
         ("closes_layers", a.closes_layers)])
 
 
@@ -669,7 +668,7 @@ def node_lines(n):
     lines = table("[[node]]", [
         ("id", n.id), ("kind", n.kind), ("template", n.template), ("phase", n.phase), ("flow", n.flow),
         ("step", n.step), ("trigger", "event" if n.event else None), ("event", n.event), ("spec", n.spec),
-        ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back), ("back_none_when", n.back_none_when),
+        ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back), ("input_held_when", n.input_held_when),
         ("back_reason", n.back_reason), ("back_hint", n.back_hint), ("back_inner", n.back_inner), ("home", n.home),
         ("home_else", n.home_else), ("home_reason", n.home_reason), ("home_hint", n.home_hint),
         ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("admits", n.admits)])
