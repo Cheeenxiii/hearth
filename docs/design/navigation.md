@@ -101,7 +101,7 @@ The console documentation says little about focus on entry. Every row marked "un
 - **No wrap.** Nothing wraps: lists, grids, rows and tabs stop at their edges. At an edge the focused element nudges by `boundaryNudge` in the direction pressed and back (`durationFast`), and the boundary sound plays. A held direction stops at the edge without repeating the nudge.
 - **Grids** keep the column on up and down. Down from a column that has no item in the last row goes to the last item.
 - **Lists** move one row at a time. The list scrolls by whole rows so the focused row keeps one row of context above and below it, and a panel header's opaque edge never cuts a row: the row above is fully inside the fade band or out of view. The viewport follows focus, and focus never moves off screen.
-- **Leaving a secondary container.** B in a secondary container moves focus to its primary container before B leaves the screen: from the Home system row to the recent row, from the Settings content column to the navigation column. Left does the same in the Settings content column of a section, except on a row whose value left adjusts. On a Settings page opened from a row (depth 2 or more) left does nothing, with boundary feedback: only B goes up. In the Settings navigation column, A does what right does: it enters the content column, only when the section has a focusable row (`section-has-focusable-row`), so the hint shows only when A acts ([Settings](content.md#settings)).
+- **Leaving a secondary container.** B in a secondary container moves focus to its primary container before B leaves the screen: from the Home system row to the recent row, from the Settings content column to the navigation column. Left does the same in the Settings content column of a section, except on a row whose value left adjusts. On a Settings page opened from a row (depth 2 or more) left does nothing, with boundary feedback: only B goes up. In the Settings navigation column, A does what right does: it enters the content column, only when the section has a focusable row (`section-has-focusable-row`), so the hint shows only when A acts ([Settings](content.md#settings)). When the guard fails, A plays the boundary sound with no nudge.
 - **Single-choice pages.** A applies the choice and closes the page; the row that opened it shows the new value. The first boot's list steps advance instead ([lifecycle.md](lifecycle.md#first-boot)).
 - **Read-only lists.** A list longer than the screen in which nothing is focusable (the "Not imported" section of Import's Done) scrolls like a text page: up and down by line, L2 and R2 by page.
 - **Editing.** Editing a field (the date and time fields) is a state of its own: up and down change the field, left and right move between fields, A keeps the new value and B restores the previous one; both end editing. HOME and any system event that opens a layer or a screen also end it and keep the previous value: the field returns to rest, focused, and the HOME menu or the event's node opens over the page (`home = "replace"`, `ended_by_events`). An event that shows an overlay (a notice, the level indicator) ends nothing: editing goes on.
@@ -220,7 +220,7 @@ A file has one `[meta]` table, any number of `[[global_event]]` tables and any n
 
 | Key | Content |
 |---|---|
-| `version` | The schema version: `11` |
+| `version` | The schema version: `12` |
 | `root` | Id of the root node (Home) |
 | `start` | Id of the node the system starts in (Boot) |
 | `home_menu` | Id of the HOME menu node |
@@ -313,7 +313,8 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `section-has-focusable-row` | The focused section of the Settings navigation column has a focusable row |
 | `drive-mounted` | A USB drive is mounted (udisks2) |
 | `no-internal-drive` | No internal drive is large enough to install on |
-| `drive-with-games` | A connected USB drive holds games to import |
+| `drive-with-games` | A connected USB drive holds games to import; it implies `drive-mounted` |
+| `read-drive` | The drive that a drive-removed event removes is the one that the node's state reads (the drive scanned, copied from or updated from) |
 | `copy-running` | An import is copying |
 | `selection-fits` | The games selected for import fit in the free space |
 | `update-running` | An update is being applied |

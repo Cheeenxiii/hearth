@@ -118,7 +118,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
 From the HOME menu (Close game) or the game options panel on the suspended tile:
 
 1. Confirm dialog: art, "Close <title>?", "Progress since the game's last save will be lost.", buttons Cancel (focused) and Close.
-2. Close: from the HOME menu, the shell first sends `show_home` if the game is in the foreground, and unmaps the menu on the `foreground` event; then it stops the game. Home's recent row shows with its first tile focused ([navigation.md](navigation.md#focus-on-entry)). When the game was not in the foreground, the screen under the menu stays. From the game options panel, the screen under the panel stays.
+2. Close: from the HOME menu, the shell first sends `show_home` if the game is in the foreground, and unmaps the menu on the `foreground` event; then it stops the game. Home's recent row shows with its first tile focused ([navigation.md](navigation.md#focus-on-entry)). When the game was not in the foreground, the screen under the menu stays. From the game options panel, the screen under the panel stays. On "Close failed: the game is still open" ([notices](#notices)) the dialog closes as for a success, and the game stays suspended and first.
 
 ### Switch games
 
@@ -205,6 +205,7 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | HOME menu, over another screen | B, HOME, `quick` | the screen it opened from | unmap menu |
 | Home, Library, Settings, First boot, and panels and dialogs over them | HOME or `quick` | HOME menu over the screen | map menu |
 | Any screen or layer, Playing included | power key, short press | as [System events](navigation.md#system-events) states | |
+| Any screen or layer, Playing and Launching included | logind `PrepareForSleep(true)` | as [System events](navigation.md#system-events) | map menu, pause or stop the launch; release the delay inhibitor ([lifecycle.md](lifecycle.md#sleep-and-wake)) |
 | Settings | B from navigation | Home Recent, Settings button focused | |
 | First boot | HOME | HOME menu, its power menu without Sleep | |
 | Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the shell's first frame or of waking) | No-controller state, over the screen | over a game: map the HOME menu and pause the game first, as for HOME |

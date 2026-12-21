@@ -18,7 +18,7 @@ TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing"}
 META_ID_LISTS = {"writes"}
 META = {"version", "sections"} | META_IDS | META_ID_LISTS
-VERSION = 11
+VERSION = 12
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
@@ -61,7 +61,7 @@ CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "ho
               "sleep-available", "battery-low", "several-drives", "no-internal-drive", "drive-mounted",
               "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
               "focused-row-confirmed", "presser-focused", "long-list", "values-changed", "no-games", "more-than-row",
-              "orphan-saves", "request-pending", "connecting", "section-has-focusable-row"}
+              "orphan-saves", "request-pending", "connecting", "section-has-focusable-row", "read-drive"}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # Types of the keys (invariant 13), by name: a key absent here is a string.
@@ -651,16 +651,18 @@ def openers(gr):
     events = [(i, a) for i in N for a in gr.actions(i) if is_event(a)]
 
     def keeps_menu(t):
-        """Closing layers stops at the HOME menu when a game is paused under it and the target is not Playing."""
-        return t != playing and playing in opener[hm]
+        """Closing layers may stop at the HOME menu when the target is not Playing."""
+        return t != playing
 
     def under(i, keep_menu, seen=()):
-        """What closing the layers from i down leaves: the screens under them, and the HOME menu where
-        the closing stops at it (a game paused under it, a target other than Playing)."""
+        """What closing the layers from i down leaves: the screens under them, and the HOME menu where the
+        closing stops at it (keep_menu, and Playing is under it); Playing itself is left out when it stops."""
         if N[i]["kind"] != "layer":
             return {i}
-        kept = {i} if keep_menu and i == hm else set()
-        return kept.union(*(under(o, keep_menu, seen + (i,)) for o in opener[i] if o not in seen))
+        stops = keep_menu and i == hm
+        kept = {i} if stops and playing in opener[hm] else set()
+        below = opener[i] - ({playing} if stops else set())
+        return kept.union(*(under(o, keep_menu, seen + (i,)) for o in below if o not in seen))
 
     def home_else(i, seen=()):
         """Where the HOME menu opens when HOME closes the dialog i that is not over it: HOME acts on the node

@@ -19,6 +19,7 @@ ROOT, START, HOME_MENU, PLAYING = "Home Recent", "Boot", "HOME menu", "Playing"
 ASLEEP, SHUTTING_DOWN = "Asleep", "Shutting down"
 MENU_IF_PLAYING = "home-menu-if-playing"
 REQUEST_SLEEP = "request sleep from logind"
+MOUNTED_IMPLIED = {"drive-with-games"}
 WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
 GREYED = "greyed while the request is pending: no notice"
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
@@ -221,17 +222,22 @@ BOOT = [
 ]
 
 
-def import_entry(on, hint, when=None, **kw):
+def import_entry(on, hint, when=None, copying=True, effect=None, **kw):
     """Opening Import: the copy in progress, otherwise the state that the drives mounted lead to. `when` is a
-    condition that the entry point adds, `kw` what its action adds."""
-    def enter(target, cond, **more):
-        return accept(on, hint, target, when=", ".join(filter(None, [when, cond])), **kw, **more)
+    condition that the entry point adds, `effect` and `kw` what its action adds; `copying` is False where no
+    copy can run. A branch that `when` rules out is left out, and so is a condition that it implies."""
+    mounted = when in MOUNTED_IMPLIED
+    idle = "not copy-running" if copying else None
 
-    return [enter("Import: Copy", "copy-running"),
-            enter("Import: No drive", "not copy-running, not drive-mounted"),
-            enter("Import: Reading", "not copy-running, drive-mounted, not several-drives",
-                  effect="when the scan of the drive has ended, its result replaces Reading at once"),
-            enter("Import: Several drives", "not copy-running, drive-mounted, several-drives")]
+    def enter(target, *conds, note=None):
+        cond = ", ".join(filter(None, [when, *conds]))
+        return accept(on, hint, target, when=cond, effect="; ".join(filter(None, [effect, note])) or None, **kw)
+
+    return [*([enter("Import: Copy", "copy-running")] if copying else []),
+            *([] if mounted else [enter("Import: No drive", idle, "not drive-mounted")]),
+            enter("Import: Reading", idle, None if mounted else "drive-mounted", "not several-drives",
+                  note="when the scan of the drive has ended, its result replaces Reading at once"),
+            enter("Import: Several drives", idle, None if mounted else "drive-mounted", "several-drives")]
 
 
 NO_GAME_SUSPENDED = "not game-suspended, not other-game-suspended"
@@ -379,7 +385,9 @@ SETTINGS = [
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *toggle("Turn on", "Turn off", effect="switch the setting")]),
     page("Controller page", "content.md#controller-page",
-         accept("row:Test buttons", "Choose", "Controller test"), FORGET),
+         accept("row:Test buttons", "Choose", "Controller test", when="not game-open"),
+         accept("row:Test buttons", "Choose", when="game-open", effect="greyed: notice Close <title> to test buttons"),
+         FORGET),
     page("Controller test", "content.md#controller-test",
          event("controller-disconnected", "pop-to:Settings",
                effect="the controller page closes too; the Controllers section shows, stable focus; notice"),
@@ -451,7 +459,8 @@ SETTINGS = [
 ]
 
 HELP = accept("button:How to prepare the drive", "Open", "Import help")
-DRIVE_REMOVED = event("drive-removed", "flow-opener", effect="the drive it reads is gone; notice USB drive removed")
+DRIVE_REMOVED = event("drive-removed", "flow-opener", when="read-drive",
+                      effect="the drive it reads is gone; notice USB drive removed")
 GO_TO_HOME = accept("button:Go to home", "Go to home", ROOT, clears_stack=True)
 MANAGE_STORAGE = "row:Manage storage"
 MANAGE_WHEN = "not selection-fits, not no-games"
@@ -483,14 +492,15 @@ IMPORT = [
                  DRIVE_REMOVED, step=1),
     import_state("Copy", accept("button:Stop importing", "Stop importing", "Stop importing"),
                  event("copy-done", "Import: Done"),
-                 event("drive-removed", "Import: Drive removed"), event("storage-full", "Import: Storage full"),
+                 event("drive-removed", "Import: Drive removed", when="read-drive"),
+                 event("storage-full", "Import: Storage full"),
                  step=2),
     import_state("Done", GO_TO_HOME, *text_page_keys(when="long-list"), step=3),
     import_state("Drive removed", GO_TO_HOME,
                  event("drive-present", "Import: Choose",
                        effect="the drive is read again; the games imported are marked Already on the console")),
     import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN), GO_TO_HOME,
-                 event("drive-removed", "Import: Drive removed"),
+                 event("drive-removed", "Import: Drive removed", when="read-drive"),
                  event("space-freed", "Import: Choose", when="drive-mounted", on_return=True,
                        effect="return-time: Manage storage closes and the games not imported fit; Choose shows them "
                               "selected"),
@@ -532,8 +542,8 @@ FIRST_BOOT_FLOW = [
                     accept("row:size", "Choose", "First boot: Your games", effect="apply the size"),
                     ret="current-value"),
     first_boot_step("Your games", 5, "primary-action",
-                    *import_entry("button:Import <n> games", "Import <n> games", when="drive-with-games",
-                                  clears_stack=True),
+                    *import_entry("button:Import <n> games", "Import <n> games", when="drive-with-games", copying=False,
+                                  clears_stack=True, effect="finish first boot"),
                     accept("button:Go to home", "Go to home", ROOT, clears_stack=True, effect="finish first boot"),
                     HELP),
 ]
@@ -590,7 +600,7 @@ UPDATE_FLOW = [
     update_state("applying", "none",
                  event("update-ready", "Update (ready)"),
                  event("update-stopped", "Update (stopped)", effect="a verification or write error"),
-                 event("drive-removed", "Update (stopped)")),
+                 event("drive-removed", "Update (stopped)", when="read-drive")),
     update_state("ready", "primary-action",
                  *held(request("button:Restart", "Restart", "restart", "not write-in-progress")),
                  event("request-refused", effect="notice The console couldn't restart"),
