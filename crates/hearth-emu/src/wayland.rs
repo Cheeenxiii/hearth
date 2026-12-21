@@ -47,6 +47,8 @@ pub enum Event {
 pub struct Events {
     queue: VecDeque<Event>,
     outputs: Outputs<wl_output::WlOutput>,
+    /// An output appeared and has not been described yet.
+    output_appeared: bool,
 }
 
 impl Events {
@@ -324,8 +326,17 @@ impl Wayland {
     }
 
     /// Dispatches queued events into [`Wayland::events`]; returns how many.
+    ///
+    /// An output can appear in the same change that moves the game to it, but
+    /// the compositor describes it, and says the game is on it, only once it
+    /// is bound. That answer is waited for: a frame drawn before it would
+    /// have the new size and settle the old screen.
     pub fn dispatch(&mut self) -> anyhow::Result<usize> {
-        Ok(self.queue.dispatch_pending(&mut self.events)?)
+        let mut dispatched = self.queue.dispatch_pending(&mut self.events)?;
+        while std::mem::take(&mut self.events.output_appeared) {
+            dispatched += self.queue.roundtrip(&mut self.events)?;
+        }
+        Ok(dispatched)
     }
 
     pub fn handle(&self) -> QueueHandle<Events> {
@@ -353,6 +364,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Events {
             } if interface == wl_output::WlOutput::interface().name => {
                 tracing::info!("an output appeared");
                 events.bind_output(registry, name, version, handle);
+                events.output_appeared = true;
             }
             wl_registry::Event::GlobalRemove { name } if events.outputs.contains(name) => {
                 tracing::info!("an output disappeared");
