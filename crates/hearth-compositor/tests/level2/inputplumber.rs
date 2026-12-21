@@ -63,7 +63,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -249,6 +249,8 @@ struct Shared {
     /// Held while a reordering runs: the manager takes one at a time and
     /// queues the others.
     reordering: Arc<Mutex<()>>,
+    /// Signalled when the listing is released.
+    listing_released: Arc<Condvar>,
 }
 
 impl Shared {
@@ -258,14 +260,16 @@ impl Shared {
 
     /// Blocks while the listing is held, as the reply to a listing is built.
     fn pass_listing_hold(&self) {
-        if !self.lock().listing_held {
+        let mut state = self.lock();
+        if !state.listing_held {
             return;
         }
-        self.lock().listing_blocked = true;
-        while self.lock().listing_held {
-            thread::sleep(POLL);
-        }
-        self.lock().listing_blocked = false;
+        state.listing_blocked = true;
+        let mut state = self
+            .listing_released
+            .wait_while(state, |state| state.listing_held)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.listing_blocked = false;
     }
 }
 
@@ -857,6 +861,21 @@ impl FakeInputPlumber {
         Ok(())
     }
 
+    /// Announces a controller that a held listing does not hold, as
+    /// InterfacesAdded does, and lists it in `GamepadOrder`; returns its
+    /// index. The controller is not served.
+    pub fn announce_device_missing_from_listing(&mut self) -> anyhow::Result<u32> {
+        let index = self.next_index;
+        self.next_index += 1;
+        {
+            let mut state = self.shared.lock();
+            state.internal_order.push(composite_path(index));
+            state.order_property = state.internal_order.clone();
+        }
+        self.reannounce_device(index)?;
+        Ok(index)
+    }
+
     /// Unplugs a controller, whose targets go with it.
     pub fn remove_device(&mut self, index: u32) -> anyhow::Result<()> {
         let targets = self
@@ -975,6 +994,14 @@ impl FakeInputPlumber {
     /// Lets the suspended devices resume.
     pub fn release_resume(&self) {
         self.shared.lock().resume_held = false;
+    }
+
+    /// Waits until `count` debug targets have been created, stopped or not.
+    pub fn wait_debug_targets_created(&self, count: u32) -> anyhow::Result<()> {
+        self.wait_until(
+            |state| state.next_debug_target >= count,
+            &format!("{count} debug targets to be created"),
+        )
     }
 
     /// Waits until the device is suspended.
@@ -1251,6 +1278,7 @@ impl FakeInputPlumber {
     /// Lets the held listing be answered.
     pub fn release_listing(&self) {
         self.shared.lock().listing_held = false;
+        self.shared.listing_released.notify_all();
     }
 
     /// Drops the connection: the controllers go back to mode `0` and no debug

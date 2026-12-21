@@ -239,7 +239,7 @@ async fn run(
         queued_order: None,
         owner: None,
         listed_at: Sequence::default(),
-        order_read_at: Sequence::default(),
+        ended: None,
         reassert_at: None,
     };
     let mut bus_missing_logged = false;
@@ -615,13 +615,12 @@ async fn property_reply(
 struct Objects {
     devices: Vec<(OwnedObjectPath, Properties)>,
     debug_targets: Vec<OwnedObjectPath>,
-    /// Where the listing's reply came in the messages received. A signal
-    /// received earlier was sent before the reply and is told by it.
+    /// Where the listing's reply came in the messages received. InputPlumber
+    /// replies after it computed the listing, and emits signals meanwhile:
+    /// one received earlier may predate the listing or follow it.
     listed_at: Sequence,
     /// The manager's `GamepadOrder`, empty if it could not be read.
     gamepad_order: Vec<OwnedObjectPath>,
-    /// Where the reply to the read of `GamepadOrder` came, like `listed_at`.
-    order_read_at: Sequence,
 }
 
 async fn list_objects(connection: &Connection) -> zbus::Result<Objects> {
@@ -643,31 +642,25 @@ async fn list_objects(connection: &Connection) -> zbus::Result<Objects> {
         .filter(|(_, interfaces)| interfaces.contains_key(DEBUG_DEVICE))
         .map(|(path, _)| path.clone())
         .collect();
-    let (gamepad_order, order_read_at) = match read_gamepad_order(connection).await {
-        Ok(read) => read,
-        Err(error) => {
+    let gamepad_order = read_gamepad_order(connection)
+        .await
+        .unwrap_or_else(|error| {
             tracing::warn!(%error, "cannot read the gamepad order; no device is a controller yet");
-            (Vec::new(), listed_at)
-        }
-    };
+            Vec::new()
+        });
     Ok(Objects {
         devices: composite_devices(objects),
         debug_targets,
         listed_at,
         gamepad_order,
-        order_read_at,
     })
 }
 
-/// Reads the manager's `GamepadOrder`, and where the reply came in the
-/// messages received.
-async fn read_gamepad_order(
-    connection: &Connection,
-) -> zbus::Result<(Vec<OwnedObjectPath>, Sequence)> {
+/// Reads the manager's `GamepadOrder`.
+async fn read_gamepad_order(connection: &Connection) -> zbus::Result<Vec<OwnedObjectPath>> {
     let reply =
         property_reply(connection, MANAGER_OBJECT, MANAGER_INTERFACE, GAMEPAD_ORDER).await?;
-    let order = device_paths(&reply.body().deserialize::<OwnedValue>()?);
-    Ok((order, reply.recv_position()))
+    Ok(device_paths(&reply.body().deserialize::<OwnedValue>()?))
 }
 
 /// The raw input stream of one device.
@@ -678,6 +671,12 @@ struct Stream {
     id: u64,
     device: OwnedObjectPath,
     target: StreamTarget,
+}
+
+/// A raw input stream that ended.
+struct EndedStream {
+    id: u64,
+    device: OwnedObjectPath,
 }
 
 /// Where the stream's debug target stands.
@@ -724,14 +723,18 @@ struct Bridge {
     queued_order: Option<Vec<String>>,
     /// Unique bus name of the running InputPlumber, if any.
     owner: Option<String>,
-    /// Signals received before this were sent before the device listing was
-    /// answered, and the listing tells what they announced. InputPlumber
-    /// takes its bus name before it creates its devices, so a signal for a
-    /// device the listing holds may come after the name.
+    /// Where the reply to the device listing came in the messages received.
+    /// InputPlumber computes the listing, then replies, while it may emit
+    /// signals: one received earlier may predate the listing or follow it.
+    /// The signals are applied in order on top of the listing, except an
+    /// announcement of a device the listing already holds. The signals of
+    /// `GamepadOrder` received earlier predate its read, which follows the
+    /// listing, and are dropped.
     listed_at: Sequence,
-    /// Like `listed_at`, for the signals of the manager's `GamepadOrder`
-    /// and the read of it that follows the listing.
-    order_read_at: Sequence,
+    /// The raw input stream that ended last, until another starts or its
+    /// device goes. InputPlumber may create a debug target for it after it
+    /// ended, so that a target reporting capabilities is still checked.
+    ended: Option<EndedStream>,
     reassert_at: Option<Instant>,
 }
 
@@ -922,6 +925,7 @@ impl Bridge {
             return;
         };
         self.end_stream(calls);
+        self.ended = None;
         self.stream = Some(Stream {
             id,
             device,
@@ -938,6 +942,10 @@ impl Bridge {
         if let StreamTarget::Attached(reader) = &stream.target {
             self.stop_target(calls, &reader.path);
         }
+        self.ended = Some(EndedStream {
+            id: stream.id,
+            device: stream.device.clone(),
+        });
         Some(stream)
     }
 
@@ -960,7 +968,6 @@ impl Bridge {
                     self.stop_target(calls, target.as_str());
                 }
                 self.listed_at = objects.listed_at;
-                self.order_read_at = objects.order_read_at;
                 self.gamepad_order = objects.gamepad_order;
                 objects
                     .devices
@@ -1134,7 +1141,7 @@ impl Bridge {
 
     /// Takes the signals of InputPlumber's objects, in the order they came.
     fn signal(&mut self, calls: &Calls, message: &Message) {
-        if message.recv_position() < self.listed_at || !self.is_from_owner(message) {
+        if !self.is_from_owner(message) {
             return;
         }
         let header = message.header();
@@ -1158,7 +1165,10 @@ impl Bridge {
         else {
             return;
         };
-        if let Some(properties) = interfaces.get(COMPOSITE_DEVICE) {
+        let listed = message.recv_position() < self.listed_at && self.devices.contains_key(&path);
+        if let Some(properties) = interfaces.get(COMPOSITE_DEVICE)
+            && !listed
+        {
             self.add_device(calls, path, properties);
         }
         self.reconcile();
@@ -1223,7 +1233,7 @@ impl Bridge {
             }
             MANAGER_INTERFACE if path.as_str() == MANAGER_OBJECT => {
                 if let Some(order) = changed.get(GAMEPAD_ORDER)
-                    && message.recv_position() > self.order_read_at
+                    && message.recv_position() > self.listed_at
                 {
                     self.set_gamepad_order(device_paths(order));
                 }
@@ -1241,9 +1251,10 @@ impl Bridge {
 
     /// A debug target's capability report changed, to `report` if known.
     /// The stream's own target is read. Another one that starts reporting is
-    /// attached to some device: if it is the one under test, it is stopped,
-    /// so that no debug target is left behind. A stream creating its target
-    /// has not attached one yet, so it cannot be the stream's.
+    /// attached to some device: if it is the one under test, or the one of
+    /// the stream that ended last, it is stopped, so that no debug target is
+    /// left behind. A stream creating its target has not attached one yet,
+    /// so it cannot be the stream's.
     fn capabilities_changed(
         &mut self,
         calls: &Calls,
@@ -1251,6 +1262,9 @@ impl Bridge {
         report: Option<Vec<u8>>,
     ) {
         let Some(stream) = &self.stream else {
+            if let Some(ended) = &self.ended {
+                calls.read_candidate(ended.id, path.as_str(), &ended.device);
+            }
             return;
         };
         let id = stream.id;
@@ -1274,7 +1288,7 @@ impl Bridge {
         candidate: String,
         targets: zbus::Result<Vec<OwnedObjectPath>>,
     ) {
-        if !self.is_current_stream(stream) {
+        if !self.is_current_stream(stream) && self.ended.as_ref().is_none_or(|e| e.id != stream) {
             return;
         }
         match targets {
@@ -1452,6 +1466,13 @@ impl Bridge {
         {
             self.end_stream(calls);
         }
+        if self
+            .ended
+            .as_ref()
+            .is_some_and(|ended| ended.device == *path)
+        {
+            self.ended = None;
+        }
         for target in &device.targets {
             self.probed_targets.remove(target);
         }
@@ -1480,6 +1501,8 @@ impl Bridge {
         self.stream = None;
         self.stopping.clear();
         self.queued_order = None;
+        self.listed_at = Sequence::default();
+        self.ended = None;
         self.reconcile();
         for input in self.decoder.forget_all(monotonic_ms()) {
             self.send_input(input, None);

@@ -744,6 +744,42 @@ fn signals_sent_before_the_device_listing_do_not_announce_the_controllers_again(
 }
 
 #[test]
+fn a_controller_announced_after_the_listing_was_computed_is_announced() -> anyhow::Result<()> {
+    let mut rig = Rig::start(1)?;
+    let mut shell = rig.shell()?;
+    wait_players(&mut shell, &[(0, 1)])?;
+
+    rig.plumber.restart_holding_listing()?;
+    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.announce_device_missing_from_listing()?;
+    rig.plumber.release_listing();
+
+    wait_players(&mut shell, &[(1, 1), (2, 2)])
+}
+
+#[test]
+fn a_debug_target_created_at_resume_for_an_ended_stream_is_stopped() -> anyhow::Result<()> {
+    let rig = Rig::start(2)?;
+    rig.plumber.wait_order(&[0, 1])?;
+    let mut shell = rig.shell()?;
+    shell.start_input(0)?;
+    shell.roundtrip()?;
+    rig.plumber.wait_debug_target(0)?;
+    let first = rig.plumber.debug_targets_of(0);
+
+    rig.plumber.hold_resume();
+    rig.plumber.write_order(&[1, 0])?;
+    rig.plumber.wait_suspended(0)?;
+    rig.plumber.wait_replaced_debug_target(0, &first)?;
+    shell.destroy_input()?;
+    rig.plumber.wait_no_debug_targets()?;
+
+    rig.plumber.release_resume();
+    rig.plumber.wait_debug_targets_created(3)?;
+    rig.plumber.wait_no_debug_targets()
+}
+
+#[test]
 fn the_stream_ends_when_the_shell_destroys_its_object() -> anyhow::Result<()> {
     let rig = Rig::start(1)?;
     let mut shell = rig.shell()?;
