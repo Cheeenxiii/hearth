@@ -13,4 +13,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0007](0007-games-as-transient-systemd-units.md) | Games as transient systemd units, two-phase pause | accepted |
 | [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted |
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted |
-| [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype | proposed |
+| [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted |

@@ -2,14 +2,14 @@
 
 The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). Every section, component and directory below is marked with the milestone that delivers it; only `hearth-compositor` exists so far.
 
-## Processes (M0, M0b, M1)
+## Processes (M0, M1)
 
 Three isolated first-party processes, with systemd as the process manager. Each can crash and restart without taking down the other two.
 
 | Process | Role | Unit |
 |---|---|---|
 | `hearth-compositor` | Owns the screen: outputs, orientation, surface roles, composition, transitions. No cursor. (M0, [0006](docs/adr/0006-in-house-smithay-compositor.md)) | `hearth-compositor.service`, user, `Type=notify` with watchdog |
-| `hearth-shell` | Home screen, overlay, library, settings, game supervision. (M0b, [0010](docs/adr/0010-ui-toolkit-by-prototype.md)) | `hearth-shell.service`, user |
+| `hearth-shell` | Home screen, overlay, library, settings, game supervision. Qt Quick view over Rust state, through cxx-qt. (M1, [0010](docs/adr/0010-ui-toolkit-by-prototype.md)) | `hearth-shell.service`, user |
 | `hearth-emu` | Game host: one libretro core, GPU presentation, PipeWire audio, saves. One process per game. (M1) | transient unit per game |
 
 The shell and the game are both Wayland clients of the compositor, which alone touches the display.
@@ -37,7 +37,7 @@ Pause has two phases: cooperative (the host finishes the frame, drains audio, wr
 
 Hearth ships no code that runs as root ([0008](docs/adr/0008-no-in-house-privileged-code.md)). udisks2 mounts USB drives read-only (M3); logind powers off and reboots (M1); systemd-sysupdate applies updates (M2); template system units install to disk (`hearth-install@<disk>.service`, systemd-repart; M2) and export logs (M5); polkit authorizes.
 
-- Compositor and shell (M0b): a private Wayland protocol (foreground a game, show the overlay, capture a frame), offered to the shell only.
+- Compositor and shell (M1): a private Wayland protocol (foreground a game, show the overlay, capture a frame), offered to the shell only.
 - Shell, game host and system services (M1): D-Bus, through zbus. The game host exposes `Pause`, `Resume`, `Stop` and play-time and save signals.
 
 ## Input and hardware knowledge (M1)
@@ -55,7 +55,7 @@ mkosi on a date-pinned Arch snapshot, built under `image/` (M0) ([0001](docs/adr
 Four levels; the judge is the assembled product ([0005](docs/adr/0005-four-level-cloud-validation.md)). No milestone depends on a real machine.
 
 1. **Logic**: unit, property and fuzz tests; UI state on a virtual clock. Anywhere, in seconds.
-2. **Assembled product**: real binaries on the compositor's headless engine (virtual outputs of any size and orientation, hot-plug, exact frame capture), Pixman rendering; replayed input from M1. Runs in an agent container.
+2. **Assembled product**: real binaries on the compositor's headless engine (virtual outputs of any size and orientation, hot-plug, exact frame capture), Pixman rendering, with the shell drawing through Mesa's pinned software OpenGL; replayed input from M1. Runs in an agent container.
 3. **Image in a VM**: the real image under QEMU (`cargo xtask vm`) with hardware twins from `tests/twins/` (DMI strings, panel; uhid controllers M1) and injected faults as each milestone adds the feature (killed processes M0-M1, power loss during update M2, USB removal during import M3). Runs in CI.
 4. **Real hardware**: a self-test USB drive (M5), used exceptionally; results in [`docs/hardware-log.md`](docs/hardware-log.md).
 
@@ -68,7 +68,7 @@ One active at a time; each closes with a scenario passing in CI on the real imag
 | Milestone | Content | Exit criterion |
 |---|---|---|
 | M0 Foundation | `hearth-compositor` (DRM and headless engines), session as user units, image with `/var`, VM harness | The VM boots to the compositor's frame on one and two outputs, rotated panel included; hot-plug without a crash; a crash triggered from outside leaves a log and a dump |
-| M0b UI prototype | Home and overlay in Slint, as compositor clients | The four prototype criteria of ADR 0010; Slint or Qt Quick decision recorded in that ADR |
+| M0b UI prototype | Home and overlay prototyped in Slint and in Qt Quick, outside the product | Done: Qt Quick, recorded in ADR 0010 |
 | M1 One game | libretro host with mGBA in a transient unit, two-phase pause, sound, input broker with InputPlumber, Steam Deck twin | Ten minutes of replayed play; 50 home-to-game round trips; shell killed during play while the game continues; real power-off |
 | M2 Installable and updatable | dm-verity, signed UKI, A/B, installation, rollback | Update interrupted at 100 random instants: the VM always boots again, data intact |
 | M3 Library and import | Library, USB import (raw ROMs, `.hearth` packages), settings, NES, SNES, Mega Drive | In a VM without network: games imported, corrupt package rejected, cover art without restart, save restored |
@@ -79,4 +79,4 @@ Out of scope before beta: save states, PC stores, LAN sync, achievements, album,
 
 ## Open risks
 
-In order of risk, none tested yet: Smithay direct scan-out and synchronization on virtio-gpu and real GPUs; the Slint prototype criteria; InputPlumber with generic external controllers, its added latency and its behavior with uhid in a VM; compositor session takeover from a user unit; maturity of the sysupdate D-Bus service in the snapshot's systemd; software OpenGL without `/dev/dri` for the headless engine.
+In order of risk, none tested yet: Smithay direct scan-out and synchronization on virtio-gpu and real GPUs; InputPlumber with generic external controllers, its added latency and its behavior with uhid in a VM; compositor session takeover from a user unit; maturity of the sysupdate D-Bus service in the snapshot's systemd; software OpenGL without `/dev/dri` for the headless engine and for the Qt Quick shell running on it; Qt Quick performance on a real GPU.
