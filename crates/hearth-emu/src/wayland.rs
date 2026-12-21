@@ -10,8 +10,6 @@ use std::os::fd::OwnedFd;
 use anyhow::Context as _;
 use calloop::generic::Generic;
 use calloop::{Interest, LoopHandle, Mode, PostAction};
-use rustix::event::{PollFd, PollFlags};
-use rustix::io::Errno;
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_callback, wl_compositor, wl_output, wl_registry, wl_surface};
@@ -29,7 +27,7 @@ use crate::video::{
 const OUTPUT_VERSION: u32 = 4;
 
 /// What the compositor said since the last dispatch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
     /// Size of a toplevel configure; zero leaves it to the client.
     Size(i32, i32),
@@ -37,6 +35,8 @@ pub enum Event {
     Configure(u32),
     /// The frame callback fired: the compositor wants the next frame.
     FrameDone,
+    /// The compositor placed the game on an output, shown by this screen.
+    Entered(Screen),
 }
 
 #[derive(Debug, Default)]
@@ -52,11 +52,6 @@ pub struct Events {
 impl Events {
     pub fn drain(&mut self) -> std::vec::Drain<'_, Event> {
         self.queue.drain(..)
-    }
-
-    /// Whether the compositor has said which output the game is shown on.
-    pub fn has_entered(&self) -> bool {
-        self.entered.is_some()
     }
 
     /// The output the game is shown on: the one its surface entered or, when
@@ -159,7 +154,7 @@ impl Display {
                         );
                     }
                     Event::Configure(s) => serial = Some(s),
-                    Event::FrameDone => {}
+                    Event::FrameDone | Event::Entered(_) => {}
                 }
             }
             if let Some(serial) = serial {
@@ -283,20 +278,6 @@ impl Wayland {
         Ok(())
     }
 
-    /// Waits until the connection has something to read.
-    pub fn wait_readable(&self) -> anyhow::Result<()> {
-        let backend = self.connection.backend();
-        let fd = backend.poll_fd();
-        let mut fds = [PollFd::new(&fd, PollFlags::IN)];
-        loop {
-            match rustix::event::poll(&mut fds, None) {
-                Ok(_) => return Ok(()),
-                Err(Errno::INTR) => {}
-                Err(error) => return Err(error).context("cannot wait for the compositor"),
-            }
-        }
-    }
-
     /// Dispatches queued events into [`Wayland::events`]; returns how many.
     pub fn dispatch(&mut self) -> anyhow::Result<usize> {
         Ok(self.queue.dispatch_pending(&mut self.events)?)
@@ -332,6 +313,8 @@ impl Dispatch<wl_surface::WlSurface, ()> for Events {
     ) {
         if let wl_surface::Event::Enter { output } = event {
             events.entered = output.data::<usize>().copied();
+            let screen = events.screen();
+            events.queue.push(Event::Entered(screen));
         }
     }
 }

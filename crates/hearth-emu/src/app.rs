@@ -11,7 +11,7 @@ use crate::input::{Gamepads, Motor};
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
-use crate::video::{Picture, PictureSettings, Window};
+use crate::video::{Picture, PictureSettings, Screen, Window};
 use crate::wayland::{Event, Wayland};
 
 /// How the process ends; the statuses of `protocols/engine-manifest.md`.
@@ -152,6 +152,10 @@ pub struct App {
     callback_pending: bool,
     exit: Option<Exit>,
     publisher: Publisher,
+    /// Reports the game ready once the compositor has placed it.
+    ready: Option<Box<dyn FnOnce()>>,
+    /// Control requests that came before the game was ready.
+    deferred: Vec<Request>,
 }
 
 impl App {
@@ -179,6 +183,8 @@ impl App {
             callback_pending: false,
             exit: None,
             publisher,
+            ready: None,
+            deferred: Vec::new(),
         }
     }
 
@@ -225,6 +231,7 @@ impl App {
                     Ok(()) => self.redraw_when_paused(),
                     Err(error) => tracing::error!("cannot resize the game: {error:#}"),
                 },
+                Event::Entered(screen) => self.placed(screen),
                 Event::FrameDone => {
                     self.callback_pending = false;
                     self.display_frame();
@@ -244,48 +251,44 @@ impl App {
         self.dispatch_wayland();
     }
 
-    /// Shows the first frame, before anything else is: the game is not
-    /// visible to the player until the shell shows it, which it does after
-    /// the game is reported ready (`Games::start` returns on `READY=1`, and
-    /// the compositor stages a game only when the shell asks for it), so
+    /// Emulates and shows the first frame, before anything else is: the game
+    /// is not visible to the player until the shell shows it, which it does
+    /// after the game is reported ready (`Games::start` returns on `READY=1`,
+    /// and the compositor stages a game only when the shell asks for it), so
     /// whatever is committed before that is never seen.
     ///
     /// A game that starts with "Original screen" commits one buffer to map
     /// its toplevel, with no frame callback so that nothing else is drawn,
-    /// waits for the compositor to place it on an output, and settles the
-    /// rendering there. The frame the player first sees is drawn with it.
-    pub fn start(&mut self) {
+    /// and returns: the loop runs on, so a stop request is obeyed while the
+    /// compositor has not placed the game. When it does, the rendering is
+    /// settled on that output, the first frame the player sees is drawn with
+    /// it, and `ready` runs. Control requests wait until then.
+    pub fn start(&mut self, ready: impl FnOnce() + 'static) {
         self.emulate();
         if self.host.window.settings().picture == Picture::Original {
             self.present(false);
-            self.wait_for_output();
-            self.host.window.settle(self.wayland.events.screen());
+            self.ready = Some(Box::new(ready));
+            tracing::info!("waiting for the compositor to place the game");
+            self.after_dispatch();
+        } else {
+            self.present(true);
+            ready();
         }
-        self.present(true);
     }
 
-    /// Dispatches what the compositor sends until it has said which output
-    /// the game is on: it does so when it maps the first buffer. There is no
-    /// timeout; a connection that ends is an error like any other.
-    fn wait_for_output(&mut self) {
-        tracing::info!("waiting for the compositor to place the game");
-        loop {
-            self.dispatch_wayland();
-            if self.wayland.events.has_entered() || self.exit.is_some() {
-                return;
-            }
-            let waited = self
-                .wayland
-                .flush()
-                .and_then(|()| self.wayland.wait_readable());
-            match waited {
-                Ok(()) => self.read_wayland(),
-                Err(error) => {
-                    tracing::error!("the compositor connection broke: {error:#}");
-                    self.connection_lost();
-                    return;
-                }
-            }
+    /// The compositor placed the game on `screen`.
+    fn placed(&mut self, screen: Screen) {
+        let Some(ready) = self.ready.take() else {
+            return;
+        };
+        self.host.window.settle(screen);
+        self.present(true);
+        if self.exit.is_some() {
+            return;
+        }
+        ready();
+        for request in std::mem::take(&mut self.deferred) {
+            self.control(request);
         }
     }
 
@@ -355,6 +358,10 @@ impl App {
     /// success while the game is ending.
     pub fn control(&mut self, request: Request) {
         if self.exit.is_some() {
+            return;
+        }
+        if self.ready.is_some() {
+            self.deferred.push(request);
             return;
         }
         match request.command() {

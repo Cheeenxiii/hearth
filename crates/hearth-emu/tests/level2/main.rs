@@ -195,16 +195,23 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     session.capture_until(|f| frame_count(f) > frozen + 30)?;
 
     // The recorder's first sample and the test's clock are not aligned, so
-    // the pause is located in the recording: it is the longest silence, and
-    // it lasts at least as long as the game was paused. Buffered sound played
-    // out after Pause() returned would shorten it; the clock readings bracket
-    // the real pause (taken after Pause() returned, before Resume() was sent),
-    // so a correct pause can only make it longer.
+    // the pause is located in the recording: it is the longest silence. The
+    // check below detects sound played after Pause() returned for longer than
+    // the latency between Pause() returning and the sound stopping, plus the
+    // latency of the restart after Resume(), minus one block.
     let ms = Duration::from_millis;
     let block = ms(10);
     let (silence_start, silence_end) = capture
         .longest_silence(block, 0.001)
         .context("the recording has no silence")?;
+    ensure!(
+        silence_start >= ms(400),
+        "the silence starts at {silence_start:?}, less than 400 ms into the recording"
+    );
+    ensure!(
+        capture.duration() >= silence_end + ms(500),
+        "the silence ends at {silence_end:?}, less than 500 ms before the end of the recording"
+    );
     let paused_for = resumed_at.duration_since(paused_at);
     ensure!(
         silence_end - silence_start + block >= paused_for,
@@ -249,6 +256,27 @@ fn sigterm_writes_the_save_and_exits_normally() -> anyhow::Result<()> {
         saved >= shown,
         "the save is from frame {saved}, before {shown}"
     );
+    Ok(())
+}
+
+#[test]
+fn sigterm_while_the_game_waits_for_its_placement_exits_normally() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    // With no output the compositor places no toplevel and sends no `enter`.
+    session.control(&format!("disconnect {}", harness::OUTPUT))?;
+    let mut game = session.launch_with_options(&["--picture", "original"])?;
+    wait_until(
+        || {
+            game.log()
+                .contains("waiting for the compositor to place the game")
+        },
+        "the game to wait for its placement",
+    )?;
+    game.signal(Signal::TERM)?;
+    game.wait_notification("STOPPING=1")?;
+    ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
+    ensure!(!game.log().contains("ready socket"), "log:\n{}", game.log());
     Ok(())
 }
 

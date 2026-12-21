@@ -272,6 +272,11 @@ impl Capture {
         bail!("WAV file without data")
     }
 
+    /// The length of the recording.
+    pub fn duration(&self) -> Duration {
+        Duration::from_secs_f64((self.samples.len() / 2) as f64 / f64::from(SAMPLE_RATE))
+    }
+
     /// The left channel between `from` and `to` after the start of the recording.
     pub fn window(&self, from: Duration, to: Duration) -> Vec<f32> {
         let frame = |time: Duration| (time.as_secs_f64() * f64::from(SAMPLE_RATE)) as usize;
@@ -306,7 +311,8 @@ impl Capture {
         let block_frames = ((block.as_secs_f64() * f64::from(SAMPLE_RATE)) as usize).max(1);
         let mut longest: Option<(usize, usize)> = None;
         let mut run_start = None;
-        for (index, chunk) in left.chunks(block_frames).enumerate() {
+        // A trailing partial block is dropped: its RMS is not comparable.
+        for (index, chunk) in left.chunks_exact(block_frames).enumerate() {
             if rms(chunk) < threshold {
                 let start = *run_start.get_or_insert(index);
                 if longest.is_none_or(|(from, to)| index + 1 - start > to - from) {

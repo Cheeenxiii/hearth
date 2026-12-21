@@ -261,10 +261,11 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         .status(STATUS_FAILURE)?;
     // The first frame is emulated before anything is shown, so the window
     // never appears empty; frame callbacks drive the rest. A game that starts
-    // with "Original screen" settles it here, before it is reported ready.
-    app.start();
-    notify(NotifyState::Ready);
-    tracing::info!(socket = %socket.display(), "ready");
+    // with "Original screen" is reported ready once the compositor placed it.
+    app.start(move || {
+        notify(NotifyState::Ready);
+        tracing::info!(socket = %socket.display(), "ready");
+    });
 
     let loop_result = event_loop.run(None, &mut app, App::after_dispatch);
     // The save comes first: the control socket stays open until it is
