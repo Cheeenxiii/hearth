@@ -60,10 +60,10 @@ The game host settles the rendering once, before the game's first frame, and kee
 | Level | Composite signal | Television |
 |---|---|---|
 | Reference | cathode-retro | cathode-retro's own screen: masks, screen texture, distortion-free |
-| Full | cathode-retro | crt-guest-advanced |
-| HD | cathode-retro | crt-guest-advanced HD |
 | Fast | cathode-retro | crt-guest-advanced fast |
 | Lightest | none | crt-lottes-fast, about the cost of the plain picture |
+
+crt-guest-advanced's full and HD chains are levels between Reference and Fast; they are added when measurements on real GPUs show machines that fit neither.
 
 The output the toplevel is on is the one its `wl_surface.enter` names; the compositor sends it when the game's first buffer is mapped, before the game is shown. The game host settles its rendering then, before it reports ready. Until the compositor sends `enter`, the game host takes the only output, or an unknown screen when there are several.
 
