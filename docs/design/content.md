@@ -33,7 +33,7 @@ Focus starts on the first entry every time (Resume or Play). Resume clears the s
 
 ## Sort and filter
 
-T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3. Each section header shows the current value as a caption ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled, with focus on its first row ("Last played") every time it opens. Y closes it, as the button that opened it.
+T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3. Each section header repeats the chosen value of its rows ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled, with focus on its first row ("Last played") every time it opens. Y closes it, as the button that opened it.
 
 | Section | Rows | Control | Default |
 |---|---|---|---|
@@ -305,7 +305,7 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 | (usage bar) | "<used> used of <total>" and a [ProgressBar](design-system.md#components) without percentage for used space, under the last row, so the first row sits at the same y as the first navigation row | — |
 
 - While sizes are measured, values read "Calculating…"; the bar appears with the first measurement. The page never blocks.
-- **Almost full** (threshold in [feedback.md](feedback.md#storage)): a line in `warning` with the `warning` icon under the bar, "Storage is almost full. Remove games you no longer play." Full: "Storage is full. Games can't save until you make room." (unverified: what a game does when its save write fails needs a game host answer).
+- **Almost full** (threshold in [feedback.md](feedback.md#storage)): a line in label type, in `warning`, with the `warning` icon, under the bar, "Storage is almost full. Remove games you no longer play." Full: "Storage is full. Games can't save until you make room." (unverified: what a game does when its save write fails needs a game host answer).
 - Back and HOME as in the shared rules.
 
 ## About

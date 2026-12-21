@@ -349,7 +349,7 @@ HOME = [
                    press("left-right", "Adjust", on="row:Volume", effect="change the volume in 5 % steps"),
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
                          effect="change the brightness in 5 % steps"),
-                   press("left-right", "Adjust", on="row:Screen layout", when="two-screens-one-output",
+                   press("left-right", "Adjust", on="row:Layout", when="two-screens-one-output",
                          effect="cycle the layouts of the two-screen game, including which screen shows"),
                    event("request-refused", effect="the matching notice; the menu stays")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,

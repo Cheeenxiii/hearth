@@ -760,7 +760,7 @@ effect = "change the brightness in 5 % steps"
 hint = "Adjust"
 [[node.action]]
 button = "left-right"
-on = "row:Screen layout"
+on = "row:Layout"
 when = "two-screens-one-output"
 effect = "cycle the layouts of the two-screen game, including which screen shows"
 hint = "Adjust"

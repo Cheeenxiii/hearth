@@ -100,7 +100,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
    | Game block | The open game's art (`panelArt`), title, then two caption lines (`captionLine` high, `textSecondary`): "Played 12 h 40 min" and "Session 47 min" | A game is open (playing or suspended) |
    | Resume (focused first when a game is open), icon `play` | Back to the game | A game is open |
    | Home, icon `house` | Clears the stack to Home: home's recent row shows, with an open game left suspended and first | The menu is not over Home (`Home Recent`), whichever row is focused and whether a game is open or not; never during a launch, first boot or the installer ([navigation.md](navigation.md#ways-back-and-exceptions)) |
-   | Screen layout, icon `columns` | A value row: left and right cycle the layouts of [multi-screen.md](multi-screen.md#one-output) (M4) | Both screens of an open two-screen game share one output |
+   | Layout, icon `columns` | A value row: left and right cycle the layouts of [multi-screen.md](multi-screen.md#one-output) (M4) | Both screens of an open two-screen game share one output |
    | Close game, icon `x` | Opens the close dialog of [Close a game](#close-a-game) | A game is open |
    | Volume | Level row, icon `speaker-high` (`speaker-x` when muted), left and right in 5 % steps | Always |
    | Screen | A value row, icon `monitor` in every mode, whose value shows as text: left and right cycle External, This screen, Both, with no repeat while held; the value applies once it has rested for 1 s ([multi-screen.md](multi-screen.md#display-modes)) | `screen-choice`: an external display is connected, the device has a built-in panel and its lid is not closed |
