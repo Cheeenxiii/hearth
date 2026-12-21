@@ -1006,6 +1006,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "glow",
+ "hearth-games",
  "inotify",
  "khronos-egl",
  "libc",
@@ -2111,6 +2112,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "spdx"
+version = "0.13.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25ee68a0bcb4ca2153e4ddaafe134777134e46913edbb2707e139ab5225959f6"
+dependencies = [
+ "smallvec",
+]
+
+[[package]]
 name = "sqlite-wasm-rs"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2911,8 +2921,10 @@ dependencies = [
  "anyhow",
  "base64",
  "clap",
+ "hearth-games",
  "serde",
  "serde_json",
+ "spdx",
  "toml",
  "vsock",
 ]

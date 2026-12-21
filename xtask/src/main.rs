@@ -1,5 +1,6 @@
 //! Developer tasks for the Hearth repository, run as `cargo xtask <command>`.
 
+mod cores;
 mod image;
 mod vm;
 
@@ -19,6 +20,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Task {
+    /// Check and build the libretro cores.
+    Cores(cores::Args),
     /// Build the bootable disk image with mkosi.
     Image(image::Args),
     /// Boot the disk image in QEMU and check that a scenario passes.
@@ -28,6 +31,7 @@ enum Task {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
+        Task::Cores(args) => cores::run(&args),
         Task::Image(args) => image::run(&args),
         Task::Vm(args) => vm::run(&args),
     };

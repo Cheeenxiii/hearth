@@ -1,0 +1,13 @@
+systems = ["nes"]
+source = "https://github.com/libretro/Mesen"
+commit = "db07fcfce64cb09e95b4c61bff39d94c457eeddb"
+# Mesen is GPL-3.0-only. The build includes xBRZ (GPL-3.0), Scale2x
+# (GPL-2.0-or-later), HQX, blip_buf and nes_ntsc (LGPL-2.1-or-later) and
+# stb_vorbis (MIT or Unlicense), and public-domain code that no identifier of
+# the licence rule covers: the LZMA SDK, miniz, MD5 and SHA-1.
+license = "GPL-3.0-only AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT"
+build = [
+    ["make", "-C", "Libretro", "-j{jobs}"],
+]
+output = "Libretro/mesen_libretro.so"
+license_files = ["LICENSE"]

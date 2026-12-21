@@ -1,0 +1,22 @@
+systems = ["gba"]
+source = "https://github.com/libretro/mgba"
+commit = "0756cfb071bf1031b60777cfa02efa360a015c32"
+# mGBA is MPL-2.0. The only bundled code the build below keeps is inih
+# (BSD-3-Clause) and a few public-domain files (MurmurHash3, a CRC-32 table).
+# Every optional library is switched off, so the build does not depend on what
+# the build machine has installed: no zlib, libpng, minizip, libzip, SQLite,
+# LZMA, libelf, Lua or libedit.
+license = "MPL-2.0 AND BSD-3-Clause"
+build = [
+    [
+        "cmake", "-S", ".", "-B", "build",
+        "-DBUILD_LIBRETRO=ON", "-DBUILD_QT=OFF", "-DBUILD_SDL=OFF", "-DUSE_FFMPEG=OFF",
+        "-DUSE_ZLIB=OFF", "-DUSE_PNG=OFF", "-DUSE_LIBZIP=OFF", "-DUSE_MINIZIP=OFF",
+        "-DUSE_SQLITE3=OFF", "-DUSE_LZMA=OFF", "-DUSE_ELF=OFF", "-DUSE_LUA=OFF",
+        "-DUSE_EDITLINE=OFF", "-DUSE_DISCORD_RPC=OFF",
+        "-DCMAKE_BUILD_TYPE=Release",
+    ],
+    ["cmake", "--build", "build", "--target", "mgba_libretro", "--parallel", "{jobs}"],
+]
+output = "build/mgba_libretro.so"
+license_files = ["LICENSE", "src/third-party/inih/LICENSE.txt"]

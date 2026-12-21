@@ -10,8 +10,10 @@ publish.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 clap.workspace = true
+hearth-games = { path = "../crates/hearth-games" }
 serde.workspace = true
 serde_json.workspace = true
+spdx = "0.13"
 toml.workspace = true
 vsock.workspace = true
 

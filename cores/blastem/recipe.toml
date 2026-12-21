@@ -1,0 +1,14 @@
+systems = ["md"]
+source = "https://github.com/libretro/blastem"
+commit = "b910633a2564a167939891c1c66b8b8de0c6f22f"
+# BlastEm is GPL-3.0-only. The build includes zlib (Zlib), libchdr
+# (BSD-3-Clause), and public-domain code: the LZMA SDK and dr_flac (public
+# domain or MIT-0).
+# On x86-64 the build uses BlastEm's JIT; on any other architecture its makefile
+# selects the generated cores (`NEW_CORE=1`) by itself.
+license = "GPL-3.0-only AND BSD-3-Clause AND Zlib"
+build = [
+    ["make", "-f", "Makefile.libretro", "-j{jobs}"],
+]
+output = "libblastem.so"
+license_files = ["COPYING", "libchdr/LICENSE.txt", "lzma/LICENSE.txt", "zlib/LICENSE"]

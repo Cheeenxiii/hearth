@@ -6,8 +6,24 @@ file stem is the engine id. The shell never names an engine in code.
 
 ```toml
 systems = ["gba"]
-exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "--system", "{system}", "--save-dir", "{save_dir}", "--sharpness", "{sharpness}", "--surround", "{surround}", "--fill-screen", "{fill_screen}", "--vibration", "{vibration}", "{content}"]
+exec = [
+    "/usr/bin/hearth-emu",
+    "--core", "/usr/lib/libretro/mgba_libretro.so",
+    "--system", "{system}",
+    "--save-dir", "{save_dir}",
+    "--sharpness", "{sharpness}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    "{content}",
+]
 ```
+
+This is the manifest of mGBA, `cores/mgba/engine.toml` in the repository
+without its `[saves]` table; the manifests of the cores Hearth ships are
+there, one per core, and the image installs each as
+`/usr/share/hearth/engines/<core>.toml`
+([ADR 0021](../docs/adr/0021-libretro-cores.md)).
 
 | Key | Type | Meaning |
 |---|---|---|
