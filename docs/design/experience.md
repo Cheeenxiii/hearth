@@ -85,7 +85,7 @@ A on another game while one is suspended opens the confirm dialog: "Close <title
 
 ### Quick settings
 
-HOME held 600 ms opens a panel from the right over any screen, the game included; outside a game, the device's quick button does too. In a game the quick button cannot reach the shell yet: only `guide` is delivered while a game has focus, and routing a second button is unverified in [ADR 0011](../adr/0011-input-focus-in-the-compositor.md). The panel shows time and date, volume, brightness, interface sounds, battery with estimated time left, connected controllers, Sleep, Power off. B, HOME or the quick button closes it. In a game, the game is paused while the panel is open, as with the overlay.
+HOME held 600 ms opens a panel from the right over any screen, the game included; the device's quick button does too, in a game included ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); unverified until the image runs the Steam Deck controller twin). The panel shows time and date, volume, brightness, interface sounds, battery with estimated time left, connected controllers, Sleep, Power off. B, HOME or the quick button closes it. In a game, the game is paused while the panel is open, as with the overlay.
 
 ### First boot (M5)
 

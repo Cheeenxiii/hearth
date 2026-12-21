@@ -6,6 +6,7 @@
 
 pub mod actions;
 pub mod inputplumber;
+pub mod labels;
 
 use smithay::input::keyboard::Keysym;
 use smithay::reexports::rustix::time::{ClockId, clock_gettime};
@@ -40,6 +41,25 @@ pub enum UiAction {
     R2,
     Guide,
     Quick,
+}
+
+impl UiAction {
+    /// Whether the action reaches the shell whatever has focus: Guide and
+    /// the quick button, which InputPlumber intercepts in pass mode too.
+    pub fn reaches_shell_in_every_state(self) -> bool {
+        matches!(self, UiAction::Guide | UiAction::Quick)
+    }
+}
+
+/// The labels printed on a controller's face buttons, as
+/// `hearth_shell_v1.button_labels` names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonLabels {
+    /// Unknown: hints use position glyphs.
+    Position,
+    Xbox,
+    PlayStation,
+    Nintendo,
 }
 
 /// A system key, as `hearth_shell_v1.system_key` names it.
@@ -79,10 +99,78 @@ pub enum ShellInput {
     },
 }
 
+/// Whether a keyboard key is Super, which goes to the shell as Guide.
+/// `syms` are the key's keysyms at the first level of the active layout:
+/// Super is recognised from the keymap before the keyboard state takes the
+/// key, so that its modifier never reaches a client.
+pub fn is_super(syms: &[Keysym]) -> bool {
+    syms.iter()
+        .any(|&sym| matches!(sym, Keysym::Super_L | Keysym::Super_R))
+}
+
+/// An input decoded from a controller's intercepted events, with the
+/// labels of that controller when it is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ControllerEvent {
+    pub input: ShellInput,
+    pub labels: Option<ButtonLabels>,
+}
+
 /// `CLOCK_MONOTONIC` in milliseconds, wrapping like Wayland timestamps.
 pub fn monotonic_ms() -> u32 {
     let now = clock_gettime(ClockId::Monotonic);
     (now.tv_sec as u64)
         .wrapping_mul(1000)
         .wrapping_add(now.tv_nsec as u64 / 1_000_000) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn super_keys_are_super() {
+        assert!(is_super(&[Keysym::Super_L]));
+        assert!(is_super(&[Keysym::Super_R]));
+    }
+
+    #[test]
+    fn other_keys_are_not_super() {
+        assert!(!is_super(&[]));
+        for keysym in [
+            Keysym::Meta_L,
+            Keysym::Hyper_L,
+            Keysym::Alt_L,
+            Keysym::Control_L,
+            Keysym::a,
+            Keysym::XF86_AudioRaiseVolume,
+        ] {
+            assert!(!is_super(&[keysym]), "{keysym:?}");
+        }
+    }
+
+    #[test]
+    fn media_and_power_keys_are_system_keys() {
+        let keys = [
+            (Keysym::XF86_AudioRaiseVolume, SystemKey::VolumeUp),
+            (Keysym::XF86_AudioLowerVolume, SystemKey::VolumeDown),
+            (Keysym::XF86_PowerOff, SystemKey::Power),
+        ];
+        for (keysym, key) in keys {
+            assert_eq!(SystemKey::from_keysym(keysym), Some(key));
+        }
+    }
+
+    #[test]
+    fn other_keys_reach_the_focused_client() {
+        for keysym in [
+            Keysym::Return,
+            Keysym::Escape,
+            Keysym::a,
+            Keysym::Super_L,
+            Keysym::XF86_AudioMute,
+        ] {
+            assert_eq!(SystemKey::from_keysym(keysym), None, "{keysym:?}");
+        }
+    }
 }

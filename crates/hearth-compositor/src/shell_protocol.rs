@@ -11,7 +11,7 @@ use smithay::reexports::wayland_server::{
 };
 use smithay::wayland::compositor::with_states;
 
-use crate::input::{ShellInput, SystemKey, UiAction};
+use crate::input::{ButtonLabels, ShellInput, SystemKey, UiAction};
 use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
 use crate::stage::Foreground;
 use crate::state::{ClientState, Hearth, State};
@@ -68,9 +68,10 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
         }
         tracing::info!("shell bound");
         state.hearth.shell = Some(shell.clone());
-        if let Some(primary) = state.hearth.primary_output().cloned() {
-            send_primary_output_to(&shell, &primary);
+        if let Some(primary) = state.hearth.primary_output() {
+            send_primary_output_to(&shell, primary);
         }
+        shell.button_labels(protocol_labels(state.hearth.button_labels));
         let games: Vec<String> = state.hearth.mapped_games().map(str::to_owned).collect();
         for instance_id in games {
             shell.game_mapped(instance_id);
@@ -114,6 +115,10 @@ impl Dispatch<HearthShellV1, ()> for State {
             hearth_shell_v1::Request::ShowGame { instance_id } => {
                 state.hearth.show_game(&instance_id)
             }
+            hearth_shell_v1::Request::SetPrimaryOutput { output } => {
+                let output = output.as_ref().and_then(Output::from_resource);
+                state.hearth.choose_primary_output(output);
+            }
         }
     }
 
@@ -127,7 +132,6 @@ impl Dispatch<HearthShellV1, ()> for State {
             tracing::info!("shell gone");
             state.hearth.shell = None;
             state.hearth.shell_pressed.clear();
-            state.hearth.arrange();
         }
     }
 }
@@ -197,6 +201,12 @@ pub fn output_bound(hearth: &Hearth, output: &Output, wl_output: &WlOutput) {
     }
 }
 
+pub fn send_button_labels(hearth: &Hearth) {
+    if let Some(shell) = &hearth.shell {
+        shell.button_labels(protocol_labels(hearth.button_labels));
+    }
+}
+
 fn send_primary_output_to(shell: &HearthShellV1, primary: &Output) {
     let Some(client) = shell.client() else {
         return;
@@ -256,5 +266,14 @@ fn protocol_action(action: UiAction) -> hearth_shell_v1::Action {
         UiAction::R2 => hearth_shell_v1::Action::R2,
         UiAction::Guide => hearth_shell_v1::Action::Guide,
         UiAction::Quick => hearth_shell_v1::Action::Quick,
+    }
+}
+
+fn protocol_labels(labels: ButtonLabels) -> hearth_shell_v1::ButtonLabels {
+    match labels {
+        ButtonLabels::Position => hearth_shell_v1::ButtonLabels::Position,
+        ButtonLabels::Xbox => hearth_shell_v1::ButtonLabels::Xbox,
+        ButtonLabels::PlayStation => hearth_shell_v1::ButtonLabels::Playstation,
+        ButtonLabels::Nintendo => hearth_shell_v1::ButtonLabels::Nintendo,
     }
 }

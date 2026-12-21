@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::ensure;
 use tempfile::TempDir;
 
-use crate::client::{Action, ShellEvent, SystemKey, WindowSpec};
+use crate::client::{Action, ButtonLabels, ShellEvent, SystemKey, WindowSpec};
 use crate::harness::Compositor;
 use crate::inputplumber::{FakeInputPlumber, SystemBus};
 use crate::scenario::{
@@ -19,11 +19,11 @@ const SHELL_MODE: u32 = 3;
 /// `InterceptMode` while a game has focus: events pass through to it.
 const GAME_MODE: u32 = 1;
 /// `InterceptMode` InputPlumber switches a device in `GAME_MODE` to when
-/// Guide is pressed.
-const GUIDE_CAPTURED_MODE: u32 = 2;
+/// Guide or Quick is pressed.
+const CAPTURED_MODE: u32 = 2;
 /// How long the compositor waits after such a press before writing the
 /// mode its focus requires (ADR 0011).
-const GUIDE_REASSERT_DELAY: Duration = Duration::from_millis(500);
+const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// A compositor on a private system bus with a fake InputPlumber and one
 /// controller.
@@ -214,7 +214,7 @@ fn guide_in_pass_mode_gets_the_game_mode_written_back() -> anyhow::Result<()> {
     let pressed_at = Instant::now();
     rig.press("ui_guide")?;
     ensure!(
-        rig.plumber.mode(rig.controller) == GUIDE_CAPTURED_MODE,
+        rig.plumber.mode(rig.controller) == CAPTURED_MODE,
         "guide in pass mode left mode {}",
         rig.plumber.mode(rig.controller)
     );
@@ -224,7 +224,7 @@ fn guide_in_pass_mode_gets_the_game_mode_written_back() -> anyhow::Result<()> {
 
     rig.plumber.wait_writes(rig.controller, writes + 1)?;
     ensure!(
-        pressed_at.elapsed() >= GUIDE_REASSERT_DELAY,
+        pressed_at.elapsed() >= REASSERT_DELAY,
         "the mode was written back {:?} after guide",
         pressed_at.elapsed()
     );
@@ -359,4 +359,86 @@ fn a_volume_key_held_across_a_focus_change_is_released() -> anyhow::Result<()> {
                 pressed: false,
             }
     })
+}
+
+#[test]
+fn quick_during_a_game_reaches_the_shell_and_gets_the_game_mode_written_back() -> anyhow::Result<()>
+{
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    rig.wait_mode(GAME_MODE)?;
+    let writes = rig.plumber.mode_writes(rig.controller).len();
+
+    let pressed_at = Instant::now();
+    rig.press("ui_quick")?;
+    ensure!(
+        rig.plumber.mode(rig.controller) == CAPTURED_MODE,
+        "quick in pass mode left mode {}",
+        rig.plumber.mode(rig.controller)
+    );
+    shell.wait_shell_event_after(
+        "quick pressed and released during the game",
+        |event| *event == pressed(Action::Quick),
+        |event| *event == released(Action::Quick),
+    )?;
+
+    rig.plumber.wait_writes(rig.controller, writes + 1)?;
+    ensure!(
+        pressed_at.elapsed() >= REASSERT_DELAY,
+        "the mode was written back {:?} after quick",
+        pressed_at.elapsed()
+    );
+    rig.wait_mode(GAME_MODE)?;
+
+    rig.press_unless_passed("ui_accept")?;
+    rig.press("ui_quick")?;
+    shell.wait_for("a second quick during the game", |state| {
+        state
+            .shell_events
+            .iter()
+            .filter(|event| **event == pressed(Action::Quick))
+            .count()
+            == 2
+    })?;
+    ensure!(
+        presses(&shell, Action::Accept) == 0,
+        "accept reached the shell during the game: {:?}",
+        shell.state.shell_events
+    );
+    Ok(())
+}
+
+/// The fake's controllers have no source devices, so their labels are
+/// unknown: the shell is told `position` on bind and nothing more when
+/// their input reaches it. Reading `HEARTH_BUTTON_LABELS` from udev needs
+/// real devices and is verified at level 3 with the controller twin.
+#[test]
+fn a_controller_of_unknown_labels_keeps_position_glyphs() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+    let position = ShellEvent::ButtonLabels(ButtonLabels::Position);
+    ensure!(
+        count(&shell, &position) == 1,
+        "the shell was not told position labels once on bind: {:?}",
+        shell.state.shell_events
+    );
+
+    rig.press("ui_accept")?;
+    shell.wait_shell_event_after(
+        "accept at home",
+        |event| *event == pressed(Action::Accept),
+        |event| *event == released(Action::Accept),
+    )?;
+    ensure!(
+        count(&shell, &position) == 1,
+        "the shell was told labels again: {:?}",
+        shell.state.shell_events
+    );
+    Ok(())
 }

@@ -33,13 +33,14 @@ use crate::harness::{SOCKET_NAME, TIMEOUT};
 use crate::protocols::hearth_game::hearth_game_v1;
 use crate::protocols::hearth_shell::hearth_shell_v1;
 
-pub use crate::protocols::hearth_shell::hearth_shell_v1::{Action, Role, SystemKey};
+pub use crate::protocols::hearth_shell::hearth_shell_v1::{Action, ButtonLabels, Role, SystemKey};
 
 /// What the shell has been told, in arrival order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellEvent {
     /// The primary output, by name.
     PrimaryOutput(String),
+    ButtonLabels(ButtonLabels),
     Foreground(String),
     GameMapped(String),
     GameGone(String),
@@ -205,7 +206,9 @@ pub struct Client {
     globals: Globals,
     shell: Option<hearth_shell_v1::HearthShellV1>,
     game: Option<hearth_game_v1::HearthGameV1>,
-    outputs: Vec<wl_output::WlOutput>,
+    /// Bound outputs with their global names, in binding order, which is
+    /// the order of `ClientState::outputs`.
+    outputs: Vec<(u32, wl_output::WlOutput)>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     syncs: u64,
 }
@@ -249,24 +252,29 @@ impl Client {
             .with_list(|globals| globals.iter().filter(|g| g.interface == interface).count())
     }
 
-    /// Binds every advertised `wl_output` and returns what each announces.
+    /// Binds every `wl_output` advertised by now and not bound yet, and
+    /// returns what every output bound so far announces, those of
+    /// unplugged outputs included.
     pub fn bind_outputs(&mut self) -> anyhow::Result<Vec<OutputInfo>> {
-        if self.outputs.is_empty() {
-            let qh = self.queue.handle();
-            let names: Vec<(u32, u32)> = self.globals_list.contents().with_list(|globals| {
-                globals
-                    .iter()
-                    .filter(|g| g.interface == "wl_output")
-                    .map(|g| (g.name, g.version))
-                    .collect()
-            });
-            for (index, (name, version)) in names.into_iter().enumerate() {
+        self.roundtrip()?;
+        let qh = self.queue.handle();
+        let bound: Vec<u32> = self.outputs.iter().map(|(name, _)| *name).collect();
+        let names: Vec<(u32, u32)> = self.globals_list.contents().with_list(|globals| {
+            globals
+                .iter()
+                .filter(|g| g.interface == "wl_output" && !bound.contains(&g.name))
+                .map(|g| (g.name, g.version))
+                .collect()
+        });
+        if !names.is_empty() {
+            for (name, version) in names {
+                let index = self.state.outputs.len();
                 self.state.outputs.push(OutputInfo::default());
                 let output = self
                     .globals_list
                     .registry()
                     .bind(name, version.min(4), &qh, index);
-                self.outputs.push(output);
+                self.outputs.push((name, output));
             }
             self.roundtrip()?;
         }
@@ -341,6 +349,31 @@ impl Client {
 
     pub fn shell(&self) -> anyhow::Result<&hearth_shell_v1::HearthShellV1> {
         self.shell.as_ref().context("hearth_shell_v1 is not bound")
+    }
+
+    /// Destroys the `hearth_shell_v1` object, keeping the connection.
+    pub fn destroy_shell(&mut self) -> anyhow::Result<()> {
+        self.shell
+            .take()
+            .context("hearth_shell_v1 is not bound")?
+            .destroy();
+        self.roundtrip()
+    }
+
+    /// Chooses the primary output by name, or the default with `None`.
+    pub fn set_primary_output(&mut self, name: Option<&str>) -> anyhow::Result<()> {
+        let output = name.map(|name| self.output_named(name)).transpose()?;
+        self.set_primary_wl_output(output.as_ref())
+    }
+
+    /// Chooses the primary output by `wl_output`, or the default with
+    /// `None`.
+    pub fn set_primary_wl_output(
+        &mut self,
+        output: Option<&wl_output::WlOutput>,
+    ) -> anyhow::Result<()> {
+        self.shell()?.set_primary_output(output);
+        self.roundtrip()
     }
 
     /// Binds `hearth_game_v1`, which only games see.
@@ -593,13 +626,15 @@ impl Client {
         }
     }
 
-    fn output_named(&mut self, name: &str) -> anyhow::Result<&wl_output::WlOutput> {
+    /// The `wl_output` bound last for the output named `name`, after
+    /// binding the outputs advertised since the last call.
+    pub fn output_named(&mut self, name: &str) -> anyhow::Result<wl_output::WlOutput> {
         let infos = self.bind_outputs()?;
         let index = infos
             .iter()
-            .position(|info| info.name == name)
+            .rposition(|info| info.name == name)
             .with_context(|| format!("no output named {name}; outputs: {infos:?}"))?;
-        Ok(&self.outputs[index])
+        Ok(self.outputs[index].1.clone())
     }
 }
 
@@ -827,6 +862,9 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
                     .unwrap_or_default();
                 ShellEvent::PrimaryOutput(name)
             }
+            hearth_shell_v1::Event::ButtonLabels {
+                labels: WEnum::Value(labels),
+            } => ShellEvent::ButtonLabels(labels),
             hearth_shell_v1::Event::Foreground { instance_id } => {
                 ShellEvent::Foreground(instance_id)
             }

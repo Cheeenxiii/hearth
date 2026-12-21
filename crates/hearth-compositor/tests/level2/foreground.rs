@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::ensure;
 
-use crate::client::{Client, Role, ShellEvent, WindowSpec};
+use crate::client::{ButtonLabels, Client, Role, ShellEvent, WindowSpec};
 use crate::expected::{dimmed, opaque};
 use crate::harness::Compositor;
 use crate::scenario::{
@@ -158,6 +158,7 @@ fn a_restarted_shell_recovers_the_game_in_the_foreground() -> anyhow::Result<()>
         shell.state.shell_events
             == [
                 ShellEvent::PrimaryOutput(OUTPUT.to_owned()),
+                ShellEvent::ButtonLabels(ButtonLabels::Position),
                 ShellEvent::GameMapped("g".to_owned()),
                 ShellEvent::Foreground("g".to_owned()),
             ],

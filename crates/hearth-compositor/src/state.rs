@@ -29,7 +29,7 @@ use smithay::wayland::socket::ListeningSocketSource;
 use crate::accept::Resilient;
 use crate::backend::{Backend, RenderOutcome};
 use crate::input::inputplumber::InputPlumber;
-use crate::input::{ControllerFocus, UiAction};
+use crate::input::{ButtonLabels, ControllerEvent, ControllerFocus, UiAction};
 use crate::layout::Layer;
 use crate::protocols::hearth_shell::hearth_shell_v1::HearthShellV1;
 use crate::scene::CompositorImage;
@@ -93,16 +93,22 @@ pub struct Hearth {
     /// Controller actions forwarded pressed to the shell and not released,
     /// with the number of controllers holding each.
     pub shell_pressed: HashMap<UiAction, u32>,
+    /// The labels of the controller whose input was last forwarded to the
+    /// shell: what the shell was told last, or is told on bind.
+    pub button_labels: ButtonLabels,
     pub inputplumber: InputPlumber,
     game_disconnects: Sender<String>,
     outputs: Vec<OutputEntry>,
+    /// The output the shell chose with `set_primary_output`; always a
+    /// connected one, since unplugging it clears the choice. It outlives
+    /// the shell object, so a restarting shell does not move the screens.
+    primary_choice: Option<Output>,
     redraw_scheduled: bool,
     listening: bool,
     service: Service,
 }
 
-/// Per-output state, in connection order. The first entry is the primary
-/// output, which hosts the focused window.
+/// Per-output state, in connection order.
 struct OutputEntry {
     output: Output,
     global: GlobalId,
@@ -211,8 +217,8 @@ impl Hearth {
         let inputplumber = InputPlumber::start(
             &loop_handle,
             controller_focus,
-            |input, state: &mut State| {
-                state.hearth.shell_input(input);
+            |event: ControllerEvent, state: &mut State| {
+                state.hearth.shell_input(event.input, event.labels);
             },
         )?;
 
@@ -236,9 +242,11 @@ impl Hearth {
             keyboard_focus: None,
             controller_focus,
             shell_pressed: HashMap::new(),
+            button_labels: ButtonLabels::Position,
             inputplumber,
             game_disconnects,
             outputs: Vec::new(),
+            primary_choice: None,
             redraw_scheduled: false,
             listening: false,
             service,
@@ -285,6 +293,7 @@ impl Hearth {
     /// Adds an output whose mode and panel transform are already set.
     /// It is placed to the right of the existing outputs.
     pub fn add_output(&mut self, output: Output) {
+        let primary = self.primary_output().cloned();
         let location = Point::from((self.layout_width(), 0));
         output.change_current_state(None, None, None, Some(location));
         let global = output.create_global::<State>(&self.display_handle);
@@ -306,10 +315,7 @@ impl Hearth {
             failures: 0,
             first_frame_shown: false,
         });
-        if self.outputs.len() == 1 {
-            shell_protocol::send_primary_output(self);
-        }
-        self.arrange();
+        self.primary_maybe_changed(primary.as_ref());
     }
 
     /// Removes a disconnected output and moves its windows to the new
@@ -318,6 +324,10 @@ impl Hearth {
         let Some(index) = self.outputs.iter().position(|e| &e.output == output) else {
             return;
         };
+        let primary = self.primary_output().cloned();
+        if self.primary_choice.as_ref() == Some(output) {
+            self.primary_choice = None;
+        }
         let entry = self.outputs.remove(index);
         tracing::info!(output = output.name(), "output disconnected");
         self.space.unmap_output(output);
@@ -347,19 +357,50 @@ impl Hearth {
             self.space.map_output(&entry.output, location);
             x += logical_size(&entry.output).w;
         }
-        if index == 0 {
-            shell_protocol::send_primary_output(self);
-        }
-        self.arrange();
+        self.primary_maybe_changed(primary.as_ref());
         self.check_ready();
     }
 
+    /// The connected outputs, in connection order.
     pub fn outputs(&self) -> impl Iterator<Item = &Output> {
         self.outputs.iter().map(|e| &e.output)
     }
 
+    /// The output that hosts screen 0, the overlays and the notices: the
+    /// shell's choice while it is connected, else the first connected one.
     pub fn primary_output(&self) -> Option<&Output> {
-        self.outputs().next()
+        self.primary_choice
+            .as_ref()
+            .or_else(|| self.outputs().next())
+    }
+
+    /// The connected outputs in the order the layout indexes them: the
+    /// primary output first, then the others in connection order.
+    pub fn layout_outputs(&self) -> impl Iterator<Item = &Output> {
+        let primary = self.primary_output();
+        primary
+            .into_iter()
+            .chain(self.outputs().filter(move |&o| Some(o) != primary))
+    }
+
+    /// Makes `output` the primary output while it is connected; `None`, or
+    /// an output that is not connected, restores the default.
+    pub fn choose_primary_output(&mut self, output: Option<Output>) {
+        let primary = self.primary_output().cloned();
+        self.primary_choice = output.filter(|o| self.entry(o).is_some());
+        self.primary_maybe_changed(primary.as_ref());
+    }
+
+    /// Places everything again, and tells the shell of the primary output
+    /// when it is no longer `before`.
+    fn primary_maybe_changed(&mut self, before: Option<&Output>) {
+        if self.primary_output() != before {
+            if let Some(primary) = self.primary_output() {
+                tracing::info!(output = primary.name(), "primary output");
+            }
+            shell_protocol::send_primary_output(self);
+        }
+        self.arrange();
     }
 
     /// The compositor's own image for `output`.

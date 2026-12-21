@@ -15,3 +15,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted |
 | [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted |
 | [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted |
+| [0012](0012-shell-protocol-input-and-outputs.md) | Controller labels, primary output, idleness and HOME keys in the shell protocol | accepted |

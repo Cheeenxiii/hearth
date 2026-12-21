@@ -6,13 +6,14 @@
 //! is configured, panel orientation included, before `Drm::new` returns,
 //! which is before the Wayland socket exists. Keyboards are read through
 //! libinput; pointers and touch screens are ignored, since Hearth never
-//! shows a cursor. System keys (volume, power) are taken from the keyboard
-//! stream and sent to the shell.
+//! shows a cursor. System keys (volume, power) and Super are taken from the
+//! keyboard stream and sent to the shell.
 
 mod gles;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::PoisonError;
 
 use anyhow::Context;
 use smithay::backend::allocator::Fourcc;
@@ -49,7 +50,7 @@ use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlob
 use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 
 use crate::backend::{Backend, RenderOutcome};
-use crate::input::{ShellInput, SystemKey};
+use crate::input::{self, ShellInput, SystemKey, UiAction};
 use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
 use crate::scene::{self, BACKDROP, OutputRenderElements};
@@ -567,16 +568,33 @@ fn send_feedback(
     }
 }
 
-/// System keys go to the shell; other keys go to the focused client.
+/// Super goes to the shell as Guide and system keys go to the shell; other
+/// keys go to the focused client. Super is recognised before the keyboard
+/// state takes the key, so that its modifier never reaches a client.
 fn keyboard_key(state: &mut State, event: &impl KeyboardKeyEvent<LibinputInputBackend>) {
     let Some(keyboard) = state.hearth.seat.get_keyboard() else {
         return;
     };
+    let keycode = event.key_code();
     let time_ms = Event::time_msec(event);
     let key_state = event.state();
+    let pressed = key_state == KeyState::Pressed;
+    let is_super = keyboard.with_xkb_state(state, |context| {
+        let xkb = context.xkb().lock().unwrap_or_else(PoisonError::into_inner);
+        input::is_super(xkb.raw_syms_for_key_in_layout(keycode, xkb.active_layout()))
+    });
+    if is_super {
+        let guide = ShellInput::Action {
+            action: UiAction::Guide,
+            pressed,
+            time_ms,
+        };
+        state.hearth.shell_input(guide, None);
+        return;
+    }
     let system_key = keyboard.input(
         state,
-        event.key_code(),
+        keycode,
         key_state,
         SERIAL_COUNTER.next_serial(),
         time_ms,
@@ -586,11 +604,12 @@ fn keyboard_key(state: &mut State, event: &impl KeyboardKeyEvent<LibinputInputBa
         },
     );
     if let Some(key) = system_key {
-        state.hearth.shell_input(ShellInput::SystemKey {
+        let input = ShellInput::SystemKey {
             key,
-            pressed: key_state == KeyState::Pressed,
+            pressed,
             time_ms,
-        });
+        };
+        state.hearth.shell_input(input, None);
     }
 }
 

@@ -18,7 +18,7 @@ use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
 use crate::game_protocol;
-use crate::input::{ControllerFocus, ShellInput, UiAction, monotonic_ms};
+use crate::input::{ButtonLabels, ControllerFocus, ShellInput, UiAction, monotonic_ms};
 use crate::layout::{self, Entry, Layer, Role};
 use crate::shell_protocol::{self, ShellRole};
 use crate::stage::{Foreground, Request, TRANSITION};
@@ -276,21 +276,21 @@ impl Hearth {
         }
     }
 
-    /// Index of `output` in connection order; the primary output for none
-    /// or for an output that is gone.
+    /// Index of `output` in layout order; the primary output for none or
+    /// for an output that is gone.
     fn output_index(&self, output: Option<&Output>) -> usize {
         output
-            .and_then(|o| self.outputs().position(|candidate| candidate == o))
+            .and_then(|o| self.layout_outputs().position(|candidate| candidate == o))
             .unwrap_or(0)
     }
 
     fn output_sizes(&self) -> Vec<Size<i32, Logical>> {
-        self.outputs().map(logical_size).collect()
+        self.layout_outputs().map(logical_size).collect()
     }
 
     /// The layers `output` shows now, bottom to top.
     pub fn output_layers(&self, output: &Output) -> Vec<Layer> {
-        let Some(index) = self.outputs().position(|o| o == output) else {
+        let Some(index) = self.layout_outputs().position(|o| o == output) else {
             return Vec::new();
         };
         let mut layers = layout::arrange(
@@ -310,7 +310,7 @@ impl Hearth {
     /// Applies the current roles, outputs and foreground: places every
     /// toplevel, configures it, and moves keyboard and controller focus.
     pub fn arrange(&mut self) {
-        let outputs: Vec<Output> = self.outputs().cloned().collect();
+        let outputs: Vec<Output> = self.layout_outputs().cloned().collect();
         let sizes = self.output_sizes();
         let entries = self.entries();
         let foreground = self.stage.foreground().clone();
@@ -415,18 +415,20 @@ impl Hearth {
     }
 
     /// Forwards a controller action or system key to the shell. Action
-    /// presses reach it only while it has focus, except HOME, which always
-    /// does; a release reaches it only after its press did. Controllers
-    /// holding the same action count as one: the shell sees the first press
-    /// and the last release.
-    pub fn shell_input(&mut self, input: ShellInput) {
+    /// presses reach it only while it has focus, except Guide and Quick,
+    /// which always do; a release reaches it only after its press did.
+    /// Controllers holding the same action count as one: the shell sees the
+    /// first press and the last release. `labels` are those of the
+    /// controller the input comes from, when it comes from one; the shell
+    /// is told of them before an input that reaches it.
+    pub fn shell_input(&mut self, input: ShellInput, labels: Option<ButtonLabels>) {
         let forward = match input {
             ShellInput::Action {
                 action,
                 pressed: true,
                 ..
             } => {
-                if action == UiAction::Guide || self.shell_has_controller_focus() {
+                if action.reaches_shell_in_every_state() || self.shell_has_controller_focus() {
                     let holders = self.shell_pressed.entry(action).or_insert(0);
                     *holders += 1;
                     *holders == 1
@@ -451,9 +453,14 @@ impl Hearth {
             },
             ShellInput::SystemKey { .. } => true,
         };
-        if forward {
-            shell_protocol::send_input(self, input);
+        if !forward {
+            return;
         }
+        if let Some(labels) = labels_to_send(self.button_labels, labels) {
+            self.button_labels = labels;
+            shell_protocol::send_button_labels(self);
+        }
+        shell_protocol::send_input(self, input);
     }
 
     /// Releases every action the shell holds pressed, as focus leaves it:
@@ -489,7 +496,7 @@ impl Hearth {
 
     /// Redraws the outputs that show toplevel `index`.
     fn queue_redraw_showing(&mut self, index: usize) {
-        let outputs: Vec<Output> = self.outputs().cloned().collect();
+        let outputs: Vec<Output> = self.layout_outputs().cloned().collect();
         let layers = layout::arrange(
             &self.output_sizes(),
             &self.entries(),
@@ -505,5 +512,42 @@ impl Hearth {
                 self.queue_redraw(output);
             }
         }
+    }
+}
+
+/// The labels to tell the shell of before an input it receives: those of
+/// the input's controller, when they are known and not what the shell was
+/// told last.
+fn labels_to_send(current: ButtonLabels, incoming: Option<ButtonLabels>) -> Option<ButtonLabels> {
+    incoming.filter(|&labels| labels != current)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn other_labels_are_sent() {
+        assert_eq!(
+            labels_to_send(ButtonLabels::Position, Some(ButtonLabels::Xbox)),
+            Some(ButtonLabels::Xbox)
+        );
+        assert_eq!(
+            labels_to_send(ButtonLabels::Nintendo, Some(ButtonLabels::Position)),
+            Some(ButtonLabels::Position)
+        );
+    }
+
+    #[test]
+    fn the_same_labels_are_not_sent_again() {
+        assert_eq!(
+            labels_to_send(ButtonLabels::PlayStation, Some(ButtonLabels::PlayStation)),
+            None
+        );
+    }
+
+    #[test]
+    fn inputs_of_no_controller_keep_the_labels() {
+        assert_eq!(labels_to_send(ButtonLabels::Xbox, None), None);
     }
 }

@@ -30,7 +30,7 @@ A request through which the shell sets the order of the players after the player
 
 ### Controller family
 
-The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: only InputPlumber knows it, and only the compositor talks to it; this is [open question 1](README.md#open-questions).
+The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); the udev lookup is unverified until level 3).
 
 ### Raw input of one controller
 
@@ -42,7 +42,7 @@ Button and axis events of a single controller, for the test page ([content.md](c
 
 ### Primary output choice
 
-A request carrying the player's choice of primary output ([feedback.md](feedback.md#displays), [multi-screen.md](multi-screen.md#arrangement)). State: in M0 and M1 the primary is the first connected output; [open question 4](README.md#open-questions).
+A request carrying the player's choice of primary output ([feedback.md](feedback.md#displays), [multi-screen.md](multi-screen.md#arrangement)). State: `hearth_shell_v1.set_primary_output`, sent by the shell after every bind; the compositor keeps it across shell restarts until that output is disconnected ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
 
 ### Screen layout request
 
@@ -50,11 +50,11 @@ A request through which the shell asks for a layout of a two-screen game on one 
 
 ### Idle signal during play
 
-During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, would report it, for example through `ext-idle-notify-v1` (unverified). It is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs during play ([lifecycle.md](lifecycle.md#idle)). State: [open question 5](README.md#open-questions).
+During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, would report it, for example through `ext-idle-notify-v1` (unverified). It is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs during play ([lifecycle.md](lifecycle.md#idle)). State: decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md) (`ext-idle-notify-v1`, controller input counted in every intercept mode), implemented in M4.
 
 ### HOME and quick button during a game
 
-Delivery of the device's quick button, and of the keyboard's Super key, to the shell while a game has focus ([interaction.md](interaction.md#actions)). State: only `guide` is delivered; routing a second button is unverified in [ADR 0011](../adr/0011-input-focus-in-the-compositor.md); [open question 6](README.md#open-questions).
+Delivery of the device's quick button, and of the keyboard's Super key, to the shell while a game has focus ([interaction.md](interaction.md#actions)). State: `quick` reaches the shell in every state like `guide`, and Super is sent as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)); how InputPlumber delivers the quick button in pass mode is unverified until the image runs the Steam Deck controller twin.
 
 ## Game host (hearth-emu, org.hearth.Game1)
 

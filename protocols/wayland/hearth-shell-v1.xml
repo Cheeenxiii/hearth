@@ -36,8 +36,10 @@
   <interface name="hearth_shell_v1" version="1">
     <description summary="shell control">
       Global singleton. On bind, the compositor sends primary_output,
-      game_mapped for every mapped game, then foreground, so that a shell
-      restarted while a game runs recovers the current state.
+      button_labels, game_mapped for every mapped game, then foreground, so
+      that a shell restarted while a game runs recovers the current state.
+      The primary output choice is the shell's setting: the shell sends
+      set_primary_output (null for the default) right after binding.
 
       While no hearth_shell_v1 object exists, the foreground is unchanged,
       overlays and notices are withdrawn, and outputs whose foreground is
@@ -97,12 +99,45 @@
       <arg name="instance_id" type="string" summary="the game's instance id, empty for home"/>
     </event>
 
+    <request name="set_primary_output">
+      <description summary="choose the output that hosts screen 0 and the overlay">
+        The given output is the primary output; null, or an output that is
+        gone, means the first connected output. The choice outlives this
+        object, so a game keeps its output while the shell restarts, and
+        lasts until the next request or until the output is disconnected. A
+        disconnected output that is connected again is a new wl_output: the
+        shell sends the request again to choose it.
+      </description>
+      <arg name="output" type="object" interface="wl_output" allow-null="true"/>
+    </request>
+
     <event name="primary_output">
       <description summary="the output that hosts screen 0 and the overlay">
-        Sent on bind and when the primary output changes. In M1 it is the
-        first connected output.
+        Sent on bind and when the primary output changes: the output chosen
+        with set_primary_output while it is connected, else the first
+        connected output.
       </description>
       <arg name="output" type="object" interface="wl_output"/>
+    </event>
+
+    <enum name="button_labels">
+      <description summary="the labels printed on a controller's face buttons">
+        Taken from the udev property HEARTH_BUTTON_LABELS of the controller's
+        devices, which the image sets through udev hwdb (ADR 0012).
+      </description>
+      <entry name="position" value="0" summary="unknown: show position glyphs"/>
+      <entry name="xbox" value="1" summary="A, B, X, Y"/>
+      <entry name="playstation" value="2" summary="cross, circle, square, triangle"/>
+      <entry name="nintendo" value="3" summary="B, A, Y, X"/>
+    </enum>
+
+    <event name="button_labels">
+      <description summary="the labels of the controller last used">
+        Sent on bind and when the controller whose input reached the shell
+        last has other labels than the one before. Button hints use these
+        labels.
+      </description>
+      <arg name="labels" type="uint" enum="button_labels"/>
     </event>
 
     <event name="game_mapped">
@@ -157,8 +192,9 @@
     <event name="action">
       <description summary="a controller action changed state">
         Sent while the shell has focus (home in the foreground, or an
-        overlay mapped), and for guide in every state, including while a
-        game is the foreground or hung.
+        overlay mapped), and for guide and quick in every state, including
+        while a game is the foreground or hung. A keyboard's Super key is
+        sent as guide in every state and reaches no client.
       </description>
       <arg name="action" type="uint" enum="action"/>
       <arg name="state" type="uint" enum="state"/>

@@ -2,9 +2,12 @@
 //!
 //! The bridge writes each composite device's `InterceptMode` from the
 //! controller focus and turns the `InputEvent` signals of its D-Bus targets
-//! into [`ShellInput`] events on the main loop. The D-Bus work runs on one
-//! thread that owns every piece of bus state, so the main loop never waits
-//! on the bus: it posts focus changes and receives decoded events.
+//! into [`ControllerEvent`]s on the main loop, each with the button labels
+//! of its device. The D-Bus work runs on one thread that owns every piece of
+//! bus state, so the main loop never waits on the bus: it posts focus
+//! changes and receives decoded events. The labels are looked up in udev on
+//! that thread too, from the device's `SourceDevicePaths`, when the device
+//! appears and when its sources change (ADR 0012).
 //!
 //! Signals are handled in one loop. The device listing that follows
 //! InputPlumber's appearance is awaited in that loop, as no device exists
@@ -33,9 +36,9 @@ use zbus::names::BusName;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, Message, MessageStream};
 
-use crate::input::actions::{Decoder, GUIDE_EVENT};
-use crate::input::monotonic_ms;
-use crate::input::{ControllerFocus, ShellInput};
+use crate::input::actions::{Decoder, GUIDE_EVENT, QUICK_EVENT};
+use crate::input::{ButtonLabels, ControllerEvent, ControllerFocus, ShellInput};
+use crate::input::{labels, monotonic_ms};
 
 const BUS_NAME: &str = "org.shadowblip.InputPlumber";
 const MANAGER_PATH: &str = "/org/shadowblip/InputPlumber";
@@ -43,11 +46,16 @@ const COMPOSITE_DEVICE: &str = "org.shadowblip.Input.CompositeDevice";
 const DBUS_DEVICE: &str = "org.shadowblip.Input.DBusDevice";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+const DBUS_DEVICES: &str = "DbusDevices";
+const SOURCE_DEVICE_PATHS: &str = "SourceDevicePaths";
 
-/// Delay after a Guide event in pass mode before the modes are written
-/// again: in pass mode, InputPlumber switches a device to mode 2 by itself
-/// on Guide, and does not announce it.
-const GUIDE_REASSERT_DELAY: Duration = Duration::from_millis(500);
+/// The properties of one interface of an object, by name.
+type Properties = HashMap<String, OwnedValue>;
+
+/// Delay after a Guide or Quick event in pass mode before the modes are
+/// written again: in pass mode, InputPlumber switches a device to mode 2 by
+/// itself on these buttons, and does not announce it.
+const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// Delay between attempts to reach a system bus that is not there.
 const BUS_RETRY_DELAY: Duration = Duration::from_secs(5);
@@ -78,13 +86,13 @@ impl InputPlumber {
     pub fn start<D: 'static>(
         loop_handle: &LoopHandle<'static, D>,
         focus: ControllerFocus,
-        mut on_input: impl FnMut(ShellInput, &mut D) + 'static,
+        mut on_input: impl FnMut(ControllerEvent, &mut D) + 'static,
     ) -> anyhow::Result<InputPlumber> {
-        let (events, received): (channel::Sender<ShellInput>, Channel<ShellInput>) =
+        let (events, received): (channel::Sender<ControllerEvent>, Channel<ControllerEvent>) =
             channel::channel();
         loop_handle
             .insert_source(received, move |event, _, data| match event {
-                channel::Event::Msg(input) => on_input(input, data),
+                channel::Event::Msg(event) => on_input(event, data),
                 channel::Event::Closed => {
                     tracing::error!("the InputPlumber bridge stopped; controllers are unavailable");
                 }
@@ -127,7 +135,7 @@ async fn run(
     executor: Rc<LocalExecutor<'static>>,
     focus: ControllerFocus,
     focus_changes: async_channel::Receiver<ControllerFocus>,
-    events: channel::Sender<ShellInput>,
+    events: channel::Sender<ControllerEvent>,
 ) {
     let mut bridge = Bridge {
         executor,
@@ -194,6 +202,11 @@ struct Device {
     /// Whether the last write of its mode failed, so failures are logged
     /// once.
     write_failed: bool,
+    /// The labels of its buttons, from its source devices.
+    labels: ButtonLabels,
+    /// Counts the reads and changes of its source devices, like
+    /// `targets_generation`.
+    sources_generation: u64,
 }
 
 /// The result of a method call, reported to the signal loop.
@@ -209,6 +222,12 @@ enum Completion {
         device: u64,
         generation: u64,
         targets: zbus::Result<Vec<OwnedObjectPath>>,
+    },
+    SourcesRead {
+        path: OwnedObjectPath,
+        device: u64,
+        generation: u64,
+        sources: zbus::Result<Vec<String>>,
     },
 }
 
@@ -264,17 +283,9 @@ impl Calls {
         let connection = self.connection.clone();
         let path = path.clone();
         self.spawn(async move {
-            let reply = connection
-                .call_method(
-                    Some(BUS_NAME),
-                    path.as_str(),
-                    Some(PROPERTIES),
-                    "Get",
-                    &(COMPOSITE_DEVICE, "DbusDevices"),
-                )
-                .await;
-            let targets = reply
-                .and_then(|reply| Ok(object_paths(&reply.body().deserialize::<OwnedValue>()?)));
+            let targets = get_property(&connection, &path, DBUS_DEVICES)
+                .await
+                .map(|value| object_paths(&value));
             Completion::TargetsRead {
                 path,
                 device: id,
@@ -283,13 +294,49 @@ impl Calls {
             }
         });
     }
+
+    /// Reads the source device paths of a device again.
+    fn read_sources(&self, path: &OwnedObjectPath, device: &mut Device) {
+        device.sources_generation += 1;
+        let id = device.id;
+        let generation = device.sources_generation;
+        let connection = self.connection.clone();
+        let path = path.clone();
+        self.spawn(async move {
+            let sources = get_property(&connection, &path, SOURCE_DEVICE_PATHS)
+                .await
+                .map(|value| strings(&value));
+            Completion::SourcesRead {
+                path,
+                device: id,
+                generation,
+                sources,
+            }
+        });
+    }
 }
 
-/// The composite devices of the running InputPlumber, with their D-Bus
-/// targets.
-async fn list_devices(
+/// Reads a property of the composite device at `path`.
+async fn get_property(
     connection: &Connection,
-) -> zbus::Result<Vec<(OwnedObjectPath, Vec<OwnedObjectPath>)>> {
+    path: &OwnedObjectPath,
+    name: &str,
+) -> zbus::Result<OwnedValue> {
+    let reply = connection
+        .call_method(
+            Some(BUS_NAME),
+            path.as_str(),
+            Some(PROPERTIES),
+            "Get",
+            &(COMPOSITE_DEVICE, name),
+        )
+        .await?;
+    reply.body().deserialize::<OwnedValue>()
+}
+
+/// The composite devices of the running InputPlumber, with their
+/// properties.
+async fn list_devices(connection: &Connection) -> zbus::Result<Vec<(OwnedObjectPath, Properties)>> {
     let reply = connection
         .call_method(
             Some(BUS_NAME),
@@ -299,17 +346,18 @@ async fn list_devices(
             &(),
         )
         .await?;
-    Ok(composite_devices(reply.body().deserialize::<HashMap<
-        OwnedObjectPath,
-        HashMap<String, HashMap<String, OwnedValue>>,
-    >>()?))
+    Ok(composite_devices(
+        reply
+            .body()
+            .deserialize::<HashMap<OwnedObjectPath, HashMap<String, Properties>>>()?,
+    ))
 }
 
 struct Bridge {
     executor: Rc<LocalExecutor<'static>>,
     focus: ControllerFocus,
     focus_changes: async_channel::Receiver<ControllerFocus>,
-    events: channel::Sender<ShellInput>,
+    events: channel::Sender<ControllerEvent>,
     devices: HashMap<OwnedObjectPath, Device>,
     next_device_id: u64,
     /// D-Bus targets that emitted an event while belonging to no known
@@ -467,8 +515,8 @@ impl Bridge {
     }
 
     /// Writes to every device the mode the focus requires. Entering pass
-    /// mode forgets every input but Guide, which InputPlumber stops
-    /// reporting, with releases: the main loop drops the releases of
+    /// mode forgets every input but Guide and Quick, which InputPlumber
+    /// stops reporting, with releases: the main loop drops the releases of
     /// presses it did not forward. The other modes report every input the
     /// decoder follows, so its state stays correct.
     fn apply_modes(&mut self, calls: &Calls) {
@@ -477,8 +525,8 @@ impl Bridge {
             request_mode(calls, path, device, mode);
         }
         if mode == MODE_PASS {
-            for input in self.decoder.forget_all_but_guide(monotonic_ms()) {
-                self.send(input);
+            for input in self.decoder.forget_all_but_pass_mode_inputs(monotonic_ms()) {
+                self.send(input, None);
             }
         }
     }
@@ -488,8 +536,8 @@ impl Bridge {
         self.owner = Some(owner);
         match list_devices(connection).await {
             Ok(devices) => {
-                for (path, targets) in devices {
-                    self.add_device(calls, path, targets);
+                for (path, properties) in devices {
+                    self.add_device(calls, path, &properties);
                 }
             }
             Err(error) => tracing::error!(%error, "cannot list InputPlumber devices"),
@@ -546,6 +594,30 @@ impl Bridge {
                     }
                 }
             }
+            Completion::SourcesRead {
+                path,
+                device: id,
+                generation,
+                sources,
+            } => {
+                let Some(device) = self
+                    .devices
+                    .get_mut(&path)
+                    .filter(|d| d.id == id && d.sources_generation == generation)
+                else {
+                    return;
+                };
+                match sources {
+                    Ok(sources) => set_sources(&path, device, &sources),
+                    Err(error) => {
+                        tracing::debug!(
+                            device = path.as_str(),
+                            %error,
+                            "cannot read SourceDevicePaths"
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -556,14 +628,14 @@ impl Bridge {
         let header = message.header();
         match header.member().map(|m| m.as_str()) {
             Some("InterfacesAdded") => {
-                let Ok((path, interfaces)) = message.body().deserialize::<(
-                    OwnedObjectPath,
-                    HashMap<String, HashMap<String, OwnedValue>>,
-                )>() else {
+                let Ok((path, interfaces)) = message
+                    .body()
+                    .deserialize::<(OwnedObjectPath, HashMap<String, Properties>)>()
+                else {
                     return;
                 };
                 if let Some(properties) = interfaces.get(COMPOSITE_DEVICE) {
-                    self.add_device(calls, path, dbus_devices(properties));
+                    self.add_device(calls, path, properties);
                 }
             }
             Some("InterfacesRemoved") => {
@@ -581,8 +653,8 @@ impl Bridge {
         }
     }
 
-    /// Follows changes of a device's D-Bus targets, which InputPlumber may
-    /// attach after announcing the device.
+    /// Follows changes of a device's D-Bus targets and source devices,
+    /// which InputPlumber may attach after announcing the device.
     fn properties_signal(&mut self, calls: &Calls, message: &Message) {
         if !self.is_from_owner(message) {
             return;
@@ -604,10 +676,15 @@ impl Bridge {
         if interface != COMPOSITE_DEVICE {
             return;
         }
-        if let Some(targets) = changed.get("DbusDevices") {
+        if let Some(targets) = changed.get(DBUS_DEVICES) {
             set_targets(&mut self.probed_targets, device, object_paths(targets));
-        } else if invalidated.iter().any(|name| name == "DbusDevices") {
+        } else if invalidated.iter().any(|name| name == DBUS_DEVICES) {
             calls.read_targets(&path, device);
+        }
+        if let Some(sources) = changed.get(SOURCE_DEVICE_PATHS) {
+            set_sources(&path, device, &strings(sources));
+        } else if invalidated.iter().any(|name| name == SOURCE_DEVICE_PATHS) {
+            calls.read_sources(&path, device);
         }
     }
 
@@ -628,21 +705,40 @@ impl Bridge {
                 calls.read_targets(path, device);
             }
         }
-        if event == GUIDE_EVENT && mode_for(self.focus) == MODE_PASS {
-            self.reassert_at = Some(Instant::now() + GUIDE_REASSERT_DELAY);
+        if (event == GUIDE_EVENT || event == QUICK_EVENT) && mode_for(self.focus) == MODE_PASS {
+            self.reassert_at = Some(Instant::now() + REASSERT_DELAY);
         }
+        let labels = self
+            .devices
+            .values()
+            .find(|device| device.targets.contains(&target))
+            .map(|device| device.labels);
         for input in self.decoder.decode(target.as_str(), &event, value, time_ms) {
-            self.send(input);
+            self.send(input, labels);
         }
     }
 
-    fn add_device(&mut self, calls: &Calls, path: OwnedObjectPath, targets: Vec<OwnedObjectPath>) {
+    fn add_device(
+        &mut self,
+        calls: &Calls,
+        path: OwnedObjectPath,
+        properties: &HashMap<String, OwnedValue>,
+    ) {
         let mode = mode_for(self.focus);
+        let targets = properties
+            .get(DBUS_DEVICES)
+            .map(object_paths)
+            .unwrap_or_default();
+        let sources = properties
+            .get(SOURCE_DEVICE_PATHS)
+            .map(strings)
+            .unwrap_or_default();
         if let Some(device) = self.devices.get_mut(&path) {
             // Announced again without its removal having been seen: it may
             // be a new device at the same path, in InputPlumber's default
             // mode.
             set_targets(&mut self.probed_targets, device, targets);
+            set_sources(&path, device, &sources);
             request_mode(calls, &path, device, mode);
             return;
         }
@@ -654,9 +750,12 @@ impl Bridge {
             writing: false,
             queued_mode: None,
             write_failed: false,
+            labels: ButtonLabels::Position,
+            sources_generation: 0,
         };
         self.next_device_id += 1;
         set_targets(&mut self.probed_targets, &mut device, targets);
+        set_sources(&path, &mut device, &sources);
         request_mode(calls, &path, &mut device, mode);
         self.devices.insert(path, device);
     }
@@ -682,7 +781,7 @@ impl Bridge {
             monotonic_ms(),
         );
         for input in released {
-            self.send(input);
+            self.send(input, None);
         }
     }
 
@@ -693,7 +792,7 @@ impl Bridge {
         self.probed_targets.clear();
         self.reassert_at = None;
         for input in self.decoder.forget_all(monotonic_ms()) {
-            self.send(input);
+            self.send(input, None);
         }
     }
 
@@ -711,8 +810,10 @@ impl Bridge {
         }
     }
 
-    fn send(&self, input: ShellInput) {
-        if self.events.send(input).is_err() {
+    /// Sends an input to the main loop, with the labels of the device it
+    /// comes from; none for the releases the bridge makes up.
+    fn send(&self, input: ShellInput, labels: Option<ButtonLabels>) {
+        if self.events.send(ControllerEvent { input, labels }).is_err() {
             tracing::debug!("main loop gone; controller event dropped");
         }
     }
@@ -732,6 +833,17 @@ fn set_targets(
     device.targets = targets;
 }
 
+/// Sets the source device paths of a device, which makes reads made before
+/// stale, and looks up its labels.
+fn set_sources(path: &OwnedObjectPath, device: &mut Device, sources: &[String]) {
+    device.sources_generation += 1;
+    let labels = labels::lookup(sources);
+    if labels != device.labels {
+        tracing::info!(device = path.as_str(), ?labels, "controller labels");
+        device.labels = labels;
+    }
+}
+
 /// Writes `mode` to a device, or queues it behind the write in flight so
 /// that writes to one device reach InputPlumber in order.
 fn request_mode(calls: &Calls, path: &OwnedObjectPath, device: &mut Device, mode: u32) {
@@ -744,26 +856,18 @@ fn request_mode(calls: &Calls, path: &OwnedObjectPath, device: &mut Device, mode
 }
 
 /// The composite devices among an object manager's objects, with their
-/// D-Bus targets.
+/// properties.
 fn composite_devices(
-    objects: HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>,
-) -> Vec<(OwnedObjectPath, Vec<OwnedObjectPath>)> {
+    objects: HashMap<OwnedObjectPath, HashMap<String, Properties>>,
+) -> Vec<(OwnedObjectPath, Properties)> {
     objects
         .into_iter()
-        .filter_map(|(path, interfaces)| {
+        .filter_map(|(path, mut interfaces)| {
             interfaces
-                .get(COMPOSITE_DEVICE)
-                .map(|properties| (path, dbus_devices(properties)))
+                .remove(COMPOSITE_DEVICE)
+                .map(|properties| (path, properties))
         })
         .collect()
-}
-
-/// The `DbusDevices` property of a composite device.
-fn dbus_devices(properties: &HashMap<String, OwnedValue>) -> Vec<OwnedObjectPath> {
-    properties
-        .get("DbusDevices")
-        .map(object_paths)
-        .unwrap_or_default()
 }
 
 /// Reads an `as` or `ao` value as object paths, skipping invalid entries.
@@ -776,6 +880,20 @@ fn object_paths(value: &OwnedValue) -> Vec<OwnedObjectPath> {
         .filter_map(|item| match item {
             Value::Str(path) => OwnedObjectPath::try_from(path.as_str()).ok(),
             Value::ObjectPath(path) => Some(OwnedObjectPath::from(path.to_owned())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Reads an `as` value, skipping entries that are not strings.
+fn strings(value: &OwnedValue) -> Vec<String> {
+    let Value::Array(array) = &**value else {
+        return Vec::new();
+    };
+    array
+        .iter()
+        .filter_map(|item| match item {
+            Value::Str(string) => Some(string.as_str().to_owned()),
             _ => None,
         })
         .collect()

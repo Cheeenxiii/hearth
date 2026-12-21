@@ -12,7 +12,10 @@
 //!
 //! - `0`: nothing is intercepted, so nothing reaches the target;
 //! - `1`: only Guide events are intercepted, and a Guide event switches
-//!   the device to mode `2` without any signal;
+//!   the device to mode `2` without any signal. The fake treats Quick the
+//!   same way, as the image configures InputPlumber's intercept activation
+//!   for it (ADR 0012; unverified until the image runs the Steam Deck
+//!   controller twin);
 //! - `2`: every event is intercepted;
 //! - `3`: every gamepad event is intercepted.
 //!
@@ -116,10 +119,10 @@ struct ModeState {
 
 impl ModeState {
     /// Whether an event reaches the D-Bus target in the current mode;
-    /// applies the switch a Guide event causes in mode `1`.
+    /// applies the switch a Guide or Quick event causes in mode `1`.
     fn intercept(&mut self, event: &str) -> bool {
         match self.current {
-            1 if event == "ui_guide" => {
+            1 if event == "ui_guide" || event == "ui_quick" => {
                 self.current = 2;
                 true
             }

@@ -15,9 +15,9 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | L2, R2 | Previous, next letter or page in the library |
 | `guide` | ⌂ | HOME: short press (released before 600 ms) or long press ([experience](experience.md#states-and-transitions)) |
-| `quick` | ··· | Quick settings, outside games (see [experience](experience.md#quick-settings)) |
+| `quick` | ··· | Quick settings (see [experience](experience.md#quick-settings)) |
 
-A press acts on press, except `guide`, which acts on release (short) or after 600 ms held (long). Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, so Super opens the overlay only if the compositor forwards it ([open question 6](README.md#open-questions)).
+A press acts on press, except `guide`, which acts on release (short) or after 600 ms held (long). Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, except Super, which the compositor always sends to the shell as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
 
 ## Button glyphs
 

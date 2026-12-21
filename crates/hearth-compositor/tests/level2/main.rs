@@ -8,6 +8,7 @@ mod focus;
 mod foreground;
 mod harness;
 mod inputplumber;
+mod primary;
 mod protocol_errors;
 mod protocols;
 mod roles;

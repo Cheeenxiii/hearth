@@ -17,9 +17,12 @@ const PRESS_THRESHOLD: f64 = 0.5;
 /// A pressed action whose value falls below this is released.
 const RELEASE_THRESHOLD: f64 = 0.3;
 
-/// The event name of the Guide button, which InputPlumber reports in every
-/// intercept mode.
+/// The event names of the buttons InputPlumber reports in every intercept
+/// mode: Guide, and the quick button through the image's intercept
+/// activation (ADR 0012). In pass mode, either may switch its device to
+/// mode 2.
 pub const GUIDE_EVENT: &str = "ui_guide";
+pub const QUICK_EVENT: &str = "ui_quick";
 
 /// What an InputPlumber event name stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,7 +49,7 @@ impl Input {
             "ui_l2" => UiAction::L2,
             "ui_r2" => UiAction::R2,
             GUIDE_EVENT => UiAction::Guide,
-            "ui_quick" => UiAction::Quick,
+            QUICK_EVENT => UiAction::Quick,
             "ui_volume_up" => return Some(Input::SystemKey(SystemKey::VolumeUp)),
             "ui_volume_down" => return Some(Input::SystemKey(SystemKey::VolumeDown)),
             _ => return None,
@@ -85,7 +88,18 @@ impl Input {
 /// Press state of every action, per InputPlumber device.
 #[derive(Debug, Default)]
 pub struct Decoder {
-    pressed: HashMap<String, HashSet<Input>>,
+    devices: HashMap<String, DeviceState>,
+}
+
+/// Press state of one InputPlumber device.
+#[derive(Debug, Default)]
+struct DeviceState {
+    pressed: HashSet<Input>,
+    /// Pressed inputs that were held when pass mode was entered and have
+    /// reported no value since. InputPlumber may give their release to the
+    /// game rather than report it (unverified), so their next press is
+    /// decoded as a release followed by a press.
+    held_into_pass_mode: HashSet<Input>,
 }
 
 impl Decoder {
@@ -102,20 +116,24 @@ impl Decoder {
         let Some(input) = Input::from_event(event) else {
             return Vec::new();
         };
-        let pressed = self.pressed.entry(device.to_owned()).or_default();
+        let device = self.devices.entry(device.to_owned()).or_default();
+        let held_into_pass_mode = device.held_into_pass_mode.remove(&input);
         let mut events = Vec::new();
         if value > 0.0
             && let Some(opposite) = input.opposite()
-            && pressed.remove(&opposite)
+            && device.pressed.remove(&opposite)
         {
             events.push(opposite.event(false, time_ms));
         }
-        let is_pressed = pressed.contains(&input);
-        if !is_pressed && value >= PRESS_THRESHOLD {
-            pressed.insert(input);
+        let is_pressed = device.pressed.contains(&input);
+        if value >= PRESS_THRESHOLD && (!is_pressed || held_into_pass_mode) {
+            if is_pressed {
+                events.push(input.event(false, time_ms));
+            }
+            device.pressed.insert(input);
             events.push(input.event(true, time_ms));
         } else if is_pressed && value < RELEASE_THRESHOLD {
-            pressed.remove(&input);
+            device.pressed.remove(&input);
             events.push(input.event(false, time_ms));
         }
         events
@@ -125,11 +143,16 @@ impl Decoder {
     /// pressed, in no particular order.
     pub fn forget_where(&mut self, gone: impl Fn(&str) -> bool, time_ms: u32) -> Vec<ShellInput> {
         let mut released = Vec::new();
-        self.pressed.retain(|device, inputs| {
-            if !gone(device) {
+        self.devices.retain(|name, device| {
+            if !gone(name) {
                 return true;
             }
-            released.extend(inputs.drain().map(|input| input.event(false, time_ms)));
+            released.extend(
+                device
+                    .pressed
+                    .drain()
+                    .map(|input| input.event(false, time_ms)),
+            );
             false
         });
         released
@@ -141,21 +164,24 @@ impl Decoder {
         self.forget_where(|_| true, time_ms)
     }
 
-    /// Forgets every input but Guide, releasing what was held pressed, in
-    /// no particular order: in pass mode, InputPlumber reports Guide only,
-    /// so the next value of any other input is decoded as if it were the
-    /// first.
-    pub fn forget_all_but_guide(&mut self, time_ms: u32) -> Vec<ShellInput> {
-        let guide = Input::Action(UiAction::Guide);
+    /// Forgets every input but Guide and Quick, releasing what was held
+    /// pressed, in no particular order: in pass mode, InputPlumber reports
+    /// the presses of those two only, so the next value of any other input
+    /// is decoded as if it were the first. Guide and Quick stay pressed
+    /// until their next value.
+    pub fn forget_all_but_pass_mode_inputs(&mut self, time_ms: u32) -> Vec<ShellInput> {
         let mut released = Vec::new();
-        for inputs in self.pressed.values_mut() {
-            inputs.retain(|&input| {
-                if input == guide {
+        for device in self.devices.values_mut() {
+            device.pressed.retain(|&input| {
+                if let Input::Action(action) = input
+                    && action.reaches_shell_in_every_state()
+                {
                     return true;
                 }
                 released.push(input.event(false, time_ms));
                 false
             });
+            device.held_into_pass_mode.clone_from(&device.pressed);
         }
         released
     }
@@ -366,12 +392,13 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_all_but_guide_releases_the_rest() {
+    fn forgetting_all_but_guide_and_quick_releases_the_rest() {
         let mut decoder = Decoder::default();
         decoder.decode("pad", "ui_guide", 1.0, 7);
+        decoder.decode("pad", "ui_quick", 1.0, 7);
         decoder.decode("pad", "ui_volume_down", 1.0, 7);
         decoder.decode("other", "ui_accept", 1.0, 7);
-        let released = decoder.forget_all_but_guide(7);
+        let released = decoder.forget_all_but_pass_mode_inputs(7);
         assert_eq!(released.len(), 2);
         assert!(released.contains(&action(UiAction::Accept, false)));
         assert!(released.contains(&ShellInput::SystemKey {
@@ -379,12 +406,59 @@ mod tests {
             pressed: false,
             time_ms: 7
         }));
-        assert_eq!(decoder.forget_all_but_guide(7), []);
+        assert_eq!(decoder.forget_all_but_pass_mode_inputs(7), []);
         assert_eq!(decoder.decode("other", "ui_accept", 0.0, 7), []);
         assert_eq!(
             decoder.decode("pad", "ui_guide", 0.0, 7),
             [action(UiAction::Guide, false)]
         );
+        assert_eq!(
+            decoder.decode("pad", "ui_quick", 0.0, 7),
+            [action(UiAction::Quick, false)]
+        );
+    }
+
+    #[test]
+    fn guide_and_quick_held_into_pass_mode_press_again() {
+        let mut decoder = Decoder::default();
+        decoder.decode("pad", "ui_guide", 1.0, 7);
+        decoder.decode("pad", "ui_quick", 1.0, 7);
+        assert_eq!(decoder.forget_all_but_pass_mode_inputs(7), []);
+        assert_eq!(
+            decoder.decode("pad", "ui_quick", 1.0, 7),
+            [
+                action(UiAction::Quick, false),
+                action(UiAction::Quick, true)
+            ]
+        );
+        assert_eq!(decoder.decode("pad", "ui_quick", 1.0, 7), []);
+        assert_eq!(
+            decoder.decode("pad", "ui_quick", 0.0, 7),
+            [action(UiAction::Quick, false)]
+        );
+        assert_eq!(
+            decoder.decode("pad", "ui_guide", 1.0, 7),
+            [
+                action(UiAction::Guide, false),
+                action(UiAction::Guide, true)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_release_reported_in_pass_mode_ends_the_hold() {
+        let mut decoder = Decoder::default();
+        decoder.decode("pad", "ui_quick", 1.0, 7);
+        decoder.forget_all_but_pass_mode_inputs(7);
+        assert_eq!(
+            decoder.decode("pad", "ui_quick", 0.0, 7),
+            [action(UiAction::Quick, false)]
+        );
+        assert_eq!(
+            decoder.decode("pad", "ui_quick", 1.0, 7),
+            [action(UiAction::Quick, true)]
+        );
+        assert_eq!(decoder.decode("pad", "ui_quick", 1.0, 7), []);
     }
 
     #[test]
@@ -392,7 +466,7 @@ mod tests {
         let mut decoder = Decoder::default();
         decoder.decode("pad", "ui_right", 0.9, 7);
         assert_eq!(
-            decoder.forget_all_but_guide(7),
+            decoder.forget_all_but_pass_mode_inputs(7),
             [action(UiAction::Right, false)]
         );
         assert_eq!(decoder.decode("pad", "ui_right", 0.4, 7), []);

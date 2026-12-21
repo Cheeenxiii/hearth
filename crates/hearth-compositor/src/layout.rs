@@ -3,8 +3,8 @@
 //!
 //! Every output shows, from bottom to top: the compositor's image, the
 //! foreground (cross-faded during a transition), the dimming layer, then on
-//! the primary output overlays and notices. Outputs are indexed in
-//! connection order; output 0 is the primary output.
+//! the primary output overlays and notices. Output 0 is the primary output;
+//! the others follow in connection order.
 
 use std::time::Instant;
 
