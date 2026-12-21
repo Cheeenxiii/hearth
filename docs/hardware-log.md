@@ -1,0 +1,19 @@
+# Real-hardware log
+
+One entry per session on a real machine (test level 4, see [ADR 0005](adr/0005-four-level-cloud-validation.md)). No milestone depends on a session. When a session shows something the cloud did not, the difference is fed back into a hardware twin under `tests/twins/` (M0) or a recording replayed in CI.
+
+## Entry format
+
+```
+### YYYY-MM-DD: vendor product (DMI sys_vendor / product_name / product_version)
+- Image: version and sha256 digest
+- Kernel: version
+- Scenario: what was run
+- Result: passed / failed / blocked, per check
+- Diagnostic bundle: location of raw input events, output descriptions, journal, core dumps
+- Differences from the cloud: what the VM or twin did not show, and the follow-up change
+```
+
+## Entries
+
+None.

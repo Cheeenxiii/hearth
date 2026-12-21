@@ -1,0 +1,16 @@
+# Architecture decision records
+
+Each record is short: context, decision, alternatives rejected, consequences, what would change it.
+
+| No. | Title | Status |
+|---|---|---|
+| [0001](0001-mkosi-on-pinned-arch.md) | mkosi on a pinned Arch base | accepted, amended |
+| [0002](0002-logind-session-labwc-kanshi.md) | logind session, labwc and kanshi | superseded by 0006 |
+| [0003](0003-femtovg-gpu-rendering.md) | GPU rendering with femtovg in M0 instead of Skia | superseded by 0010 |
+| [0004](0004-hardware-profiles-as-data.md) | Hardware profiles as data, selected by DMI | superseded by 0009 |
+| [0005](0005-four-level-cloud-validation.md) | Four-level cloud validation | accepted, amended |
+| [0006](0006-in-house-smithay-compositor.md) | In-house compositor on Smithay | accepted |
+| [0007](0007-games-as-transient-systemd-units.md) | Games as transient systemd units, two-phase pause | accepted |
+| [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted |
+| [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted |
+| [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype | proposed |

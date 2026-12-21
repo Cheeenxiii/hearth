@@ -1,0 +1,34 @@
+# 0005: Four-level cloud validation
+
+Status: accepted (2026-12-21), amended (2026-12-21)
+
+## Context
+In the earlier project every check depended on a machine and a person. The first session on the Deck found five defects that green tests had missed, often because they did not run the assembled product (post-mortem of the previous prototype: `research/m5/DECK-TEST-POSTMORTEM.md` in the hearth-old repository).
+
+## Decision
+1. Logic (unit, property), everywhere.
+2. Assembled product: real binaries without a VM, Mesa software rendering, replayed input, screenshots and audio compared. Amended below.
+3. Real image under QEMU in CI: uhid, one or two simulated screens, install, update, rollback; evidence as artifacts.
+4. Real hardware: a self-test USB drive, used exceptionally, results in [`docs/hardware-log.md`](../hardware-log.md).
+
+## Consequences
+- Agent containers have no KVM, uinput or uhid: they run levels 1 and 2; level 3 runs in CI.
+- Unverified in M0: hardware virtualization on hosted runners; uhid replay of controllers.
+- The cloud cannot prove absolute performance, real driver defects, real suspend, sound quality or Bluetooth.
+
+## What would change it
+A CI without usable virtualization (fall back to slower QEMU emulation); a real machine becoming available.
+
+## Amended (2026-12-21)
+The rule is unchanged: the judge is the assembled product. What each level runs changes with the in-house compositor ([0006](0006-in-house-smithay-compositor.md)).
+
+1. Logic: adds fuzzing of the package reader (hostile input) and UI state driven by a virtual clock.
+2. Assembled product: the compositor's headless engine replaces labwc. It provides virtual outputs of any size and orientation, hot-plug and unplug, and exact capture of every frame, inside an agent container. Dual screen is therefore tested without QEMU. The UI is checked to the pixel with the toolkit's software renderer.
+3. Image in a VM: adds hardware twins and injected faults.
+   - A twin is test data, one directory per machine under `tests/twins/`, reproducing what the software sees of the machine from public sources: QEMU presents its DMI strings, so hwdb rules and InputPlumber profiles match as on the real machine; a uhid device presents the controller's HID descriptor so the kernel driver and InputPlumber attach to it, and recorded reports are replayed; the panel has its native size and orientation, in the VM and in the headless engine.
+   - Injected faults: kill the shell during a game (the game continues); kill the game host (back to home with a message); kill the compositor (recovers within seconds); power off the VM at random instants during an update (it always boots again); remove the USB drive during an import.
+4. Real hardware: unchanged; results go in the hardware log, for any machine.
+
+The harness acts from outside, by signals and systemd. Product binaries carry no test hooks.
+
+Still unproven in the cloud: absolute performance, real GPU drivers, hardware suspend, speakers, Bluetooth. Unverified: hid-steam binding to a uhid device; software OpenGL without `/dev/dri` in an agent container for the headless engine.

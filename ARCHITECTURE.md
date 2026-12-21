@@ -1,0 +1,73 @@
+# Architecture
+
+The components of Hearth and how they fit. Decisions are justified in [`docs/adr/`](docs/adr/README.md). No component is built yet: every section, component and directory below is marked with the milestone that delivers it.
+
+## Processes (M0, M0b, M1)
+
+Three isolated first-party processes, with systemd as the process manager. Each can crash and restart without taking down the other two.
+
+| Process | Role | Unit |
+|---|---|---|
+| `hearth-compositor` | Owns the screen: outputs, orientation, surface roles, composition, transitions. No cursor. (M0, [0006](docs/adr/0006-in-house-smithay-compositor.md)) | `hearth-compositor.service`, user, `Type=notify` with watchdog |
+| `hearth-shell` | Home screen, overlay, library, settings, game supervision. (M0b, [0010](docs/adr/0010-ui-toolkit-by-prototype.md)) | `hearth-shell.service`, user |
+| `hearth-emu` | Game host: one libretro core, GPU presentation, PipeWire audio, saves. One process per game. (M1) | transient unit per game |
+
+The shell and the game are both Wayland clients of the compositor, which alone touches the display.
+
+## Session (M0)
+
+Autologin opens a logind session through `PAMName=`; the session starts a user target, which orders `hearth-compositor.service` before `hearth-shell.service`. The compositor takes the seat through libseat and reads input devices other than controllers (keyboard, touch, volume keys) through libinput. It applies panel orientation, read from the DRM connector, and output layout before accepting any client.
+
+## Games (M1; dual screen M4)
+
+A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine: command, outputs, cooperative or opaque. In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops per output.
+
+Pause has two phases: cooperative (the host finishes the frame, drains audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). Opaque engines get the second phase only.
+
+## Privileges and IPC (M1-M3)
+
+Hearth ships no code that runs as root ([0008](docs/adr/0008-no-in-house-privileged-code.md)). udisks2 mounts USB drives read-only (M3); logind powers off and reboots (M1); systemd-sysupdate applies updates (M2); template system units install to disk (`hearth-install@<disk>.service`, systemd-repart; M2) and export logs (M5); polkit authorizes.
+
+- Compositor and shell (M0b): a private Wayland protocol (foreground a game, show the overlay, capture a frame), offered to the shell only.
+- Shell, game host and system services (M1): D-Bus, through zbus. The game host exposes `Pause`, `Resume`, `Stop` and play-time and save signals.
+
+## Input and hardware knowledge (M1)
+
+InputPlumber is the single owner of controllers and exposes a normalized virtual gamepad; its intercept mode withdraws input from the game while the overlay is shown ([0009](docs/adr/0009-inputplumber-and-standard-hardware-knowledge.md)). Focus routing is Hearth's: an input broker (M1), designed against InputPlumber's API. The shell receives HOME and reserved buttons over D-Bus whatever the game's state. Buttons follow their label, not their position.
+
+No code or data file in Hearth names a machine. Hardware knowledge lives in the kernel (panel orientation quirks), udev hwdb (Hearth-specific properties matched by DMI), InputPlumber profiles and `modprobe.d`.
+
+## Image (M0; verification and A/B M2)
+
+mkosi on a date-pinned Arch snapshot, built under `image/` (M0) ([0001](docs/adr/0001-mkosi-on-pinned-arch.md)). `/usr` is an erofs image verified by dm-verity, whose root hash is carried by a signed unified kernel image (M2). systemd-sysupdate writes slots A and B; systemd-boot counts boot attempts; an update is confirmed when the home screen shows its first frame, otherwise the previous slot boots (M2). `/var` is its own partition (M0), created by systemd-repart; `/etc` holds no state, and a factory reset empties `/var`. Player data lives under `/var/lib/hearth/`. Cores (M1, M3, M4) come from the pinned Arch repositories or from build recipes pinned to a commit in this repository; each passes a conformance suite in CI. There are two variants: production (offline) and development (SSH, network) (M0).
+
+## Test levels (M0)
+
+Four levels; the judge is the assembled product ([0005](docs/adr/0005-four-level-cloud-validation.md)). No milestone depends on a real machine.
+
+1. **Logic**: unit, property and fuzz tests; UI state on a virtual clock. Anywhere, in seconds.
+2. **Assembled product**: real binaries on the compositor's headless engine (virtual outputs of any size and orientation, hot-plug, exact frame capture), Mesa software rendering, replayed input. Runs in an agent container.
+3. **Image in a VM**: the real image under QEMU (`cargo xtask vm`) with hardware twins from `tests/twins/` (DMI strings, panel; uhid controllers M1) and injected faults as each milestone adds the feature (killed processes M0-M1, power loss during update M2, USB removal during import M3). Runs in CI.
+4. **Real hardware**: a self-test USB drive (M5), used exceptionally; results in [`docs/hardware-log.md`](docs/hardware-log.md).
+
+The harness acts from outside, through signals and systemd. Product binaries carry no test hooks.
+
+## Milestones
+
+One active at a time; each closes with a scenario passing in CI on the real image.
+
+| Milestone | Content | Exit criterion |
+|---|---|---|
+| M0 Foundation | `hearth-compositor` (DRM and headless engines), session as user units, image with `/var`, VM harness | The VM boots to the compositor's frame on one and two outputs, rotated panel included; hot-plug without a crash; a crash triggered from outside leaves a log and a dump |
+| M0b UI prototype | Home and overlay in Slint, as compositor clients | The four prototype criteria of ADR 0010; Slint or Qt Quick decision recorded in that ADR |
+| M1 One game | libretro host with mGBA in a transient unit, two-phase pause, sound, input broker with InputPlumber, Steam Deck twin | Ten minutes of replayed play; 50 home-to-game round trips; shell killed during play while the game continues; real power-off |
+| M2 Installable and updatable | dm-verity, signed UKI, A/B, installation, rollback | Update interrupted at 100 random instants: the VM always boots again, data intact |
+| M3 Library and import | Library, USB import (raw ROMs, `.hearth` packages), settings, NES, SNES, Mega Drive | In a VM without network: games imported, corrupt package rejected, cover art without restart, save restored |
+| M4 Breadth and dual screen | PS1, DS, 3DS, touch; compositor dual-screen support exists since M0 | In a two-screen VM: ten minutes on both, second screen added and removed without a crash |
+| M5 Polish | Overlay polish, Bluetooth, first boot, self-test drive | 72-hour VM endurance run with no crash or leak |
+
+Out of scope before beta: save states, PC stores, LAN sync, achievements, album, graphical packaging tool, Wii U, ARM.
+
+## Open risks
+
+In order of risk, none tested yet: Smithay direct scan-out and synchronization on virtio-gpu and real GPUs; the Slint prototype criteria; InputPlumber with generic external controllers, its added latency and its behavior with uhid in a VM; compositor session takeover from a user unit; maturity of the sysupdate D-Bus service in the snapshot's systemd; software OpenGL without `/dev/dri` for the headless engine.

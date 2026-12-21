@@ -1,0 +1,55 @@
+# AGENTS.md
+
+Working rules for agents and humans.
+
+## Principles
+
+1. **Console, not desktop.** The system is never visible: no cursor, no window appearing, no black frame. HOME always answers. Hearth decides what is on screen, who receives input and when a game runs.
+2. **The assembled product, in the cloud, is the judge.** A milestone is done when the real image, booted in a VM by CI, passes a scenario and leaves evidence (screenshots, audio, log). Real hardware is the exception.
+3. **Isolation.** Compositor, shell and game run in separate units; any one can crash without taking down the others.
+4. **No in-house root code.** Privileged work goes through udisks2, logind, systemd-sysupdate, template units and polkit, over D-Bus.
+5. **Hardware knowledge lives in standard places**: kernel, udev hwdb, InputPlumber profiles, `modprobe.d`. No code names a machine.
+6. **Vertical slice before breadth.** No feature until the previous one passes its scenario. No code unconnected to the product.
+7. **One owner per piece of state**: one current-screen type, one settings struct, one database, one description of paths. Any duplicate is a defect.
+8. **GPU end to end.** No CPU image copy between core or UI and screen.
+9. **Justified boundaries.** Add a process for crash isolation, a crate for a dependency boundary. Never to divide work.
+
+## Conventions
+
+- Everything in the repository is in English: code, identifiers, documentation, comments, commit messages.
+- Documentation is concise and factual: no filler, no marketing tone, no emojis.
+- Short-lived branches, one PR per change, green CI required before merge.
+- No `unwrap`/`expect` on external input (files, devices, packages, sockets, D-Bus, Wayland clients).
+- `unsafe` is confined to named modules; every block carries a `// SAFETY:` comment.
+- No test hooks in product binaries. The harness acts from outside: signals, systemd, virtual devices.
+- No line-count budgets. Structure prevents giant files, not a cap.
+- No copied status files: progress lives in the forge's issues and milestones.
+- A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
+- Few agents in parallel, never two on the same component, one active milestone.
+- `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
+- Anything unverified is marked "unverified".
+
+## Verification
+
+Current:
+
+```sh
+reuse lint
+```
+
+Once the Cargo workspace and the image land (M0):
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked   # levels 1 and 2
+cargo deny check
+cargo xtask image                 # CI only
+cargo xtask vm                    # level 3; CI only (no KVM in agent containers)
+```
+
+## Post-mortem rules
+
+1. An effect test observes the real action (the machine powers off, the game starts), not a request posted to a fake.
+2. Test data sets are large enough to make lists scroll.
+3. A check blocked by another is recorded as "blocked", never "passed".
