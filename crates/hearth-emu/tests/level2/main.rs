@@ -561,3 +561,239 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
     client.set_fill_screen(false)?;
     Ok(())
 }
+
+// "Original screen" (ADR 0024). The headless compositor's GLES is software
+// rendering: it has timer queries, and every level takes longer than a
+// quarter of a frame on it, so the game host settles the lightest level here.
+// The properties below hold at every level; `video::original`'s own tests
+// draw each level, and the thresholds on real GPUs are unverified until
+// level 3 and a device.
+
+/// A game of the NES, whose picture is shown at 5x vertically.
+const NES: &str = "nes";
+/// Columns of the red quadrant clear of the test core's markers, and as wide
+/// as a whole number of periods of any mask.
+const QUADRANT: std::ops::Range<u32> = 300..600;
+/// Rows of the red quadrant below the markers.
+const QUADRANT_ROWS: std::ops::Range<u32> = 140..380;
+/// Lines of the game's picture and of the tall one.
+const GAME_LINES: u32 = 160;
+const TALL_LINES: u32 = 320;
+const SETTLED: &str = "original screen settled";
+
+fn red_along(frame: &Frame, y: u32) -> Vec<f32> {
+    QUADRANT.map(|x| f32::from(frame.pixel(x, y)[0])).collect()
+}
+
+/// The red of each row of the quadrant, averaged over its columns.
+fn red_by_row(frame: &Frame) -> Vec<f32> {
+    QUADRANT_ROWS
+        .map(|y| red_along(frame, y).iter().sum::<f32>() / QUADRANT.len() as f32)
+        .collect()
+}
+
+fn range_of(values: &[f32]) -> f32 {
+    let high = values.iter().cloned().fold(f32::MIN, f32::max);
+    let low = values.iter().cloned().fold(f32::MAX, f32::min);
+    high - low
+}
+
+/// The rows at which a dark scanline starts, if the rows have a flat
+/// colour with dark ones between.
+fn dark_rows(frame: &Frame) -> Vec<usize> {
+    let rows = red_by_row(frame);
+    let high = rows.iter().cloned().fold(f32::MIN, f32::max);
+    let low = rows.iter().cloned().fold(f32::MAX, f32::min);
+    if high < 1.1 * low {
+        return Vec::new();
+    }
+    let middle = (high + low) / 2.0;
+    (1..rows.len())
+        .filter(|&i| rows[i] < middle && rows[i - 1] >= middle)
+        .collect()
+}
+
+fn has_scanlines(frame: &Frame) -> bool {
+    dark_rows(frame).len() > 20
+}
+
+/// Whether the values repeat with `period` and are not flat.
+fn repeats_with(values: &[f32], period: usize) -> bool {
+    range_of(values) > 20.0
+        && values
+            .iter()
+            .zip(&values[period..])
+            .all(|(a, b)| (a - b).abs() < 0.1 * range_of(values))
+}
+
+/// The brightest row of a scanline in the quadrant.
+fn brightest_row(frame: &Frame) -> u32 {
+    let top = QUADRANT_ROWS.start;
+    let rows = red_by_row(frame);
+    let (index, _) = rows
+        .iter()
+        .take(5)
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .unwrap_or((0, &0.0));
+    top + index as u32
+}
+
+fn settled_lines(game: &harness::Game) -> Vec<String> {
+    game.log()
+        .lines()
+        .filter(|line| line.contains(SETTLED))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn the_television_draws_scanlines_with_the_period_of_the_game_lines() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
+    game.connect()?;
+    let frame = session.capture_until(has_scanlines)?;
+
+    let line = harness::OUTPUT_SIZE.1 / GAME_LINES;
+    let starts = dark_rows(&frame);
+    ensure!(
+        starts
+            .windows(2)
+            .all(|pair| pair[1] - pair[0] == line as usize),
+        "dark rows start at {starts:?}, not every {line}"
+    );
+    // The game's own colours stay: red where the game is red.
+    ensure!(
+        frame.pixel(400, brightest_row(&frame))[0] > 150,
+        "the picture is not red"
+    );
+    // Three output pixels per line allow a mask; here a line is five: a
+    // stripe is two pixels and a triad six.
+    let along = red_along(&frame, brightest_row(&frame));
+    ensure!(
+        repeats_with(&along, 3 * 2) && !repeats_with(&along, 3),
+        "no mask of stripes of two pixels: {along:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_television_draws_no_mask_when_a_line_is_under_three_pixels() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::TALL_CONTENT, &["--picture", "original"])?;
+    game.connect()?;
+    // 800 pixels for 320 lines: 2.5 a line.
+    ensure!(harness::OUTPUT_SIZE.1 < 3 * TALL_LINES);
+    let frame =
+        session.capture_until(|f| range_of(&red_by_row(f)) > 20.0 || f.pixel(400, 200)[0] > 100)?;
+    let flat = (140..150).all(|y| {
+        let along = red_along(&frame, y);
+        !repeats_with(&along, 6) && !repeats_with(&along, 3) && range_of(&along) < 25.0
+    });
+    ensure!(flat, "a mask is drawn: {:?}", red_along(&frame, 143));
+    Ok(())
+}
+
+#[test]
+fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with_options(&["--picture", "original"])?;
+    game.connect()?;
+    let frame = session.capture_until(|f| f.pixel(400, 300)[0] > 100)?;
+    // 240 game pixels over 1200: five output pixels each.
+    let along = red_along(&frame, 300);
+    ensure!(repeats_with(&along, SCALE as usize), "no grid: {along:?}");
+    // The grid gaps are between the pixels, not in the colours: the picture
+    // keeps the game's red quadrant and its edges.
+    ensure!(frame.pixel(LEFT - 1, 400) == BLACK && frame.pixel(LEFT + 20, 20)[0] > 100);
+    Ok(())
+}
+
+#[test]
+fn the_screen_is_settled_once_and_does_not_change_during_play() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
+    let client = game.connect()?;
+    let first = settled_lines(&game);
+    ensure!(first.len() == 1, "settled {} times: {first:?}", first.len());
+    // Settled before the game is reported ready, on the output the compositor
+    // named: the headless output is a built-in panel.
+    ensure!(first[0].contains("BuiltIn"), "{}", first[0]);
+    ensure!(game.log().find(SETTLED) < game.log().find("ready socket"));
+
+    session.capture_until(has_scanlines)?;
+    // Long enough for hundreds of frames of play.
+    thread::sleep(Duration::from_secs(2));
+    for picture in ["soft", "original", "sharp", "original"] {
+        client.set_picture(picture)?;
+        session.capture()?;
+    }
+    ensure!(settled_lines(&game) == first, "{:?}", settled_lines(&game));
+    Ok(())
+}
+
+#[test]
+fn a_picture_written_while_paused_is_in_the_next_committed_frame() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "sharp"])?;
+    let client = game.connect()?;
+    session.capture_until(shows_the_game)?;
+    ensure!(
+        settled_lines(&game).is_empty(),
+        "settled without being asked to"
+    );
+
+    client.pause()?;
+    let frozen = settled_frame_count(&session)?;
+    client.set_picture("original")?;
+    ensure!(client.state()? == "paused" && client.picture()? == "original");
+    session.capture_until(has_scanlines)?;
+    ensure!(
+        settled_lines(&game).len() == 1,
+        "{:?}",
+        settled_lines(&game)
+    );
+
+    client.set_picture("sharp")?;
+    let sharp = session.capture_until(shows_the_game)?;
+    ensure!(!has_scanlines(&sharp));
+    ensure!(frame_count(&sharp) == frozen, "the game ran while paused");
+    client.set_picture("original")?;
+    session.capture_until(has_scanlines)?;
+    ensure!(
+        settled_lines(&game).len() == 1,
+        "{:?}",
+        settled_lines(&game)
+    );
+    Ok(())
+}
+
+#[test]
+fn the_original_screen_fills_around_the_picture_and_the_screen() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(
+        NES,
+        test_core::CONTENT,
+        &["--picture", "original", "--surround", "blurred"],
+    )?;
+    let client = game.connect()?;
+    let frame = session.capture_until(shows_the_blurred_fill)?;
+    ensure!(has_scanlines(&frame), "the picture has no scanlines");
+    ensure!(frame.pixel(LEFT - 1, 400) != BLACK);
+
+    client.set_fill_screen(true)?;
+    let stretched = session.capture_until(|f| {
+        f.pixel(5, 400) != BLACK && f.pixel(1275, 400) != BLACK && f.pixel(5, 20)[0] > 100
+    })?;
+    ensure!(
+        stretched.pixel(1275, 20)[1] > 100 && stretched.pixel(5, 700)[2] > 100,
+        "the picture does not reach the edges"
+    );
+    Ok(())
+}
