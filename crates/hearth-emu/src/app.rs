@@ -14,10 +14,6 @@ use crate::save::{Media, Saves};
 use crate::video::{Picture, PictureSettings, Window};
 use crate::wayland::{Event, Wayland};
 
-/// How long the game host waits for the compositor to say which output the
-/// game is on before it settles with what it knows.
-const OUTPUT_WAIT: Duration = Duration::from_millis(500);
-
 /// How the process ends; the statuses of `protocols/engine-manifest.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -248,38 +244,42 @@ impl App {
         self.dispatch_wayland();
     }
 
-    /// Settles the "Original screen" rendering for a game that starts with
-    /// it chosen, once the game's first frame is drawn: the compositor says
-    /// which output the game is on when it maps the first buffer. Any other
-    /// game settles when it first switches to it.
-    pub fn settle_at_start(&mut self) {
-        if self.host.window.settings().picture != Picture::Original {
-            return;
+    /// Shows the first frame, before anything else is: the game is not
+    /// visible to the player until the shell shows it, which it does after
+    /// the game is reported ready (`Games::start` returns on `READY=1`, and
+    /// the compositor stages a game only when the shell asks for it), so
+    /// whatever is committed before that is never seen.
+    ///
+    /// A game that starts with "Original screen" commits one buffer to map
+    /// its toplevel, with no frame callback so that nothing else is drawn,
+    /// waits for the compositor to place it on an output, and settles the
+    /// rendering there. The frame the player first sees is drawn with it.
+    pub fn start(&mut self) {
+        self.emulate();
+        if self.host.window.settings().picture == Picture::Original {
+            self.present(false);
+            self.wait_for_output();
+            self.host.window.settle(self.wayland.events.screen());
         }
-        self.wait_for_output();
-        self.host.window.settle(self.wayland.events.screen());
+        self.present(true);
     }
 
     /// Dispatches what the compositor sends until it has said which output
-    /// the game is on, or `OUTPUT_WAIT` has passed.
+    /// the game is on: it does so when it maps the first buffer. There is no
+    /// timeout; a connection that ends is an error like any other.
     fn wait_for_output(&mut self) {
-        let deadline = Instant::now() + OUTPUT_WAIT;
+        tracing::info!("waiting for the compositor to place the game");
         loop {
             self.dispatch_wayland();
             if self.wayland.events.has_entered() || self.exit.is_some() {
                 return;
             }
-            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                tracing::warn!("the compositor did not say which output the game is on");
-                return;
-            };
             let waited = self
                 .wayland
                 .flush()
-                .and_then(|()| self.wayland.wait_readable(left));
+                .and_then(|()| self.wayland.wait_readable());
             match waited {
-                Ok(true) => self.read_wayland(),
-                Ok(false) => {}
+                Ok(()) => self.read_wayland(),
                 Err(error) => {
                     tracing::error!("the compositor connection broke: {error:#}");
                     self.connection_lost();
@@ -428,6 +428,12 @@ impl App {
         if self.state == State::Paused {
             return;
         }
+        self.emulate();
+        self.present(true);
+    }
+
+    /// Runs the frames due.
+    fn emulate(&mut self) {
         for _ in 0..self.pacing.frames_due(Instant::now()) {
             self.core.run(&mut self.host);
             self.saves.frame(media(&self.core));
@@ -446,7 +452,6 @@ impl App {
                 .audio
                 .set_source_rate(self.timing.sample_rate * speed);
         }
-        self.present(true);
     }
 
     /// Shows the latest frame again, without emulating, when the window
@@ -463,10 +468,10 @@ impl App {
     fn change_picture(&mut self, change: impl FnOnce(&mut PictureSettings)) {
         let mut settings = self.host.window.settings();
         change(&mut settings);
+        self.host.window.set_settings(settings);
         if settings.picture == Picture::Original {
             self.host.window.settle(self.wayland.events.screen());
         }
-        self.host.window.set_settings(settings);
         self.present_again();
     }
 

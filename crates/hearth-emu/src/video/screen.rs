@@ -6,11 +6,6 @@ use wayland_client::protocol::wl_output::{Subpixel as WlSubpixel, Transform};
 /// names them.
 const BUILT_IN_CONNECTORS: [&str; 3] = ["eDP", "DSI", "LVDS"];
 
-/// Pixel pitches, in millimetres, that a display can have. An output that
-/// reports another one has no usable physical size: televisions often
-/// report a coarse size, or zero.
-const PITCH_RANGE_MM: std::ops::RangeInclusive<f32> = 0.05..=2.0;
-
 /// Where a screen sits relative to its viewer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
@@ -34,22 +29,26 @@ pub enum Subpixel {
 pub struct OutputGeometry {
     /// The connector name (`wl_output` version 4).
     pub name: Option<String>,
-    /// The panel's size in millimetres, in its native orientation.
-    pub physical_mm: (i32, i32),
     pub subpixel: Option<WlSubpixel>,
     pub transform: Option<Transform>,
-    /// The current mode, in the panel's native orientation.
-    pub mode: Option<(i32, i32)>,
 }
 
 /// The output as the picture sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Screen {
     pub panel: Panel,
-    /// Distance between pixel centres, in millimetres, when the output's
-    /// physical size gives a plausible one.
-    pub pitch_mm: Option<f32>,
     pub subpixel: Subpixel,
+}
+
+impl Subpixel {
+    /// The name the logs give the order.
+    pub fn name(self) -> &'static str {
+        match self {
+            Subpixel::Unknown => "unknown",
+            Subpixel::HorizontalRgb => "horizontal-rgb",
+            Subpixel::HorizontalBgr => "horizontal-bgr",
+        }
+    }
 }
 
 impl Screen {
@@ -57,7 +56,6 @@ impl Screen {
     /// size and subpixel order.
     pub const UNKNOWN: Screen = Screen {
         panel: Panel::External,
-        pitch_mm: None,
         subpixel: Subpixel::Unknown,
     };
 
@@ -74,22 +72,12 @@ impl Screen {
         };
         Screen {
             panel,
-            pitch_mm: pitch(output),
             subpixel: displayed_subpixel(
                 output.subpixel.unwrap_or(WlSubpixel::Unknown),
                 output.transform.unwrap_or(Transform::Normal),
             ),
         }
     }
-}
-
-fn pitch(output: &OutputGeometry) -> Option<f32> {
-    let ((width_mm, _), (width_px, _)) = (output.physical_mm, output.mode?);
-    if width_mm <= 0 || width_px <= 0 {
-        return None;
-    }
-    let pitch = width_mm as f32 / width_px as f32;
-    PITCH_RANGE_MM.contains(&pitch).then_some(pitch)
 }
 
 /// The panel's subpixel order, turned by the output's transform into the
@@ -121,10 +109,8 @@ mod tests {
     fn output(name: &str) -> OutputGeometry {
         OutputGeometry {
             name: Some(name.to_owned()),
-            physical_mm: (216, 135),
             subpixel: Some(WlSubpixel::HorizontalRgb),
             transform: Some(Transform::Normal),
-            mode: Some((1280, 800)),
         }
     }
 
@@ -145,46 +131,6 @@ mod tests {
             ..output("eDP-1")
         };
         assert_eq!(Screen::from_output(&output).panel, Panel::External);
-    }
-
-    #[test]
-    fn the_pitch_is_the_size_over_the_mode() {
-        let pitch = Screen::from_output(&output("eDP-1")).pitch_mm;
-        assert!(
-            (pitch.unwrap_or_default() - 0.16875).abs() < 1e-6,
-            "{pitch:?}"
-        );
-    }
-
-    #[test]
-    fn an_implausible_size_gives_no_pitch() {
-        for physical_mm in [(0, 0), (-1, 5), (30, 20), (6000, 3000)] {
-            let output = OutputGeometry {
-                physical_mm,
-                ..output("HDMI-A-1")
-            };
-            assert_eq!(
-                Screen::from_output(&output).pitch_mm,
-                None,
-                "{physical_mm:?}"
-            );
-        }
-        let without_mode = OutputGeometry {
-            mode: None,
-            ..output("eDP-1")
-        };
-        assert_eq!(Screen::from_output(&without_mode).pitch_mm, None);
-    }
-
-    #[test]
-    fn the_pitch_range_includes_its_ends() {
-        for (width_mm, expected) in [(64, Some(0.05)), (2560, Some(2.0))] {
-            let output = OutputGeometry {
-                physical_mm: (width_mm, 1),
-                ..output("eDP-1")
-            };
-            assert_eq!(Screen::from_output(&output).pitch_mm, expected);
-        }
     }
 
     #[test]

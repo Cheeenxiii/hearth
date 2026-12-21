@@ -2,6 +2,9 @@
 //! triangle covering a texture, and the textures that passes read and write.
 #![allow(unsafe_code)]
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use anyhow::{Context as _, bail};
 use glow::HasContext as _;
 
@@ -64,8 +67,11 @@ pub struct Image {
     pub size: (u32, u32),
 }
 
-/// A texture that a pass draws into.
+/// A texture that a pass draws into. It is deleted with the target, which
+/// must therefore be dropped while the game host's context is current, as it
+/// is for the whole life of the game host.
 pub struct Target {
+    gl: Rc<glow::Context>,
     pub image: Image,
     framebuffer: glow::Framebuffer,
 }
@@ -74,7 +80,7 @@ impl Target {
     /// # Safety
     /// The context is current.
     pub unsafe fn new(
-        gl: &glow::Context,
+        gl: &Rc<glow::Context>,
         size: (u32, u32),
         format: Format,
         filter: Filter,
@@ -102,10 +108,18 @@ impl Target {
                 saturate(size.0),
                 saturate(size.1),
             );
-            let framebuffer = gl
-                .create_framebuffer()
-                .map_err(anyhow::Error::msg)
-                .context("no framebuffer")?;
+            let framebuffer = match gl.create_framebuffer() {
+                Ok(framebuffer) => framebuffer,
+                Err(error) => {
+                    gl.delete_texture(texture);
+                    return Err(anyhow::Error::msg(error).context("no framebuffer"));
+                }
+            };
+            let target = Target {
+                gl: Rc::clone(gl),
+                image: Image { texture, size },
+                framebuffer,
+            };
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
             gl.framebuffer_texture_2d(
                 glow::FRAMEBUFFER,
@@ -117,24 +131,21 @@ impl Target {
             let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
             if status != glow::FRAMEBUFFER_COMPLETE {
-                gl.delete_framebuffer(framebuffer);
-                gl.delete_texture(texture);
                 bail!("a {size:?} {format:?} target is not a complete framebuffer");
             }
-            Ok(Target {
-                image: Image { texture, size },
-                framebuffer,
-            })
+            Ok(target)
         }
     }
+}
 
-    /// # Safety
-    /// The context is current.
-    pub unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
+impl Drop for Target {
+    fn drop(&mut self) {
+        // SAFETY: the context is current on this thread for the life of the
+        // game host, which drops its targets before the context, and both
+        // objects were made by it.
         unsafe {
-            gl.delete_framebuffer(self.framebuffer);
-            gl.delete_texture(self.image.texture);
+            self.gl.delete_framebuffer(self.framebuffer);
+            self.gl.delete_texture(self.image.texture);
         }
     }
 }
@@ -146,9 +157,12 @@ pub enum Value {
     Vec2(f32, f32),
 }
 
-/// A fragment program, drawn over a whole target.
+/// A fragment program, drawn over a whole target. Its program is deleted
+/// with it, under the same condition as a [`Target`].
 pub struct Pass {
+    gl: Rc<glow::Context>,
     program: glow::Program,
+    uniforms: HashMap<String, glow::UniformLocation>,
 }
 
 impl Pass {
@@ -156,15 +170,28 @@ impl Pass {
     ///
     /// # Safety
     /// The context is current.
-    pub unsafe fn new(gl: &glow::Context, sources: &[&str]) -> anyhow::Result<Pass> {
+    pub unsafe fn new(gl: &Rc<glow::Context>, sources: &[&str]) -> anyhow::Result<Pass> {
         let mut fragment = String::from(PRELUDE);
         for source in sources {
             fragment.push('\n');
             fragment.push_str(source);
         }
         // SAFETY: guaranteed by the caller.
-        let program = unsafe { crate::video::renderer::link(gl, VERTEX_SHADER, &fragment)? };
-        Ok(Pass { program })
+        unsafe {
+            let program = crate::video::renderer::link(gl, VERTEX_SHADER, &fragment)?;
+            let uniforms = (0..gl.get_active_uniforms(program))
+                .filter_map(|index| {
+                    let name = gl.get_active_uniform(program, index)?.name;
+                    let location = gl.get_uniform_location(program, &name)?;
+                    Some((name, location))
+                })
+                .collect();
+            Ok(Pass {
+                gl: Rc::clone(gl),
+                program,
+                uniforms,
+            })
+        }
     }
 
     /// Draws into `target`. `inputs` are bound to consecutive texture units
@@ -176,12 +203,12 @@ impl Pass {
     /// from `gl_VertexID` is bound.
     pub unsafe fn draw(
         &self,
-        gl: &glow::Context,
         target: &Target,
         original: (u32, u32),
         inputs: &[(&str, Image)],
         values: &[(&str, Value)],
     ) {
+        let gl = &self.gl;
         let sizes = |size: (u32, u32)| {
             let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
             [width, height, 1.0 / width, 1.0 / height]
@@ -197,9 +224,8 @@ impl Pass {
             );
             gl.use_program(Some(self.program));
             let set_size = |name: &str, size: (u32, u32)| {
-                let location = gl.get_uniform_location(self.program, name);
                 let [w, h, iw, ih] = sizes(size);
-                gl.uniform_4_f32(location.as_ref(), w, h, iw, ih);
+                gl.uniform_4_f32(self.uniforms.get(name), w, h, iw, ih);
             };
             set_size(
                 "SourceSize",
@@ -210,25 +236,24 @@ impl Pass {
             for (unit, (name, image)) in (0u32..).zip(inputs) {
                 gl.active_texture(glow::TEXTURE0 + unit);
                 gl.bind_texture(glow::TEXTURE_2D, Some(image.texture));
-                let location = gl.get_uniform_location(self.program, name);
-                gl.uniform_1_i32(location.as_ref(), unit as i32);
+                gl.uniform_1_i32(self.uniforms.get(*name), unit as i32);
             }
             for (name, value) in values {
-                let location = gl.get_uniform_location(self.program, name);
+                let location = self.uniforms.get(*name);
                 match *value {
-                    Value::Float(x) => gl.uniform_1_f32(location.as_ref(), x),
-                    Value::Vec2(x, y) => gl.uniform_2_f32(location.as_ref(), x, y),
+                    Value::Float(x) => gl.uniform_1_f32(location, x),
+                    Value::Vec2(x, y) => gl.uniform_2_f32(location, x, y),
                 }
             }
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
             gl.active_texture(glow::TEXTURE0);
         }
     }
+}
 
-    /// # Safety
-    /// The context is current.
-    pub unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
-        unsafe { gl.delete_program(self.program) }
+impl Drop for Pass {
+    fn drop(&mut self) {
+        // SAFETY: as for `Target`: the program is the context's own.
+        unsafe { self.gl.delete_program(self.program) }
     }
 }

@@ -9,7 +9,7 @@ mod rendering;
 mod screen;
 mod settings;
 
-pub use self::rendering::{Game, Kind, Level};
+pub use self::rendering::{Game, Kind};
 pub use self::screen::{OutputGeometry, Screen};
 pub use self::settings::{Picture, PictureSettings, Surround};
 
@@ -20,7 +20,8 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel};
 
 use self::egl::Gpu;
 use self::renderer::Renderer;
-use self::rendering::{Inputs, Rendering};
+use self::rendering::{Inputs, Level, Rendering, State};
+use self::screen::Panel;
 use crate::libretro::{Frame, Geometry, PixelFormat};
 
 // Fields drop in order: the EGL surface and context go before the Wayland
@@ -42,8 +43,7 @@ pub struct Window {
 /// What the game keeps of its settled "Original screen" for its lifetime.
 struct Settled {
     screen: Screen,
-    /// The television's level, if the game has one and it could be drawn.
-    level: Option<Level>,
+    state: State,
 }
 
 struct Toplevel {
@@ -158,11 +158,13 @@ impl Window {
         }
     }
 
-    /// Settles what "Original screen" draws for this game, on `screen`: it
-    /// is fixed for the life of the game, and later calls change nothing.
-    /// The GPU measures itself with the latest frame, so the core must have
-    /// drawn one. A game whose system has no screen of its own draws as
-    /// "Soft", and so does one whose screen cannot be built.
+    /// Settles what "Original screen" draws for this game, on `screen`: the
+    /// screen and its level are fixed for the life of the game, and later
+    /// calls change nothing. The mask and the grid follow the size of the
+    /// drawn picture, which changes only with "Fill the screen". The GPU
+    /// measures itself with the latest frame, so the core must have drawn
+    /// one. A game whose system has no screen of its own draws as "Soft", and
+    /// so does one whose screen cannot be built.
     pub fn settle(&mut self, screen: Screen) {
         let Some(kind) = self.game.kind.filter(|_| self.settled.is_none()) else {
             return;
@@ -173,21 +175,32 @@ impl Window {
             size: (rect.width, rect.height),
             origin_x: rect.x,
         };
-        let level = match self.renderer.settle(
-            self.gpu.gl(),
+        let state = match self.renderer.settle(
+            self.gpu.shared_gl(),
             kind,
             &inputs,
             picture,
             self.game.frame_period,
         ) {
-            Ok(level) => level,
+            Ok(state) => state,
             Err(error) => {
-                tracing::error!("cannot draw the original screen: {error:#}");
-                None
+                tracing::error!("cannot settle the original screen: {error:#}");
+                State::Unavailable
             }
         };
-        tracing::info!(?screen, ?level, "original screen settled");
-        self.settled = Some(Settled { screen, level });
+        let (kind, level) = match state {
+            State::Television(level) => ("television", Some(level)),
+            State::Lcd => ("lcd", None),
+            State::Unavailable => ("unavailable", None),
+        };
+        tracing::info!(
+            screen = kind,
+            level = level.map_or("none", Level::name),
+            built_in_panel = screen.panel == Panel::BuiltIn,
+            subpixel = screen.subpixel.name(),
+            "original screen settled"
+        );
+        self.settled = Some(Settled { screen, state });
     }
 
     fn inputs(&self, screen: Screen, picture: layout::Rect) -> Inputs {
@@ -202,10 +215,9 @@ impl Window {
     /// What the picture is drawn as, now that it is settled.
     fn rendering(&self, picture: layout::Rect) -> Rendering {
         match &self.settled {
-            Some(settled) => rendering::choose(
-                &self.inputs(settled.screen, picture),
-                settled.level.unwrap_or(Level::Lightest),
-            ),
+            Some(settled) => {
+                rendering::choose(&self.inputs(settled.screen, picture), settled.state)
+            }
             None => Rendering::Soft,
         }
     }

@@ -6,18 +6,16 @@
 
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
-use std::time::Duration;
 
 use anyhow::Context as _;
 use calloop::generic::Generic;
 use calloop::{Interest, LoopHandle, Mode, PostAction};
 use rustix::event::{PollFd, PollFlags};
 use rustix::io::Errno;
-use rustix::time::Timespec;
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_callback, wl_compositor, wl_output, wl_registry, wl_surface};
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use crate::app::App;
@@ -285,16 +283,14 @@ impl Wayland {
         Ok(())
     }
 
-    /// Waits until the connection has something to read, for at most
-    /// `timeout`; returns whether it has.
-    pub fn wait_readable(&self, timeout: Duration) -> anyhow::Result<bool> {
+    /// Waits until the connection has something to read.
+    pub fn wait_readable(&self) -> anyhow::Result<()> {
         let backend = self.connection.backend();
         let fd = backend.poll_fd();
         let mut fds = [PollFd::new(&fd, PollFlags::IN)];
-        let timeout = Timespec::try_from(timeout).context("the wait is too long")?;
         loop {
-            match rustix::event::poll(&mut fds, Some(&timeout)) {
-                Ok(ready) => return Ok(ready > 0),
+            match rustix::event::poll(&mut fds, None) {
+                Ok(_) => return Ok(()),
                 Err(Errno::INTR) => {}
                 Err(error) => return Err(error).context("cannot wait for the compositor"),
             }
@@ -379,26 +375,12 @@ impl Dispatch<wl_output::WlOutput, usize> for Events {
         };
         match event {
             wl_output::Event::Geometry {
-                physical_width,
-                physical_height,
                 subpixel,
                 transform,
                 ..
             } => {
-                output.physical_mm = (physical_width, physical_height);
                 output.subpixel = subpixel.into_result().ok();
                 output.transform = transform.into_result().ok();
-            }
-            wl_output::Event::Mode {
-                flags,
-                width,
-                height,
-                ..
-            } => {
-                let current = matches!(flags, WEnum::Value(flags) if flags.contains(wl_output::Mode::Current));
-                if current {
-                    output.mode = Some((width, height));
-                }
             }
             wl_output::Event::Name { name } => output.name = Some(name),
             _ => {}

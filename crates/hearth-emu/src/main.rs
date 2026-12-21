@@ -260,11 +260,9 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         .map_err(|e| e.error)
         .status(STATUS_FAILURE)?;
     // The first frame is emulated before anything is shown, so the window
-    // never appears empty; frame callbacks drive the rest. Its buffer is what
-    // the compositor answers with the output the game is on, which settles
-    // how the picture is drawn before the game is reported ready.
-    app.display_frame();
-    app.settle_at_start();
+    // never appears empty; frame callbacks drive the rest. A game that starts
+    // with "Original screen" settles it here, before it is reported ready.
+    app.start();
     notify(NotifyState::Ready);
     tracing::info!(socket = %socket.display(), "ready");
 

@@ -2,6 +2,8 @@
 //! pixels and, when the picture is large enough, the gaps between them.
 #![allow(unsafe_code)]
 
+use std::rc::Rc;
+
 use anyhow::Context as _;
 
 use super::Scene;
@@ -22,6 +24,7 @@ struct Targets {
 }
 
 pub struct Lcd {
+    gl: Rc<glow::Context>,
     colors: Pass,
     response: Pass,
     grid: Pass,
@@ -31,10 +34,11 @@ pub struct Lcd {
 impl Lcd {
     /// # Safety
     /// The context is current.
-    pub unsafe fn new(gl: &glow::Context) -> anyhow::Result<Lcd> {
+    pub unsafe fn new(gl: &Rc<glow::Context>) -> anyhow::Result<Lcd> {
         // SAFETY: guaranteed by the caller.
         unsafe {
             Ok(Lcd {
+                gl: Rc::clone(gl),
                 colors: Pass::new(
                     gl,
                     &[include_str!("../../../shaders/handheld/gba-color.frag")],
@@ -55,19 +59,13 @@ impl Lcd {
     ///
     /// # Safety
     /// The context is current and the vertex array is bound.
-    pub unsafe fn draw(
-        &mut self,
-        gl: &glow::Context,
-        scene: &Scene<'_>,
-        look: &Look,
-    ) -> anyhow::Result<()> {
+    pub unsafe fn draw(&mut self, scene: &Scene<'_>, look: &Look) -> anyhow::Result<()> {
+        let gl = &self.gl;
         let size = scene.rgb.size;
         // SAFETY: guaranteed by the caller.
         unsafe {
             if self.targets.as_ref().is_none_or(|t| t.size != size) {
-                if let Some(old) = self.targets.take() {
-                    old.delete(gl);
-                }
+                self.targets = None;
                 let new = || Target::new(gl, size, Format::Rgba8, Filter::Linear, Wrap::Clamp);
                 let targets = Targets {
                     size,
@@ -77,25 +75,22 @@ impl Lcd {
                 };
                 // The pixels start out as they are, not black.
                 for frame in &targets.frames {
-                    self.colors
-                        .draw(gl, frame, size, &[("Source", scene.rgb)], &[]);
+                    self.colors.draw(frame, size, &[("Source", scene.rgb)], &[]);
                 }
                 self.targets = Some(targets);
             }
             let targets = self.targets.as_mut().context("no targets")?;
-            if scene.new_frame {
-                targets.current = (targets.current + 1) % FRAMES;
-                self.colors.draw(
-                    gl,
-                    &targets.frames[targets.current],
-                    size,
-                    &[("Source", scene.rgb)],
-                    &[],
-                );
-            }
+            // Every present moves the pixels on, a repeated frame included:
+            // a paused picture settles as an LCD's does.
+            targets.current = (targets.current + 1) % FRAMES;
+            self.colors.draw(
+                &targets.frames[targets.current],
+                size,
+                &[("Source", scene.rgb)],
+                &[],
+            );
             let before = |n: usize| targets.frames[(targets.current + FRAMES - n) % FRAMES].image;
             self.response.draw(
-                gl,
                 &targets.response,
                 size,
                 &[
@@ -107,7 +102,6 @@ impl Lcd {
                 &[],
             );
             self.grid.draw(
-                gl,
                 scene.picture,
                 size,
                 &[("Source", targets.response.image)],
@@ -115,33 +109,5 @@ impl Lcd {
             );
         }
         Ok(())
-    }
-
-    /// # Safety
-    /// The context is current.
-    pub unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
-        unsafe {
-            if let Some(targets) = self.targets {
-                targets.delete(gl);
-            }
-            for pass in [self.colors, self.response, self.grid] {
-                pass.delete(gl);
-            }
-        }
-    }
-}
-
-impl Targets {
-    /// # Safety
-    /// The context is current.
-    unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
-        unsafe {
-            for target in self.frames {
-                target.delete(gl);
-            }
-            self.response.delete(gl);
-        }
     }
 }

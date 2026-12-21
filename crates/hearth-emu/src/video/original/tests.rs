@@ -3,14 +3,16 @@
 //! headless compositor is fast enough for; these draw them all.
 
 use std::ffi::c_void;
+use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use glow::HasContext as _;
 use khronos_egl as egl;
 
 use super::*;
-use crate::video::rendering::{Lcd, Mask, Scanlines, Television};
-use crate::video::screen::Subpixel;
+use crate::video::rendering::{Inputs, Kind, Lcd, Mask, Scanlines, State, Television};
+use crate::video::screen::{Screen, Subpixel};
 
 /// `EGL_PLATFORM_SURFACELESS_MESA`.
 const PLATFORM_SURFACELESS: egl::Enum = 0x31DD;
@@ -27,7 +29,7 @@ struct Headless {
     display: egl::Display,
     context: egl::Context,
     surface: egl::Surface,
-    gl: glow::Context,
+    gl: Rc<glow::Context>,
 }
 
 impl Headless {
@@ -69,12 +71,12 @@ impl Headless {
         egl.make_current(display, Some(surface), Some(surface), Some(context))?;
         // SAFETY: the context is current on this thread for the life of the
         // value, and the loader returns its functions.
-        let gl = unsafe {
+        let gl = Rc::new(unsafe {
             glow::Context::from_loader_function(|name| {
                 egl.get_proc_address(name)
                     .map_or(std::ptr::null(), |f| f as *const c_void)
             })
-        };
+        });
         Ok(Headless {
             egl,
             display,
@@ -141,7 +143,7 @@ impl Headless {
                 size: PICTURE,
                 origin_x: ORIGIN_X,
             };
-            let image = original.draw(&self.gl, frame, true, placement, rendering)?;
+            let image = original.draw(frame, placement, rendering)?;
             let framebuffer = self.gl.create_framebuffer().map_err(anyhow::Error::msg)?;
             self.gl
                 .bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
@@ -376,7 +378,7 @@ fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<(
 }
 
 #[test]
-fn lcd_pixels_take_a_few_frames_to_change() -> anyhow::Result<()> {
+fn lcd_pixels_take_a_few_presents_to_change_when_the_frame_repeats() -> anyhow::Result<()> {
     let headless = Headless::new()?;
     let white = headless.frame(|_, _| [255, 255, 255])?;
     let black = headless.frame(|_, _| [0, 0, 0])?;
@@ -398,5 +400,52 @@ fn lcd_pixels_take_a_few_frames_to_change() -> anyhow::Result<()> {
     );
     assert!(after.windows(2).all(|w| w[1] <= w[0]), "{after:?}");
     assert!(after[4] < 0.02 * settled, "{after:?}");
+    Ok(())
+}
+
+fn settle_with(headless: &Headless, kind: Kind) -> anyhow::Result<Settled> {
+    let frame = headless.frame(|_, _| [255, 0, 0])?;
+    let inputs = Inputs {
+        kind: Some(kind),
+        frame: FRAME,
+        picture: PICTURE,
+        screen: Screen::UNKNOWN,
+    };
+    let probe = Probe {
+        frame,
+        picture: super::Picture {
+            size: PICTURE,
+            origin_x: ORIGIN_X,
+        },
+        inputs: &inputs,
+        frame_period: Duration::from_micros(16_667),
+    };
+    // SAFETY: the context is current and the objects are its own.
+    unsafe {
+        let vertex_array = headless
+            .gl
+            .create_vertex_array()
+            .map_err(anyhow::Error::msg)?;
+        headless.gl.bind_vertex_array(Some(vertex_array));
+    }
+    Ok(settle(&headless.gl, PixelFormat::Xrgb8888, kind, &probe))
+}
+
+#[test]
+fn a_television_settles_at_a_level_and_an_lcd_without_one() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let television = settle_with(
+        &headless,
+        Kind::Television {
+            phase_per_scanline: 0.0,
+        },
+    )?;
+    assert!(
+        matches!(television.state(), State::Television(_)),
+        "{:?}",
+        television.state()
+    );
+    let lcd = settle_with(&headless, Kind::HandheldLcd)?;
+    assert_eq!(lcd.state(), State::Lcd);
     Ok(())
 }

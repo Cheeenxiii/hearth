@@ -11,11 +11,12 @@
 use anyhow::{Context as _, bail};
 use glow::HasContext as _;
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use super::fill::Fill;
-use super::original::{self, Original, Probe};
-use super::rendering::{Inputs, Kind, Level, Rendering};
+use super::original::{self, Original, Probe, Settled};
+use super::rendering::{Inputs, Kind, Rendering, State};
 use crate::libretro::{Frame, PixelFormat};
 use crate::video::layout::{self, Rect};
 use crate::video::{Picture, PictureSettings, Surround};
@@ -168,8 +169,6 @@ pub struct Renderer {
     blit: Blit,
     /// The screen the game was made for, once settled.
     original: Option<Original>,
-    /// Whether the core drew a frame since the picture was last drawn.
-    fresh: bool,
     vertex_array: glow::VertexArray,
     fill: Fill,
     texture: Option<Texture>,
@@ -215,7 +214,6 @@ impl Renderer {
                     crop: gl.get_uniform_location(blit, "crop"),
                 },
                 original: None,
-                fresh: false,
                 vertex_array,
                 fill: Fill::new(gl)?,
                 texture: None,
@@ -271,7 +269,6 @@ impl Renderer {
             );
         }
         self.frame = Some((frame.width, frame.height));
-        self.fresh = true;
         Ok(())
     }
 
@@ -285,16 +282,16 @@ impl Renderer {
     }
 
     /// Builds the chain that draws the screen the game was made for, from
-    /// the frame uploaded last; returns the television's level, if it has
-    /// one. The previous chain, if any, is replaced.
+    /// the frame uploaded last, and returns what it came to be. The previous
+    /// chain, if any, is replaced.
     pub fn settle(
         &mut self,
-        gl: &glow::Context,
+        gl: &Rc<glow::Context>,
         kind: Kind,
         inputs: &Inputs,
         picture: original::Picture,
         frame_period: Duration,
-    ) -> anyhow::Result<Option<Level>> {
+    ) -> anyhow::Result<State> {
         let frame = self.latest().context("the core has drawn no frame yet")?;
         // SAFETY: the context is current and the objects are its own.
         unsafe { gl.bind_vertex_array(Some(self.vertex_array)) };
@@ -304,9 +301,13 @@ impl Renderer {
             inputs,
             frame_period,
         };
-        let settled = original::settle(gl, self.format, kind, &probe)?;
-        self.original = Some(settled.original);
-        Ok(settled.level)
+        let settled = original::settle(gl, self.format, kind, &probe);
+        let state = settled.state();
+        self.original = match settled {
+            Settled::Television(original, _) | Settled::Lcd(original) => Some(original),
+            Settled::Unavailable => None,
+        };
+        Ok(state)
     }
 
     /// Draws the last uploaded frame in `picture`, on a `screen` of pixels
@@ -334,7 +335,6 @@ impl Renderer {
             let (texture, scene, blit) = (texture.texture, self.scene, self.blit);
             gl.bind_vertex_array(Some(self.vertex_array));
             gl.active_texture(glow::TEXTURE0);
-            let fresh = std::mem::take(&mut self.fresh);
             let original = match (&mut self.original, settings.picture, rendering) {
                 (
                     Some(original),
@@ -346,7 +346,7 @@ impl Renderer {
                         size: (picture.width, picture.height),
                         origin_x: picture.x,
                     };
-                    Some(original.draw(gl, frame, fresh, placement, rendering)?)
+                    Some(original.draw(frame, placement, rendering)?)
                 }
                 _ => None,
             };
@@ -437,6 +437,8 @@ pub(super) fn saturate(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
+/// Compiles and links a program; nothing is left behind when it fails.
+///
 /// # Safety
 /// The context is current.
 pub(super) unsafe fn link(
@@ -448,33 +450,49 @@ pub(super) unsafe fn link(
     unsafe {
         let program = gl.create_program().map_err(anyhow::Error::msg)?;
         let mut shaders = Vec::new();
+        let mut failure = None;
         for (kind, source) in [
             (glow::VERTEX_SHADER, vertex),
             (glow::FRAGMENT_SHADER, fragment),
         ] {
-            let shader = gl.create_shader(kind).map_err(anyhow::Error::msg)?;
+            let shader = match gl.create_shader(kind) {
+                Ok(shader) => shader,
+                Err(error) => {
+                    failure = Some(anyhow::Error::msg(error));
+                    break;
+                }
+            };
+            shaders.push(shader);
+            gl.attach_shader(program, shader);
             gl.shader_source(shader, source);
             gl.compile_shader(shader);
             if !gl.get_shader_compile_status(shader) {
-                bail!(
+                failure = Some(anyhow::anyhow!(
                     "shader compilation failed: {}",
                     gl.get_shader_info_log(shader)
-                );
+                ));
+                break;
             }
-            gl.attach_shader(program, shader);
-            shaders.push(shader);
         }
-        gl.link_program(program);
+        if failure.is_none() {
+            gl.link_program(program);
+            if !gl.get_program_link_status(program) {
+                failure = Some(anyhow::anyhow!(
+                    "shader linking failed: {}",
+                    gl.get_program_info_log(program)
+                ));
+            }
+        }
         for shader in shaders {
             gl.detach_shader(program, shader);
             gl.delete_shader(shader);
         }
-        if !gl.get_program_link_status(program) {
-            bail!(
-                "shader linking failed: {}",
-                gl.get_program_info_log(program)
-            );
+        match failure {
+            Some(error) => {
+                gl.delete_program(program);
+                Err(error)
+            }
+            None => Ok(program),
         }
-        Ok(program)
     }
 }

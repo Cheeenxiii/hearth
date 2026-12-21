@@ -639,12 +639,45 @@ fn brightest_row(frame: &Frame) -> u32 {
     top + index as u32
 }
 
-fn settled_lines(game: &harness::Game) -> Vec<String> {
-    game.log()
-        .lines()
+/// What a game host logs when it settles "Original screen".
+#[derive(Debug, PartialEq, Eq)]
+struct Settled {
+    screen: String,
+    level: String,
+    built_in_panel: bool,
+    subpixel: String,
+}
+
+/// The value of the field `name` of a log line, without quotes.
+fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    let (_, rest) = line.split_once(&format!(" {name}="))?;
+    rest.split(' ').next().map(|value| value.trim_matches('"'))
+}
+
+fn settled_states(game: &harness::Game) -> anyhow::Result<Vec<Settled>> {
+    let log = game.log();
+    log.lines()
         .filter(|line| line.contains(SETTLED))
-        .map(str::to_owned)
+        .map(|line| {
+            let get = |name| {
+                field(line, name)
+                    .map(str::to_owned)
+                    .with_context(|| format!("no field {name} in: {line}"))
+            };
+            Ok(Settled {
+                screen: get("screen")?,
+                level: get("level")?,
+                built_in_panel: get("built_in_panel")? == "true",
+                subpixel: get("subpixel")?,
+            })
+        })
         .collect()
+}
+
+/// Whether the game is on screen, drawn without the television's scanlines.
+fn shows_a_plain_picture(frame: &Frame) -> bool {
+    let reds = red_by_row(frame);
+    reds.iter().sum::<f32>() / reds.len() as f32 > 60.0 && !has_scanlines(frame)
 }
 
 #[test]
@@ -653,7 +686,22 @@ fn the_television_draws_scanlines_with_the_period_of_the_game_lines() -> anyhow:
     let session = Session::start()?;
     let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
     game.connect()?;
-    let frame = session.capture_until(has_scanlines)?;
+    // The player never sees the game without its screen: from the moment
+    // the shell shows it, no frame is a plain picture.
+    let deadline = Instant::now() + harness::TIMEOUT;
+    let frame = loop {
+        let frame = session.capture()?;
+        ensure!(!shows_a_plain_picture(&frame), "a plain picture was shown");
+        if has_scanlines(&frame) {
+            break frame;
+        }
+        ensure!(Instant::now() < deadline, "the game was not shown");
+        thread::sleep(Duration::from_millis(20));
+    };
+    for _ in 0..30 {
+        let later = session.capture()?;
+        ensure!(!shows_a_plain_picture(&later), "a plain picture was shown");
+    }
 
     let line = harness::OUTPUT_SIZE.1 / GAME_LINES;
     let starts = dark_rows(&frame);
@@ -686,8 +734,7 @@ fn the_television_draws_no_mask_when_a_line_is_under_three_pixels() -> anyhow::R
     game.connect()?;
     // 800 pixels for 320 lines: 2.5 a line.
     ensure!(harness::OUTPUT_SIZE.1 < 3 * TALL_LINES);
-    let frame =
-        session.capture_until(|f| range_of(&red_by_row(f)) > 20.0 || f.pixel(400, 200)[0] > 100)?;
+    let frame = session.capture_until(has_scanlines)?;
     let flat = (140..150).all(|y| {
         let along = red_along(&frame, y);
         !repeats_with(&along, 6) && !repeats_with(&along, 3) && range_of(&along) < 25.0
@@ -713,26 +760,58 @@ fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<(
 }
 
 #[test]
-fn the_screen_is_settled_once_and_does_not_change_during_play() -> anyhow::Result<()> {
+fn the_screen_and_its_level_are_settled_once_for_the_life_of_the_game() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
     let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
     let client = game.connect()?;
-    let first = settled_lines(&game);
+    let first = settled_states(&game)?;
     ensure!(first.len() == 1, "settled {} times: {first:?}", first.len());
-    // Settled before the game is reported ready, on the output the compositor
-    // named: the headless output is a built-in panel.
-    ensure!(first[0].contains("BuiltIn"), "{}", first[0]);
-    ensure!(game.log().find(SETTLED) < game.log().find("ready socket"));
+    // The headless output is a built-in panel of unknown subpixels.
+    ensure!(
+        first[0].screen == "television"
+            && first[0].built_in_panel
+            && first[0].subpixel == "unknown",
+        "{:?}",
+        first[0]
+    );
+    ensure!(
+        ["reference", "fast", "lightest"].contains(&first[0].level.as_str()),
+        "{:?}",
+        first[0]
+    );
+    // The game host waited for the compositor to place the game, which it
+    // did, and settled before it reported ready.
+    let log = game.log();
+    let (waited, settled, ready) = (
+        log.find("waiting for the compositor to place the game"),
+        log.find(SETTLED),
+        log.find("ready socket"),
+    );
+    ensure!(
+        waited.is_some() && waited < settled && settled < ready,
+        "{log}"
+    );
 
     session.capture_until(has_scanlines)?;
     // Long enough for hundreds of frames of play.
     thread::sleep(Duration::from_secs(2));
     for picture in ["soft", "original", "sharp", "original"] {
         client.set_picture(picture)?;
-        session.capture()?;
+        if picture == "original" {
+            session.capture_until(has_scanlines)?;
+        } else {
+            // The check of the other tests sees a picture without the screen.
+            session.capture_until(shows_a_plain_picture)?;
+        }
     }
-    ensure!(settled_lines(&game) == first, "{:?}", settled_lines(&game));
+    client.set_fill_screen(true)?;
+    session.capture_until(has_scanlines)?;
+    ensure!(
+        settled_states(&game)? == first,
+        "{:?}",
+        settled_states(&game)?
+    );
     Ok(())
 }
 
@@ -744,7 +823,7 @@ fn a_picture_written_while_paused_is_in_the_next_committed_frame() -> anyhow::Re
     let client = game.connect()?;
     session.capture_until(shows_the_game)?;
     ensure!(
-        settled_lines(&game).is_empty(),
+        settled_states(&game)?.is_empty(),
         "settled without being asked to"
     );
 
@@ -754,9 +833,9 @@ fn a_picture_written_while_paused_is_in_the_next_committed_frame() -> anyhow::Re
     ensure!(client.state()? == "paused" && client.picture()? == "original");
     session.capture_until(has_scanlines)?;
     ensure!(
-        settled_lines(&game).len() == 1,
+        settled_states(&game)?.len() == 1,
         "{:?}",
-        settled_lines(&game)
+        settled_states(&game)?
     );
 
     client.set_picture("sharp")?;
@@ -766,9 +845,9 @@ fn a_picture_written_while_paused_is_in_the_next_committed_frame() -> anyhow::Re
     client.set_picture("original")?;
     session.capture_until(has_scanlines)?;
     ensure!(
-        settled_lines(&game).len() == 1,
+        settled_states(&game)?.len() == 1,
         "{:?}",
-        settled_lines(&game)
+        settled_states(&game)?
     );
     Ok(())
 }

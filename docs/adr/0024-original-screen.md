@@ -9,13 +9,13 @@ The project owner wants this rendering with few options, real quality, and autom
 
 [ADR 0016](0016-game-host-draws-around-the-picture.md) gives the game host everything inside the game's toplevel: scaling, filtering and what fills the bars. Its setting "Sharpness" (Sharp, Soft) already chooses how the game's pixels are drawn.
 
-The free shaders of the emulation ecosystem are collected in [libretro/slang-shaders](https://github.com/libretro/slang-shaders), which has no licence of its own: each file carries its own. Their headers, read on 2026-12-21:
+The free shaders of the emulation ecosystem are collected in [libretro/slang-shaders](https://github.com/libretro/slang-shaders), which has no licence of its own: each file carries its own. Their headers, read on 2026-12-21 (cathode-retro's upstream licence file on the same day):
 
 | Shader | Use | Licence |
 |---|---|---|
 | crt-guest-advanced (full, HD and fast variants) | television | GPL-2.0-or-later |
 | crt-guest-advanced NTSC encoding passes (`ntsc-pass1` to `ntsc-pass3`) | composite video | none stated |
-| cathode-retro | composite video signal and television, every file | MIT |
+| cathode-retro | composite video signal and television, every file | MIT stated by the port; the upstream repository (DeadlyRedCube/Cathode-Retro) is under BSL-1.0 and has no copyright line |
 | crt-lottes-fast | television, lowest cost | Unlicense |
 | crt-hyllian | television | MIT |
 | crt-beans, cathode-retro | television | MIT |
@@ -52,10 +52,10 @@ Later systems bring their row: Game Boy and Game Boy Color (authentic_gbc), DS a
 Composite blending is part of the television screen, not an option: the games of these systems were drawn for it, and RGB-clean rendering is what "Sharp" and "Soft" already offer.
 
 ### Fit to the screen and to the machine
-The game host settles the rendering once, before the game's first frame, and keeps it until the game ends: a look that changed during play would be a visible seam. It decides from three inputs:
-1. **Output pixels per game line**: the height of the drawn picture over the game's. A phosphor mask needs at least three output pixels per triad or it makes moiré; below that, the television keeps its scanlines, glow and composite blending and draws no mask. An LCD grid needs at least three output pixels per game pixel; below that, only the colours and the response time remain.
-2. **The output.** A connector named as a built-in panel (`eDP`, `DSI`, `LVDS`) is a screen seen from arm's length: scanlines are drawn softer. A mask is drawn aligned to subpixels only when the output reports a horizontal RGB or BGR order; otherwise each phosphor stripe spans at least two output pixels, so the subpixel order does not matter. A physical size of zero, or one that gives a pixel pitch outside 0.05 to 2 mm, is ignored. Size and subpixel order are taken in the panel's native orientation and turned by the output's transform.
-3. **The GPU.** Before the game is reported ready, the game host draws a few frames of each candidate level off screen and measures them with GPU timer queries. It keeps the richest level that takes less than a quarter of a frame. A GPU without timer queries gets the fast level. Hearth runs on any hardware, so the ladder reaches as high as a desktop GPU allows; the player still makes one choice.
+The game host settles the screen and its level once, before the game is reported ready, and keeps them until the game ends: a look that changed during play would be a visible seam. What follows the drawn picture is the size of the mask's stripes and whether the LCD grid is drawn: they are decided from the picture's size each time it is drawn, which changes only when the player changes "Fill the screen". It decides from three inputs:
+1. **Output pixels per game line**: the height of the drawn picture over the game's. A phosphor triad is as wide as a game line is tall, in whole stripes: a stripe is a third of that, rounded. Below three output pixels per line a triad cannot show its three colours and makes moiré, so the television keeps its scanlines, glow and composite blending and draws no mask. An LCD grid needs at least three output pixels per game pixel, in both directions; below that, only the colours and the response time remain.
+2. **The output.** A connector named as a built-in panel (`eDP`, `DSI`, `LVDS`) is a screen seen from arm's length: scanlines are drawn softer. A stripe of one output pixel is aligned to the subpixels, and only when the output reports a horizontal RGB or BGR order; in every other case a stripe is at least two output pixels, so the subpixel order does not matter. The subpixel order is taken in the panel's native orientation and turned by the output's transform. The output's physical size is not used: no decision depends on it.
+3. **The GPU.** Before the game is reported ready, the game host builds the candidate levels from the cheapest, draws a few frames of each off screen and measures them with GPU timer queries, in a single `glFinish` per frame and no polling. It keeps the richest level that takes less than a quarter of the game's frame period and stops at the first that does not. Where the timings cannot be trusted (no timer queries, a disjoint event, or no result once the GPU has finished), the fast level is taken and the reason is logged. A GPU that cannot draw to targets of 16-bit floats (`EXT_color_buffer_float` or `EXT_color_buffer_half_float`), which the composite signal needs, gets the lightest level. A level that cannot be built (a shader that does not compile, a framebuffer that is not complete) gives way to the next one down, to the lightest; only if every television level fails does the game draw as "Soft", and an `original screen unavailable` error is logged with the cause. The game's picture is never held back for it. A cold GPU at start-up (clocks that have not risen, shaders not yet in a cache) makes the first frames slower than the later ones, so the measurement biases toward lower levels. Hearth runs on any hardware, so the ladder reaches as high as a desktop GPU allows; the player still makes one choice.
 
 | Level | Composite signal | Television |
 |---|---|---|
@@ -65,15 +65,17 @@ The game host settles the rendering once, before the game's first frame, and kee
 
 crt-guest-advanced's full and HD chains are levels between Reference and Fast; they are added when measurements on real GPUs show machines that fit neither.
 
-The output the toplevel is on is the one its `wl_surface.enter` names; the compositor sends it when the game's first buffer is mapped, before the game is shown. The game host settles its rendering then, before it reports ready. Until the compositor sends `enter`, the game host takes the only output, or an unknown screen when there are several.
+The output the toplevel is on is the one its `wl_surface.enter` names. Hearth's compositor sends it when the game's first buffer is mapped, and the game host waits for it before it settles: it commits that one buffer, with no frame callback, so nothing else is drawn, then waits with no timeout, since a compositor that does not answer ends the game's start like any broken connection does, and logs once that it is waiting. It settles and draws the first picture the player sees with the result. A game that is switched to "Original screen" later settles then, on the output it entered.
+
+A game's toplevel cannot be seen before the shell shows it: the compositor stages a game only on the shell's `show_game`, which the shell sends after the game's start has returned, and that is the game's `READY=1`. Whatever the game host commits before it reports ready, the first buffer included, is never visible; the first frame the player sees is drawn with the settled screen.
 
 Brightness: a mask darkens the picture. In SDR the mask strength and glow are set so that the picture's white stays close to the interface's white. HDR, which would restore the full brightness, waits for colour management in the compositor; it will come with its own record and needs only the output's image description from the compositor.
 
 ### Code and licences
-The shaders are written for Vulkan (slang). `hearth-emu` draws with OpenGL ES 3, so each pass used is ported to GLSL ES, file by file, with its original copyright and licence kept in the file and recorded by REUSE. A ported shader is a derived work under its own licence; every licence above that is used is compatible with GPL-3.0-or-later. Shaders with no stated licence, or a GPL without a version, are not used. The rendering is a stage between the core's texture and the final draw, in the game host's GPU pipeline, with no copy through the CPU ([AGENTS.md](../../AGENTS.md), principle 8).
+The shaders are written for Vulkan (slang). `hearth-emu` draws with OpenGL ES 3, so each pass used is ported to GLSL ES, file by file, with `SPDX-FileCopyrightText` and `SPDX-License-Identifier` lines in the file: the upstream copyright line where there is one (crt-guest-advanced), a statement that there is none where there is not (Cathode-Retro, crt-lottes-fast, response-time, gba-color, lcd3x), and the project's own for the changes. A ported shader is a derived work under its upstream licence; every licence above that is used is compatible with GPL-3.0-or-later. The cathode-retro shaders carry both licences, BSL-1.0 of the upstream repository and the MIT that its libretro port states; the licence texts are in `LICENSES/`. Shaders with no stated licence, or a GPL without a version, are not used. The rendering is a stage between the core's texture and the final draw, in the game host's GPU pipeline, with no copy through the CPU ([AGENTS.md](../../AGENTS.md), principle 8).
 
 ### Tests
-Level 2 captures the game's output on the headless engine for each value and each screen: the television's scanline period matches the game's line height, the mask is absent below three output pixels per triad, the GBA grid appears at the expected scale, and the level chosen at start does not change during play. Level 1 tests the decision from its inputs (pixels per line, connector name, subpixel order, measured times). Hardware rendering and the thresholds are unverified until level 3 and a real device.
+Level 2 captures the game's output on the headless engine for each value and each screen: the television's scanline period matches the game's line height, the mask is absent below three output pixels per triad while the scanlines are drawn, the GBA grid appears at the expected scale, no captured frame after the game is shown is a plain picture, the compositor's `enter` arrives, and the logged screen, level, panel and subpixel order (structured fields) are logged once and do not change during play. Level 1 tests the decision from its inputs (pixels per line, connector name, subpixel order, measured times, the climb of the ladder and its failures) and draws each level and each screen on an off-screen context. Hardware rendering and the thresholds are unverified until level 3 and a real device.
 
 ## Alternatives rejected
 - **A list of filters, or settings per filter**: the project owner wants a minimal choice, and a list asks the player to judge rendering techniques.
@@ -81,14 +83,14 @@ Level 2 captures the game's output on the headless engine for each value and eac
 - **Choosing per game or per system in settings**: one global choice, resolved per system by the game host, says the same thing without a screen per system.
 - **Adapting during play**: a look that changes mid-game is a seam.
 - **The compositor draws the effect**: the compositor does not see the game's own resolution or system, and ADR 0016 keeps everything inside the game's toplevel to the game host.
-- **crt-royale as the top level**: the level is welcome on strong GPUs, but several of its passes state no licence; cathode-retro, MIT throughout and a full simulation of the composite signal and the tube, takes that place.
+- **crt-royale as the top level**: the level is welcome on strong GPUs, but several of its passes state no licence; cathode-retro, permissively licensed throughout (BSL-1.0, MIT) and a full simulation of the composite signal and the tube, takes that place.
 - **crt-guest-advanced's NTSC passes**: the passes that encode and decode the composite signal state no licence; cathode-retro's composite stage replaces them.
 - **Sony Megatron**: no licence is stated in its files; its idea of using HDR brightness is kept for the HDR record.
 
 ## Consequences
 - `hearth-games`, the engine manifest and `org.hearth.Game1` rename sharpness to picture and gain the value `original`; the shell's setting is renamed.
-- `hearth-emu` gains a rendering stage, the ported shaders under `crates/hearth-emu/shaders/`, a start-up measurement of the GPU, and reads `wl_output` geometry, name and transform.
-- Start-up takes about 50 ms longer when "Original screen" is chosen.
+- `hearth-emu` gains a rendering stage, the ported shaders under `crates/hearth-emu/shaders/`, a start-up measurement of the GPU, and reads the `wl_output` name, subpixel order and transform.
+- Start-up takes longer when "Original screen" is chosen, mostly to compile the shaders and measure the levels: on Mesa's software GL (llvmpipe, release build, median of five starts), a television game reported ready 209 ms later (225 ms against 16 ms) and a Game Boy Advance game 31 ms later (51 ms against 20 ms), measured from the audio thread to `READY`. Measured on software GL; unverified on real GPUs.
 - The design documents (experience.md, content.md) change the setting's name, values and help line.
 
 ## What would change this

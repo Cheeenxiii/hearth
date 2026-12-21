@@ -2,6 +2,8 @@
 //! level (ADR 0024).
 #![allow(unsafe_code)]
 
+use std::rc::Rc;
+
 use anyhow::Context as _;
 
 use super::Scene;
@@ -16,14 +18,37 @@ const SAMPLES_PER_CYCLE: u32 = 4;
 /// colorburst cycles long, on the NES and the Mega Drive alike, whatever the
 /// width of the game's picture.
 const SIGNAL_WIDTH: u32 = 683;
-/// Oversampling of the mask's stripes before they are brought to pixels.
+/// Oversampling of the mask's stripes before they are brought to pixels:
+/// enough for a stripe to be an exact number of texels (chosen).
 const MASK_OVERSAMPLING: u32 = 16;
-/// How much of the picture the mask darkens, in cathode-retro's own terms.
+/// How much of the picture the mask darkens: the default of cathode-retro's
+/// `mask_intens` (slang-shaders, `crt/shaders/cathode-retro/slang_params.inc`).
 const MASK_STRENGTH: f32 = 0.4;
-/// How many times the picture is halved along each axis to make the glow.
+/// Strength of the scanlines of the reference tube: the default of
+/// cathode-retro's `scan_intens` for crisp ones; the soft ones of a built-in
+/// panel are tuned by eye (unverified on real displays).
+const SCANLINE_STRENGTH: (f32, f32) = (0.4, 0.25);
+/// Shape of the beam of the fast tube, at its centre and at its edges: the
+/// defaults of crt-guest-advanced's `scanline1` and `scanline2` (6.0, 8.0)
+/// for crisp scanlines; the soft ones are tuned by eye (unverified on real
+/// displays).
+const BEAM_SHAPES: ((f32, f32), (f32, f32)) = ((6.0, 8.0), (3.5, 5.0));
+/// Thinness of the scanlines of the lightest tube, the parameter
+/// `SCANLINE_THINNESS` of crt-lottes-fast, whose default is 0.5 and whose
+/// range is 0 to 1; both values are tuned by eye (unverified on real
+/// displays).
+const SCANLINE_THINNESS: (f32, f32) = (1.0, 0.75);
+/// How many times the picture is halved along each axis to make the glow:
+/// twice, as the passes 1 to 5 of cathode-retro_no-signal.slangp do.
 const REDUCTION_STEPS: u32 = 2;
-/// The bloom of the fast tube has a fixed size, as in crt-guest-advanced.
+/// The size of the bloom of the fast tube, which is fixed in the preset
+/// whatever the output: `absolute` 640 by 480 in crt-guest-advanced-fast.slangp.
 const BLOOM_SIZE: (u32, u32) = (640, 480);
+
+/// The crisp value of a pair, or the soft one.
+fn pick<T>(soft: bool, (crisp, soft_value): (T, T)) -> T {
+    if soft { soft_value } else { crisp }
+}
 
 /// The look of the stripes of the mask, for the passes.
 struct Stripes {
@@ -60,7 +85,7 @@ struct Composite {
 impl Composite {
     /// # Safety
     /// The context is current.
-    unsafe fn new(gl: &glow::Context) -> anyhow::Result<Composite> {
+    unsafe fn new(gl: &Rc<glow::Context>) -> anyhow::Result<Composite> {
         let box_filter = include_str!("../../../shaders/cathode-retro/box-filter.glsl");
         // SAFETY: guaranteed by the caller.
         unsafe {
@@ -100,23 +125,6 @@ impl Composite {
             })
         }
     }
-
-    /// # Safety
-    /// The context is current.
-    unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
-        unsafe {
-            for pass in [
-                self.encode,
-                self.separate,
-                self.modulate,
-                self.decode,
-                self.filter,
-            ] {
-                pass.delete(gl);
-            }
-        }
-    }
 }
 
 /// The images of the composite signal, scanlines as rows.
@@ -132,7 +140,7 @@ struct Signal {
 impl Signal {
     /// # Safety
     /// The context is current.
-    unsafe fn new(gl: &glow::Context, scanlines: u32) -> anyhow::Result<Signal> {
+    unsafe fn new(gl: &Rc<glow::Context>, scanlines: u32) -> anyhow::Result<Signal> {
         let size = (SIGNAL_WIDTH, scanlines);
         let target = || {
             // SAFETY: guaranteed by the caller.
@@ -151,41 +159,31 @@ impl Signal {
     ///
     /// # Safety
     /// The context is current and the vertex array is bound.
-    unsafe fn draw(
-        &self,
-        gl: &glow::Context,
-        passes: &Composite,
-        rgb: Image,
-        phase_per_scanline: f32,
-    ) {
+    unsafe fn draw(&self, passes: &Composite, rgb: Image, phase_per_scanline: f32) {
         let cycle = Value::Float(SAMPLES_PER_CYCLE as f32);
         let phase = Value::Float(phase_per_scanline);
         let original = rgb.size;
         // SAFETY: guaranteed by the caller.
         unsafe {
             passes.encode.draw(
-                gl,
                 &self.composite,
                 original,
                 &[("Source", rgb)],
                 &[("samplesPerCycle", cycle), ("phaseIncrement", phase)],
             );
             passes.separate.draw(
-                gl,
                 &self.svideo,
                 original,
                 &[("Source", self.composite.image)],
                 &[("samplesPerCycle", cycle)],
             );
             passes.modulate.draw(
-                gl,
                 &self.chroma,
                 original,
                 &[("Source", self.svideo.image)],
                 &[("samplesPerCycle", cycle), ("phaseIncrement", phase)],
             );
             passes.decode.draw(
-                gl,
                 &self.decoded,
                 original,
                 &[
@@ -195,29 +193,11 @@ impl Signal {
                 &[("samplesPerCycle", cycle)],
             );
             passes.filter.draw(
-                gl,
                 &self.picture,
                 original,
                 &[("Source", self.decoded.image)],
                 &[],
             );
-        }
-    }
-
-    /// # Safety
-    /// The context is current.
-    unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
-        unsafe {
-            for target in [
-                self.composite,
-                self.svideo,
-                self.chroma,
-                self.decoded,
-                self.picture,
-            ] {
-                target.delete(gl);
-            }
         }
     }
 }
@@ -245,7 +225,7 @@ struct ReferenceTargets {
 impl Reference {
     /// # Safety
     /// The context is current.
-    unsafe fn new(gl: &glow::Context) -> anyhow::Result<Reference> {
+    unsafe fn new(gl: &Rc<glow::Context>) -> anyhow::Result<Reference> {
         // SAFETY: guaranteed by the caller.
         unsafe {
             Ok(Reference {
@@ -288,7 +268,7 @@ impl ReferenceTargets {
     /// # Safety
     /// The context is current.
     unsafe fn new(
-        gl: &glow::Context,
+        gl: &Rc<glow::Context>,
         rgb: (u32, u32),
         stripes: &Stripes,
         pass: &Reference,
@@ -323,9 +303,8 @@ impl ReferenceTargets {
         // SAFETY: guaranteed by the caller.
         unsafe {
             pass.masks
-                .draw(gl, &targets.mask, targets.mask.image.size, &[], &[]);
+                .draw(&targets.mask, targets.mask.image.size, &[], &[]);
             pass.tile.draw(
-                gl,
                 &targets.tile,
                 targets.tile.image.size,
                 &[("Mask", targets.mask.image)],
@@ -339,7 +318,7 @@ impl ReferenceTargets {
     ///
     /// # Safety
     /// The context is current and the vertex array is bound.
-    unsafe fn diffuse(&self, gl: &glow::Context, pass: &Reference, rgb: Image) -> Image {
+    unsafe fn diffuse(&self, pass: &Reference, rgb: Image) -> Image {
         let mut source = rgb;
         let mut horizontal = true;
         for target in &self.reduced {
@@ -347,7 +326,6 @@ impl ReferenceTargets {
             // SAFETY: guaranteed by the caller.
             unsafe {
                 pass.reduce.draw(
-                    gl,
                     target,
                     rgb.size,
                     &[("Source", source)],
@@ -361,7 +339,6 @@ impl ReferenceTargets {
             // SAFETY: guaranteed by the caller.
             unsafe {
                 pass.blur.draw(
-                    gl,
                     target,
                     rgb.size,
                     &[("Source", source)],
@@ -371,22 +348,6 @@ impl ReferenceTargets {
             source = target.image;
         }
         source
-    }
-
-    /// # Safety
-    /// The context is current.
-    unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
-        unsafe {
-            for target in self
-                .reduced
-                .into_iter()
-                .chain(self.blurred)
-                .chain([self.mask, self.tile])
-            {
-                target.delete(gl);
-            }
-        }
     }
 }
 
@@ -411,7 +372,7 @@ struct FastTargets {
 impl Fast {
     /// # Safety
     /// The context is current.
-    unsafe fn new(gl: &glow::Context) -> anyhow::Result<Fast> {
+    unsafe fn new(gl: &Rc<glow::Context>) -> anyhow::Result<Fast> {
         // SAFETY: guaranteed by the caller.
         unsafe {
             Ok(Fast {
@@ -454,7 +415,7 @@ impl FastTargets {
     /// # Safety
     /// The context is current.
     unsafe fn new(
-        gl: &glow::Context,
+        gl: &Rc<glow::Context>,
         signal: (u32, u32),
         picture: (u32, u32),
     ) -> anyhow::Result<FastTargets> {
@@ -469,23 +430,6 @@ impl FastTargets {
             bloom: new(BLOOM_SIZE)?,
             scanlines: new(picture)?,
         })
-    }
-
-    /// # Safety
-    /// The context is current.
-    unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
-        unsafe {
-            for target in [
-                self.linear,
-                self.filtered,
-                self.bloom_horizontal,
-                self.bloom,
-                self.scanlines,
-            ] {
-                target.delete(gl);
-            }
-        }
     }
 }
 
@@ -517,6 +461,7 @@ struct Targets {
 }
 
 pub struct Television {
+    gl: Rc<glow::Context>,
     composite: Option<Composite>,
     tube: Tube,
     phase_per_scanline: f32,
@@ -527,7 +472,7 @@ impl Television {
     /// # Safety
     /// The context is current.
     pub unsafe fn new(
-        gl: &glow::Context,
+        gl: &Rc<glow::Context>,
         level: Level,
         phase_per_scanline: f32,
     ) -> anyhow::Result<Television> {
@@ -548,6 +493,7 @@ impl Television {
                 ),
             };
             Ok(Television {
+                gl: Rc::clone(gl),
                 composite,
                 tube,
                 phase_per_scanline,
@@ -560,12 +506,7 @@ impl Television {
     ///
     /// # Safety
     /// The context is current and the vertex array is bound.
-    pub unsafe fn draw(
-        &mut self,
-        gl: &glow::Context,
-        scene: &Scene<'_>,
-        look: &Look,
-    ) -> anyhow::Result<()> {
+    pub unsafe fn draw(&mut self, scene: &Scene<'_>, look: &Look) -> anyhow::Result<()> {
         let stripes = Stripes::of(look.mask);
         let key = Key {
             rgb: scene.rgb.size,
@@ -575,10 +516,8 @@ impl Television {
         // SAFETY: guaranteed by the caller.
         unsafe {
             if self.targets.as_ref().is_none_or(|t| t.key != key) {
-                if let Some(old) = self.targets.take() {
-                    old.delete(gl);
-                }
-                self.targets = Some(self.new_targets(gl, key, &stripes)?);
+                self.targets = None;
+                self.targets = Some(self.new_targets(key, &stripes)?);
             }
             let targets = self.targets.as_ref().context("no targets")?;
             let (soft, origin) = (
@@ -587,15 +526,14 @@ impl Television {
             );
             let mut picture = scene.rgb;
             if let (Some(composite), Some(signal)) = (&self.composite, &targets.signal) {
-                signal.draw(gl, composite, scene.rgb, self.phase_per_scanline);
+                signal.draw(composite, scene.rgb, self.phase_per_scanline);
                 picture = signal.picture.image;
             }
             let output = scene.picture;
             match (&self.tube, &targets.tube) {
                 (Tube::Reference(pass), TubeTargets::Reference(targets)) => {
-                    let diffusion = targets.diffuse(gl, pass, scene.rgb);
+                    let diffusion = targets.diffuse(pass, scene.rgb);
                     pass.crt.draw(
-                        gl,
                         output,
                         picture.size,
                         &[
@@ -607,7 +545,7 @@ impl Television {
                             ("PictureOrigin", origin),
                             (
                                 "scanlineStrength",
-                                Value::Float(if soft { 0.25 } else { 0.4 }),
+                                Value::Float(pick(soft, SCANLINE_STRENGTH)),
                             ),
                             (
                                 "maskStrength",
@@ -623,38 +561,33 @@ impl Television {
                 (Tube::Fast(pass), TubeTargets::Fast(targets)) => {
                     let original = picture.size;
                     pass.linearize
-                        .draw(gl, &targets.linear, original, &[("Source", picture)], &[]);
+                        .draw(&targets.linear, original, &[("Source", picture)], &[]);
                     pass.filter.draw(
-                        gl,
                         &targets.filtered,
                         original,
                         &[("Source", targets.linear.image)],
                         &[],
                     );
                     pass.bloom_horizontal.draw(
-                        gl,
                         &targets.bloom_horizontal,
                         original,
                         &[("Source", targets.linear.image)],
                         &[],
                     );
                     pass.bloom_vertical.draw(
-                        gl,
                         &targets.bloom,
                         original,
                         &[("Source", targets.bloom_horizontal.image)],
                         &[],
                     );
-                    let shape = if soft { (3.5, 5.0) } else { (6.0, 8.0) };
+                    let shape = pick(soft, BEAM_SHAPES);
                     pass.scanlines.draw(
-                        gl,
                         &targets.scanlines,
                         original,
                         &[("Source", targets.filtered.image)],
                         &[("scanlineShape", Value::Vec2(shape.0, shape.1))],
                     );
                     pass.mask.draw(
-                        gl,
                         output,
                         original,
                         &[
@@ -673,7 +606,6 @@ impl Television {
                 }
                 (Tube::Lightest(pass), TubeTargets::Lightest) => {
                     pass.draw(
-                        gl,
                         output,
                         picture.size,
                         &[("Source", picture)],
@@ -683,7 +615,7 @@ impl Television {
                             ("mask_bgr", Value::Float(f32::from(u8::from(stripes.bgr)))),
                             (
                                 "scanline_thinness",
-                                Value::Float(if soft { 0.75 } else { 1.0 }),
+                                Value::Float(pick(soft, SCANLINE_THINNESS)),
                             ),
                         ],
                     );
@@ -696,12 +628,8 @@ impl Television {
 
     /// # Safety
     /// The context is current.
-    unsafe fn new_targets(
-        &self,
-        gl: &glow::Context,
-        key: Key,
-        stripes: &Stripes,
-    ) -> anyhow::Result<Targets> {
+    unsafe fn new_targets(&self, key: Key, stripes: &Stripes) -> anyhow::Result<Targets> {
+        let gl = &self.gl;
         // SAFETY: guaranteed by the caller.
         unsafe {
             let signal = match &self.composite {
@@ -720,58 +648,6 @@ impl Television {
                 Tube::Lightest(_) => TubeTargets::Lightest,
             };
             Ok(Targets { key, signal, tube })
-        }
-    }
-
-    /// # Safety
-    /// The context is current.
-    pub unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
-        unsafe {
-            if let Some(targets) = self.targets {
-                targets.delete(gl);
-            }
-            if let Some(composite) = self.composite {
-                composite.delete(gl);
-            }
-            match self.tube {
-                Tube::Reference(pass) => {
-                    for p in [pass.reduce, pass.blur, pass.masks, pass.tile, pass.crt] {
-                        p.delete(gl);
-                    }
-                }
-                Tube::Fast(pass) => {
-                    for p in [
-                        pass.linearize,
-                        pass.filter,
-                        pass.bloom_horizontal,
-                        pass.bloom_vertical,
-                        pass.scanlines,
-                        pass.mask,
-                    ] {
-                        p.delete(gl);
-                    }
-                }
-                Tube::Lightest(pass) => pass.delete(gl),
-            }
-        }
-    }
-}
-
-impl Targets {
-    /// # Safety
-    /// The context is current.
-    unsafe fn delete(self, gl: &glow::Context) {
-        // SAFETY: guaranteed by the caller.
-        unsafe {
-            if let Some(signal) = self.signal {
-                signal.delete(gl);
-            }
-            match self.tube {
-                TubeTargets::Reference(targets) => targets.delete(gl),
-                TubeTargets::Fast(targets) => targets.delete(gl),
-                TubeTargets::Lightest => {}
-            }
         }
     }
 }

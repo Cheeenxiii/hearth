@@ -5,15 +5,26 @@ use std::time::Duration;
 
 use super::screen::{Panel, Screen, Subpixel};
 
-/// A phosphor mask needs at least this many output pixels per triad, or it
-/// makes moiré.
+/// A mask draws one stripe for each of the three colours, so a triad of fewer
+/// than three output pixels cannot show them and makes moiré (reasoning, not
+/// measured; unverified on real displays).
 const MIN_PIXELS_PER_TRIAD: f32 = 3.0;
-/// An LCD grid needs at least this many output pixels per game pixel.
+/// A stripe narrower than two output pixels, on a screen whose subpixels are
+/// not known, beats against them (reasoning; unverified on real displays).
+const MIN_STRIPE_WITHOUT_SUBPIXELS: u32 = 2;
+/// A grid gap needs a pixel of its own between cells of at least two: three
+/// output pixels per game pixel (tuned by eye, as lcd3x is; unverified on
+/// real displays).
 const MIN_PIXELS_PER_GRID_CELL: f32 = 3.0;
-/// The frame period of a core that reports no frame rate.
+/// The frame period of a core that reports no frame rate: 60 Hz.
 const FALLBACK_FRAME_PERIOD: Duration = Duration::from_micros(16_667);
-/// The part of a frame period that the rendering may take on the GPU.
+/// The part of a frame period that the rendering may take on the GPU: what
+/// is left goes to the game, the audio and the compositor (chosen, not
+/// measured; unverified on real GPUs).
 const BUDGET_DIVISOR: u32 = 4;
+/// The level taken when the GPU cannot be timed: it draws the composite
+/// signal and a tube of the cost of a fast one.
+pub const UNMEASURED_LEVEL: Level = Level::Fast;
 
 /// The screen a system was made for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,7 +74,28 @@ pub enum Level {
 }
 
 impl Level {
+    /// The name the logs give the level.
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Reference => "reference",
+            Level::Fast => "fast",
+            Level::Lightest => "lightest",
+        }
+    }
+}
+
+#[cfg(test)]
+impl Level {
     pub const ALL: [Level; 3] = [Level::Reference, Level::Fast, Level::Lightest];
+}
+
+/// What a game's screen came to be, once settled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Television(Level),
+    Lcd,
+    /// The screen could not be built: the game is drawn like "Soft".
+    Unavailable,
 }
 
 /// The phosphor mask of a television.
@@ -98,15 +130,12 @@ pub struct Lcd {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rendering {
-    /// Draws like "Soft": the system has no screen to show, or the GPU
-    /// cannot draw it.
+    /// Draws like "Soft": the system has no screen to show, or the screen
+    /// could not be built.
     Soft,
     Television(Television),
     Lcd(Lcd),
 }
-
-/// What the GPU took to draw one frame of a level.
-pub type Measured<'a> = &'a [(Level, Duration)];
 
 /// What the game host knows of the game before its first frame.
 #[derive(Clone, Copy, Debug)]
@@ -137,44 +166,33 @@ pub struct Inputs {
     pub screen: Screen,
 }
 
-/// What to draw for a picture, with the television at `level`.
-pub fn choose(inputs: &Inputs, level: Level) -> Rendering {
-    let Some(kind) = inputs.kind else {
-        return Rendering::Soft;
-    };
+/// What to draw for a picture, with the screen settled as `state`.
+pub fn choose(inputs: &Inputs, state: State) -> Rendering {
     let ratio = |picture: u32, frame: u32| picture as f32 / frame.max(1) as f32;
     let per_line = ratio(inputs.picture.1, inputs.frame.1);
     let per_pixel = per_line.min(ratio(inputs.picture.0, inputs.frame.0));
-    match kind {
-        Kind::Television { .. } => Rendering::Television(Television {
-            level,
-            mask: mask(per_line, inputs.screen.subpixel),
-            scanlines: match inputs.screen.panel {
-                Panel::BuiltIn => Scanlines::Soft,
-                Panel::External => Scanlines::Crisp,
-            },
-        }),
-        Kind::HandheldLcd => Rendering::Lcd(Lcd {
+    match (inputs.kind, state) {
+        (Some(Kind::Television { .. }), State::Television(level)) => {
+            Rendering::Television(Television {
+                level,
+                mask: mask(per_line, inputs.screen.subpixel),
+                scanlines: match inputs.screen.panel {
+                    Panel::BuiltIn => Scanlines::Soft,
+                    Panel::External => Scanlines::Crisp,
+                },
+            })
+        }
+        (Some(Kind::HandheldLcd), State::Lcd) => Rendering::Lcd(Lcd {
             grid: per_pixel >= MIN_PIXELS_PER_GRID_CELL,
         }),
+        _ => Rendering::Soft,
     }
 }
 
-/// The richest level that takes less than a quarter of a frame; the fast
-/// one when nothing was measured; the lightest when none is cheap enough.
-pub fn level(measured: Option<Measured<'_>>, frame_period: Duration) -> Level {
-    let Some(measured) = measured else {
-        return Level::Fast;
-    };
-    let budget = frame_period / BUDGET_DIVISOR;
-    Level::ALL
-        .into_iter()
-        .find(|level| {
-            measured
-                .iter()
-                .any(|&(measured, time)| measured == *level && time < budget)
-        })
-        .unwrap_or(Level::Lightest)
+/// Whether a level that takes the GPU `time` to draw a frame is cheap
+/// enough for a game that runs at `frame_period`.
+pub fn fits(time: Duration, frame_period: Duration) -> bool {
+    time < frame_period / BUDGET_DIVISOR
 }
 
 /// A triad is as wide as a game line is tall, in whole stripes of three.
@@ -187,7 +205,7 @@ fn mask(pixels_per_line: f32, subpixel: Subpixel) -> Mask {
     let stripe = (pixels_per_line / 3.0).round() as u32;
     match (stripe, subpixel) {
         (1, Subpixel::HorizontalRgb | Subpixel::HorizontalBgr) => Mask::Subpixels(subpixel),
-        _ => Mask::Stripes(stripe.max(2)),
+        _ => Mask::Stripes(stripe.max(MIN_STRIPE_WITHOUT_SUBPIXELS)),
     }
 }
 
@@ -210,7 +228,7 @@ mod tests {
     }
 
     fn at_fast(inputs: &Inputs) -> Rendering {
-        choose(inputs, Level::Fast)
+        choose(inputs, State::Television(Level::Fast))
     }
 
     fn television(rendering: Rendering) -> Television {
@@ -295,52 +313,53 @@ mod tests {
     }
 
     #[test]
-    fn without_timer_queries_the_fast_level_is_taken() {
-        assert_eq!(level(None, PERIOD), Level::Fast);
-    }
-
-    #[test]
-    fn the_level_is_the_one_the_decision_is_made_at() {
+    fn the_level_is_the_one_the_screen_is_settled_at() {
         for level in Level::ALL {
             let case = inputs(TELEVISION, (256, 240), (1067, 800));
-            assert_eq!(television(choose(&case, level)).level, level);
+            let rendering = choose(&case, State::Television(level));
+            assert_eq!(television(rendering).level, level);
         }
     }
 
     #[test]
-    fn the_richest_level_under_a_quarter_of_a_frame_is_taken() {
+    fn a_screen_that_could_not_be_built_draws_soft() {
+        let case = inputs(TELEVISION, (256, 240), (1067, 800));
+        assert_eq!(choose(&case, State::Unavailable), Rendering::Soft);
+        let lcd = inputs(Kind::HandheldLcd, (240, 160), (1200, 800));
+        assert_eq!(choose(&lcd, State::Unavailable), Rendering::Soft);
+    }
+
+    #[test]
+    fn a_state_of_another_screen_draws_soft() {
+        let television = inputs(TELEVISION, (256, 240), (1067, 800));
+        assert_eq!(choose(&television, State::Lcd), Rendering::Soft);
+        let lcd = inputs(Kind::HandheldLcd, (240, 160), (1200, 800));
+        assert_eq!(
+            choose(&lcd, State::Television(Level::Fast)),
+            Rendering::Soft
+        );
+    }
+
+    #[test]
+    fn a_level_fits_when_it_takes_less_than_a_quarter_of_a_frame() {
         let budget = PERIOD / 4;
-        let ms = Duration::from_millis;
-        let cases: [(&[(Level, Duration)], Level); 5] = [
-            (
-                &[(Level::Reference, ms(1)), (Level::Fast, ms(1))],
-                Level::Reference,
-            ),
-            (
-                &[(Level::Reference, budget), (Level::Fast, budget - ms(1))],
-                Level::Fast,
-            ),
-            (
-                &[(Level::Reference, ms(9)), (Level::Fast, ms(2))],
-                Level::Fast,
-            ),
-            (
-                &[(Level::Reference, ms(9)), (Level::Fast, ms(9))],
-                Level::Lightest,
-            ),
-            (&[], Level::Lightest),
-        ];
-        for (measured, expected) in cases {
-            assert_eq!(level(Some(measured), PERIOD), expected, "{measured:?}");
-        }
+        assert!(fits(Duration::ZERO, PERIOD));
+        assert!(fits(budget - Duration::from_nanos(1), PERIOD));
+        assert!(!fits(budget, PERIOD));
+        assert!(!fits(PERIOD, PERIOD));
+        // The budget follows the game's own frame period.
+        let slow = Duration::from_millis(20);
+        assert!(fits(Duration::from_millis(4), slow));
+        assert!(!fits(Duration::from_millis(5), slow));
     }
 
     #[test]
     fn the_lcd_grid_needs_three_output_pixels_per_game_pixel() {
-        let grid = |picture| match at_fast(&inputs(Kind::HandheldLcd, (240, 160), picture)) {
-            Rendering::Lcd(lcd) => lcd.grid,
-            other => panic!("not an LCD: {other:?}"),
-        };
+        let grid =
+            |picture| match choose(&inputs(Kind::HandheldLcd, (240, 160), picture), State::Lcd) {
+                Rendering::Lcd(lcd) => lcd.grid,
+                other => panic!("not an LCD: {other:?}"),
+            };
         assert!(!grid((479, 319)));
         assert!(!grid((720, 479)));
         assert!(grid((720, 480)));
