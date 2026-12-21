@@ -166,6 +166,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/dri` and `/dev/input` (`BindPaths=` and `DeviceAllow=char-drm rw`, `char-input rw`; GPU and controller access from the sandbox unverified until level 3) |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |
 | Home directory | none (`ProtectHome=tmpfs`) |
+| Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file and `{save_dir}` are bound back in ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
 
 ## After a shell restart
 

@@ -1,6 +1,7 @@
 //! Game units: names, the properties of `StartTransientUnit` and exit statuses.
 
 use std::fmt;
+use std::iter;
 
 use zbus::Variant;
 
@@ -52,17 +53,23 @@ impl fmt::Display for UnitName {
     }
 }
 
-/// Paths of a game unit under the user's runtime directory. They are strings because they
-/// go into unit properties, and the runtime directory is checked to be UTF-8.
+/// Paths a game unit is set up from: its own under the user's runtime directory, and the
+/// player data it must not see. They are strings because they go into unit properties, and
+/// both directories are checked to be UTF-8.
 #[derive(Clone, Debug)]
 pub(crate) struct RuntimePaths {
     runtime_dir: String,
+    player_data: String,
 }
 
 impl RuntimePaths {
-    /// `runtime_dir` is absolute, without a trailing slash.
-    pub(crate) fn new(runtime_dir: String) -> Self {
-        Self { runtime_dir }
+    /// Both directories are absolute, without a trailing slash, and apart as
+    /// [`player_data_is_apart`] checks.
+    pub(crate) fn new(runtime_dir: String, player_data: String) -> Self {
+        Self {
+            runtime_dir,
+            player_data,
+        }
     }
 
     /// Directory of the security context sockets.
@@ -90,19 +97,37 @@ impl RuntimePaths {
     }
 
     /// Directories a game sees empty: `/run`, which holds the runtime directory and every
-    /// system socket, and `/dev/shm`, which `PrivateDevices=` shares with the host. Only
-    /// entries bound back in are visible.
+    /// system socket; `/dev/shm`, which `PrivateDevices=` shares with the host; and the
+    /// player data, which holds other games' saves and the library. Only entries bound back
+    /// in are visible.
     fn emptied(&self) -> impl Iterator<Item = String> {
         let outside_run = self.runtime_dir != "/run" && !self.runtime_dir.starts_with("/run/");
         ["/run".to_owned(), "/dev/shm".to_owned()]
             .into_iter()
             .chain(outside_run.then(|| self.runtime_dir.clone()))
+            .chain(iter::once(self.player_data.clone()))
     }
 
     /// The service manager's notification socket, which `Type=notify` needs.
     fn notify_socket(&self) -> String {
         format!("{}/systemd/notify", self.runtime_dir)
     }
+}
+
+/// Directories the sandbox mounts its own file systems over.
+const SANDBOX_MOUNTS: [&str; 4] = ["/run", "/dev", "/proc", "/sys"];
+
+/// Whether `player_data`, absolute and without a trailing slash, can be emptied in a game
+/// unit: it is not the root, and neither contains nor lies in the runtime directory or a
+/// directory the sandbox mounts over.
+pub(crate) fn player_data_is_apart(player_data: &str, runtime_dir: &str) -> bool {
+    let nested = |inner: &str, outer: &str| {
+        inner
+            .strip_prefix(outer)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    let apart = |dir: &str| !nested(player_data, dir) && !nested(dir, player_data);
+    !player_data.is_empty() && apart(runtime_dir) && SANDBOX_MOUNTS.into_iter().all(apart)
 }
 
 /// Everything a game unit is started from.
@@ -348,7 +373,7 @@ mod tests {
         fn new() -> Self {
             Self {
                 unit: UnitName::generate(),
-                paths: RuntimePaths::new("/run/user/1000".into()),
+                paths: RuntimePaths::new("/run/user/1000".into(), "/var/lib/hearth".into()),
                 content: "/games/a.gba".into(),
                 save_dir: "/saves/a".into(),
             }
@@ -498,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn runtime_directory_is_emptied_and_the_unit_owns_its_own() -> TestResult {
+    fn runtime_directory_and_player_data_are_emptied_and_the_unit_owns_its_own() -> TestResult {
         let fixture = Fixture::new();
         let properties = fixture.properties()?;
         assert_eq!(
@@ -506,6 +531,7 @@ mod tests {
             &Variant::from(vec![
                 ("/run".to_owned(), String::new()),
                 ("/dev/shm".to_owned(), String::new()),
+                ("/var/lib/hearth".to_owned(), String::new()),
             ])
         );
         assert_eq!(
@@ -516,8 +542,35 @@ mod tests {
     }
 
     #[test]
+    fn player_data_must_lie_apart_from_the_sandbox_mounts() {
+        let runtime_dir = "/run/user/1000";
+        for apart in ["/var/lib/hearth", "/srv/hearth", "/runner", "/devices"] {
+            assert!(player_data_is_apart(apart, runtime_dir), "{apart}");
+        }
+        for overlapping in [
+            "",
+            "/run",
+            "/run/hearth",
+            "/dev",
+            "/dev/shm/x",
+            "/proc",
+            "/sys/fs",
+        ] {
+            assert!(
+                !player_data_is_apart(overlapping, runtime_dir),
+                "{overlapping}"
+            );
+        }
+        assert!(!player_data_is_apart("/home/player", "/home/player/run"));
+        assert!(!player_data_is_apart(
+            "/home/player/run/x",
+            "/home/player/run"
+        ));
+    }
+
+    #[test]
     fn runtime_paths_nest_under_the_runtime_directory() {
-        let paths = RuntimePaths::new("/run/user/1000".into());
+        let paths = RuntimePaths::new("/run/user/1000".into(), "/var/lib/hearth".into());
         let unit = UnitName::generate();
         assert_eq!(paths.wayland_dir(), "/run/user/1000/hearth-games");
         assert_eq!(
