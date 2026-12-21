@@ -348,10 +348,13 @@
       and udev (ADR 0023); the shell opens no device.
 
       Player numbers start at 1. A controller takes the lowest free number
-      when it connects and keeps it. While a game is connected, a number
-      freed by a removal stays free until a controller takes it, as it does
-      in running games. While no game is connected, numbers are closed up,
-      order kept. The compositor keeps InputPlumber's virtual gamepads in
+      when it connects. While a game is connected, controllers keep their
+      numbers, and a number freed by a removal stays free until a
+      controller takes it, as it does in running games. While no game is
+      connected, numbers are closed up, order kept, and a controller that
+      connects goes before the built-in ones that end the order, whose
+      numbers change; one that connected during a game does so when the
+      last game goes. The compositor keeps InputPlumber's virtual gamepads in
       player order, so that a game that numbers gamepads by order of
       appearance agrees with these numbers (protocols/engine-input.md).
     </description>
