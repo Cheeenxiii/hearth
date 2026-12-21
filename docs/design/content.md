@@ -5,7 +5,7 @@ Game options, sort and filter, game details, import, removal, settings and their
 Shared rules:
 
 - **Settings pages.** A row ending with `chevron_right` opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type at `contentTop`, its rows from `contentTop` + `headingLine` + `space4`. B returns to the row that opened it. HOME opens the HOME menu from every screen in this document ([navigation.md](navigation.md#ways-back-and-exceptions)), the controller test included (HOME is not tested; see [Controller test](#controller-test)).
-- **Read-only rows** (a label and a value) are not focusable. A column whose rows are all read-only keeps focus in the navigation column; right does nothing there and plays the boundary sound.
+- **Read-only rows** (a label and a value) are not focusable. A column whose rows are all read-only keeps focus in the navigation column; right and A do nothing there and play the boundary sound.
 - **Unavailable rows** are hidden or greyed by the rule of [Unavailable elements](navigation.md#within-a-screen).
 - **Lists** longer than the column scroll as in [navigation.md](navigation.md#within-a-screen); no scrollbar in T3 and T4, except the import list, which shows the [ScrollIndicator](design-system.md#components). A list that scrolls under the hint bar (the import list) has a `hintFade` fade above it; one that scrolls under a panel's hints (sort and filter) has a `panelFade` fade above them. A panel scrolls by whole rows ([Panel](design-system.md#components)).
 
@@ -124,7 +124,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Storage filled during the copy | "Not enough space" |
 
 - **Stop importing** never stops at once: it opens a T6 dialog, "Stop importing?", "Games already copied stay on the console.", buttons Cancel (focused), Stop. Stop discards the game being copied, and Done replaces Copy.
-- **Drive removed before the copy** (Reading, Unreadable drive, Nothing found, Several drives, Choose): the import closes to the screen it was opened from, with the notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)).
+- **Drive removed before the copy**: when it is the drive the state reads (Reading, Unreadable drive, Nothing found, Choose), the import closes to the screen it was opened from, with the notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)). On Several drives the state stays and the list updates, focus by stable focus; when one drive remains, Reading replaces the state for that drive.
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. Plugging the drive back in returns to Choose, where the imported games are now "Already on the console".
 - **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
 - **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. HOME opens the HOME menu.
@@ -296,7 +296,7 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 | Row | Value | Action |
 |---|---|---|
-| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) (A shows the notice "Close <title> first"); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([a list that empties](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `chevron_right` ([Unavailable elements](navigation.md#within-a-screen)) |
+| Games on the console `chevron_right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first" (A shows it as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([a list that empties](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `chevron_right` ([Unavailable elements](navigation.md#within-a-screen)) |
 | Saves | size | read-only |
 | Saves without a game `chevron_right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete. Deleting the last save closes the page ([a list that empties](navigation.md#navigation-stack)) |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |

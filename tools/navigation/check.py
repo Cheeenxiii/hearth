@@ -61,7 +61,7 @@ CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "ho
               "sleep-available", "battery-low", "several-drives", "no-internal-drive", "drive-mounted",
               "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
               "focused-row-confirmed", "presser-focused", "long-list", "values-changed", "no-games", "more-than-row",
-              "orphan-saves", "request-pending", "connecting"}
+              "orphan-saves", "request-pending", "connecting", "section-has-focusable-row"}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # Types of the keys (invariant 13), by name: a key absent here is a string.
@@ -650,6 +650,10 @@ def openers(gr):
     opener = {i: set(o) for i, o in gr.direct.items()}
     events = [(i, a) for i in N for a in gr.actions(i) if is_event(a)]
 
+    def keeps_menu(t):
+        """Closing layers stops at the HOME menu when a game is paused under it and the target is not Playing."""
+        return t != playing and playing in opener[hm]
+
     def under(i, keep_menu, seen=()):
         """What closing the layers from i down leaves: the screens under them, and the HOME menu where
         the closing stops at it (a game paused under it, a target other than Playing)."""
@@ -711,7 +715,7 @@ def openers(gr):
                 if t in N and gr.applies(g, i):
                     place = gr.placement(i, opener, g)
                     if g.get("closes_layers"):
-                        place = set().union(*(under(x, t != playing) for x in place))
+                        place = set().union(*(under(x, keeps_menu(t)) for x in place))
                     opener[t] |= place
         for i, n in N.items():
             if i != hm and n.get("home") in ("menu", "replace"):
@@ -721,13 +725,13 @@ def openers(gr):
             for a in gr.actions(i):
                 t = a.get("target")
                 if a.get("closes_layers") and t in N and not is_event(a):
-                    opener[t] |= under(i, t != playing)
+                    opener[t] |= under(i, keeps_menu(t))
         flow_opener = flow_openers(gr, opener)
         for i, a in events:
             targets = gr.resolve(a.get("target")) - {gr.start}  # a restart leaves nothing under the start
             if a.get("closes_layers"):  # the layers above and under the node close, as for sleep
                 for t in targets:
-                    opener[t] |= set().union(*(under(o, t != playing) for o in opener[i]))
+                    opener[t] |= set().union(*(under(o, keeps_menu(t)) for o in opener[i]))
                 continue
             if not a.get("clears_stack"):  # the target replaces the node on the stack
                 for t in targets:

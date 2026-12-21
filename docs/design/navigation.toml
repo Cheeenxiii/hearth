@@ -879,6 +879,7 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "row:section"
+when = "section-has-focusable-row"
 effect = "enter the content column, as right does"
 hint = "Choose"
 [[node.action]]
@@ -1614,7 +1615,7 @@ hint = ""
 [[node.action]]
 button = "event:drive-removed"
 target = "flow-opener"
-effect = "notice USB drive removed"
+effect = "the drive it reads is gone; notice USB drive removed"
 hint = ""
 
 [[node]]
@@ -1635,7 +1636,7 @@ hint = "Open"
 [[node.action]]
 button = "event:drive-removed"
 target = "flow-opener"
-effect = "notice USB drive removed"
+effect = "the drive it reads is gone; notice USB drive removed"
 hint = ""
 
 [[node]]
@@ -1656,7 +1657,7 @@ hint = "Open"
 [[node.action]]
 button = "event:drive-removed"
 target = "flow-opener"
-effect = "notice USB drive removed"
+effect = "the drive it reads is gone; notice USB drive removed"
 hint = ""
 
 [[node]]
@@ -1676,8 +1677,14 @@ target = "Import: Reading"
 hint = "Choose"
 [[node.action]]
 button = "event:drive-removed"
-target = "flow-opener"
-effect = "notice USB drive removed"
+when = "several-drives"
+effect = "the list updates, stable focus"
+hint = ""
+[[node.action]]
+button = "event:drive-removed"
+when = "not several-drives"
+target = "Import: Reading"
+effect = "the drive left is read"
 hint = ""
 
 [[node]]
@@ -1724,7 +1731,7 @@ hint = "Exclude"
 [[node.action]]
 button = "event:drive-removed"
 target = "flow-opener"
-effect = "notice USB drive removed"
+effect = "the drive it reads is gone; notice USB drive removed"
 hint = ""
 
 [[node]]
@@ -2006,9 +2013,30 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "button:Import <n> games"
-when = "drive-with-games"
-target = "Import: Choose"
-effect = "finish first boot; Import opens over Home"
+when = "drive-with-games, copy-running"
+target = "Import: Copy"
+hint = "Import <n> games"
+clears_stack = true
+[[node.action]]
+button = "A"
+on = "button:Import <n> games"
+when = "drive-with-games, not copy-running, not drive-mounted"
+target = "Import: No drive"
+hint = "Import <n> games"
+clears_stack = true
+[[node.action]]
+button = "A"
+on = "button:Import <n> games"
+when = "drive-with-games, not copy-running, drive-mounted, not several-drives"
+target = "Import: Reading"
+effect = "when the scan of the drive has ended, its result replaces Reading at once"
+hint = "Import <n> games"
+clears_stack = true
+[[node.action]]
+button = "A"
+on = "button:Import <n> games"
+when = "drive-with-games, not copy-running, drive-mounted, several-drives"
+target = "Import: Several drives"
 hint = "Import <n> games"
 clears_stack = true
 [[node.action]]
@@ -2282,7 +2310,7 @@ hint = "Later"
 [[node.action]]
 button = "event:drive-removed"
 target = "flow-opener"
-effect = "notice USB drive removed"
+effect = "the drive it reads is gone; notice USB drive removed"
 hint = ""
 
 [[node]]

@@ -221,13 +221,17 @@ BOOT = [
 ]
 
 
-def import_entry(on, hint):
-    """Opening Import: the copy in progress, otherwise the state that the drives mounted lead to."""
-    return [accept(on, hint, "Import: Copy", when="copy-running"),
-            accept(on, hint, "Import: No drive", when="not copy-running, not drive-mounted"),
-            accept(on, hint, "Import: Reading", when="not copy-running, drive-mounted, not several-drives",
-                   effect="when the scan of the drive has ended, its result replaces Reading at once"),
-            accept(on, hint, "Import: Several drives", when="not copy-running, drive-mounted, several-drives")]
+def import_entry(on, hint, when=None, **kw):
+    """Opening Import: the copy in progress, otherwise the state that the drives mounted lead to. `when` is a
+    condition that the entry point adds, `kw` what its action adds."""
+    def enter(target, cond, **more):
+        return accept(on, hint, target, when=", ".join(filter(None, [when, cond])), **kw, **more)
+
+    return [enter("Import: Copy", "copy-running"),
+            enter("Import: No drive", "not copy-running, not drive-mounted"),
+            enter("Import: Reading", "not copy-running, drive-mounted, not several-drives",
+                  effect="when the scan of the drive has ended, its result replaces Reading at once"),
+            enter("Import: Several drives", "not copy-running, drive-mounted, several-drives")]
 
 
 NO_GAME_SUSPENDED = "not game-suspended, not other-game-suspended"
@@ -366,7 +370,8 @@ SETTINGS = [
     screen("Settings", "T3", "content.md#settings",
            back_inner="From the content column, B moves focus to the navigation column; "
                       "B from the navigation column leaves Settings.",
-           actions=[accept("row:section", "Choose", effect="enter the content column, as right does"),
+           actions=[accept("row:section", "Choose", when="section-has-focusable-row",
+                           effect="enter the content column, as right does"),
                     *(accept(f"row:{row}", "Choose", target) for row, target in SETTINGS_ROWS),
                     accept("row:Games on the console", "Choose", "Storage games", when="not no-games"),
                     accept("row:Saves without a game", "Choose", "Storage saves", when="orphan-saves"),
@@ -446,7 +451,7 @@ SETTINGS = [
 ]
 
 HELP = accept("button:How to prepare the drive", "Open", "Import help")
-DRIVE_REMOVED = event("drive-removed", "flow-opener", effect="notice USB drive removed")
+DRIVE_REMOVED = event("drive-removed", "flow-opener", effect="the drive it reads is gone; notice USB drive removed")
 GO_TO_HOME = accept("button:Go to home", "Go to home", ROOT, clears_stack=True)
 MANAGE_STORAGE = "row:Manage storage"
 MANAGE_WHEN = "not selection-fits, not no-games"
@@ -464,7 +469,11 @@ IMPORT = [
                  event("scan-unreadable", "Import: Unreadable"), DRIVE_REMOVED, fresh="none"),
     import_state("Unreadable", HELP, DRIVE_REMOVED),
     import_state("Nothing found", HELP, DRIVE_REMOVED),
-    import_state("Several drives", accept("row:drive", "Choose", "Import: Reading"), DRIVE_REMOVED, fresh="first"),
+    import_state("Several drives", accept("row:drive", "Choose", "Import: Reading"),
+                 event("drive-removed", when="several-drives", effect="the list updates, stable focus"),
+                 event("drive-removed", "Import: Reading", when="not several-drives",
+                       effect="the drive left is read"),
+                 fresh="first"),
     import_state("Choose",
                  accept("button:Import <k> games", "Import <k> games", "Import: Copy", when="selection-fits"),
                  accept("button:Import <k> games", "Import <k> games", when="not selection-fits",
@@ -523,8 +532,8 @@ FIRST_BOOT_FLOW = [
                     accept("row:size", "Choose", "First boot: Your games", effect="apply the size"),
                     ret="current-value"),
     first_boot_step("Your games", 5, "primary-action",
-                    accept("button:Import <n> games", "Import <n> games", "Import: Choose", when="drive-with-games",
-                           clears_stack=True, effect="finish first boot; Import opens over Home"),
+                    *import_entry("button:Import <n> games", "Import <n> games", when="drive-with-games",
+                                  clears_stack=True),
                     accept("button:Go to home", "Go to home", ROOT, clears_stack=True, effect="finish first boot"),
                     HELP),
 ]
