@@ -171,7 +171,7 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 | Around the picture | Black bars, Blurred picture | Black bars | "What fills the screen around the picture when its shape differs from the screen's." | M1 polish | as above |
 | Fill the screen | Toggle | Off | "Stretches the picture to the whole screen." | M1 polish | as above |
 | *Screens* (section) † | | | | | |
-| Screen † | External, This screen, Both | External for a display never seen | "Chooses which screens are on while an external display is connected." (hidden unless `screen-choice`: an external display is connected, the device has a built-in panel and its lid is open); the same setting as the HOME menu's Screen row, remembered per display ([multi-screen.md](multi-screen.md#display-modes)) | M4 | shell |
+| Screen † | External, This screen, Both | External for a display never seen | "Chooses which screens are on while an external display is connected." (hidden unless `screen-choice`: an external display is connected, the device has a built-in panel and its lid is open); the same setting as the HOME menu's Screen row, applied to the most recently connected external display and remembered per display ([multi-screen.md](multi-screen.md#display-modes)) | M4 | shell |
 | Screen arrangement † `chevron_right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown on a device with no built-in panel and two or more outputs | M4 | compositor |
 
 The three "Game picture" settings are global; the picture itself is described in [experience.md](experience.md#the-game-picture).

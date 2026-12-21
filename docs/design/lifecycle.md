@@ -73,7 +73,7 @@ Details:
 
 **Back.** The previous step ([Navigation stack](navigation.md#navigation-stack)), also when first boot started later in the sequence (after a USB install, or resumed); on Language B does nothing ([Exceptions to B](navigation.md#exceptions-to-b)). In the city list B returns to the regions, and in a field being edited it ends editing first.
 
-**HOME.** The [HOME menu](experience.md#the-home-menu) with Volume, Brightness, Screen (with `screen-choice`) and Power only: no Home entry and no game entries. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body.
+**HOME.** The [HOME menu](experience.md#the-home-menu) with Volume, Brightness, Screen (with `screen-choice`) and Power only: no Home entry and no game entries. Its power menu has Restart and Power off, as everywhere; no game can be open, so it has no warning body.
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
@@ -90,9 +90,9 @@ Details:
 | Trigger | Source |
 |---|---|
 | Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` ([system event](navigation.md#system-events)) |
-| Sleep in the HOME menu or the power menu, or in the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the dialog stays until sleep starts |
+| Sleep in the HOME menu, or in the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the dialog stays until sleep starts |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
-| Lid closed with no external display connected, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep`. With an external display connected the lid does not sleep the console, and when the last external display disconnects with the lid closed the shell requests sleep ([multi-screen.md](multi-screen.md#lid)) |
+| Lid closed with no external display connected, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep`. The lid is logind's alone: with an external display connected it does not sleep the console, and logind re-checks it when the last external display disconnects (unverified). The shell's only role is the display mode while the lid is closed and docked ([multi-screen.md](multi-screen.md#lid)) |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
 
@@ -112,7 +112,7 @@ Details:
 
 **Sound.** `accept` when Sleep is chosen in a menu; nothing for the power key, nothing on wake.
 
-**Two screens.** Both outputs fade out and off together and come back together. A television on HDMI may report a disconnect and reconnect on wake; that is handled by [hotplug](multi-screen.md#hotplug), which treats an output that returns during sleep or within 5 s of waking as no change ([feedback.md](feedback.md#displays)).
+**Two screens.** Both outputs fade out and off together and come back together. A television on HDMI may report a disconnect and reconnect on wake; that is handled by [hotplug](multi-screen.md#hotplug): the disconnect applies at once, and an output that returns during sleep or within 5 s of waking has its remembered mode restored with no notice ([feedback.md](feedback.md#displays)).
 
 ## Idle
 
@@ -131,21 +131,21 @@ Details:
 
 A notice that appears while dimmed or off does not wake the screen; a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not.
 
-**Two screens.** One idle state for the console: all outputs dim and turn off together. Blanking a secondary output during play is a separate question ([README.md open question 5](README.md#open-questions)).
+**Two screens.** One idle state for the console: all outputs dim and turn off together. A display change while the screen is dimmed or off follows this state and does not wake it ([multi-screen.md](multi-screen.md#hotplug)). Blanking a secondary output during play is a separate question ([README.md open question 5](README.md#open-questions)).
 
 ## Power menu
 
 **Trigger.** A on Power in the [HOME menu](experience.md#the-home-menu); the power key's short press where sleep is unavailable (it opens over the current screen). It never opens while a write is in progress ([System events](navigation.md#system-events)). With the HOME menu's Sleep entry, these are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
 
-**Template.** T6 Dialog over the current screen, on the primary output; from the HOME menu, it opens over the menu, which keeps Power as its focused entry and draws it unfocused. No art. The body is a vertical list of Rows at `rowHeight`, each with an icon, and there is no button row.
+**Template.** T6 Dialog over the current screen, on the primary output; from the HOME menu, it opens over the menu, which keeps Power as its focused entry and draws it unfocused. It has no Sleep: the HOME menu's first entry and the power key's short press already sleep, and the power key opens this menu only where sleep is unavailable. No art. The body is a vertical list of Rows at `rowHeight`, each with an icon, and there is no button row.
 
 | Part | Text |
 |---|---|
 | Title | "Power" |
-| Rows | "Sleep" (`bedtime`, focused), "Restart" (`restart_alt`), "Power off" (`power_settings_new`). Without sleep: "Restart" (focused), "Power off" |
+| Rows | "Restart" (`restart_alt`, focused), "Power off" (`power_settings_new`) |
 | Warning, a game open (paused or suspended) | A caption line under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
 
-Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot, the installer, devices that cannot sleep), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
+Focus starts on "Restart": neither entry is safer than the other, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
 **Back.** Closes the menu; focus returns to the Power entry of the HOME menu, or to the screen it opened over. Once a choice has sent its request, the menu waits for logind's answer ([Power requests](navigation.md#system-events)). **HOME.** [Exceptions to HOME](navigation.md#exceptions-to-home).
 
@@ -263,7 +263,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 
-**Back.** Choose and No drive: back to Language, its current value focused. Failed: back to Choose, Install focused. Installing and Done: [Exceptions to B](navigation.md#exceptions-to-b). Done and Failed focus their first button. **HOME.** The HOME menu with Volume, Brightness and Power only, without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
+**Back.** Choose and No drive: back to Language, its current value focused. Failed: back to Choose, Install focused. Installing and Done: [Exceptions to B](navigation.md#exceptions-to-b). Done and Failed focus their first button. **HOME.** The HOME menu with Volume, Brightness and Power only; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
 
 **Idle.** Dimming and screen off apply; sleep is unavailable in the installer ([System events](navigation.md#system-events)).
 

@@ -123,7 +123,7 @@ target = "Companion"
 event = "display-changed"
 phases = ["shell", "first-boot", "installer"]
 target = "Notice"
-effect = "a display connects or disconnects, or the lid changes which display shows the picture: the remembered mode applies with no dialog and no pause; notice Now showing on <display name>"
+effect = "a display connects or disconnects, or the lid changes which display shows the picture: the remembered mode applies with no dialog and no pause; notice Now showing on <display name>, only when the picture moves to another display"
 
 [[node]]
 id = "Boot"
@@ -713,6 +713,12 @@ target = "Power menu"
 hint = "Choose"
 [[node.action]]
 button = "left-right"
+on = "row:Screen"
+when = "screen-choice, not request-pending"
+effect = "cycle External, This screen, Both; applied at once, with no dialog and no pause"
+hint = "Adjust"
+[[node.action]]
+button = "left-right"
 on = "row:Volume"
 effect = "change the volume in 5 % steps"
 hint = "Adjust"
@@ -721,12 +727,6 @@ button = "left-right"
 on = "row:Brightness"
 when = "backlight"
 effect = "change the brightness in 5 % steps"
-hint = "Adjust"
-[[node.action]]
-button = "left-right"
-on = "row:Screen"
-when = "screen-choice"
-effect = "cycle External, This screen, Both; applied at once, with no dialog and no pause"
 hint = "Adjust"
 [[node.action]]
 button = "left-right"
@@ -750,13 +750,6 @@ entry.return = "stable-id"
 back = "pop"
 home = "close-all"
 home_else = "menu"
-[[node.action]]
-button = "A"
-on = "row:Sleep"
-when = "sleep-available, not write-in-progress, not request-pending"
-effect = "request sleep from logind"
-request = "sleep"
-hint = "Choose"
 [[node.action]]
 button = "A"
 on = "row:Restart"

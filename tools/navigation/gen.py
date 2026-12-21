@@ -80,9 +80,9 @@ class Node:
 
 
 def held(*actions):
-    """The A choices of a node that sends a power request: each acts only while no request is pending. While one
-    is, the choice is greyed with no reason line, no notice and no hint, so the graph holds no action for it. The
-    node lists its other choices (those of a write in progress) outside."""
+    """The choices of a node that sends a power request, and the ones that change outputs: each acts only while no
+    request is pending. While one is, the choice is greyed with no reason line, no notice and no hint, so the
+    graph holds no action for it. The node lists its other choices (those of a write in progress) outside."""
     return [replace(a, when=", ".join(filter(None, [a.when, "not " + PENDING]))) for a in actions]
 
 
@@ -178,7 +178,8 @@ EVENTS = [
     GlobalEvent("secondary-output", [SHELL], target="Companion"),
     GlobalEvent("display-changed", SETUP, target="Notice",
                 effect="a display connects or disconnects, or the lid changes which display shows the picture: the "
-                       "remembered mode applies with no dialog and no pause; notice Now showing on <display name>"),
+                       "remembered mode applies with no dialog and no pause; notice Now showing on <display name>, "
+                       "only when the picture moves to another display"),
 ]
 
 BOOT = [
@@ -325,19 +326,17 @@ HOME = [
                      when="not first-boot, not installer, not home-recent, not launching", clears_stack=True,
                      effect="clear the stack to Home; an open game stays suspended"),
               accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
-              accept("entry:Power", "Choose", "Power menu", when="not write-in-progress")),
+              accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
+              press("left-right", "Adjust", on="row:Screen", when="screen-choice",
+                    effect="cycle External, This screen, Both; applied at once, with no dialog and no pause")),
                    press("left-right", "Adjust", on="row:Volume", effect="change the volume in 5 % steps"),
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
                          effect="change the brightness in 5 % steps"),
-                   press("left-right", "Adjust", on="row:Screen", when="screen-choice",
-                         effect="cycle External, This screen, Both; applied at once, with no dialog and no pause"),
                    press("left-right", "Adjust", on="row:Screen layout", when="two-screen-game",
                          effect="cycle the layouts of the two-screen game, including which screen shows"),
                    event("request-refused", effect="the matching notice; the menu stays")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
-          actions=[*held(request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress",
-                                 REQUEST_SLEEP),
-                         request("row:Restart", "Choose", "restart", "not write-in-progress")),
+          actions=[*held(request("row:Restart", "Choose", "restart", "not write-in-progress")),
                    *held(request("row:Power off", "Choose", "power-off", "not write-in-progress")),
                    event("request-refused", effect="the matching notice; the menu stays")]),
     screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", phase="sleep",
