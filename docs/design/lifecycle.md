@@ -1,0 +1,294 @@
+# Power and lifecycle
+
+Every moment between pressing the power button and the screen going dark, outside games and settings. Strings are the English source text. Privileged work goes through logind, systemd-sysupdate, systemd-repart and polkit over D-Bus ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)); the shell runs as the session user. "Primary output" is the output that carries focus ([multi-screen.md](multi-screen.md)). Notices, sounds and templates are those of [design-system.md](design-system.md) and [templates.md](templates.md); needs outside the shell are in [technical-needs.md](technical-needs.md).
+
+Rules that hold for every moment below:
+
+- **One path to sleep and power off.** Whatever starts it (power key, menu, idle timer, lid, battery, update, the long press), sleep and power off go through logind, and the shell reacts to logind's `PrepareForSleep` and `PrepareForShutdown` signals while holding a `delay` inhibitor for `sleep:shutdown`. The same sequence therefore runs whoever asked.
+- **A game is never lost silently.** Before sleep, the game is paused (`Pause()` writes its save, then the unit is frozen). Before power off or restart, the game is paused, then stopped. The confirmation that warns about lost progress appears only when the player chose the action.
+- **Writes block sleep.** While an update, an installation or a factory reset request is being written, the shell holds a `block` inhibitor for `sleep`; the power key then shows a notice instead of sleeping.
+- **No black frame.** Between power on and the first shell frame, and between the last shell frame and power off, every output shows the boot screen. The exceptions are the screen while asleep and the screen after a forced power off ([Power off and restart](#power-off-and-restart)), which are black.
+
+## Boot
+
+**Trigger.** Power on, restart, or the restart that ends an update, a factory reset or an installation.
+
+**Firmware and boot loader.** The firmware's own logo cannot be removed and shows for as long as the firmware decides. systemd-boot shows no menu (`timeout 0`) and no text; the kernel and systemd print nothing (quiet, no status, no cursor).
+
+**Boot screen.** There is no black frame and no flicker between the firmware's logo and the shell's first frame, and the screen shows only the Wordmark. The shell's first frame replaces it. Which component draws it before the compositor runs, and how the wordmark is drawn while the compositor shows the screen without a shell, are open decisions ([README open questions 8 and 9](README.md#open-questions), [technical-needs.md](technical-needs.md#boot-splash-before-the-compositor)).
+
+| Element | Value |
+|---|---|
+| Background | `bgBase`, full output, every output |
+| Wordmark | The [Wordmark](design-system.md#components) (the word "Hearth", bold, `wordmarkSize`, `textPrimary`), centred horizontally and vertically on each output, after panel orientation is applied |
+| Anything else | Nothing: no version, no tagline, no spinner, no progress, no text |
+| Minimum time | None. The wordmark is never held to be seen |
+| Exit | The shell's first frame cross-fades over it in `durationSlow`, on each output separately (compositor transition) |
+| Sound | `boot` (562 ms, −14 dB) starts with the shell's first frame, whichever screen it is (home, first boot, installer), only on the first shell frame after power on; never after a shell restart or a wake. It follows the system volume and the interface sounds setting |
+
+Target: under 15 s from the power button to the first shell frame on a supported device (unverified; the firmware's share is outside Hearth's control).
+
+**Two screens.** Both outputs show the boot screen. When the shell maps, the primary output shows the shell's screen and the secondary its companion ([multi-screen.md](multi-screen.md)).
+
+**Boot after an update** (M2). The shell records the version it installed ([Update](#update)). On the first shell frame:
+
+| Booted version | Notice | Sound |
+|---|---|---|
+| The recorded version | "Updated to version <new>." (`check` icon, tone `success`, 3 s) | `notice`, after `boot` |
+| Older than the recorded version | "The update to version <new> didn't start. This console is back on version <current>." (`warning` icon, tone `warning`, 6 s) | `notice`, after `boot` |
+
+The record is then cleared. The notice appears on whatever screen is first (home or first boot), on the primary output.
+
+**Confirming a boot** (M2). A new version boots on trial: systemd-boot counts attempts. When the shell shows its first frame, it reports the boot as good, which ends the trial. A trial boot that does not reach a first shell frame within 120 s restarts; after three failed attempts systemd-boot starts the previous version, which produces the second notice above. The player sees only the boot screen during these restarts.
+
+**Back, HOME.** No effect until the first shell frame; presses are not queued. HOME does not answer during boot, on the [failure screen](#unrecoverable-failure) or while the system shuts down, because no shell is on screen.
+
+## First boot
+
+**Trigger.** The first shell frame after an installation or a factory reset: the shell finds no completed first-boot record under `/var/lib/hearth/`.
+
+**Template.** T4 Stage on the primary output, one step per screen, [StepDots](design-system.md#components) at the bottom left, one per step. The status bar shows the controllers on the left, since T4 has no title there ([templates.md](templates.md#frame)). Secondary outputs show the boot screen (wordmark only) until home.
+
+**Steps.** Each step's result is written as soon as the step is left, so a console powered off half way resumes at the first step not completed. A console installed from a USB drive skips step 1, since the language was chosen in the installer ([Installation](#installation)).
+
+| Step | Title | Body | Control group | Leaves on |
+|---|---|---|---|---|
+| 1 | "Language" | "Choose the language of the console. You can change it later in Settings." | List of languages, each written in itself. Focus starts on the language matching the firmware's or the keyboard's locale if known, otherwise English. Focus moves apply nothing | A on a language: applied at once, next step |
+| 2 | "Your controller" | "Press [A glyph] to check that it responds" ([ButtonGlyph](design-system.md#components) of the confirm button, never a letter) | Rows: "Controller 1" with the value "Responds" and a `check` icon in `success` once the confirm button was pressed, then the device name with its connection (USB, Bluetooth) | A once the row shows the value |
+| 3 | "Date and time" | "This console works offline, so set its clock here." | Rows: "Time zone", "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
+| 4 | "Interface size" | "You can change it later in Settings > Display." | Rows "Standard", "Large", "Larger", the current one with a `check` icon, then a "Next" button | A on Next |
+| 5 | "Your games" | "Copy your games to a USB drive, then plug it into the console. Hearth offers to import them." | Buttons "How to prepare the drive" and "Go to home" (focused) | A on Go to home: home, with the step-5 record written |
+
+Details:
+
+- **Step 2, no controller.** If no controller is connected, the body reads "Connect a controller with a cable, or put a wireless one in pairing mode." While this step shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When the first controller connects, the body returns to "Press [A glyph] to check that it responds".
+- **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it replaces the rows with the list of zones, ordered by offset then city, focus on the zone matching the language's main country; A chooses and returns to the rows, B returns without change. L2 and R2 jump by offset.
+- **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) shows in `focusFill` within the focused row, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing. Hints while editing: ↑↓ "Adjust", B "Cancel", A "Keep". The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
+- **Step 4.** A on a size applies it at once to every output, focus stays on that row. It sets the same value as [Settings > Display > Interface size](content.md#display), which owns it.
+- **Step 5.** "How to prepare the drive" opens the same help page as the empty library ([content.md](content.md#import)). If a drive holding games is already plugged in, Go to home leads to the import flow instead of home.
+
+**Back.** Previous step; nothing on the first shown step (boundary sound). Inside the time zone list or a field being edited, B leaves that first.
+
+**HOME.** Quick settings, without Sleep: volume, brightness, interface sounds, battery, controllers, Power off. Power off acts at once (no game can be open).
+
+**Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
+
+**Sound.** `boot` with the first frame of the first shown step; then the interface sounds (move, accept, back, boundary).
+
+**What experience.md keeps.** The row "First boot" of the Screens table, pointing to this section, and the "First boot | HOME | Quick settings, without Sleep" row of the states table. Its journey and its power key section are one-sentence summaries linking here.
+
+## Sleep and wake
+
+**Availability.** Sleep exists only where logind's `CanSuspend` answers `yes`. Elsewhere every Sleep entry is hidden, the power key's short press opens the [power menu](#power-menu), and idle stops at screen off. Sleep on any given device is unverified until tested on it.
+
+**Triggers.**
+
+| Trigger | Source |
+|---|---|
+| Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` |
+| Sleep in the power menu or quick settings | the shell calls logind `Suspend` |
+| Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
+| Lid closed, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep` |
+
+**Going to sleep**, on `PrepareForSleep(true)`:
+
+1. If a game is playing: map the overlay with Resume focused, `Pause()`, then `FreezeUnit` (2 s at most, as for HOME). If a game is in the launch view: stop it, as a cancelled launch.
+2. Every output fades to black in `durationSlow` and turns off (compositor). Notices are withdrawn.
+3. The shell releases its delay inhibitor; the system suspends. logind's `InhibitDelayMaxSec` (5 s) bounds the whole sequence.
+
+**Waking**, on `PrepareForSleep(false)`:
+
+1. Every output turns on and fades from black in `durationSlow`, showing the screen that was there: home, settings, a dialog, or the overlay over the paused game with Resume focused. The game stays paused until the player resumes it.
+2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act.
+3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
+
+**Failure.** If logind refuses or the kernel returns at once, the outputs fade back in and the notice "The console couldn't go to sleep." shows (Failure class: tone `danger`, 6 s, `error` sound). If the shell holds a block inhibitor (a write in progress), the power key shows "The console can't sleep until the update is finished." or "…until the installation is finished." (Info class, 6 s) and does nothing else.
+
+**Wake sources.** The power key and, on laptops, opening the lid. Waking from a controller depends on the device and its connection (unverified).
+
+**Sound.** `accept` when Sleep is chosen in a menu; nothing for the power key, nothing on wake.
+
+**Two screens.** Both outputs fade out and off together and come back together. A television on HDMI may report a disconnect and reconnect on wake; that goes through the ordinary display hot-plug, without a notice if the output returns within 5 s ([feedback.md](feedback.md#displays)).
+
+## Idle
+
+**What counts as activity.** Any action or key the shell receives. The shell receives input only while it has focus (home, settings, dialogs, panels, the overlay, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly and no idle timer runs: the console never dims or sleeps during play.
+
+**Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are both in Settings > Display, with their values and defaults ([content.md](content.md#display)).
+
+**States.**
+
+| State | Enters when | On screen | Leaves on |
+|---|---|---|---|
+| Active | any input | normal | — |
+| Dimmed | 30 s before screen off | External outputs: the compositor dims the picture to `idleDimLevel`. Internal panels: the shell lowers the backlight to `idleDimLevel` of the current brightness through logind `SetBrightness`, and the compositor does not dim the picture. An output is never dimmed both ways. Nothing moves underneath: the tint cross-fade stops | any input: restored in `durationFast`; the input is swallowed |
+| Screen off | the "Screen off after" delay | Outputs off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
+| Asleep | the "Sleep after" delay, counted from the last input | as [Sleep and wake](#sleep-and-wake) | wake |
+
+A notice that appears while dimmed or off does not wake the screen. Battery critical is handled by [feedback.md](feedback.md#battery). During an update, an installation or a factory reset request, dimming and screen off apply, sleep does not.
+
+**Two screens.** One idle state for the console: all outputs dim and turn off together. Blanking a secondary output during play is a separate question ([README.md open question 5](README.md#open-questions)).
+
+## Power menu
+
+**Trigger.** A on the Power button of home's system row; the power key's short press where sleep is unavailable; Power off in quick settings while a game is open.
+
+**Template.** T6 Dialog over the current screen, on the primary output. No art.
+
+| Part | Text |
+|---|---|
+| Title | "Power" |
+| Body, no game open | none |
+| Body, a game open (paused or suspended) | "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
+| Buttons | "Sleep" (focused), "Restart", "Power off". Without sleep: "Restart" (focused), "Power off" |
+
+The safe button is first and focused: Sleep keeps everything, including the game. No second confirmation: the warning is in the body when something would be lost.
+
+**Quick settings.** Its Sleep row sleeps at once. Its Power off row powers off at once when no game is open, and opens this menu, with the body above, when one is.
+
+**Back.** Closes the menu; focus returns to the Power button. **HOME.** Closes the menu, then home's recent row, first tile.
+
+**Sound.** `panel open` on open, `accept` on a button, `back` on B.
+
+**Two screens.** The dialog is on the primary output; secondary outputs keep their companion.
+
+**Failure.** If logind refuses, the notice "The console couldn't power off." or "The console couldn't restart." (Failure class: tone `danger`, 6 s, `error` sound).
+
+## Power off and restart
+
+**Triggers.** Power off or Restart in the power menu or quick settings; Restart at the end of an update or a factory reset; Power off at the end of an installation; logind's long press of the power key (5 s, logind's own threshold, unverified on every device); battery critical (UPower, through logind).
+
+**Sequence**, on `PrepareForShutdown(true)`, the same for every trigger:
+
+1. If a game is open: `Pause()` (writes its save; 2 s at most), then stop its unit.
+2. Every output cross-fades to the boot screen in `durationSlow` (shell, then compositor). Notices are withdrawn; no hint shows.
+3. The shell releases its delay inhibitor. As user units stop, the component that draws the boot screen before the compositor ([README open question 8](README.md#open-questions)) takes over the outputs.
+4. Power off: the outputs go dark. Restart: the boot screen stays until the firmware takes over, then [Boot](#boot) runs.
+
+**Sound.** `accept` on the button that started it; nothing after. No shutdown sound.
+
+**Long press during a hang.** logind acts even if the shell is frozen; the compositor's last frame stays until the boot screen takes over. A long press while logind itself is stuck falls to the firmware's forced power off (about 10 s, device-dependent, unverified), which shows nothing: the screen goes dark.
+
+**Back, HOME.** No effect once the sequence has started.
+
+**Two screens.** Every output shows the boot screen, then goes dark.
+
+## Update
+
+System update from a USB drive (M2). The console is offline: an update reaches it only on a drive the player prepared. systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
+
+**Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The page shows "Version <current>". When a USB drive mounted by udisks2 holds an update newer than the running version, it also shows the row "Install version <new>", which opens the stage. Inserting the drive never opens the stage: it shows only a notice ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
+
+**Template.** T4 Stage for every state, on the primary output. Status bar left: controllers ([templates.md](templates.md#frame)). No step indicator.
+
+| State | Title | Body | Control group | Hints |
+|---|---|---|---|---|
+| Found | "System update" | "Version <new> is on the USB drive. This console has version <current>. Games, saves and settings are kept." | Buttons "Update" (focused) and "Later" | B Later, A Choose |
+| Found, battery low (under 30 % and not charging) | "System update" | as Found | "Update" in `textDisabled` with the line "Connect the charger to update." in `textSecondary` beneath it; "Later" focused | B Later, A Choose |
+| Applying | "Updating" | "Keep the USB drive connected until the update is ready." | Progress bar with the percentage beneath, in tabular figures | B Back |
+| Ready | "Update ready" | "Restart to finish. The console restarts with version <new>." With a game open, a second paragraph: "Restarting closes <title>. Progress since the game's last save will be lost." | Buttons "Restart" (focused) and "Later" | B Later, A Choose |
+| Stopped, drive removed | "Update stopped" | "The USB drive was removed. This console is unchanged." | Button "Close" | A Close |
+| Stopped, damaged update | "Update stopped" | "The update on this USB drive is damaged. This console is unchanged." | Button "Close" | A Close |
+| Stopped, write failure | "Update stopped" | "The update couldn't be written. This console is unchanged." | Button "Close" | A Close |
+
+**Transitions.**
+
+| From | Event | To | Effects |
+|---|---|---|---|
+| Found | Update | Applying | start the sysupdate job for the drive's version; take the sleep block inhibitor |
+| Found | Later, B, HOME | the previous screen (HOME: home, first tile) | |
+| Found | drive removed | the previous screen | notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)) |
+| Applying | job progress | Applying | the bar follows the job's `Progress` (0 to 100); never estimated |
+| Applying | B or HOME | home (B: the previous screen) | the job continues; Settings > System > System update shows the bar |
+| Applying | job done | Ready (if the stage is shown), otherwise the notice "The system update is ready. Restart to finish." (Info class, 6 s) | record version <new> under `/var/lib/hearth/`; release the inhibitor |
+| Applying | drive removed, verification or write error | Stopped (shown even if the player had left the stage) | the inactive slot is left unused; release the inhibitor |
+| Ready | Restart | [Power off and restart](#power-off-and-restart) | logind `Reboot` |
+| Ready | Later, B, HOME | the previous screen | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row |
+| Stopped | Close, B, HOME | the previous screen | |
+
+A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again.
+
+**Rollback.** Automatic, at boot ([Boot](#boot)): no screen, the notice only. The shell's settings and library formats under `/var/lib/hearth/` stay readable by the previous version, because a rollback boots it on data the newer version wrote. A version that failed to start is offered again if the drive is inserted again; there is no manual rollback in v1.
+
+**Sound.** `accept` and `back` on buttons; `error` when a Stopped state appears; none on completion.
+
+**Two screens.** The stage on the primary output; secondary outputs keep their companion (time and date).
+
+## Factory reset
+
+**Trigger.** Settings > System > "Factory reset" (a danger row), or the failure screen ([Unrecoverable failure](#unrecoverable-failure)).
+
+**Mechanism.** A factory reset empties `/var`: the shell requests it through a polkit-authorized system unit, then restarts; at the next boot systemd-repart re-creates the `/var` partition (`FactoryReset=yes`), and first boot runs. The system version does not change.
+
+**Screens.**
+
+| Step | Template | Text |
+|---|---|---|
+| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." Control group: button "Back" (focused), then below it button "Erase everything" (danger colour) |
+| Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" (danger) |
+| Restart | Boot screen | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
+| After | T4 Stage | [First boot](#first-boot), step 1 |
+
+The erase at boot recreates a partition rather than overwriting it, so the boot screen shows for at most a few seconds longer than usual (unverified on large disks).
+
+**Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel. **HOME.** Explain and Confirm: home, first tile.
+
+**Failure.** If the request unit fails, the dialog closes and the notice "The console couldn't be reset." shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
+
+**Sound.** `accept`, `back`; the danger button plays `accept` like any other.
+
+**Two screens.** Explain and Confirm on the primary output; secondary outputs keep their companion; then the boot screen everywhere.
+
+## Installation
+
+**Trigger.** The console booted from a removable drive: the boot partition (`LoaderDevicePartUUID`) belongs to a drive that udisks2 reports as removable. The USB image is an installer only; it does not offer play.
+
+**Flow**, T4 Stage on the primary output, status bar left: controllers; [StepDots](design-system.md#components) at the bottom left (three dots: language, install, done). Secondary outputs show the boot screen.
+
+| State | Title | Body | Control group | Hints |
+|---|---|---|---|---|
+| Language | "Language" | as [First boot](#first-boot) step 1 | Language list | A Choose |
+| Choose | "Install Hearth" | "Hearth will be installed on this console's internal storage. Everything on it will be erased, including any other system." | One row per internal drive large enough ("<model> · <size>", for example "Internal storage · 512 GB" when the model is unknown), then button "Install" | B Back, A Choose |
+| Choose, battery low (under 50 % and not charging) | "Install Hearth" | as Choose | "Install" in `textDisabled` with the line "Connect the charger to install." in `textSecondary` beneath it | B Back |
+| No drive | "Install Hearth" | "No internal storage large enough was found. Hearth needs at least 32 GB." (minimum unverified) | Button "Power off" | A Power off |
+| Confirm | T6 Dialog: "Erase <model>?" | "Everything on it will be deleted. This can't be undone." | "Cancel" (focused), "Erase and install" (danger) | B Cancel, A Choose |
+| Installing | "Installing" | "Keep the USB drive connected and the console turned on." | Progress bar and percentage | none |
+| Done | "Installation complete" | "Power off the console, remove the USB drive, then turn the console on." | Button "Power off" (focused) | A Power off |
+| Failed | "Installation failed" | "The internal storage couldn't be written." | Buttons "Try again" (focused), "Power off" | A Choose |
+
+**Mechanism.** Install starts `hearth-install@<disk>.service` (systemd-repart onto the chosen disk, copying the running version's partitions), authorized by polkit. The chosen language is copied to the new `/var`, so first boot on the internal storage starts at step 2. Progress comes from the unit; without it the bar cannot be shown ([technical-needs.md](technical-needs.md#installation-unit)).
+
+The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
+
+**Back.** Choose: back to Language. Installing: nothing. **HOME.** Quick settings without Sleep; during Installing also without Power off (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
+
+**Idle.** Dimming and screen off apply; sleep is blocked while Installing.
+
+**Sound.** `boot` on the first frame; interface sounds; `error` on Failed.
+
+**Two screens.** Primary output only; others show the boot screen.
+
+## Unrecoverable failure
+
+Three cases, from most to least likely. In none of them is a log line, unit name or error code shown.
+
+**1. The shell cannot start** (M1). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell maps, and the game, if any, continues. When the unit reaches its start limit (4 starts in 60 s), it enters the failed state and the compositor shows the failure screen on the primary output and the boot screen on the others. The screen needs a sentence in the interface language and button hints, and the compositor has no text rendering; whether it gains one or a minimal recovery client is added is an open decision ([README open question 9](README.md#open-questions), [technical-needs.md](technical-needs.md#failure-screen)).
+
+| Screen | Content (centred under the wordmark, `bootMessageWidth` wide) | Hints (bottom right) |
+|---|---|---|
+| Failure | Title "The console couldn't start". Body "Restart it. If this keeps happening, a factory reset erases all data and may fix it." | Y "Factory reset", A "Restart" |
+| Confirm | Title "Erase everything?". Body "Games, saves and settings will be deleted. This can't be undone." | B "Cancel", Y "Erase" |
+
+The wordmark moves up by half the text block's height so wordmark and text together are centred. A restarts through logind. Y on Failure shows Confirm; Y on Confirm requests the factory reset and restarts; B returns to Failure. The erase needs two presses of Y, never A, so repeated presses of A cannot erase anything. HOME, the power key's short press and every other action do nothing; the long press powers off. A game left running is stopped by the restart. No sound: the compositor plays none.
+
+**2. A new version cannot start** (M2). Handled by the boot trial ([Boot](#boot)): restarts, then the previous version and its notice.
+
+**3. The compositor cannot start.** When `hearth-compositor.service` reaches its start limit, the session fails, and the console shows the boot screen with one line beneath the wordmark: "The console couldn't start. Hold the power button to turn it off." No input other than the power key is read. What draws it, with the compositor down, is part of [README open question 9](README.md#open-questions).
+
+**Two screens.** Case 1: failure screen on the primary output, boot screen on the others. Case 3: the message on every output.
+
+## Tokens and components
+
+The screens here use the Wordmark, ProgressBar and StepDots components ([design-system.md](design-system.md#components)). Their sizes (`wordmarkSize`, `bootMessageWidth`, `meterHeight`, `stepDot`, `stepDotActive`) are in [Sizes](design-system.md#sizes); `idleDimLevel` is a `Tokens` value. This document adds no token.
+
+The 500 ms wake swallow, the 30 s dim lead and the 120 s trial limit are constants of the Rust state, like the other input timings.

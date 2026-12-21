@@ -8,7 +8,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 |---|---|---|
 | `accept` | A | Activate the focused element |
 | `back` | B | Go back one level ([Back](#back-and-home)) |
-| `option` | ≡ | Options of the focused element (game options sheet) |
+| `option` | ≡ | Options of the focused element (game options panel) |
 | `action` | Y | The screen's own action: sort and filter in the library |
 | `context`, `select` | | Reserved; no effect |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
@@ -21,7 +21,7 @@ A press acts on press, except `guide`, which acts on release (short) or after 60
 
 ## Button glyphs
 
-Hint glyphs show the label of the button that produces the action on the active controller. Until the shell knows the controller family ([open question 1](README.md#open-questions)), face-button actions use a position glyph: four dots in a diamond with the button's position filled, which is right on every controller. ≡, L, R, L2, R2 and ⌂ are the same on all of them. First boot names the confirm button by its glyph, never by a letter in text.
+Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. Until the shell knows the family ([open question 1](README.md#open-questions)), the generic set of Kenney Input Prompts is used. First boot names the confirm button by its glyph, never by a letter in text.
 
 ## Focus
 
@@ -31,7 +31,7 @@ Hint glyphs show the label of the button that produces the action on the active 
 - **Grids** keep the column on up and down. Down from a column with no item in the last row goes to the last item.
 - **Lists** in panels move one row at a time; the list scrolls so the focused row keeps one row of context above and below it.
 - **Stable focus.** When the focused element disappears (a game removed, a tab emptied), focus goes to the next element, otherwise to the previous one, otherwise to the container's parent.
-- **Modal layers** (sheet, dialog, overlay, quick settings) take focus on open and give it back, unchanged, on close.
+- **Modal layers** (panel, dialog) take focus on open and give it back, unchanged, on close.
 - **Destructive choices** default to the safe button (Cancel).
 
 ## Navigation repeat
@@ -45,7 +45,7 @@ A held direction moves once on press, again after 400 ms, then every 80 ms; afte
 | Home, recent row | Boundary feedback | First tile focused, row scrolled to start |
 | Home, system row | Focus back to the recent row | as above |
 | Library | Recent row, Library tile focused | Recent row, first tile |
-| Game options sheet | Close the sheet | Close, then recent row, first tile |
+| Game options panel | Close the panel | Close, then recent row, first tile |
 | Confirm dialog over home | Cancel | Cancel, then recent row, first tile |
 | Confirm dialog over the overlay | Back to the overlay | Resume the game |
 | Launching, first 1.5 s | Nothing | Held: the overlay opens when the game maps |

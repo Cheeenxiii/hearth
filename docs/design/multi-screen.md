@@ -4,11 +4,11 @@ Every output shows a `home` toplevel of the shell; overlays and notices are alwa
 
 ## Secondary output, home in the foreground
 
-A companion view of the focused game: art (`companionArt`), "Paused" if suspended, title in display type, then three cards (play time, last played, last save). In the library and settings it shows the same for the focused game, or the time and date when nothing applies. It updates with focus, cross-fading in `durationSlow`, and never takes focus.
+A companion view of the focused game: art (`companionArt`), "Paused" if suspended, title in display type, then three plain rows (label in body type, value in `textSecondary`): play time, last played, last save. In the library and settings it shows the same for the focused game, or the time and date when nothing applies. It updates with focus, cross-fading in `durationSlow`, and never takes focus.
 
 ## Secondary output during a one-screen game
 
-The compositor dims the secondary home. The shell shows the time (`companionClockSize`), "Now playing: <title>" and a line saying HOME opens the menu, in tertiary colours on a dark wash of the game's art. To limit burn-in on OLED panels the block moves to a new position within `burnInShift` every minute. Blanking the output after a period without input needs an idle signal that only the compositor can give, since the shell receives no input during play ([open question 5](README.md#open-questions)).
+The compositor dims the secondary home. The shell shows the time (`companionClockSize`), "Now playing: <title>" and a line saying HOME opens the menu, in tertiary colours on the [tint background](design-system.md#components). To limit burn-in on OLED panels the block moves to a new position within `burnInShift` every minute. Blanking the output after a period without input needs an idle signal that only the compositor can give, since the shell receives no input during play ([open question 5](README.md#open-questions)).
 
 ## Two-screen game on two outputs
 

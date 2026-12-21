@@ -1,0 +1,235 @@
+# System feedback
+
+How the shell reports hardware and system events: notices, the level indicator, and the few events that pause a game. Layers and templates are those of [templates.md](templates.md); strings are the English source. `<title>` is the game's title, `<n>` a player number, `<name>` a name reported by the device. The shell never opens an input device ([ADR 0011](../adr/0011-input-focus-in-the-compositor.md)): hardware facts come from the compositor over [`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) and from UPower, BlueZ, udisks2, logind and PipeWire over D-Bus or their client libraries.
+
+## Notice rules
+
+### Anatomy
+
+A notice is the [Notice component](design-system.md#components) on the notice layer, its sentence in `textPrimary`. A controller notice shows the player's numbered dot (`accent`, player number) instead of an icon. Text wraps to at most two lines; strings are written to fit one line in English at 1728 units.
+
+| Tone | Icon colour | Use |
+|---|---|---|
+| info | `textPrimary` | Connections, removals, outputs |
+| success | `success` | Charging, charged |
+| warning | `warning` | Low battery, storage almost full, unreadable drive |
+| danger | `danger` | Failed save, game failures ([experience.md](experience.md#notices)) |
+
+### Classes, durations and sound
+
+| Class | Examples | Duration | Sound, outside a game |
+|---|---|---|---|
+| Info | Controller connected, USB drive connected, display disconnected | 3 s (6 s for two-part sentences) | `notice` |
+| Warning | Battery low, controller battery low, storage almost full | 6 s | `notice` |
+| Failure | Save failed, game crashed and the other notices of [experience.md](experience.md#notices) | 6 s | `error` |
+| Interrupting | Battery critical, controller lost during a game | T6 Dialog or overlay, until answered | `error` with the dialog |
+
+Durations are timers of the Rust state, counted from the moment the notice is on screen. No interface sound plays while a game is in the foreground ([design-system.md](design-system.md#sound)): notices shown during play are silent. Sounds of a dialog over the overlay play, as the overlay's do.
+
+### Stacking and queueing
+
+- At most three notices, newest on top, `space2` apart. Failure notices go above info and warning notices whatever their age.
+- A fourth notice removes the oldest info notice at once (fade, `durationFast`). If the three visible are warnings or failures, the new notice waits; a waiting info notice is dropped once its own duration has passed.
+- Each notice has a key: its kind and subject (a controller slot, a drive, a game, the battery). A notice whose key is visible replaces the text in place (cross-fade, `durationFast`), restarts the timer, and plays no sound. "Controller 2 disconnected" then "Controller 2 connected" therefore show as one notice.
+- For 5 s after the first home frame and after waking, controller connection notices are not shown: controllers reconnecting then are expected. The status bar shows them.
+- On sleep, every notice and the level indicator are withdrawn; deferred notices are kept. After a shell restart nothing is re-shown except the critical battery dialog, whose condition is evaluated again.
+
+### Placement
+
+Top centre of the primary output at `marginTop`. While a side panel is open (overlay, quick settings, game options), notices centre on the part of the output the panel leaves free. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
+
+Motion: in, fade and move down from `space3` above (`durationBase`, `easingEnter`); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
+
+### During a game
+
+A notice is shown during play when it concerns the play itself; housekeeping is deferred.
+
+| Shown during play (silent) | Deferred to the next time home or the overlay appears | Dropped during play |
+|---|---|---|
+| Level indicator, battery low and almost empty, controller connected, disconnected and low battery, audio output changed, USB drive connected, save failed | Storage almost full, storage full, new display dialog | Charging, battery charged |
+
+A deferred notice is dropped if its condition no longer holds when it would show. Deferred notices show once, in event order, after the overlay's slide or the home transition ends.
+
+### What never interrupts
+
+Notices never take focus, never dim the screen and never pause a game. Three events pause a running game without the player asking, each by mapping the overlay and pausing as for HOME ([experience.md](experience.md#pause-and-resume-home)): battery critical, any player's controller lost during play (no setting turns this off), and a change of output that moves the game's picture. Nothing else opens a dialog or takes focus while a game is in the foreground.
+
+## Volume and brightness
+
+### Level indicator
+
+Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`. It never takes focus. It sits over the status bar's right group (battery, time), which is hidden under it while the indicator is shown. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
+
+It is not shown while a panel on screen already shows the changing value: quick settings (volume and brightness rows move instead) and the overlay (its footer volume moves; brightness still uses the indicator).
+
+### Volume
+
+| | |
+|---|---|
+| Source | `hearth_shell_v1.system_key` `volume_up`, `volume_down` (keyboards, TV remotes and device keys through libinput; devices InputPlumber manages through `ui_volume_up`, `ui_volume_down`) |
+| Owner | WirePlumber keeps the level of each output device; the shell sets the default sink's volume ([`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml)). Each output (speakers, headphones, TV, Bluetooth) keeps its own level. |
+| Steps | 5 % steps, 0 to 100, on the perceptual (cubic) scale WirePlumber exposes, unverified. A held key repeats as [navigation repeat](interaction.md#navigation-repeat) does. |
+| Limits | At 100 or 0 a further press nudges the indicator by `boundaryNudge` and plays `boundary` outside a game. |
+| Mute | Level 0 is silent and shows the `volume_off` icon. A `mute` key, where the device has one, toggles mute and keeps the level; volume up while muted unmutes at the kept level plus one step; volume down while muted lowers the kept level and stays muted. Needs a `mute` system key ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)). |
+| Sound | `toggle` at the new level, outside a game only; none while muted. |
+| Strings | Value: the number. Muted: "Muted". |
+
+Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `volume_up`, 3 s, shown during play.
+
+| Output kind | String |
+|---|---|
+| Built-in speakers | "Sound: console speakers" |
+| Headphone jack | "Sound: headphones" |
+| Display audio | "Sound: <name>" (the display's name, else "Sound: TV") |
+| Bluetooth | "Sound: <name>" |
+
+Telling the kinds apart from PipeWire node properties (`device.form-factor`, port type) is unverified.
+
+### Brightness
+
+| | |
+|---|---|
+| Source | Brightness keys where the device has them, as `system_key` `brightness_up`, `brightness_down` ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)); otherwise quick settings and Settings > Display. |
+| Device | The backlight of the primary output's panel, under `/sys/class/backlight/` (read). Matching a backlight to an output when there are several is unverified. Outputs without a backlight (televisions, monitors): the keys do nothing and the brightness rows are hidden. A secondary built-in panel follows the same percentage (M4, unverified). |
+| Write | logind `org.freedesktop.login1.Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat without root. Restored at boot by `systemd-backlight@.service`. |
+| Steps | 5 % steps, 5 to 100: the panel is never turned off by brightness. Raw value `max(1, round(max_brightness × (p/100)²))`, unverified on real panels. Repeat as volume. |
+| Limits, sound | As volume. |
+| Strings | Value: the number. |
+
+## Battery
+
+Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/etc/UPower/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` and never compares percentages itself. Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
+
+Status bar: battery icon filled in five steps, then the percentage; icon `battery_alert` in `warning` at low and in `danger` at critical, `battery_charging_full` while charging.
+
+| Event (UPower) | Layer | String | Duration | Home | Game |
+|---|---|---|---|---|---|
+| `WarningLevel` low (15 %), discharging | Notice, warning, `battery_alert` icon | "Battery low: <p> %" | 6 s | yes | yes |
+| `WarningLevel` critical (5 %), discharging | T6 Dialog, see below | | until answered | yes | pauses the game |
+| Each further percent after "Keep playing" | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
+| `State` charging or pending-charge, from discharging | Notice, success, `battery_charging_full` icon | "Charging: <p> %" | 3 s | yes | dropped |
+| `State` fully-charged | Notice, success | "Battery charged" | 3 s | yes | dropped |
+
+Low and critical each show once per discharge; charging resets them. All on the primary output.
+
+### Critical battery
+
+1. In a game, the shell maps the overlay and pauses the game (`Pause()`, then `FreezeUnit`), so the cartridge save is written. On home, settings or first boot, nothing is paused.
+2. A T6 Dialog opens (over the overlay in a game):
+   - Title: "Battery almost empty"
+   - Body, in a game: "The game is paused. Connect the charger, or the console will sleep in <s> s." Elsewhere: "Connect the charger, or the console will sleep in <s> s." The count starts at 60 and updates each second.
+   - Buttons: "Sleep" (focused), then "Keep playing" in a game or "Not now" elsewhere. B does nothing; HOME behaves as on any dialog over the overlay (resume, same as "Keep playing").
+3. At zero, or on "Sleep": logind `Suspend()`. On waking, if the battery is still critical and discharging, the dialog opens again with a new count.
+4. Charger connected while the dialog is open: the dialog closes, the "Charging" notice shows, the game stays paused in the overlay with Resume focused.
+5. "Keep playing" or "Not now": the dialog closes and does not return during this discharge; the per-percent notice replaces it.
+6. Where logind's `CanSuspend` is not `yes`, "sleep" becomes "power off" in the body and the button reads "Power off"; in a game the body adds "Progress since the game's last save will be lost."
+7. At UPower's action level (2 %), UPower powers off through logind (`CriticalPowerAction=PowerOff`). The shell holds a logind delay inhibitor (`shutdown:sleep`) for the whole session; on `PrepareForShutdown(true)` or `PrepareForSleep(true)` it pauses a running game (save written, 2 s at most), then releases the lock. The power-off sequence is in [lifecycle.md](lifecycle.md#power-off-and-restart).
+
+Sound: `error` when the dialog opens.
+
+## Controllers
+
+Source: the compositor, the only InputPlumber client, reports controllers to the shell ([technical-needs.md](technical-needs.md#controller-list-and-player-order)). Controller batteries come from UPower devices of type gaming input, matched to a controller through the device path the compositor reports (unverified).
+
+Player numbers follow [engine input](../../protocols/engine-input.md): player 1 is the oldest connected gamepad, and a freed slot goes to the next gamepad that appears. A handheld's built-in controls are connected from boot and are player 1. The status bar on home shows one numbered dot per player, in order. The player can reorder players in Settings > Controllers ([content.md](content.md#change-player-order)).
+
+| Event | Layer | String | Duration | Home | Game |
+|---|---|---|---|---|---|
+| Controller connected | Notice, player dot | "Controller <n> connected" | 3 s | yes | yes |
+| Controller disconnected, not playing | Notice, info, `sports_esports` icon | "Controller <n> disconnected" | 3 s | yes | — |
+| Controller battery low (UPower `WarningLevel` low, or `BatteryLevel` low for devices that report levels only) | Notice, warning, `battery_alert` icon | "Controller <n> battery low" | 6 s | yes | yes |
+| Controller lost during play | Overlay and T6 Dialog, below | | until answered | — | pauses |
+
+Low battery shows once per controller per connection.
+
+### Controller lost during a game
+
+When any player's controller disappears while the state is Playing, whatever the cause (out of battery, turned off, out of range, unplugged):
+
+1. The shell maps the overlay and pauses the game as for HOME.
+2. A T6 Dialog opens over the overlay: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
+3. B returns to the overlay. HOME resumes the game.
+4. A controller taking the lost slot closes the dialog; the overlay stays with Resume focused and the "Controller <n> connected" notice shows.
+5. If no input device remains, the dialog waits. Any controller or keyboard that connects can answer it; the power key still works.
+
+Outside Playing (home, overlay, settings), a disconnection is a notice only. Sound: `error` with the dialog.
+
+## Bluetooth pairing
+
+M5. BlueZ on the system bus (`org.bluez`). The shell registers one agent at start (`AgentManager1.RegisterAgent` with capability `DisplayYesNo`, then `RequestDefaultAgent`).
+
+Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboards) and Settings > Sound > "Pair headphones" (audio devices). Both rows are hidden when there is no adapter. Template: T4 Stage.
+
+| Region | Content |
+|---|---|
+| Status bar | Controllers (T4, [templates.md](templates.md#frame)) |
+| Left | Title "Pair a controller" or "Pair headphones". Body: "Hold the controller's pairing button until its light flashes quickly." or "Put the headphones in pairing mode." |
+| Right | Section "Controllers found" or "Headphones found"; one row per device, label the device's `Alias`, value its state; under the rows a spinner and "Searching…" in `textTertiary` |
+| Hints | B "Back", A "Pair" |
+
+Behaviour:
+
+- On open: `Adapter1.Powered = true`, a discovery filter (`Transport: auto`), `StartDiscovery()`; `StopDiscovery()` on leaving.
+- Rows: devices with `Device1` not yet paired, filtered by `Icon` (`input-gaming`, `input-keyboard`; or `audio-headset`, `audio-headphones`, `audio-card`). Devices whose alias is only an address are hidden. New devices are appended, so rows never move under the focus.
+- A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`. Success returns to the page it came from with the new device focused; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
+- Failure: value "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then press A." Focus stays.
+- `RequestConfirmation`: T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
+- `DisplayPasskey` (keyboards): T6 Dialog "Type <code> on the keyboard, then press Enter.", button "Cancel"; it closes on success.
+- `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
+- `RequestAuthorization` from a device not being paired here: rejected. `AuthorizeService`: accepted for trusted devices only.
+- Nothing found after 30 s: the description reads "No controller found yet. Hold the pairing button until the light flashes quickly." The search continues.
+- Paired devices reconnect on their own when turned on (`Trusted`). Forgetting a device is on its page in Settings ([content.md](content.md#controllers)).
+
+Device names are shown as the device reports them; they name the player's hardware, not a game platform, and are the one place a brand may appear outside the game's details. Two screens: the stage is on the primary output; the secondary shows its companion. Sound: `accept` on A; `error` on failure.
+
+## Displays
+
+Source: the compositor. The shell sees outputs as `wl_output` globals (with `xdg-output` names and descriptions) and the primary as `hearth_shell_v1.primary_output`. In M0 and M1 the primary is the first connected output; choosing it needs a request (open question 4 in [README.md](README.md#open-questions), [technical-needs.md](technical-needs.md#primary-output-choice)).
+
+| Event | What happens | Feedback |
+|---|---|---|
+| Output connected, home in the foreground | The shell creates a `home` toplevel for it; it shows the companion view ([multi-screen.md](multi-screen.md)). | If the new output could be primary and no choice is remembered for it: T6 Dialog, below (M4). Otherwise none. |
+| Output connected during a game | Nothing moves. The new output shows its dimmed home. A two-screen game stays on its current output; the overlay's "Screen layout" offers both displays (M4). | Dialog deferred to the next time home or the overlay appears. |
+| Secondary output disconnected, home | Its toplevel is destroyed. | None |
+| Secondary output disconnected, two-screen game using it | The compositor places screen 1 on the primary output. The shell maps the overlay and pauses. | Notice, info, `tv` icon: "Display disconnected", 3 s |
+| Primary output disconnected, another remains | The compositor names the remaining output primary. Overlay, notices and focus move to it; shell windows take the new size from the configure sequence and lay out again without animation. A running game moves with it and is paused (overlay mapped). | Notice, info: "Display disconnected", 3 s, on the new primary |
+| Last output disconnected | A running game is paused (state Overlay); nothing is drawn. When an output returns, it shows the overlay with Resume focused. | None. Compositor behaviour with no output is unverified. |
+| Output mode or size changed | Shell windows lay out again without animation. | None |
+
+### New display dialog
+
+T6 Dialog on the primary output: title "Use the new display?", subtitle the output's description (make and model) when it has one, body "Home and games will show there. This display will show the time and the current game.", buttons "Keep this display" (focused) and "Use the new display". The choice is remembered per display (make, model and serial from the output description; uniqueness unverified) and applied without asking at the next connection, deferred like the dialog while a game runs. Sound: `notice`.
+
+## USB drives
+
+Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell considers block devices with a `Filesystem` interface whose drive has `Removable` true or `ConnectionBus` `usb`, and `HintIgnore` false. It mounts them read-only with `Filesystem.Mount({"options": "ro,nosuid,nodev,noexec"})`; udisks2 chooses the mount point. Because every mount is read-only, removal is always safe: Hearth never asks to eject a drive. What a drive holds (games to import, `.hearth` packages, a system update) is decided by [content.md](content.md#import) and [lifecycle.md](lifecycle.md#update).
+
+| Event | Layer | String | Duration |
+|---|---|---|---|
+| Drive mounted | Nothing opens. The result of the scan is one Info notice, owned by [content.md](content.md#drive-events-notice-layer): games found, nothing found, or an update found | | |
+| Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read." | 6 s |
+| Drive removed while an import or update screen shows it, before copying starts | The screen closes to the one it opened from; notice, info, `usb` icon | "USB drive removed" | 3 s |
+| Drive removed otherwise | none | | |
+
+A drive with several partitions gives one notice, keyed by the drive. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).
+
+## Storage
+
+Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/lib/hearth`) every 60 s, after each import and after each failed save. No service is involved.
+
+| Threshold | Value |
+|---|---|
+| Almost full | less than 2 GB free |
+| Full | less than 512 MB free; imports never copy below this reserve, so the space left is for saves ([content.md](content.md#import)) |
+
+| Event | Layer | String | Duration | Home | Game |
+|---|---|---|---|---|---|
+| Crossed into almost full | Notice, warning, `hard_drive` icon | "Storage almost full: <size> left" | 6 s | yes | deferred |
+| Crossed into full | Notice, warning, `hard_drive` icon | "Storage full. Remove games in Settings to free space." | 6 s | yes | deferred |
+| Import that does not fit | T4 Stage of [content.md](content.md#import) | | | | |
+| Save failed for lack of space | Notice, danger, `hard_drive` icon | "Couldn't save <title>: storage is full. Keep the game open and free some space." | 6 s | yes | yes |
+| Save failed, other cause | Notice, danger | "<title> couldn't save." | 6 s | yes | yes |
+
+Almost full and full show once per boot and each time free space crosses the threshold downward. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
+
+A failed save leaves the game running: its save is still in memory, and the engine retries at its next write. The failure notice repeats at most every 5 minutes while saves keep failing. While a save has failed, the close confirmation ([experience.md](experience.md#close-a-game)) body reads "<title> couldn't save because storage is full. Progress since its last successful save will be lost." Detecting the failure needs the engine to report it ([technical-needs.md](technical-needs.md#save-failure-report)). Two screens: primary output only.

@@ -1,5 +1,7 @@
 # Design system
 
+Hearth draws no art of its own: the typeface, icons, button glyphs and sounds are existing works under free licences, listed with their sources in [assets.md](assets.md). The only shapes the shell draws are interface primitives (rectangles, rounded rectangles, rings, bars).
+
 The QML module `Hearth.Design`, added with the `hearth-shell` crate (M1) under `crates/hearth-shell/qml/Hearth/Design/`, implements this document: `Tokens`, a singleton for colour, type families and motion, and `Metrics`, one per window, for every size. Once it lands it owns the values; the token names are given here so the two can be compared, and a disagreement is a defect. QML elsewhere uses these names and never a literal colour, size or duration. Input timing (navigation repeat, HOME long press) is state, owned by the Rust shell ([interaction.md](interaction.md#navigation-repeat)).
 
 ## Units and scaling
@@ -20,36 +22,83 @@ Dark only: a console is used in dim rooms and next to game art, and one theme me
 | `stroke`, `strokeStrong` | warm white at 8 %, 16 % | Separators, outlines, slider tracks |
 | `textPrimary` | `#f5efe8` | Text |
 | `textSecondary` | `#bdb2a6` | Values, secondary text |
-| `textTertiary` | `#8a7f74` | Captions and section headers on `bgBase` or `bgRaised` only |
-| `textDisabled` | `#5e554d` | Disabled |
-| `accent` | `#ff8a3d` | Ember: badges, active tab, slider fill, toggles on |
+| `textTertiary` | `#9a8e82` | Captions and section headers |
+| `textDisabled` | `#5e554d` | Label of a button that cannot be pressed yet; never the only text that explains why |
+| `accent` | `#ff8a3d` | Ember: badges, player numbers, current step, slider and progress fill, toggles on |
 | `accentBright` | `#ffb070` | Accent text on dark ("Paused") |
 | `textOnAccent` | `#1a0f07` | Text on accent |
-| `focusRing`, `focusGlow` | `#ffc27a`, `#ff9646` at 55 % | Focus |
+| `focusRing` | `#ffc27a` | Focus ring |
 | `focusFill`, `textOnFocus` | `textPrimary`, `bgBase` | Focused rows and buttons invert |
 | `danger`, `dangerOnFocus` | `#ff6b5d`, `#9a2016` | Destructive entries |
 | `success`, `warning` | `#6fd08c`, `#f2c14e` | Status |
 
-Contrast on `bgBase`: primary 16.5:1, secondary 9.0:1, tertiary 4.8:1 (captions only), accent 8.0:1, danger 6.7:1. Colour is never the only signal: focus also changes shape or fill, danger also carries an icon.
+Contrast of each text colour on the surfaces it is used on (WCAG 2 ratio; `bgOverlay` is taken as `bgRaised`, its colour at full opacity):
+
+| Text | `bgBase` | `bgRaised`, `bgOverlay` | `bgElevated` |
+|---|---|---|---|
+| `textPrimary` | 16.5 | 15.1 | 13.4 |
+| `textSecondary` | 9.0 | 8.3 | 7.4 |
+| `textTertiary` | 5.9 | 5.4 | 4.8 |
+| `accentBright` | 10.5 | 9.6 | 8.5 |
+| `danger` | 6.7 | 6.2 | 5.5 |
+| `textOnFocus` on `focusFill` | 16.5 | | |
+| `dangerOnFocus` on `focusFill` | 7.1 | | |
+
+`textDisabled` (2.6 on `bgBase`) marks a button that cannot be pressed yet, always next to a line in `textSecondary` that says why. Colour is never the only signal: focus also changes fill or adds a ring, and a destructive entry names its action and asks for confirmation.
 
 ## Type
 
-Inter for Latin, Greek and Cyrillic; Noto Sans CJK and Noto Sans Arabic through fontconfig fallback. Weights: regular 400, medium 500, semibold 600. Game titles are laid out with their own direction (a right-to-left title right-aligns in its box); the whole interface mirrors when the interface language is right to left (`LayoutMirroring`).
+Atkinson Hyperlegible Next for Latin scripts, chosen for legibility at a distance: it was designed by the Braille Institute to keep similar characters (I l 1, O 0, rn m) apart, which matters on a television across a room. Noto Sans covers Greek and Cyrillic, Noto Sans CJK and Noto Sans Arabic the other scripts, all through fontconfig fallback. Two weights: regular 400 and bold 700. Game titles are laid out with their own direction (a right-to-left title right-aligns in its box); the whole interface mirrors when the interface language is right to left (`LayoutMirroring`).
 
 | Style | Size / line (units) | Weight | Use |
 |---|---|---|---|
-| display | 64 / 72 | semibold | Hero title, first boot titles |
-| title | 40 / 48 | semibold | Screen titles, dialog titles |
-| heading | 30 / 38 | semibold | Panel headers, generated tile titles |
+| display | 64 / 72 | bold | Hero title, first boot titles |
+| title | 40 / 48 | bold | Screen titles, dialog titles |
+| heading | 30 / 38 | bold | Panel headers, generated tile titles |
 | body | 26 / 34 | regular | Rows, body text |
-| label | 22 / 28 | medium | Hints, tabs, tile titles, values |
-| caption | 19 / 24 | medium | Secondary lines, section headers (uppercase, +1 tracking) |
+| label | 22 / 28 | regular | Hints, tabs, tile titles, values |
+| caption | 19 / 24 | regular | Secondary lines, section headers (sentence case) |
 
-Times, durations and percentages use tabular figures.
+Times, durations and percentages use tabular figures. Text is in sentence case everywhere, headers included.
 
 ## Spacing and shape
 
-Spacing steps: 4, 8, 16, 24, 32, 48, 64 units (`space1` to `space7`). Screen margins: 64 horizontal, 40 top, 36 bottom. Radii: 8 small (system badges), 16 medium (rows), 22 large (tiles), 28 dialogs; buttons and pills are fully rounded.
+Spacing, margins and radii are in [Sizes](#sizes); buttons and pills are fully rounded.
+
+## Sizes
+
+Every size in `Metrics`, in units of the 1080-line design space. Type sizes and `clockSize`, `wordmarkSize` and `companionClockSize` are rounded to whole pixels.
+
+| Names | Units | Use |
+|---|---|---|
+| `space1` to `space7` | 4, 8, 16, 24, 32, 48, 64 | Spacing steps |
+| `marginX`, `marginTop`, `marginBottom` | 64, 40, 36 | Screen margins |
+| `radiusSmall`, `radiusMedium`, `radiusLarge`, `radiusDialog` | 8, 16, 22, 28 | Badges; rows and notices; tiles; dialogs |
+| `focusGap`, `focusRingWidth` | 4, 5 | Focus ring |
+| `homeTile`, `homeTileFocused`, `homeTileGap` | 288, 336, 28 | Home recent row |
+| `homeRowGap`, `systemRowBottom` | 74, 146 | Home vertical rhythm, from the bottom |
+| `libraryTile`, `libraryGapX`, `libraryGapY` | 236, 32, 92 | Library grid; the vertical gap holds the title and its line |
+| `systemButton`, `systemButtonGap` | 88, 40 | System row |
+| `rowHeight`, `rowPadding` | 80, 28 | Rows |
+| `iconSize`, `glyphSize` | 34, 40 | Icons; button glyphs |
+| `buttonHeight` | 72 | Buttons |
+| `overlayPanelWidth`, `quickPanelWidth`, `dialogWidth` | 640, 560, 800 | Panels and dialogs |
+| `settingsNavWidth` | 470 | Navigation column of T3 List |
+| `statusBarHeight`, `clockSize` | 48, 26 | Status bar |
+| `toggleWidth`, `toggleHeight` | 64, 36 | Toggle |
+| `sliderTrack`, `sliderKnob` | 8, 28 | Slider and level indicator track |
+| `meterHeight` | 12 | ProgressBar |
+| `tabPaddingX`, `tabPaddingY` | 26, 10 | Tabs |
+| `hintGlyphGap`, `hintGap` | 12, 36 | Hint bar |
+| `noticeHeight`, `noticeMaxWidth`, `levelIndicatorWidth` | 72, 960, 440 | Notice layer and level indicator |
+| `stepDot`, `stepDotActive` | 12, 36 | StepDots |
+| `readingWidth`, `bootMessageWidth` | 960, 960 | Longest line of running text; failure screen text block |
+| `panelShadow` | 60 | Panel shadow blur toward the content |
+| `dialogArt`, `launchTile`, `jumpLetter` | 120, 520, 160 | Dialog art, launch view tile, jump letter |
+| `boundaryNudge`, `panelSlideExtra` | 8, 40 | Edge feedback; extra panel slide distance |
+| `burnInShift` | 24 | Largest offset of static content on idle screens |
+| `wordmarkSize` | 72 | Wordmark |
+| `companionArt`, `companionClockSize` | 420, 120 | Companion screen |
 
 ## Components
 
@@ -57,57 +106,99 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 
 | Component | Specification |
 |---|---|
-| **GameTile** | Square; art cropped to fill; radius `radiusLarge`; soft shadow. Home: `homeTile`, focused `homeTileFocused`, `homeTileGap` apart, bottom-aligned `homeRowGap` above the system row. Library: `libraryTile` whether focused or not. Badge ("Paused") top left: `accent` pill, caption type in semibold. Generated art: two-stop gradient from a hue derived from the game id, play glyph at `generatedGlyphOpacity`, title in heading type. |
-| **FocusRing** | Around tiles and system buttons: `focusGap` in `bgBase`, then `focusRingWidth` in `focusRing`, then a `focusGlowRadius` glow in `focusGlow` (MultiEffect shadow). While focus rests the glow opacity breathes between `focusPulseLow` and `focusPulseHigh` over `focusPulsePeriod`. |
+| **GameTile** | Square; art cropped to fill; radius `radiusLarge`; soft shadow. Home: `homeTile`, focused `homeTileFocused`, `homeTileGap` apart, bottom-aligned `homeRowGap` above the system row. Library: `libraryTile` whether focused or not. Badge ("Paused") top left: `accent` rectangle, radius `radiusSmall`, caption type in bold. Every game has a key colour: a hue derived from its id, at fixed saturation and lightness, the same whether or not it has art. A game without art gets a flat tile in its key colour with its title in heading type at the bottom left; nothing else is drawn. |
+| **FocusRing** | Around tiles and system buttons: `focusGap` in `bgBase`, then `focusRingWidth` in `focusRing`. No glow and no breathing: focus is a still ring. |
 | **SystemButton** | Circle `systemButton`, `systemButtonGap` apart, bottom at `systemRowBottom`, `bgElevated`, icon in `textPrimary`. Focused: `focusFill` with a `textOnFocus` icon, focus ring, label beneath. |
-| **Row** | Height `rowHeight`, radius `radiusMedium`, padding `rowPadding`, icon `iconSize`, label in body type, value right in `textSecondary`. Focused: `focusFill` background, `textOnFocus` content, ring `rowFocusRingWidth`, glow `rowFocusGlowRadius`. Danger rows use `danger`, `dangerOnFocus` when focused. |
+| **Row** | Height `rowHeight`, radius `radiusMedium`, padding `rowPadding`, label in body type, value right in `textSecondary`. Rows carry no icon unless the icon is the information (a status, a device type). Focused: `focusFill` background, `textOnFocus` content. Danger rows use `danger`, `dangerOnFocus` when focused. |
+| **SectionHeader** | Caption type in `textTertiary`, sentence case, `space4` above the first row it heads. |
 | **Toggle** | `toggleWidth` x `toggleHeight` track; on: `accent` track, `textOnAccent` knob. |
 | **Slider** | Track `sliderTrack` high in `strokeStrong`, fill `accent`, knob `sliderKnob`. Steps of 5 %. |
-| **Button** | Height `buttonHeight`, pill, label type in semibold, rest fill `stroke`; focused as Row. |
+| **ProgressBar** | Track `meterHeight` high in `strokeStrong`, fully rounded, fill `accent`, no knob; when it reports a share, the percentage beneath in label type, `textSecondary`, tabular figures. Update, installation, import, storage use. |
+| **Button** | Height `buttonHeight`, pill, label type in bold, rest fill `stroke`; focused as Row. |
 | **Dialog** | Width `dialogWidth`, radius `radiusDialog`, padding `space6`, `bgElevated`, over `scrim`; art `dialogArt`, title, body in `textSecondary`, buttons right-aligned, safe button first and focused. |
 | **Panel** | Full height, `bgOverlay`; overlay `overlayPanelWidth` from the left, quick settings `quickPanelWidth` from the right; shadow `panelShadow` toward the content. |
 | **Tabs** | Label type; pill with `tabPaddingX`, `tabPaddingY`; active: `focusFill`, `textOnFocus`; L and R glyphs at the ends. |
-| **HintBar** | Bottom right at `marginBottom`; glyph `glyphSize` in `textPrimary` with a `bgBase` label (circle for one character, rounded rectangle for more); `hintGlyphGap` to its text; `hintGap` between hints; primary action last. At most three hints. |
-| **Notice** | Pill, `bgElevated`, icon in a `noticeIcon` circle tinted with the status colour at `noticeTintOpacity`, label type, top centre at `marginTop`. |
-| **StatusBar** | `statusBarHeight` at `marginTop`; controllers left, battery and time right in label type, time at `clockSize` semibold. |
-| **Launch view** | Tile at `launchTile` centred over the ambient background, title beneath, `spinner` when shown. |
+| **ButtonGlyph** | The [Kenney Input Prompts](assets.md) image for the button on the active controller family, `glyphSize` high. Until the family is known ([open question 1](README.md#open-questions)) the generic set is used. |
+| **HintBar** | Bottom right at `marginBottom`; a ButtonGlyph, `hintGlyphGap`, its label in label type; `hintGap` between hints; primary action last. At most three hints. |
+| **Notice** | Bar, radius `radiusMedium`, `bgElevated`, `noticeHeight` high, at most `noticeMaxWidth` wide; a status icon at `iconSize` in the tone's colour, then one sentence in label type. Rules and placement in [feedback.md](feedback.md#notice-rules). |
+| **LevelIndicator** | Bar `levelIndicatorWidth` by `noticeHeight`, `bgElevated`: icon, a track (`sliderTrack`, `strokeStrong`, `accent` fill, no knob), the value in label type. Rules in [feedback.md](feedback.md#volume-and-brightness). |
+| **StatusBar** | `statusBarHeight` at `marginTop`; controllers left, battery and time right in label type, time at `clockSize` bold. |
+| **Spinner** | The Material Symbols `progress_activity` icon at `iconSize`, `textSecondary`, one turn per `spinnerPeriod`; once shown, it stays at least `spinnerMinimum`. |
+| **Launch view** | Tile at `launchTile` centred over the tint background, title beneath, Spinner when shown. |
 | **Jump letter** | `jumpLetter` square, `bgOverlay`, display type, beside the scrollbar. |
-| **Ambient background** | Focused game art scaled by `ambientArtScale`, blurred by `ambientBlur`, at `ambientOpacity`, under a vertical gradient of `bgBase` from `ambientShadeTop` to `ambientShadeBottom` opacity. MultiEffect caps its blur at 64 pixels, so the art is drawn at a quarter of its size before blurring; unverified on a real GPU. |
+| **StepDots** | First boot and import steps: `stepDot` circles in `strokeStrong`, the current one a pill `stepDotActive` wide in `accent`. |
+| **Wordmark** | The word "Hearth" in the interface typeface, bold, `wordmarkSize`, `textPrimary`. It is the only brand element: Hearth has no logo. |
+| **Tint background** | A flat fill of the focused game's key colour at `tintOpacity` over `bgBase`; it cross-fades in `durationSlow` when focus moves. No blur, no gradient, no art. |
+
+## Icons
+
+Material Symbols Rounded, weight 400, unfilled, grade 0, at `iconSize` and in the colour of the text beside them. Icons mark the system row, the status bar, status in notices and device types; list rows and menu entries are text only. The shell refers to an icon by its Material Symbols name:
+
+| Use | Name |
+|---|---|
+| Library | `grid_view` |
+| Import | `usb` |
+| Controllers | `sports_esports` |
+| Settings | `settings` |
+| Power | `power_settings_new` |
+| Battery (level steps), low, charging | `battery_0_bar` to `battery_full`, `battery_alert`, `battery_charging_full` |
+| Volume, muted | `volume_up`, `volume_off` |
+| Brightness | `brightness_medium` |
+| Bluetooth | `bluetooth` |
+| Display | `tv` |
+| Storage | `hard_drive` |
+| Information, warning, error, success | `info`, `warning`, `error`, `check` |
+| Spinner | `progress_activity` |
+| Value that opens a page, value that cycles | `chevron_right`; `chevron_left` and `chevron_right` |
+| Selected choice | `check` |
+
+Feature specifications name icons by these Material Symbols names only.
 
 ## Motion
 
 | Token | Duration | Use |
 |---|---|---|
 | `durationFast` | 120 ms | Focus moves, press feedback, boundary nudge |
-| `durationBase` | 200 ms | Panels, sheets, dialogs, tile growth |
-| `durationSlow` | 320 ms | Screen changes, ambient background cross-fade |
+| `durationBase` | 200 ms | Panels, dialogs, tile growth |
+| `durationSlow` | 320 ms | Screen changes, tint background cross-fade |
 | `durationLaunch` | 450 ms | Tile to launch view |
 
 Entering uses `easingEnter` (OutCubic), leaving `easingExit` (InCubic), moving `easingMove` (InOutCubic). Panels slide their own width plus `panelSlideExtra` and fade from 0; dialogs scale from `dialogScaleFrom` and fade; tiles animate size, never position jumps. Every animation is retargetable from its current value; scrolling uses the spring tokens. The home-to-game cross-fade belongs to the compositor.
 
-Reduced motion (Settings > System > Accessibility): slides, scales and the focus breathing become 120 ms cross-fades; the launch view appears without the zoom.
+Reduced motion (Settings > System > Accessibility): slides and scales become 120 ms cross-fades; the launch view appears without the zoom.
 
 Spring values are initial and unverified until tuned on a real GPU.
 
+Other values in `Tokens`:
+
+| Token | Value | Use |
+|---|---|---|
+| `dialogScaleFrom` | 0.96 | Scale a dialog enters from |
+| `tintOpacity` | 0.14 | Tint background over `bgBase` |
+| `idleDimLevel` | 0.3 | Picture or backlight level while idle-dimmed ([lifecycle.md](lifecycle.md#idle)) |
+| `spinnerPeriod`, `spinnerMinimum` | 1000 ms, 500 ms | Spinner turn; shortest time a spinner shows |
+| `scrollSpring`, `scrollDamping` | 4.0, 0.45 | Scrolling spring |
+
 ## Sound
 
-Short sounds with a soft attack and no high-frequency content, 48 kHz 16-bit stereo WAV loaded in memory and played with `QSoundEffect`. Peak levels below.
+Every interface sound is a file of Kenney's [Interface Sounds](assets.md) pack, vendored byte for byte from its WAV distribution (44.1 kHz, 16-bit, peaks at about −1 dBFS), loaded in memory and played with `QSoundEffect` at the gain below; lengths are measured from those files. Each pairing is confirmed by listening when the shell first plays it, and a replacement comes from the same pack.
 
-| Sound | Length | Level | When |
-|---|---|---|---|
-| move | 30 ms | -24 dBFS | Focus moves; at most one per 50 ms during repeat |
-| boundary | 60 ms | -22 dBFS | Edge reached |
-| accept | 80 ms | -18 dBFS | A on any element |
-| back | 70 ms | -20 dBFS | B |
-| tab | 50 ms | -22 dBFS | L1, R1, L2, R2 |
-| toggle | 60 ms | -20 dBFS | Toggle and slider steps |
-| panel open, close | 180 ms | -20 dBFS | Overlay, quick settings, sheets |
-| launch | 400 ms | -16 dBFS | Launch begins; rising |
-| error | 220 ms | -18 dBFS | A notice of failure appears |
-| boot | 2 s | -14 dBFS | First home frame after power on; the only melodic sound |
+| Sound | File | Length | Gain | When |
+|---|---|---|---|---|
+| move | `tick_002.wav` | 23 ms | −24 dB | Focus moves; at most one per 50 ms during repeat |
+| boundary | `tick_004.wav` | 55 ms | −22 dB | Edge reached |
+| accept | `select_001.wav` | 62 ms | −18 dB | A on any element |
+| back | `back_001.wav` | 68 ms | −20 dB | B |
+| tab | `click_004.wav` | 22 ms | −22 dB | L1, R1, L2, R2 |
+| toggle | `toggle_004.wav` | 74 ms | −20 dB | Toggle and slider steps |
+| panel open, close | `open_001.wav`, `close_001.wav` | 148 ms | −20 dB | Overlay, quick settings and other panels |
+| launch | `maximize_003.wav` | 212 ms | −16 dB | Launch begins |
+| notice | `pluck_001.wav` | 112 ms | −20 dB | A notice of information or warning appears |
+| error | `error_008.wav` | 139 ms | −18 dB | A notice of failure appears |
+| boot | `confirmation_002.wav` | 562 ms | −14 dB | First shell frame after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
 
 Interface sounds follow the system volume and can be turned off (Quick settings and Settings > Sound). No interface sound plays while a game is in the foreground; the overlay's sounds play over the paused game.
 
 ## Accessibility
 
-Interface size (three steps), reduced motion, interface sounds off, and every hint also reachable through the visible focused element. Focus is visible by fill inversion or ring, not by colour alone.
+Interface size (three steps, Settings > Display), reduced motion, interface sounds off, and every hint also reachable through the visible focused element. Focus is visible by fill inversion or ring, not by colour alone.
