@@ -1322,6 +1322,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-test-inputplumber"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "hearth-test-library"
 version = "0.0.0"
 dependencies = [
@@ -1329,15 +1338,6 @@ dependencies = [
  "clap",
  "hearth-games",
  "hearth-library",
-]
-
-[[package]]
-name = "hearth-test-inputplumber"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-io",
- "zbus 5.19.0",
 ]
 
 [[package]]
