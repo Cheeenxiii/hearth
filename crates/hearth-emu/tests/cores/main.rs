@@ -203,6 +203,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
             .iter()
             .flat_map(|option| ["--option", option.as_str()])
             .collect::<Vec<_>>(),
+        cache: None,
     };
 
     let mut first = session.start_game(&launch)?;
@@ -343,6 +344,7 @@ fn an_option_the_core_does_not_declare_is_logged_and_the_game_starts() -> anyhow
             "--option",
             "mgba_color_correction=Sepia",
         ],
+        cache: None,
     })?;
     started.connect()?;
     Picture::on_output(MGBA.display_aspect()).wait_for(&session, game.first, &started)?;

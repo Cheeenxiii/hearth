@@ -26,6 +26,9 @@ pub trait TestGames {
     /// Starts the game host with `options` on its command line, as the
     /// manifest's placeholders would give them.
     fn launch_with_options(&self, options: &[&str]) -> anyhow::Result<Game>;
+    /// Starts the game host as a game of `system` whose unit has `cache` for
+    /// its `CACHE_DIRECTORY`.
+    fn launch_cached(&self, system: &str, options: &[&str], cache: &Path) -> anyhow::Result<Game>;
 }
 
 impl TestGames for Session {
@@ -42,7 +45,11 @@ impl TestGames for Session {
     }
 
     fn launch_as(&self, system: &str, content: &[u8], options: &[&str]) -> anyhow::Result<Game> {
-        launch(self, system, content, options)
+        launch(self, system, content, options, None)
+    }
+
+    fn launch_cached(&self, system: &str, options: &[&str], cache: &Path) -> anyhow::Result<Game> {
+        launch(self, system, CONTENT, options, Some(cache))
     }
 }
 
@@ -51,6 +58,7 @@ fn launch(
     system: &str,
     content: &[u8],
     options: &[&str],
+    cache: Option<&Path>,
 ) -> anyhow::Result<Game> {
     session.start_game(&Launch {
         core: test_core()?,
@@ -58,6 +66,7 @@ fn launch(
         file_name: "game.test",
         content,
         options,
+        cache,
     })
 }
 
