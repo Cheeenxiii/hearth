@@ -157,7 +157,7 @@ Saves of removed games are listed in [Storage](#storage) ("Saves without a game"
 
 ## Settings
 
-T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). The navigation column lists the sections with their icons: Display `tv`, Sound `volume_up`, Controllers `sports_esports`, Games `grid_view`, Storage `hard_drive`, Language and region `language`, System `settings`. Every value applies immediately. Volume and brightness are not here: they are set in the [HOME menu](experience.md#the-home-menu). Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Rows marked † appear only when the condition in their description holds.
+T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). The navigation column lists the sections with their icons: Display `tv`, Sound `volume_up`, Controllers `sports_esports`, Games `grid_view`, Storage `hard_drive`, Language and region `language`, System `settings`. Every value applies immediately, except the Screen row, which applies once its value has rested ([display modes](multi-screen.md#display-modes)). Volume and brightness are not here: they are set in the [HOME menu](experience.md#the-home-menu). Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Rows marked † appear only when the condition in their description holds.
 
 ### Display
 
@@ -171,8 +171,8 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 | Around the picture | Black bars, Blurred picture | Black bars | "What fills the screen around the picture when its shape differs from the screen's." | M1 polish | as above |
 | Fill the screen | Toggle | Off | "Stretches the picture to the whole screen." | M1 polish | as above |
 | *Screens* (section) † | | | | | |
-| Screen † | External, This screen, Both | External for a display never seen | "Chooses which screens are on while an external display is connected." (hidden unless `screen-choice`: an external display is connected, the device has a built-in panel and its lid is open); the same setting as the HOME menu's Screen row, applied to the most recently connected external display and remembered per display ([multi-screen.md](multi-screen.md#display-modes)) | M4 | shell |
-| Screen arrangement † `chevron_right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown on a device with no built-in panel and two or more outputs | M4 | compositor |
+| Screen † | External, This screen, Both | External for a display never seen | "Chooses which screens are on while an external display is connected." (hidden unless `screen-choice`: an external display is connected, the device has a built-in panel and its lid is not closed); the same setting as the HOME menu's Screen row, applied to the most recently connected external display and remembered per display ([multi-screen.md](multi-screen.md#display-modes)) | M4 | shell |
+| Screen arrangement † `chevron_right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown on a device with no built-in panel and two or more outputs | M4 | shell |
 
 The three "Game picture" settings are global; the picture itself is described in [experience.md](experience.md#the-game-picture).
 

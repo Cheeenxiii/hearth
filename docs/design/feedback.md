@@ -216,7 +216,7 @@ Source: the compositor. The shell sees every connected output, enabled or not, a
 | Last output disconnected | A running game keeps running and nothing is drawn. When an output returns, it shows what was on screen. Compositor behaviour with no output is unverified. | None |
 | Output mode or size changed | Shell windows lay out again without animation. | None |
 
-The notice names the display as it reports itself (the make and model of its identity) and, for the built-in panel, says "this screen"; with no make and model it reads "Now showing on the external display", and never shows a connector name. It is one sentence with no final full stop ([Anatomy](#anatomy)), keyed by the display, so a quick unplug and replug shows one notice. The notice shows only when the picture moves to another display: the player's own change with the Screen row shows none, nor does a connection that leaves the picture where it was.
+The notice names the display as it reports itself (the make and model of its identity) and, for the built-in panel, says "this screen"; with no make and model it reads "Now showing on the external display", and never shows a connector name. It is one sentence with no final full stop ([Anatomy](#anatomy)). All display notices share one key, so the latest replaces the text in place and a quick unplug and replug shows one notice. The notice shows only when the picture moves to another display: the player's own change with the Screen row shows none, nor does a connection that leaves the picture where it was.
 
 ## USB drives
 

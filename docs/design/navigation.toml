@@ -731,7 +731,7 @@ hint = "Adjust"
 [[node.action]]
 button = "left-right"
 on = "row:Screen layout"
-when = "two-screen-game"
+when = "two-screens-one-output"
 effect = "cycle the layouts of the two-screen game, including which screen shows"
 hint = "Adjust"
 [[node.action]]
@@ -793,7 +793,7 @@ home_reason = "Any input wakes the console and is swallowed."
 [[node.action]]
 button = "event:wake"
 target = "pop"
-effect = "show what the sleep left, focus as it was"
+effect = "show what the sleep left, focus as it was; a HOME menu takes its fresh focus"
 hint = ""
 
 [[node]]
