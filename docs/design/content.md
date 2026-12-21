@@ -24,7 +24,7 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 | Not running, another game suspended | Play `play_arrow` · Favourite `star` · Game details `info` with `chevron_right` · Remove game `delete` (danger), after a `space4` gap | as above |
 
 - **Resume** and **Play** do what A does on the tile ([experience.md](experience.md#journeys)); Play on a game while another is suspended opens the switch dialog.
-- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. Stored in the library database. M3.
+- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games or fewer, since the Favourites tab cannot show then. Stored in the library database. M3.
 - **Game details**, the only row with `chevron_right`, opens [Game details](#game-details); B there returns to this panel with the row focused.
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is absent while the game is suspended: a running game is closed first.

@@ -63,6 +63,7 @@ CONDITIONS = {"first-boot", "installer", "write-in-progress", "home-recent", "ho
               "drive-with-games", "copy-running", "selection-fits", "update-running", "update-ready", "toggled-on",
               "focused-row-confirmed", "presser-focused", "long-list", "values-changed", "no-games", "more-than-row",
               "orphan-saves", "request-pending", "connecting", "section-has-focusable-row", "read-drive"}
+IMPLIES = {"drive-with-games": {"drive-mounted"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # Types of the keys (invariant 13), by name: a key absent here is a string.
@@ -535,10 +536,20 @@ def check_action(gr, err, i, a):
             err.add(i, f"A on {a['on']} reads {hint!r}, not one of {sorted(allowed)}")
 
 
+def implied(when):
+    """The atoms of a condition with those that its positive atoms imply (IMPLIES)."""
+    facts = dict(atoms(when))
+    for atom, value in atoms(when):
+        if value:
+            for other in IMPLIES.get(atom, ()):
+                facts.setdefault(other, True)
+    return facts
+
+
 def compatible(when, other):
-    """Two conditions can both hold: neither requires an atom that the other negates."""
-    wanted = dict(atoms(when))
-    return all(wanted.get(atom, value) == value for atom, value in atoms(other))
+    """Two conditions can both hold: neither requires an atom that the other negates, implied atoms included."""
+    wanted = implied(when)
+    return all(wanted.get(atom, value) == value for atom, value in implied(other).items())
 
 
 def check_meanings(gr, err, i):
@@ -590,7 +601,9 @@ def accepts(on, element):
 
 
 def check_hint_count(gr, err, i):
-    """Invariant 8: at most three labels for any focused element, whatever the conditions."""
+    """Invariant 8: at most three labels for any focused element, whatever the conditions. The count is
+    conservative: B's hint is counted for every element of a node that has one, though a `back_inner` such as
+    Home's applies to one row only, and the checker cannot tell the rows apart."""
     n = gr.nodes[i]
     fixed = set()
     if n["back"] != "none" or "back_inner" in n:

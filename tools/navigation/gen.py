@@ -10,7 +10,7 @@ layer. Edit it here, then regenerate and check:
 import argparse
 from dataclasses import dataclass, field, replace
 
-from check import VERSION
+from check import IMPLIES, VERSION
 
 SHELL, FIRST_BOOT, INSTALLER = "shell", "first-boot", "installer"
 SETUP = [SHELL, FIRST_BOOT, INSTALLER]
@@ -19,9 +19,8 @@ ROOT, START, HOME_MENU, PLAYING = "Home Recent", "Boot", "HOME menu", "Playing"
 ASLEEP, SHUTTING_DOWN = "Asleep", "Shutting down"
 MENU_IF_PLAYING = "home-menu-if-playing"
 REQUEST_SLEEP = "request sleep from logind"
-MOUNTED_IMPLIED = {"drive-with-games"}
 WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
-GREYED = "greyed while the request is pending: no notice"
+CONNECTING = "greyed: notice Connecting…"
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 SECTIONS = ["Display", "Sound", "Controllers", "Games", "Storage", "Language and region", "System"]
 PENDING = "request-pending"
@@ -81,14 +80,10 @@ class Node:
 
 
 def held(*actions):
-    """The A choices of a node that sends a power request: each acts only while no request is pending, and is
-    greyed, with no notice, while one is. The node lists its other choices (those of a write in progress)
-    outside."""
-    out = []
-    for a in actions:
-        out += [replace(a, when=", ".join(filter(None, [a.when, "not " + PENDING]))),
-                Action("A", a.on, ", ".join(filter(None, [a.when, PENDING])), hint=a.hint, effect=GREYED)]
-    return out
+    """The A choices of a node that sends a power request: each acts only while no request is pending. While one
+    is, the choice is greyed with no reason line, no notice and no hint, so the graph holds no action for it. The
+    node lists its other choices (those of a write in progress) outside."""
+    return [replace(a, when=", ".join(filter(None, [a.when, "not " + PENDING]))) for a in actions]
 
 
 def accept(on, hint, target=None, **kw):
@@ -121,10 +116,10 @@ def dialog(id, spec, *actions, pending=False, **kw):
 CANCEL = accept("button:Cancel", "Cancel", "pop")
 
 
-def toggle(on_hint, off_hint, **kw):
-    """The two actions of a toggle row: each names the effect A has."""
-    return [accept("row:toggle", on_hint, when="not toggled-on", **kw),
-            accept("row:toggle", off_hint, when="toggled-on", **kw)]
+def toggle(on_hint, off_hint, when=None, **kw):
+    """The two actions of a toggle row: each names the effect A has. `when` is a condition of the row itself."""
+    return [accept("row:toggle", on_hint, when=", ".join(filter(None, [when, "not toggled-on"])), **kw),
+            accept("row:toggle", off_hint, when=", ".join(filter(None, [when, "toggled-on"])), **kw)]
 
 
 def text_page_keys(**kw):
@@ -226,7 +221,7 @@ def import_entry(on, hint, when=None, copying=True, effect=None, **kw):
     """Opening Import: the copy in progress, otherwise the state that the drives mounted lead to. `when` is a
     condition that the entry point adds, `effect` and `kw` what its action adds; `copying` is False where no
     copy can run. A branch that `when` rules out is left out, and so is a condition that it implies."""
-    mounted = when in MOUNTED_IMPLIED
+    mounted = "drive-mounted" in IMPLIES.get(when, ())
     idle = "not copy-running" if copying else None
 
     def enter(target, *conds, note=None):
@@ -276,7 +271,8 @@ HOME = [
           actions=[accept("entry:Resume", "Choose", PLAYING, when="game-suspended", closes_layers=True),
                    accept("entry:Play", "Choose", "Launching", when=NO_GAME_SUSPENDED, closes_layers=True),
                    accept("entry:Play", "Choose", "Confirm (switch)", when=OTHER_GAME_SUSPENDED),
-                   *toggle("Add to favourites", "Remove from favourites", effect="switch Favourite; the panel stays"),
+                   *toggle("Add to favourites", "Remove from favourites", when="more-than-row",
+                           effect="switch Favourite; the panel stays"),
                    accept("entry:Game details", "Choose", "Game details"),
                    accept("entry:Close game", "Choose", "Confirm (close)", when="game-suspended"),
                    accept("entry:Remove game", "Choose", "Remove game", when="not game-suspended"),
@@ -329,7 +325,6 @@ HOME = [
           actions=[*held(request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress",
                                  REQUEST_SLEEP),
                          request("row:Restart", "Choose", "restart", "not write-in-progress")),
-                   accept("row:Restart", "Choose", when="write-in-progress", effect=WAIT_NOTICE),
                    *held(request("row:Power off", "Choose", "power-off", "not write-in-progress")),
                    event("request-refused", effect="the matching notice; the menu stays")]),
     screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", phase="sleep",
@@ -405,6 +400,8 @@ SETTINGS = [
          accept("row:keyboard", "Choose", "Pairing (passkey)", when="not connecting"),
          accept("row:gamepad", "Choose", when="not connecting", effect="pair, trust and connect"),
          accept("row:audio-device", "Choose", when="not connecting", effect="pair, trust and connect"),
+         *[accept(f"row:{family}", "Choose", when="connecting", effect=CONNECTING)
+           for family in ("device-with-display", "keyboard", "gamepad", "audio-device")],
          event("paired", "pop",
                effect="the dialog it opened closes; the page that opened pairing returns with the new device's row as "
                       "its stored focus (stable-id)"),
