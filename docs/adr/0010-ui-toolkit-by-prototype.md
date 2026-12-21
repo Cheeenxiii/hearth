@@ -1,6 +1,6 @@
 # 0010: UI toolkit decided by prototype
 
-Status: accepted (2026-12-21): Qt Quick. Supersedes [0003](0003-femtovg-gpu-rendering.md).
+Status: accepted (2026-12-21): Qt Quick. Supersedes [0003](0003-femtovg-gpu-rendering.md). Amended by [0016](0016-game-host-draws-around-the-picture.md): the game under the overlay is dimmed, not blurred.
 
 ## Context
 A console UI needs flawless text in every script (Japanese titles in a library), cover grids that load without stutter, animations at a constant frame rate, focus navigation with a gamepad, and identical rendering from one run to the next for screenshot tests. An in-house toolkit means writing layout, complex text, animation and an image cache; the previous prototype, hearth-old, spent about 36,000 lines on it (crates `hearth-app`, `hearth-shell` and `hearth-ui`). Owning the compositor removes two objections to an existing toolkit: the shell needs no layer-shell (its windows are ordinary, and the compositor knows their role), and blur and dimming of the game under the overlay are done by the compositor.

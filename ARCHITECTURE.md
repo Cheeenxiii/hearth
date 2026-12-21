@@ -4,19 +4,26 @@ The components of Hearth and how they fit. Decisions are justified in [`docs/adr
 
 ## Processes (M0, M1)
 
-Three isolated first-party processes, with systemd as the process manager. Each can crash and restart without taking down the other two.
+Three isolated first-party processes, with systemd as the process manager, and a fourth that runs only when the shell cannot start. The shell and a game can each crash and restart without taking down the others; a compositor crash restarts the shell and ends the game.
 
 | Process | Role | Unit |
 |---|---|---|
 | `hearth-compositor` | Owns the screen: outputs, orientation, surface roles, composition, transitions. No cursor. (M0, [0006](docs/adr/0006-in-house-smithay-compositor.md)) | `hearth-compositor.service`, user, `Type=notify` with watchdog |
 | `hearth-shell` | Home screen, overlay, library, settings, game supervision. Qt Quick view over Rust state, through cxx-qt; its behaviour and look are specified in [`docs/design/`](docs/design/README.md). (M1, [0010](docs/adr/0010-ui-toolkit-by-prototype.md)) | `hearth-shell.service`, user |
 | `hearth-emu` | Game host: one libretro core, GPU presentation, PipeWire audio, saves. One process per game. (M1) | transient unit per game |
+| `hearth-recovery` | Failure screens when the shell cannot start: restart and factory reset. Binds `hearth_shell_v1` in the shell's place; shares the design module, typeface, translations and `hearth-games` with it, and no state. (M1, [0015](docs/adr/0015-text-is-a-client-surface.md)) | `hearth-recovery.service`, user, started by the shell unit's `OnFailure=` |
 
 The shell and the game are both Wayland clients of the compositor, which alone touches the display.
 
 ## Session (M0)
 
 Autologin opens a logind session through `PAMName=`; the session starts a user target, which orders `hearth-compositor.service` before `hearth-shell.service`. The compositor takes the seat through libseat and reads input devices other than controllers through libinput: keyboards (M0), touch (M4) and volume keys (M1). It applies panel orientation, read from the DRM connector, and output layout before accepting any client.
+
+## Boot, power off and failure (M1, M2)
+
+No program draws before the compositor or after it ([0014](docs/adr/0014-no-splash-before-the-compositor.md)): the kernel keeps the firmware's picture where the driver allows and paints no text on the session's terminal (unverified); the compositor's first frame is a solid fill of the design system's `bgBase`; at power off nothing of Hearth draws once the session stops.
+
+Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface.md)). The shell's first frame is the boot scene, `bgBase` and the wordmark; the compositor keeps the shell's last frame while no shell is bound, so a shell restart shows neither a black frame nor the wordmark. A shell that reaches its start limit is replaced by `hearth-recovery`. A session that cannot start at all ends with one English sentence shown by Plymouth, whose boot and shutdown units are masked (M2). The compositor contract below describes the compositor as built; the solid fill, the retained frame and its report on bind are not built yet.
 
 ## Compositor contract (M0)
 
@@ -34,7 +41,7 @@ Autologin opens a logind session through `PAMName=`; the session starts a user t
 
 ## Games (M1; dual screen M4)
 
-A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). The shell starts, pauses, stops and recovers game units through the `hearth-games` library (M1). In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)).
+A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). The shell starts, pauses, stops and recovers game units through the `hearth-games` library (M1). In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)). Everything inside a game's toplevel belongs to the engine: picture placement, scaling and what fills the bars, black by default or the game's own frame blurred; the shell passes the picture settings at launch and, for an open game, over `org.hearth.Game1` (M1, [0016](docs/adr/0016-game-host-draws-around-the-picture.md)).
 
 Pause has two phases: cooperative (the host finishes the frame, corks and discards its audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). A host that does not acknowledge within 2 s gets the second phase only.
 

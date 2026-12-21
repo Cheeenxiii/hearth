@@ -9,11 +9,14 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0003](0003-femtovg-gpu-rendering.md) | GPU rendering with femtovg in M0 instead of Skia | superseded by 0010 |
 | [0004](0004-hardware-profiles-as-data.md) | Hardware profiles as data, selected by DMI | superseded by 0009 |
 | [0005](0005-four-level-cloud-validation.md) | Four-level cloud validation | accepted, amended |
-| [0006](0006-in-house-smithay-compositor.md) | In-house compositor on Smithay | accepted |
+| [0006](0006-in-house-smithay-compositor.md) | In-house compositor on Smithay | accepted, amended by 0015 and 0016 |
 | [0007](0007-games-as-transient-systemd-units.md) | Games as transient systemd units, two-phase pause | accepted |
-| [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted |
+| [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015 |
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted |
-| [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted |
+| [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted, amended by 0016 |
 | [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted |
 | [0012](0012-shell-protocol-input-and-outputs.md) | Controller labels, primary output, idleness and HOME keys in the shell protocol | accepted |
 | [0013](0013-game-saves.md) | Game saves: one atomic container per game, committed shortly after each change | accepted |
+| [0014](0014-no-splash-before-the-compositor.md) | Nothing draws between the firmware and the compositor | accepted |
+| [0015](0015-text-is-a-client-surface.md) | Text is always a client's surface | accepted |
+| [0016](0016-game-host-draws-around-the-picture.md) | The game host draws what surrounds the picture | accepted |
