@@ -531,11 +531,11 @@ fn watch(
         if let Some(record) = journal.next(remaining.min(POLL_INTERVAL))? {
             files.append(&record)?;
             observations.record(&record.entry);
-            if let Some(name) = scenario::capture_request(&record.entry) {
-                if let Err(err) = capture(name) {
-                    let reason = format!("no picture of {name}: {err:#}");
-                    return Ok((Verdict::Failed(reason), observations));
-                }
+            if let Some(name) = scenario::capture_request(&record.entry)
+                && let Err(err) = capture(name)
+            {
+                let reason = format!("no picture of {name}: {err:#}");
+                return Ok((Verdict::Failed(reason), observations));
             }
             match scenario::evaluate(scenario, outputs, &observations) {
                 Verdict::Passed => {
