@@ -25,9 +25,14 @@
 // Kept: the phosphor mask of type 6 (RGB stripes, weaker on bright pixels),
 // the brightness boost that compensates for it and for the scanlines, the
 // glow and the conversion to the output gamma. Fixed to their defaults:
-// mask strength 0.3, low strength 1.1, glow 0.08, brightness boost 1.40 for
-// dark pixels and 1.10 for bright ones, gamma 2.4, preserved scanline
-// properties 0.10. Removed: the other masks, the slot mask, the zoom and
+// mask strength 0.3, glow 0.08, brightness boost 1.40 for dark pixels and
+// 1.10 for bright ones, gamma 2.4, preserved scanline properties 0.10.
+//
+// The low strength of the mask is its strength, 0.3, instead of 1.1: the
+// default mask of crt-guest-advanced (type 0) dims every pixel by the same
+// 0.3, and the brightness boost is chosen for it. At 1.1, type 6 blacks out
+// two stripes in three on dim pixels, which leaves the picture far too dark.
+// Removed: the other masks, the slot mask, the zoom and
 // stagger of the mask, bloom and halation, deconvergence, noise, hum bar,
 // curvature, corners, border, overscan and the comparison with the original
 // image. The stripes of a mask that runs blue, green, red are the stripes of
@@ -47,7 +52,7 @@ uniform float mask_layout;
 const float gamma_in = 2.4;
 const float gamma_out = 2.4;
 const float maskstr = 0.3;
-const float mcut = 1.10;
+const float mcut = 0.30;
 const float brightboost = 1.40;
 const float brightboost1 = 1.10;
 const float glow = 0.08;

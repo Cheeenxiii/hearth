@@ -15,17 +15,23 @@
 // adjustments and the YIQ to RGB conversion. Fixed to their defaults:
 // saturation, brightness, black and white level, no side padding. Removed:
 // the second phase for temporal artifact reduction. Needs box-filter.glsl.
+//
+// The saturation is divided by the signal's saturation scale of 0.5, as
+// Cathode-Retro does (SignalGenerator.h and SignalDecoder.h): demodulation
+// yields I and Q at half their amplitude. The slang port leaves this out.
 
 uniform sampler2D Source;          // luma and chroma
 uniform sampler2D ModulatedChroma; // I and Q, before the filter
 uniform float samplesPerCycle;
+
+const float SATURATION_SCALE = 0.5;
 
 void main() {
     float luma = texture(Source, vTexCoord).x;
 
     vec4 unused;
     vec2 iq = BoxFilter(ModulatedChroma, vec2(SourceSize.z, 0.0), 2u * uint(samplesPerCycle),
-                        vTexCoord, unused).xy;
+                        vTexCoord, unused).xy / SATURATION_SCALE;
 
     luma = pow(clamp(luma, 0.0, 1.0), 2.0 / 2.2);
     float iqSat = clamp(length(iq), 0.0, 1.0);

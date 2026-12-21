@@ -19,6 +19,15 @@
 // The scanline strength and the mask are given by the game host. Removed:
 // the phosphor persistence, the mask scale, the mask picker and the
 // background colour.
+//
+// Changed for a picture that has no range above white:
+// - The mask keeps its mean brightness by lighting a stripe up to three times
+//   as much, which clips on bright colours and washes them out. Its strength
+//   falls, channel by channel, as the headroom does, to half of the
+//   given strength.
+// - The diffusion is 0.25, not 0.5. It is a floor under the gamma-encoded
+//   signal: at 0.5 a black detail in a bright area is lit with about a tenth
+//   of the area's light, and reads as grey; at 0.25, with about a fiftieth.
 
 uniform sampler2D Picture;   // the decoded picture, scanlines as rows
 uniform sampler2D Mask;      // one period of the mask, two triads wide
@@ -30,8 +39,11 @@ uniform float scanlineStrength;
 uniform float maskStrength;
 
 const float PI = 3.141592653;
-const float DIFFUSION_STRENGTH = 0.5;
+const float DIFFUSION_STRENGTH = 0.25;
 const float MASK_DEPTH = 0.3;
+// The most the mask multiplies a channel by, at full strength.
+const float MASK_PEAK = 3.0;
+const float MASK_FLOOR = 0.5;
 // Any value from [0, 0.5): larger makes the vertical pixels sharper.
 const float Y_SHARPENING = 0.1;
 
@@ -75,7 +87,11 @@ void main() {
     int period = textureSize(Mask, 0).x;
     int x = int(gl_FragCoord.x + PictureOrigin.x) % period;
     vec3 mask = texelFetch(Mask, ivec2(x, 0), 0).rgb * (3.0 - MASK_DEPTH) + MASK_DEPTH;
-    vec3 result = sourceColor * mix(vec3(1.0), mask, maskStrength);
+    // Past white, the mask would be lost in the clipping of the picture.
+    sourceColor = min(sourceColor, vec3(1.0));
+    vec3 headroom = (1.0 - sourceColor) / max(sourceColor * (MASK_PEAK - 1.0), 0.00001);
+    vec3 maskAmount = clamp(headroom, vec3(maskStrength * MASK_FLOOR), vec3(maskStrength));
+    vec3 result = sourceColor * mix(vec3(1.0), mask, maskAmount);
 
     result = max(diffusionColor * DIFFUSION_STRENGTH, result);
 
