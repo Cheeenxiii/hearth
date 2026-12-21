@@ -191,7 +191,7 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Launching | game exited or failed to start | the screen that launched it, tile focused; the HOME menu over it if HOME was pressed | notice |
 | Playing | HOME or `quick` | HOME menu, Resume focused | map menu; `Pause()`; `FreezeUnit` (after 2 s at most) |
 | Playing | power key, short press | HOME menu, then sleep | map menu; pause; logind `Suspend` |
-| Playing | game exited without a request | Home Recent, no game suspended | notice |
+| Playing | game exited without a request | Home Recent, the stack cleared, no game suspended | notice |
 | HOME menu, over a game | Resume, B, HOME, `quick` | Playing | thaw, `Resume()`, unmap menu after the slide |
 | HOME menu | Home, from any screen but home's recent row | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `show_home`; on `foreground`: unmap menu |
 | HOME menu, over another screen | Resume | Playing | `show_game`; on `foreground`: thaw, `Resume()`, unmap menu |
@@ -205,6 +205,7 @@ The state machine in `hearth-shell` implements this table. "Notice" means the no
 | Settings | B from navigation | Home Recent, Settings button focused | |
 | First boot | HOME | HOME menu, its power menu without Sleep | |
 | Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the shell's first frame or of waking) | No-controller state, over the screen | over a game: map the HOME menu and pause the game first, as for HOME |
+| Controller lost | no gamepad and no keyboard remain | No-controller state, replacing the dialog | |
 | No-controller state | a gamepad or keyboard connects | the screen as it was; over a game, the HOME menu with Resume focused | unmap the state |
 
 "HOME menu" in the table is the state `HomeMenu`. HOME over a panel or a dialog opens the menu above it, and closing the menu returns to them, except over a dialog that can open over the HOME menu itself ([Exceptions to HOME](navigation.md#exceptions-to-home)).

@@ -33,23 +33,24 @@ One grammar, on every screen, in every state where the shell has input.
 | ≡ | `option` | Opens the game options panel of the focused game, and closes it while it is open | Does anything where focus is not on a game, and shows no hint there |
 | Y | `action` | The screen's single action (the library: sort and filter), which closes the panel it opened | Does anything on a screen without one, and shows no hint there |
 | L1, R1 | `l1`, `r1` | Previous, next tab of the current screen; they stop at the first and last tab | Change screen |
-| L2, R2 | `l2`, `r2` | Jump: by letter in a long grid or list sorted by name (by page in the library under another sort); by page on a text page | Anything else |
+| L2, R2 | `l2`, `r2` | Jump: by letter in a long grid or list sorted by name, such as the library, the city lists and the licences (by page in the library under another sort; the language list only when it is longer than one screen); by page on a text page and on a [read-only list](#within-a-screen) | Anything else |
 | D-pad, stick | `up`, `down`, `left`, `right` | Move focus. On a focused value row, left and right change the value | |
 
 - **Timing.** HOME (`guide`) acts on release; every other button acts on press. Only directions and jumps repeat ([Navigation repeat](interaction.md#navigation-repeat)).
 - **Hints.** At most three, in priority order with the primary action rightmost, derived from the actions the focused element and the screen accept ([Button glyphs](interaction.md#button-glyphs)). A on a menu or list row reads "Choose"; A on a button reads the button's full label ("Update", "Go to home", "Stop importing", "Import 12 games"), or "Open" when the label is not a verb. When A and B would read the same (Cancel focused), the bar shows it once, on B. A panel's opener button (≡, Y) closes the panel without a hint of its own, because B's "Close" says it. HOME has a hint on one screen only: the controller test, where B may be the button under test, shows "HOME Menu". A hint without an action, or an action that matters without a hint, is a defect ([review-checklist.md](review-checklist.md)). Where a screen draws an action in its own control (the library's tab bar shows the glyph of Y and L1, R1), the bar does not repeat it.
-- **Hints by role.** A on a toggle row reads its effect ("Turn on", "Turn off", "Include", "Exclude"); A on an editable value field reads "Edit". While a field is edited, up and down read "Adjust", A "Keep" and B "Cancel". The checker enforces these labels by the role of the focused element ([Schema](#schema)).
+- **Hints by role.** A on a toggle row reads its effect, from one of these pairs (off, then on): "Turn on" and "Turn off", "Include" and "Exclude", "Add to favourites" and "Remove from favourites". A on an editable value field reads "Edit". While a field is edited (`editing = true`), up and down read "Adjust", A "Keep" and B "Cancel". The checker enforces these labels by the role of the focused element ([Schema](#schema)).
 - **Keyboard.** Keys map to the same actions ([Actions](interaction.md#actions)); nothing in the model depends on a keyboard.
 
 ## Navigation stack
 
-- **Root.** Home is the root of the stack. Opening a screen pushes it. Opening a layer (a panel, a dialog, the HOME menu, the power menu, the no-controller layer) pushes it above the screen. B pops the top entry, so the previous place is the real one on the stack and never a declared target.
+- **Root.** Home is the root of the stack. Opening a screen pushes it. Opening a layer (a panel, a dialog, the HOME menu, the power menu, the no-controller layer) pushes it above the screen. B pops the top entry, so the previous place is the real one on the stack and never a declared target. Overlays are never on the stack ([Layers](#layers)).
+- **Replacing.** A state that a system event opens in place of the current one (an `event:` action with a node target) replaces it on the stack: a launch's spinner replaces the launch, the next state of a flow the one before it, the no-controller state the controller lost dialog. B from it goes where B from the state it replaced went.
 - **Entries store focus.** Each entry stores its focused element by stable id (a game id, a setting key, a section), not by index. Popping restores it. When that element no longer exists, stable focus applies: focus goes to the next element, otherwise to the previous one, otherwise to the container's parent.
-- **Clearing.** HOME menu > Home clears the stack to Home. A game that maps does too (Playing), so that Home shows it first when the player returns ([Start a game](experience.md#start-a-game)); until then a launch stays on the screen where its tile is.
-- **Closing layers.** An action that leaves the layers for the screen under them closes them first (`closes_layers`): Resume and Play in the game options panel and "Close and play" in the switch dialog (the spinner then shows on the tile underneath, and a cancel or a failed start returns to that screen with the tile focused); Sleep in the power menu and in the critical battery dialog, and the end of that dialog's countdown (waking restores the screen under them, or, over a paused game, the HOME menu with Resume focused); "Continue without it" and "Keep playing" over a game.
+- **Clearing.** HOME menu > Home clears the stack to Home. A game that maps does too (Playing), so that Home shows it first when the player returns ([Start a game](experience.md#start-a-game)); until then a launch stays on the screen where its tile is. A game that exits by itself clears it as well, and Home shows with no game suspended.
+- **Closing layers.** An action that leaves the layers for the screen under them closes them first (`closes_layers`): Resume in the HOME menu and in the game options panel, Play in the game options panel and "Close and play" in the switch dialog (the spinner then shows on the tile underneath, and a cancel or a failed start returns to that screen with the tile focused); Sleep in the power menu and in the critical battery dialog, and the end of that dialog's countdown (waking restores the screen under them, or, over a paused game, the HOME menu with Resume focused); "Continue without it" and "Keep playing" over a game.
 - **Closing several levels.** An action that ends what several levels were opened for pops until a named node is on top (`pop-to`), and that node takes focus by its return rule: a city in the time zone list (Settings, the Time zone row focused), Remove in the remove dialog (the grid, row or list under the game options panel, by stable focus), Forget (the page under the device page), and the controller test when its controller disconnects (Settings, Controllers section).
 - **Fresh entry.** Leaving a screen by B discards its saved focus: the next entry to it is a fresh entry ([Focus on entry](#focus-on-entry)). A pop back to a screen that is still on the stack is a return.
-- **Flows.** The states of a flow (first boot, import, update, installer; `kind = "step"`) replace one another on the stack: one entry per flow, so a pop never re-enters a finished state. In first boot and the installer, B returns to the flow state that led to this one (`previous-step`), past the states that were in progress (installing): the installer's No drive returns to Language, Failed to Choose, the first boot's Time zone to Date and time. Every import and update state leaves the flow to the screen that opened it (`flow-opener`); no state of the shell uses `previous-step`.
+- **Flows.** The states of a flow (first boot, import, update, installer; `kind = "step"`) replace one another on the stack: one entry per flow, so a pop never re-enters a finished state. A page that a flow state opens by an action (Storage from Import) is pushed above it, and B pops it. In first boot and the installer, B returns to the flow state that led to this one (`previous-step`), past the states that were in progress (installing): the installer's No drive returns to Language, Failed to Choose, the first boot's Time zone to Date and time. The first step shown of a flow has no B, whichever step it is ([Exceptions to B](#exceptions-to-b)). Every import and update state leaves the flow to the screen that opened it (`flow-opener`); no state of the shell uses `previous-step`.
 
 ## Focus on entry
 
@@ -59,21 +60,21 @@ A **fresh entry** is the first time a screen shows after it was opened from anot
 
 | Screen type | Fresh entry | Return (pop back to it) | Source |
 |---|---|---|---|
-| Home | Recent row, first tile: the suspended game when one exists, otherwise the most recent. This holds on boot, after first boot, after closing a game, when a game maps, and after "Home" in the HOME menu (where the first tile is the suspended game). A wake restores the place that was there ([Sleep and wake](lifecycle.md#sleep-and-wake)) | The element that opened the screen that was popped: Library tile or button, Settings button, Import button | Switch and PS5 put the launched or suspended game first: unconfirmed: to verify on hardware. Return to the opener: unconfirmed: to verify on hardware |
-| Library | Tab "All", first tile in the current sort. A tab change (L1, R1) focuses the first tile of the new tab | The tile that opened the panel or the details. After a sort or filter change, the same game if it is still shown, otherwise the first tile | The Switch's All Software opens on its first item: unconfirmed: to verify on hardware |
-| Settings | First section (Display) in the navigation column | The row that opened the page; after a pairing, the new device's row | Return to the parent row: unconfirmed: to verify on hardware |
+| Home | Recent row, first tile: the suspended game when one exists, otherwise the most recent. This holds on boot, after first boot, after closing a game, when a game maps, and after "Home" in the HOME menu (where the first tile is the suspended game). A wake restores the place that was there ([Sleep and wake](lifecycle.md#sleep-and-wake)) | The element that opened the screen that was popped: Library tile or button, Settings button, Import button | Switch and PS5 put the launched or suspended game first: unverified. Return to the opener: unverified |
+| Library | Tab "All", first tile in the current sort. A tab change (L1, R1) focuses the first tile of the new tab | The tile that opened the panel or the details. After a sort or filter change, the same game if it is still shown, otherwise the first tile | The Switch's All Software opens on its first item: unverified |
+| Settings | First section (Display) in the navigation column | The element that had focus (`stable-id`): the row that opened the page; after a pairing, the new device's row | Return to the parent row: unverified |
 | Settings content column | First row of the section, when entering from the navigation column; the row last focused, when coming back to the same section within this visit | — | — |
 | A page opened from a row, at any depth | First row | The row that opened the deeper page | — |
 | A single-choice page (language, screen arrangement, time zone regions and cities, any choice list) | The current value | The current value; the region list: the region that opened the cities | — |
-| HOME menu | Fixed every time: Resume when a game is open, otherwise Volume | The entry that opened the layer over it | PS5 control center and Switch quick settings open fixed: unconfirmed: to verify on hardware |
-| Game options, sort and filter (temporary panels) | Fixed: the first entry | Game options: the entry that opened the layer over it | PS5 options menu opens on its first item: unconfirmed: to verify on hardware |
-| Confirmation dialog | The safe choice (Cancel, Keep) when the action loses something; otherwise the action the player asked for | The element that had focus | General practice; the consoles do not document it: unconfirmed: to verify on hardware |
-| Power menu | First entry: Sleep, or Restart where Sleep is absent | — | The Switch lists Sleep, Restart, Turn off in that order: unconfirmed: to verify on hardware |
+| HOME menu | Fixed every time: Resume when a game is open, otherwise Volume | The entry that opened the layer over it | PS5 control center and Switch quick settings open fixed: unverified |
+| Game options, sort and filter (temporary panels) | Fixed: the first entry | Game options: the entry that opened the layer over it | PS5 options menu opens on its first item: unverified |
+| Confirmation dialog | The safe choice (Cancel, Keep) when the action destroys something, powers off, or pairs or forgets a device (the pairing confirmation focuses Cancel, [feedback.md](feedback.md#bluetooth-pairing)); otherwise the action the player asked for | The element that had focus | General practice; the consoles do not document it: unverified |
+| Power menu | First entry: Sleep, or Restart where Sleep is absent | The element that had focus (`stable-id`) | The Switch lists Sleep, Restart, Turn off in that order: unverified |
 | Step flows (first boot, import, update, installer) | The step's current value or its primary action, as each step states | A single-choice step: its current value. A step left by a button or a row: that element (the first boot's Date and time: the Time zone row, or Next) | — |
-| No-controller layer | Nothing is focusable; it closes by itself | — | — |
-| Notices, level indicator | Never take focus | — | Switch and PS5 banners take no input: unconfirmed: to verify on hardware |
+| No-controller layer | Nothing is focusable; it closes by itself | The fresh rule: nothing is focusable | — |
+| Overlays: notices, level indicator, companion | Never take focus | — | Switch and PS5 banners take no input: unverified |
 
-The console documentation says little about focus on entry. Every row marked "unconfirmed: to verify on hardware" is a common description of the Switch or the PS5, not a published rule, and is checked on the real consoles before it is relied on.
+The console documentation says little about focus on entry. Every row marked "unverified" is a common description of the Switch or the PS5, not a published rule, and is checked on the real consoles before it is relied on.
 
 ## Within a screen
 
@@ -83,20 +84,21 @@ The console documentation says little about focus on entry. Every row marked "un
 - **Lists** move one row at a time. The list scrolls by whole rows so the focused row keeps one row of context above and below it, and a panel header's opaque edge never cuts a row: the row above is fully inside the fade band or out of view. The viewport follows focus, and focus never moves off screen.
 - **Leaving a secondary container.** B in a secondary container moves focus to its primary container before B leaves the screen: from the Home system row to the recent row, from the Settings content column to the navigation column. Left does the same in the Settings content column of a section, except on a row whose value left adjusts. On a Settings page opened from a row (depth 2 or more) left does nothing, with boundary feedback: only B goes up. In the Settings navigation column, A does what right does: it enters the content column.
 - **Single-choice pages.** A applies the choice and closes the page; the row that opened it shows the new value. The first boot's list steps advance instead ([lifecycle.md](lifecycle.md#first-boot)).
-- **Editing.** Editing a field (the date and time fields) is a state of its own: up and down change the field, left and right move between fields, A keeps the new value and B restores the previous one; both end editing.
-- **Greyed buttons.** A button that cannot act yet (Update or Install on a low battery, Import while the selection does not fit) is drawn in `textDisabled` and stays focusable; A on it shows a notice that says why. The PS5 shows disabled items with their reason the same way: unconfirmed: to verify on hardware.
+- **Read-only lists.** A list longer than the screen in which nothing is focusable (the "Not imported" section of Import's Done) scrolls like a text page: up and down by line, L2 and R2 by page.
+- **Editing.** Editing a field (the date and time fields) is a state of its own: up and down change the field, left and right move between fields, A keeps the new value and B restores the previous one; both end editing. HOME and any system event also end it and keep the previous value: the field returns to rest, focused, and the HOME menu or the event's layer opens over the page (`home = "replace"`).
+- **Greyed buttons.** A button that cannot act yet (Update or Install on a low battery, Import while the selection does not fit) is drawn in `textDisabled` and stays focusable; A on it shows a notice that says why. The PS5 shows disabled items with their reason the same way: unverified.
 
 ## Layers
 
 - **A layer owns all input** while it is open: every button, not only A and B. Nothing reaches the screen under it. Held directions are cleared when a layer opens or closes.
 - **Only the top layer shows focus.** A layer under a dialog draws its focused element in the unfocused style.
 - **Closing returns focus.** Closing a layer returns focus, unchanged, to the element that opened it, or that had focus when a layer opened over it by HOME or an event (`stable-id`).
-- **Layers without focus.** Notices and the level indicator never take focus, never dim the screen and never pause a game ([feedback.md](feedback.md#what-never-interrupts)).
+- **Overlays.** Notices, the level indicator and the companion of a secondary output are overlays (`kind = "overlay"`), not layers: they are never on the stack, take no input and pass every button to the node under them. They never take focus, never dim the screen and never pause a game ([feedback.md](feedback.md#what-never-interrupts)); an event opens each and another withdraws it.
 - **HOME menu over a layer.** HOME opens the HOME menu above any panel or dialog, and closing the menu returns to them. A dialog that can open over the HOME menu itself is the exception ([Exceptions to HOME](#exceptions-to-home)).
 
 ## System events
 
-A system event applies to every node of its phases under one rule; no screen lists it. The graph declares each once in a `[[global_event]]` table. Over Playing, an event that opens a layer first maps the HOME menu and pauses the game as HOME does, and opens over the menu; elsewhere it opens over the current screen or layer. Each overlay names the event that closes it.
+A system event applies to every node of its phases under one rule; no screen lists it. The graph declares each once in a `[[global_event]]` table. It applies to dialogs that another event opened too (the idle timer runs over the new display dialog, a critical battery opens over the controller lost dialog), and not to an overlay, to the node it opens itself (idle over Idle, sleep over Asleep, no controller over the no-controller state), or to a node that handles the event with an action of its own (with no controller left, the no-controller state replaces the controller lost dialog). Over Playing, an event that opens a layer first maps the HOME menu and pauses the game as HOME does, and opens over the menu; elsewhere it opens over the current screen or layer. Each node an event opens names the event that closes or withdraws it.
 
 - **Phases.** The system is in one phase at a time: boot, first boot, the installer, the shell, shutdown (Shutting down) or failure. A node names the phases in which it can appear; a node shared by several (the HOME menu, Import help, a notice) takes the current one. System events apply in the shell, first boot and the installer; none applies during boot, shutdown or failure.
 - **Sleep** is unavailable in first boot and the installer, and wherever logind's `CanSuspend` does not answer `yes`: every Sleep entry is hidden and the sleep timer is off.
@@ -109,7 +111,7 @@ A system event applies to every node of its phases under one rule; no screen lis
 | Power key, short press, a write in progress | Shell, installer | Notice "Wait until <operation> finishes" | Its duration |
 | Idle timer (not during play) | Shell, first boot, installer | Idle ([Idle](lifecycle.md#idle)) | Any input |
 | No controller | Shell, first boot, installer | No-controller state ([feedback.md](feedback.md#no-controller)) | A controller or a keyboard connects |
-| Controller lost (during play only; elsewhere a notice) | Shell | Controller lost ([feedback.md](feedback.md#controller-lost-during-a-game)) | B, "Continue without it", the controller returning |
+| Controller lost (during play only; elsewhere a notice) | Shell | Controller lost ([feedback.md](feedback.md#controller-lost-during-a-game)) | B, "Continue without it", the controller returning, the no-controller state replacing it |
 | Battery critical | Shell, first boot, installer | Battery critical ([feedback.md](feedback.md#critical-battery)) | B, a choice, the charger, the end of the countdown |
 | Display disconnected (during play, a display the game uses) | Shell | HOME menu, the game paused ([feedback.md](feedback.md#displays)) | As the HOME menu |
 | Drive removed | Shell | Notice; an import or update state that shows the drive also leaves the flow ([content.md](content.md#import), [lifecycle.md](lifecycle.md#update)) | Its duration |
@@ -148,9 +150,8 @@ B does nothing in these places, and no hint shows for it. Each is listed here on
 
 | Where | Reason |
 |---|---|
-| `Home Recent` | On the recent row, the root of the stack: there is nothing to go back to, and boundary feedback plays. On the system row, B moves focus to the recent row ([Within a screen](#within-a-screen)) |
-| `First boot: Language`, `Installer: Language` | The root of their flow: no previous step exists |
-| `First boot: Controller`, when it is the first step shown | A USB install already chose the language, so Language is skipped and no previous step exists (`back_exception_if`) |
+| `Home Recent` | The recent row is the root of the stack: there is nothing to go back to, and boundary feedback plays. The system row is not an exception: there B moves focus to the recent row, with the hint "Back" ([Within a screen](#within-a-screen)) |
+| The first step shown of a flow: `First boot: Language`, `Installer: Language`, and any first-boot step that boot resumes at (after a USB install, Controller; after a power off half way, the first step not completed) | No previous step exists. A later step keeps `back = "previous-step"` in the graph: this rule, not the node, makes its B do nothing when boot starts the flow on it |
 | `Launching` (before the spinner) | A stray press must not cancel a quick launch, which takes under a second. After the spinner shows, B cancels |
 | `Playing` | The game receives B |
 | `Boot`, `Shutting down` | No shell is on screen; presses are not queued |
@@ -158,7 +159,7 @@ B does nothing in these places, and no hint shows for it. Each is listed here on
 | `Installer: Done` | The installation is complete and the only forward action is Power off, which B must never trigger |
 | `Failure`, `No session` | The recovery client has no previous place (its confirmation dialog is closed with B); with no session, only the power key is read |
 | `No-controller state` | It closes by itself when a controller or a keyboard connects |
-| `Notice`, `Level indicator`, `Companion`, `Idle`, `Asleep` | They take no input, or any input wakes the screen and is swallowed |
+| `Idle`, `Asleep` | Any input wakes the screen and is swallowed |
 
 ### Exceptions to HOME
 
@@ -169,8 +170,9 @@ HOME opens the HOME menu everywhere except in these places. Each is listed here 
 | `Boot`, `Shutting down`, `Failure`, `Failure (confirm)`, `No session` | Nothing: no shell is on screen to draw a menu, or the recovery client has none |
 | `Launching` (before the spinner) | Deferred (`home = "deferred"`): HOME acts once the game maps (the menu opens over Playing) or the launch ends (over the screen that launched it), so a quick launch is never disturbed |
 | `Idle`, `Asleep` | Nothing: any input wakes the screen and is swallowed |
-| `Notice`, `Level indicator`, `Companion`, `No-controller state` | Nothing: they take no input, or no input device exists to press HOME |
+| `No-controller state` | Nothing: no input device exists to press HOME |
 | `Confirm (close)`, `Power menu`, `Controller lost`, `Battery critical`, `New display` | Over the HOME menu: closes the dialog and the menu together (`close-all`); the game resumes when it is in the foreground, otherwise the screen under the menu returns. Opened without the HOME menu under it (the power key, the game options panel, critical battery outside play), HOME closes the dialog and opens the HOME menu in its place (`home_else`), so no dialog, and no second power menu, stays under the menu |
+| `Editing (date/time field)` | Ends editing and keeps the previous value, then opens the HOME menu over the page (`home = "replace"`), so the menu never opens over a half-edited field |
 
 ## Navigation graph
 
@@ -191,11 +193,12 @@ A file has one `[meta]` table, any number of `[[global_event]]` tables and any n
 
 | Key | Content |
 |---|---|
-| `version` | The schema version: `3` |
+| `version` | The schema version: `4` |
 | `root` | Id of the root node (Home) |
 | `start` | Id of the node the system starts in (Boot) |
 | `home_menu` | Id of the HOME menu node |
 | `playing` | Id of the node where a game is in the foreground (Playing) |
+| `home_hint_node` | Id of the one node that hints HOME (the controller test, [Button grammar](#button-grammar)) |
 | `writes` | Ids of the nodes shown while a write is in progress (installing, applying an update) |
 | `back_exceptions` | Ids of the nodes whose B does nothing ([Exceptions to B](#exceptions-to-b)) |
 | `home_exceptions` | Ids of the nodes where HOME does nothing or acts later (`home` is `none` or `deferred`, [Exceptions to HOME](#exceptions-to-home)) |
@@ -205,10 +208,10 @@ A file has one `[meta]` table, any number of `[[global_event]]` tables and any n
 | Key | Content |
 |---|---|
 | `event` | Required. The event's name, lowercase words joined by hyphens (`power-key-short`); one event may have several tables, told apart by `phases` and `when` |
-| `phases` | Required. The phases where it applies: `shell`, `first-boot`, `installer`. It applies to every node that can appear in one of them, where its `when` can hold, except nodes opened by an event (`trigger = "event"`) and its own target |
+| `phases` | Required. The phases where it applies: `shell`, `first-boot`, `installer`. It applies to every node that can appear in one of them, where its `when` can hold, except overlays, its own target and a node with an `event:` action of the same name ([System events](#system-events)) |
 | `when` | A condition, see below; absent when the event always applies |
 | `target` | Required. The node it opens |
-| `over` | Required. `current` (over the current screen or layer) or `home-menu-if-playing` (over the HOME menu, mapped first and pausing the game, when the node is Playing; otherwise over the current screen or layer) |
+| `over` | Required. `current` (over the current screen or layer) or `home-menu-if-playing` (over the HOME menu, mapped first and pausing the game, when the node is Playing; otherwise over the current screen or layer). Over a node whose `home` is `replace`, the node closes first and the event opens over the node under it |
 | `effect` | What else it does |
 
 `[[node]]`
@@ -216,21 +219,21 @@ A file has one `[meta]` table, any number of `[[global_event]]` tables and any n
 | Key | Content |
 |---|---|
 | `id` | Required. The state name of [experience.md](experience.md#states-and-transitions) (`Home Recent`, `Confirm (close)`), or a new name in the same style: `Flow: step` for the states of a flow |
-| `kind` | Required. `screen`, `layer` (panel, dialog, overlay, notice, a field being edited) or `step` (a state of a flow) |
+| `kind` | Required. `screen`, `layer` (a panel, a dialog, the no-controller layer, a field being edited), `step` (a state of a flow, or a page a flow opens) or `overlay` (a notice, the level indicator, the companion: never on the stack, no input, [Layers](#layers)). An overlay has only the keys `id`, `kind`, `template`, `phase`, `trigger`, `event` (both required), `spec`, `entry` and its actions: the events that withdraw it, without a target |
 | `template` | `T1` to `T7` ([templates.md](templates.md)), or `boot` (boot scene), `recovery` (the recovery client), `plymouth` (the last-resort sentence), `layer` (a layer of [templates.md](templates.md#layers)), `none` (a full-screen game, idle or sleep: no shell template). Absent when the node is drawn in the screen it belongs to (a launch, a field being edited) |
 | `phase` | A phase or a list of phases in which the node can appear: `shell` (default), `first-boot`, `installer`, `boot`, `shutdown` or `failure` ([Phases](#system-events)). A node of several phases takes the current one |
 | `trigger` | `action` (default: opened by an action of another node) or `event` (opened by a system event) |
 | `event` | Present with `trigger = "event"`: the event that opens the node, a global event's name or a description |
 | `entry.fresh`, `entry.return` | Required. Focus rules, see below |
-| `back` | Required. The effect of B, never a node id: `pop`, `previous-step`, `flow-opener` or `none`, see below |
+| `back` | Required except on an overlay. The effect of B, never a node id: `pop`, `previous-step`, `flow-opener` or `none`, see below |
 | `back_reason` | Required when `back` is `none` |
-| `back_exception_if`, `back_exception_reason` | A conditional exception: B does nothing when the condition holds, and the reason. The one condition is `first shown step` (the first step the player sees in the flow). The node keeps a `back` and is not in `back_exceptions` |
-| `back_hint` | Label of the B hint; `Back` when absent |
+| `back_hint` | Label of the B hint; `Back` when absent. It also labels the B of `back_inner` |
 | `back_inner` | Where B moves focus inside the screen before it leaves, or what it does before it closes |
-| `home` | Required. `menu` (opens the HOME menu over this node), `close` (the HOME menu itself: closes it, resuming the game when it is in the foreground), `close-all` (a dialog over the HOME menu: closes the dialog and the menu together, [Exceptions to HOME](#exceptions-to-home)), `deferred` (HOME acts once the node is left by its own events) or `none` |
+| `home` | Required except on an overlay. `menu` (opens the HOME menu over this node), `close` (the HOME menu itself: closes it, resuming the game when it is in the foreground), `close-all` (a dialog over the HOME menu: closes the dialog and the menu together, [Exceptions to HOME](#exceptions-to-home)), `replace` (closes this node, then opens the HOME menu over the node under it: a field being edited), `deferred` (HOME acts once the node is left by its own events) or `none` |
 | `home_else` | `menu`, on a `close-all` node that is also opened without the HOME menu under it: there HOME closes the dialog and opens the HOME menu in its place |
 | `home_reason` | Required when `home` is `none` or `deferred` |
-| `home_hint` | Label of a HOME hint; only on the controller test |
+| `home_hint` | Label of a HOME hint; only on the node `meta.home_hint_node` names |
+| `editing` | `true` on a field being edited: A reads "Keep", up and down "Adjust", B "Cancel" |
 | `flow`, `step` | The flow a state belongs to, and the step it shows (the step indicator's position, from 1); several states may show the same step (the installer's Choose and No drive). States outside the sequence (import errors, update states) have no `step` |
 | `spec` | Required. The document and section that specify the node |
 
@@ -247,7 +250,7 @@ Values of `back`:
 
 | Key | Content |
 |---|---|
-| `button` | Required. `A`, `Y`, `option`, `L1`, `R1`, `L2`, `R2`, `left-right`, `up-down` or `event:<name>` for a transition the system causes (lowercase words joined by hyphens). B and HOME are the node's `back` and `home` |
+| `button` | Required. `A`, `Y`, `option`, `L1`, `R1`, `L2`, `R2`, `left-right`, `up-down` or `event:<name>` for a transition the system causes (lowercase words joined by hyphens), whose node target replaces this node on the stack ([Navigation stack](#navigation-stack)). B and HOME are the node's `back` and `home` |
 | `on` | The focused element the action needs, as `kind` or `kind:name`, `kind` one of `game`, `tile`, `button`, `entry`, `row`; absent when any focus accepts it. A `kind` alone accepts every element of that kind. `name` is the element's label (`button:Go to home`, `row:Volume`) or one of these roles: `row:value` (a value that left and right change), `row:toggle` (a row that A switches), `row:section` (a section of the Settings navigation column), `row:field` (an editable value field), `game:<state>` with `<state>` one of `not-suspended`, `suspended`, `other-while-suspended` |
 | `when` | A condition, see below; absent when the action is always available |
 | `target` | The node the action leads to: an id; `pop`, `previous-step`, `flow-opener` (as for `back`); `pop-to:<id>`, or several ids joined by `\|` (pops until one of these nodes is on top; it takes focus by its return rule); or `menu-underlay-or-home` (a layer that ends a game: Home's recent row when the layer is over the HOME menu and the game is in the foreground, otherwise the screen under the layer, or under the HOME menu that holds it) |
@@ -261,7 +264,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 
 | Condition | Holds when |
 |---|---|
-| `first-boot`, `installer`, `shutting-down` | The system is in that phase |
+| `first-boot`, `installer` | The system is in that phase |
 | `write-in-progress` | A write is in progress ([System events](#system-events)) |
 | `sleep-available` | logind's `CanSuspend` answers `yes` and the system is in the shell phase |
 | `home-recent` | The screen under the HOME menu is Home's recent row |
@@ -280,7 +283,8 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `selection-fits` | The games selected for import fit in the free space |
 | `update-stage-shown` | The update stage is on screen |
 | `toggled-on` | The focused toggle row is on |
-| `controller-confirmed` | The controller that pressed A already shows "Responds" |
+| `focused-row-confirmed` | The focused row already shows "Responds" (the first boot's controller step) |
+| `long-list` | The list on screen is longer than one screen |
 
 Focus rules. Values of `entry.fresh`:
 
@@ -289,7 +293,7 @@ Focus rules. Values of `entry.fresh`:
 | `first` | The first focusable element, or the first tile of the container the screen starts in |
 | `fixed:<element>` | Always that element, whatever the history |
 | `current-value` | The row or option that holds the current value |
-| `safe-choice` | The button that loses nothing (Cancel, Keep; Sleep in the critical battery dialog, or Close and Keep playing where Power off replaces Sleep) |
+| `safe-choice` | The choice that destroys nothing, does not power off and pairs or forgets no device ([Focus on entry](#focus-on-entry)): Cancel, Keep; Sleep in the critical battery dialog, or Close and Keep playing where Power off replaces Sleep |
 | `primary-action` | The step's primary button |
 | `none` | Nothing is focusable |
 
@@ -297,26 +301,26 @@ Values of `entry.return`, the focus when the node shows again after a node above
 
 | Value | Meaning |
 |---|---|
-| `opener` | The element that opened the node above, or that led on from this step. When that element is gone or is not on this screen (the node above was opened by an event, or after `clears_stack`), the fresh rule applies |
+| `opener` | The element that opened the node above, or that led on from this step; when the HOME menu or an event opened the node above, the element that had focus. When that element no longer exists (after `clears_stack`, or it was removed), the fresh rule applies |
 | `current-value` | The row that holds the current value (a single-choice page or step) |
 | `stable-id` | The element that had focus, by id: a node that HOME or an event opens over, or whose stored focus an action sets (a pairing sets the new device's row). If that element is gone, stable focus applies |
 | `fresh` | The fresh rule again: a node with nothing focusable or a fixed focus |
-| `none` | The node is never returned to: nothing opens over it (a notice, sleep, the recovery dialog, a launch before its spinner, a field being edited) |
+| `none` | The node is never returned to: neither the HOME menu nor a global event opens over it, and no action does (an overlay, the boot and shutdown scenes, the recovery dialog, a flow state replaced on the stack, a field being edited) |
 
 ### Invariants
 
 The tests check these on the file and on the shell, which exposes its state through the same node ids.
 
-1. **Reachability.** Every node that can appear in the `shell` phase is reachable from the root by actions, HOME (from every node whose `home` is `menu`, or whose `home_else` is) and global events (from every node they apply to). Every other node is reachable from `start`. A node with `trigger = "event"` names its event and is the target of a global event or of an event action.
-2. **Targets exist.** Every `target` that is not a keyword names a node, and every id of a `pop-to` names a node under this one on the stack.
-3. **Back.** Every node has a `back` from the values above, never a node id. `back = "none"` carries a `back_reason` and is listed in `back_exceptions`, and every node listed there has `back = "none"`. A conditional exception (`back_exception_if`) has a reason and a B way back. A node with a B way back has a B hint (`back_hint`, or `Back`). `previous-step` and `flow-opener` are used only inside a flow, and `previous-step` never in the shell.
-4. **Back chain.** Following `back` from a node ends in the root or in a node of `back_exceptions`. `pop` resolves to each node that can open it: the nodes with an action targeting it, other than event actions; Home for a `clears_stack` action; the screens under the layers for a `closes_layers` action; for a global event's target, every node the event applies to (the HOME menu for Playing when `over` is `home-menu-if-playing`); for the HOME menu, every node whose `home` is `menu` and the openers of every node whose `home_else` is `menu`; for a state reached only by events, the openers of the state it came from or of its flow. `previous-step` resolves as defined above, `flow-opener` to the openers of the flow. A node of another phase ends in a node of `back_exceptions`.
-5. **Return to Home.** Every node that can appear in the `shell` phase, global events included, either reaches Home by B, or its chain ends in a node of `back_exceptions` that HOME menu > Home leaves (`home` is `menu`), in a node with `home = "deferred"` that its own events leave (Launching), or in the root of a flow of another phase, which follows its own rule (the HOME menu has no Home entry there). A node of the `shell` phase whose `home` is `none` or `deferred` has an event action with a target that leaves it. The HOME menu node has the Home action, which clears the stack.
-6. **HOME.** Every node has `home = "menu"`, `close` (the HOME menu only) or `close-all`, or `home = "none"` or `deferred` with a `home_reason` and an entry in `home_exceptions`, and every entry there is `none` or `deferred`. `home_else` appears only on `close-all` nodes and is `menu`. `home_hint` appears only on the controller test.
+1. **Reachability.** Every node that can appear in the `shell` phase is reachable from the root by actions, HOME (from every node whose `home` is `menu` or `replace`, or whose `home_else` is `menu`) and global events (from every node they apply to). Every other node is reachable from `start`. A node with `trigger = "event"` names its event and is the target of a global event or of an event action.
+2. **Targets exist.** Every `target` that is not a keyword names a node, and every id of a `pop-to` names a node under this one on the stack: each one, not only one of them.
+3. **Back.** Every node but an overlay has a `back` from the values above, never a node id. `back = "none"` carries a `back_reason` and is listed in `back_exceptions`, and every node listed there has `back = "none"`. A node with a B way back, or a `back_inner`, has a B hint (`back_hint`, or `Back`). `previous-step` and `flow-opener` are used only inside a flow, and `previous-step` never in the shell.
+4. **Back chain.** Following `back` from a node ends in the root or in a node of `back_exceptions`. `pop` resolves to each node that can open it: the nodes with an action targeting it, other than event actions; Home for a `clears_stack` action; the screens under the layers for a `closes_layers` action; for a global event's target, every node the event applies to (the HOME menu for Playing when `over` is `home-menu-if-playing`); for the HOME menu, every node whose `home` is `menu` and the openers of every node whose `home_else` is `menu`; for the target of an `event:` action, the openers of the node it replaces (none for `start`: a restart leaves nothing under it). HOME and an event at a node whose `home` is `replace` open over that node's openers instead. `previous-step` resolves as defined above, `flow-opener` to the openers of the members of the flow outside it. A node of another phase ends in a node of `back_exceptions`.
+5. **Return to Home.** Every node that can appear in the `shell` phase but an overlay, global events included, either reaches Home by B, or its chain ends in a node of `back_exceptions` that HOME menu > Home leaves (`home` is `menu`), in one that its own events leave by a target (Launching, Idle, Asleep, the no-controller state), or in the root of a flow of another phase, which follows its own rule (the HOME menu has no Home entry there). A node of the `shell` phase whose `home` is `none` or `deferred` has an event action with a target that leaves it. The HOME menu node has the Home action, which clears the stack.
+6. **HOME.** Every node but an overlay has `home = "menu"`, `close` (the HOME menu only), `close-all` or `replace`, or `home = "none"` or `deferred` with a `home_reason` and an entry in `home_exceptions`, and every entry there is `none` or `deferred`. `home_else` appears only on `close-all` nodes and is `menu`. `home_hint` appears on the node `meta.home_hint_node` names, and only there. Every id of `[meta]` names a node: a string for `root`, `start`, `home_menu`, `playing` and `home_hint_node`, a list for the others.
 7. **Actions.** Every action has `button`, a `hint` key and at least one of `target` and `effect`. No action has the button `B`: B is the node's `back`. `A`, `Y` and `option` actions have a non-empty `hint`, except the opener button of a panel closing it (`Y` or `option` with `target = "pop"` on a layer), which B's hint covers; a hint exists only on an action that is not an event. `clears_stack` and `closes_layers` go with a node target.
-8. **Hints.** For each focused element and each combination of the conditions of its actions, the distinct labels of the actions that accept it, the B hint and the `home_hint` number at most three, not counting those drawn with `hint_in`. A's label follows the role of the focused element ([Button grammar](#button-grammar)): "Choose" on an `entry`, a `row:section` and a row that leads to a target; "Edit" on a `row:field`; an effect, never "Choose" or "Edit", on a `row:toggle`; the label or "Open" on a `button`; "Open" on a `tile`. `left-right` and `up-down` read "Adjust" or nothing.
-9. **Entry rules.** Every node has `entry.fresh` and `entry.return` with values from the tables above.
+8. **Hints.** For each focused element and each combination of the conditions of its actions, the distinct labels of the actions that accept it, the B hint and the `home_hint` number at most three, not counting those drawn with `hint_in`. A's label follows the role of the focused element ([Button grammar](#button-grammar)): "Choose" on an `entry`, a `row:section` and a row that leads to a target; "Edit" on a `row:field`; on a `row:toggle`, the first verb of one of the toggle pairs when the row is off (`not toggled-on`) and the second of the same pair when it is on (`toggled-on`), both present; the label or "Open" on a `button`; "Open" on a `tile`. `left-right` and `up-down` read "Adjust" or nothing. On a node with `editing = true`, A reads "Keep", `up-down` "Adjust" and `back_hint` is "Cancel".
+9. **Entry rules.** Every node has `entry.fresh` and `entry.return` with values from the tables above. A node that the HOME menu or a global event opens over is returned to, so its `entry.return` is not `none`.
 10. **Flows.** A node has a `flow` exactly when its `kind` is `step`. The step numbers of a flow run from 1 without a gap, and `previous-step` resolves to at least one state.
-11. **Global events.** Every global event names a node and phases; every node it opens either has a B way back or declares the event that closes it (an `event:` action).
-12. **Exceptions are listed once.** The tables [Exceptions to B](#exceptions-to-b) and [Exceptions to HOME](#exceptions-to-home) name, in backticks, exactly the nodes of `back_exceptions` with the conditional exceptions, and of `home_exceptions` with the `close-all` nodes.
+11. **Global events.** Every global event names a node and phases; every node it opens either has a B way back or declares the event that closes it (an `event:` action). An overlay has at least one action, and its actions are events without a target: the events that withdraw it.
+12. **Exceptions are listed once.** The tables [Exceptions to B](#exceptions-to-b) and [Exceptions to HOME](#exceptions-to-home) name, in backticks, exactly the nodes of `back_exceptions`, and of `home_exceptions` with the `close-all` and `replace` nodes.
 13. **Schema.** Every key and every value of the file is documented in this schema, and every required key is present; anything else is a defect.

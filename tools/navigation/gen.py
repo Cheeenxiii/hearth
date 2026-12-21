@@ -7,8 +7,10 @@ layer. Edit it here, then regenerate and check:
     python3 tools/navigation/check.py docs/design/navigation.toml
 """
 
-import sys
+import argparse
 from dataclasses import dataclass, field
+
+from check import VERSION
 
 SHELL, FIRST_BOOT, INSTALLER = "shell", "first-boot", "installer"
 SETUP = [SHELL, FIRST_BOOT, INSTALLER]
@@ -48,20 +50,19 @@ class Node:
     spec: str
     fresh: str
     ret: str
-    back: str = "pop"
-    home: str = "menu"
+    back: str | None = "pop"
+    home: str | None = "menu"
     phase: str | list[str] | None = None
     flow: str | None = None
     step: int | None = None
     event: str | None = None
     back_reason: str | None = None
-    back_exception_if: str | None = None
-    back_exception_reason: str | None = None
     back_hint: str | None = None
     back_inner: str | None = None
     home_else: str | None = None
     home_reason: str | None = None
     home_hint: str | None = None
+    editing: bool = False
     note: str | None = None
     actions: list[Action] = field(default_factory=list)
 
@@ -99,13 +100,18 @@ def toggle(on_hint, off_hint, **kw):
             accept("row:toggle", off_hint, when="toggled-on", **kw)]
 
 
-def text_page_keys():
-    return [press("up-down", "", effect="scroll by line"),
-            press("L2", "Page", effect="previous page"), press("R2", "Page", effect="next page")]
+def text_page_keys(**kw):
+    return [press("up-down", "", effect="scroll by line", **kw),
+            press("L2", "Page", effect="previous page", **kw), press("R2", "Page", effect="next page", **kw)]
 
 
-def letter_jump():
-    return [press("L2", "", effect="previous letter"), press("R2", "", effect="next letter")]
+def letter_jump(**kw):
+    return [press("L2", "", effect="previous letter", **kw), press("R2", "", effect="next letter", **kw)]
+
+
+def language_jump():
+    """The language list jumps by letter only when it is longer than one screen."""
+    return letter_jump(when="long-list")
 
 
 EVENTS = [
@@ -134,12 +140,19 @@ EVENTS = [
                 effect="during play, deferred to the next time home or the HOME menu appears"),
 ]
 
+FIRST_BOOT_RESUMED = ["Controller", "Date and time", "Interface size", "Your games"]
+
 BOOT = [
     screen("Boot", "boot", "lifecycle.md#boot", "none", "none", back="none", home="none", phase="boot",
            event="power on or restart",
            back_reason="No shell is on screen; presses are not queued.",
            home_reason="No shell is on screen to draw the HOME menu.",
            actions=[event("first-screen-ready", ROOT), event("no-first-boot-record", "First boot: Language"),
+                    event("first-boot-after-usb-install", "First boot: Controller",
+                          effect="the installer chose the language"),
+                    *(event("first-boot-incomplete", f"First boot: {step}",
+                            effect="resume at the first step not completed")
+                      for step in FIRST_BOOT_RESUMED),
                     event("removable-boot", "Installer: Language"), event("restart-limit", "Failure"),
                     event("no-session", "No session")]),
     screen("No session", "plymouth", "lifecycle.md#unrecoverable-failure", "none", "none", back="none", home="none",
@@ -172,7 +185,7 @@ LAUNCH_FAILED = event("game-failed", "pop", effect="return to the screen that la
 HOME = [
     screen(ROOT, "T1", "experience.md#home", ret="opener", back="none",
            back_reason="The root of the stack: nothing to go back to. Boundary feedback plays.",
-           back_inner="From the system row, B moves focus to the recent row.",
+           back_inner="From the system row, B moves focus to the recent row, with the hint Back.",
            actions=[*GAME_ACTIONS,
                     accept("tile:Library", "Open", "Home Library"),
                     accept("button:Library", "Open", "Home Library"),
@@ -211,7 +224,7 @@ HOME = [
     dialog("Confirm (close)", "experience.md#close-a-game",
            accept("button:Close", "Close", "menu-underlay-or-home", effect="stop the game"),
            home="close-all", home_else="menu"),
-    screen("Launching", None, "experience.md#start-a-game", "fixed:launched-tile", "none", back="none",
+    screen("Launching", None, "experience.md#start-a-game", "fixed:launched-tile", "fresh", back="none",
            home="deferred",
            back_reason="A stray press must not cancel a quick launch, which takes under a second.",
            home_reason="HOME acts once the game maps or the launch ends.",
@@ -224,10 +237,10 @@ HOME = [
            actions=[event("game-mapped", PLAYING, clears_stack=True), LAUNCH_FAILED]),
     screen(PLAYING, "none", "experience.md#states-and-transitions", "none", "fresh", back="none",
            back_reason="The game receives B.",
-           actions=[event("game-exited", ROOT, effect="notice")]),
+           actions=[event("game-exited", ROOT, clears_stack=True, effect="notice")]),
     layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:resume-or-volume", "opener", home="close",
           phase=SETUP, back_hint="Close",
-          actions=[accept("entry:Resume", "Choose", PLAYING, when="game-open"),
+          actions=[accept("entry:Resume", "Choose", PLAYING, when="game-open", closes_layers=True),
                    accept("entry:Home", "Choose", ROOT, when="not first-boot, not installer, not home-recent",
                           clears_stack=True, effect="clear the stack to Home; an open game stays suspended"),
                    accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
@@ -243,14 +256,14 @@ HOME = [
           actions=[accept("row:Sleep", "Choose", "Asleep", when="sleep-available", closes_layers=True),
                    accept("row:Restart", "Choose", "Shutting down"),
                    accept("row:Power off", "Choose", "Shutting down")]),
-    screen("Asleep", "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none",
+    screen("Asleep", "none", "lifecycle.md#sleep-and-wake", "none", "fresh", back="none", home="none",
            event="power key, Sleep in the power menu or the critical battery dialog, the countdown or the sleep timer",
            back_reason="Any input wakes the console and is swallowed.",
            home_reason="Any input wakes the console and is swallowed.",
            actions=[event("wake", "pop",
                           effect="show the screen that was there; over a paused game, the HOME menu with Resume "
                                  "focused; after a launch that sleep stopped, the screen that launched it, tile focused")]),
-    screen("Idle", "none", "lifecycle.md#idle", "none", "none", back="none", home="none", phase=SETUP, event="idle",
+    screen("Idle", "none", "lifecycle.md#idle", "none", "fresh", back="none", home="none", phase=SETUP, event="idle",
            back_reason="Any input restores the screen and is swallowed.",
            home_reason="Any input restores the screen and is swallowed.",
            actions=[event("input", "pop", effect="show the screen that was there"),
@@ -274,9 +287,10 @@ def page(id, spec, *actions, template="T3", fresh="first", ret="stable-id", **kw
     return screen(id, template, spec, fresh, ret, actions=list(actions), **kw)
 
 
-def single_choice(id, spec, on, effect):
+def single_choice(id, spec, on, effect, *actions):
     """A single-choice page: it opens and returns on the current value; A applies it and returns."""
-    return page(id, spec, accept(on, "Choose", "pop", effect=effect), fresh="current-value", ret="current-value")
+    return page(id, spec, accept(on, "Choose", "pop", effect=effect), *actions,
+                fresh="current-value", ret="current-value")
 
 
 SETTINGS = [
@@ -319,17 +333,18 @@ SETTINGS = [
     page("Storage games", "content.md#storage", accept("row:game", "Choose", "Remove game"), ret="opener"),
     page("Storage saves", "content.md#storage", accept("row:save", "Choose", "Delete save"), ret="opener"),
     dialog("Delete save", "content.md#storage", accept("button:Delete", "Delete", "pop", effect="delete the save")),
-    single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language"),
+    single_choice("Language page", "content.md#language-and-region", "row:language", "apply the language",
+                  *language_jump()),
     page("Time zone: regions", "content.md#language-and-region",
          accept("row:region", "Choose", "Time zone: cities"), fresh="current-value", ret="opener"),
     page("Time zone: cities", "content.md#language-and-region",
          accept("row:city", "Choose", "pop-to:Settings",
                 effect="apply the zone; the region list closes too and the Time zone row is focused"),
-         fresh="current-value", ret="current-value"),
+         *letter_jump(), fresh="current-value", ret="current-value"),
     page("Date and time page", "content.md#language-and-region",
          accept("row:field", "Edit", "Editing (date/time field)")),
-    layer("Editing (date/time field)", None, "lifecycle.md#first-boot", ret="none", phase=[SHELL, FIRST_BOOT],
-          back_hint="Cancel",
+    layer("Editing (date/time field)", None, "lifecycle.md#first-boot", ret="none", home="replace",
+          phase=[SHELL, FIRST_BOOT], back_hint="Cancel", editing=True,
           back_inner="B restores the value from before editing, then closes.",
           actions=[press("up-down", "Adjust", effect="change the edited field, with navigation repeat"),
                    press("left-right", "", effect="move to the previous or next field"),
@@ -384,7 +399,7 @@ IMPORT = [
                  event("stop-confirmed", "Import: Done"), event("copy-done", "Import: Done"),
                  event("drive-removed", "Import: Drive removed"), event("storage-full", "Import: Storage full"),
                  step=2),
-    import_state("Done", GO_TO_LIBRARY, step=3, ret="stable-id"),
+    import_state("Done", GO_TO_LIBRARY, *text_page_keys(when="long-list"), step=3, ret="stable-id"),
     import_state("Drive removed", GO_TO_LIBRARY,
                  event("drive-present", "Import: Choose",
                        effect="the drive is read again; the games imported are marked Already on the console"),
@@ -393,8 +408,8 @@ IMPORT = [
                  fresh="first"),
     dialog("Stop importing", "content.md#import",
            accept("button:Stop", "Stop", "pop", effect="discard the game being copied; the import shows Done")),
-    screen("Storage games (import)", "T4", "content.md#storage", ret="opener",
-           actions=[accept("row:game", "Choose", "Remove game")]),
+    Node("Storage games (import)", "step", "T4", "content.md#storage", "first", "opener", flow="Import",
+         actions=[accept("row:game", "Choose", "Remove game"), DRIVE_REMOVED]),
     screen("Import help", "T4", "content.md#import-help", "none", "fresh", phase=[SHELL, FIRST_BOOT]),
 ]
 
@@ -406,16 +421,13 @@ def first_boot_step(name, step, fresh, ret, *actions, back="previous-step", **kw
 
 FIRST_BOOT_FLOW = [
     first_boot_step("Language", 1, "current-value", "current-value",
-                    accept("row:language", "Choose", "First boot: Controller"),
+                    accept("row:language", "Choose", "First boot: Controller"), *language_jump(),
                     back="none", back_reason="The root of the flow: no previous step exists."),
     first_boot_step("Controller", 2, "first", "opener",
-                    accept("row:controller", "Responds", when="not controller-confirmed",
+                    accept("row:controller", "Responds", when="not focused-row-confirmed",
                            effect="the row of the controller that pressed A shows Responds"),
-                    accept("row:controller", "Choose", "First boot: Date and time", when="controller-confirmed"),
-                    back_exception_if="first shown step",
-                    back_exception_reason="Language is skipped after a USB install, so this step is the first shown "
-                                          "and has no previous step."),
-    first_boot_step("Date and time", 3, "first", "opener",
+                    accept("row:controller", "Choose", "First boot: Date and time", when="focused-row-confirmed")),
+    first_boot_step("Date and time", 3, "first", "stable-id",
                     accept("row:Time zone", "Choose", "First boot: Time zone"),
                     accept("row:field", "Edit", "Editing (date/time field)"),
                     press("left-right", "Adjust", on="row:Time format", effect="cycle 24-hour, 12-hour"),
@@ -424,6 +436,7 @@ FIRST_BOOT_FLOW = [
                     accept("row:region", "Choose", effect="show the region's cities, the current one focused"),
                     accept("row:city", "Choose", "previous-step",
                            effect="apply the zone; Date and time shows with the Time zone row focused"),
+                    *letter_jump(on="row:city"),
                     back_inner="From the city list, B returns to the region list with the region focused."),
     first_boot_step("Interface size", 4, "current-value", "current-value",
                     accept("row:size", "Choose", "First boot: Your games", effect="apply the size")),
@@ -446,6 +459,7 @@ INSTALLER_FLOW = [
     installer_step("Language", 1, "current-value", "current-value",
                    accept("row:language", "Choose", "Installer: Choose", when="not no-internal-drive"),
                    accept("row:language", "Choose", "Installer: No drive", when="no-internal-drive"),
+                   *language_jump(),
                    back="none", back_reason="The root of the flow: no previous step exists."),
     installer_step("Choose", 2, "first", "opener",
                    accept("button:Install", "Install", "Installer: Confirm", when="not battery-low"),
@@ -487,25 +501,26 @@ UPDATE_FLOW = [
 ]
 
 
-def overlay(id, template, spec, event_name, closing_event, effect, **kw):
-    """A layer without input, opened by a system event and closed by another."""
-    return layer(id, template, spec, "none", "none", back="none", home="none", phase=SETUP, event=event_name,
-                 actions=[event(closing_event, "pop", effect=effect)], **kw)
+def overlay(id, template, spec, event_name, withdrawing_event, effect, phase=None):
+    """An overlay: opened by a system event, withdrawn by another, never on the stack and taking no input."""
+    return Node(id, "overlay", template, spec, "none", "none", back=None, home=None, phase=phase, event=event_name,
+                actions=[event(withdrawing_event, effect=effect)])
 
 
 SYSTEM_LAYERS = [
-    overlay("No-controller state", "layer", "feedback.md#no-controller", "no-controller", "controller-connected",
-            "over a game, the HOME menu stays with Resume focused",
-            back_reason="It closes by itself when a controller or a keyboard connects.",
-            home_reason="No input device exists to press HOME."),
-    overlay("Notice", "layer", "feedback.md#notice-rules", "notice", "notice-timeout", "the notice fades out",
-            back_reason="Notices take no input.", home_reason="Notices take no input."),
+    layer("No-controller state", "layer", "feedback.md#no-controller", "none", "fresh", back="none", home="none",
+          phase=SETUP, event="no-controller",
+          back_reason="It closes by itself when a controller or a keyboard connects.",
+          home_reason="No input device exists to press HOME.",
+          actions=[event("controller-connected", "pop", effect="over a game, the HOME menu stays with Resume focused")]),
+    overlay("Notice", "layer", "feedback.md#notice-rules", "notice", "notice-timeout", "the notice fades out", SETUP),
     overlay("Level indicator", "layer", "feedback.md#level-indicator", "level-key", "level-timeout",
-            "fades out 1.5 s after the last change",
-            back_reason="The indicator takes no input.", home_reason="The indicator takes no input."),
+            "fades out 1.5 s after the last change", SETUP),
     layer("Controller lost", "T6", "feedback.md#controller-lost-during-a-game", home="close-all",
           event="controller-lost",
           actions=[accept("button:Continue without it", "Continue without it", PLAYING, closes_layers=True),
+                   event("no-controller", "No-controller state",
+                         effect="no gamepad and no keyboard remain: the no-controller state replaces the dialog"),
                    event("controller-reconnected", "pop", effect="the HOME menu stays with Resume focused; notice")]),
     layer("Battery critical", "T6", "feedback.md#critical-battery", "safe-choice", home="close-all", home_else="menu",
           phase=SETUP, event="battery-critical", back_hint="Close",
@@ -527,9 +542,8 @@ SYSTEM_LAYERS = [
           actions=[accept("button:Keep this display", "Keep this display", "pop"),
                    accept("button:Use the new display", "Use the new display", "pop",
                           effect="make the new output primary")]),
-    screen("Companion", "T7", "multi-screen.md", "none", "none", back="none", home="none", event="secondary-output",
-           back_reason="Secondary outputs take no focus.", home_reason="Secondary outputs take no input.",
-           actions=[event("output-disconnected", "pop", effect="the companion's toplevel is destroyed")]),
+    overlay("Companion", "T7", "multi-screen.md", "secondary-output", "output-disconnected",
+            "the companion's toplevel is destroyed"),
 ]
 
 NODES = [*BOOT, *HOME, *SETTINGS, *IMPORT, *FIRST_BOOT_FLOW, *INSTALLER_FLOW, *UPDATE_FLOW, *SYSTEM_LAYERS]
@@ -568,9 +582,8 @@ def node_lines(n):
         ("id", n.id), ("kind", n.kind), ("template", n.template), ("phase", n.phase), ("flow", n.flow),
         ("step", n.step), ("trigger", "event" if n.event else None), ("event", n.event), ("spec", n.spec),
         ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back), ("back_reason", n.back_reason),
-        ("back_exception_if", n.back_exception_if), ("back_exception_reason", n.back_exception_reason),
         ("back_hint", n.back_hint), ("back_inner", n.back_inner), ("home", n.home), ("home_else", n.home_else),
-        ("home_reason", n.home_reason), ("home_hint", n.home_hint)])
+        ("home_reason", n.home_reason), ("home_hint", n.home_hint), ("editing", n.editing)])
     for a in n.actions:
         lines += action_lines(a)
     return lines
@@ -578,8 +591,8 @@ def node_lines(n):
 
 def render():
     meta = table("[meta]", [
-        ("version", 3), ("root", ROOT), ("start", START), ("home_menu", HOME_MENU), ("playing", PLAYING),
-        ("writes", WRITES),
+        ("version", VERSION), ("root", ROOT), ("start", START), ("home_menu", HOME_MENU), ("playing", PLAYING),
+        ("home_hint_node", next(n.id for n in NODES if n.home_hint)), ("writes", WRITES),
         ("back_exceptions", [n.id for n in NODES if n.back == "none"]),
         ("home_exceptions", [n.id for n in NODES if n.home in ("none", "deferred")])])
     blocks = [HEADER + [""] + meta]
@@ -591,9 +604,10 @@ def render():
 
 
 def main():
-    if len(sys.argv) != 2:
-        sys.exit("usage: gen.py <output.toml>")
-    with open(sys.argv[1], "w", encoding="utf-8") as f:
+    parser = argparse.ArgumentParser(description="Generate the navigation graph.")
+    parser.add_argument("output", help="the TOML file to write")
+    args = parser.parse_args()
+    with open(args.output, "w", encoding="utf-8") as f:
         f.write(render())
     print(f"{len(NODES)} nodes, {len(EVENTS)} global events")
 
