@@ -1017,26 +1017,36 @@ fn runs_on(
     Ok(())
 }
 
-/// Waits until the game has settled `count` times and the last time on a
-/// built-in panel or not, as `built_in_panel` says.
-fn wait_settled(
-    game: &harness::Game,
-    count: usize,
-    built_in_panel: bool,
-) -> anyhow::Result<Vec<Settled>> {
+/// Waits until the game has settled `count` times, and returns what it
+/// settled.
+fn wait_settled(game: &harness::Game, count: usize) -> anyhow::Result<Vec<Settled>> {
     wait_until(
-        || {
-            settled_states(game).is_ok_and(|states| {
-                states.len() >= count
-                    && states
-                        .last()
-                        .is_some_and(|last| last.built_in_panel == built_in_panel)
-            })
-        },
+        || settled_states(game).is_ok_and(|states| states.len() >= count),
         "the game to settle on the display",
     )
     .with_context(|| format!("log:\n{}", game.log()))?;
     settled_states(game)
+}
+
+/// Waits for exactly one more settlement than `before`, on a built-in panel
+/// or not, and checks that no other follows.
+fn wait_one_more_settled(
+    game: &harness::Game,
+    before: usize,
+    built_in_panel: bool,
+) -> anyhow::Result<Vec<Settled>> {
+    wait_settled(game, before + 1)?;
+    thread::sleep(Duration::from_millis(500));
+    let states = settled_states(game)?;
+    ensure!(
+        states.len() == before + 1
+            && states
+                .last()
+                .is_some_and(|last| last.built_in_panel == built_in_panel),
+        "{states:?}; log:\n{}",
+        game.log()
+    );
+    Ok(states)
 }
 
 #[test]
@@ -1045,24 +1055,19 @@ fn a_running_game_follows_the_display_it_is_moved_to_and_settles_again() -> anyh
     let session = Session::start()?;
     let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
     let client = game.connect()?;
-    let first = wait_settled(&game, 1, true)?;
-    ensure!(first.len() == 1, "{first:?}");
+    let first = wait_one_more_settled(&game, 0, true)?;
 
     session.control(&format!("connect {EXTERNAL_SPEC}"))?;
     game.move_to(EXTERNAL)?;
-    let moved = wait_settled(&game, 2, false)?;
+    let moved = wait_one_more_settled(&game, 1, false)?;
     ensure!(moved[0] == first[0], "{moved:?}");
     runs_on(&session, EXTERNAL, external_shows_the_game)?;
     ensure!(client.state()? == "running");
 
     // Back on the built-in panel, which the game knows.
     game.move_to(harness::OUTPUT)?;
-    let back = wait_settled(&game, moved.len() + 1, true)?;
-    ensure!(
-        back.last().map(|s| (&s.screen, s.subpixel.as_str()))
-            == Some((&first[0].screen, first[0].subpixel.as_str())),
-        "{back:?}"
-    );
+    let back = wait_one_more_settled(&game, 2, true)?;
+    ensure!(back[2] == first[0], "{back:?}");
     runs_on(&session, harness::OUTPUT, has_scanlines)?;
     ensure!(client.state()? == "running");
     Ok(())
@@ -1074,18 +1079,20 @@ fn a_game_whose_display_is_unplugged_keeps_running_and_settles_on_the_next() -> 
     let session = Session::start()?;
     let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
     let client = game.connect()?;
+    let first = wait_one_more_settled(&game, 0, true)?;
     session.control(&format!("connect {EXTERNAL_SPEC}"))?;
     game.move_to(EXTERNAL)?;
-    let on_external = wait_settled(&game, 2, false)?;
+    wait_one_more_settled(&game, 1, false)?;
 
     session.control(&format!("disconnect {EXTERNAL}"))?;
     // The compositor places the game on the output that is left; its global
     // goes after a grace period, which the game host handles.
-    let settled = wait_settled(&game, on_external.len() + 1, true)?;
     wait_until(
         || game.log().contains("an output disappeared"),
         "the output's global to be removed",
     )?;
+    let settled = wait_one_more_settled(&game, 2, true)?;
+    ensure!(settled[2] == first[0], "{settled:?}");
     ensure!(client.state()? == "running", "log:\n{}", game.log());
     runs_on(&session, harness::OUTPUT, has_scanlines)?;
     ensure!(

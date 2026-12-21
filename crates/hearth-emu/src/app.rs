@@ -244,24 +244,27 @@ impl App {
 
     /// Acts on what the compositor said.
     fn handle_wayland_events(&mut self) {
+        let mut redraw = false;
         while let Some(event) = self.wayland.events.pop() {
             match event {
                 Event::Size(width, height) => self.host.window.request_size(width, height),
                 Event::Configure(serial) => match self.host.window.configure(serial) {
-                    Ok(()) => self.redraw_when_paused(),
+                    Ok(()) => redraw = true,
                     Err(error) => tracing::error!("cannot resize the game: {error:#}"),
                 },
-                Event::ScreenChanged(_) => match self.placement {
+                Event::ScreenChanged => match self.placement {
                     Placement::Waiting { .. } => self.entered = true,
-                    // Drawn on the new screen with the next frame; a paused
-                    // game has none coming.
-                    Placement::Placed => self.redraw_when_paused(),
+                    // Drawn on the new screen with the next frame.
+                    Placement::Placed => redraw = true,
                 },
                 Event::FrameDone => {
                     self.callback_pending = false;
                     self.display_frame();
                 }
             }
+        }
+        if redraw {
+            self.redraw_when_paused();
         }
     }
 
@@ -338,7 +341,6 @@ impl App {
     /// a buffer), then sends what is queued for the compositor.
     pub fn after_dispatch(&mut self) {
         self.dispatch_wayland();
-        // Outside the handling of the events, which holds them taken out.
         if std::mem::take(&mut self.entered) {
             self.placed();
             self.dispatch_wayland();

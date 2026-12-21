@@ -6,7 +6,7 @@
 
 mod outputs;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 
@@ -39,16 +39,14 @@ pub enum Event {
     FrameDone,
     /// The compositor placed the game on an output, or the screen it is shown
     /// on changed: another output, one that went away, or a new geometry of
-    /// it. Carries the screen at that point; [`Events::screen`] has the latest.
-    ScreenChanged(Screen),
+    /// it. [`Events::screen`] has the screen.
+    ScreenChanged,
 }
 
 #[derive(Debug, Default)]
 pub struct Events {
     queue: VecDeque<Event>,
-    outputs: Outputs,
-    /// The bound `wl_output`s, by the registry name that is their user data.
-    proxies: BTreeMap<u32, wl_output::WlOutput>,
+    outputs: Outputs<wl_output::WlOutput>,
 }
 
 impl Events {
@@ -67,9 +65,9 @@ impl Events {
         self.outputs.screen()
     }
 
-    fn screen_changed(&mut self, screen: Option<Screen>) {
-        if let Some(screen) = screen {
-            self.queue.push_back(Event::ScreenChanged(screen));
+    fn screen_changed(&mut self, changed: bool) {
+        if changed {
+            self.queue.push_back(Event::ScreenChanged);
         }
     }
 
@@ -80,27 +78,26 @@ impl Events {
         version: u32,
         handle: &QueueHandle<Events>,
     ) {
-        self.outputs.add(name);
         let output = registry.bind::<wl_output::WlOutput, _, _>(
             name,
             version.min(OUTPUT_VERSION),
             handle,
             name,
         );
-        self.proxies.insert(name, output);
+        self.outputs.add(name, output);
     }
 
     /// Forgets an output that went away, and releases it where the protocol
     /// allows.
     fn remove_output(&mut self, name: u32) {
-        let Some(output) = self.proxies.remove(&name) else {
+        let Some(output) = self.outputs.remove(name) else {
             return;
         };
         if output.version() >= wl_output::REQ_RELEASE_SINCE {
             output.release();
         }
-        let screen = self.outputs.remove(name);
-        self.screen_changed(screen);
+        let changed = self.outputs.changed();
+        self.screen_changed(changed);
     }
 }
 
@@ -194,7 +191,7 @@ impl Display {
                         );
                     }
                     Event::Configure(s) => serial = Some(s),
-                    Event::FrameDone | Event::ScreenChanged(_) => {}
+                    Event::FrameDone | Event::ScreenChanged => {}
                 }
             }
             if let Some(serial) = serial {
@@ -357,7 +354,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Events {
                 tracing::info!("an output appeared");
                 events.bind_output(registry, name, version, handle);
             }
-            wl_registry::Event::GlobalRemove { name } if events.proxies.contains_key(&name) => {
+            wl_registry::Event::GlobalRemove { name } if events.outputs.contains(name) => {
                 tracing::info!("an output disappeared");
                 events.remove_output(name);
             }
@@ -377,18 +374,9 @@ impl Dispatch<wl_surface::WlSurface, ()> for Events {
         _: &Connection,
         _: &QueueHandle<Events>,
     ) {
-        match event {
-            wl_surface::Event::Enter { output } => {
-                let screen = events.outputs.enter(output.data::<u32>().copied());
-                events.screen_changed(Some(screen));
-            }
-            wl_surface::Event::Leave { output } => {
-                let screen = output
-                    .data::<u32>()
-                    .and_then(|name| events.outputs.leave(*name));
-                events.screen_changed(screen);
-            }
-            _ => {}
+        if let wl_surface::Event::Enter { output } = event {
+            let changed = events.outputs.enter(output.data::<u32>().copied());
+            events.screen_changed(changed);
         }
     }
 }
@@ -435,8 +423,8 @@ impl Dispatch<wl_output::WlOutput, u32> for Events {
             wl_output::Event::Name { name } => output.name = Some(name),
             // The end of a change of the output: what it said applies now.
             wl_output::Event::Done => {
-                let screen = events.outputs.changed();
-                events.screen_changed(screen);
+                let changed = events.outputs.changed();
+                events.screen_changed(changed);
             }
             _ => {}
         }
