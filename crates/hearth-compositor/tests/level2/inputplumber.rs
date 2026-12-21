@@ -1,7 +1,7 @@
 //! A private system bus and a fake InputPlumber serving it.
 //!
 //! The fake implements the part of InputPlumber's D-Bus API the compositor
-//! uses (ADR 0011, 0019): its bus name, an object manager, composite devices
+//! uses (ADR 0011, 0020): its bus name, an object manager, composite devices
 //! with a writable `InterceptMode`, and D-Bus targets emitting `InputEvent`.
 //! The manager has a writable `GamepadOrder`, which lists the composite
 //! devices in the order they were plugged and which a write replaces, and

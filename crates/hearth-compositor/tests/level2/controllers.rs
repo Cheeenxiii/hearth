@@ -1,4 +1,4 @@
-//! Controllers in the shell protocol (ADR 0019): the list and the player
+//! Controllers in the shell protocol (ADR 0020): the list and the player
 //! numbers, the order games see, the controller last used and the raw input
 //! of one controller, against the fake InputPlumber.
 

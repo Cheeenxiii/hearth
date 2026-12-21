@@ -1,5 +1,5 @@
 //! What udev knows of a controller through the source devices of its
-//! InputPlumber composite device (ADR 0012, 0019).
+//! InputPlumber composite device (ADR 0012, 0020).
 //!
 //! The image's udev hwdb entries set `HEARTH_BUTTON_LABELS` on the devices
 //! of controllers whose labels are known. A composite device takes the value
