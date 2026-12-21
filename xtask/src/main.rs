@@ -1,6 +1,7 @@
 //! Developer tasks for the Hearth repository, run as `cargo xtask <command>`.
 
 mod image;
+mod test_rom;
 mod vm;
 
 use std::io;
@@ -21,6 +22,8 @@ struct Cli {
 enum Task {
     /// Build the bootable disk image with mkosi.
     Image(image::Args),
+    /// Build the Game Boy Advance test ROM.
+    TestRom(test_rom::Args),
     /// Boot the disk image in QEMU and check that a scenario passes.
     Vm(vm::Args),
 }
@@ -29,6 +32,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Task::Image(args) => image::run(&args),
+        Task::TestRom(args) => test_rom::run(&args),
         Task::Vm(args) => vm::run(&args),
     };
     match result {
