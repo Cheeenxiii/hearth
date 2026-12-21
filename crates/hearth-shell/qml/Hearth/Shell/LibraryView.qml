@@ -86,6 +86,7 @@ Item {
             required property int index
             required property string name
             required property int hue
+            required property url cover
             readonly property bool focused: index === root.shell.libraryFocus
 
             width: root.cellWidth
@@ -97,6 +98,7 @@ Item {
                 metrics: root.metrics
                 name: cell.name
                 hue: cell.hue
+                cover: cell.cover
                 paused: cell.index === root.shell.suspendedGame
                 spinner: cell.index === root.shell.spinnerGame
                 focused: cell.focused
@@ -115,23 +117,28 @@ Item {
         }
     }
 
+    // Empty: text only. The button to the help page on preparing a drive
+    // comes with that page.
     Column {
         anchors.centerIn: parent
         visible: root.shell.rowCount() === 0
         spacing: root.metrics.space4
-
-        Icon {
-            anchors.horizontalCenter: parent.horizontalCenter
-            size: root.metrics.systemButton
-            source: "qrc:/assets/material-symbols/usb.svg"
-            color: Tokens.textSecondary
-        }
 
         UiText {
             anchors.horizontalCenter: parent.horizontalCenter
             metrics: root.metrics
             textStyle: UiText.Title
             text: qsTr("No games yet")
+        }
+
+        UiText {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(implicitWidth, root.metrics.readingWidth)
+            metrics: root.metrics
+            color: Tokens.textSecondary
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: qsTr("Copy your games onto a USB drive, then plug it into the console.")
         }
     }
 

@@ -83,10 +83,10 @@ Item {
                 GameTile {
                     width: metrics.dialogArt
                     height: metrics.dialogArt
-                    radius: metrics.radiusMedium
                     metrics: metrics
                     name: root.gameName
                     hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
+                    cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
                     showsTitle: false
                 }
 
@@ -115,7 +115,7 @@ Item {
                     id: date
 
                     function today() {
-                        return new Date().toLocaleDateString(Qt.locale(), "dddd d MMMM");
+                        return new Date().toLocaleDateString(Qt.locale(), Locale.LongFormat);
                     }
 
                     metrics: metrics

@@ -8,7 +8,7 @@ Icon {
     required property Metrics metrics
 
     size: metrics.iconSize
-    source: "qrc:/assets/material-symbols/progress_activity.svg"
+    name: "progress_activity"
     color: Tokens.textSecondary
 
     RotationAnimation on rotation {

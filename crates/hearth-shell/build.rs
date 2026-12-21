@@ -9,7 +9,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use cxx_qt_build::{CxxQtBuilder, QResource, QResources, QmlFile, QmlModule};
+use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
@@ -34,14 +34,6 @@ const QML_FILES: [&str; 19] = [
     "qml/Hearth/Shell/Spinner.qml",
     "qml/Hearth/Shell/Icon.qml",
     "qml/Hearth/Shell/UiText.qml",
-];
-
-/// Vendored icons, served as `qrc:/<path in the crate>`.
-const ICONS: [&str; 4] = [
-    "assets/material-symbols/grid_view.svg",
-    "assets/material-symbols/progress_activity.svg",
-    "assets/material-symbols/usb.svg",
-    "assets/material-symbols/warning.svg",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -88,10 +80,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let module = QmlModule::new("Hearth.Shell")
         .depend("QtQuick")
         .depend("Hearth.Design")
+        .depend("QtQuick.Shapes")
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
         .qml_files(QML_FILES);
-    // A resource's path is its prefix followed by its path in the crate.
-    let resources = QResources::new().resource(QResource::new().prefix("/").files(ICONS));
     let builder = CxxQtBuilder::new_qml_module(module)
         .qt_module("Quick")
         .qt_module("WaylandClient")
@@ -99,11 +90,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             "src/bridge/input.rs",
             "src/bridge/controller.rs",
             "src/bridge/host.rs",
+            "src/bridge/icons.rs",
         ])
         .cpp_file("cpp/shell_host.h")
         .cpp_file("cpp/shell_host.cpp")
-        .cpp_file(generated.join("qwayland-hearth-shell-v1.cpp"))
-        .qrc_resources(resources);
+        .cpp_file(generated.join("qwayland-hearth-shell-v1.cpp"));
     // SAFETY: only include directories are added; cxx-qt's own settings are
     // left as they are.
     #[allow(unsafe_code)]
@@ -118,7 +109,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed={PROTOCOL}");
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=qml");
-    println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-env-changed=QMAKE");
     Ok(())
 }

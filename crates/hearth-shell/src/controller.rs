@@ -38,6 +38,8 @@ const ROLES: [&str; 3] = ["name", "hue", "cover"];
 
 pub struct ShellControllerRust {
     shell: Shell,
+    /// What the properties show, as last published.
+    view: View,
     commands: Sender<Command>,
     /// Presentation only, so not part of the state machine.
     button_labels: ffi::ButtonLabels,
@@ -67,6 +69,7 @@ impl ShellController {
     pub fn create(shell: Shell, commands: Sender<Command>) -> UniquePtr<Self> {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
+                view: View::of(&shell),
                 shell,
                 commands,
                 button_labels: ffi::ButtonLabels::Position,
@@ -77,10 +80,10 @@ impl ShellController {
     /// Feeds one input, at `now_ms`, to the state machine, publishes what
     /// changed and runs the effects in order.
     pub fn handle(mut self: Pin<&mut Self>, now_ms: u64, input: Input) {
-        let before = View::of(&self.shell);
         let effects = self.as_mut().rust_mut().shell.handle(now_ms, input);
-        let after = View::of(&self.shell);
-        self.as_mut().publish(&before, &after);
+        let view = View::of(&self.shell);
+        let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
+        self.as_mut().publish(&before);
         for effect in effects {
             self.as_mut().run(effect);
         }
@@ -92,7 +95,9 @@ impl ShellController {
         self.handle(input::now_ms(), input);
     }
 
-    fn publish(mut self: Pin<&mut Self>, before: &View, after: &View) {
+    /// Notifies the properties that differ from `before`.
+    fn publish(mut self: Pin<&mut Self>, before: &View) {
+        let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
         let changes: [(bool, Notify); 19] = [
             (before.screen != after.screen, Self::screen_changed),
@@ -293,27 +298,27 @@ impl ShellController {
     }
 
     pub(crate) fn screen(&self) -> ffi::Screen {
-        View::of(&self.shell).screen
+        self.view.screen
     }
 
     pub(crate) fn library_open(&self) -> bool {
-        View::of(&self.shell).library_open
+        self.view.library_open
     }
 
     pub(crate) fn recent_games(&self) -> QList<i32> {
         let mut games = QList::default();
-        for &game in &View::of(&self.shell).recent_games {
+        for &game in &self.view.recent_games {
             games.append(game);
         }
         games
     }
 
     pub(crate) fn recent_focus(&self) -> i32 {
-        View::of(&self.shell).recent_focus
+        self.view.recent_focus
     }
 
     pub(crate) fn system_row_focused(&self) -> bool {
-        View::of(&self.shell).system_row_focused
+        self.view.system_row_focused
     }
 
     pub(crate) fn system_buttons(&self) -> QList<i32> {
@@ -325,64 +330,64 @@ impl ShellController {
     }
 
     pub(crate) fn system_focus(&self) -> i32 {
-        View::of(&self.shell).system_focus
+        self.view.system_focus
     }
 
     pub(crate) fn library_focus(&self) -> i32 {
-        View::of(&self.shell).library_focus
+        self.view.library_focus
     }
 
     pub(crate) fn suspended_game(&self) -> i32 {
-        View::of(&self.shell).suspended_game
+        self.view.suspended_game
     }
 
     pub(crate) fn session_game(&self) -> i32 {
-        View::of(&self.shell).session_game
+        self.view.session_game
     }
 
     pub(crate) fn spinner_game(&self) -> i32 {
-        View::of(&self.shell).spinner_game
+        self.view.spinner_game
     }
 
     pub(crate) fn home_dialog(&self) -> ffi::Dialog {
-        View::of(&self.shell).home_dialog
+        self.view.home_dialog
     }
 
     pub(crate) fn home_dialog_focus(&self) -> i32 {
-        View::of(&self.shell).home_dialog_focus
+        self.view.home_dialog_focus
     }
 
     pub(crate) fn menu_dialog(&self) -> ffi::Dialog {
-        View::of(&self.shell).menu_dialog
+        self.view.menu_dialog
     }
 
     pub(crate) fn menu_dialog_focus(&self) -> i32 {
-        View::of(&self.shell).menu_dialog_focus
+        self.view.menu_dialog_focus
     }
 
     pub(crate) fn dialog_target(&self) -> i32 {
-        View::of(&self.shell).dialog_target
+        self.view.dialog_target
     }
 
     pub(crate) fn menu_over_game(&self) -> bool {
-        View::of(&self.shell).menu_over_game
+        self.view.menu_over_game
     }
 
     pub(crate) fn menu_entries(&self) -> QList<i32> {
         let mut entries = QList::default();
-        for entry in View::of(&self.shell).menu_entries {
+        for &entry in &self.view.menu_entries {
             entries.append(entry.repr);
         }
         entries
     }
 
     pub(crate) fn menu_focus(&self) -> i32 {
-        View::of(&self.shell).menu_focus
+        self.view.menu_focus
     }
 
     pub(crate) fn notices(&self) -> QList<QVariant> {
         let mut notices = QList::default();
-        for &(kind, game) in &View::of(&self.shell).notices {
+        for &(kind, game) in &self.view.notices {
             let mut notice = QMap::<QMapPair_QString_QVariant>::default();
             notice.insert(QString::from("kind"), QVariant::from(&kind.repr));
             notice.insert(QString::from("game"), QVariant::from(&game));
@@ -420,7 +425,7 @@ impl ShellController {
     }
 }
 
-/// What the properties show, derived from the state on demand.
+/// What the properties show, derived from the state after each input.
 #[derive(Clone, PartialEq)]
 struct View {
     screen: ffi::Screen,

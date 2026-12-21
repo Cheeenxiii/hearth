@@ -68,6 +68,7 @@ Item {
                     metrics: root.metrics
                     name: root.gameName
                     hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
+                    cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
                     showsTitle: false
                 }
 

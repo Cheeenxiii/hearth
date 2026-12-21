@@ -69,9 +69,9 @@ Item {
     ListView {
         id: list
 
-        readonly property real left: root.panelOpen ? metrics.overlayPanelWidth : 0
+        readonly property real start: root.panelOpen ? metrics.overlayPanelWidth : 0
 
-        x: left + (root.width - left - width) / 2
+        x: start + (root.width - start - width) / 2
         y: metrics.marginTop
         width: metrics.noticeMaxWidth
         height: root.height - y
@@ -156,7 +156,7 @@ Item {
 
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
-                        source: "qrc:/assets/material-symbols/warning.svg"
+                        name: "warning"
                         color: Tokens.danger
                     }
 

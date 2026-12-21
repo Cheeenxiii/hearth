@@ -7,7 +7,7 @@ Rectangle {
     id: root
 
     required property Metrics metrics
-    required property url icon
+    required property string icon
     required property string label
     property bool focused: false
 
@@ -19,7 +19,7 @@ Rectangle {
     Icon {
         anchors.centerIn: parent
         size: root.metrics.iconSize
-        source: root.icon
+        name: root.icon
         color: root.focused ? Tokens.textOnFocus : Tokens.textPrimary
     }
 

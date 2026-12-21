@@ -169,8 +169,11 @@ bool ShellHost::bind()
     if (!m_protocol->bindGlobal()) {
         return false;
     }
-    // Display effects are queued: the controller is never re-entered while
-    // it emits, and they still run in the order it emitted them.
+    // Display effects are queued, so the protocol requests and window
+    // changes run after the controller has handled its input, in the order
+    // it emitted them. Property notifications, noticesChanged included, are
+    // direct: their receivers only read the view the controller published
+    // before notifying.
     connect(&m_controller, &ShellController::homeRequested, this,
             [this] { m_protocol->show_home(); }, Qt::QueuedConnection);
     connect(&m_controller, &ShellController::gameRequested, this,
