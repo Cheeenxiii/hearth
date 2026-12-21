@@ -2,9 +2,10 @@
 //! headless backend, captured at the output sizes the design targets, with
 //! geometric checks of home on the captures.
 //!
-//! For each size, a fresh compositor drives one virtual output and a fresh
-//! shell runs on it, against a library imported by `hearth-library` and two
-//! controllers of a fake InputPlumber on a private system bus, through
+//! For each library (no game, 3 games, and more than the recent row holds)
+//! and each size, a fresh compositor drives one virtual output and a fresh
+//! shell runs on it, against the library imported by `hearth-library` and
+//! two controllers of a fake InputPlumber on a private system bus, through
 //! which the buttons are pressed. The shell connects to the systemd user
 //! manager of the session bus, as it does in the image: the session bus
 //! must have one. It also gets a notification socket, on which it must
@@ -28,7 +29,7 @@ use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 
-use crate::shell_screens::layout::{Frame, Home};
+use crate::shell_screens::layout::{Frame, Home, ROW_SLOTS};
 use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
@@ -40,8 +41,9 @@ const SOCKET_NAME: &str = "wayland-hearth";
 const LOCALE: &str = "en_GB.UTF-8";
 /// Engine manifest of the fixture's games.
 const ENGINE: &str = "cores/mgba/engine.toml";
-/// Games in the recent row; the Library tile follows them.
-const RECENT_GAMES: usize = 11;
+/// The libraries captured, by their number of games: empty slots only, a
+/// few games then empty slots, and the Library tile.
+const LIBRARIES: [usize; 3] = [0, 3, fixture::TITLES.len()];
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(200);
@@ -79,10 +81,7 @@ pub fn run(args: &Args) -> Result<()> {
     recreate_dir(&out)?;
 
     let work = tempfile::tempdir()?;
-    let data = work.path().join("data");
-    let catalog = work.path().join("catalog");
     let engines = work.path().join("engines");
-    fixture::create(&data, &catalog)?;
     fs::create_dir_all(&engines)?;
     fs::copy(root.join(ENGINE), engines.join("mgba.toml"))?;
 
@@ -90,25 +89,35 @@ pub fn run(args: &Args) -> Result<()> {
     let mut plumber = FakeInputPlumber::start(&bus)?;
     plumber.add_device()?;
     plumber.add_device()?;
-    let tiles = fixture::PLAYED.min(RECENT_GAMES) + 1;
 
     let mut failures = Vec::new();
-    for (width, height) in SIZES {
-        let name = format!("{width}x{height}");
-        let runtime = work.path().join(format!("run-{name}"));
-        fs::create_dir(&runtime)?;
-        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
-        let session = Session {
-            bin: &bin,
-            runtime: &runtime,
-            out: &out,
-            name: &name,
-            bus: &bus,
-        };
-        let mut found = session
-            .capture_all(&plumber, &data, &catalog, &engines, tiles)
-            .with_context(|| format!("at {name}"))?;
-        failures.extend(found.drain(..).map(|failure| format!("{name}: {failure}")));
+    for games in LIBRARIES {
+        let library = format!("{games}-games");
+        let data = work.path().join(&library).join("data");
+        let catalog = work.path().join(&library).join("catalog");
+        fixture::create(&data, &catalog, games)?;
+        fs::create_dir_all(out.join(&library))?;
+        for (width, height) in SIZES {
+            let size = format!("{width}x{height}");
+            let runtime = work.path().join(format!("run-{library}-{size}"));
+            fs::create_dir(&runtime)?;
+            fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
+            let session = Session {
+                bin: &bin,
+                runtime: &runtime,
+                out: &out.join(&library),
+                name: &size,
+                bus: &bus,
+            };
+            let mut found = session
+                .capture_all(&plumber, &data, &catalog, &engines, games)
+                .with_context(|| format!("{library} at {size}"))?;
+            failures.extend(
+                found
+                    .drain(..)
+                    .map(|failure| format!("{library} at {size}: {failure}")),
+            );
+        }
     }
     println!("captures in {}", out.display());
     if !failures.is_empty() {
@@ -127,16 +136,20 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Captures home, the scrolled recent row, the system row, the library
-    /// and the HOME menu, and returns what the layout checks found.
+    /// Captures home and the recent row scrolled to its end, then, past
+    /// the row's slots, the library and the HOME menu over it; returns what
+    /// the layout checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
         data: &Path,
         catalog: &Path,
         engines: &Path,
-        tiles: usize,
+        games: usize,
     ) -> Result<Vec<String>> {
+        let library_tile = games > ROW_SLOTS;
+        let tiles = ROW_SLOTS + usize::from(library_tile);
+        let in_row = games.min(ROW_SLOTS);
         let (width, height) = self.name.split_once('x').context("size name")?;
         let control = self.runtime.join("control");
         let mut compositor = Guard(
@@ -216,7 +229,8 @@ impl Session<'_> {
         let home = capture("home", &|frame| Home::new(frame).shows_home(frame), "home")?;
         let layout = Home::new(&home);
         failures.extend(layout.check_row(&home, 0, tiles));
-        failures.extend(layout.check_system_label(&home, false));
+        failures.extend(layout.check_slots(&home, 0, tiles, in_row, library_tile));
+        failures.extend(layout.check_system_row_empty(&home));
         failures.extend(layout.check_controllers(&home));
         let mut contract = ServiceContract::default();
         contract.read(&notify, &shell_log)?;
@@ -233,23 +247,18 @@ impl Session<'_> {
             "the recent row scrolled to its last tile",
         )?;
         failures.extend(layout.check_row(&scrolled, tiles - 1, tiles));
+        failures.extend(layout.check_slots(&scrolled, tiles - 1, tiles, in_row, library_tile));
 
-        press(plumber, "ui_down")?;
-        let system = capture(
-            "home-system",
-            &|frame| layout.check_system_label(frame, true).is_empty(),
-            "the label of the focused system button",
-        )?;
-        failures.extend(layout.check_system_label(&system, true));
-
-        press(plumber, "ui_accept")?;
-        capture(
-            "library",
-            &|frame| layout.shows_library(frame),
-            "the library grid",
-        )?;
-        press(plumber, "ui_guide")?;
-        capture("menu", &|frame| layout.shows_menu(frame), "the HOME menu")?;
+        if library_tile {
+            press(plumber, "ui_accept")?;
+            capture(
+                "library",
+                &|frame| layout.shows_library(frame),
+                "the library grid",
+            )?;
+            press(plumber, "ui_guide")?;
+            capture("menu", &|frame| layout.shows_menu(frame), "the HOME menu")?;
+        }
 
         if let Some(status) = shell.0.try_wait()? {
             bail!("the shell exited with {status}; see its log");

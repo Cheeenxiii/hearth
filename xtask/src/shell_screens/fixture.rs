@@ -1,7 +1,7 @@
-//! The player data the shell starts with: a library large enough to fill
-//! the recent row and scroll it, imported and played through
-//! `hearth-library` as the shell's own import and sessions would record
-//! them.
+//! The player data the shell starts with: libraries of a few games, which
+//! leave empty slots in the recent row, and of more games than the row
+//! holds, imported and played through `hearth-library` as the shell's own
+//! import and sessions would record them.
 
 use std::fs;
 use std::path::Path;
@@ -11,9 +11,9 @@ use anyhow::{Context, Result, ensure};
 use hearth_games::SystemId;
 use hearth_library::{ImportEnd, Interrupt, Library};
 
-/// Game titles, as file names on the drive; the first `PLAYED` are played,
-/// the first most recently.
-const TITLES: [&str; 16] = [
+/// Game titles, as file names on the drive; the first `PLAYED` imported are
+/// played, the first most recently.
+pub const TITLES: [&str; 16] = [
     "Glass Lighthouse",
     "Hollow Kettle",
     "Amber Orchard",
@@ -32,44 +32,50 @@ const TITLES: [&str; 16] = [
     "Pebble Run",
 ];
 
-/// More than the recent row holds, so that it is full.
-pub const PLAYED: usize = 12;
+/// Games played, at most: the others are ordered by the date they were
+/// added.
+const PLAYED: usize = 12;
 
-/// Imports the games into the library under `data` and records sessions.
-pub fn create(data: &Path, catalog: &Path) -> Result<()> {
+/// Imports the first `games` of [`TITLES`] into the library under `data`
+/// and records sessions of the first [`PLAYED`] of them.
+pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
+    let titles = TITLES.get(..games).context("more games than titles")?;
     let drive = data.with_file_name("drive");
     fs::create_dir_all(&drive)?;
     fs::create_dir_all(catalog)?;
-    for (index, title) in TITLES.iter().enumerate() {
+    let library = Library::open(&data.join("library"), catalog)
+        .with_context(|| format!("cannot open a library in {}", data.display()))?;
+    if titles.is_empty() {
+        return Ok(());
+    }
+    for (index, title) in titles.iter().enumerate() {
         // Distinct contents: a game's id is the hash of its file.
         fs::write(
             drive.join(format!("{title}.gba")),
             format!("hearth shell screens {index}"),
         )?;
     }
-    let library = Library::open(&data.join("library"), catalog)
-        .with_context(|| format!("cannot open a library in {}", data.display()))?;
     let interrupt = Interrupt::new();
     let contents = library
         .scan(&drive, &[SystemId::Gba], &interrupt, |_| {})?
         .context("the scan was interrupted")?;
     let candidates: Vec<_> = contents.new_games().cloned().collect();
     ensure!(
-        candidates.len() == TITLES.len(),
+        candidates.len() == titles.len(),
         "found {} of {} games on the drive",
         candidates.len(),
-        TITLES.len()
+        titles.len()
     );
     let report = library.import(&candidates, &interrupt, |_| {})?;
     ensure!(
-        report.end == ImportEnd::Completed && report.imported.len() == TITLES.len(),
+        report.end == ImportEnd::Completed && report.imported.len() == titles.len(),
         "imported {} of {} games",
         report.imported.len(),
-        TITLES.len()
+        titles.len()
     );
     let games = library.games()?;
     let now = SystemTime::now();
-    for (rank, title) in TITLES.iter().take(PLAYED).enumerate() {
+    for (rank, title) in titles.iter().take(PLAYED).enumerate() {
         let game = games
             .iter()
             .find(|game| game.title == *title)
