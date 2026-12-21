@@ -65,11 +65,12 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     let listener = UnixListener::bind(Path::new(&runtime_dir).join("game.sock"))?;
     let ignore_pause = options.ignore_pause;
     let pause_received = options.save_dir.join(PAUSE_RECEIVED);
-    let saves = Arc::new(Mutex::new(Saves {
+    let play = Arc::new(Mutex::new(Play {
+        paused: false,
         failure: options.save_error.clone(),
         error: String::new(),
     }));
-    let served = Arc::clone(&saves);
+    let served = Arc::clone(&play);
     thread::spawn(move || serve(listener, ignore_pause, pause_received, served));
 
     // SIGUSR1 stands for the loss of the Wayland connection: exit with status 6.
@@ -87,11 +88,7 @@ pub fn run(options: Options) -> anyhow::Result<()> {
             if signal == SIGTERM {
                 // Best effort, like a real engine: systemd does not require it.
                 sd_notify::notify(&[sd_notify::NotifyState::Stopping]).ok();
-                process::exit(if locked(&saves).error.is_empty() {
-                    0
-                } else {
-                    7
-                });
+                process::exit(if locked(&play).error.is_empty() { 0 } else { 7 });
             }
             process::exit(6);
         }
@@ -176,16 +173,19 @@ fn write_report(options: &Options) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The probe's saves, shared by every control connection. The probe writes its save only
+/// The probe's game state, shared by every control connection: the shell may pause the
+/// game on one connection and read its state on another. The probe writes its save only
 /// on `Pause`, so SIGTERM gives status 7 only once a pause has failed to write it.
-struct Saves {
+struct Play {
+    /// The `State` property: whether the game is paused.
+    paused: bool,
     /// The `SaveError` every save fails with until the game is first resumed.
     failure: Option<String>,
     /// The `SaveError` property.
     error: String,
 }
 
-impl Saves {
+impl Play {
     /// Writes the save; returns whether `SaveError` changed.
     fn write(&mut self) -> bool {
         let error = self.failure.clone().unwrap_or_default();
@@ -203,18 +203,17 @@ fn serve(
     listener: UnixListener,
     ignore_pause: bool,
     pause_received: PathBuf,
-    saves: Arc<Mutex<Saves>>,
+    play: Arc<Mutex<Play>>,
 ) {
     let started = Instant::now();
     let mut connections = Vec::new();
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let game = Game1 {
-            paused: false,
             ignore_pause,
             started,
             pause_received: pause_received.clone(),
-            saves: Arc::clone(&saves),
+            play: Arc::clone(&play),
         };
         let connection = zbus::block_on(
             zbus::connection::Builder::unix_stream(stream)
@@ -231,11 +230,10 @@ fn serve(
 }
 
 struct Game1 {
-    paused: bool,
     ignore_pause: bool,
     started: Instant,
     pause_received: PathBuf,
-    saves: Arc<Mutex<Saves>>,
+    play: Arc<Mutex<Play>>,
 }
 
 #[interface(name = "org.hearth.Game1")]
@@ -249,11 +247,14 @@ impl Game1 {
         if self.ignore_pause {
             std::future::pending::<()>().await
         }
-        let changed = locked(&self.saves).write();
+        let changed = {
+            let mut play = locked(&self.play);
+            play.paused = true;
+            play.write()
+        };
         if changed {
             self.save_error_changed(&emitter).await?;
         }
-        self.paused = true;
         self.state_changed(&emitter).await?;
         self.play_time_changed(&emitter).await?;
         Ok(())
@@ -263,15 +264,22 @@ impl Game1 {
         &mut self,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> zbus::fdo::Result<()> {
-        self.paused = false;
-        locked(&self.saves).failure = None;
+        {
+            let mut play = locked(&self.play);
+            play.paused = false;
+            play.failure = None;
+        }
         self.state_changed(&emitter).await?;
         Ok(())
     }
 
     #[zbus(property)]
     fn state(&self) -> &str {
-        if self.paused { "paused" } else { "running" }
+        if locked(&self.play).paused {
+            "paused"
+        } else {
+            "running"
+        }
     }
 
     #[zbus(property)]
@@ -281,6 +289,6 @@ impl Game1 {
 
     #[zbus(property)]
     fn save_error(&self) -> String {
-        locked(&self.saves).error.clone()
+        locked(&self.play).error.clone()
     }
 }
