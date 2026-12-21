@@ -1,0 +1,126 @@
+//! `cargo xtask cores`: checks and builds the libretro cores of `cores/`
+//! ([ADR 0022](../../../docs/adr/0022-libretro-cores.md)).
+
+mod build;
+mod license;
+mod linked;
+mod recipe;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::Subcommand;
+use hearth_games::{Engine, SystemId};
+
+use crate::repo_root;
+use recipe::Recipe;
+
+#[derive(clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Check every recipe and engine manifest.
+    Check,
+    /// Fetch, build and install the cores.
+    Build(build::Args),
+}
+
+pub fn run(args: &Args) -> Result<()> {
+    let cores = Core::load_all(&repo_root().join("cores"))?;
+    match &args.command {
+        Command::Check => {
+            let annotate = std::env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true");
+            for core in &cores {
+                for file in &core.recipe.unverified {
+                    let message = format!(
+                        "{}: {} is compiled in and its licence is unverified",
+                        core.name,
+                        file.display()
+                    );
+                    if annotate {
+                        println!("::warning file=cores/{}/recipe.toml::{message}", core.name);
+                    } else {
+                        println!("warning: {message}");
+                    }
+                }
+            }
+            println!("{} cores checked", cores.len());
+            Ok(())
+        }
+        Command::Build(args) => build::run(args, &cores),
+    }
+}
+
+/// A core: its directory under `cores/`, its recipe and its engine manifest.
+struct Core {
+    name: String,
+    recipe: Recipe,
+    /// Path and text of `engine.toml`.
+    engine: (PathBuf, String),
+}
+
+impl Core {
+    /// Loads and checks every core of `dir`, sorted by name.
+    fn load_all(dir: &Path) -> Result<Vec<Self>> {
+        let mut names = Vec::new();
+        for entry in
+            fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
+        {
+            let entry = entry.with_context(|| format!("failed to read {}", dir.display()))?;
+            if entry.path().is_dir() {
+                names.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        names.sort();
+        ensure!(!names.is_empty(), "no core in {}", dir.display());
+        names
+            .into_iter()
+            .map(|name| Self::load(dir, &name).with_context(|| format!("core {name}")))
+            .collect()
+    }
+
+    fn load(dir: &Path, name: &str) -> Result<Self> {
+        let directory = dir.join(name);
+        let recipe_path = directory.join("recipe.toml");
+        let recipe = fs::read_to_string(&recipe_path)
+            .with_context(|| format!("failed to read {}", recipe_path.display()))?;
+        let recipe = Recipe::parse(&recipe).with_context(|| recipe_path.display().to_string())?;
+        let engine_path = directory.join("engine.toml");
+        let engine = fs::read_to_string(&engine_path)
+            .with_context(|| format!("failed to read {}", engine_path.display()))?;
+        check_engine(name, &recipe, &engine).with_context(|| engine_path.display().to_string())?;
+        Ok(Self {
+            name: name.to_owned(),
+            recipe,
+            engine: (engine_path, engine),
+        })
+    }
+}
+
+/// Checks that the engine manifest of core `name` parses as the shell reads
+/// it, runs the recipe's systems and loads the core the recipe builds.
+fn check_engine(name: &str, recipe: &Recipe, manifest: &str) -> Result<()> {
+    let engine = Engine::parse(name, manifest)?;
+    let mut expected: Vec<SystemId> = recipe.systems.clone();
+    let mut actual: Vec<SystemId> = engine.systems().to_vec();
+    expected.sort_by_key(|system| system.as_str());
+    actual.sort_by_key(|system| system.as_str());
+    ensure!(
+        expected == actual,
+        "the manifest runs systems {actual:?}, the recipe {expected:?}"
+    );
+    let library = format!("{LIBRARY_DIR}/{name}_libretro.so");
+    let cores = engine.flag_values("--core");
+    if cores != [library.as_str()] {
+        bail!("`--core` must be {library} once, not {cores:?}");
+    }
+    Ok(())
+}
+
+/// Where the image installs the cores.
+const LIBRARY_DIR: &str = "/usr/lib/libretro";

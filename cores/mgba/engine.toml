@@ -1,0 +1,16 @@
+systems = ["gba"]
+exec = [
+    "/usr/bin/hearth-emu",
+    "--core", "/usr/lib/libretro/mgba_libretro.so",
+    "--system", "{system}",
+    "--save-dir", "{save_dir}",
+    "--sharpness", "{sharpness}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    "{content}",
+]
+
+[saves.gba]
+media = ["battery-ram", "command-chip"]
+resume_points = false
