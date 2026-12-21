@@ -6,7 +6,7 @@ file stem is the engine id. The shell never names an engine in code.
 
 ```toml
 systems = ["gba"]
-exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "--system", "{system}", "--save-dir", "{save_dir}", "{content}"]
+exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "--system", "{system}", "--save-dir", "{save_dir}", "--sharpness", "{sharpness}", "--surround", "{surround}", "--fill-screen", "{fill_screen}", "{content}"]
 ```
 
 | Key | Type | Meaning |
@@ -20,6 +20,18 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
 | `{content}` | Absolute path of the game file. |
 | `{system}` | System id, from the table below. |
 | `{save_dir}` | Absolute directory for the game's saves, created by the shell; its content belongs to the engine. |
+| `{sharpness}` | The shell's setting "Sharpness": `sharp` or `soft`. |
+| `{surround}` | The shell's setting "Around the picture": `black` or `blurred`. |
+| `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
+
+The last three are the picture settings
+([ADR 0016](../docs/adr/0016-game-host-draws-around-the-picture.md)): their
+values at launch, so that the engine's first frame already has them. An
+engine that does not take them omits the placeholders. `hearth-emu` takes
+them as `--sharpness`, `--surround` and `--fill-screen`, as in
+`"--sharpness", "{sharpness}", "--surround", "{surround}", "--fill-screen", "{fill_screen}"`.
+A change reaches a running engine through the properties of the same names
+of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)

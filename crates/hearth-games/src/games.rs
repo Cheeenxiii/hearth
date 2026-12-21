@@ -22,7 +22,7 @@ use crate::control::{Game1Proxy, SaveError};
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
 use crate::unit::{ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan};
-use crate::{Engine, Exit, GameId, SystemId};
+use crate::{Engine, Exit, GameId, PictureSettings, SystemId};
 
 /// Time a cooperative engine has to acknowledge `Pause` or `Resume`.
 const COOPERATION_BUDGET: Duration = Duration::from_secs(2);
@@ -73,6 +73,8 @@ pub struct Launch<'a> {
     pub content: &'a Path,
     /// Absolute directory for the game's cartridge saves, which must exist.
     pub save_dir: &'a Path,
+    /// The shell's picture settings, which the engine starts with.
+    pub picture: PictureSettings,
 }
 
 /// A game unit found by [`Games::recover`].
@@ -130,6 +132,7 @@ impl Games {
             game,
             content,
             save_dir,
+            picture,
         } = launch;
         if !engine.systems().contains(&system) {
             return Err(Error::UnsupportedSystem {
@@ -163,7 +166,7 @@ impl Games {
         let properties = UnitPlan {
             unit: &unit,
             program: engine.program(),
-            command: engine.command(system, content, save_dir),
+            command: engine.command(system, content, save_dir, picture),
             game,
             engine: engine.id(),
             content,

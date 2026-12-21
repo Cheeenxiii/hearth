@@ -18,7 +18,7 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 
 use crate::app::App;
 use crate::libretro::{Geometry, PixelFormat};
-use crate::video::{Configured, Window, WindowError};
+use crate::video::{Configured, PictureSettings, Window, WindowError};
 
 /// What the compositor said since the last dispatch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,8 +73,9 @@ impl Display {
         app_id: &str,
         format: PixelFormat,
         geometry: Geometry,
+        settings: PictureSettings,
     ) -> Result<Display, ConnectError> {
-        Display::try_connect(app_id, format, geometry).map_err(|error| match error {
+        Display::try_connect(app_id, format, geometry, settings).map_err(|error| match error {
             WindowError::Gpu(error) => ConnectError::Gpu(error),
             WindowError::Other(error) => ConnectError::Wayland(error),
         })
@@ -84,6 +85,7 @@ impl Display {
         app_id: &str,
         format: PixelFormat,
         geometry: Geometry,
+        settings: PictureSettings,
     ) -> Result<Display, WindowError> {
         let connection = Connection::connect_to_env().context("cannot reach the compositor")?;
         let (globals, mut queue) = registry_queue_init::<Events>(&connection)
@@ -132,7 +134,7 @@ impl Display {
             requested,
             serial,
         };
-        let window = Window::new(&connection, configured, format, geometry)?;
+        let window = Window::new(&connection, configured, format, geometry, settings)?;
         Ok(Display {
             connection,
             queue,

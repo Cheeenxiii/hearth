@@ -1,8 +1,12 @@
 //! The game's window: one fullscreen toplevel drawn with OpenGL ES.
 
 mod egl;
+mod fill;
 pub mod layout;
 mod renderer;
+mod settings;
+
+pub use self::settings::{PictureSettings, Sharpness, Surround};
 
 use anyhow::Context as _;
 use wayland_client::protocol::wl_surface::WlSurface;
@@ -23,6 +27,7 @@ pub struct Window {
     /// Size from the latest toplevel configure; zero lets the window pick.
     requested: (u32, u32),
     size: (u32, u32),
+    settings: PictureSettings,
 }
 
 struct Toplevel {
@@ -66,6 +71,7 @@ impl Window {
         configured: Configured,
         format: PixelFormat,
         geometry: Geometry,
+        settings: PictureSettings,
     ) -> Result<Window, WindowError> {
         let size = window_size(configured.requested, geometry);
         let (width, height) = to_i32(size)?;
@@ -84,6 +90,7 @@ impl Window {
             geometry,
             requested: configured.requested,
             size,
+            settings,
         })
     }
 
@@ -113,21 +120,38 @@ impl Window {
         self.geometry = geometry;
     }
 
+    pub fn settings(&self) -> PictureSettings {
+        self.settings
+    }
+
+    /// Changes how the picture is drawn, from the next frame drawn.
+    pub fn set_settings(&mut self, settings: PictureSettings) {
+        self.settings = settings;
+    }
+
     /// Takes a frame from the core into the GPU.
     pub fn upload(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
         self.renderer.upload(self.gpu.gl(), frame)
     }
 
-    /// Draws the latest frame, asks for the next frame callback, and
-    /// commits.
-    pub fn present<D>(&mut self, queue: &QueueHandle<D>) -> anyhow::Result<()>
+    /// Draws the latest frame and commits it. With `paced`, asks for the
+    /// frame callback that drives the next frame first.
+    pub fn present<D>(&mut self, queue: &QueueHandle<D>, paced: bool) -> anyhow::Result<()>
     where
         D: wayland_client::Dispatch<wayland_client::protocol::wl_callback::WlCallback, ()>
             + 'static,
     {
-        let picture = layout::fit(self.size.0, self.size.1, self.geometry.aspect);
-        self.renderer.draw(self.gpu.gl(), self.size, picture);
-        self.toplevel.surface.frame(queue, ());
+        let (width, height) = self.size;
+        let picture = if self.settings.fill_screen {
+            layout::stretch(width, height)
+        } else {
+            layout::fit(width, height, self.geometry.aspect)
+        };
+        self.renderer
+            .draw(self.gpu.gl(), self.size, picture, self.settings)?;
+        if paced {
+            self.toplevel.surface.frame(queue, ());
+        }
         self.gpu.swap()
     }
 }

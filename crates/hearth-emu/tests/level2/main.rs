@@ -347,3 +347,206 @@ fn losing_the_compositor_writes_the_save_and_exits_with_status_6() -> anyhow::Re
     );
     Ok(())
 }
+
+/// The bar pixels at the left and right edge, near the top and the bottom.
+fn bars(frame: &Frame) -> [[u8; 3]; 4] {
+    [
+        frame.pixel(20, 20),
+        frame.pixel(20, 780),
+        frame.pixel(1260, 20),
+        frame.pixel(1260, 780),
+    ]
+}
+
+/// Whether `frame` shows the blurred fill beside the picture: darker than
+/// the picture, of the colours of the corners it came from.
+fn shows_the_blurred_fill(frame: &Frame) -> bool {
+    let [top_left, bottom_left, top_right, bottom_right] = bars(frame);
+    // 0.4 of the full brightness, with a little rounding.
+    let dark = |p: [u8; 3]| p.iter().all(|&c| c <= 104) && p.iter().any(|&c| c > 20);
+    [top_left, bottom_left, top_right, bottom_right]
+        .into_iter()
+        .all(dark)
+        && top_left[0] > top_left[2] + 20
+        && bottom_left[2] > bottom_left[0] + 20
+        && top_right[1] > top_right[0] + 20
+}
+
+fn fills_the_screen(frame: &Frame) -> bool {
+    frame.pixel(5, 20) == RED
+        && frame.pixel(1275, 20) == GREEN
+        && frame.pixel(5, 700) == BLUE
+        && frame.pixel(1275, 700) == WHITE
+}
+
+fn has_black_bars(frame: &Frame) -> bool {
+    bars(frame) == [BLACK; 4] && shows_the_game(frame)
+}
+
+#[test]
+fn a_blurred_surround_fills_the_bars_with_the_darkened_frame() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with_options(&["--surround", "blurred"])?;
+    let client = game.connect()?;
+    ensure!(client.surround()? == "blurred");
+
+    let frame = session.capture_until(shows_the_game)?;
+    ensure!(
+        shows_the_blurred_fill(&frame),
+        "the bars are {:?}; log:\n{}",
+        bars(&frame),
+        game.log()
+    );
+    // The picture itself is unchanged, with its sharp edges.
+    ensure!(frame.pixel(LEFT, 0) == RED && frame.pixel(LEFT + SCALE * 120, 0) == GREEN);
+    ensure!(source(&frame, 180, 120) == WHITE);
+    Ok(())
+}
+
+#[test]
+fn filling_the_screen_stretches_the_picture_to_the_toplevel() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with_options(&["--fill-screen", "true"])?;
+    let client = game.connect()?;
+    ensure!(client.fill_screen()?);
+
+    let frame = session.capture_until(fills_the_screen)?;
+    ensure!(frame.pixel(1275, 400) != BLACK && frame.pixel(5, 400) != BLACK);
+    Ok(())
+}
+
+/// The frame count of a paused game, once the last frame emulated before
+/// the pause has reached the screen: two captures in a row agree.
+fn settled_frame_count(session: &Session) -> anyhow::Result<u32> {
+    let mut count = frame_count(&session.capture()?);
+    for _ in 0..50 {
+        thread::sleep(Duration::from_millis(100));
+        let next = frame_count(&session.capture()?);
+        if next == count {
+            return Ok(count);
+        }
+        count = next;
+    }
+    anyhow::bail!("the frame count did not settle")
+}
+
+#[test]
+fn a_setting_written_while_running_is_drawn_and_the_game_keeps_its_rate() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch()?;
+    let client = game.connect()?;
+    session.capture_until(has_black_bars)?;
+
+    client.set_surround("blurred")?;
+    ensure!(client.state()? == "running");
+    session.capture_until(shows_the_blurred_fill)?;
+
+    // Captures stall the compositor, so the rate is measured over two
+    // captures a while apart and tolerates a good part of the 60 fps.
+    let start = Instant::now();
+    let first = frame_count(&session.capture()?);
+    thread::sleep(Duration::from_secs(2));
+    let last = frame_count(&session.capture()?);
+    let elapsed = start.elapsed();
+    ensure!(last > first, "the game stalled after the write");
+    let frames = f64::from(last - first);
+    ensure!(
+        frames >= 40.0 * elapsed.as_secs_f64(),
+        "{frames} frames in {elapsed:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn settings_written_while_paused_change_the_paused_picture() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch()?;
+    let client = game.connect()?;
+    session.capture_until(has_black_bars)?;
+    ensure!(client.surround()? == "black" && client.sharpness()? == "sharp");
+    ensure!(!client.fill_screen()?);
+
+    client.pause()?;
+    let frozen = settled_frame_count(&session)?;
+    client.set_surround("blurred")?;
+    ensure!(client.state()? == "paused" && client.surround()? == "blurred");
+    // The compositor takes the committed frame a moment after the write
+    // returned, so the captures wait for it.
+    session.capture_until(shows_the_blurred_fill)?;
+
+    client.set_fill_screen(true)?;
+    session.capture_until(fills_the_screen)?;
+    client.set_fill_screen(false)?;
+    session.capture_until(shows_the_blurred_fill)?;
+    client.set_surround("black")?;
+    session.capture_until(has_black_bars)?;
+    ensure!(
+        frame_count(&session.capture()?) == frozen,
+        "the game ran while paused"
+    );
+
+    // Drawing again did not disturb the pacing: the game runs on, and a
+    // change while it runs is drawn too.
+    client.resume()?;
+    session.capture_until(|f| frame_count(f) > frozen + 30)?;
+    client.set_surround("blurred")?;
+    let after = session.capture_until(shows_the_blurred_fill)?;
+    session.capture_until(|f| frame_count(f) > frame_count(&after) + 30)?;
+    Ok(())
+}
+
+#[test]
+fn soft_filtering_blends_the_edges_of_source_pixels() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch()?;
+    let client = game.connect()?;
+    // Two screen pixels before the edge between the red and green quadrants.
+    let near_edge = |frame: &Frame| frame.pixel(LEFT + SCALE * 120 - 2, 20);
+    let sharp = session.capture_until(shows_the_game)?;
+    ensure!(near_edge(&sharp) == RED, "sharp is {:?}", near_edge(&sharp));
+
+    client.set_sharpness("soft")?;
+    ensure!(client.sharpness()? == "soft");
+    let soft = session.capture_until(|f| near_edge(f)[1] > 20)?;
+    ensure!(
+        near_edge(&soft)[1] > 20,
+        "soft is {:?}; log:\n{}",
+        near_edge(&soft),
+        game.log()
+    );
+    Ok(())
+}
+
+#[test]
+fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch()?;
+    let client = game.connect()?;
+    session.capture_until(has_black_bars)?;
+
+    for refused in [
+        client.set_sharpness("crisp"),
+        client.set_sharpness("Sharp"),
+        client.set_surround("blur"),
+        client.set_surround(""),
+    ] {
+        ensure!(
+            matches!(&refused, Err(zbus::Error::FDO(error))
+                if matches!(**error, zbus::fdo::Error::InvalidArgs(_))),
+            "{refused:?}"
+        );
+    }
+    ensure!(client.sharpness()? == "sharp" && client.surround()? == "black");
+    ensure!(has_black_bars(&session.capture()?));
+
+    client.set_sharpness("sharp")?;
+    client.set_surround("black")?;
+    client.set_fill_screen(false)?;
+    Ok(())
+}

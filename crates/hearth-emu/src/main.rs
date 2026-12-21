@@ -23,7 +23,7 @@ use std::process::ExitCode;
 use anyhow::Context as _;
 use calloop::EventLoop;
 use calloop::signals::{Signal, Signals};
-use clap::Parser;
+use clap::{ArgAction, Parser};
 use sd_notify::NotifyState;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -34,6 +34,7 @@ use crate::control::{Control, State, Status};
 use crate::input::Gamepads;
 use crate::libretro::{Core, CoreLibrary, Environment, Memory};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
+use crate::video::{PictureSettings, Sharpness, Surround};
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
@@ -54,6 +55,18 @@ struct Cli {
     /// Directory of the game's saves, owned by the engine.
     #[arg(long, value_name = "DIR")]
     save_dir: PathBuf,
+
+    /// How the picture is filtered when it is scaled.
+    #[arg(long, value_enum, default_value_t)]
+    sharpness: Sharpness,
+
+    /// What fills the screen around the picture.
+    #[arg(long, value_enum, default_value_t)]
+    surround: Surround,
+
+    /// Stretch the picture to the whole screen.
+    #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
+    fill_screen: bool,
 
     /// The game file.
     content: PathBuf,
@@ -147,18 +160,21 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         Box::new(SettleOrDeadline::new(timing.fps)),
     );
 
-    let display =
-        wayland::Display::connect(&engine, core.pixel_format(), geometry).map_err(|error| {
-            match error {
-                wayland::ConnectError::Wayland(error) => Failure {
-                    status: Exit::WaylandLost.status(),
-                    error,
-                },
-                wayland::ConnectError::Gpu(error) => Failure {
-                    status: Exit::Gpu.status(),
-                    error,
-                },
-            }
+    let picture = PictureSettings {
+        sharpness: cli.sharpness,
+        surround: cli.surround,
+        fill_screen: cli.fill_screen,
+    };
+    let display = wayland::Display::connect(&engine, core.pixel_format(), geometry, picture)
+        .map_err(|error| match error {
+            wayland::ConnectError::Wayland(error) => Failure {
+                status: Exit::WaylandLost.status(),
+                error,
+            },
+            wayland::ConnectError::Gpu(error) => Failure {
+                status: Exit::Gpu.status(),
+                error,
+            },
         })?;
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
     let gamepads = Gamepads::open().status(STATUS_FAILURE)?;
@@ -176,6 +192,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         state: State::Running,
         play_time: std::time::Duration::ZERO,
         save_error: saves.error(),
+        picture,
     };
     let (control, publisher) =
         Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;

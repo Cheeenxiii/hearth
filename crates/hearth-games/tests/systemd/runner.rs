@@ -14,8 +14,8 @@ use std::{env, process};
 use futures_util::future::{self, Either};
 use futures_util::{Stream, StreamExt};
 use hearth_games::{
-    Engine, Error, Exit, Game, GameEvent, GameId, GameState, Games, Launch, PausedSave, Recovered,
-    SaveError, SystemId, Termination, UnitName,
+    Engine, Error, Exit, Game, GameEvent, GameId, GameState, Games, Launch, PausedSave,
+    PictureSettings, Recovered, SaveError, SystemId, Termination, UnitName,
 };
 use zbus::{Connection, proxy};
 
@@ -311,6 +311,7 @@ impl Run {
             game: self.game,
             content: &self.content,
             save_dir: &save_dir,
+            picture: PictureSettings::default(),
         };
         let game = self.games.start(launch).await?;
         self.save_dirs.insert(game.unit().clone(), save_dir);

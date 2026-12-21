@@ -38,6 +38,33 @@ pub fn fit(width: u32, height: u32, aspect: f32) -> Rect {
     }
 }
 
+/// The whole `width` x `height` screen: the picture stretched to it.
+pub fn stretch(width: u32, height: u32) -> Rect {
+    Rect {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    }
+}
+
+/// The part of the picture, as a fraction of its width and height centred
+/// on it, that covers a `screen` of another shape without distortion: the
+/// picture scaled to cover the screen, cropped where it overflows.
+pub fn cover(screen: (u32, u32), picture: Rect) -> (f32, f32) {
+    if screen.0 == 0 || screen.1 == 0 || picture.width == 0 || picture.height == 0 {
+        return (1.0, 1.0);
+    }
+    // Compared as products of integers, so that equal aspects crop nothing.
+    let wide = u64::from(screen.0) * u64::from(picture.height);
+    let tall = u64::from(screen.1) * u64::from(picture.width);
+    if wide > tall {
+        (1.0, (tall as f64 / wide as f64) as f32)
+    } else {
+        ((wide as f64 / tall as f64) as f32, 1.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,5 +113,39 @@ mod tests {
         assert_eq!(fit(0, 800, 1.5).width, 0);
         assert_eq!(fit(1280, 800, 0.0).width, 0);
         assert_eq!(fit(1280, 800, f32::NAN).width, 0);
+    }
+
+    #[test]
+    fn stretching_takes_the_whole_screen() {
+        assert_eq!(
+            stretch(1280, 800),
+            Rect {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 800
+            }
+        );
+        assert_ne!(stretch(1280, 800), fit(1280, 800, 1.5));
+    }
+
+    #[test]
+    fn a_wider_screen_crops_the_picture_vertically() {
+        let (x, y) = cover((1280, 800), fit(1280, 800, 1.5));
+        assert_eq!(x, 1.0);
+        assert!((y - 0.9375).abs() < 1e-6, "{y}");
+    }
+
+    #[test]
+    fn a_taller_screen_crops_the_picture_horizontally() {
+        let (x, y) = cover((800, 1280), fit(800, 1280, 1.5));
+        assert!((x - 0.625 / 1.5).abs() < 1e-3, "{x}");
+        assert_eq!(y, 1.0);
+    }
+
+    #[test]
+    fn a_picture_of_the_screen_shape_is_not_cropped() {
+        assert_eq!(cover((1920, 1080), stretch(1920, 1080)), (1.0, 1.0));
+        assert_eq!(cover((0, 0), stretch(0, 0)), (1.0, 1.0));
     }
 }

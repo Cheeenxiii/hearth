@@ -26,6 +26,18 @@ trait Game1 {
     fn play_time(&self) -> zbus::Result<u64>;
     #[zbus(property)]
     fn save_error(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn sharpness(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn set_sharpness(&self, value: &str) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn surround(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn set_surround(&self, value: &str) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn fill_screen(&self) -> zbus::Result<bool>;
+    #[zbus(property)]
+    fn set_fill_screen(&self, value: bool) -> zbus::Result<()>;
 }
 
 /// A connection to an engine's control socket.
@@ -77,6 +89,39 @@ impl GameClient {
     /// Reads the `SaveError` property: `""`, `"no-space"` or `"failed"`.
     pub fn save_error(&self) -> anyhow::Result<String> {
         zbus::block_on(self.proxy.save_error()).context("cannot read SaveError")
+    }
+
+    /// Reads the `Sharpness` property: `"sharp"` or `"soft"`.
+    pub fn sharpness(&self) -> anyhow::Result<String> {
+        zbus::block_on(self.proxy.sharpness()).context("cannot read Sharpness")
+    }
+
+    /// Writes `Sharpness`; returns when the engine has committed a frame drawn
+    /// with the value, or refused it.
+    pub fn set_sharpness(&self, value: &str) -> zbus::Result<()> {
+        zbus::block_on(self.proxy.set_sharpness(value))
+    }
+
+    /// Reads the `Surround` property: `"black"` or `"blurred"`.
+    pub fn surround(&self) -> anyhow::Result<String> {
+        zbus::block_on(self.proxy.surround()).context("cannot read Surround")
+    }
+
+    /// Writes `Surround`; returns when the engine has committed a frame drawn
+    /// with the value, or refused it.
+    pub fn set_surround(&self, value: &str) -> zbus::Result<()> {
+        zbus::block_on(self.proxy.set_surround(value))
+    }
+
+    /// Reads the `FillScreen` property.
+    pub fn fill_screen(&self) -> anyhow::Result<bool> {
+        zbus::block_on(self.proxy.fill_screen()).context("cannot read FillScreen")
+    }
+
+    /// Writes `FillScreen`; returns when the engine has committed a frame drawn
+    /// with the value.
+    pub fn set_fill_screen(&self, value: bool) -> zbus::Result<()> {
+        zbus::block_on(self.proxy.set_fill_screen(value))
     }
 
     /// Starts listening for `PropertiesChanged` of `State`. Create the watch

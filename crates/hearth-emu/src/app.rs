@@ -11,7 +11,7 @@ use crate::input::Gamepads;
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
-use crate::video::Window;
+use crate::video::{PictureSettings, Window};
 use crate::wayland::{Event, Wayland};
 
 /// How the process ends; the statuses of `protocols/engine-manifest.md`.
@@ -178,6 +178,7 @@ impl App {
             state: self.state,
             play_time: self.played,
             save_error: self.saves.error(),
+            picture: self.host.window.settings(),
         }
     }
 
@@ -209,7 +210,7 @@ impl App {
             match event {
                 Event::Size(width, height) => self.host.window.request_size(width, height),
                 Event::Configure(serial) => match self.host.window.configure(serial) {
-                    Ok(()) => self.redraw(),
+                    Ok(()) => self.redraw_when_paused(),
                     Err(error) => tracing::error!("cannot resize the game: {error:#}"),
                 },
                 Event::FrameDone => {
@@ -297,8 +298,21 @@ impl App {
         match request.command() {
             Command::Pause => self.pause(),
             Command::Resume => self.resume(),
+            Command::Sharpness(sharpness) => {
+                self.change_picture(|picture| picture.sharpness = sharpness);
+            }
+            Command::Surround(surround) => {
+                self.change_picture(|picture| picture.surround = surround);
+            }
+            Command::FillScreen(fill_screen) => {
+                self.change_picture(|picture| picture.fill_screen = fill_screen);
+            }
         }
-        request.reply(self.status());
+        // A command that made the engine start exiting (a failed present) is
+        // not answered either.
+        if self.exit.is_none() {
+            request.reply(self.status());
+        }
     }
 
     /// Stops between two frames: the current one is always finished. The
@@ -367,20 +381,46 @@ impl App {
                 .audio
                 .set_source_rate(self.timing.sample_rate * speed);
         }
-        self.present();
+        self.present(true);
     }
 
-    /// Shows the latest frame again, without emulating: the window changed
-    /// size while the game is paused.
-    fn redraw(&mut self) {
-        if self.state == State::Paused && !self.callback_pending {
-            self.present();
+    /// Shows the latest frame again, without emulating, when the window
+    /// changed size while the game is paused: a running game draws the new
+    /// size with its next frame.
+    fn redraw_when_paused(&mut self) {
+        if self.state == State::Paused {
+            self.present_again();
         }
     }
 
-    fn present(&mut self) {
-        match self.host.window.present(&self.wayland.handle()) {
-            Ok(()) => self.callback_pending = true,
+    /// Applies a change of the picture settings, and has a frame drawn with
+    /// it committed before the request is answered, running or paused.
+    fn change_picture(&mut self, change: impl FnOnce(&mut PictureSettings)) {
+        let mut settings = self.host.window.settings();
+        change(&mut settings);
+        self.host.window.set_settings(settings);
+        self.present_again();
+    }
+
+    /// Draws the latest frame again, without emulating, and commits it.
+    ///
+    /// Frame callbacks drive emulation, one at a time: each is requested
+    /// with the commit of the frame that follows its predecessor. A frame
+    /// committed in between must not request another, or two chains would
+    /// run, each on its own and each requesting its successor forever. It
+    /// requests one only when none is pending and the game runs, which then
+    /// has none to drive it. A paused game needs none: the pending one, if
+    /// any, ends with its event, and `resume` starts the chain again when
+    /// none is pending. A callback that is pending fires after the compositor
+    /// shows this commit or a later one, so it is not lost.
+    fn present_again(&mut self) {
+        let paced = self.state == State::Running && !self.callback_pending;
+        self.present(paced);
+    }
+
+    fn present(&mut self, paced: bool) {
+        match self.host.window.present(&self.wayland.handle(), paced) {
+            Ok(()) => self.callback_pending |= paced,
             Err(error) => {
                 // A swap fails when the connection broke under it, or when
                 // the GPU did.

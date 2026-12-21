@@ -156,6 +156,16 @@ impl Session {
 
     /// Starts the game host as its unit would, with `content` as the game.
     pub fn launch_with(&self, content: &[u8]) -> anyhow::Result<Game> {
+        self.spawn(content, &[])
+    }
+
+    /// Starts the game host with `options` on its command line, as the
+    /// manifest's placeholders would give them.
+    pub fn launch_with_options(&self, options: &[&str]) -> anyhow::Result<Game> {
+        self.spawn(CONTENT, options)
+    }
+
+    fn spawn(&self, content: &[u8], options: &[&str]) -> anyhow::Result<Game> {
         let dir = tempfile::Builder::new()
             .prefix("unit")
             .tempdir_in(self.dir.path())?;
@@ -179,6 +189,7 @@ impl Session {
             .arg(test_core()?)
             .args(["--system", "gba", "--save-dir"])
             .arg(self.save_dir()?)
+            .args(options)
             .arg(&game)
             .env("XDG_RUNTIME_DIR", self.dir.path())
             .env("WAYLAND_DISPLAY", wayland.path())

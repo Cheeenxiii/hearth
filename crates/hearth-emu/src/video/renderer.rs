@@ -1,25 +1,30 @@
 //! Draws core frames with OpenGL ES 3.
 //!
 //! A frame goes from the core's buffer straight into a texture; the GPU
-//! converts its pixel format and scales it. The picture fills the screen at
-//! the game's aspect ratio with sharp-bilinear filtering: each source pixel
-//! stays a solid block, and only the one-screen-pixel seam between blocks is
-//! blended, so the picture is crisp at any size without uneven pixels.
+//! converts its pixel format and scales it. Sharp-bilinear filtering keeps
+//! each source pixel a solid block and blends only the one-screen-pixel seam
+//! between blocks, so the picture is crisp at any size without uneven pixels;
+//! soft filtering is plain bilinear. Around the picture the screen is black,
+//! or filled by [`Fill`] with the frame itself.
 #![allow(unsafe_code)]
 
 use anyhow::{Context as _, bail};
 use glow::HasContext as _;
 
+use super::fill::Fill;
 use crate::libretro::{Frame, PixelFormat};
-use crate::video::layout::Rect;
+use crate::video::layout::{self, Rect};
+use crate::video::{PictureSettings, Sharpness, Surround};
 
 const VERTEX_SHADER: &str = r"#version 300 es
+uniform vec2 crop;
 out vec2 uv;
 void main() {
     // One triangle covering the viewport; uv is 0..1 over the picture,
-    // top row first as the core stores it.
+    // top row first as the core stores it, of which the centred `crop`
+    // fraction shows.
     vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-    uv = vec2(corner.x, 1.0 - corner.y);
+    uv = (vec2(corner.x, 1.0 - corner.y) - 0.5) * crop + 0.5;
     gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 ";
@@ -82,12 +87,50 @@ struct Texture {
     height: u32,
 }
 
-pub struct Renderer {
-    format: PixelFormat,
+/// The program that draws the frame, and where its parameters are.
+#[derive(Clone, Copy)]
+struct Scene {
     program: glow::Program,
-    vertex_array: glow::VertexArray,
     size: Option<glow::UniformLocation>,
     prescale: Option<glow::UniformLocation>,
+    crop: Option<glow::UniformLocation>,
+}
+
+/// The prescale that turns sharp-bilinear into plain bilinear.
+const SOFT: (f32, f32) = (1.0, 1.0);
+
+impl Scene {
+    /// Draws the texture of a frame of `size` pixels over the viewport,
+    /// showing the centred `crop` fraction of it.
+    ///
+    /// # Safety
+    /// The context is current, and `texture` and the bound vertex array are
+    /// its own.
+    unsafe fn draw(
+        self,
+        gl: &glow::Context,
+        texture: glow::Texture,
+        size: (u32, u32),
+        prescale: (f32, f32),
+        crop: (f32, f32),
+    ) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            gl.use_program(Some(self.program));
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.uniform_2_f32(self.size.as_ref(), size.0 as f32, size.1 as f32);
+            gl.uniform_2_f32(self.prescale.as_ref(), prescale.0, prescale.1);
+            gl.uniform_2_f32(self.crop.as_ref(), crop.0, crop.1);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        }
+    }
+}
+
+pub struct Renderer {
+    format: PixelFormat,
+    scene: Scene,
+    vertex_array: glow::VertexArray,
+    fill: Fill,
     texture: Option<Texture>,
     /// Size of the last frame uploaded, in pixels.
     frame: Option<(u32, u32)>,
@@ -112,10 +155,14 @@ impl Renderer {
             gl.uniform_1_i32(frame.as_ref(), 0);
             Ok(Renderer {
                 format,
-                program,
+                scene: Scene {
+                    program,
+                    size: gl.get_uniform_location(program, "size"),
+                    prescale: gl.get_uniform_location(program, "prescale"),
+                    crop: gl.get_uniform_location(program, "crop"),
+                },
                 vertex_array,
-                size: gl.get_uniform_location(program, "size"),
-                prescale: gl.get_uniform_location(program, "prescale"),
+                fill: Fill::new(gl)?,
                 texture: None,
                 frame: None,
             })
@@ -172,19 +219,37 @@ impl Renderer {
         Ok(())
     }
 
-    /// Draws the last uploaded frame in `picture`, on a black screen of
-    /// `screen` pixels.
-    pub fn draw(&self, gl: &glow::Context, screen: (u32, u32), picture: Rect) {
+    /// Draws the last uploaded frame in `picture`, on a `screen` of pixels
+    /// that is black or filled as `settings` say.
+    pub fn draw(
+        &mut self,
+        gl: &glow::Context,
+        screen: (u32, u32),
+        picture: Rect,
+        settings: PictureSettings,
+    ) -> anyhow::Result<()> {
         // SAFETY: the context is current and the objects are its own.
         unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
             gl.viewport(0, 0, saturate(screen.0), saturate(screen.1));
             gl.clear_color(0.0, 0.0, 0.0, 1.0);
             gl.clear(glow::COLOR_BUFFER_BIT);
-            let (Some(texture), Some((width, height))) = (&self.texture, self.frame) else {
-                return;
+            let (Some(texture), Some(size)) = (&self.texture, self.frame) else {
+                return Ok(());
             };
             if picture.width == 0 || picture.height == 0 {
-                return;
+                return Ok(());
+            }
+            let (texture, scene) = (texture.texture, self.scene);
+            gl.bind_vertex_array(Some(self.vertex_array));
+            gl.active_texture(glow::TEXTURE0);
+            if settings.surround == Surround::Blurred
+                && (picture.width < screen.0 || picture.height < screen.1)
+            {
+                let crop = layout::cover(screen, picture);
+                self.fill.draw(gl, screen, || {
+                    scene.draw(gl, texture, size, SOFT, crop);
+                })?;
             }
             // GL counts rows from the bottom of the surface.
             let bottom = screen.1.saturating_sub(picture.y + picture.height);
@@ -194,18 +259,16 @@ impl Renderer {
                 saturate(picture.width),
                 saturate(picture.height),
             );
-            gl.use_program(Some(self.program));
-            gl.bind_vertex_array(Some(self.vertex_array));
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(texture.texture));
-            gl.uniform_2_f32(self.size.as_ref(), width as f32, height as f32);
-            gl.uniform_2_f32(
-                self.prescale.as_ref(),
-                (picture.width / width).max(1) as f32,
-                (picture.height / height).max(1) as f32,
-            );
-            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            let prescale = match settings.sharpness {
+                Sharpness::Sharp => (
+                    (picture.width / size.0).max(1) as f32,
+                    (picture.height / size.1).max(1) as f32,
+                ),
+                Sharpness::Soft => SOFT,
+            };
+            scene.draw(gl, texture, size, prescale, (1.0, 1.0));
         }
+        Ok(())
     }
 
     /// # Safety
@@ -255,13 +318,17 @@ impl Renderer {
     }
 }
 
-fn saturate(value: u32) -> i32 {
+pub(super) fn saturate(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
 /// # Safety
 /// The context is current.
-unsafe fn link(gl: &glow::Context, vertex: &str, fragment: &str) -> anyhow::Result<glow::Program> {
+pub(super) unsafe fn link(
+    gl: &glow::Context,
+    vertex: &str,
+    fragment: &str,
+) -> anyhow::Result<glow::Program> {
     // SAFETY: guaranteed by the caller.
     unsafe {
         let program = gl.create_program().map_err(anyhow::Error::msg)?;

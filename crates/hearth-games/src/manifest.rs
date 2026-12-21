@@ -77,6 +77,9 @@ pub(crate) enum Arg {
     Content,
     System,
     SaveDir,
+    Sharpness,
+    Surround,
+    FillScreen,
 }
 
 impl Arg {
@@ -85,12 +88,63 @@ impl Arg {
             "{content}" => Self::Content,
             "{system}" => Self::System,
             "{save_dir}" => Self::SaveDir,
+            "{sharpness}" => Self::Sharpness,
+            "{surround}" => Self::Surround,
+            "{fill_screen}" => Self::FillScreen,
             _ if arg.starts_with('{') && arg.ends_with('}') => {
                 return Err(ManifestError::UnknownPlaceholder(arg));
             }
             _ => Self::Literal(arg),
         })
     }
+}
+
+/// How the picture is filtered when it is scaled.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Sharpness {
+    /// Sharp-bilinear: crisp pixels at any size.
+    #[default]
+    Sharp,
+    /// Plain bilinear.
+    Soft,
+}
+
+impl Sharpness {
+    /// The value of the `{sharpness}` placeholder.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sharp => "sharp",
+            Self::Soft => "soft",
+        }
+    }
+}
+
+/// What fills the screen around the picture.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Surround {
+    #[default]
+    Black,
+    /// The game's own frame, blurred and darkened.
+    Blurred,
+}
+
+impl Surround {
+    /// The value of the `{surround}` placeholder.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Black => "black",
+            Self::Blurred => "blurred",
+        }
+    }
+}
+
+/// The shell's picture settings, which games start with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct PictureSettings {
+    pub sharpness: Sharpness,
+    pub surround: Surround,
+    /// Whether the picture is stretched to the whole screen.
+    pub fill_screen: bool,
 }
 
 /// A medium on which a system's games keep their saves.
@@ -202,12 +256,21 @@ impl Engine {
     }
 
     /// The command line for one game, program first, placeholders replaced.
-    pub(crate) fn command(&self, system: SystemId, content: &str, save_dir: &str) -> Vec<String> {
+    pub(crate) fn command(
+        &self,
+        system: SystemId,
+        content: &str,
+        save_dir: &str,
+        picture: PictureSettings,
+    ) -> Vec<String> {
         let args = self.args.iter().map(|arg| match arg {
             Arg::Literal(arg) => arg.clone(),
             Arg::Content => content.to_owned(),
             Arg::System => system.as_str().to_owned(),
             Arg::SaveDir => save_dir.to_owned(),
+            Arg::Sharpness => picture.sharpness.as_str().to_owned(),
+            Arg::Surround => picture.surround.as_str().to_owned(),
+            Arg::FillScreen => picture.fill_screen.to_string(),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
@@ -403,7 +466,12 @@ resume_points = false
                 resume_points: false,
             })
         );
-        let command = engine.command(SystemId::Gba, "/games/a.gba", "/saves/a");
+        let command = engine.command(
+            SystemId::Gba,
+            "/games/a.gba",
+            "/saves/a",
+            PictureSettings::default(),
+        );
         assert_eq!(
             command,
             [
@@ -431,7 +499,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             engine.systems(),
             [SystemId::Nes, SystemId::Snes, SystemId::N3ds]
         );
-        let command = engine.command(SystemId::Nes, "/g.nes", "/s");
+        let command = engine.command(SystemId::Nes, "/g.nes", "/s", PictureSettings::default());
         assert_eq!(
             command,
             [
@@ -577,7 +645,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"gba\"]\nexec = [\"/bin/e\", \"--x={content}\", \"{content}\"]\n",
         )?;
-        let command = engine.command(SystemId::Gba, "/g.gba", "/s");
+        let command = engine.command(SystemId::Gba, "/g.gba", "/s", PictureSettings::default());
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
         Ok(())
     }
@@ -588,8 +656,31 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"nds\"]\nexec = [\"/bin/e\", \"{system}\", \"{save_dir}\", \"{content}\"]\n",
         )?;
-        let command = engine.command(SystemId::Nds, "/games/a b.nds", "/saves/x");
+        let command = engine.command(
+            SystemId::Nds,
+            "/games/a b.nds",
+            "/saves/x",
+            PictureSettings::default(),
+        );
         assert_eq!(command, ["/bin/e", "nds", "/saves/x", "/games/a b.nds"]);
+        Ok(())
+    }
+
+    #[test]
+    fn command_substitutes_the_picture_settings() -> TestResult {
+        let engine = Engine::parse(
+            "e",
+            "systems = [\"gba\"]\nexec = [\"/bin/e\", \"{sharpness}\", \"{surround}\", \"{fill_screen}\"]\n",
+        )?;
+        let defaults = engine.command(SystemId::Gba, "/g", "/s", PictureSettings::default());
+        assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
+        let chosen = PictureSettings {
+            sharpness: Sharpness::Soft,
+            surround: Surround::Blurred,
+            fill_screen: true,
+        };
+        let command = engine.command(SystemId::Gba, "/g", "/s", chosen);
+        assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
         Ok(())
     }
 

@@ -3,14 +3,18 @@
 //! The engine listens on a Unix socket in the unit's runtime directory and
 //! serves the interface to every connection it accepts; the shell is the
 //! only expected client, and may reconnect after a restart. Method calls
-//! never touch engine state: they travel to the main thread as [`Request`]s
-//! and the D-Bus reply waits for [`Request::reply`]. Properties are read
-//! from a shared copy of the last [`Status`] the main thread reported. The
-//! main thread stores every status itself, in order, and queues what changed
-//! for every live connection; each connection has a thread of its own that
-//! announces the queued changes, so the main thread never waits for a D-Bus
-//! write and a client that stops reading stalls only its own connection.
+//! and property writes never touch engine state: they travel to the main
+//! thread as [`Request`]s and the D-Bus reply waits for [`Request::reply`].
+//! Properties are read from a shared copy of the last [`Status`] the main
+//! thread reported. The main thread stores every status itself, in order,
+//! and queues what changed for every live connection; each connection has a
+//! thread of its own that announces the queued changes, so the main thread
+//! never waits for a D-Bus write and a client that stops reading stalls only
+//! its own connection. Every property change is announced that way and only
+//! that way: the picture setters leave the announcement to the queue.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileTypeExt;
@@ -27,9 +31,11 @@ use futures_channel::{mpsc as queue, oneshot};
 use futures_util::StreamExt;
 use futures_util::future::{Either, select};
 use zbus::connection::Builder;
-use zbus::{Connection, Guid, interface};
+use zbus::object_server::{Interface, InterfaceRef};
+use zbus::{Connection, Guid, Variant, fdo, interface};
 
 use crate::save::SaveError;
+use crate::video::{PictureSettings, Sharpness, Surround};
 
 /// Object path of the game interface.
 const PATH: &str = "/org/hearth/Game1";
@@ -66,6 +72,8 @@ pub struct Status {
     pub play_time: Duration,
     /// Why the game's save is not on the storage, if it is not.
     pub save_error: Option<SaveError>,
+    /// How the picture is drawn.
+    pub picture: PictureSettings,
 }
 
 fn save_error_str(error: Option<SaveError>) -> &'static str {
@@ -83,12 +91,19 @@ pub enum Command {
     Pause,
     /// `Resume()`.
     Resume,
+    /// A write of `Sharpness`.
+    Sharpness(Sharpness),
+    /// A write of `Surround`.
+    Surround(Surround),
+    /// A write of `FillScreen`.
+    FillScreen(bool),
 }
 
-/// A method call waiting for the main thread.
+/// A method call or property write waiting for the main thread.
 ///
-/// The interface raises no errors of its own: a request the main thread
-/// drops without replying, because the engine is exiting, is never
+/// The one error the interface raises is `InvalidArgs` for a value no
+/// property takes, which never reaches the main thread. A request the main
+/// thread drops without replying, because the engine is exiting, is never
 /// answered, and the call fails when the process exit closes the
 /// connection. A caller is never told that a pause succeeded unless it did.
 #[derive(Debug)]
@@ -137,6 +152,9 @@ struct Changes {
     state: bool,
     play_time: bool,
     save_error: bool,
+    sharpness: bool,
+    surround: bool,
+    fill_screen: bool,
 }
 
 impl Changes {
@@ -145,11 +163,19 @@ impl Changes {
             state: old.state != new.state,
             play_time: old.play_time.as_secs() != new.play_time.as_secs(),
             save_error: old.save_error != new.save_error,
+            sharpness: old.picture.sharpness != new.picture.sharpness,
+            surround: old.picture.surround != new.picture.surround,
+            fill_screen: old.picture.fill_screen != new.picture.fill_screen,
         }
     }
 
     fn any(self) -> bool {
-        self.state || self.play_time || self.save_error
+        self.state
+            || self.play_time
+            || self.save_error
+            || self.sharpness
+            || self.surround
+            || self.fill_screen
     }
 }
 
@@ -255,7 +281,34 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
     if changes.save_error {
         game.save_error_changed(iface.signal_emitter()).await?;
     }
+    let picture = game.shared.status().picture;
+    if changes.sharpness {
+        property_changed(&iface, "Sharpness", picture.sharpness.as_str().to_owned()).await?;
+    }
+    if changes.surround {
+        property_changed(&iface, "Surround", picture.surround.as_str().to_owned()).await?;
+    }
+    if changes.fill_screen {
+        property_changed(&iface, "FillScreen", picture.fill_screen).await?;
+    }
     Ok(())
+}
+
+/// Announces `value` as the new value of `property` with `PropertiesChanged`.
+/// The picture properties have no generated announcement, since a setter
+/// must not announce: the write is announced once, in order, by the queue.
+async fn property_changed(
+    iface: &InterfaceRef<Game>,
+    property: &str,
+    value: impl Into<Variant<'_>>,
+) -> zbus::Result<()> {
+    fdo::Properties::properties_changed(
+        iface.signal_emitter(),
+        Game::name(),
+        HashMap::from([(property, value.into())]),
+        Cow::Borrowed(&[]),
+    )
+    .await
 }
 
 /// The interface instance of one connection.
@@ -283,6 +336,13 @@ impl Game {
         } else {
             tracing::info!(?command, "the engine is exiting; the call ends with it");
             std::future::pending::<()>().await;
+        }
+    }
+
+    /// Forwards the write of a picture property, unless it keeps the value.
+    async fn write(&self, changes: bool, command: Command) {
+        if changes {
+            self.forward(command).await;
         }
     }
 
@@ -322,6 +382,50 @@ impl Game {
     async fn save_error(&self) -> String {
         save_error_str(self.shared.status().save_error).to_owned()
     }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn sharpness(&self) -> String {
+        self.shared.status().picture.sharpness.as_str().to_owned()
+    }
+
+    #[zbus(property)]
+    async fn set_sharpness(&self, value: String) -> fdo::Result<()> {
+        let sharpness = Sharpness::parse(&value).ok_or_else(|| invalid("Sharpness", &value))?;
+        let current = self.shared.status().picture.sharpness;
+        self.write(current != sharpness, Command::Sharpness(sharpness))
+            .await;
+        Ok(())
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn surround(&self) -> String {
+        self.shared.status().picture.surround.as_str().to_owned()
+    }
+
+    #[zbus(property)]
+    async fn set_surround(&self, value: String) -> fdo::Result<()> {
+        let surround = Surround::parse(&value).ok_or_else(|| invalid("Surround", &value))?;
+        let current = self.shared.status().picture.surround;
+        self.write(current != surround, Command::Surround(surround))
+            .await;
+        Ok(())
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn fill_screen(&self) -> bool {
+        self.shared.status().picture.fill_screen
+    }
+
+    #[zbus(property)]
+    async fn set_fill_screen(&self, value: bool) {
+        let current = self.shared.status().picture.fill_screen;
+        self.write(current != value, Command::FillScreen(value))
+            .await;
+    }
+}
+
+fn invalid(property: &str, value: &str) -> fdo::Error {
+    fdo::Error::InvalidArgs(format!("{value:?} is not a value of {property}"))
 }
 
 /// The control socket; dropping it stops accepting and removes the socket
@@ -496,6 +600,18 @@ mod tests {
         fn play_time(&self) -> zbus::Result<u64>;
         #[zbus(property)]
         fn save_error(&self) -> zbus::Result<String>;
+        #[zbus(property)]
+        fn sharpness(&self) -> zbus::Result<String>;
+        #[zbus(property)]
+        fn set_sharpness(&self, value: &str) -> zbus::Result<()>;
+        #[zbus(property)]
+        fn surround(&self) -> zbus::Result<String>;
+        #[zbus(property)]
+        fn set_surround(&self, value: &str) -> zbus::Result<()>;
+        #[zbus(property)]
+        fn fill_screen(&self) -> zbus::Result<bool>;
+        #[zbus(property)]
+        fn set_fill_screen(&self, value: bool) -> zbus::Result<()>;
     }
 
     /// Runs `future` on a helper thread so that a hang fails the test.
@@ -533,18 +649,19 @@ mod tests {
                         *closed = true;
                         return;
                     };
-                    let status = match request.command() {
-                        Command::Pause => Status {
-                            state: State::Paused,
-                            play_time: PAUSED_AT,
-                            save_error: None,
-                        },
-                        Command::Resume => Status {
-                            state: State::Running,
-                            play_time: PAUSED_AT,
-                            save_error: None,
-                        },
-                    };
+                    let mut status = initial();
+                    match request.command() {
+                        Command::Pause => {
+                            status.state = State::Paused;
+                            status.play_time = PAUSED_AT;
+                        }
+                        Command::Resume => status.play_time = PAUSED_AT,
+                        Command::Sharpness(sharpness) => status.picture.sharpness = sharpness,
+                        Command::Surround(surround) => status.picture.surround = surround,
+                        Command::FillScreen(fill_screen) => {
+                            status.picture.fill_screen = fill_screen
+                        }
+                    }
                     match behaviour {
                         Behaviour::Obey => request.reply(status),
                         Behaviour::Drop => drop(request),
@@ -556,16 +673,20 @@ mod tests {
         });
     }
 
+    fn initial() -> Status {
+        Status {
+            state: State::Running,
+            play_time: Duration::from_millis(1500),
+            save_error: None,
+            picture: PictureSettings::default(),
+        }
+    }
+
     fn serve(dir: &Path, behaviour: Behaviour) -> anyhow::Result<(Control, Publisher, PathBuf)> {
         let path = dir.join("game.sock");
         let (sender, channel) = calloop::channel::channel();
         fake_main(channel, behaviour);
-        let initial = Status {
-            state: State::Running,
-            play_time: Duration::from_millis(1500),
-            save_error: None,
-        };
-        let (control, publisher) = Control::listen(&path, initial, sender)?;
+        let (control, publisher) = Control::listen(&path, initial(), sender)?;
         Ok((control, publisher, path))
     }
 
@@ -589,6 +710,66 @@ mod tests {
             assert_eq!(game.play_time().await?, 42);
             game.resume().await?;
             assert_eq!(game.state().await?, "running");
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn picture_settings_are_written_through_the_main_thread() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let game = client(&path).await?;
+            assert_eq!(game.sharpness().await?, "sharp");
+            assert_eq!(game.surround().await?, "black");
+            assert!(!game.fill_screen().await?);
+            game.set_sharpness("soft").await?;
+            assert_eq!(game.sharpness().await?, "soft");
+            game.set_surround("blurred").await?;
+            assert_eq!(game.surround().await?, "blurred");
+            game.set_fill_screen(true).await?;
+            assert!(game.fill_screen().await?);
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn a_value_no_property_takes_is_an_invalid_argument() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let game = client(&path).await?;
+            for refused in [
+                game.set_sharpness("crisp").await,
+                game.set_sharpness("Soft").await,
+                game.set_surround("").await,
+            ] {
+                assert!(
+                    matches!(&refused, Err(zbus::Error::FDO(error))
+                        if matches!(**error, fdo::Error::InvalidArgs(_))),
+                    "{refused:?}"
+                );
+            }
+            assert_eq!(game.sharpness().await?, "sharp");
+            assert_eq!(game.surround().await?, "black");
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn writing_the_current_value_does_not_reach_the_main_thread() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        // Requests that arrive are never answered, so a write that returned
+        // was not forwarded.
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Drop)?;
+        run(async move {
+            let game = client(&path).await?;
+            game.set_sharpness("sharp").await?;
+            game.set_surround("black").await?;
+            game.set_fill_screen(false).await?;
             Ok(())
         });
         Ok(())
@@ -622,6 +803,39 @@ mod tests {
             assert_eq!(play_time.get().await?, 42);
             // The caller sees the new value as soon as its call returns.
             assert_eq!(caller.state().await?, "paused");
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn a_picture_change_is_announced_once_to_every_connection() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let caller = client(&path).await?;
+            let listener = client(&path).await?;
+            let mut heard = listener.receive_sharpness_changed().await;
+            let mut own = caller.receive_sharpness_changed().await;
+            heard.next().await;
+            own.next().await;
+
+            caller.set_sharpness("soft").await?;
+            for stream in [&mut heard, &mut own] {
+                let change = stream.next().await.ok_or(zbus::Error::InvalidReply)?;
+                assert_eq!(change.get().await?, "soft");
+            }
+
+            // Writing the value it already has announces nothing, and a
+            // write is announced once: the next announcement is the next
+            // change.
+            caller.set_sharpness("soft").await?;
+            caller.set_sharpness("sharp").await?;
+            for stream in [&mut heard, &mut own] {
+                let change = stream.next().await.ok_or(zbus::Error::InvalidReply)?;
+                assert_eq!(change.get().await?, "sharp");
+                assert!(stream.next().now_or_never().is_none());
+            }
             Ok(())
         });
         Ok(())
@@ -703,12 +917,7 @@ mod tests {
         let path = dir.path().join("game.sock");
         let (sender, channel) = calloop::channel::channel();
         drop(channel);
-        let status = Status {
-            state: State::Running,
-            play_time: Duration::ZERO,
-            save_error: None,
-        };
-        let _control = Control::listen(&path, status, sender)?;
+        let _control = Control::listen(&path, initial(), sender)?;
         assert!(pause_is_unanswered(&path));
         Ok(())
     }

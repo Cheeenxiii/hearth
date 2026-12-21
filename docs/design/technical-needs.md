@@ -60,7 +60,7 @@ Delivery of the device's quick button, and of the keyboard's Super key, to the s
 
 ### Picture settings
 
-The game host draws the picture, its sharpness, the fill of the bars and "Fill the screen" ([experience.md](experience.md#the-game-picture), [content.md](content.md#display)). State: decided by [ADR 0016](../adr/0016-game-host-draws-around-the-picture.md) (M1 polish). To implement: the launch values in the engine manifest; the picture properties of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml); the shell's resume sequence (thaw, write changed properties, `Resume()`, show); the blur pass in `hearth-emu` and its design-system values (cost on a low-end GPU unverified).
+The game host draws the picture, its sharpness, the fill of the bars and "Fill the screen" ([experience.md](experience.md#the-game-picture), [content.md](content.md#display)). State: decided by [ADR 0016](../adr/0016-game-host-draws-around-the-picture.md) and implemented in `hearth-emu` and `hearth-games`: the `{sharpness}`, `{surround}` and `{fill_screen}` placeholders of the engine manifest ([engine-manifest.md](../../protocols/engine-manifest.md)), the `Sharpness`, `Surround` and `FillScreen` properties of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml), and the blur pass with its design-system values, tested at level 2 (cost on a low-end GPU unverified). To implement: the shell's settings, which pass the values to `Launch`, and its resume sequence (thaw, write changed properties, `Resume()`, show).
 
 ### Atomic saves
 
