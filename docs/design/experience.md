@@ -203,8 +203,8 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | Playing | pause or resume failed, picture gone while the unit runs, supervisor lost the game, or home in front unasked | as above | `show_home` unless home is in front; stop the game, after 5 s when its picture is gone; swallow an A within 500 ms; notice ([End of a game](navigation.md#end-of-a-game)) |
 | HOME menu, over a game, and dialogs over it | the game ends in one of the ways above | HOME menu over Home Recent, without the game's entries; the close and controller lost dialogs closed | as above |
 | Any place with a game suspended behind it | that game exits by itself, or fails | the same place, stable focus; the close and switch dialogs closed without acting ([End of a game](navigation.md#end-of-a-game)) | stop game when it failed; notice when it is a failure |
-| Any place, after Close on a suspended game | the stop failed | the same place; the game suspended again and first | `Pause()`, `FreezeUnit`; notice |
-| Launching, after "Close and play" | the stop of the suspended game failed | the screen that launched it, tile focused; then a [deferred](navigation.md#schema) HOME acts | notice; nothing starts |
+| Any other place, after Close on a suspended game | the stop failed | the same place; the game suspended again and first | `Pause()`, `FreezeUnit`; notice |
+| Launching, while it waits for a closing game ("Close and play", or Play after Close) | the stop of the suspended game failed | the screen that launched it, tile focused; then a [deferred](navigation.md#schema) HOME acts | notice; nothing starts |
 | HOME menu, over a game | Resume, B, HOME, `quick` | Playing | thaw, `Resume()`, unmap menu after the slide |
 | HOME menu | Home, over any screen but Home (`Home Recent`), whichever row is focused | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `show_home`; on `foreground`: unmap menu |
 | HOME menu, over another screen | Resume | Playing | `show_game`; on `foreground`: thaw, `Resume()`, unmap menu |
