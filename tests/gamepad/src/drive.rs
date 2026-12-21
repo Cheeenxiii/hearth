@@ -44,7 +44,7 @@ impl Driver {
     pub fn launch_first_game(&mut self) -> Result<()> {
         self.controller.press(Press::A)?;
         self.controller.press(Press::A)?;
-        self.journal.wait(SHELL, "game launched", STEP_TIMEOUT)?;
+        self.wait(SHELL, "game launched")?;
         println!("game launched");
         Ok(())
     }
@@ -66,19 +66,27 @@ impl Driver {
         self.controller.press(Press::Home)?;
         // The controller's input reaches the shell only once the game has
         // paused; until then it may still reach the game.
-        self.journal.wait(ENGINE, "paused", STEP_TIMEOUT)?;
+        self.wait(ENGINE, "paused")?;
         self.controller.press(Press::Down)?;
         self.controller.press(Press::A)?;
-        self.journal.wait(SHELL, "home shown", STEP_TIMEOUT)?;
+        self.wait(SHELL, "home shown")?;
         self.controller.press(Press::A)?;
-        self.journal.wait(SHELL, "game resumed", STEP_TIMEOUT)?;
-        self.journal.wait(ENGINE, "resumed", STEP_TIMEOUT)?;
+        self.wait(SHELL, "game resumed")?;
+        self.wait(ENGINE, "resumed")?;
         Ok(())
     }
 
     /// Replays `recording` once.
     pub fn replay(&mut self, recording: &Recording) -> Result<()> {
         self.controller.replay(recording)
+    }
+
+    /// Waits for the next entry that `identifier` logs with exactly `message`, saying so
+    /// first, so that the journal shows where a failed drive stopped.
+    fn wait(&mut self, identifier: &str, message: &str) -> Result<()> {
+        println!("waiting for {identifier}: {message}");
+        self.journal.wait(identifier, message, STEP_TIMEOUT)?;
+        Ok(())
     }
 
     /// Kills the shell as a crash would, and waits for its replacement.
@@ -97,7 +105,7 @@ impl Driver {
             bail!("killing the shell failed with {status}");
         }
         println!("shell killed");
-        self.journal.wait(SHELL, "ready", STEP_TIMEOUT)?;
+        self.wait(SHELL, "ready")?;
         Ok(())
     }
 }
