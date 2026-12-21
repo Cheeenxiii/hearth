@@ -93,7 +93,7 @@ impl Firmware {
 /// Everything that varies between VM runs.
 pub struct Config<'a> {
     pub accel: Accel,
-    /// CPU model of the machine; by default the host's, or all QEMU emulates.
+    /// CPU model and properties of the machine; by default the host's, or all QEMU emulates.
     pub cpu_model: Option<&'a str>,
     pub memory_mib: u32,
     pub cpus: u32,

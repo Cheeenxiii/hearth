@@ -1,5 +1,5 @@
 description = "Steam Deck OLED (Galileo)"
-cpu = "EPYC-Rome"
+cpu = "EPYC-Rome,vendor=AuthenticAMD"
 controllers = 1
 
 [dmi]

@@ -17,7 +17,7 @@ pub const TWINS_DIR: &str = "tests/twins";
 pub struct Twin {
     pub description: String,
     pub dmi: Option<Dmi>,
-    /// CPU model, as QEMU names it.
+    /// CPU model and properties, as QEMU names them.
     pub cpu: Option<String>,
     /// Controllers built into the machine.
     #[serde(default)]

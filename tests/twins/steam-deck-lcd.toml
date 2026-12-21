@@ -1,5 +1,5 @@
 description = "Steam Deck LCD (Jupiter)"
-cpu = "EPYC-Rome"
+cpu = "EPYC-Rome,vendor=AuthenticAMD"
 controllers = 1
 
 [dmi]
