@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, ensure};
 use rustix::process::Signal;
 
+use crate::support::game_client::GameClient;
 use crate::support::harness::{self, Frame, Session, wait_until};
 use crate::support::pipewire::{dominant_frequency, rms};
 use crate::test_core::TestGames as _;
@@ -274,10 +275,59 @@ fn sigterm_while_the_game_waits_for_its_placement_exits_normally() -> anyhow::Re
         "the game to wait for its placement",
     )?;
     game.signal(Signal::TERM)?;
-    game.wait_notification("STOPPING=1")?;
+    let received = game.notifications_until("STOPPING=1")?;
     ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
-    ensure!(!game.log().contains("ready socket"), "log:\n{}", game.log());
+    ensure!(
+        !received.iter().any(|line| line == "READY=1"),
+        "notifications: {received:?}"
+    );
     Ok(())
+}
+
+#[test]
+fn a_request_during_the_wait_for_placement_is_answered_after_it() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    session.control(&format!("disconnect {}", harness::OUTPUT))?;
+    let game = session.launch_with_options(&["--picture", "original"])?;
+    wait_until(
+        || {
+            game.log()
+                .contains("waiting for the compositor to place the game")
+        },
+        "the game to wait for its placement",
+    )?;
+    thread::scope(|scope| -> anyhow::Result<()> {
+        let paused = scope.spawn(|| -> anyhow::Result<String> {
+            let client = GameClient::connect(game.control_socket())?;
+            client.pause()?;
+            client.state()
+        });
+        // The request reaches the game and waits there: nothing answers it
+        // while the game has no output.
+        thread::sleep(Duration::from_secs(1));
+        ensure!(
+            !paused.is_finished(),
+            "Pause() was answered before placement"
+        );
+        session.control(&format!(
+            "connect {}:{}x{}",
+            harness::OUTPUT,
+            harness::OUTPUT_SIZE.0,
+            harness::OUTPUT_SIZE.1
+        ))?;
+        wait_until(
+            || game.log().contains("an output appeared"),
+            "the game to see the output",
+        )?;
+        game.show()?;
+        let state = paused
+            .join()
+            .map_err(|_| anyhow::anyhow!("the client thread panicked"))??;
+        ensure!(state == "paused", "state {state}; log:\n{}", game.log());
+        Ok(())
+    })?;
+    game.wait_notification("READY=1")
 }
 
 #[test]

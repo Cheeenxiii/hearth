@@ -267,7 +267,13 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         tracing::info!(socket = %socket.display(), "ready");
     });
 
-    let loop_result = event_loop.run(None, &mut app, App::after_dispatch);
+    // `run` forgets a stop requested before it: a game that is already
+    // ending does not enter the loop.
+    let loop_result = if app.exiting() {
+        Ok(())
+    } else {
+        event_loop.run(None, &mut app, App::after_dispatch)
+    };
     // The save comes first: the control socket stays open until it is
     // written, so a pending call only ends with the process.
     let exit = app

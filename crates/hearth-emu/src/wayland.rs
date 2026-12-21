@@ -66,6 +66,25 @@ impl Events {
     }
 }
 
+impl Events {
+    fn bind_output(
+        &mut self,
+        registry: &wl_registry::WlRegistry,
+        name: u32,
+        version: u32,
+        handle: &QueueHandle<Events>,
+    ) {
+        let index = self.outputs.len();
+        self.outputs.push(OutputGeometry::default());
+        registry.bind::<wl_output::WlOutput, _, _>(
+            name,
+            version.min(OUTPUT_VERSION),
+            handle,
+            index,
+        );
+    }
+}
+
 /// The main loop's side of the connection.
 pub struct Wayland {
     pub connection: Connection,
@@ -289,14 +308,26 @@ impl Wayland {
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Events {
+    /// Binds an output that appears later, so that a game that started with
+    /// no display can still be placed on one that is connected afterwards.
     fn event(
-        _: &mut Events,
-        _: &wl_registry::WlRegistry,
-        _: wl_registry::Event,
+        events: &mut Events,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
         _: &GlobalListContents,
         _: &Connection,
-        _: &QueueHandle<Events>,
+        handle: &QueueHandle<Events>,
     ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+            && interface == wl_output::WlOutput::interface().name
+        {
+            tracing::info!("an output appeared");
+            events.bind_output(registry, name, version, handle);
+        }
     }
 }
 
@@ -333,14 +364,7 @@ fn bind_outputs(
             .collect()
     });
     for (name, version) in advertised {
-        let index = events.outputs.len();
-        events.outputs.push(OutputGeometry::default());
-        globals.registry().bind::<wl_output::WlOutput, _, _>(
-            name,
-            version.min(OUTPUT_VERSION),
-            handle,
-            index,
-        );
+        events.bind_output(globals.registry(), name, version, handle);
     }
 }
 

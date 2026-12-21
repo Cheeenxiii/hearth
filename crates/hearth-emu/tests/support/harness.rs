@@ -238,6 +238,13 @@ pub struct Game {
 impl Game {
     /// Waits for the service manager notification `state` (`READY=1`).
     pub fn wait_notification(&self, state: &str) -> anyhow::Result<()> {
+        self.notifications_until(state).map(drop)
+    }
+
+    /// Waits for the notification `state` and returns every notification
+    /// received so far, in order, `state` last.
+    pub fn notifications_until(&self, state: &str) -> anyhow::Result<Vec<String>> {
+        let mut received = Vec::new();
         let deadline = Instant::now() + TIMEOUT;
         let mut buffer = [0; 4096];
         loop {
@@ -258,8 +265,11 @@ impl Game {
                 }
             };
             let message = String::from_utf8_lossy(&buffer[..len]);
-            if message.lines().any(|line| line == state) {
-                return Ok(());
+            for line in message.lines() {
+                received.push(line.to_owned());
+                if line == state {
+                    return Ok(received);
+                }
             }
         }
     }
@@ -268,8 +278,13 @@ impl Game {
     /// it, as the shell does.
     pub fn connect(&self) -> anyhow::Result<GameClient> {
         self.wait_notification("READY=1")?;
-        lock(&self.shell).show_game(&self.instance_id)?;
+        self.show()?;
         GameClient::connect(&self.socket)
+    }
+
+    /// Has the shell show the game, which makes the compositor place it.
+    pub fn show(&self) -> anyhow::Result<()> {
+        lock(&self.shell).show_game(&self.instance_id)
     }
 
     pub fn log(&self) -> String {
@@ -305,6 +320,11 @@ impl Game {
                 self.log()
             )
         })
+    }
+
+    /// The game's control socket.
+    pub fn control_socket(&self) -> &Path {
+        &self.socket
     }
 
     pub fn unit_dir(&self) -> &Path {
