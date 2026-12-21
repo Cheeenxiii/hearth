@@ -11,7 +11,7 @@
 
 // Port to GLSL ES 3.00 for hearth-emu of libretro/slang-shaders
 // handheld/shaders/lcd3x.slang (as read on 2026-12-21), with the default
-// brightness of the scanlines and of the LCD. Added: the picture is scaled
+// brightness of the scanlines and a lighter grid. Added: the picture is scaled
 // by the "Sharp" filter of the game host, which keeps each game pixel a solid
 // block, and the grid is drawn only when `grid` is set.
 
@@ -20,7 +20,10 @@ uniform sampler2D Source;
 uniform float grid;
 
 const float brighten_scanlines = 16.0;
-const float brighten_lcd = 4.0;
+// Upstream's 4.0 paints coloured stripes over the picture: a game pixel is
+// drawn larger than on the console, where the eye blends its three colours
+// into one. At 12.0 what remains is a faint, almost neutral grid.
+const float brighten_lcd = 12.0;
 
 const vec3 offsets = vec3(3.141592654) * vec3(1.0 / 2.0, 1.0 / 2.0 - 2.0 / 3.0, 1.0 / 2.0 - 4.0 / 3.0);
 
