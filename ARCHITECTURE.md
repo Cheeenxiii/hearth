@@ -53,7 +53,7 @@ In developer mode, the player may add engines of their own from a USB drive, und
 
 ## Library (M3)
 
-The `hearth-library` crate keeps the games on the console under `/var/lib/hearth/library/`: one SQLite database and one directory per game id holding the game file and its cover ([0018](docs/adr/0018-game-library.md)). The shell scans a drive that udisks2 mounted, then imports the chosen games one at a time, each copied to a staging directory, hashed, synced and moved into place, so a game is never half-imported. Games come as raw files, inside ZIP archives or as `.hearth` packages; titles come from the package, from the No-Intro DATs of libretro-database installed in the image under `/usr/share/hearth/catalog/`, or from the file name. Covers come only from packages.
+The `hearth-library` crate keeps the games on the console under `/var/lib/hearth/library/`: one SQLite database and one directory per game id holding the game file and its cover ([0018](docs/adr/0018-game-library.md)). The shell scans a drive that udisks2 mounted, then imports the chosen games one at a time, each copied to a staging directory, hashed, synced and moved into place, so a game is never half-imported. Games come as raw files, inside ZIP archives or as `.hearth` packages; titles come from the package, from the No-Intro DATs of libretro-database installed in the image under `/usr/share/hearth/catalog/`, or from the file name. Covers come from the package, or from an image of the same name beside the game on the drive, read before the copy so the import can show them ([0021](docs/adr/0021-game-visuals.md)).
 
 ## Privileges and IPC (M1-M3)
 
