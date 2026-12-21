@@ -220,7 +220,10 @@ impl ShellController {
     /// Logs the milestone's journal line, with the id of the game it names.
     fn log_milestone(&self, milestone: Milestone) {
         let (message, game) = match milestone {
-            Milestone::HomeShown => return info!("home shown"),
+            Milestone::HomeShown => {
+                info!("home shown");
+                return;
+            }
             Milestone::GameLaunched { game } => ("game launched", game),
             Milestone::GameResumed { game } => ("game resumed", game),
         };

@@ -15,7 +15,7 @@ use anyhow::{Context, Result, ensure};
 /// `bgBase`, the screen background: design-system.md, "Colour".
 const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
 
-// Sizes in design units, from design-system.md, "Sizes", but where noted.
+// Sizes in design units, from design-system.md, "Sizes", except where noted.
 /// `marginX`.
 const MARGIN_X: f64 = 64.0;
 /// `marginTop`.
