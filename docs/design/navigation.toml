@@ -79,13 +79,6 @@ target = "Battery critical"
 over = "home-menu-if-playing"
 
 [[global_event]]
-event = "display-disconnected"
-phases = ["shell"]
-when = "playing"
-target = "HOME menu"
-effect = "a display the game uses disconnects: the game pauses; notice Display disconnected"
-
-[[global_event]]
 event = "drive-removed"
 phases = ["shell"]
 effect = "nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed action instead"
@@ -125,13 +118,14 @@ target = "Level indicator"
 event = "secondary-output"
 phases = ["shell"]
 target = "Companion"
+effect = "an enabled output is not the primary"
 
 [[global_event]]
-event = "new-display"
-phases = ["shell"]
-when = "not playing"
-target = "New display"
-effect = "during play, deferred to the next time home or the HOME menu appears"
+event = "display-changed"
+phases = ["shell", "first-boot", "installer"]
+when = "picture-moved"
+target = "Notice"
+effect = "a display connects or disconnects, or the lid changes which display shows the picture, and the picture moves: notice Now showing on <display name>"
 
 [[node]]
 id = "Boot"
@@ -687,15 +681,22 @@ back_hint = "Close"
 home = "close"
 [[node.action]]
 button = "A"
+on = "entry:Sleep"
+when = "sleep-available, not write-in-progress, not request-pending"
+effect = "request sleep from logind"
+request = "sleep"
+hint = "Choose"
+[[node.action]]
+button = "A"
 on = "entry:Resume"
-when = "game-open"
+when = "game-open, not request-pending"
 target = "Playing"
 hint = "Choose"
 clears_stack = true
 [[node.action]]
 button = "A"
 on = "entry:Home"
-when = "not first-boot, not installer, not home-recent, not launching"
+when = "not first-boot, not installer, not home-recent, not launching, not request-pending"
 target = "Home Recent"
 effect = "clear the stack to Home; an open game stays suspended"
 hint = "Choose"
@@ -703,20 +704,20 @@ clears_stack = true
 [[node.action]]
 button = "A"
 on = "entry:Close game"
-when = "game-open"
+when = "game-open, not request-pending"
 target = "Confirm (close)"
 hint = "Choose"
 [[node.action]]
 button = "A"
 on = "entry:Power"
-when = "not write-in-progress"
+when = "not write-in-progress, not request-pending"
 target = "Power menu"
 hint = "Choose"
 [[node.action]]
 button = "left-right"
-on = "row:Screen layout"
-when = "two-screen-game"
-effect = "cycle the layouts of the two-screen game, including which screen shows"
+on = "row:Screen"
+when = "screen-choice, not request-pending"
+effect = "cycle External, This screen, Both, with no repeat while held; applied once the value has rested for 1 s, with no dialog and no pause"
 hint = "Adjust"
 [[node.action]]
 button = "left-right"
@@ -729,6 +730,16 @@ on = "row:Brightness"
 when = "backlight"
 effect = "change the brightness in 5 % steps"
 hint = "Adjust"
+[[node.action]]
+button = "left-right"
+on = "row:Screen layout"
+when = "two-screens-one-output"
+effect = "cycle the layouts of the two-screen game, including which screen shows"
+hint = "Adjust"
+[[node.action]]
+button = "event:request-refused"
+effect = "the matching notice; the menu stays"
+hint = ""
 
 [[node]]
 id = "Power menu"
@@ -784,7 +795,7 @@ home_reason = "Any input wakes the console and is swallowed."
 [[node.action]]
 button = "event:wake"
 target = "pop"
-effect = "show what the sleep left, focus as it was"
+effect = "show what the sleep left, focus as it was; a HOME menu takes its fresh focus"
 hint = ""
 
 [[node]]
@@ -2483,31 +2494,6 @@ effect = "Charging notice; the place under it shows, focus as it was"
 hint = ""
 
 [[node]]
-id = "New display"
-kind = "layer"
-template = "T6"
-trigger = "event"
-event = "new-display"
-spec = "feedback.md#new-display-dialog"
-entry.fresh = "first"
-entry.return = "stable-id"
-back = "pop"
-back_hint = "Close"
-home = "close-all"
-home_else = "menu"
-[[node.action]]
-button = "A"
-on = "button:Keep this display"
-target = "pop"
-hint = "Keep this display"
-[[node.action]]
-button = "A"
-on = "button:Use the new display"
-target = "pop"
-effect = "make the new output primary"
-hint = "Use the new display"
-
-[[node]]
 id = "Companion"
 kind = "overlay"
 template = "T7"
@@ -2517,6 +2503,6 @@ spec = "multi-screen.md"
 entry.fresh = "none"
 entry.return = "none"
 [[node.action]]
-button = "event:output-disconnected"
-effect = "the companion's toplevel is destroyed"
+button = "event:secondary-output-gone"
+effect = "the output is disabled or disconnected, or becomes the primary: the companion is withdrawn"
 hint = ""

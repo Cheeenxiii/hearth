@@ -281,6 +281,48 @@ fn a_flat_colour_keeps_its_hue_and_its_brightness_through_composite_video() -> a
     Ok(())
 }
 
+/// The mean over the picture, mask and scanlines included, stays near the
+/// game's colour, in encoded values out of 255. The tolerances are per level:
+/// a few units above what the level measures, and below what a level that
+/// washes colours out or darkens the picture does. White allows more than
+/// the mid colours, which the mask hardly clips on: it cannot be brighter
+/// than white between the stripes and the scanlines.
+#[test]
+fn every_level_keeps_the_mean_colour_of_the_game() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    for level in Level::ALL {
+        let (mid, white) = match level {
+            Level::Reference => (12.0, 38.0),
+            Level::Fast => (32.0, 48.0),
+            Level::Lightest => (32.0, 76.0),
+        };
+        for (colour, tolerance) in [
+            ([160, 80, 60], mid),
+            ([60, 110, 170], mid),
+            ([255, 255, 255], white),
+        ] {
+            let frame = headless.frame(|_, _| colour)?;
+            let mut chain = original(&headless, level)?;
+            let picture = headless.draw(
+                &mut chain,
+                frame,
+                television(level, Mask::Stripes(2), Scanlines::Crisp),
+            )?;
+            let mean = [0, 1, 2].map(|channel| {
+                let rows = MIDDLE.map(|y| picture.row(y, channel, COLUMNS));
+                rows.sum::<f32>() / MIDDLE.len() as f32
+            });
+            assert!(
+                mean.iter()
+                    .zip(colour)
+                    .all(|(&m, c)| (m - f32::from(c)).abs() <= tolerance),
+                "{level:?}: {colour:?} is drawn as {mean:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Whether `values` repeat with `period` and are not flat.
 fn repeats_with(values: &[f32], period: usize) -> bool {
     let range = values.iter().cloned().fold(f32::MIN, f32::max)

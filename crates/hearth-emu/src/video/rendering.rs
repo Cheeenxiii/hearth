@@ -167,6 +167,7 @@ impl Game {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Inputs {
     pub kind: Option<Kind>,
     /// The game's picture, in pixels.

@@ -80,9 +80,9 @@ class Node:
 
 
 def held(*actions):
-    """The A choices of a node that sends a power request: each acts only while no request is pending. While one
-    is, the choice is greyed with no reason line, no notice and no hint, so the graph holds no action for it. The
-    node lists its other choices (those of a write in progress) outside."""
+    """The choices of a node that sends a power request, and the ones that change outputs: each acts only while no
+    request is pending. While one is, the choice is greyed with no reason line, no notice and no hint, so the
+    graph holds no action for it. The node lists its other choices (those of a write in progress) outside."""
     return [replace(a, when=", ".join(filter(None, [a.when, "not " + PENDING]))) for a in actions]
 
 
@@ -162,8 +162,6 @@ EVENTS = [
                 effect="never within 5 s of the shell's first frame or of waking"),
     GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="playing", over=MENU_IF_PLAYING),
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
-    GlobalEvent("display-disconnected", [SHELL], target=HOME_MENU, when="playing",
-                effect="a display the game uses disconnects: the game pauses; notice Display disconnected"),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
                        "action instead"),
@@ -177,9 +175,10 @@ EVENTS = [
                 effect="Settings > System > System update shows the status line Update stopped"),
     GlobalEvent("notice", SETUP, target="Notice", effect="any other event that has a notice"),
     GlobalEvent("level-key", SETUP, target="Level indicator", when="not home-menu-open"),
-    GlobalEvent("secondary-output", [SHELL], target="Companion"),
-    GlobalEvent("new-display", [SHELL], target="New display", when="not playing",
-                effect="during play, deferred to the next time home or the HOME menu appears"),
+    GlobalEvent("secondary-output", [SHELL], target="Companion", effect="an enabled output is not the primary"),
+    GlobalEvent("display-changed", SETUP, target="Notice", when="picture-moved",
+                effect="a display connects or disconnects, or the lid changes which display shows the picture, and "
+                       "the picture moves: notice Now showing on <display name>"),
 ]
 
 BOOT = [
@@ -319,17 +318,23 @@ HOME = [
            actions=[event("game-exited", ROOT, clears_stack=True, effect="notice")]),
     layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:entry:Resume|row:Volume", "opener", home="close",
           phase=SETUP, back_hint="Close",
-          actions=[accept("entry:Resume", "Choose", PLAYING, when="game-open", clears_stack=True),
-                   accept("entry:Home", "Choose", ROOT,
-                          when="not first-boot, not installer, not home-recent, not launching", clears_stack=True,
-                          effect="clear the stack to Home; an open game stays suspended"),
-                   accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
-                   accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
-                   press("left-right", "Adjust", on="row:Screen layout", when="two-screen-game",
-                         effect="cycle the layouts of the two-screen game, including which screen shows"),
+          actions=[*held(
+              request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
+              accept("entry:Resume", "Choose", PLAYING, when="game-open", clears_stack=True),
+              accept("entry:Home", "Choose", ROOT,
+                     when="not first-boot, not installer, not home-recent, not launching", clears_stack=True,
+                     effect="clear the stack to Home; an open game stays suspended"),
+              accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
+              accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
+              press("left-right", "Adjust", on="row:Screen", when="screen-choice",
+                    effect="cycle External, This screen, Both, with no repeat while held; applied once the value has "
+                           "rested for 1 s, with no dialog and no pause")),
                    press("left-right", "Adjust", on="row:Volume", effect="change the volume in 5 % steps"),
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
-                         effect="change the brightness in 5 % steps")]),
+                         effect="change the brightness in 5 % steps"),
+                   press("left-right", "Adjust", on="row:Screen layout", when="two-screens-one-output",
+                         effect="cycle the layouts of the two-screen game, including which screen shows"),
+                   event("request-refused", effect="the matching notice; the menu stays")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
           actions=[*held(request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress",
                                  REQUEST_SLEEP),
@@ -340,7 +345,7 @@ HOME = [
            event="prepare-for-sleep",
            back_reason="Any input wakes the console and is swallowed.",
            home_reason="Any input wakes the console and is swallowed.",
-           actions=[event("wake", "pop", effect="show what the sleep left, focus as it was")]),
+           actions=[event("wake", "pop", effect="show what the sleep left, focus as it was; a HOME menu takes its fresh focus")]),
     screen("Idle", "none", "lifecycle.md#idle", "none", "none", back="none", home="none", phase=SETUP, event="idle",
            ended_by_events=True,
            back_reason="Any input restores the screen and is swallowed.",
@@ -654,13 +659,8 @@ SYSTEM_LAYERS = [
                    event("request-refused", effect="the matching notice; the dialog stays"),
                    event("charger-connected", "pop",
                          effect="Charging notice; the place under it shows, focus as it was")]),
-    layer("New display", "T6", "feedback.md#new-display-dialog", home="close-all", home_else="menu",
-          event="new-display", back_hint="Close",
-          actions=[accept("button:Keep this display", "Keep this display", "pop"),
-                   accept("button:Use the new display", "Use the new display", "pop",
-                          effect="make the new output primary")]),
-    overlay("Companion", "T7", "multi-screen.md", "secondary-output", "output-disconnected",
-            "the companion's toplevel is destroyed"),
+    overlay("Companion", "T7", "multi-screen.md", "secondary-output", "secondary-output-gone",
+            "the output is disabled or disconnected, or becomes the primary: the companion is withdrawn"),
 ]
 
 NODES = [*BOOT, *HOME, *SETTINGS, *IMPORT, *FIRST_BOOT_FLOW, *INSTALLER_FLOW, *UPDATE_FLOW, *SYSTEM_LAYERS]

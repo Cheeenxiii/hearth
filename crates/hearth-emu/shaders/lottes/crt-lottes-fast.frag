@@ -113,7 +113,8 @@ uniform vec2 PictureOrigin;
 uniform float mask_stripe;
 // Whether the stripes run blue, green, red.
 uniform float mask_bgr;
-// 0.5 fuses the scanlines, 1.0 makes them thin.
+// From 0, scanlines that fuse, to 1, thin ones: 0.5 on a television, 0.25 on
+// a built-in panel.
 uniform float scanline_thinness;
 
 const float MASK_INTENSITY = 0.5;

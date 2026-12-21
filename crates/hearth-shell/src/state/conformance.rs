@@ -542,8 +542,9 @@ impl Expect<'_> {
                 .is_some_and(|focus| focus.id == Element::game(game).id)
         };
         Ok(match name {
-            // The shell has no such phase, and writes nothing, yet.
-            "first-boot" | "installer" | "write-in-progress" => false,
+            // The shell has no such phase, writes nothing, and has no entry
+            // that sends a power request, yet.
+            "first-boot" | "installer" | "write-in-progress" | "request-pending" => false,
             "sleep-available" => true,
             "home-recent" => self
                 .stack
