@@ -56,21 +56,31 @@ Type=oneshot
 ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal=SIGABRT hearth-compositor.service
 ";
 
-/// System unit of the system failure scenario: a boot step that fails after the
-/// initrd, the way a failed local file system does.
+/// System unit of the boot failure scenarios: a boot step that fails, in the initrd
+/// or after it, and starts emergency mode as a failed file system does.
 const FAILURE_SERVICE: &str = "hearth-vm-failure.service";
 
-const FAILURE_SERVICE_UNIT: &str = "\
+fn failure_unit(scenario: Scenario) -> String {
+    let (stage, condition) = if scenario == Scenario::InitrdFailure {
+        ("in the initrd", "/etc/initrd-release")
+    } else {
+        ("after the initrd", "!/etc/initrd-release")
+    };
+    format!(
+        "\
 [Unit]
-Description=Fail boot after the initrd (VM system failure scenario)
-ConditionPathExists=!/etc/initrd-release
+Description=Fail boot {stage} (VM {} scenario)
+ConditionPathExists={condition}
 OnFailure=emergency.target
 OnFailureJobMode=replace-irreversibly
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/false
-";
+",
+        scenario.name()
+    )
+}
 
 /// 9p mount tag of the read-only payload share exported by QEMU.
 pub const PAYLOAD_MOUNT_TAG: &str = "hearth-payload";
@@ -164,10 +174,10 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
         ),
     ];
     match scenario {
-        Scenario::Boot | Scenario::InitrdFailure => {}
-        Scenario::SystemFailure => credentials.push(Credential::new(
+        Scenario::Boot => {}
+        Scenario::InitrdFailure | Scenario::SystemFailure => credentials.push(Credential::new(
             format!("systemd.extra-unit.{FAILURE_SERVICE}"),
-            FAILURE_SERVICE_UNIT,
+            failure_unit(scenario),
         )),
         Scenario::Crash => {
             credentials.push(Credential::new(
@@ -199,8 +209,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
     let mut cmdline =
         format!("console=ttyS0 systemd.show_status=true systemd.wants={RESULTS_SERVICE}");
     match scenario {
-        Scenario::InitrdFailure => cmdline.push_str(" mount.usrflags=hearth-invalid"),
-        Scenario::SystemFailure => {
+        Scenario::InitrdFailure | Scenario::SystemFailure => {
             let _ = write!(cmdline, " systemd.wants={FAILURE_SERVICE}");
         }
         Scenario::Games => {
@@ -283,18 +292,28 @@ mod tests {
     #[test]
     fn kernel_cmdline_makes_boot_fail_only_in_failure_scenarios() {
         let outputs = [parse("Virtual-1=1920x1080")];
-        assert!(kernel_cmdline(Scenario::InitrdFailure, &outputs).contains(" mount.usrflags="));
-        assert!(
-            kernel_cmdline(Scenario::SystemFailure, &outputs)
-                .contains(" systemd.wants=hearth-vm-failure.service")
-        );
-        for scenario in [Scenario::Boot, Scenario::Crash, Scenario::Games] {
-            let cmdline = kernel_cmdline(scenario, &outputs);
+        for scenario in [Scenario::InitrdFailure, Scenario::SystemFailure] {
             assert!(
-                !cmdline.contains("usrflags") && !cmdline.contains("failure"),
-                "{cmdline}"
+                kernel_cmdline(scenario, &outputs)
+                    .contains(" systemd.wants=hearth-vm-failure.service")
             );
         }
+        for scenario in [Scenario::Boot, Scenario::Crash, Scenario::Games] {
+            let cmdline = kernel_cmdline(scenario, &outputs);
+            assert!(!cmdline.contains("failure"), "{cmdline}");
+        }
+    }
+
+    #[test]
+    fn failure_unit_runs_only_in_its_boot_stage() {
+        assert!(
+            failure_unit(Scenario::InitrdFailure)
+                .contains("\nConditionPathExists=/etc/initrd-release\n")
+        );
+        assert!(
+            failure_unit(Scenario::SystemFailure)
+                .contains("\nConditionPathExists=!/etc/initrd-release\n")
+        );
     }
 
     #[test]

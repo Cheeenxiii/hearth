@@ -54,11 +54,11 @@ pub enum Scenario {
     Boot,
     /// The compositor is aborted once ready, dumps core, restarts and shows every output again.
     Crash,
-    /// Mounting /usr fails in the initrd, on an invalid mount option; every boot enters
-    /// emergency mode and restarts the machine, without a session.
+    /// A boot step fails in the initrd; every boot enters emergency mode and restarts the
+    /// machine, without a session.
     InitrdFailure,
-    /// A local file system fails to mount after the initrd; every boot enters emergency
-    /// mode and restarts the machine, without a session.
+    /// A boot step fails after the initrd; every boot enters emergency mode and restarts
+    /// the machine, without a session.
     SystemFailure,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
