@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
-use super::scenario::{GAMES_CHECK_UNIT, Scenario};
+use super::scenario::{FAILURE_UNIT, GAMES_CHECK_UNIT, Scenario};
 
 /// 9p mount tag of the results share exported by QEMU.
 pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
@@ -58,8 +58,6 @@ ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal=SIGABRT heart
 
 /// System unit of the boot failure scenarios: a boot step that fails, in the initrd
 /// or after it, and starts emergency mode as a failed file system does.
-const FAILURE_SERVICE: &str = "hearth-vm-failure.service";
-
 fn failure_unit(scenario: Scenario) -> String {
     let (stage, condition) = if scenario == Scenario::InitrdFailure {
         ("in the initrd", "/etc/initrd-release")
@@ -174,9 +172,9 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
         ),
     ];
     match scenario {
-        Scenario::Boot => {}
+        Scenario::Boot | Scenario::Rescue => {}
         Scenario::InitrdFailure | Scenario::SystemFailure => credentials.push(Credential::new(
-            format!("systemd.extra-unit.{FAILURE_SERVICE}"),
+            format!("systemd.extra-unit.{FAILURE_UNIT}"),
             failure_unit(scenario),
         )),
         Scenario::Crash => {
@@ -204,18 +202,16 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
 
 /// Extra kernel command line arguments, handed to systemd-stub.
 pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
-    // The serial console is the last console, so boot status goes there and not
-    // to the screen.
-    let mut cmdline =
-        format!("console=ttyS0 systemd.show_status=true systemd.wants={RESULTS_SERVICE}");
+    let mut cmdline = format!("console=ttyS0 systemd.wants={RESULTS_SERVICE}");
     match scenario {
         // The initrd reads only `rd.` options for its own units.
         Scenario::InitrdFailure => {
-            let _ = write!(cmdline, " rd.systemd.wants={FAILURE_SERVICE}");
+            let _ = write!(cmdline, " rd.systemd.wants={FAILURE_UNIT}");
         }
         Scenario::SystemFailure => {
-            let _ = write!(cmdline, " systemd.wants={FAILURE_SERVICE}");
+            let _ = write!(cmdline, " systemd.wants={FAILURE_UNIT}");
         }
+        Scenario::Rescue => cmdline.push_str(" systemd.unit=rescue.target"),
         Scenario::Games => {
             let _ = write!(cmdline, " systemd.wants={PAYLOAD_SERVICE}");
         }
@@ -283,7 +279,7 @@ mod tests {
         ];
         assert_eq!(
             kernel_cmdline(Scenario::Boot, &outputs),
-            "console=ttyS0 systemd.show_status=true systemd.wants=hearth-vm-results.service \
+            "console=ttyS0 systemd.wants=hearth-vm-results.service \
              video=Virtual-1:panel_orientation=right_side_up"
         );
         assert!(!kernel_cmdline(Scenario::Boot, &outputs[1..]).contains("video="));
@@ -304,9 +300,15 @@ mod tests {
             kernel_cmdline(Scenario::SystemFailure, &outputs)
                 .contains(" systemd.wants=hearth-vm-failure.service")
         );
+        assert!(
+            kernel_cmdline(Scenario::Rescue, &outputs).ends_with(" systemd.unit=rescue.target")
+        );
         for scenario in [Scenario::Boot, Scenario::Crash, Scenario::Games] {
             let cmdline = kernel_cmdline(scenario, &outputs);
-            assert!(!cmdline.contains("failure"), "{cmdline}");
+            assert!(
+                !cmdline.contains("failure") && !cmdline.contains("systemd.unit="),
+                "{cmdline}"
+            );
         }
     }
 

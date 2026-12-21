@@ -26,7 +26,7 @@ use self::output::Output;
 use self::qemu::{Accel, Firmware, QEMU};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
-use self::scenario::{CompositorRun, CoreDump, Observations, Scenario, Verdict};
+use self::scenario::{Boot, CompositorRun, CoreDump, Observations, Scenario, Verdict};
 use self::twin::{TWINS_DIR, Twin};
 use crate::{recreate_dir, repo_root, run_command, spawn_error};
 
@@ -215,8 +215,8 @@ struct Summary<'a> {
     screenshots: Vec<String>,
     /// Whether the guest powered off by itself when asked.
     powered_off: bool,
-    /// Boots in which the guest entered emergency mode.
-    emergency_boots: usize,
+    /// What the system manager reported in each boot.
+    boots: &'a [Boot],
     passed: bool,
     failure: Option<String>,
 }
@@ -314,7 +314,7 @@ pub fn run(args: &Args) -> Result<()> {
         outputs: &outputs,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
-        restarts: args.scenario.fails_boot(),
+        restarts: args.scenario.ends_before_session(),
     });
     let log_path = results.qemu_log();
     let log = File::create(&log_path)
@@ -353,9 +353,9 @@ pub fn run(args: &Args) -> Result<()> {
     )?;
 
     let mut screenshots = Vec::new();
-    // A guest whose boot fails restarts until it is stopped; there is nothing to show
-    // or power off.
-    let powered_off = if args.scenario.fails_boot() {
+    // A guest whose boots end before the session restarts until it is stopped; there is
+    // nothing to show or power off.
+    let powered_off = if args.scenario.ends_before_session() {
         vm.kill();
         false
     } else {
@@ -384,7 +384,7 @@ pub fn run(args: &Args) -> Result<()> {
         decided => decided,
     };
     let failure = match verdict {
-        Verdict::Passed if args.scenario.fails_boot() => None,
+        Verdict::Passed if args.scenario.ends_before_session() => None,
         Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
         Verdict::Passed => check_screenshots(&results, &outputs)
             .or_else(|| check_collected(&results, &observations.core_dumps)),
@@ -402,7 +402,7 @@ pub fn run(args: &Args) -> Result<()> {
         journal_text: JOURNAL_TEXT,
         screenshots,
         powered_off,
-        emergency_boots: observations.emergency_boots.len(),
+        boots: &observations.boots,
         passed: failure.is_none(),
         failure,
     };

@@ -36,12 +36,16 @@ const UNIT_STARTED_MESSAGE_ID: &str = "39f53479d3a045ac8e11786248231fbf";
 const UNIT_FAILED_MESSAGE_ID: &str = "d9b373ed55a64feb8242e02dbe79a49c";
 const UNIT_RESTART_MESSAGE_ID: &str = "5eb03494b6584870a536b337290809b3";
 
-/// System unit started when boot fails, in the initrd or after.
+/// System units of the modes a boot that cannot reach the session ends in.
 const EMERGENCY_UNIT: &str = "emergency.service";
+const RESCUE_UNIT: &str = "rescue.service";
 
-/// Boots into emergency mode that a boot failure scenario needs to prove that the
+/// System unit that fails boot in the boot failure scenarios.
+pub const FAILURE_UNIT: &str = "hearth-vm-failure.service";
+
+/// Boots ending in emergency or rescue mode that a scenario needs to prove that the
 /// machine restarts.
-const FAILED_BOOTS: usize = 2;
+const RESTARTED_BOOTS: usize = 2;
 
 /// User unit of the games scenario, and the `SYSLOG_IDENTIFIER` it logs its checks under.
 pub const GAMES_CHECK_UNIT: &str = "hearth-vm-games.service";
@@ -60,6 +64,8 @@ pub enum Scenario {
     /// A boot step fails after the initrd; every boot enters emergency mode and restarts
     /// the machine, without a session.
     SystemFailure,
+    /// Every boot is asked for rescue mode, which restarts the machine, without a session.
+    Rescue,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
     Games,
@@ -72,14 +78,18 @@ impl Scenario {
             Self::Crash => "crash",
             Self::InitrdFailure => "initrd-failure",
             Self::SystemFailure => "system-failure",
+            Self::Rescue => "rescue",
             Self::Games => "games",
         }
     }
 
-    /// Whether the scenario makes boot fail, so that the guest restarts over and over
-    /// and never reaches a session to show or power off.
-    pub fn fails_boot(self) -> bool {
-        matches!(self, Self::InitrdFailure | Self::SystemFailure)
+    /// Whether every boot of the scenario ends before the session, so that the guest
+    /// restarts over and over and never has a session to show or power off.
+    pub fn ends_before_session(self) -> bool {
+        matches!(
+            self,
+            Self::InitrdFailure | Self::SystemFailure | Self::Rescue
+        )
     }
 }
 
@@ -126,10 +136,20 @@ pub struct Observations {
     pub unit_failures: u32,
     /// Times the user manager scheduled a restart of the compositor unit.
     pub unit_restarts: u32,
-    /// Boots, by boot id, in which the system manager started the emergency unit.
-    pub emergency_boots: Vec<String>,
+    /// What the system manager reported in each boot, in order of first entry.
+    pub boots: Vec<Boot>,
     /// Results of the `hearth-games` checks.
     pub games: GameChecks,
+}
+
+/// What the system manager reported in one boot.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Boot {
+    pub id: String,
+    /// The boot failure scenarios' unit failed.
+    pub injected_failure: bool,
+    pub emergency_mode: bool,
+    pub rescue_mode: bool,
 }
 
 /// What the `hearth-games` checks logged: `check=<name> result=pass|fail|blocked[ detail=…]`
@@ -215,9 +235,24 @@ impl Observations {
             }
         } else if let Some(core_dump) = compositor_core_dump(entry) {
             self.core_dumps.push(core_dump);
-        } else if let Some(boot_id) = emergency_start(entry) {
-            if !self.emergency_boots.iter().any(|known| known == boot_id) {
-                self.emergency_boots.push(boot_id.to_owned());
+        } else if let Some((boot_id, event)) = system_event(entry) {
+            let index = match self.boots.iter().position(|boot| boot.id == boot_id) {
+                Some(index) => index,
+                None => {
+                    self.boots.push(Boot {
+                        id: boot_id.to_owned(),
+                        injected_failure: false,
+                        emergency_mode: false,
+                        rescue_mode: false,
+                    });
+                    self.boots.len() - 1
+                }
+            };
+            let boot = &mut self.boots[index];
+            match event {
+                SystemEvent::InjectedFailure => boot.injected_failure = true,
+                SystemEvent::EmergencyMode => boot.emergency_mode = true,
+                SystemEvent::RescueMode => boot.rescue_mode = true,
             }
         } else if let Some(message) = games_check_message(entry) {
             self.games.record(message);
@@ -279,8 +314,9 @@ pub enum Verdict {
 ///   process P2 showed every output, with the unit started twice, failed and restarted
 ///   at most once, and no third process. A core dump of a process that had not shown
 ///   every output fails: a dead process logs no more frames.
-/// - Initrd and system failure pass once the system manager started the emergency unit
-///   in two boots, and fail if a compositor process starts.
+/// - Initrd and system failure pass once two boots each logged the failure of the
+///   injected unit and entered emergency mode; rescue passes once two boots entered
+///   rescue mode. All three fail if a compositor process starts.
 /// - Games passes once Boot passes and the game unit checks logged `done` with every check
 ///   passed; it fails on any failed or blocked check, an `error` line or a failure of the
 ///   checks' unit.
@@ -322,13 +358,22 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
                 Verdict::Passed
             }
         }
-        Scenario::InitrdFailure | Scenario::SystemFailure => {
+        Scenario::InitrdFailure | Scenario::SystemFailure | Scenario::Rescue => {
             if let Some(run) = observations.runs.first() {
-                Verdict::Failed(format!(
-                    "compositor process {} started: boot did not fail",
+                return Verdict::Failed(format!(
+                    "compositor process {} started: boot reached the session",
                     run.pid
-                ))
-            } else if observations.emergency_boots.len() >= FAILED_BOOTS {
+                ));
+            }
+            let restarted = observations
+                .boots
+                .iter()
+                .filter(|boot| match scenario {
+                    Scenario::Rescue => boot.rescue_mode,
+                    _ => boot.injected_failure && boot.emergency_mode,
+                })
+                .count();
+            if restarted >= RESTARTED_BOOTS {
                 Verdict::Passed
             } else {
                 Verdict::Pending
@@ -444,15 +489,29 @@ fn compositor_core_dump(entry: &Entry) -> Option<CoreDump> {
     })
 }
 
-/// The boot id of an entry in which the system manager reports the emergency unit
-/// started.
-fn emergency_start(entry: &Entry) -> Option<&str> {
-    let reported = entry.text("_PID")? == "1"
-        && entry.text("UNIT")? == EMERGENCY_UNIT
-        && entry.text("MESSAGE_ID")? == UNIT_STARTED_MESSAGE_ID
-        && entry.text("JOB_RESULT")? == "done";
-    reported.then_some(())?;
-    entry.text("_BOOT_ID")
+#[derive(Debug, PartialEq, Eq)]
+enum SystemEvent {
+    InjectedFailure,
+    EmergencyMode,
+    RescueMode,
+}
+
+/// The boot id and event of an entry in which the system manager reports that the
+/// injected unit failed, or that emergency or rescue mode started.
+fn system_event(entry: &Entry) -> Option<(&str, SystemEvent)> {
+    if entry.text("_PID")? != "1" {
+        return None;
+    }
+    let started = entry.text("MESSAGE_ID")? == UNIT_STARTED_MESSAGE_ID
+        && entry.text("JOB_RESULT") == Some("done");
+    let failed = entry.text("MESSAGE_ID")? == UNIT_FAILED_MESSAGE_ID;
+    let event = match entry.text("UNIT")? {
+        FAILURE_UNIT if failed => SystemEvent::InjectedFailure,
+        EMERGENCY_UNIT if started => SystemEvent::EmergencyMode,
+        RESCUE_UNIT if started => SystemEvent::RescueMode,
+        _ => return None,
+    };
+    Some((entry.text("_BOOT_ID")?, event))
 }
 
 /// The message of an entry logged by the game unit checks.
@@ -923,40 +982,82 @@ mod tests {
         assert_eq!(crash(&wrong_process), Verdict::Pending);
     }
 
-    fn emergency(boot_id: &str) -> Entry {
+    fn system_unit(pid: &str, boot_id: &str, unit: &str, message_id: &str) -> Entry {
         entry(&[
-            ("_PID", "1"),
+            ("_PID", pid),
             ("_BOOT_ID", boot_id),
-            ("UNIT", EMERGENCY_UNIT),
-            ("MESSAGE_ID", UNIT_STARTED_MESSAGE_ID),
+            ("UNIT", unit),
+            ("MESSAGE_ID", message_id),
             ("JOB_RESULT", "done"),
         ])
     }
 
+    fn emergency(boot_id: &str) -> Entry {
+        system_unit("1", boot_id, EMERGENCY_UNIT, UNIT_STARTED_MESSAGE_ID)
+    }
+
+    fn injected_failure(boot_id: &str) -> Entry {
+        system_unit("1", boot_id, FAILURE_UNIT, UNIT_FAILED_MESSAGE_ID)
+    }
+
+    fn rescue(boot_id: &str) -> Entry {
+        system_unit("1", boot_id, RESCUE_UNIT, UNIT_STARTED_MESSAGE_ID)
+    }
+
     #[test]
-    fn boot_failure_passes_once_emergency_mode_restarts_the_machine() {
+    fn boot_failure_passes_once_two_boots_failed_and_entered_emergency_mode() {
         let failure =
             |entries: &[Entry]| evaluate(Scenario::InitrdFailure, &outputs(), &observe(entries));
-        assert_eq!(failure(&[emergency("a")]), Verdict::Pending);
-        assert_eq!(failure(&[emergency("a"), emergency("a")]), Verdict::Pending);
-        assert_eq!(failure(&[emergency("a"), emergency("b")]), Verdict::Passed);
+        let failed_boots = |ids: &[&str]| -> Vec<Entry> {
+            ids.iter()
+                .flat_map(|id| [injected_failure(id), emergency(id)])
+                .collect()
+        };
+        assert_eq!(failure(&failed_boots(&["a"])), Verdict::Pending);
+        assert_eq!(failure(&failed_boots(&["a", "a"])), Verdict::Pending);
+        assert_eq!(failure(&failed_boots(&["a", "b"])), Verdict::Passed);
+        assert_eq!(
+            failure(&[emergency("a"), emergency("b")]),
+            Verdict::Pending,
+            "emergency mode without the injected failure"
+        );
+        let mut session = failed_boots(&["a"]);
+        session.push(frame_1(P1));
         assert!(matches!(
-            failure(&[emergency("a"), frame_1(P1)]),
-            Verdict::Failed(reason) if reason.contains("boot did not fail")
+            failure(&session),
+            Verdict::Failed(reason) if reason.contains("reached the session")
         ));
     }
 
     #[test]
-    fn emergency_mode_is_reported_by_the_system_manager() {
-        let user_manager = entry(&[
-            ("_PID", "408"),
-            ("_BOOT_ID", "a"),
-            ("UNIT", EMERGENCY_UNIT),
-            ("MESSAGE_ID", UNIT_STARTED_MESSAGE_ID),
-            ("JOB_RESULT", "done"),
-        ]);
-        assert_eq!(emergency_start(&user_manager), None);
-        assert_eq!(emergency_start(&emergency("a")), Some("a"));
+    fn rescue_passes_once_two_boots_entered_rescue_mode() {
+        let rescue_scenario =
+            |entries: &[Entry]| evaluate(Scenario::Rescue, &outputs(), &observe(entries));
+        assert_eq!(rescue_scenario(&[rescue("a")]), Verdict::Pending);
+        assert_eq!(
+            rescue_scenario(&[emergency("a"), emergency("b")]),
+            Verdict::Pending
+        );
+        assert_eq!(
+            rescue_scenario(&[rescue("a"), rescue("b")]),
+            Verdict::Passed
+        );
+    }
+
+    #[test]
+    fn boot_modes_are_reported_by_the_system_manager() {
+        let user_manager = system_unit("408", "a", EMERGENCY_UNIT, UNIT_STARTED_MESSAGE_ID);
+        assert_eq!(system_event(&user_manager), None);
+        assert_eq!(
+            system_event(&emergency("a")),
+            Some(("a", SystemEvent::EmergencyMode))
+        );
+        assert_eq!(
+            system_event(&injected_failure("a")),
+            Some(("a", SystemEvent::InjectedFailure))
+        );
+        let failure_started = system_unit("1", "a", FAILURE_UNIT, UNIT_STARTED_MESSAGE_ID);
+        assert_eq!(system_event(&failure_started), None);
     }
 
     #[test]
