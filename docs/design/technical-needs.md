@@ -110,7 +110,7 @@ UPower's `WarningLevel` thresholds are set in `/etc/UPower/UPower.conf`: low 15 
 
 ### USB mounting
 
-udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: in the image: `/etc/udisks2/mount_options.conf` makes read-only the default and the only choice, and the polkit rule lets the session mount without a prompt; the level 3 services scenario mounts a USB drive from the session and checks that a writable mount is refused.
+udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: in the image: `/etc/udisks2/mount_options.conf` makes read-only the default and the only choice, and udisks2's own policy lets the session mount without a prompt; the level 3 services scenario mounts a USB drive from the session and checks that a writable mount is refused.
 
 ### Time and time zone
 
@@ -146,7 +146,7 @@ The shell reads `LoaderDevicePartUUID` (readable by the session user, unverified
 
 ### polkit rules
 
-For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-install@*.service`, `hearth-update@*.service`, `hearth-factory-reset.service` and the boot-confirmation unit; `org.freedesktop.sysupdate1` update actions if that path is used; udisks2 `filesystem-mount` for USB drives ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)). State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds the timedated, localed and udisks2 rules; the unit rules wait for their units.
+For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-install@*.service`, `hearth-update@*.service`, `hearth-factory-reset.service` and the boot-confirmation unit; `org.freedesktop.sysupdate1` update actions if that path is used ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds the timedated and localed rules; the unit rules wait for their units.
 
 ### Log size
 
