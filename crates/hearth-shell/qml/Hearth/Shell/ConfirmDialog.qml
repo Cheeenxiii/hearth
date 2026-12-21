@@ -16,6 +16,9 @@ Item {
     required property int focusIndex
     // Whether the dialog is the topmost layer, which has the focus.
     property bool active: false
+    // Width of the panel the dialog opens over, if any: the dialog centres on
+    // the part of the output beside it.
+    property real panelWidth: 0
     readonly property bool shown: dialog === kind
     readonly property int game: shell.sessionGame
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
@@ -40,6 +43,7 @@ Item {
         id: card
 
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: root.panelWidth / 2
         width: root.metrics.dialogWidth
         height: content.implicitHeight + 2 * root.metrics.space6
         radius: root.metrics.radiusDialog
@@ -128,6 +132,8 @@ Item {
 
     HintBar {
         visible: root.active
+        anchors.right: parent.right
+        anchors.rightMargin: root.metrics.marginX
         metrics: root.metrics
         buttonLabels: root.shell.buttonLabels
         hints: [

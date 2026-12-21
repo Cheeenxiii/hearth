@@ -4,8 +4,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// What the buttons do on this screen, bottom right; the primary action
-// last. `hints` is a list of `{ button, label }`, `button` a HintBar.Button.
+// What the buttons do on this screen, at the bottom margin; the caller
+// places it across. The primary action last. `hints` is a list of `{ button, label }`, `button` a HintBar.Button.
 // Until the button glyphs are vendored, a button is named in text.
 Row {
     id: root
@@ -34,9 +34,7 @@ Row {
         }
     }
 
-    anchors.right: parent.right
     anchors.bottom: parent.bottom
-    anchors.rightMargin: metrics.marginX
     anchors.bottomMargin: metrics.marginBottom
     spacing: metrics.hintGap
 

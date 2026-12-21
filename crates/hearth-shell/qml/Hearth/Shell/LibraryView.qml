@@ -13,9 +13,10 @@ Item {
     // Whether the grid has the focus, and its edges answer.
     property bool active: false
 
-    readonly property real cellWidth: metrics.libraryTile + metrics.libraryGapX
-    readonly property real cellHeight: metrics.libraryTile + metrics.libraryGapY
     readonly property int columns: metrics.libraryColumns(width)
+    readonly property real tile: metrics.libraryTileWidth(width)
+    readonly property real cellWidth: tile + metrics.libraryGapX
+    readonly property real cellHeight: tile + metrics.libraryGapY
     // The focus ring stays inside the clipped grid.
     readonly property real ringRoom: metrics.focusGap + metrics.focusRingWidth
 
@@ -24,7 +25,7 @@ Item {
     function followFocus() {
         const top = Math.floor(shell.libraryFocus / columns) * cellHeight;
         const bottom = top + cellHeight;
-        const peek = metrics.libraryTile / 2;
+        const peek = tile / 2;
         let target = grid.scroll;
         if (bottom + peek - target > grid.height)
             target = bottom + peek - grid.height;
@@ -52,10 +53,8 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.topMargin: root.metrics.marginTop + root.metrics.statusBarHeight + root.metrics.space6 - root.ringRoom
-        // Each cell carries one gap on its right, so the grid is shifted by
-        // half a gap to centre the tiles themselves.
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: root.metrics.libraryGapX / 2
+        anchors.left: parent.left
+        anchors.leftMargin: root.metrics.marginX - root.ringRoom
         width: root.columns * root.cellWidth + 2 * root.ringRoom
         leftMargin: root.ringRoom
         topMargin: root.ringRoom
@@ -93,8 +92,8 @@ Item {
             height: root.cellHeight
 
             GameTile {
-                width: root.metrics.libraryTile
-                height: root.metrics.libraryTile
+                width: root.tile
+                height: root.tile
                 metrics: root.metrics
                 name: cell.name
                 hue: cell.hue
@@ -104,13 +103,15 @@ Item {
                 focused: cell.focused
             }
 
+            // The focused tile's caption: its title, which a tile without art
+            // already shows inside it. The play time line comes with play
+            // time in the view.
             UiText {
-                y: root.metrics.libraryTile + root.metrics.space3
-                width: root.metrics.libraryTile
+                y: root.tile + root.metrics.space3
+                width: root.tile
+                visible: cell.focused && cell.cover.toString() !== ""
                 metrics: root.metrics
                 textStyle: UiText.Label
-                bold: cell.focused
-                color: cell.focused ? Tokens.textPrimary : Tokens.textSecondary
                 elide: Text.ElideRight
                 text: cell.name
             }

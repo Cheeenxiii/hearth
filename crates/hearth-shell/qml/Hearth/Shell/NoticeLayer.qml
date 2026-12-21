@@ -4,15 +4,13 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Notices, top centre of the primary output, newest on top; while the HOME
-// menu's panel is open, centred on the part of the output beside it. The
-// window never takes focus. A notice that goes fades out; once the last one
-// has, `cleared` lets the host hide the window.
+// Notices, top right of the primary output, newest on top, all as wide as the
+// widest. The window never takes focus. A notice that goes fades out; once
+// the last one has, `cleared` lets the host hide the window.
 Item {
     id: root
 
     required property ShellController shell
-    readonly property bool panelOpen: shell.screen === Shell.HomeMenu
 
     signal cleared
 
@@ -69,22 +67,20 @@ Item {
     ListView {
         id: list
 
-        readonly property real start: root.panelOpen ? metrics.overlayPanelWidth : 0
-
-        x: start + (root.width - start - width) / 2
+        x: root.width - metrics.marginX - width
         y: metrics.marginTop
-        width: metrics.noticeMaxWidth
+        width: {
+            let widest = 0;
+            for (const slot of contentItem.children) {
+                if (slot.natural !== undefined)
+                    widest = Math.max(widest, slot.natural);
+            }
+            return widest;
+        }
         height: root.height - y
         interactive: false
         spacing: metrics.space2
         model: shown
-
-        Behavior on x {
-            NumberAnimation {
-                duration: Tokens.durationBase
-                easing.type: Tokens.easingMove
-            }
-        }
 
         add: Transition {
             NumberAnimation {
@@ -131,14 +127,15 @@ Item {
             required property int game
             required property int kind
 
+            readonly property real natural: Math.min(metrics.noticeMaxWidth, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
+
             width: list.width
             height: notice.height
 
             Rectangle {
                 id: notice
 
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(metrics.noticeMaxWidth, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
+                width: parent.width
                 height: Math.max(metrics.noticeHeight, sentence.height + 2 * metrics.space3)
                 radius: metrics.radiusMedium
                 color: Tokens.bgElevated
@@ -164,7 +161,7 @@ Item {
                         id: sentence
 
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, metrics.noticeMaxWidth - icon.width - row.spacing - 2 * metrics.space4)
+                        width: notice.width - icon.width - row.spacing - 2 * metrics.space4
                         metrics: metrics
                         textStyle: UiText.Label
                         wrapMode: Text.Wrap

@@ -65,6 +65,7 @@ Rectangle {
 
     StatusBar {
         metrics: metrics
+        trailingHidden: root.shell.notices.length > 0
 
         UiText {
             visible: root.shell.libraryOpen
@@ -85,6 +86,8 @@ Rectangle {
 
     HintBar {
         visible: root.takesFocus
+        anchors.right: parent.right
+        anchors.rightMargin: metrics.marginX
         metrics: metrics
         buttonLabels: root.shell.buttonLabels
         hints: {

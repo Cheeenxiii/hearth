@@ -70,9 +70,9 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.leftMargin: metrics.marginX
-            anchors.rightMargin: metrics.marginX
-            anchors.topMargin: metrics.marginTop
+            anchors.leftMargin: metrics.panelPaddingX
+            anchors.rightMargin: metrics.panelPaddingX
+            anchors.topMargin: metrics.panelPaddingY
             spacing: metrics.space5
 
             // The open game.
@@ -81,8 +81,8 @@ Item {
                 spacing: metrics.space4
 
                 GameTile {
-                    width: metrics.dialogArt
-                    height: metrics.dialogArt
+                    width: metrics.panelArt
+                    height: metrics.panelArt
                     metrics: metrics
                     name: root.gameName
                     hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
@@ -92,7 +92,7 @@ Item {
 
                 UiText {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: panel.width - 2 * metrics.marginX - metrics.dialogArt - parent.spacing
+                    width: panel.width - 2 * metrics.panelPaddingX - metrics.panelArt - parent.spacing
                     metrics: metrics
                     textStyle: UiText.Heading
                     wrapMode: Text.Wrap
@@ -157,29 +157,23 @@ Item {
             }
         }
 
-        Clock {
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.rightMargin: metrics.marginX
-            anchors.bottomMargin: metrics.marginBottom
+        HintBar {
+            visible: root.takesFocus
+            anchors.left: parent.left
+            anchors.leftMargin: metrics.panelPaddingX
             metrics: metrics
-        }
-    }
-
-    HintBar {
-        visible: root.takesFocus
-        metrics: metrics
-        buttonLabels: root.shell.buttonLabels
-        hints: {
-            const back = {
-                button: HintBar.Back,
-                label: root.shell.menuOverGame ? qsTr("Resume") : qsTr("Close")
-            };
-            const select = {
-                button: HintBar.Accept,
-                label: qsTr("Select")
-            };
-            return root.shell.menuFocus >= 0 ? [back, select] : [back];
+            buttonLabels: root.shell.buttonLabels
+            hints: {
+                const back = {
+                    button: HintBar.Back,
+                    label: root.shell.menuOverGame ? qsTr("Resume") : qsTr("Close")
+                };
+                const select = {
+                    button: HintBar.Accept,
+                    label: qsTr("Select")
+                };
+                return root.shell.menuFocus >= 0 ? [back, select] : [back];
+            }
         }
     }
 
@@ -187,6 +181,7 @@ Item {
         shell: root.shell
         metrics: metrics
         kind: Shell.CloseDialog
+        panelWidth: metrics.overlayPanelWidth
         dialog: root.shell.menuDialog
         focusIndex: root.shell.menuDialogFocus
         active: root.shell.screen === Shell.HomeMenu
