@@ -69,6 +69,10 @@ pub struct Args {
     /// Scenario that decides whether the run passes.
     #[arg(long, value_enum, default_value_t = Scenario::Boot)]
     scenario: Scenario,
+    /// Directory shared read-only with the guest; the games scenario needs the
+    /// `hearth-games` systemd checks in it, built for the image.
+    #[arg(long, value_name = "DIR", required_if_eq("scenario", "games"))]
+    payload: Option<PathBuf>,
     /// Seconds to wait for the scenario [default: 120 with KVM, 600 without]
     #[arg(long, value_name = "SECS")]
     timeout: Option<u64>,
@@ -242,6 +246,21 @@ pub fn run(args: &Args) -> Result<()> {
             image.display()
         );
     }
+    let payload = args
+        .payload
+        .as_deref()
+        .map(std::path::absolute)
+        .transpose()
+        .context("invalid payload path")?;
+    if let Some(payload) = &payload {
+        if args.scenario != Scenario::Games {
+            bail!("--payload is only used by the games scenario");
+        }
+        let checks = payload.join(guest::GAMES_CHECK_BINARY);
+        if !checks.is_file() {
+            bail!("{} not found in the payload", checks.display());
+        }
+    }
     let results = args.results.clone().unwrap_or_else(|| {
         let label = args.label.as_deref().or(args.twin.as_deref());
         root.join("out/vm")
@@ -289,6 +308,7 @@ pub fn run(args: &Args) -> Result<()> {
         cpus: args.cpus,
         firmware_code: &firmware.code,
         results: &results,
+        payload: payload.as_deref(),
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
         guest_cid,
         outputs: &outputs,

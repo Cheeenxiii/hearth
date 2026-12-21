@@ -26,14 +26,14 @@ Language models converge on the most frequent choices in their training data, so
 
 11. Is content boxed in cards that are not independently actionable, cards inside cards, or a row of near-identical cards?
 12. Is there a "hero metric" block: a big number, a small label and supporting stats?
-13. Is everything centred? Only the elements listed in [templates.md](templates.md) are centred: the boot scene, the failure screen and the home system row.
+13. Is everything centred? Only the elements listed in [templates.md](templates.md) are centred: the boot scene, the failure screen, the home system row and the jump letter.
 14. Do all elements share the same size, radius, shadow and spacing, so nothing leads?
 15. Is every element visible at once instead of disclosed when needed?
 16. Does the screen use a layout that is not one of the [templates](templates.md)?
 
 ### Icons, decoration and motion
 
-17. Does an icon sit in front of every row or heading? Icons are allowed where there is no room for a word (round action buttons, the status bar) and as status markers in notices.
+17. Is there a decorative icon? Icons belong only on navigation entries and device rows, in the round action buttons and the status bar, and as status markers in notices; each comes from the [icon table](design-system.md#icons), and none sits on a value row, a heading or body text.
 18. Are there emojis, sparkles, arrows on buttons, decorative dots, lines or badges that carry no state?
 19. Is there a pulsing or blinking element that does not represent a changing state?
 20. Is there bounce or elastic easing, or animation on appearance for its own sake, beyond the short fades of [design-system.md](design-system.md#motion)?
@@ -56,6 +56,7 @@ Language models converge on the most frequent choices in their training data, so
 31. Does HOME answer on this screen, by opening the HOME menu?
 32. Is a value hard-coded instead of taken from `Tokens` or `Metrics`?
 33. Can any setting be changed in two places? Only a link to its one place is allowed ([experience.md](experience.md#principles), principle 6).
+34. Does any step of the journey need something other than a controller: a keyboard, a mouse, touch, a phone or a computer? Every journey completes with a controller alone ([experience.md](experience.md#principles), principle 7).
 
 ## Limits of this list
 

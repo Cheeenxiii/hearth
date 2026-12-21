@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
-use super::scenario::Scenario;
+use super::scenario::{GAMES_CHECK_UNIT, Scenario};
 
 /// 9p mount tag of the results share exported by QEMU.
 pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
@@ -72,6 +72,55 @@ Type=oneshot
 ExecStart=/usr/bin/false
 ";
 
+/// 9p mount tag of the read-only payload share exported by QEMU.
+pub const PAYLOAD_MOUNT_TAG: &str = "hearth-payload";
+
+/// File the games scenario expects in the payload: the `hearth-games` systemd checks,
+/// built from the same Arch snapshot as the image.
+pub const GAMES_CHECK_BINARY: &str = "hearth-games-systemd";
+
+const PAYLOAD_MOUNT_UNIT: &str = "\
+[Unit]
+Description=Hearth VM test payload share
+ConditionPathExists=!/etc/initrd-release
+
+[Mount]
+What=hearth-payload
+Where=/run/payload
+Type=9p
+Options=ro,trans=virtio,version=9p2000.L,msize=262144
+";
+
+/// Guest unit that installs the checks outside `/run` and the player's data, both of which
+/// game units see empty, before the session starts.
+const PAYLOAD_SERVICE: &str = "hearth-vm-payload.service";
+
+const PAYLOAD_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Install the game unit checks from the VM test payload
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/payload
+Before=hearth-session.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/install -D --mode=0755 /run/payload/hearth-games-systemd /var/lib/hearth-vm/hearth-games-systemd
+";
+
+/// User unit of the games scenario: runs the checks against the compositor once it is
+/// ready, with the player's data directory as the one game units must not see.
+const GAMES_CHECK_UNIT_FILE: &str = "\
+[Unit]
+Description=Check game units against the compositor (VM games scenario)
+After=hearth-compositor.service
+Requisite=hearth-compositor.service
+
+[Service]
+Type=oneshot
+SyslogIdentifier=hearth-games-check
+ExecStart=/var/lib/hearth-vm/hearth-games-systemd run /var/lib/hearth
+";
+
 /// Directory of runtime user units, searched by every user service manager.
 const RUNTIME_USER_UNITS: &str = "/run/systemd/user";
 
@@ -115,14 +164,30 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
         ),
     ];
     match scenario {
-        Scenario::Crash => {
-            credentials.push(Credential::new("tmpfiles.extra", crash_tmpfiles()));
-        }
+        Scenario::Boot | Scenario::InitrdFailure => {}
         Scenario::SystemFailure => credentials.push(Credential::new(
             format!("systemd.extra-unit.{FAILURE_SERVICE}"),
             FAILURE_SERVICE_UNIT,
         )),
-        Scenario::Boot | Scenario::InitrdFailure => {}
+        Scenario::Crash => {
+            credentials.push(Credential::new(
+                "tmpfiles.extra",
+                session_unit_tmpfiles(CRASH_SERVICE, CRASH_SERVICE_UNIT),
+            ));
+        }
+        Scenario::Games => {
+            credentials.extend([
+                Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+                Credential::new(
+                    format!("systemd.extra-unit.{PAYLOAD_SERVICE}"),
+                    PAYLOAD_SERVICE_UNIT,
+                ),
+                Credential::new(
+                    "tmpfiles.extra",
+                    session_unit_tmpfiles(GAMES_CHECK_UNIT, GAMES_CHECK_UNIT_FILE),
+                ),
+            ]);
+        }
     }
     credentials
 }
@@ -137,6 +202,9 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::InitrdFailure => cmdline.push_str(" mount.usrflags=hearth-invalid"),
         Scenario::SystemFailure => {
             let _ = write!(cmdline, " systemd.wants={FAILURE_SERVICE}");
+        }
+        Scenario::Games => {
+            let _ = write!(cmdline, " systemd.wants={PAYLOAD_SERVICE}");
         }
         Scenario::Boot | Scenario::Crash => {}
     }
@@ -153,15 +221,15 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
     cmdline
 }
 
-/// tmpfiles.d lines installing the crash unit into the user session.
-fn crash_tmpfiles() -> String {
-    let unit = format!("{RUNTIME_USER_UNITS}/{CRASH_SERVICE}");
+/// tmpfiles.d lines installing the user unit `name` into the user session.
+fn session_unit_tmpfiles(name: &str, content: &str) -> String {
+    let unit = format!("{RUNTIME_USER_UNITS}/{name}");
     let wants = format!("{RUNTIME_USER_UNITS}/hearth-session.target.wants");
     [
         directory(RUNTIME_USER_UNITS),
-        file(&unit, CRASH_SERVICE_UNIT),
+        file(&unit, content),
         directory(&wants),
-        format!("L {wants}/{CRASH_SERVICE} - - - - {unit}\n"),
+        format!("L {wants}/{name} - - - - {unit}\n"),
     ]
     .concat()
 }
@@ -178,6 +246,7 @@ fn file(path: &str, content: &str) -> String {
 mod tests {
     use super::*;
     use crate::vm::output::parse;
+    use crate::vm::scenario::GAMES_CHECK_IDENTIFIER;
 
     fn decode(encoded: &str) -> String {
         let bytes = BASE64.decode(encoded).unwrap_or_default();
@@ -205,6 +274,10 @@ mod tests {
              video=Virtual-1:panel_orientation=right_side_up"
         );
         assert!(!kernel_cmdline(Scenario::Boot, &outputs[1..]).contains("video="));
+        assert!(
+            kernel_cmdline(Scenario::Games, &outputs[1..])
+                .ends_with(" systemd.wants=hearth-vm-payload.service")
+        );
     }
 
     #[test]
@@ -215,7 +288,7 @@ mod tests {
             kernel_cmdline(Scenario::SystemFailure, &outputs)
                 .contains(" systemd.wants=hearth-vm-failure.service")
         );
-        for scenario in [Scenario::Boot, Scenario::Crash] {
+        for scenario in [Scenario::Boot, Scenario::Crash, Scenario::Games] {
             let cmdline = kernel_cmdline(scenario, &outputs);
             assert!(
                 !cmdline.contains("usrflags") && !cmdline.contains("failure"),
@@ -226,7 +299,7 @@ mod tests {
 
     #[test]
     fn crash_tmpfiles_install_and_enable_the_crash_unit() {
-        let tmpfiles = crash_tmpfiles();
+        let tmpfiles = session_unit_tmpfiles(CRASH_SERVICE, CRASH_SERVICE_UNIT);
         let lines: Vec<&str> = tmpfiles.lines().collect();
         assert_eq!(lines.len(), 4);
         assert_eq!(lines[0], "d /run/systemd/user 0755 root root -");
@@ -264,6 +337,19 @@ mod tests {
         assert_eq!(
             names(Scenario::Crash).last().map(String::as_str),
             Some("tmpfiles.extra")
+        );
+        assert_eq!(
+            names(Scenario::Games)[3..],
+            [
+                "systemd.extra-unit.run-payload.mount",
+                "systemd.extra-unit.hearth-vm-payload.service",
+                "tmpfiles.extra",
+            ]
+        );
+        assert!(PAYLOAD_MOUNT_UNIT.contains(&format!("What={PAYLOAD_MOUNT_TAG}\n")));
+        assert!(PAYLOAD_SERVICE_UNIT.contains(&format!("/run/payload/{GAMES_CHECK_BINARY} ")));
+        assert!(
+            GAMES_CHECK_UNIT_FILE.contains(&format!("SyslogIdentifier={GAMES_CHECK_IDENTIFIER}\n"))
         );
         assert!(RESULTS_MOUNT_UNIT.contains(&format!("What={RESULTS_MOUNT_TAG}\n")));
     }

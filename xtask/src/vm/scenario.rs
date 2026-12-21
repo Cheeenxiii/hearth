@@ -43,6 +43,10 @@ const EMERGENCY_UNIT: &str = "emergency.service";
 /// machine restarts.
 const FAILED_BOOTS: usize = 2;
 
+/// User unit of the games scenario, and the `SYSLOG_IDENTIFIER` it logs its checks under.
+pub const GAMES_CHECK_UNIT: &str = "hearth-vm-games.service";
+pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scenario {
@@ -50,12 +54,15 @@ pub enum Scenario {
     Boot,
     /// The compositor is aborted once ready, dumps core, restarts and shows every output again.
     Crash,
-    /// Mounting /usr fails in the initrd, on an invalid mount option; every boot enters emergency mode and restarts
-    /// the machine, without a session.
+    /// Mounting /usr fails in the initrd, on an invalid mount option; every boot enters
+    /// emergency mode and restarts the machine, without a session.
     InitrdFailure,
     /// A local file system fails to mount after the initrd; every boot enters emergency
     /// mode and restarts the machine, without a session.
     SystemFailure,
+    /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
+    /// game units start, pause, stop, recover and stay in their sandbox on the real image.
+    Games,
 }
 
 impl Scenario {
@@ -65,6 +72,7 @@ impl Scenario {
             Self::Crash => "crash",
             Self::InitrdFailure => "initrd-failure",
             Self::SystemFailure => "system-failure",
+            Self::Games => "games",
         }
     }
 
@@ -120,6 +128,78 @@ pub struct Observations {
     pub unit_restarts: u32,
     /// Boots, by boot id, in which the system manager started the emergency unit.
     pub emergency_boots: Vec<String>,
+    /// Results of the `hearth-games` checks.
+    pub games: GameChecks,
+}
+
+/// What the `hearth-games` checks logged: `check=<name> result=pass|fail|blocked[ detail=…]`
+/// per check, then `done passed=<n> failed=<n> blocked=<n>`, or `error detail=…` if the run
+/// could not go on.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GameChecks {
+    pub passed: Vec<String>,
+    /// Checks that failed or were blocked, with their log line.
+    pub not_passed: Vec<String>,
+    /// The `done` line's counts: passed, failed, blocked.
+    pub done: Option<(u32, u32, u32)>,
+    /// The run's `error` line, or the failure of its unit.
+    pub error: Option<String>,
+}
+
+impl GameChecks {
+    fn record(&mut self, message: &str) {
+        if let Some(check) = message.strip_prefix("check=") {
+            let mut fields = check.split(' ');
+            let name = fields.next().unwrap_or_default();
+            match fields.next() {
+                Some("result=pass") => self.passed.push(name.to_owned()),
+                _ => self.not_passed.push(message.to_owned()),
+            }
+        } else if let Some(counts) = message.strip_prefix("done ") {
+            match done_counts(counts) {
+                Some(counts) => self.done = Some(counts),
+                None => {
+                    self.error
+                        .get_or_insert_with(|| format!("unreadable line {message:?}"));
+                }
+            }
+        } else if message.starts_with("error ") {
+            self.error.get_or_insert_with(|| message.to_owned());
+        }
+    }
+
+    fn verdict(&self) -> Verdict {
+        if let Some(error) = &self.error {
+            return Verdict::Failed(format!("game unit checks: {error}"));
+        }
+        if let Some(line) = self.not_passed.first() {
+            return Verdict::Failed(format!("game unit check did not pass: {line}"));
+        }
+        match self.done {
+            None => Verdict::Pending,
+            Some((passed, 0, 0))
+                if passed > 0 && u32::try_from(self.passed.len()) == Ok(passed) =>
+            {
+                Verdict::Passed
+            }
+            Some((passed, failed, blocked)) => Verdict::Failed(format!(
+                "game unit checks done with passed={passed} failed={failed} blocked={blocked}, \
+                 {} passes logged",
+                self.passed.len()
+            )),
+        }
+    }
+}
+
+/// Parses `passed=<n> failed=<n> blocked=<n>`.
+fn done_counts(counts: &str) -> Option<(u32, u32, u32)> {
+    let mut values = counts.split(' ').map(|field| field.split_once('='));
+    let mut count = |key: &str| match values.next()? {
+        Some((name, value)) if name == key => value.parse().ok(),
+        _ => None,
+    };
+    let counts = (count("passed")?, count("failed")?, count("blocked")?);
+    values.next().is_none().then_some(counts)
 }
 
 impl Observations {
@@ -139,6 +219,12 @@ impl Observations {
             if !self.emergency_boots.iter().any(|known| known == boot_id) {
                 self.emergency_boots.push(boot_id.to_owned());
             }
+        } else if let Some(message) = games_check_message(entry) {
+            self.games.record(message);
+        } else if games_check_failed(entry) {
+            self.games
+                .error
+                .get_or_insert_with(|| format!("{GAMES_CHECK_UNIT} failed"));
         } else if let Some(message_id) = compositor_unit_event(entry) {
             match message_id {
                 UNIT_STARTED_MESSAGE_ID => self.unit_starts += 1,
@@ -193,8 +279,13 @@ pub enum Verdict {
 ///   process P2 showed every output, with the unit started twice, failed and restarted
 ///   at most once, and no third process. A core dump of a process that had not shown
 ///   every output fails: a dead process logs no more frames.
+/// - Initrd and system failure pass once the system manager started the emergency unit
+///   in two boots, and fail if a compositor process starts.
+/// - Games passes once Boot passes and the game unit checks logged `done` with every check
+///   passed; it fails on any failed or blocked check, an `error` line or a failure of the
+///   checks' unit.
 ///
-/// Both fail on a first frame on an output the VM does not have or at the wrong size.
+/// All fail on a first frame on an output the VM does not have or at the wrong size.
 /// A passing verdict holds only for the entries seen so far: the caller keeps watching
 /// for a while and decides again.
 pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observations) -> Verdict {
@@ -204,6 +295,14 @@ pub fn evaluate(scenario: Scenario, outputs: &[Output], observations: &Observati
     };
     let processes = observations.runs.len();
     match scenario {
+        Scenario::Games => match evaluate(Scenario::Boot, outputs, observations) {
+            Verdict::Passed => observations.games.verdict(),
+            Verdict::Pending => match observations.games.verdict() {
+                failed @ Verdict::Failed(_) => failed,
+                _ => Verdict::Pending,
+            },
+            failed @ Verdict::Failed(_) => failed,
+        },
         Scenario::Boot => {
             if let Some(core_dump) = observations.core_dumps.first() {
                 return Verdict::Failed(format!(
@@ -356,6 +455,22 @@ fn emergency_start(entry: &Entry) -> Option<&str> {
     entry.text("_BOOT_ID")
 }
 
+/// The message of an entry logged by the game unit checks.
+fn games_check_message(entry: &Entry) -> Option<&str> {
+    if entry.text("_SYSTEMD_USER_UNIT")? != GAMES_CHECK_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != GAMES_CHECK_IDENTIFIER
+    {
+        return None;
+    }
+    entry.text("MESSAGE")
+}
+
+/// Whether `entry` is the user manager reporting that the checks' unit failed.
+fn games_check_failed(entry: &Entry) -> bool {
+    entry.text("USER_UNIT") == Some(GAMES_CHECK_UNIT)
+        && entry.text("MESSAGE_ID") == Some(UNIT_FAILED_MESSAGE_ID)
+}
+
 /// The `MESSAGE_ID` of a user manager entry about the compositor unit.
 fn compositor_unit_event(entry: &Entry) -> Option<&str> {
     if entry.text("USER_UNIT")? != COMPOSITOR_UNIT {
@@ -450,6 +565,96 @@ mod tests {
 
     fn crash(entries: &[Entry]) -> Verdict {
         evaluate(Scenario::Crash, &outputs(), &observe(entries))
+    }
+
+    fn games(entries: &[Entry]) -> Verdict {
+        evaluate(Scenario::Games, &outputs(), &observe(entries))
+    }
+
+    fn check(message: &str) -> Entry {
+        entry(&[
+            ("_SYSTEMD_USER_UNIT", GAMES_CHECK_UNIT),
+            ("SYSLOG_IDENTIFIER", GAMES_CHECK_IDENTIFIER),
+            ("MESSAGE", message),
+        ])
+    }
+
+    /// `entries` after a boot that passes.
+    fn after_boot(entries: Vec<Entry>) -> Vec<Entry> {
+        let mut booted = vec![frame_1(P1), frame_2(P1), started()];
+        booted.extend(entries);
+        booted
+    }
+
+    #[test]
+    fn games_passes_once_booted_and_every_check_passed() {
+        let checks = || {
+            vec![
+                check("check=start result=pass"),
+                check("check=pause result=pass"),
+                check("done passed=2 failed=0 blocked=0"),
+            ]
+        };
+        assert_eq!(games(&checks()), Verdict::Pending);
+        assert_eq!(games(&after_boot(Vec::new())), Verdict::Pending);
+        assert_eq!(games(&after_boot(checks())), Verdict::Passed);
+    }
+
+    #[test]
+    fn games_fails_on_a_check_that_did_not_pass() {
+        for line in [
+            "check=pause result=fail detail=state running",
+            "check=pause result=blocked",
+        ] {
+            assert!(matches!(
+                games(&[check(line)]),
+                Verdict::Failed(reason) if reason.contains(line)
+            ));
+        }
+    }
+
+    #[test]
+    fn games_fails_on_counts_that_disagree_with_the_checks_logged() {
+        for done in [
+            "done passed=2 failed=0 blocked=0",
+            "done passed=0 failed=0 blocked=0",
+            "done passed=1 failed=1 blocked=0",
+        ] {
+            let entries = after_boot(vec![check("check=start result=pass"), check(done)]);
+            assert!(matches!(games(&entries), Verdict::Failed(_)), "{done}");
+        }
+        let entries = after_boot(vec![check("done passed=1")]);
+        assert!(matches!(
+            games(&entries),
+            Verdict::Failed(reason) if reason.contains("unreadable line")
+        ));
+    }
+
+    #[test]
+    fn games_fails_on_an_error_or_a_failed_checks_unit() {
+        let unit_failed = entry(&[
+            ("_SYSTEMD_USER_UNIT", "init.scope"),
+            ("USER_UNIT", GAMES_CHECK_UNIT),
+            ("MESSAGE_ID", UNIT_FAILED_MESSAGE_ID),
+        ]);
+        assert!(matches!(
+            games(&[check("error detail=no compositor")]),
+            Verdict::Failed(reason) if reason.contains("no compositor")
+        ));
+        assert!(matches!(
+            games(&[unit_failed]),
+            Verdict::Failed(reason) if reason.contains("hearth-vm-games.service failed")
+        ));
+    }
+
+    #[test]
+    fn games_ignores_lines_from_other_units() {
+        let elsewhere = entry(&[
+            ("_SYSTEMD_USER_UNIT", "hearth-game-1.service"),
+            ("SYSLOG_IDENTIFIER", GAMES_CHECK_IDENTIFIER),
+            ("MESSAGE", "check=start result=fail"),
+        ]);
+        assert_eq!(games(&[elsewhere]), Verdict::Pending);
     }
 
     #[test]

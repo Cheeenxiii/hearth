@@ -14,6 +14,10 @@ pub(crate) trait Game1 {
 
     fn resume(&self) -> zbus::Result<()>;
 
+    /// `running` or `paused`.
+    #[zbus(property)]
+    fn state(&self) -> zbus::Result<String>;
+
     #[zbus(property)]
     fn play_time(&self) -> zbus::Result<u64>;
 
