@@ -73,7 +73,7 @@ Requisite={units}
 Type=oneshot
 ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal={signal} hearth-compositor.service
 ",
-        scenario.name()
+        scenario
     )
 }
 
@@ -97,7 +97,7 @@ OnFailureJobMode=replace-irreversibly
 Type=oneshot
 ExecStart=/usr/bin/false
 ",
-        scenario.name()
+        scenario
     )
 }
 
@@ -247,7 +247,7 @@ TimeoutStartSec=infinity
 ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
 ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 ",
-        scenario.name()
+        scenario
     )
 }
 
