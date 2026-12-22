@@ -1015,6 +1015,40 @@ impl Home {
         failures
     }
 
+    /// Whether the place of the time, at the right of the status bar, has
+    /// anything but `background`.
+    fn draws_time(&self, frame: &Frame, background: [u8; 3]) -> bool {
+        let top = self.px(MARGIN_TOP);
+        frame.differs_in(
+            self.width - self.px(OVERLAY_PANEL_WIDTH / 2.0),
+            top,
+            self.width,
+            top + self.px(STATUS_BAR_HEIGHT),
+            background,
+        )
+    }
+
+    /// The status bar shows the time on home, and nothing at its place on any
+    /// other screen.
+    pub fn check_time(&self, frame: &Frame, on_home: bool) -> Vec<String> {
+        match (on_home, self.draws_time(frame, BG_BASE)) {
+            (true, false) => vec!["no time in the status bar of home".to_owned()],
+            (false, true) => {
+                vec!["the right of a status bar other than home's draws something".to_owned()]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The HOME menu shows the time where home does.
+    pub fn check_menu_time(&self, frame: &Frame) -> Vec<String> {
+        if self.draws_time(frame, BG_RAISED) {
+            Vec::new()
+        } else {
+            vec!["no time in the HOME menu".to_owned()]
+        }
+    }
+
     /// Whether the library is open: its grid's first cell is drawn under
     /// the status bar, where home has nothing.
     pub fn shows_library(&self, frame: &Frame) -> bool {

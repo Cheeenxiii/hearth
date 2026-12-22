@@ -2,13 +2,14 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The top line of a screen: its own content on the left, the time on the
-// right, hidden while a notice or the level indicator covers it.
+// The top line of a screen: its own content on the left and, on Home, the
+// time on the right, hidden while a notice or the level indicator covers it.
 Item {
     id: root
 
     required property Metrics metrics
     required property ShellController shell
+    property bool showsTime
     default property alias leading: leadingRow.data
 
     anchors.left: parent.left
@@ -27,9 +28,12 @@ Item {
     }
 
     Clock {
-        visible: root.shell.notices.length === 0 && !root.shell.indicatorShown
+        opacity: root.showsTime ? 1 : 0
+        visible: opacity > 0 && root.shell.notices.length === 0 && !root.shell.indicatorShown
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         metrics: root.metrics
+
+        CrossFade on opacity {}
     }
 }
