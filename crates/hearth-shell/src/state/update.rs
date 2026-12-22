@@ -98,6 +98,8 @@ struct Source {
     held: Held,
     /// How many looks have not answered yet: only the last one counts.
     looks: usize,
+    /// Whether the stage closed over its offer, to look at it again.
+    withdrawn: bool,
 }
 
 impl Source {
@@ -222,10 +224,10 @@ impl Shell {
                 .position(|source| source.drive == drive.id && source.mounts == drive.mounts)
                 .map(|index| before.remove(index));
             let source = known.unwrap_or_else(|| {
-                let mut looks = before
+                let (mut looks, withdrawn) = before
                     .iter()
                     .find(|source| source.drive == drive.id)
-                    .map_or(0, |source| source.looks);
+                    .map_or((0, false), |source| (source.looks, source.withdrawn));
                 let held = if drive.mounts.is_empty() {
                     Held::Nothing
                 } else {
@@ -242,21 +244,27 @@ impl Shell {
                     announce: drive.plugged_in,
                     held,
                     looks,
+                    withdrawn,
                 }
             });
             self.update.sources.push(source);
         }
-        for gone in before {
-            if self.update.source_mut(gone.drive).is_none() {
-                self.notices.remove(Subject::UpdateOn(gone.drive));
-            }
+        let lost = self.close_lost_offer();
+        if let Some(source) = lost.and_then(|drive| self.update.source_mut(drive)) {
+            source.withdrawn = true;
         }
-        // The end of a copy from the drive tells of its removal.
-        if let Some(gone) = self.close_lost_offer()
-            && self.update.source_mut(gone).is_none()
-            && self.import.copying().map(Copying::drive) != Some(gone)
-        {
-            self.tell_update(NoticeKind::DriveRemoved);
+        for gone in before {
+            let drive = gone.drive;
+            if self.update.source_mut(drive).is_some() {
+                continue;
+            }
+            self.notices.remove(Subject::UpdateOn(drive));
+            // The end of a copy from the drive tells of its removal.
+            if (gone.withdrawn || lost == Some(drive))
+                && self.import.copying().map(Copying::drive) != Some(drive)
+            {
+                self.tell_of_update_on(drive, NoticeKind::DriveRemoved);
+            }
         }
         if let Progress::Stopped {
             stop,
@@ -269,6 +277,14 @@ impl Shell {
             *stop = Stop::DriveRemoved;
         }
         effects
+    }
+
+    /// Withdraws what `drive` offers, once the end of a copy from it has told
+    /// that it is gone.
+    pub(super) fn forget_update_drive(&mut self, drive: DriveId) {
+        self.update.sources.retain(|source| source.drive != drive);
+        self.notices.remove(Subject::UpdateOn(drive));
+        self.close_lost_offer();
     }
 
     /// Closes the stage when its drive holds the update it offers no longer;
@@ -350,6 +366,7 @@ impl Shell {
             return;
         }
         source.held = held;
+        source.withdrawn = false;
         self.close_lost_offer();
         let Some(source) = self.update.source_mut(drive) else {
             return;
@@ -377,9 +394,13 @@ impl Shell {
                 Progress::None | Progress::Stopped { .. }
             )
         {
-            self.notices
-                .push(kind, Subject::UpdateOn(drive), self.now_ms);
+            self.tell_of_update_on(drive, kind);
         }
+    }
+
+    fn tell_of_update_on(&mut self, drive: DriveId, kind: NoticeKind) {
+        self.notices
+            .push(kind, Subject::UpdateOn(drive), self.now_ms);
     }
 
     fn tell_update(&mut self, kind: NoticeKind) {
@@ -463,6 +484,7 @@ impl Shell {
                     percent: 0,
                     drive: Some(update.drive),
                 };
+                self.notices.remove(Subject::UpdateOn(drive));
                 self.show_update_step(UpdateStep::Applying);
                 vec![Effect::ApplyUpdate(update)]
             }

@@ -871,6 +871,9 @@ impl Shell {
         if outcome.end == End::StorageFull && self.import.source(outcome.drive).is_none() {
             outcome.end = End::DriveRemoved;
         }
+        if outcome.end == End::DriveRemoved {
+            self.forget_update_drive(copying.drive);
+        }
         if self.import_open() {
             self.dismiss_import_dialog();
             self.import.step = Some(Step::Ended(outcome));

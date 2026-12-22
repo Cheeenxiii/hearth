@@ -2191,7 +2191,6 @@ pub(crate) fn count(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-/// A count or position as Qt's `int`; libraries never come near the limit.
 /// A number of its own for one of the two subjects about each drive, `first`
 /// for drive 0.
 fn drive_subject(drive: u32, first: i32) -> i32 {
@@ -2200,6 +2199,7 @@ fn drive_subject(drive: u32, first: i32) -> i32 {
     })
 }
 
+/// A count or position as Qt's `int`; libraries never come near the limit.
 pub(crate) fn index(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }

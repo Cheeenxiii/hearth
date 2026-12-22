@@ -54,6 +54,8 @@ pub enum Writing {
     Ends(i32),
     /// It stays at this percentage until [`FakeSysupdate::end`].
     Waits(u32),
+    /// The service leaves the bus as soon as it starts.
+    Vanishes,
 }
 
 impl Default for Writing {
@@ -224,6 +226,9 @@ impl Target {
             }
             Writing::Waits(progress) => {
                 server.at(JOB, Job { progress }).await?;
+            }
+            Writing::Vanishes => {
+                bus.release_name("org.freedesktop.sysupdate1").await?;
             }
         }
         Ok((version, JOB_ID, object(JOB)))

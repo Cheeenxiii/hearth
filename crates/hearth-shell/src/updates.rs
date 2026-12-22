@@ -795,6 +795,18 @@ mod tests {
     }
 
     #[test]
+    fn a_service_that_leaves_ends_the_update() -> TestResult {
+        let console = Console::new(hearth_test_sysupdate::Updates {
+            newer: Some("2"),
+            writing: Writing::Vanishes,
+            ..Default::default()
+        })?;
+        let reports = console.run(&[Command::Apply(console.update())])?;
+        assert_eq!(reports.last(), Some(&Report::Stopped(Failure::NotWritten)));
+        Ok(())
+    }
+
+    #[test]
     fn the_next_boot_tells_what_became_of_the_update() -> TestResult {
         let console = Console::new(hearth_test_sysupdate::Updates::default())?;
         let version = |version: &str| version.to_owned();

@@ -5907,16 +5907,42 @@ fn only_the_last_look_at_a_drive_counts() -> TestResult {
 
 #[test]
 fn the_end_of_a_copy_tells_of_the_removal_of_its_drive() -> ImportResult {
+    let removed = ImportEnd::Interrupted(Interruption::DriveRemoved);
+    for removal_first in [true, false] {
+        let mut console = Console::new(3)?;
+        console.copy(&three_games()?);
+        console.update(updates::Report::Found(update_on(1)));
+        console.press(Action::Back);
+        console.open_update_page();
+        console.press(Action::Accept);
+        assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+        if removal_first {
+            console.drives(&[]);
+        }
+        console.import(Report::Finished(report_of(removed, 1)?));
+        assert_eq!(console.place().1, Place::Update);
+        console.drives(&[]);
+        assert_eq!(
+            console.kinds(),
+            [NoticeKind::RemovedDuringImport {
+                imported: 1,
+                games: 2,
+            }]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_update_that_starts_withdraws_its_offer() -> TestResult {
     let mut console = Console::new(3)?;
-    console.copy(&three_games()?);
-    console.update(updates::Report::Found(update_on(1)));
-    console.press(Action::Back);
+    console.offer_update(1);
+    assert_eq!(console.kinds(), [NoticeKind::UpdateFound(NEXT.into())]);
     console.open_update_page();
     console.press(Action::Accept);
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
-    console.drives(&[]);
-    assert_eq!(console.place().1, Place::Update);
-    assert!(!console.kinds().contains(&NoticeKind::DriveRemoved));
+    console.press(Action::Accept);
+    assert_eq!(console.update_step(), Some(UpdateStep::Applying));
+    assert_eq!(console.kinds(), []);
     Ok(())
 }
 
@@ -5951,6 +5977,8 @@ fn the_stage_closes_while_its_drive_is_looked_at_again() -> TestResult {
     assert_eq!(console.place().1, Place::Update);
     assert_eq!(console.kinds(), [], "the drive is still there");
     assert_eq!(console.update_row(), None);
+    console.drives(&[]);
+    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
     Ok(())
 }
 
