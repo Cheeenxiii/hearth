@@ -340,6 +340,28 @@ fn the_last_popup_opened_is_on_top_and_goes_with_its_parent() -> anyhow::Result<
     )?;
     ensure!(game.client.popup(&list).dismissed);
     ensure!(!game.client.popup(&menu).dismissed);
+
+    // Its window geometry, not its whole surface, is where the game put it.
+    game.client.set_popup_geometry(&menu, (50, 20, 100, 100))?;
+    let frame = compositor.capture_until(OUTPUT, |frame| frame.pixel(60, 90) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 50..250, 80..280)],
+    )
+}
+
+#[test]
+fn a_popup_goes_with_its_window() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let popup = game
+        .client
+        .show_popup(&window, (100, 100, 200, 200), GAME_B)?;
+    window.toplevel.destroy();
+    game.client.roundtrip()?;
+    ensure!(game.client.popup(&popup).dismissed);
     Ok(())
 }
 

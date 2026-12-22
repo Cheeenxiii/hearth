@@ -166,6 +166,7 @@ impl Hearth {
             return;
         };
         let removed = self.toplevels.remove(index);
+        removed.popups.iter().for_each(Popup::dismiss);
         self.leave_all_outputs(&removed.surfaces);
         self.arrange();
     }

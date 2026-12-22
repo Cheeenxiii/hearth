@@ -898,6 +898,18 @@ impl Client {
         self.create_popup(None, (0, 0, 10, 10))
     }
 
+    /// Gives the popup a window geometry (x, y, width, height) inside its
+    /// surface.
+    pub fn set_popup_geometry(
+        &mut self,
+        popup: &Popup,
+        (x, y, width, height): (i32, i32, i32, i32),
+    ) -> anyhow::Result<()> {
+        popup.xdg_surface.set_window_geometry(x, y, width, height);
+        popup.surface.commit();
+        self.roundtrip()
+    }
+
     /// Creates a popup of `parent`, or of itself without one.
     fn create_popup(
         &mut self,

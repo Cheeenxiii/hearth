@@ -131,8 +131,8 @@ impl XdgShellHandler for State {
         self.hearth.parent_changed(&surface);
     }
 
-    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
-        self.hearth.add_popup(surface, positioner);
+    fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        self.hearth.add_popup(surface);
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {

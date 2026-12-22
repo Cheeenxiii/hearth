@@ -59,6 +59,11 @@ impl Toplevel {
 }
 
 impl Popup {
+    /// Tells the client that the popup is over.
+    pub fn dismiss(&self) {
+        self.surface.send_popup_done();
+    }
+
     /// Where the client puts the popup, relative to its parent.
     fn place(&self) -> Point<i32, Logical> {
         with_states(self.surface.wl_surface(), |states| {
@@ -74,8 +79,7 @@ impl Popup {
 impl Hearth {
     /// Follows a new popup. One whose parent is not shown is dismissed, so
     /// that parents always come first and never form a circle.
-    pub fn add_popup(&mut self, popup: PopupSurface, positioner: PositionerState) {
-        set_place(&popup, positioner);
+    pub fn add_popup(&mut self, popup: PopupSurface) {
         let toplevel = popup.get_parent_surface().and_then(|parent| {
             let toplevel = self.toplevels.iter_mut().find(|t| t.shows_tree(&parent))?;
             Some((toplevel, parent))
@@ -121,7 +125,7 @@ impl Hearth {
             }
             let dismissed = gone.contains(&p.parent);
             if dismissed {
-                p.surface.send_popup_done();
+                p.dismiss();
                 gone.push(p.surface.wl_surface().clone());
             }
             !dismissed
@@ -146,13 +150,9 @@ impl Hearth {
 }
 
 pub fn reposition(popup: &PopupSurface, positioner: PositionerState, token: u32) {
-    set_place(popup, positioner);
-    popup.send_repositioned(token);
-}
-
-fn set_place(popup: &PopupSurface, positioner: PositionerState) {
     popup.with_pending_state(|state| {
         state.geometry = positioner.get_geometry();
         state.positioner = positioner;
     });
+    popup.send_repositioned(token);
 }
