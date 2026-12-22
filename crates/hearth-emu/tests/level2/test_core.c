@@ -27,7 +27,8 @@
  * tells which frame it was taken after.
  *
  * At frame SAVE_FRAME the core also writes CORE_FILE in the save directory
- * the frontend gives it, as cores that keep their own files do.
+ * the frontend gives it, as cores that keep their own files do, and
+ * UNLOAD_FILE, with the same bytes, as it unloads the game.
  */
 
 #include <math.h>
@@ -41,6 +42,7 @@
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
 #define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
+#define RETRO_ENVIRONMENT_SET_CONTROLLER_INFO 35
 #define RETRO_ENVIRONMENT_SET_GEOMETRY 37
 #define RETRO_PIXEL_FORMAT_RGB565 2
 #define RETRO_MEMORY_SAVE_RAM 0
@@ -60,6 +62,7 @@
 #define BODY_SIZE (SAVE_SIZE - STAMP_SIZE)
 #define SAVE_FRAME 120
 #define CORE_FILE "core.sav"
+#define UNLOAD_FILE "unload.sav"
 #define COUNTER_BITS 24
 #define CELL_WIDTH 10
 #define CELL_HEIGHT 8
@@ -93,6 +96,16 @@ struct retro_game_info {
     const char *meta;
 };
 
+struct retro_controller_description {
+    const char *desc;
+    unsigned id;
+};
+
+struct retro_controller_info {
+    const struct retro_controller_description *types;
+    unsigned num_types;
+};
+
 struct retro_rumble_interface {
     bool (*set_rumble_state)(unsigned port, unsigned effect, uint16_t strength);
 };
@@ -124,6 +137,7 @@ static bool loaded_save;
 static struct retro_rumble_interface rumble;
 static bool rumble_refused;
 static char core_file[4096];
+static char unload_file[4096];
 
 static uint8_t save_byte(size_t i) { return (uint8_t)(i * 7 + 1); }
 
@@ -133,6 +147,15 @@ static bool save_complete(void)
         if (save[i] != save_byte(i))
             return false;
     return true;
+}
+
+static void write_body(const char *path)
+{
+    FILE *file = fopen(path, "wb");
+    if (file) {
+        fwrite(save, 1, BODY_SIZE, file);
+        fclose(file);
+    }
 }
 
 static void fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t color)
@@ -177,13 +200,23 @@ static void send_picture(void)
     video_refresh(doubled_picture, 2 * WIDTH, 2 * HEIGHT, 2 * WIDTH * sizeof(uint16_t));
 }
 
-void retro_set_environment(retro_environment_t cb) { environment = cb; }
+void retro_set_environment(retro_environment_t cb)
+{
+    static const struct retro_controller_description port_1[] = {{"Controller", 1}};
+    static const struct retro_controller_description port_2[] = {{"Controller", 1}, {"Multitap", 513}};
+    static const struct retro_controller_info ports[] = {{port_1, 1}, {port_2, 2}, {NULL, 0}};
+    environment = cb;
+    environment(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void *)ports);
+}
 void retro_set_video_refresh(retro_video_refresh_t cb) { video_refresh = cb; }
 void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch = cb; }
 void retro_set_input_poll(retro_input_poll_t cb) { input_poll = cb; }
 void retro_set_input_state(retro_input_state_t cb) { (void)cb; }
-void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
+void retro_set_controller_port_device(unsigned port, unsigned device)
+{
+    fprintf(stderr, "port %u has device %u\n", port + 1, device);
+}
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 void retro_init(void) {}
@@ -221,6 +254,7 @@ bool retro_load_game(const struct retro_game_info *game)
     if (!environment(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble))
         rumble.set_rumble_state = NULL;
     snprintf(core_file, sizeof(core_file), "%s/%s", save_directory, CORE_FILE);
+    snprintf(unload_file, sizeof(unload_file), "%s/%s", save_directory, UNLOAD_FILE);
     fill(0, 0, WIDTH / 2, height / 2, 0xF800);
     fill(WIDTH / 2, 0, WIDTH / 2, height / 2, 0x07E0);
     fill(0, height / 2, WIDTH / 2, height / 2, 0x001F);
@@ -228,7 +262,7 @@ bool retro_load_game(const struct retro_game_info *game)
     return true;
 }
 
-void retro_unload_game(void) {}
+void retro_unload_game(void) { write_body(unload_file); }
 
 void retro_run(void)
 {
@@ -249,13 +283,8 @@ void retro_run(void)
     if (frames >= SAVE_FRAME)
         for (size_t i = 0; i < STAMP_SIZE; i++)
             save[BODY_SIZE + i] = (uint8_t)(frames >> (8 * i));
-    if (frames == SAVE_FRAME) {
-        FILE *file = fopen(core_file, "wb");
-        if (file) {
-            fwrite(save, 1, BODY_SIZE, file);
-            fclose(file);
-        }
-    }
+    if (frames == SAVE_FRAME)
+        write_body(core_file);
 
     for (unsigned bit = 0; bit < COUNTER_BITS; bit++)
         fill(bit * CELL_WIDTH, height - CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT,

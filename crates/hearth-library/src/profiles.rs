@@ -7,11 +7,11 @@
 use std::time::SystemTime;
 
 use hearth_games::ProfileId;
-use rusqlite::types::Type;
+use rusqlite::types::{Type, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
-use crate::library::{Error, Library, Result, from_unix_seconds, lock, unix_seconds};
+use crate::library::{Error, Library, Result, decoded, from_unix_seconds, lock, unix_seconds};
 use crate::title::is_bidi_format;
 
 /// Profiles a console has at most.
@@ -42,16 +42,7 @@ pub struct Profile {
 impl Library {
     /// The profiles, in the order they were created.
     pub fn profiles(&self) -> Result<Vec<Profile>> {
-        let db = self.db();
-        // The clock can be set back between two creations; row ids only grow.
-        let mut statement = db.prepare(
-            "SELECT id, name, number, avatar, created FROM profiles
-             WHERE removed = 0 ORDER BY rowid",
-        )?;
-        let profiles = statement
-            .query_map([], profile_of_row)?
-            .collect::<Result<_, _>>()?;
-        Ok(profiles)
+        Ok(listed(&self.db())?)
     }
 
     /// The current profile; `None` only while the console has no profile.
@@ -61,9 +52,10 @@ impl Library {
             .query_row(
                 "SELECT id, name, number, avatar, created FROM profiles WHERE current = 1",
                 [],
-                profile_of_row,
+                |row| decoded(profile_of_row(row)),
             )
-            .optional()?)
+            .optional()?
+            .flatten())
     }
 
     /// Makes a profile the current one. False when the console has no such profile.
@@ -87,12 +79,7 @@ impl Library {
     pub fn create_profile(&self, avatar: &str) -> Result<Profile> {
         let mut db = self.db();
         let transaction = db.transaction()?;
-        let count: u32 = transaction.query_row(
-            "SELECT COUNT(*) FROM profiles WHERE removed = 0",
-            [],
-            |row| row.get(0),
-        )?;
-        if count as usize >= MAX_PROFILES {
+        if listed(&transaction)?.len() >= MAX_PROFILES {
             return Err(Error::TooManyProfiles);
         }
         let profile = insert_profile(&transaction, ProfileId::generate(), avatar)?;
@@ -159,16 +146,15 @@ impl Library {
             "UPDATE profiles SET removed = 1, current = 0 WHERE id = ?1",
             [id.to_string()],
         )?;
-        let next: Option<i64> = transaction.query_row(
-            "SELECT MIN(rowid) FROM profiles WHERE removed = 0",
-            [],
-            |row| row.get(0),
-        )?;
-        let Some(next) = next else {
+        let others = listed(&transaction)?;
+        let Some(next) = others.first() else {
             return Err(Error::LastProfile);
         };
         if current {
-            transaction.execute("UPDATE profiles SET current = 1 WHERE rowid = ?1", [next])?;
+            transaction.execute(
+                "UPDATE profiles SET current = 1 WHERE id = ?1",
+                [next.id.to_string()],
+            )?;
         }
         transaction.commit()?;
         Ok(true)
@@ -209,7 +195,8 @@ impl Library {
             let db = self.db();
             let mut statement = db.prepare("SELECT id FROM profiles WHERE removed = 1")?;
             statement
-                .query_map([], profile_id)?
+                .query_map([], |row| decoded(profile_id(row)))?
+                .filter_map(Result::transpose)
                 .collect::<Result<_, _>>()?
         };
         for id in removed {
@@ -218,11 +205,36 @@ impl Library {
         }
         Ok(())
     }
+
+    /// Makes the oldest profile current when none is, as damage to the database can leave.
+    pub(crate) fn repair_current_profile(&self) -> Result<()> {
+        if self.current_profile()?.is_some() {
+            return Ok(());
+        }
+        if let Some(oldest) = self.profiles()?.first() {
+            warn!(profile = %oldest.id, "no current profile; the oldest becomes current");
+            self.set_current_profile(&oldest.id)?;
+        }
+        Ok(())
+    }
+}
+
+/// The profiles that are not removed, in the order they were created. A row whose id does
+/// not decode is left out.
+fn listed(db: &Connection) -> rusqlite::Result<Vec<Profile>> {
+    // The clock can be set back between two creations; row ids only grow.
+    db.prepare(
+        "SELECT id, name, number, avatar, created FROM profiles
+         WHERE removed = 0 ORDER BY rowid",
+    )?
+    .query_map([], |row| decoded(profile_of_row(row)))?
+    .filter_map(Result::transpose)
+    .collect()
 }
 
 /// Adds the row of a new profile named by default, current when no other is.
 fn insert_profile(db: &Connection, id: ProfileId, avatar: &str) -> Result<Profile> {
-    let taken: Vec<u32> = db
+    let taken: Vec<i64> = db
         .prepare("SELECT number FROM profiles WHERE removed = 0 AND number IS NOT NULL")?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
@@ -242,9 +254,9 @@ fn insert_profile(db: &Connection, id: ProfileId, avatar: &str) -> Result<Profil
 }
 
 /// The first number from 1 that `taken` does not hold.
-fn first_free_number(taken: &[u32]) -> u32 {
+fn first_free_number(taken: &[i64]) -> u32 {
     let mut number = 1;
-    while taken.contains(&number) {
+    while taken.contains(&i64::from(number)) {
         number += 1;
     }
     number
@@ -262,14 +274,17 @@ fn valid_name(name: &str) -> Result<&str> {
     }
 }
 
+/// A profile from a row whose id decodes. Damage to the rest shows, and the player can
+/// change it: a name keeps the characters that decode, a picture becomes unknown.
 fn profile_of_row(row: &Row<'_>) -> rusqlite::Result<Profile> {
+    let name = match row.get_ref("name")? {
+        ValueRef::Text(name) => ProfileName::Chosen(String::from_utf8_lossy(name).into_owned()),
+        _ => ProfileName::Default(row.get::<_, i64>("number")?.try_into().unwrap_or(u32::MAX)),
+    };
     Ok(Profile {
         id: profile_id(row)?,
-        name: match row.get("name")? {
-            Some(name) => ProfileName::Chosen(name),
-            None => ProfileName::Default(row.get("number")?),
-        },
-        avatar: row.get("avatar")?,
+        name,
+        avatar: decoded(row.get("avatar"))?.unwrap_or_default(),
         created: from_unix_seconds(row.get("created")?),
     })
 }

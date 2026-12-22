@@ -3,7 +3,7 @@
 Status: accepted (2026-12-21), amended (2026-12-21, 2026-12-22)
 
 ## Context
-In the earlier project every check depended on a machine and a person. The first session on the Deck found five defects that green tests had missed, often because they did not run the assembled product (post-mortem of the previous prototype: `research/m5/DECK-TEST-POSTMORTEM.md` in the hearth-old repository).
+In the earlier project every check depended on a machine and a person. The first session on the Deck found five defects that green tests had missed, often because they did not run the assembled product (post-mortem of the previous prototype: `research/m5/DECK-TEST-POSTMORTEM.md` in the hearth-old repository, which is not public).
 
 ## Decision
 1. Logic (unit, property), everywhere.
@@ -25,13 +25,13 @@ The rule is unchanged: the judge is the assembled product. What each level runs 
 1. Logic: adds fuzzing of the package reader (hostile input) and UI state driven by a virtual clock.
 2. Assembled product: the compositor's headless engine replaces labwc. It provides virtual outputs of any size and orientation, hot-plug and unplug, and exact capture of every frame, inside an agent container. Dual screen is therefore tested without QEMU. The UI is captured with Mesa's software OpenGL (llvmpipe), pinned by the image snapshot (pixel stability across runs unverified), because Qt Quick's software backend draws no shader effects ([0010](0010-ui-toolkit-by-prototype.md)).
 3. Image in a VM: adds hardware twins and injected faults.
-   - A twin is test data, one directory per machine under `tests/twins/`, reproducing what the software sees of the machine from public sources: QEMU presents its DMI strings, so hwdb rules and InputPlumber profiles match as on the real machine; a uhid device presents the controller's HID descriptor so the kernel driver and InputPlumber attach to it, and recorded reports are replayed; the panel has its native size and orientation, in the VM and in the headless engine.
+   - A twin is test data, one TOML file per machine under `tests/twins/`, reproducing what the software sees of the machine from public sources: QEMU presents its DMI strings, so hwdb rules and InputPlumber profiles match as on the real machine; an external controller is a USB gadget on the guest's dummy host controller (`dummy_hcd`), which presents the descriptors of a wired Xbox 360 controller so the kernel driver and InputPlumber attach to it, and recorded reports are replayed; the panel has its native size and orientation, in the VM and in the headless engine. (Corrected 2026-12-22: twins were planned as directories, and controllers as uhid devices.)
    - Injected faults: kill the shell during a game (the game continues); kill the game host (back to home with a message); kill the compositor (recovers within seconds); power off the VM at random instants during an update (it always boots again); remove the USB drive during an import.
 4. Real hardware: unchanged; results go in the hardware log, for any machine.
 
 The harness acts from outside, by signals and systemd. Product binaries carry no test hooks.
 
-Still unproven in the cloud: absolute performance, real GPU drivers, hardware suspend, speakers, Bluetooth. Unverified: hid-steam binding to a uhid device; software OpenGL without `/dev/dri` in an agent container for the headless engine.
+Still unproven in the cloud: absolute performance, real GPU drivers, hardware suspend, speakers, Bluetooth. Software OpenGL without `/dev/dri` serves the headless engine and the shell; the Steam Deck's own controller is not emulated.
 
 ## Amended (2026-12-22)
 Level 3 had grown to 22 scenarios in a row, 38 to 65 minutes on every PR. It becomes a pipeline of stages, as [continuous integration practice](https://martinfowler.com/articles/continuousIntegration.html) recommends: fast checks on every push, scenarios that a merge waits for, with ten minutes as the target, and longer ones after it.

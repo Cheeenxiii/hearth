@@ -28,7 +28,7 @@ Working rules for agents and humans.
 - A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
 - Few agents in parallel, never two on the same component, milestones overlap only where their work touches different components.
-- `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
+- `hearth-old` (the earlier project, not public) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
 
 ## Verification
@@ -38,8 +38,9 @@ reuse lint
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked   # levels 1 and 2
-cargo clippy -p hearth-emu --test cores --locked -- -D warnings   # `--all-targets` skips it
-HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   # CI only
+cargo clippy -p hearth-emu --test cores --test cores-ps1 --locked -- -D warnings   # `--all-targets` skips it
+cargo clippy -p hearth-games --test systemd --locked -- -D warnings   # skipped too; the checks themselves run in CI
+HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --test cores-ps1 --locked   # CI only
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed

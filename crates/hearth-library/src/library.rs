@@ -3,75 +3,39 @@
 //!
 //! ```text
 //! <data>/library/library.sqlite  the library database
+//! <data>/library/library.sqlite.damaged-<n>  a database found damaged, set aside
+//! <data>/library/library.sqlite.new  its replacement, complete, until it takes its place
 //! <data>/library/games/<game id>/game.<extension>
 //! <data>/library/games/<game id>/cover.<png|jpg>
+//! <data>/library/games/<game id>/sha1  SHA-1 of a game file the catalog did not know
 //! <data>/library/incoming/       imports in progress, emptied when the library opens
 //! <data>/saves/                  the saves, as `crate::saves` describes
 //! ```
 //!
 //! A directory under `games/` is always a whole game. An import writes the game's row,
 //! not installed, then moves the synced directory into `games/`, then marks the row
-//! installed; a removal moves the directory out to `incoming/` before marking the row
-//! removed. [`Library::open`] completes either after a crash. Rows are never deleted: a
-//! removed game keeps its title, which names its saves, and its favourites and play times,
-//! which come back if it is imported again, as its saves do.
+//! installed; a removal moves the directory out to `incoming/` and deletes it before
+//! marking the row removed. [`Library::open`] completes either after a crash. Rows are
+//! never deleted: a removed game keeps its title, which names its saves, and its favourites
+//! and play times, which come back if it is imported again, as its saves do.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
+use sha1::{Digest, Sha1};
 use tracing::{info, warn};
 
+use crate::catalog::{self, Catalog};
 use crate::cover::ArtFormat;
+use crate::database;
+use crate::format::{self, GameFormat};
 use crate::profiles::{MAX_PROFILE_NAME, MAX_PROFILES};
-
-/// Version of the database schema this version writes. Schema changes are additive (new
-/// tables, new columns with defaults), so that a version rolled back to reads and writes
-/// a database a newer version created.
-const SCHEMA: i64 = 1;
-
-const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS games (
-    id TEXT PRIMARY KEY,
-    system TEXT NOT NULL,
-    title TEXT NOT NULL,
-    extension TEXT NOT NULL,
-    cover TEXT,
-    size INTEGER NOT NULL,
-    added INTEGER NOT NULL,
-    installed INTEGER NOT NULL
-) STRICT;
-CREATE TABLE IF NOT EXISTS sources (
-    name TEXT NOT NULL,
-    size INTEGER NOT NULL,
-    game TEXT NOT NULL REFERENCES games (id),
-    PRIMARY KEY (name, size)
-) STRICT;
-CREATE TABLE IF NOT EXISTS profiles (
-    id TEXT PRIMARY KEY,
-    name TEXT,
-    number INTEGER,
-    avatar TEXT NOT NULL,
-    created INTEGER NOT NULL,
-    current INTEGER NOT NULL DEFAULT 0,
-    removed INTEGER NOT NULL DEFAULT 0,
-    CHECK ((name IS NULL) <> (number IS NULL))
-) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS one_current_profile ON profiles (current) WHERE current = 1;
-CREATE TABLE IF NOT EXISTS plays (
-    profile TEXT NOT NULL REFERENCES profiles (id),
-    game TEXT NOT NULL REFERENCES games (id),
-    favourite INTEGER NOT NULL DEFAULT 0,
-    play_seconds INTEGER NOT NULL DEFAULT 0,
-    last_played INTEGER,
-    PRIMARY KEY (profile, game)
-) STRICT;
-";
 
 const GAME_COLUMNS: &str = "id, system, title, extension, cover, size, added";
 
@@ -148,8 +112,9 @@ impl Library {
     /// `catalog` is the directory of catalog files
     /// ([ADR 0018](../../../docs/adr/0018-game-library.md)). Clears imports interrupted by
     /// a crash, reconciles the database with the game files, completes the removal of
-    /// profiles and saves, and recovers the profiles of saves without a record. Blocks on
-    /// file I/O: call it off the UI thread.
+    /// profiles and saves, and recovers the profiles of saves without a record. Needs no
+    /// free space when the library exists. Only one `Library` at a time can have a data
+    /// directory open. Blocks on file I/O: call it off the UI thread.
     pub fn open(data: &Path, catalog: &Path) -> Result<Self> {
         let root = data.join("library");
         let saves = data.join("saves");
@@ -157,21 +122,10 @@ impl Library {
         fs::create_dir_all(&saves)?;
         sync_dir(data)?;
         let incoming = root.join("incoming");
-        if incoming.exists() {
-            fs::remove_dir_all(&incoming)?;
-        }
         fs::create_dir_all(&incoming)?;
+        empty_dir(&incoming)?;
 
-        let db = Connection::open(root.join("library.sqlite"))?;
-        db.pragma_update(None, "journal_mode", "WAL")?;
-        db.pragma_update(None, "synchronous", "FULL")?;
-        db.pragma_update(None, "foreign_keys", true)?;
-        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        db.execute_batch(SCHEMA_SQL)?;
-        if version < SCHEMA {
-            db.pragma_update(None, "user_version", SCHEMA)?;
-        }
-
+        let db = database::open(&root.join("library.sqlite"))?;
         let library = Self {
             root,
             saves,
@@ -185,6 +139,7 @@ impl Library {
         library.empty_removed_saves()?;
         library.complete_profile_removals()?;
         library.reconcile_saves()?;
+        library.repair_current_profile()?;
         Ok(library)
     }
 
@@ -194,10 +149,10 @@ impl Library {
         let mut statement = db.prepare(&format!(
             "SELECT {GAME_COLUMNS} FROM games WHERE installed = 1"
         ))?;
-        let rows = statement.query_map([], |row| self.game_of_row(row))?;
+        let rows = statement.query_map([], |row| decoded(self.game_of_row(row)))?;
         let mut games = Vec::new();
         for row in rows {
-            games.extend(row?);
+            games.extend(row?.flatten());
         }
         Ok(games)
     }
@@ -209,9 +164,10 @@ impl Library {
             .query_row(
                 &format!("SELECT {GAME_COLUMNS} FROM games WHERE id = ?1 AND installed = 1"),
                 [id.to_string()],
-                |row| self.game_of_row(row),
+                |row| decoded(self.game_of_row(row)),
             )
             .optional()?
+            .flatten()
             .flatten())
     }
 
@@ -223,11 +179,13 @@ impl Library {
             "SELECT game, {PLAY_COLUMNS} FROM plays WHERE profile = ?1"
         ))?;
         let rows = statement.query_map([profile.to_string()], |row| {
-            Ok((row.get::<_, String>("game")?, play_of_row(row)?))
+            Ok((decoded(row.get::<_, String>("game"))?, play_of_row(row)?))
         })?;
         let mut history = HashMap::new();
         for row in rows {
-            let (game, play) = row?;
+            let (Some(game), play) = row? else {
+                continue;
+            };
             match game.parse() {
                 Ok(id) => {
                     history.insert(id, play);
@@ -301,7 +259,9 @@ impl Library {
     }
 
     /// Removes a game from the console: its files are deleted. Its record and every
-    /// profile's save and history of it are kept. False when no such game is installed.
+    /// profile's save and history of it are kept. False when no such game is installed. The
+    /// files go first, so that a full storage has room for the record; a removal that fails
+    /// after them is completed by calling this again or by the next opening.
     pub fn remove(&self, id: &GameId) -> Result<bool> {
         let _commit = lock(&self.commit_lock);
         if !self.is_installed(id)? {
@@ -311,31 +271,16 @@ impl Library {
         if removed.exists() {
             fs::remove_dir_all(&removed)?;
         }
-        let moved = match fs::rename(self.game_dir(id), &removed) {
-            Ok(()) => true,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-            Err(error) => return Err(error.into()),
-        };
-        let marked = sync_dir(&self.root.join("games"))
-            .map_err(Error::from)
-            .and_then(|()| {
-                self.db()
-                    .execute(
-                        "UPDATE games SET installed = 0 WHERE id = ?1",
-                        [id.to_string()],
-                    )
-                    .map_err(Error::from)
-            });
-        if let Err(error) = marked {
-            if moved {
-                fs::rename(&removed, self.game_dir(id))?;
-            }
-            return Err(error);
+        match fs::rename(self.game_dir(id), &removed) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => sync_dir(&self.root.join("games"))?,
         }
         match fs::remove_dir_all(&removed) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
-            _ => Ok(true),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
         }
+        self.set_installed(id, false)?;
+        Ok(true)
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -361,29 +306,42 @@ impl Library {
     /// Whether a file of this name and size was imported before as a game still
     /// installed.
     pub(crate) fn has_source(&self, name: &str, size: u64) -> Result<bool> {
-        Ok(self
+        let game = self
             .db()
             .query_row(
-                "SELECT 1 FROM sources JOIN games ON games.id = sources.game
-                 WHERE sources.name = ?1 AND sources.size = ?2 AND games.installed = 1",
+                "SELECT game FROM sources WHERE name = ?1 AND size = ?2",
                 params![name, sql_size(size)],
-                |_| Ok(()),
+                |row| decoded(row.get::<_, String>(0)),
             )
             .optional()?
-            .is_some())
+            .flatten();
+        match game.and_then(|id| id.parse().ok()) {
+            Some(id) => self.is_installed(&id),
+            None => Ok(false),
+        }
     }
 
-    /// Whether a game is installed.
+    /// Whether a game is installed. One whose row does not decode is not: importing it
+    /// again writes its row anew.
     pub(crate) fn is_installed(&self, id: &GameId) -> Result<bool> {
         Ok(self
             .db()
             .query_row(
-                "SELECT 1 FROM games WHERE id = ?1 AND installed = 1",
+                &format!("SELECT {GAME_COLUMNS} FROM games WHERE id = ?1 AND installed = 1"),
                 [id.to_string()],
-                |_| Ok(()),
+                |row| decoded(self.game_of_row(row)),
             )
             .optional()?
+            .flatten()
             .is_some())
+    }
+
+    fn set_installed(&self, id: &GameId, installed: bool) -> Result<()> {
+        self.db().execute(
+            "UPDATE games SET installed = ?2 WHERE id = ?1",
+            params![id.to_string(), installed],
+        )?;
+        Ok(())
     }
 
     /// Records the source of a game already installed.
@@ -397,6 +355,11 @@ impl Library {
 
     /// Records a game about to be moved into place, not installed yet.
     pub(crate) fn record_pending(&self, game: &Installed<'_>) -> Result<()> {
+        self.record(game, SystemTime::now())
+    }
+
+    /// Writes the row of a game, not installed if it is new.
+    fn record(&self, game: &Installed<'_>, added: SystemTime) -> Result<()> {
         self.db().execute(
             "INSERT INTO games (id, system, title, extension, cover, size, added, installed)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)
@@ -409,7 +372,7 @@ impl Library {
                 game.extension,
                 game.cover.map(ArtFormat::extension),
                 sql_size(game.size),
-                unix_seconds(SystemTime::now()),
+                unix_seconds(added),
             ],
         )?;
         Ok(())
@@ -435,50 +398,80 @@ impl Library {
     }
 
     /// Completes what a crash interrupted: a row whose directory is in `games/` is
-    /// installed, an installed row whose game file is gone is removed. Rows of a system
-    /// this version does not know, and directories without a row (a lost database), are
-    /// left as they are.
+    /// installed, an installed row whose game file is gone is removed. A directory without
+    /// a row that decodes (a lost or damaged database) gets one when the catalog knows its
+    /// game. Rows of a system this version does not know, and other directories, are left
+    /// as they are. A change that cannot be written, as on a full storage, is logged and
+    /// left to the next opening, and does not hold back the others.
     fn reconcile(&self) -> Result<()> {
-        let rows: Vec<(String, String, String, bool)> = {
+        let mut recorded: HashSet<String> = HashSet::new();
+        let mut interrupted = Vec::new();
+        {
             let db = self.db();
-            let mut statement = db.prepare("SELECT id, system, extension, installed FROM games")?;
-            statement
-                .query_map([], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-                })?
-                .collect::<Result<_, _>>()?
-        };
-        let mut recorded = HashSet::new();
-        for (id, system, extension, installed) in rows {
-            recorded.insert(id.clone());
-            if system.parse::<SystemId>().is_err() {
-                continue;
-            }
-            let present = self
-                .root
-                .join("games")
-                .join(&id)
-                .join(format!("game.{extension}"))
-                .is_file();
-            if present != installed {
-                info!(
-                    game = id,
-                    installed = present,
-                    "completing an interrupted change"
-                );
-                self.db().execute(
-                    "UPDATE games SET installed = ?2 WHERE id = ?1",
-                    params![id, present],
-                )?;
+            let mut statement =
+                db.prepare(&format!("SELECT {GAME_COLUMNS}, installed FROM games"))?;
+            let mut rows = statement.query([])?;
+            while let Some(row) = rows.next()? {
+                let Some(game) = decoded(self.game_of_row(row))? else {
+                    continue;
+                };
+                recorded.insert(row.get("id")?);
+                let Some(game) = game else {
+                    continue;
+                };
+                let present = game.content.is_file();
+                if decoded(row.get("installed"))? != Some(present) {
+                    interrupted.push((game.id, present));
+                }
             }
         }
+        for (id, present) in interrupted {
+            info!(game = %id, installed = present, "completing an interrupted change");
+            if let Err(error) = self.set_installed(&id, present) {
+                warn!(game = %id, %error, "cannot complete an interrupted change");
+            }
+        }
+        let mut catalog = Catalog::new(&self.catalog);
         for entry in fs::read_dir(self.root.join("games"))? {
-            let name = entry?.file_name();
-            if !name.to_str().is_some_and(|name| recorded.contains(name)) {
-                warn!(?name, "game directory without a record; left in place");
+            let entry = entry?;
+            let name = entry.file_name();
+            if name.to_str().is_some_and(|name| recorded.contains(name)) {
+                continue;
+            }
+            let Some(id) = name.to_str().and_then(|name| name.parse::<GameId>().ok()) else {
+                warn!(?name, "not a game directory; left in place");
+                continue;
+            };
+            match self.record_again(id, &entry.path(), &mut catalog) {
+                Ok(true) => info!(%id, "game without a record recorded again"),
+                Ok(false) => warn!(%id, "unknown game without a record; left in place"),
+                Err(error) => {
+                    warn!(%id, %error, "cannot record a game without a record; left in place");
+                }
             }
         }
         Ok(())
+    }
+
+    /// Records as installed the game in `dir`, which has no row. False when the catalog
+    /// does not know it.
+    fn record_again(&self, id: GameId, dir: &Path, catalog: &mut Catalog) -> Result<bool> {
+        let Some(game) = Unrecorded::identify(dir, catalog)? else {
+            return Ok(false);
+        };
+        self.record(
+            &Installed {
+                id,
+                system: game.format.system,
+                title: &game.title,
+                extension: game.format.extension,
+                cover: game.cover,
+                size: game.size,
+            },
+            game.added,
+        )?;
+        self.set_installed(&id, true)?;
+        Ok(true)
     }
 
     pub(crate) fn db(&self) -> MutexGuard<'_, Connection> {
@@ -513,20 +506,122 @@ impl Library {
     }
 }
 
-/// A history from a row of [`PLAY_COLUMNS`].
+/// A history from a row of [`PLAY_COLUMNS`]. A value that does not decode counts as none.
 fn play_of_row(row: &Row<'_>) -> rusqlite::Result<Play> {
-    let play_seconds: i64 = row.get("play_seconds")?;
-    let last_played: Option<i64> = row.get("last_played")?;
+    let play_seconds: i64 = decoded(row.get("play_seconds"))?.unwrap_or_default();
+    let last_played: Option<i64> = decoded(row.get("last_played"))?.flatten();
     Ok(Play {
-        favourite: row.get("favourite")?,
+        favourite: decoded(row.get("favourite"))?.unwrap_or_default(),
         play_time: Duration::from_secs(u64::try_from(play_seconds).unwrap_or(0)),
         last_played: last_played.map(from_unix_seconds),
     })
 }
 
+/// A game directory without a row, described from its files and the catalog.
+struct Unrecorded {
+    format: GameFormat,
+    title: String,
+    cover: Option<ArtFormat>,
+    size: u64,
+    /// When the game file was written.
+    added: SystemTime,
+}
+
+impl Unrecorded {
+    /// The game in `dir`, or `None` when the catalog does not know it: nothing else on
+    /// the console holds its title. Its SHA-1 is then kept beside it, so that later
+    /// openings look it up in the catalog, which an update may have changed, without
+    /// reading the whole file again.
+    fn identify(dir: &Path, catalog: &mut Catalog) -> io::Result<Option<Self>> {
+        let mut game = None;
+        let mut cover = None;
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            match format::stem(name) {
+                "game" => game = format::game_format(name).map(|format| (format, entry.path())),
+                "cover" => cover = ArtFormat::of_name(name),
+                _ => {}
+            }
+        }
+        let Some((format, path)) = game else {
+            return Ok(None);
+        };
+        let mut file = fs::File::open(path)?;
+        let metadata = file.metadata()?;
+        let kept = dir.join("sha1");
+        let known = fs::read(&kept).ok().and_then(|sha1| sha1.try_into().ok());
+        let sha1 = match known {
+            Some(sha1) => sha1,
+            None => sha1(&mut file)?,
+        };
+        let Some(title) = catalog.title(format.system, &sha1) else {
+            if known.is_none()
+                && let Err(error) = fs::write(&kept, sha1)
+            {
+                warn!(%error, "cannot keep the SHA-1 of an unknown game");
+            }
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            format,
+            title,
+            cover,
+            size: metadata.len(),
+            added: metadata.modified()?,
+        }))
+    }
+}
+
+fn sha1(reader: &mut impl Read) -> io::Result<catalog::Sha1> {
+    let mut hasher = Sha1::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(hasher.finalize().into()),
+            Ok(read) => hasher.update(&buffer[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// Panics abort the process, so a lock is never poisoned in practice.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A value read from a row, or `None`, logged, when it does not decode: SQLite does not
+/// notice damage to the content of a row.
+pub(crate) fn decoded<T>(value: rusqlite::Result<T>) -> rusqlite::Result<Option<T>> {
+    match value {
+        Err(
+            error @ (rusqlite::Error::FromSqlConversionFailure(..)
+            | rusqlite::Error::InvalidColumnType(..)
+            | rusqlite::Error::IntegralValueOutOfRange(..)
+            | rusqlite::Error::Utf8Error(..)),
+        ) => {
+            warn!(%error, "damaged value in the library database");
+            Ok(None)
+        }
+        value => value.map(Some),
+    }
+}
+
+/// Deletes everything in `dir`, keeping `dir`, whose recreation could need free space.
+fn empty_dir(dir: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// Makes the entries of a directory durable.

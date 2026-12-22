@@ -1,0 +1,31 @@
+systems = ["ps1"]
+source = "https://github.com/libretro/swanstation"
+commit = "c79458aa0b1ec2b19705e4d1f2a9971db9b2590e"
+# SwanStation is GPL-3.0-only, with parts under GPL-2.0-or-later: the PGXP and
+# Vulkan code, and what comes from Mednafen, PCSX-R and unecm. Compiled in from
+# dep/: libretro-common, miniz and OpenBIOS (MIT), libchdr, xbyak and Zstandard
+# (BSD-3-Clause), xxHash (BSD-2-Clause), stb, dr_flac and the LZMA SDK (public
+# domain), and the Vulkan headers (Apache-2.0). The Direct3D renderers are built
+# on Windows only. The OpenGL and Vulkan ones have no build option; they load
+# their libraries at run time and only when they are selected, which engine.toml
+# does not do.
+#
+# OpenBIOS is an image in dep/openbios, built from PCSX-Redux, SHA-256
+# 0a9685d9895b422f091a9bcceed8f73cf67a414c09eb8310c714f27ccdfdb349. The core
+# records neither its version nor its source commit.
+license = "GPL-3.0-only AND GPL-2.0-or-later AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND LicenseRef-public-domain"
+build = [
+    ["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release"],
+    ["cmake", "--build", "build", "--target", "swanstation_libretro", "--parallel", "{jobs}"],
+]
+output = "build/swanstation_libretro.so"
+license_files = [
+    "LICENSE",
+    "dep/libchdr/LICENSE.txt",
+    "dep/libchdr/deps/lzma-25.01/LICENSE",
+    "dep/openbios/LICENSE.txt",
+    "dep/xbyak/COPYRIGHT",
+    "dep/xxhash/LICENSE",
+]
+# The OpenGL loader carries no licence notice.
+unverified = ["dep/glad/include/glad.h", "dep/glad/src/glad.c"]
