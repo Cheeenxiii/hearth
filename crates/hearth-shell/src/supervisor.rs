@@ -137,7 +137,9 @@ pub struct Supervisor<R> {
     engines: Engines,
     paths: Paths,
     settings: Settings,
-    /// Whether the engine of the open game did not take the last settings.
+    /// Whether the open game may lack the current settings, which it is then
+    /// given as it resumes: its engine did not take them, or a previous shell
+    /// started it.
     settings_owed: bool,
     current: Option<Game>,
     session: Option<Session>,
@@ -225,6 +227,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         };
         self.session = Some(Session::new(game.id(), !paused));
         self.current = Some(game);
+        self.settings_owed = true;
         Some(recovered)
     }
 
@@ -331,8 +334,9 @@ impl<R: Fn(Input)> Supervisor<R> {
     }
 
     /// Stores the settings and gives the open game its own; returns whether it
-    /// ended instead. An engine that did not take the last ones is asked again
-    /// only once the game resumes, so that it holds up nothing meanwhile.
+    /// ended instead. A game that is owed settings gets them only as it
+    /// resumes, so that an engine that does not answer holds up nothing
+    /// meanwhile.
     async fn store(&mut self, settings: Settings) -> bool {
         let stored = settings.clone();
         let file = self.paths.settings.clone();

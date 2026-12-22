@@ -24,7 +24,7 @@ use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
 use crate::unit::{ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan, is_apart};
 use crate::{Engine, Exit, GameId, PictureSettings, SystemId};
 
-/// Time a cooperative engine has to acknowledge `Pause` or `Resume`.
+/// Time a cooperative engine has to answer the shell.
 const COOPERATION_BUDGET: Duration = Duration::from_secs(2);
 
 /// `SIGKILL`, as `KillUnit` takes it.
@@ -714,7 +714,7 @@ struct GameInner {
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
     /// cache, updated from signals on another task, does not guarantee.
     control: Game1Proxy<'static>,
-    /// Pause, resume and stop each read the freezer state, then act on it.
+    /// Pause, resume, configure and stop each read the freezer state, then act on it.
     operation: async_lock::Mutex<()>,
 }
 

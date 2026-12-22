@@ -611,7 +611,8 @@ impl Run {
         fs::remove_file(&file).map_err(fail)
     }
 
-    /// A paused game takes the settings, and stays frozen.
+    /// A paused game takes the settings, and stays frozen; one that is owed settings takes
+    /// them as it resumes.
     async fn configured(&mut self) {
         let configured = async {
             let game = self.start(&[]).await.map_err(fail)?;
@@ -629,11 +630,25 @@ impl Run {
             if !game.configure(settings).await.map_err(fail)? {
                 return Err("the engine did not take the settings".to_owned());
             }
-            let received = fs::read_to_string(save_dir.join(SETTINGS_RECEIVED)).map_err(fail)?;
-            if received != "soft blurred true true" {
-                return Err(format!("the engine received `{received}`"));
-            }
+            let expect_received = |expected: &str| {
+                let received =
+                    fs::read_to_string(save_dir.join(SETTINGS_RECEIVED)).map_err(fail)?;
+                if received != expected {
+                    return Err(format!("the engine received `{received}`"));
+                }
+                Ok(())
+            };
+            expect_received("soft blurred true true")?;
             self.expect_state(&game, GameState::Frozen).await?;
+            let owed = GameSettings {
+                vibration: false,
+                ..settings
+            };
+            if !game.resume(Some(owed)).await.map_err(fail)? {
+                return Err("the engine did not take the settings it was owed".to_owned());
+            }
+            expect_received("soft blurred true false")?;
+            self.expect_state(&game, GameState::Running).await?;
             self.stop_normally(&game).await
         }
         .await;

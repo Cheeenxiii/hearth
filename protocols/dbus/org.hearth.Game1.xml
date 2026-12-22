@@ -18,7 +18,8 @@
     resume: ThawUnit; Resume(); unmap the overlay.
     settings: ThawUnit; write the writable properties; FreezeUnit. The game
             stays paused. If the writes have not returned within 2 s, the
-            shell makes them again on resume, before Resume().
+            shell makes them again on resume, before Resume(), as it does
+            for a game that a previous shell started.
     home:   pause first, then hearth_shell_v1.show_home. A game is never
             hidden while running.
     stop:   ThawUnit if frozen; StopUnit. On SIGTERM the engine writes its
