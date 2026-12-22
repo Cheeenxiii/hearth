@@ -1358,6 +1358,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-test-radios"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "async-io",
+ "futures-util",
+ "hearth-wireless",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "hearth-test-save"
 version = "0.0.0"
 

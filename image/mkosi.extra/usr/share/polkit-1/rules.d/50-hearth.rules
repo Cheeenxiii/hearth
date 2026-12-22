@@ -40,3 +40,12 @@ polkit.addRule(function (action, subject) {
         return polkit.Result.YES;
     }
 });
+
+// The shell joins, keeps and forgets networks (ADR 0033). NetworkManager's own
+// policy lets the active local session turn Wi-Fi on, search and connect.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.NetworkManager.settings.modify.system" &&
+        subject.user === "hearth" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
