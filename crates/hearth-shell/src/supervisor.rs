@@ -6,13 +6,14 @@
 //! state machine issued them, so a sleep follows the pause issued before
 //! it. A start is answered by `GameStarted` or `GameStartFailed`; a pause
 //! by the game's exit if the game ended instead, otherwise, like a resume,
-//! only when it fails; a stop by the game's exit, or by `GameStopFailed`.
-//! A kill is answered by the game's exit alone.
+//! by `GameEffectFailed` when it fails; a stop by the game's exit, or by
+//! `GameStopFailed`. A kill is answered by the game's exit alone.
 //! A stop that finds no game is not answered: the game already ended by
 //! itself, and that exit was reported. A game whose end can no longer be
 //! watched is stopped, or killed if it cannot be, then reported as
-//! `GameLost`. A game's end is preceded by `Played`, its record in the
-//! library, once its session is recorded.
+//! `GameLost`. Each time a game stops running, paused or ended, its play
+//! time is recorded and `Played` reports its new record in the library,
+//! before the end if it ended.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -71,7 +72,9 @@ struct Session {
     game: GameId,
     shown: bool,
     /// What the library does not hold yet, up to the last pause.
-    unrecorded: Option<Duration>,
+    played: Duration,
+    /// Whether the game has run since the last record.
+    ran: bool,
     running_since: Option<Instant>,
 }
 
@@ -80,14 +83,16 @@ impl Session {
         Self {
             game,
             shown: false,
-            unrecorded: None,
+            played: Duration::ZERO,
+            ran: false,
             running_since: running.then(Instant::now),
         }
     }
 
     fn paused(&mut self) {
         if let Some(since) = self.running_since.take() {
-            *self.unrecorded.get_or_insert_default() += since.elapsed();
+            self.played += since.elapsed();
+            self.ran = true;
         }
     }
 
@@ -95,10 +100,17 @@ impl Session {
         self.running_since.get_or_insert_with(Instant::now);
     }
 
-    /// The play time to record now, none for a game that never came to the
-    /// front or has not run since the last record.
-    fn take_unrecorded(&mut self) -> Option<Duration> {
-        self.unrecorded.take_if(|_| self.shown)
+    /// The play time to record now, in whole seconds as the library counts
+    /// it; none for a game that never came to the front or has not run since
+    /// the last record.
+    fn unrecorded(&self) -> Option<Duration> {
+        (self.shown && self.ran).then(|| Duration::from_secs(self.played.as_secs()))
+    }
+
+    /// The library holds `length` more.
+    fn recorded(&mut self, length: Duration) {
+        self.played -= length;
+        self.ran = false;
     }
 }
 
@@ -385,7 +397,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             return;
         };
         session.paused();
-        let Some(length) = session.take_unrecorded() else {
+        let Some(length) = session.unrecorded() else {
             return;
         };
         let library = Arc::clone(&self.library);
@@ -396,8 +408,12 @@ impl<R: Fn(Input)> Supervisor<R> {
         })
         .await;
         match recorded {
-            Ok(Some(game)) => (self.report)(Input::Played(game)),
-            Ok(None) => {}
+            Ok(game) => {
+                session.recorded(length);
+                if let Some(game) = game {
+                    (self.report)(Input::Played(game));
+                }
+            }
             Err(error) => error!(%error, "cannot record the play time"),
         }
     }
@@ -482,5 +498,33 @@ fn log_paused_save(game: &Game, save: PausedSave) {
         PausedSave::Unanswered => {
             warn!(unit = %game.unit(), "paused without the engine reporting its save");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hearth_games::InvalidGameId;
+
+    use super::*;
+
+    #[test]
+    fn play_time_is_recorded_once_and_keeps_its_fractions() -> Result<(), InvalidGameId> {
+        let mut session = Session::new(format!("{:064x}", 1).parse()?, true);
+        session.played = Duration::from_millis(1700);
+        session.paused();
+        assert_eq!(session.unrecorded(), None, "it never came to the front");
+
+        session.shown = true;
+        let first = Duration::from_secs(1);
+        assert_eq!(session.unrecorded(), Some(first));
+        assert_eq!(session.unrecorded(), Some(first), "until it is recorded");
+        session.recorded(first);
+        assert_eq!(session.unrecorded(), None, "it has not run since");
+
+        session.resumed();
+        session.played += Duration::from_millis(400);
+        session.paused();
+        assert_eq!(session.unrecorded(), Some(first));
+        Ok(())
     }
 }

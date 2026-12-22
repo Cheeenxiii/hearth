@@ -95,7 +95,7 @@ Rectangle {
             property string title
 
             Binding on title {
-                when: root.playing
+                when: root.playing && root.shell.sessionGame >= 0
                 value: root.shell.titleName(root.shell.sessionGame)
                 restoreMode: Binding.RestoreNone
             }
@@ -210,6 +210,9 @@ Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     metrics: metrics
                                     color: Tokens.textSecondary
+                                    font.features: {
+                                        "pnum": 1
+                                    }
                                     text: row.modelData.value
                                 }
                             }

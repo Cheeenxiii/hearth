@@ -123,6 +123,11 @@ pub fn run(args: &Args) -> Result<()> {
             let size = format!("{width}x{height}");
             let runtime = work.path().join(format!("run-{library}-{size}"));
             fs::create_dir(&runtime)?;
+            // The mode remembered for the display at the size before.
+            let settings = data.join("settings.toml");
+            if settings.exists() {
+                fs::remove_file(&settings)?;
+            }
             fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
             let session = Session {
                 bin: &bin,
@@ -160,10 +165,11 @@ struct Session<'a> {
 
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
-    /// companion while a display is connected, the recent row scrolled to its end and the HOME
-    /// menu over it, then, past the row's slots, the library and the HOME
-    /// menu over it, and from `PLAYED_LIBRARY` a game played and closed;
-    /// returns what the checks found.
+    /// companion while a display is connected, the recent row scrolled to its
+    /// end and the HOME menu over it, then, past the row's slots, the library
+    /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
+    /// moved to the display and back, and closed; returns what the checks
+    /// found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -427,7 +433,7 @@ impl Session<'_> {
             .context("waiting for the game on the display")?;
             let path = self.out.join(format!("{}-companion-game.png", self.name));
             await_capture(&control, OUTPUT, &path, STILL, &|frame| {
-                layout.shows_companion_clock(frame)
+                layout.shows_companion_playing(frame)
             })
             .context("waiting for the companion beside the game")?;
             command(&control, &format!("disconnect {DISPLAY}"))?;

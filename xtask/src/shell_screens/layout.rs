@@ -580,6 +580,24 @@ impl Home {
             )
     }
 
+    /// Whether the companion shows what plays: the time, text under it, and
+    /// the compositor's dimming over them.
+    pub fn shows_companion_playing(&self, frame: &Frame) -> bool {
+        let Some(background) = frame.colour(INSET, INSET) else {
+            return false;
+        };
+        let (left, middle) = (self.px(MARGIN_X), self.height / 2.0);
+        background != BG_BASE
+            && self.shows_companion_clock(frame)
+            && frame.differs_in(
+                left,
+                middle + self.px(HEADING_LINE),
+                left + self.px(COMPANION_ART),
+                middle + self.px(COMPANION_ART / 2.0) - INSET,
+                background,
+            )
+    }
+
     /// The companion draws nothing in its margins: no status bar, no hints.
     pub fn check_companion_margins(&self, frame: &Frame) -> Vec<String> {
         let half = self.px(COMPANION_ART / 2.0) + INSET;

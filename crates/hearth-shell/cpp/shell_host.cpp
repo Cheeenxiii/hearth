@@ -6,6 +6,7 @@
 #include "hearth-shell/src/bridge/input.cxx.h"
 
 #include <QtCore/QLoggingCategory>
+#include <QtCore/QPointer>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QScreen>
@@ -16,6 +17,7 @@
 #include <QtWaylandClient/private/qwaylandscreen_p.h>
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 
+#include <iterator>
 #include <map>
 #include <utility>
 
@@ -449,11 +451,17 @@ void ShellHost::placeCompanions()
     if (!m_loaded) {
         return;
     }
-    std::erase_if(m_companions, [this](const auto &companion) {
-        return !m_secondaryOutputs.contains(companion.first->name());
-    });
-    for (QScreen *screen : QGuiApplication::screens()) {
-        if (!m_secondaryOutputs.contains(screen->name()) || m_companions.contains(screen)) {
+    for (auto companion = m_companions.begin(); companion != m_companions.end();) {
+        companion = m_secondaryOutputs.contains(companion->first->name())
+            ? std::next(companion)
+            : m_companions.erase(companion);
+    }
+    // Showing a window can dispatch the removal of any screen.
+    const QList<QScreen *> connected = QGuiApplication::screens();
+    const QList<QPointer<QScreen>> screens(connected.begin(), connected.end());
+    for (const QPointer<QScreen> &screen : screens) {
+        if (!screen || !m_secondaryOutputs.contains(screen->name())
+            || m_companions.count(screen) != 0) {
             continue;
         }
         auto companion = std::make_unique<QQuickView>(&m_engine, nullptr);
@@ -462,7 +470,9 @@ void ShellHost::placeCompanions()
         if (prepare(*companion, "Companion", Protocol::role_home)) {
             // Fullscreen names the output, which the companion stays on.
             companion->showFullScreen();
-            m_companions.emplace(screen, std::move(companion));
+            if (screen) {
+                m_companions.emplace(screen, std::move(companion));
+            }
         }
     }
 }
