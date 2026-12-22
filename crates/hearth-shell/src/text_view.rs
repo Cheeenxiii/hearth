@@ -129,25 +129,34 @@ impl TextEntryViewRust {
     }
 }
 
+impl TextEntryViewRust {
+    /// What still shows while the screen fades out: of a password, only its
+    /// length.
+    fn closed(&self) -> Self {
+        let mut closed = Self {
+            open: false,
+            ..self.clone()
+        };
+        if closed.password {
+            closed.text = closed.text.chars().map(|_| DOT).collect();
+            closed.forms = Forms::default();
+            closed.pressed.clear();
+        }
+        closed
+    }
+}
+
 impl TextEntryView {
     pub fn create() -> UniquePtr<Self> {
         ffi::new_text_entry_view()
     }
 
     /// Notifies the properties that `entry` changes. Once it is closed, the
-    /// others stand, as the screen is fading out, but for a password, which
-    /// goes from the view.
+    /// others stand, as the screen is fading out, but for a password.
     pub fn publish(mut self: Pin<&mut Self>, entry: Option<(TextSubject, &TextEntry)>) {
         let after = match entry {
             Some((subject, entry)) => TextEntryViewRust::of(subject, entry, self.rust()),
-            None if self.open => {
-                let mut closed = self.rust().clone();
-                closed.open = false;
-                if closed.password {
-                    closed.text = closed.text.chars().map(|_| DOT).collect();
-                }
-                closed
-            }
+            None if self.open => self.rust().closed(),
             None => return,
         };
         let before = std::mem::replace(&mut *self.as_mut().rust_mut(), after);
@@ -349,6 +358,26 @@ fn index(value: usize) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::text_entry::{Input, Kind, Limit, Request};
+
+    #[test]
+    fn a_closed_password_leaves_only_its_length() {
+        let mut entry = TextEntry::new(Request {
+            text: "secret".to_owned(),
+            kind: Kind::Password,
+            min_chars: 0,
+            max: Limit::Chars(63),
+            charset: Charset::Any,
+        });
+        entry.handle(0, Input::Typed('e'));
+        let mut open = TextEntryViewRust::of(TextSubject::Password, &entry, &Default::default());
+        assert_eq!(open.text, "••••••e");
+        open.forms.forms = vec!['e', 'é'];
+        open.pressed = vec![14];
+        let closed = open.closed();
+        assert_eq!(closed.text, "•••••••");
+        assert!(!closed.open && closed.forms.forms.is_empty() && closed.pressed.is_empty());
+    }
 
     #[test]
     fn positions_count_utf16_units_as_qt_does() {

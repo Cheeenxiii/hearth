@@ -24,7 +24,7 @@ Template T8 ([templates.md](templates.md#templates)). A screen opens it with a r
 - **Done** gives the text back and closes the screen. While the text is too short, Done is greyed and the line under the field says why: "At least 8 characters"; "Enter a name" for an empty name.
 - **B** closes the screen, asks nothing and gives nothing back: the text that was there before stays. For a finger, a Cancel button stands at the left of the field while touch was the last to act.
 - A character that the length or the allowed characters refuse is not typed: the field nudges and the boundary sound plays.
-- HOME, sleep and system events behave as on any screen. The text, the caret and the focused key are there on return. Leaving the screen that asked, for a game or for Home, cancels.
+- HOME, sleep and system events behave as on any screen. The text, the caret and the focused key are there on return. Leaving the screen that asked, for a game or for Home, cancels, as does a shutdown.
 - **Password.** Each character shows as a dot, the one just typed for `passwordReveal` first. The key with an eye shows the whole text, and hides it again.
 
 ## Keys
@@ -115,14 +115,16 @@ On a 7-inch 1280x800 panel a key's share is 11.6 by 9.1 mm. A fingertip needs ab
 | The touch reaches the shell | The shell submits the frame with the key and the character | One refresh, 16.7 ms at 60 Hz |
 | The touch reaches the compositor | The end of the refresh that shows that frame | Three refreshes, 50 ms at 60 Hz |
 
-The same holds for a controller's press. `cargo xtask text-entry` types by touch and by controller on the assembled compositor and shell, each press from rest, and takes both spans from the Wayland messages; the second counts a whole refresh after the frame is composited. CI has no graphics processor. Most of the time measured is the software rendering of the shell, which the first budget, meant for a console, cannot hold; CI checks the second, for the median press at 1280x800. Measured on a 4-core cloud machine, median of 7 or 8 presses:
+The same holds for a controller's press. `cargo xtask text-entry` types by touch and by controller on the assembled compositor and shell, each press from rest, and takes both spans from the Wayland messages; the second counts a whole refresh after the frame is composited. CI has no graphics processor. Most of the time measured is the software rendering of the shell, so the first budget, meant for a console, does not hold there; CI checks the second, for the median press at 1280x800. Measured on a 4-core cloud machine, median of 7 or 8 presses:
 
 | Output | Touch to submission | Touch to output | Button to submission | Button to output |
 |---|---|---|---|---|
-| 1280x800 | 15.8 ms | 35.7 ms | 21.4 ms | 40.7 ms |
-| 1920x1080 | 28.9 ms | 52.7 ms | 28.1 ms | 49.7 ms |
+| 1280x800 | 19.7 ms | 39.7 ms | 20.2 ms | 40.7 ms |
+| 1024x768 | 18.7 ms | 38.7 ms | 18.7 ms | 38.7 ms |
+| 1920x1080 | 27.9 ms | 48.7 ms | 25.9 ms | 46.7 ms |
+| 2560x1080 | 30.0 ms | 53.7 ms | 39.9 ms | 62.7 ms |
 
-Two choices serve it. The keyboard draws its three faces (small letters, capitals, symbols) once, when text entry first opens, and only shows another when Shift or Symbols is pressed: laying out the characters again took 40 ms. The screen that asked is not drawn while text entry covers it.
+Two choices serve it. The keyboard draws its three faces (small letters, capitals, symbols) once for a kind of text, when text entry opens, and only shows another when Shift or Symbols is pressed: laying out the characters again took 40 ms. The recent row, the library and Settings are not drawn while text entry covers them.
 
 What a real touch panel, controller and display add is [unproven](../../ARCHITECTURE.md#unproven-until-real-hardware).
 

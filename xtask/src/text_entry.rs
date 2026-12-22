@@ -391,7 +391,7 @@ struct Press {
 
 /// The presses of a kind that found the shell at rest, in a log of
 /// `WAYLAND_DEBUG=client`, each with the frame that followed. The shell asks
-/// for a frame's callback as it submits it, so it is at rest once every
+/// for a frame's callback as it begins to submit it, so it is at rest once every
 /// callback asked for has come.
 fn frames(log: &str, input: Input) -> Vec<Press> {
     let messages: Vec<_> = log.lines().filter_map(message).collect();
@@ -431,8 +431,10 @@ fn callback_of(message: &str) -> Option<&str> {
 
 /// The compositor's time in the `done` event of `callback`.
 fn done(message: &str, callback: &str) -> Option<f64> {
-    let event = message.strip_prefix(callback)?;
-    argument(event, "done", 0)?.parse().ok()
+    let (object, _) = message.split_once('.')?;
+    (object == callback)
+        .then(|| argument(message, "done", 0)?.parse().ok())
+        .flatten()
 }
 
 /// The time in milliseconds and the text of a line libwayland logged, such

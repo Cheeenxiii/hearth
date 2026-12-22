@@ -155,6 +155,12 @@ impl fmt::Debug for TextEntry {
     }
 }
 
+impl fmt::Debug for Variants {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Variants").finish_non_exhaustive()
+    }
+}
+
 impl Input {
     /// Whether the player acts, rather than lets go or time passes.
     pub(super) fn is_press(self) -> bool {
@@ -234,7 +240,7 @@ pub enum Shift {
 
 /// The forms of a letter, in a row over it. They are one column wide and
 /// cover the keys under them.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Variants {
     pub row: u8,
     /// The column of the first form.
