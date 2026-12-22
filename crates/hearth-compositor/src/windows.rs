@@ -916,8 +916,8 @@ impl Hearth {
         shell_protocol::send_input(self, input);
     }
 
-    /// Releases every action the shell holds pressed, as focus leaves it:
-    /// their real releases go to the game.
+    /// Releases every action the shell holds pressed, as focus leaves it. A
+    /// release reported later is dropped.
     fn release_shell_actions(&mut self) {
         let time_ms = monotonic_ms();
         let pressed: Vec<UiAction> = self
