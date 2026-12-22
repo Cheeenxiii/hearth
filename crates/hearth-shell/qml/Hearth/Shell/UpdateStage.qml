@@ -11,8 +11,9 @@ StageTemplate {
     // Whether the focused button is drawn focused.
     required property bool showsFocus
 
-    // The step shows until the stage has faded out.
+    // The step and its version show until the stage has faded out.
     property int step: Shell.UpdateStageFound
+    property string version
     readonly property var labels: {
         switch (step) {
         case Shell.UpdateStageFound:
@@ -56,7 +57,6 @@ StageTemplate {
         }
     }
     body: {
-        const version = shell.updateVersion;
         switch (step) {
         case Shell.UpdateStageApplying:
             return qsTr("Keep the USB drive connected until the update is ready.");
@@ -83,6 +83,12 @@ StageTemplate {
     Binding on step {
         when: root.shell.updateStep !== Shell.NoUpdateStep
         value: root.shell.updateStep
+        restoreMode: Binding.RestoreNone
+    }
+
+    Binding on version {
+        when: root.shell.updateStep !== Shell.NoUpdateStep
+        value: root.shell.updateVersion
         restoreMode: Binding.RestoreNone
     }
 

@@ -5677,7 +5677,7 @@ fn update_on(drive: u32) -> Update {
     Update {
         drive: DriveId(drive),
         version: NEXT.into(),
-        source: format!("/run/media/{drive}/hearth").into(),
+        source: format!("/run/media/{drive}").into(),
     }
 }
 
@@ -5747,6 +5747,7 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
     console.apply_update();
     console.update(updates::Report::Applying {
         version: NEXT.into(),
+        source: update_on(1).source,
         progress: 40,
     });
     assert_eq!(
@@ -5861,6 +5862,7 @@ fn an_update_that_stops_says_why_and_can_be_started_again() -> TestResult {
     assert_eq!(console.update_stop(), Some(Stop::DriveRemoved));
     console.press(Action::Accept);
     assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.update_stop(), None, "the stage has told it");
     assert_eq!(console.update_row(), None);
 
     console.offer_update(2);
@@ -5870,6 +5872,30 @@ fn an_update_that_stops_says_why_and_can_be_started_again() -> TestResult {
     console.update(updates::Report::Stopped(Failure::Damaged));
     assert!(console.kinds().contains(&NoticeKind::UpdateStopped));
     assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    assert!(console.update_stop().is_some(), "the page tells it");
+    console.drives(&[2, 3]);
+    console.update(updates::Report::NotFound(DriveId(3)));
+    assert!(console.update_stop().is_some());
+    console.drives(&[2, 3, 4]);
+    console.update(updates::Report::Untrusted(DriveId(4)));
+    assert_eq!(console.update_stop(), None);
+    Ok(())
+}
+
+#[test]
+fn a_shell_that_restarts_during_an_update_names_the_removal_of_its_drive() -> TestResult {
+    for drives in [[1, 2], [2, 1]] {
+        let mut console = Console::new(3)?;
+        console.drives(&drives);
+        console.update(updates::Report::Applying {
+            version: NEXT.into(),
+            source: update_on(1).source,
+            progress: 0,
+        });
+        console.drives(&[2]);
+        console.update(updates::Report::Stopped(Failure::NotWritten));
+        assert_eq!(console.update_stop(), Some(Stop::DriveRemoved));
+    }
     Ok(())
 }
 
@@ -6034,6 +6060,7 @@ fn nothing_restarts_or_erases_the_console_during_a_write() -> ImportResult {
     let mut console = Console::new(3)?;
     console.update(updates::Report::Applying {
         version: NEXT.into(),
+        source: update_on(1).source,
         progress: 0,
     });
     console.open_factory_reset();

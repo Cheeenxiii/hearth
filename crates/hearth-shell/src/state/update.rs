@@ -2,7 +2,7 @@
 //! the one being applied, which goes on while its screens are closed, and
 //! those screens, in Settings (`docs/design/lifecycle.md`, "Update").
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::import::Copying;
 use super::{Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, Shell, Subject};
@@ -65,14 +65,14 @@ pub enum Progress {
     Applying {
         version: String,
         percent: u8,
-        /// None when a shell before this one started it.
+        /// None when no connected drive holds what is read.
         drive: Option<DriveId>,
     },
     /// The version starts at the next boot.
     Ready { version: String },
     Stopped {
         stop: Stop,
-        /// None when a shell before this one started it.
+        /// None when it was not known.
         drive: Option<DriveId>,
         at_ms: u64,
     },
@@ -168,6 +168,13 @@ impl SystemUpdate {
         }
     }
 
+    /// The player knows why the last update stopped, or has another one.
+    fn forget_stop(&mut self) {
+        if matches!(self.progress, Progress::Stopped { .. }) {
+            self.progress = Progress::None;
+        }
+    }
+
     /// Whether the only update there is, on a drive, is damaged.
     pub fn damaged(&self) -> bool {
         self.progress == Progress::None
@@ -176,6 +183,14 @@ impl SystemUpdate {
                 .sources
                 .iter()
                 .any(|source| source.held == Held::Untrusted)
+    }
+
+    /// The drive seen at `mount`.
+    fn mounted_at(&self, mount: &Path) -> Option<DriveId> {
+        self.sources
+            .iter()
+            .find(|source| source.mounts.iter().any(|seen| seen == mount))
+            .map(|source| source.drive)
     }
 
     fn source_mut(&mut self, drive: DriveId) -> Option<&mut Source> {
@@ -312,11 +327,16 @@ impl Shell {
             }
             Report::Applying {
                 version,
+                source,
                 progress: percent,
             } => {
+                // A shell that restarts during an update did not choose its
+                // drive.
                 let drive = match self.update.progress {
-                    Progress::Applying { drive, .. } => drive,
-                    _ => None,
+                    Progress::Applying {
+                        drive: Some(drive), ..
+                    } => Some(drive),
+                    _ => self.update.mounted_at(&source),
                 };
                 self.update.progress = Progress::Applying {
                     version,
@@ -365,8 +385,13 @@ impl Shell {
         if source.looks > 0 || source.mounts.is_empty() {
             return;
         }
+        // What a drive brings takes the place of why the last update stopped.
+        let replaces = held != Held::Nothing;
         source.held = held;
         source.withdrawn = false;
+        if replaces && self.update_step() != Some(UpdateStep::Stopped) {
+            self.update.forget_stop();
+        }
         self.close_lost_offer();
         let Some(source) = self.update.source_mut(drive) else {
             return;
@@ -456,6 +481,9 @@ impl Shell {
                 self.go_on_with_update(step)
             }
             Act::Accept | Act::Back => {
+                if step == UpdateStep::Stopped {
+                    self.update.forget_stop();
+                }
                 self.settings_screen.place = Place::Update;
                 Vec::new()
             }
