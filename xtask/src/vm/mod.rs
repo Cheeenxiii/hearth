@@ -9,6 +9,7 @@ mod random;
 mod receiver;
 mod save;
 mod scenario;
+mod sound;
 mod twin;
 
 use std::fs::{self, File};
@@ -28,6 +29,7 @@ use self::qemu::{Accel, Firmware, QEMU};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
 use self::scenario::{Boot, CompositorRun, CoreDump, Machine, Observations, Scenario, Verdict};
+use self::sound::Sound;
 use self::twin::{TWINS_DIR, Twin};
 use crate::{recreate_dir, repo_root, run_command, spawn_error};
 
@@ -53,8 +55,12 @@ const SERIAL_LOG: &str = "serial.log";
 /// before the journal reaches the host.
 const CONSOLE_TAIL_LINES: usize = 40;
 
-/// Virtual size of the disk overlay; systemd-repart creates the root partition in it on first boot.
-const DISK_SIZE: &str = "8G";
+/// Virtual size of the disk overlay, in which systemd-repart lays out the console's disk at
+/// first boot (ADR 0027): some 17 GiB of system, then the root partition.
+const DISK_SIZE: &str = "24G";
+
+/// GPT type of the x86-64 system partition (`usr-x86-64`).
+const SYSTEM_PARTITION_TYPE: &str = "8484680C-9521-48C6-9C11-B0720656F69E";
 
 /// Size in KiB of the services scenario's USB drive, a FAT file system.
 const USB_DRIVE_KIB: &str = "65536";
@@ -163,6 +169,11 @@ impl ResultsDir {
         self.guest().join("saves")
     }
 
+    /// What the sound card played.
+    fn sound(&self) -> PathBuf {
+        self.0.join("sound.wav")
+    }
+
     /// Removable USB drive of the services scenario.
     fn usb_drive(&self) -> PathBuf {
         self.0.join("usb-drive.img")
@@ -250,6 +261,9 @@ struct Summary<'a> {
     /// What the shell, the game host and logind reported of play, in scenarios that play.
     #[serde(skip_serializing_if = "Option::is_none")]
     play: Option<&'a scenario::Play>,
+    /// What was heard of the game, in scenarios that play.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sound: Option<&'a Sound>,
     passed: bool,
     failure: Option<String>,
 }
@@ -339,6 +353,9 @@ pub fn run(args: &Args) -> Result<()> {
             .arg(results.disk())
             .arg(DISK_SIZE),
     )?;
+    if args.scenario == Scenario::DamagedSystem {
+        damage_system(&image, &results.disk())?;
+    }
     let usb_drive = (args.scenario == Scenario::Services).then(|| results.usb_drive());
     if let Some(drive) = &usb_drive {
         run_command(
@@ -451,17 +468,16 @@ pub fn run(args: &Args) -> Result<()> {
         Verdict::Passed => scenario::evaluate(args.scenario, machine, &observations),
         decided => decided,
     };
+    let sound = args.scenario.plays().then(|| Sound::read(&results.sound()));
     let failure = match verdict {
         Verdict::Passed if args.scenario.ends_before_session() => None,
         Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
         Verdict::Passed => check_screenshots(&results, &outputs)
             .or_else(|| check_collected(&results, &observations.core_dumps))
             .or_else(|| {
-                if !args.scenario.plays() {
-                    return None;
-                }
+                let sound = sound.as_ref()?;
                 observations.play.check_power_off().or_else(|| {
-                    save::check(args.scenario, &results.guest_saves())
+                    check_played(args.scenario, &results, &observations.play, sound)
                         .err()
                         .map(|err| format!("{err:#}"))
                 })
@@ -483,6 +499,7 @@ pub fn run(args: &Args) -> Result<()> {
         boots: &observations.boots,
         controllers_connected: observations.controllers_connected,
         play: args.scenario.plays().then_some(&observations.play),
+        sound: sound.as_ref().and_then(|sound| sound.as_ref().ok()),
         passed: failure.is_none(),
         failure,
     };
@@ -615,6 +632,20 @@ fn shut_down(vm: &mut Vm, qmp: Option<&mut Qmp>, timeout: Duration) -> bool {
     false
 }
 
+/// Checks that the game ran, saved and was heard.
+fn check_played(
+    scenario: Scenario,
+    results: &ResultsDir,
+    play: &scenario::Play,
+    sound: &Result<Sound>,
+) -> Result<()> {
+    let ran = save::check(scenario, &results.guest_saves())?;
+    match sound {
+        Ok(sound) => sound.check(ran, play.games_resumed),
+        Err(err) => bail!("no sound was recorded: {err:#}"),
+    }
+}
+
 /// Checks that every output's screenshot exists and has the output's mode as its size.
 fn check_screenshots(results: &ResultsDir, outputs: &[Output]) -> Option<String> {
     outputs.iter().find_map(|output| {
@@ -727,6 +758,41 @@ fn print_excerpt(excerpt: &Excerpt) {
     }
 }
 
+/// Overwrites, in the overlay `disk` of `image`, the first sector of the system partition.
+/// erofs ignores what that sector holds and leaves it out of its own checksum, so without
+/// dm-verity the system would start as usual.
+fn damage_system(image: &Path, disk: &Path) -> Result<()> {
+    let output = Command::new("sfdisk")
+        .arg("--json")
+        .arg(image)
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|err| spawn_error("sfdisk", err))?;
+    if !output.status.success() {
+        bail!("`sfdisk` failed with {}", output.status);
+    }
+    let offset = system_partition_offset(&output.stdout)
+        .with_context(|| format!("no system partition in {}", image.display()))?;
+    run_command(
+        Command::new("qemu-io")
+            .args(["-f", "qcow2", "-c"])
+            .arg(format!("write -P 0x5a {offset} 512"))
+            .arg(disk)
+            .stdout(Stdio::null()),
+    )
+}
+
+/// Offset in bytes of the system partition in the partition table `sfdisk --json` printed.
+fn system_partition_offset(table: &[u8]) -> Option<u64> {
+    let table: serde_json::Value = serde_json::from_slice(table).ok()?;
+    let table = &table["partitiontable"];
+    let partition = table["partitions"]
+        .as_array()?
+        .iter()
+        .find(|partition| partition["type"] == SYSTEM_PARTITION_TYPE)?;
+    Some(partition["start"].as_u64()? * table["sectorsize"].as_u64()?)
+}
+
 /// Prints the last lines of the guest's serial console to stderr.
 fn print_console_tail(path: &Path) {
     let console = match fs::read(path) {
@@ -751,6 +817,16 @@ fn print_console_tail(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_system_partition() {
+        let table = br#"{"partitiontable": {"label": "gpt", "sectorsize": 512, "partitions": [
+            {"start": 2048, "type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"},
+            {"start": 2361344, "type": "8484680C-9521-48C6-9C11-B0720656F69E"}
+        ]}}"#;
+        assert_eq!(system_partition_offset(table), Some(2_361_344 * 512));
+        assert_eq!(system_partition_offset(b"{}"), None);
+    }
 
     #[test]
     fn reads_png_dimensions() {

@@ -170,6 +170,7 @@ impl PipeWire {
         }
         Ok(Recording {
             child,
+            started: Instant::now(),
             path: path.to_owned(),
         })
     }
@@ -241,6 +242,8 @@ impl Drop for PipeWire {
 /// A recording in progress.
 pub struct Recording {
     child: Child,
+    /// When its first samples were seen.
+    started: Instant,
     path: PathBuf,
 }
 
@@ -251,6 +254,7 @@ impl Recording {
             .ok()
             .and_then(Pid::from_raw)
             .context("invalid pw-record pid")?;
+        let recorded_for = self.started.elapsed();
         // SIGINT makes pw-record finish the WAV header.
         kill_process(pid, Signal::INT).context("cannot stop pw-record")?;
         let deadline = Instant::now() + TIMEOUT;
@@ -262,7 +266,7 @@ impl Recording {
             }
             thread::sleep(POLL);
         }
-        Capture::from_wav(&fs::read(&self.path)?)
+        Capture::from_wav(&fs::read(&self.path)?, recorded_for)
     }
 }
 
@@ -277,11 +281,12 @@ impl Drop for Recording {
 /// Interleaved stereo f32 samples at [`SAMPLE_RATE`].
 pub struct Capture {
     samples: Vec<f32>,
+    recorded_for: Duration,
 }
 
 impl Capture {
     /// Reads the `data` chunk of an f32 stereo WAV file.
-    fn from_wav(wav: &[u8]) -> anyhow::Result<Capture> {
+    fn from_wav(wav: &[u8], recorded_for: Duration) -> anyhow::Result<Capture> {
         ensure!(
             wav.len() >= 12 && &wav[..4] == b"RIFF" && &wav[8..12] == b"WAVE",
             "not a WAV file"
@@ -311,7 +316,10 @@ impl Capture {
                     .chunks_exact(4)
                     .map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
                     .collect();
-                return Ok(Capture { samples });
+                return Ok(Capture {
+                    samples,
+                    recorded_for,
+                });
             }
             offset = body + size + (size & 1);
         }
@@ -321,6 +329,12 @@ impl Capture {
     /// The length of the recording.
     pub fn duration(&self) -> Duration {
         Duration::from_secs_f64((self.samples.len() / 2) as f64 / f64::from(SAMPLE_RATE))
+    }
+
+    /// Time missing from the recording: on a loaded machine the recorder
+    /// misses audio cycles, and what follows them moves closer.
+    pub fn lost(&self) -> Duration {
+        self.recorded_for.saturating_sub(self.duration())
     }
 
     /// The left channel between `from` and `to` after the start of the recording.

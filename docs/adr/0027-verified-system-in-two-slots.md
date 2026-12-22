@@ -1,0 +1,41 @@
+# 0027: The system is a verified image in one of two fixed slots
+
+Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md) and [0019](0019-usr-image-and-state-partition.md)
+
+## Context
+Records 0001 and 0019 settle that `/usr` is a read-only erofs image checked by dm-verity, whose root hash the signed kernel image carries, written to one of two slots, next to a root partition that takes the rest of the disk. They leave open how large the slots are, whether anything besides the kernel image is signed, and whether the state partition is encrypted. The slots must exist before the root partition does, so their size is settled once for the life of an installation.
+
+## Decision
+**Partitions**, in this order. The built image holds the first three, without the free space of their slot; in the initrd of the first boot, systemd-repart gives them their size and creates the others.
+
+| Partition | Size | Label | Content |
+|---|---|---|---|
+| Boot (ESP) | 1 GiB | `esp` | systemd-boot, one unified kernel image per installed version |
+| System hash tree, slot A | 128 MiB | `hearth_<version>_verity` | dm-verity |
+| System, slot A | 8 GiB | `hearth_<version>` | `/usr`, erofs with zstd |
+| System hash tree, slot B | 128 MiB | `_empty` | nothing until the first update |
+| System, slot B | 8 GiB | `_empty` | nothing until the first update |
+| State | the rest, at least 4 GiB | `root-x86-64` | `/etc`, `/var` |
+
+- An unused slot is labelled `_empty`, which is how systemd-sysupdate recognises one ([sysupdate.d(5)](https://www.freedesktop.org/software/systemd/man/latest/sysupdate.d.html)).
+- The system takes about 17.3 GiB, which leaves some 12 GiB of state on the smallest disk the installer accepts (32 GB, [lifecycle.md](../design/lifecycle.md#installation)). At the end of milestone 1 `/usr` was 2 GiB before compression and a kernel image 150 MB, so both have room to grow.
+- **Root hash.** The kernel command line inside the unified kernel image carries the root hash of `/usr` (`usrhash=`). A kernel image therefore accepts exactly one `/usr`, whichever slot holds it, and no block of a slot that was cut short or altered is ever read as if it were good.
+- **Signature.** One signature, on the unified kernel image, covers the kernel, the initrd, the command line and, through the root hash, `/usr`. There is no separate dm-verity signature partition. Until the image is signed and firmware enforces it, dm-verity protects against damage, not against someone who can write to the disk. Signing comes with its own change; the release key is the project owner's.
+- **State is not encrypted.** Saves and games are the player's own files. Binding them to the TPM would lose them with a replaced mainboard or a cleared TPM, on a console that has no keyboard to type a recovery key and no copy elsewhere. A secret, such as a store account, is encrypted on its own with systemd-creds when the first one appears.
+- **Version.** `image/mkosi.version` holds the version of the system: `IMAGE_VERSION` in `os-release`, the partition labels, the name of the kernel image and what the player reads.
+
+## Alternatives rejected
+- A dm-verity signature partition per slot, as [ParticleOS](https://github.com/systemd/particleos) has: it lets one kernel start several images, which Hearth never does, and adds a partition per slot and a second signature to manage.
+- Slots sized to the image: the first larger version would not fit, and moving partitions on a player's console is not an option.
+- One slot, with the update written over the running system: a power cut leaves nothing to start.
+- State encrypted and bound to the TPM: see above. The file in `/etc` that overrides `/usr` (record 0019) stays possible for someone who holds the disk, who owns the console.
+
+## Consequences
+- A disk smaller than 21.25 GiB is refused by systemd-repart; `cargo xtask vm` gives its machine 24 GiB, sparse.
+- dm-verity checks a block when it is read. Damage that keeps `/usr` from being mounted restarts the machine, as every boot failure does, after systemd has waited 90 s for the partition; the level 3 scenario `damaged-system` covers this case. Damage elsewhere is a read error in the program that meets it.
+- A version that already started once and can no longer be mounted restarts forever. The screen for a console that cannot start ([lifecycle.md](../design/lifecycle.md#unrecoverable-failure)) does not cover it, since nothing can be read to draw one.
+- systemd-repart recognises a slot by its partition type, which systemd-sysupdate changes while it writes. After an interrupted update repart finds no slot B and no room for one: a boot goes on without it, but a factory reset would erase the state partition and not create it again. [0028](0028-updates-and-installation-by-systemd.md) closes this before updates ship.
+- The slots' creation was checked by hand on a virtual machine; the update scenarios of [0028](0028-updates-and-installation-by-systemd.md) will prove it at level 3.
+
+## What would change it
+A `/usr` near 6 GiB, or a kernel image near 450 MB, before the first release would call for larger partitions. After it, the sizes are fixed.

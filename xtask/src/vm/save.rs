@@ -90,9 +90,12 @@ fn played(scenario: Scenario) -> u32 {
     }
 }
 
-/// Checks the save that `scenario`, which plays, left under `saves`.
-pub fn check(scenario: Scenario, saves: &Path) -> Result<()> {
-    Save::read(saves)?.check(played(scenario))
+/// Checks the save that `scenario`, which plays, left under `saves`, and returns the
+/// seconds the game ran.
+pub fn check(scenario: Scenario, saves: &Path) -> Result<u32> {
+    let save = Save::read(saves)?;
+    save.check(played(scenario))?;
+    Ok(save.seconds)
 }
 
 #[cfg(test)]
