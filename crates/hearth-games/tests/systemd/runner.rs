@@ -144,6 +144,7 @@ fn sandbox_targets(player_data: &Path) -> anyhow::Result<(Vec<Target>, Planted)>
     }
     // The journal and the core dumps, which the user can read.
     hidden.extend(["/var/log", "/var/lib/systemd"].map(PathBuf::from));
+    hidden.extend(gpu_primary_nodes());
 
     let mut targets = Vec::new();
     for target in sockets
@@ -165,6 +166,16 @@ fn sandbox_targets(player_data: &Path) -> anyhow::Result<(Vec<Target>, Planted)>
             _other_engine_cache: other_engine_cache,
         },
     ))
+}
+
+/// The nodes that control the GPUs' displays, as opposed to their render nodes.
+fn gpu_primary_nodes() -> impl Iterator<Item = PathBuf> {
+    fs::read_dir("/dev/dri")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("card"))
+        .map(|entry| entry.path())
 }
 
 /// The cgroup of the user service manager's own processes: writing its `cgroup.kill` ends

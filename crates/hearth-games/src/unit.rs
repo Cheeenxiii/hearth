@@ -1,6 +1,8 @@
 //! Game units: names, the properties of `StartTransientUnit` and exit statuses.
 
 use std::fmt;
+use std::fs;
+use std::path::Path;
 
 use zbus::Variant;
 
@@ -145,6 +147,27 @@ impl RuntimePaths {
 /// `JOURNAL_STREAM` tells it that its output goes to the journal; `/run` is emptied.
 const JOURNAL_SOCKET: &str = "/run/systemd/journal/socket";
 
+/// Directory of the GPUs' device nodes.
+const DRI_DIR: &str = "/dev/dri";
+
+/// The render nodes in `dir`, sorted. The primary nodes next to them, `card*`, control the
+/// displays: whoever opens one while the compositor is away takes the screen.
+fn render_nodes(dir: &Path) -> Vec<String> {
+    let mut nodes: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.path().into_os_string().into_string().ok())
+        .filter(|path| {
+            path.rsplit('/')
+                .next()
+                .is_some_and(|name| name.starts_with("renderD"))
+        })
+        .collect();
+    nodes.sort();
+    nodes
+}
+
 /// Directories the sandbox mounts its own file systems over.
 const SANDBOX_MOUNTS: [&str; 4] = ["/run", "/dev", "/proc", "/sys"];
 
@@ -186,6 +209,7 @@ impl UnitPlan<'_> {
         // failing to set up.
         let bind_optional = |path: &str| (path.to_owned(), path.to_owned(), true, MS_REC);
         let wayland_socket = self.paths.wayland_socket(self.unit);
+        let render_nodes = render_nodes(Path::new(DRI_DIR));
         // Arguments are content paths: systemd must not expand `$` in them.
         let exec = vec![(
             self.program.to_owned(),
@@ -248,24 +272,30 @@ impl UnitPlan<'_> {
             ("BindReadOnlyPaths", Variant::from(vec![bind(self.content)])),
             (
                 "BindPaths",
-                Variant::from(vec![
-                    bind(self.save_dir),
-                    bind(&wayland_socket),
-                    bind(&self.paths.notify_socket()),
-                    bind_optional(JOURNAL_SOCKET),
-                    bind(&self.paths.unit_dir(self.unit)),
-                    bind(&self.paths.engine_cache_dir(self.engine)),
-                    bind_optional(&self.paths.pipewire_socket()),
-                    bind_optional("/dev/dri"),
-                    bind_optional("/dev/input"),
-                ]),
+                Variant::from(
+                    [
+                        bind(self.save_dir),
+                        bind(&wayland_socket),
+                        bind(&self.paths.notify_socket()),
+                        bind_optional(JOURNAL_SOCKET),
+                        bind(&self.paths.unit_dir(self.unit)),
+                        bind(&self.paths.engine_cache_dir(self.engine)),
+                        bind_optional(&self.paths.pipewire_socket()),
+                        bind_optional("/dev/input"),
+                    ]
+                    .into_iter()
+                    .chain(render_nodes.iter().map(|node| bind_optional(node)))
+                    .collect::<Vec<_>>(),
+                ),
             ),
             (
                 "DeviceAllow",
-                Variant::from(vec![
-                    ("char-drm".to_owned(), "rw".to_owned()),
-                    ("char-input".to_owned(), "rw".to_owned()),
-                ]),
+                Variant::from(
+                    [("char-input".to_owned(), "rw".to_owned())]
+                        .into_iter()
+                        .chain(render_nodes.into_iter().map(|node| (node, "rw".to_owned())))
+                        .collect::<Vec<_>>(),
+                ),
             ),
         ]
     }
@@ -615,6 +645,28 @@ mod tests {
             return Err("RestrictNamespaces is not a u64".into());
         };
         assert_eq!(allowed & CLONE_NEWCGROUP, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn only_render_nodes_are_taken_from_the_gpu_directory() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        for name in ["card0", "renderD129", "renderD128", "controlD64"] {
+            fs::write(dir.path().join(name), b"")?;
+        }
+        fs::create_dir(dir.path().join("by-path"))?;
+        let expected =
+            ["renderD128", "renderD129"].map(|name| dir.path().join(name).display().to_string());
+        assert_eq!(render_nodes(dir.path()), expected);
+        assert!(render_nodes(&dir.path().join("absent")).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_directory_is_not_bound_whole() -> TestResult {
+        let properties = Fixture::new().properties()?;
+        let whole = Variant::from((DRI_DIR.to_owned(), DRI_DIR.to_owned(), true, MS_REC));
+        assert!(!elements(&properties, "BindPaths")?.contains(&whole));
         Ok(())
     }
 
