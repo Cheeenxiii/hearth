@@ -11,7 +11,8 @@ use crate::input::layout::{Button, Layout};
 use crate::input::pad::Mapper;
 use crate::libretro::Memory;
 use crate::machine::Machine;
-use crate::{BLASTEM, Core, MESEN, MESEN_S, MGBA, SERIAL, manifest_values};
+use crate::nds;
+use crate::{BLASTEM, Core, MELONDS_DS, MESEN, MESEN_S, MGBA, SERIAL, manifest_values};
 
 /// Frames for the game to start, its sound included.
 const START_FRAMES: usize = 60;
@@ -19,6 +20,18 @@ const START_FRAMES: usize = 60;
 const REACTION_FRAMES: usize = 6;
 /// The end of a stick's travel, which reports -32768 to 32767.
 const PUSHED: i32 = 32767;
+
+/// The right stick, pushed by parts of its travel.
+pub fn right_stick(x: f32, y: f32) -> [InputEvent; 2] {
+    let axis = |axis: AbsoluteAxisCode, part: f32| {
+        let value = (part * PUSHED as f32) as i32;
+        InputEvent::new(EventType::ABSOLUTE.0, axis.0, value)
+    };
+    [
+        axis(AbsoluteAxisCode::ABS_RX, x),
+        axis(AbsoluteAxisCode::ABS_RY, y),
+    ]
+}
 
 /// A trigger reports 0 to 255.
 const TRIGGER_MAX: i32 = 255;
@@ -38,14 +51,14 @@ struct Console {
 
 /// A control of the player's controller.
 #[derive(Clone, Copy, Debug)]
-enum Control {
+pub enum Control {
     Key(KeyCode),
     /// An axis moved to a value; at rest it is 0.
     Axis(AbsoluteAxisCode, i32),
 }
 
 impl Control {
-    fn event(self, pressed: bool) -> InputEvent {
+    pub fn event(self, pressed: bool) -> InputEvent {
         match self {
             Control::Key(key) => InputEvent::new(EventType::KEY.0, key.code(), pressed.into()),
             Control::Axis(axis, value) => InputEvent::new(
@@ -64,7 +77,7 @@ const NORTH: Control = Control::Key(KeyCode::BTN_NORTH);
 const L1: Control = Control::Key(KeyCode::BTN_TL);
 const R1: Control = Control::Key(KeyCode::BTN_TR);
 const L2: Control = Control::Axis(AbsoluteAxisCode::ABS_Z, TRIGGER_MAX);
-const R2: Control = Control::Axis(AbsoluteAxisCode::ABS_RZ, TRIGGER_MAX);
+pub const R2: Control = Control::Axis(AbsoluteAxisCode::ABS_RZ, TRIGGER_MAX);
 const L3: Control = Control::Key(KeyCode::BTN_THUMBL);
 const R3: Control = Control::Key(KeyCode::BTN_THUMBR);
 const SELECT: Control = Control::Key(KeyCode::BTN_SELECT);
@@ -217,6 +230,38 @@ const MD: Console = Console {
     ],
 };
 
+/// The bits the two processors read, inverted: A, B, Select, Start, right, left,
+/// up, down, R, L, X, Y from bit 0.
+const NDS: Console = Console {
+    core: &MELONDS_DS,
+    file_name: "game.nds",
+    rom: |_| nds::buttons_rom(),
+    buttons: |ram, _| u32::from(!u16::from_le_bytes([ram[0], ram[1]])) & 0xFFF,
+    players: 1,
+    controls: &[
+        (EAST, 0x001),
+        (SOUTH, 0x002),
+        (SELECT, 0x004),
+        (START, 0x008),
+        (RIGHT, 0x010),
+        (LEFT, 0x020),
+        (UP, 0x040),
+        (DOWN, 0x080),
+        (R1, 0x100),
+        (L1, 0x200),
+        (NORTH, 0x400),
+        (WEST, 0x800),
+        (L2, 0),
+        (R2, 0),
+        (L3, 0),
+        (R3, 0),
+        (STICK_RIGHT, 0x010),
+        (STICK_LEFT, 0x020),
+        (STICK_UP, 0x040),
+        (STICK_DOWN, 0x080),
+    ],
+};
+
 /// The console running its game.
 struct Running {
     console: &'static Console,
@@ -245,13 +290,19 @@ impl Running {
     }
 }
 
-/// A controller with the layout of the core's engine manifest.
-fn controller(name: &str) -> anyhow::Result<Mapper> {
-    let buttons = manifest_values(name, "--button")?
+/// A controller with the layout of the core's engine manifest, in which the
+/// button of the stylus presses nothing.
+pub fn controller(name: &str) -> anyhow::Result<Mapper> {
+    let mut buttons = manifest_values(name, "--button")?
         .iter()
         .map(|button| button.parse::<Button>())
         .collect::<Result<Vec<_>, _>>()
         .map_err(anyhow::Error::msg)?;
+    for position in manifest_values(name, "--stylus")? {
+        buttons.push(Button::unused(
+            position.parse().map_err(anyhow::Error::msg)?,
+        ));
+    }
     let stick = manifest_values(name, "--stick-moves-dpad")? == ["true"];
     let axis = |axis, min, max| (axis, AbsInfo::new(0, min, max, 0, 0, 0));
     Ok(Mapper::from_snapshot(
@@ -260,6 +311,8 @@ fn controller(name: &str) -> anyhow::Result<Mapper> {
         &[
             axis(AbsoluteAxisCode::ABS_X, -PUSHED - 1, PUSHED),
             axis(AbsoluteAxisCode::ABS_Y, -PUSHED - 1, PUSHED),
+            axis(AbsoluteAxisCode::ABS_RX, -PUSHED - 1, PUSHED),
+            axis(AbsoluteAxisCode::ABS_RY, -PUSHED - 1, PUSHED),
             axis(AbsoluteAxisCode::ABS_Z, 0, TRIGGER_MAX),
             axis(AbsoluteAxisCode::ABS_RZ, 0, TRIGGER_MAX),
         ],
@@ -358,6 +411,11 @@ fn mega_drive_controls() -> anyhow::Result<()> {
 }
 
 #[test]
+fn nintendo_ds_controls() -> anyhow::Result<()> {
+    check_controls(&NDS)
+}
+
+#[test]
 fn nes_speed_and_sound() -> anyhow::Result<()> {
     check_speed_and_sound(&NES, Region::America, 60.1)?;
     check_speed_and_sound(&NES, Region::Europe, 50.0)
@@ -379,6 +437,12 @@ fn gba_speed_and_sound() -> anyhow::Result<()> {
 fn mega_drive_speed_and_sound() -> anyhow::Result<()> {
     check_speed_and_sound(&MD, Region::America, 59.9)?;
     check_speed_and_sound(&MD, Region::Europe, 49.7)
+}
+
+/// The Nintendo DS has one speed everywhere.
+#[test]
+fn nintendo_ds_speed_and_sound() -> anyhow::Result<()> {
+    check_speed_and_sound(&NDS, Region::America, 59.8)
 }
 
 /// Pulse channel 1 plays 440 Hz; byte `port` of the battery RAM is what the

@@ -28,6 +28,10 @@ const POLL: Duration = Duration::from_millis(20);
 pub const OUTPUT: &str = "eDP-1";
 pub const OUTPUT_SIZE: (u32, u32) = (1280, 800);
 
+/// The output [`Session::connect_external`] adds.
+pub const EXTERNAL: &str = "HDMI-A-1";
+pub const EXTERNAL_SIZE: (u32, u32) = (1920, 960);
+
 /// What `hearth-emu` is started with, as an engine manifest would: the core,
 /// the system, the game file and the options.
 pub struct Launch<'a> {
@@ -195,6 +199,11 @@ impl Session {
             reply.trim_end()
         );
         Ok(())
+    }
+
+    pub fn connect_external(&self) -> anyhow::Result<()> {
+        let (width, height) = EXTERNAL_SIZE;
+        self.control(&format!("connect {EXTERNAL}:{width}x{height}"))
     }
 
     pub fn capture(&self) -> anyhow::Result<Frame> {

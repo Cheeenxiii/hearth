@@ -26,10 +26,11 @@ pub struct Game {
     /// Name of the game file; its extension tells the core the system.
     pub file_name: &'static str,
     pub rom: Vec<u8>,
-    /// The picture of a first run: colour A.
-    pub first: Rgb,
+    /// The picture of a first run, colour A: a colour for each screen of the
+    /// console.
+    pub first: &'static [Rgb],
     /// The picture of a run that finds the signature: colour B.
-    pub again: Rgb,
+    pub again: &'static [Rgb],
     /// Where byte `i` of the signature is in the save memory the core
     /// exposes.
     pub signature_at: fn(usize) -> usize,
@@ -135,8 +136,8 @@ pub fn nes() -> Game {
     Game {
         file_name: "game.nes",
         rom: nes_rom(&program, Region::America),
-        first: [0xB5, 0x31, 0x20],
-        again: [0x0C, 0x93, 0x00],
+        first: &[[0xB5, 0x31, 0x20]],
+        again: &[[0x0C, 0x93, 0x00]],
         signature_at: |i| i,
     }
 }
@@ -224,8 +225,8 @@ pub fn snes() -> Game {
     Game {
         file_name: "game.sfc",
         rom: snes_rom(&program, Region::America),
-        first: [0xFF, 0x00, 0x00],
-        again: [0x00, 0x00, 0xFF],
+        first: &[[0xFF, 0x00, 0x00]],
+        again: &[[0x00, 0x00, 0xFF]],
         signature_at: |i| i,
     }
 }
@@ -292,8 +293,8 @@ pub fn gba() -> Game {
     Game {
         file_name: "game.gba",
         rom: gba_rom(&program),
-        first: [0xFF, 0x00, 0x00],
-        again: [0x00, 0x00, 0xFF],
+        first: &[[0xFF, 0x00, 0x00]],
+        again: &[[0x00, 0x00, 0xFF]],
         signature_at: |i| i,
     }
 }
@@ -391,8 +392,8 @@ pub fn md() -> Game {
     Game {
         file_name: "game.md",
         rom: md_rom(&program, Region::America),
-        first: [0xFF, 0x00, 0x00],
-        again: [0x00, 0xFF, 0x00],
+        first: &[[0xFF, 0x00, 0x00]],
+        again: &[[0x00, 0xFF, 0x00]],
         // Only odd addresses are backed, so the save memory is 16 KiB with
         // each byte of the SRAM at an odd offset.
         signature_at: |i| 2 * i + 1,

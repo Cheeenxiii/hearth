@@ -7,11 +7,9 @@ use std::time::Duration;
 
 use anyhow::ensure;
 
-use crate::support::harness::{self, Frame, Game, Session};
+use crate::support::harness::{self, EXTERNAL, Frame, Game, Session};
 use crate::test_core::{TALL_CONTENT, TestGames as _};
-use crate::{
-    BLACK, BLUE, EXTERNAL, EXTERNAL_SPEC, GREEN, RED, SERIAL, WHITE, repeats_with, runs_on,
-};
+use crate::{BLACK, BLUE, GREEN, RED, SERIAL, WHITE, repeats_with, runs_on};
 
 const SCREENS: [&str; 4] = ["--screen", "0,0,240x160", "--screen", "0,160,240x160"];
 /// The size of each screen, in game pixels.
@@ -135,7 +133,7 @@ fn a_two_screen_game_shares_the_only_output() -> anyhow::Result<()> {
 fn a_two_screen_game_fills_two_outputs_with_the_screen_it_was_made_for() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
-    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+    session.connect_external()?;
     // "Original screen" waits until both screens are placed.
     let game = launch(&session, "original")?;
     game.spread_over(harness::OUTPUT, EXTERNAL)?;
@@ -156,7 +154,7 @@ fn a_second_output_is_added_and_removed_during_a_two_screen_game() -> anyhow::Re
     let client = game.connect()?;
     session.capture_until(side_by_side)?;
     for _ in 0..2 {
-        session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+        session.connect_external()?;
         game.spread_over(harness::OUTPUT, EXTERNAL)?;
         session.capture_until(|frame| WHOLE.shows_screen_0(frame))?;
         wait_running(&session, EXTERNAL, WHOLE_EXTERNAL)?;

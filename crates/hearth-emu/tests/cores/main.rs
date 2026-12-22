@@ -2,7 +2,8 @@
 //! ([ADR 0022](../../../../docs/adr/0022-libretro-cores.md), "Acceptance"),
 //! with games written here. The scenarios of this file run the core in the real
 //! game host on the real headless compositor, with the games of [`games`];
-//! [`controls`] and [`saves`] run it in this process, with games of their own.
+//! [`controls`], [`saves`] and [`nds`] run it in this process, with games of
+//! their own.
 //!
 //! The cores are the ones `cargo xtask cores build` makes: the directory
 //! named by `HEARTH_CORES_DIR` holds `<core>_libretro.so` for each. This
@@ -12,12 +13,6 @@
 
 mod controls;
 mod games;
-#[path = "../../src/video/layout.rs"]
-#[allow(
-    dead_code,
-    reason = "the host's layout code, of which the test uses `fit`"
-)]
-mod layout;
 #[path = "../../src/libretro/mod.rs"]
 #[allow(
     dead_code,
@@ -26,19 +21,38 @@ mod layout;
 )]
 mod libretro;
 mod machine;
+mod nds;
 mod saves;
-// The paths below are relative to this file rather than to a directory `input`.
+#[path = "../../src/touch.rs"]
+#[allow(
+    dead_code,
+    reason = "the host's touch screen, of which the test uses the stylus"
+)]
+mod touch;
+// The paths below are relative to this file rather than to directories.
+#[path = "."]
+mod video {
+    //! Where the host puts the picture, without drawing it.
+    #![allow(dead_code, reason = "the tests place pictures and pointers only")]
+    #[path = "../../src/video/layout.rs"]
+    pub mod layout;
+    #[path = "../../src/video/split.rs"]
+    pub mod split;
+}
 #[path = "."]
 mod input {
     //! The host's controller code, without the evdev devices.
     #![allow(
         dead_code,
-        reason = "the tests feed events and read buttons, not sticks"
+        reason = "the tests feed events and read buttons and the right stick"
     )]
     #[path = "../../src/input/layout.rs"]
     pub mod layout;
     #[path = "../../src/input/pad.rs"]
     pub mod pad;
+
+    pub use layout::Position;
+    pub use pad::{Pad, Stick};
 }
 #[path = "../support/mod.rs"]
 #[allow(
@@ -56,6 +70,7 @@ use rustix::process::Signal;
 
 use crate::games::{BLACK, Game, Rgb};
 use crate::support::harness::{self, Frame, Game as Running, Launch, Session, wait_until};
+use crate::video::layout::{self, Rect};
 
 /// One core at a time: they share a few CPU cores with software rendering
 /// and real-time audio.
@@ -122,6 +137,15 @@ const BLASTEM: Core = Core {
     pixel_aspect: (32, 35),
 };
 
+/// Both screens, one above the other.
+const MELONDS_DS: Core = Core {
+    name: "melonds-ds",
+    system: "nds",
+    game: nds::plain,
+    visible: (256, 384),
+    pixel_aspect: (1, 1),
+};
+
 fn core_library(name: &str) -> anyhow::Result<PathBuf> {
     let directory = std::env::var_os("HEARTH_CORES_DIR")
         .context("HEARTH_CORES_DIR is not set: it names the directory of the built cores")?;
@@ -130,99 +154,175 @@ fn core_library(name: &str) -> anyhow::Result<PathBuf> {
     Ok(library)
 }
 
-/// The values the core's engine manifest, `cores/<name>/engine.toml`, gives for
-/// `flag`: the ones the shell passes to the game host.
-fn manifest_values(name: &str, flag: &str) -> anyhow::Result<Vec<String>> {
+/// The core's engine manifest, `cores/<name>/engine.toml`.
+fn manifest(name: &str) -> anyhow::Result<Engine> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../cores")
         .join(name)
         .join("engine.toml");
     let manifest = std::fs::read_to_string(&path)
         .with_context(|| format!("failed to read {}", path.display()))?;
-    let engine = Engine::parse(name, &manifest).with_context(|| path.display().to_string())?;
-    Ok(engine
+    Engine::parse(name, &manifest).with_context(|| path.display().to_string())
+}
+
+/// The values the core's engine manifest gives for `flag`: the ones the shell
+/// passes to the game host.
+fn manifest_values(name: &str, flag: &str) -> anyhow::Result<Vec<String>> {
+    Ok(manifest(name)?
         .flag_values(flag)
         .into_iter()
         .map(str::to_owned)
         .collect())
 }
 
-/// Where the picture is on the output, and the bars around it. The expected
-/// rectangle is the host's own `layout::fit`: `fit` is tested by its unit
-/// tests, and here only that the host applies it to the core's picture.
+/// Everything the core's engine manifest always passes to the game host, but
+/// for the core itself, which the test takes from where it was built. What the
+/// shell fills in is the harness's to give.
+fn manifest_arguments(name: &str) -> anyhow::Result<Vec<String>> {
+    Ok(manifest(name)?
+        .fixed_flags()
+        .filter(|(flag, _)| *flag != "--core")
+        .flat_map(|(flag, value)| [flag.to_owned(), value.to_owned()])
+        .collect())
+}
+
+/// Where the core's engine manifest says the screens of a console with two of
+/// them are in its picture.
+fn manifest_screens(name: &str) -> anyhow::Result<Vec<Rect>> {
+    manifest_values(name, "--screen")?
+        .iter()
+        .map(|screen| screen.parse().map_err(anyhow::Error::msg))
+        .collect()
+}
+
+/// The outputs a scenario runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outputs {
+    One,
+    Two,
+}
+
+/// Where a screen of the console is.
+struct Place {
+    output: &'static str,
+    rect: Rect,
+}
+
+/// Where the screens of the console are on the outputs, screen 0 first, and
+/// the bars around them. Each rectangle is the host's own `layout::fit`: `fit`
+/// is tested by its unit tests, and here only that the host applies it to the
+/// core's picture.
 struct Picture {
-    rect: layout::Rect,
+    screens: Vec<Place>,
 }
 
 impl Picture {
-    /// The host shows a picture of display aspect `aspect` as large as the
-    /// output allows, centred.
-    fn on_output(aspect: f64) -> Picture {
+    /// The host shows a picture as large as its window allows, centred. The
+    /// windows of two screens share an output side by side, or have one each.
+    fn new(core: &Core, outputs: Outputs) -> anyhow::Result<Picture> {
         let (width, height) = harness::OUTPUT_SIZE;
-        Picture {
-            rect: layout::fit(width, height, aspect as f32),
+        let place = |output, x, (width, height), aspect: f64| {
+            let mut rect = layout::fit(width, height, aspect as f32);
+            rect.x += x;
+            Place { output, rect }
+        };
+        let aspects: Vec<_> = manifest_screens(core.name)?
+            .iter()
+            .map(|screen| f64::from(screen.width) / f64::from(screen.height))
+            .collect();
+        let half = (width / 2, height);
+        let screens = match (&aspects[..], outputs) {
+            (&[upper, lower], Outputs::One) => vec![
+                place(harness::OUTPUT, 0, half, upper),
+                place(harness::OUTPUT, width / 2, half, lower),
+            ],
+            (&[upper, lower], Outputs::Two) => vec![
+                place(harness::OUTPUT, 0, (width, height), upper),
+                place(harness::EXTERNAL, 0, harness::EXTERNAL_SIZE, lower),
+            ],
+            _ => vec![place(
+                harness::OUTPUT,
+                0,
+                (width, height),
+                core.display_aspect(),
+            )],
+        };
+        Ok(Picture { screens })
+    }
+
+    /// Waits until every screen shows its colour of `colours`.
+    fn wait_for(&self, session: &Session, colours: &[Rgb], game: &Running) -> anyhow::Result<()> {
+        ensure!(
+            colours.len() == self.screens.len(),
+            "{} colours for {} screens",
+            colours.len(),
+            self.screens.len()
+        );
+        let mut outputs: Vec<_> = self.screens.iter().map(|place| place.output).collect();
+        outputs.dedup();
+        for output in outputs {
+            let shown: Vec<_> = self
+                .screens
+                .iter()
+                .zip(colours)
+                .filter(|(place, _)| place.output == output)
+                .map(|(place, &colour)| (place.rect, colour))
+                .collect();
+            session
+                .capture_output_until(output, |frame| shows(frame, &shown))
+                .or_else(|error| {
+                    let seen = session
+                        .capture_output(output)
+                        .map(|frame| describe(&frame, &shown));
+                    Err(error)
+                        .with_context(|| format!("{output} shows {seen:?}; log:\n{}", game.log()))
+                })?;
         }
-    }
-
-    /// The colours at the centre of the picture, in its first corner and
-    /// beside it, for a message.
-    fn describe(&self, frame: &Frame) -> String {
-        let layout::Rect {
-            x,
-            y,
-            width,
-            height,
-        } = self.rect;
-        format!(
-            "picture {width}x{height} at ({x}, {y}): centre {:?}, corner {:?}, bar {:?}",
-            frame.pixel(x + width / 2, y + height / 2),
-            frame.pixel(x, y),
-            frame.pixel(0, 0),
-        )
-    }
-
-    /// Waits until the output shows `colour` inside the picture.
-    fn wait_for(&self, session: &Session, colour: Rgb, game: &Running) -> anyhow::Result<()> {
-        session
-            .capture_until(|frame| self.is(frame, colour))
-            .or_else(|error| {
-                let seen = session.capture().map(|frame| self.describe(&frame));
-                Err(error).with_context(|| {
-                    format!("expected {colour:?}, saw {seen:?}; log:\n{}", game.log())
-                })
-            })
-            .map(drop)
-    }
-
-    /// Whether `frame` is `colour` inside the picture and black around it.
-    fn is(&self, frame: &Frame, colour: Rgb) -> bool {
-        let layout::Rect {
-            x,
-            y,
-            width,
-            height,
-        } = self.rect;
-        (0..frame.height).all(|row| {
-            (0..frame.width).all(|column| {
-                let inside = (x..x + width).contains(&column) && (y..y + height).contains(&row);
-                frame.pixel(column, row) == if inside { colour } else { BLACK }
-            })
-        })
+        Ok(())
     }
 }
 
-fn run(core: &Core) -> anyhow::Result<()> {
+/// Whether `frame` is each colour inside its rectangle and black elsewhere.
+fn shows(frame: &Frame, shown: &[(Rect, Rgb)]) -> bool {
+    (0..frame.height).all(|y| {
+        (0..frame.width).all(|x| {
+            let expected = shown
+                .iter()
+                .find(|(rect, _)| {
+                    (rect.x..rect.right()).contains(&x) && (rect.y..rect.bottom()).contains(&y)
+                })
+                .map_or(BLACK, |&(_, colour)| colour);
+            frame.pixel(x, y) == expected
+        })
+    })
+}
+
+/// The colours at the centre of each rectangle and in its first corner, with
+/// the one expected, and in the corner of the output, for a message.
+fn describe(frame: &Frame, shown: &[(Rect, Rgb)]) -> String {
+    let screens: Vec<_> = shown
+        .iter()
+        .map(|(rect, colour)| {
+            format!(
+                "{colour:?} expected at {rect}: centre {:?}, corner {:?}",
+                frame.pixel(rect.x + rect.width / 2, rect.y + rect.height / 2),
+                frame.pixel(rect.x, rect.y),
+            )
+        })
+        .collect();
+    format!("{}; bar {:?}", screens.join("; "), frame.pixel(0, 0))
+}
+
+fn run(core: &Core, outputs: Outputs) -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let library = core_library(core.name)?;
-    let mut arguments = Vec::new();
-    for flag in ["--option", "--button", "--stick-moves-dpad"] {
-        for value in manifest_values(core.name, flag)? {
-            arguments.extend([flag.to_owned(), value]);
-        }
-    }
+    let arguments = manifest_arguments(core.name)?;
     let game = (core.game)();
-    let picture = Picture::on_output(core.display_aspect());
+    let picture = Picture::new(core, outputs)?;
     let session = Session::start()?;
+    if outputs == Outputs::Two {
+        session.connect_external()?;
+    }
     let saves = session.save_dir()?;
     let launch = Launch {
         core: &library,
@@ -234,6 +334,9 @@ fn run(core: &Core) -> anyhow::Result<()> {
     };
 
     let mut first = session.start_game(&launch)?;
+    if outputs == Outputs::Two {
+        first.spread_over(harness::OUTPUT, harness::EXTERNAL)?;
+    }
     let client = first.connect()?;
     ensure!(client.state()? == "running");
     check_geometry(core, &first)?;
@@ -336,22 +439,32 @@ fn environment_warnings(game: &Running) -> Vec<String> {
 
 #[test]
 fn mesen_runs_a_nes_game() -> anyhow::Result<()> {
-    run(&MESEN)
+    run(&MESEN, Outputs::One)
 }
 
 #[test]
 fn mesen_s_runs_a_snes_game() -> anyhow::Result<()> {
-    run(&MESEN_S)
+    run(&MESEN_S, Outputs::One)
 }
 
 #[test]
 fn mgba_runs_a_gba_game() -> anyhow::Result<()> {
-    run(&MGBA)
+    run(&MGBA, Outputs::One)
 }
 
 #[test]
 fn blastem_runs_a_mega_drive_game() -> anyhow::Result<()> {
-    run(&BLASTEM)
+    run(&BLASTEM, Outputs::One)
+}
+
+#[test]
+fn melonds_ds_runs_a_nintendo_ds_game() -> anyhow::Result<()> {
+    run(&MELONDS_DS, Outputs::One)
+}
+
+#[test]
+fn melonds_ds_runs_a_nintendo_ds_game_on_two_outputs() -> anyhow::Result<()> {
+    run(&MELONDS_DS, Outputs::Two)
 }
 
 #[test]
@@ -374,7 +487,7 @@ fn an_option_the_core_does_not_declare_is_logged_and_the_game_starts() -> anyhow
         cache: None,
     })?;
     started.connect()?;
-    Picture::on_output(MGBA.display_aspect()).wait_for(&session, game.first, &started)?;
+    Picture::new(&MGBA, Outputs::One)?.wait_for(&session, game.first, &started)?;
 
     let warnings = environment_warnings(&started).join("\n");
     ensure!(
