@@ -25,7 +25,7 @@ pub struct Cache {
     directory: Option<PathBuf>,
 }
 
-/// What the cost of a television's level depends on, as text. The size of the
+/// What the choice of a television's level depends on, as text. The size of the
 /// game's picture weighs only on the first pass, the cheapest, and is left out:
 /// a game changes it in play.
 #[derive(Debug, PartialEq, Eq)]
