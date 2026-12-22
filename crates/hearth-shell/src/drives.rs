@@ -278,17 +278,17 @@ impl Devices {
         let objects = &self.objects;
         let known = &mut self.known;
         self.mounts.retain(|path, mount| match mount {
-            Mount::Asked(_) => false,
-            Mount::Failed => true,
+            // A mount may have failed because udisks2 stopped.
+            Mount::Asked(_) | Mount::Failed => false,
             Mount::At(at) => {
-                let Some(object) = objects.get(path) else {
-                    return false;
-                };
-                let mounted = object
-                    .filesystem
-                    .as_ref()
+                let mounted = objects
+                    .get(path)
+                    .and_then(|object| object.filesystem.as_ref())
                     .is_some_and(|filesystem| filesystem.mount_points.contains(at));
-                if !mounted && let Some(block) = &object.block {
+                // The drive as it was: it may be back under another device name.
+                if !mounted
+                    && let Some(block) = before.get(path).and_then(|object| object.block.as_ref())
+                {
                     known.remove(&block.drive);
                 }
                 mounted
@@ -745,9 +745,12 @@ mod tests {
         assert_eq!(drives[0].mounts, [PathBuf::from("/run/media/games")]);
     }
 
-    /// The interfaces of a USB drive with a file system mounted at
-    /// `mount_point`, by the paths of `devices`.
-    fn listed(mount_point: Option<&str>) -> Result<[(&'static str, Interfaces); 2], zbus::Error> {
+    /// The interfaces of a USB drive whose file system, `block`, is mounted
+    /// at `mount_point`, by the paths of `devices`.
+    fn listed(
+        block: &'static str,
+        mount_point: Option<&str>,
+    ) -> Result<[(&'static str, Interfaces); 2], zbus::Error> {
         let points: Vec<Vec<u8>> = mount_point
             .iter()
             .map(|at| at.as_bytes().to_vec())
@@ -767,7 +770,7 @@ mod tests {
                 HashMap::from([interface(DRIVE, "ConnectionBus", usb)?]),
             ),
             (
-                "/block/0",
+                block,
                 HashMap::from([
                     interface(BLOCK, "Drive", drive)?,
                     interface(FILESYSTEM, "MountPoints", points)?,
@@ -781,22 +784,49 @@ mod tests {
         const AT: &str = "/run/media/games";
         let mut devices = devices(&[None], false);
         let asked = devices.take_unmounted();
-        devices.replace(listed(None)?);
+        devices.replace(listed("/block/0", None)?);
         let again = devices.take_unmounted();
         devices.mounted("/block/0", asked[0].1, None);
         devices.mounted("/block/0", again[0].1, Some(AT.into()));
         let before = devices.drives();
         assert!(before[0].plugged_in, "it was not announced yet");
 
-        devices.replace(listed(Some(AT))?);
+        devices.replace(listed("/block/0", Some(AT))?);
         assert_eq!(devices.take_unmounted(), []);
         assert_eq!(devices.drives(), before);
 
-        devices.replace(listed(None)?);
+        devices.replace(listed("/block/0", None)?);
         let asked = devices.take_unmounted();
         assert_eq!(devices.drives(), [], "it was unplugged meanwhile");
         devices.mounted("/block/0", asked[0].1, Some(AT.into()));
         assert_ne!(devices.drives()[0].id, before[0].id);
+        Ok(())
+    }
+
+    #[test]
+    fn a_drive_back_under_another_name_after_udisks2_restarts_is_another_connection() -> TestResult
+    {
+        let mut devices = devices(&[Some("/run/media/games")], false);
+        devices.take_unmounted();
+        let before = devices.drives();
+        assert_eq!(before.len(), 1);
+
+        devices.replace(listed("/block/1", None)?);
+        let asked = devices.take_unmounted();
+        assert_eq!(devices.drives(), [], "the drive reported is gone");
+        devices.mounted("/block/1", asked[0].1, Some("/run/media/games1".into()));
+        assert_ne!(devices.drives()[0].id, before[0].id);
+        Ok(())
+    }
+
+    #[test]
+    fn a_mount_that_failed_is_asked_again_after_udisks2_restarts() -> TestResult {
+        let mut devices = devices(&[None], false);
+        let asked = devices.take_unmounted();
+        devices.mounted("/block/0", asked[0].1, None);
+        assert_eq!(devices.take_unmounted(), []);
+        devices.replace(listed("/block/0", None)?);
+        assert_eq!(devices.take_unmounted().len(), 1);
         Ok(())
     }
 

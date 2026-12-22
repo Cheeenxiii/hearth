@@ -128,6 +128,7 @@ impl Library {
             let start = copied;
             let outcome = self.import_one(candidate, &mut catalog, interrupt, &mut |bytes| {
                 copied = start.saturating_add(bytes);
+                waited_for_removal = false;
                 on_event(ImportEvent::Progress { copied, total });
             });
             copied = start.saturating_add(candidate.size());
