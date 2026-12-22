@@ -114,9 +114,9 @@ pub enum Command {
     CancelPairing(DeviceId),
     /// The pairing of a gamepad that automatic pairing paired, or is pairing, lasts.
     Keep(DeviceId),
-    /// Removes the pairing and the trust, on every adapter. That of a gamepad paired
-    /// automatically and not kept is given up if it is under way, and its removal is tried again
-    /// until it succeeds, without an [`Event::ForgetFailed`]. Automatic pairing under way then
+    /// Removes the pairing and the trust, on every adapter. Of a gamepad paired automatically
+    /// and not kept, only that pairing goes: it is given up if it is under way, and its removal
+    /// is tried again until it succeeds, without an [`Event::ForgetFailed`]. Automatic pairing under way then
     /// leaves the device alone for 30 s, and prefers any other gamepad to it.
     Forget(DeviceId),
 }

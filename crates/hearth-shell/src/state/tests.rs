@@ -6035,17 +6035,17 @@ fn a_game_goes_on_while_the_controllers_come_back_by_themselves() -> TestResult 
     console.play(0, UNIT);
     console.input(Input::ControllersInterrupted);
     assert_eq!(console.disconnect(1), []);
-    console.wait(GRACE_MS - 1);
+    console.wait(INTERRUPTED_GRACE_MS - 1);
     assert_eq!(*console.screen(), Screen::Playing);
     assert_eq!(console.connect(2, None), []);
-    console.wait(GRACE_MS);
+    console.wait(INTERRUPTED_GRACE_MS);
     assert_eq!(*console.screen(), Screen::Playing);
     assert_eq!((console.prompt(), console.shell.notices()), (None, &[][..]));
 
     // One that does not come back is missed in the end.
     console.input(Input::ControllersInterrupted);
     console.disconnect(2);
-    console.wait(GRACE_MS);
+    console.wait(INTERRUPTED_GRACE_MS);
     assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
     assert!(console.prompt().is_some());
 

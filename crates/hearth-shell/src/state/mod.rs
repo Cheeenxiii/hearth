@@ -69,7 +69,9 @@ pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::Volume;
-pub use no_controller::{CONNECT_MS, FAILED_MS, GRACE_MS, KeyboardEvent, PRESS_MS, Prompt};
+pub use no_controller::{
+    CONNECT_MS, FAILED_MS, GRACE_MS, INTERRUPTED_GRACE_MS, KeyboardEvent, PRESS_MS, Prompt,
+};
 pub use notices::{
     Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
     Subject,
@@ -1992,9 +1994,7 @@ impl Shell {
                 Vec::new()
             }
             Input::ControllersInterrupted => {
-                if !self.no_controller.is_alone() {
-                    self.no_controller.expect_back(self.now_ms);
-                }
+                self.no_controller.interrupted(self.now_ms);
                 Vec::new()
             }
             Input::Keyboard(event) => {
@@ -2501,7 +2501,7 @@ impl Shell {
         };
         self.release_due = false;
         self.idle.activity(self.now_ms);
-        self.no_controller.expect_back(self.now_ms);
+        self.no_controller.woke(self.now_ms);
         self.notices.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));

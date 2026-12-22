@@ -15,6 +15,8 @@ use super::controllers::{Connection, Controller};
 /// After the first frame and after waking, controllers have this long to
 /// come back before one is missed, or announced.
 pub const GRACE_MS: u64 = 5000;
+/// The same when InputPlumber went away: its unit starts it again within 15 s.
+pub const INTERRUPTED_GRACE_MS: u64 = 15_000 + GRACE_MS;
 /// A gamepad found has this long to be connected as a controller.
 pub const CONNECT_MS: u64 = 30_000;
 /// It then has this long to be pressed.
@@ -112,9 +114,16 @@ impl NoController {
         self.grace_until_ms = Some(now_ms + GRACE_MS);
     }
 
-    /// Controllers that go now, or have gone, are to come back by themselves.
-    pub(super) fn expect_back(&mut self, now_ms: u64) {
+    pub(super) fn woke(&mut self, now_ms: u64) {
         self.grace_until_ms = self.started.then_some(now_ms + GRACE_MS);
+    }
+
+    /// The controllers that go now come back by themselves.
+    pub(super) fn interrupted(&mut self, now_ms: u64) {
+        // Without any, a pairing may be under way.
+        if self.started && !self.is_alone() {
+            self.grace_until_ms = Some(now_ms + INTERRUPTED_GRACE_MS);
+        }
     }
 
     /// Whether controllers still have the time to come back.

@@ -627,7 +627,12 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             let plugged = if keyboard {
                 Ok(())
             } else {
-                plug_keyboard(&mut qmp, &mut journal, &mut journal_files)
+                plug_keyboard(
+                    &mut qmp,
+                    &mut journal,
+                    &mut journal_files,
+                    &mut observations,
+                )
             };
             let shutdown_timeout = Duration::from_secs(shutdown_timeout);
             let result = plugged.and_then(|()| power_off(&mut vm, &mut qmp, shutdown_timeout));
@@ -823,6 +828,7 @@ fn plug_keyboard(
     qmp: &mut Qmp,
     journal: &mut JournalReceiver,
     files: &mut JournalFiles,
+    observations: &mut Observations,
 ) -> Result<()> {
     let keyboard = json!({ "driver": "usb-kbd", "bus": "usb.0" });
     qmp.execute("device_add", Some(keyboard))?;
@@ -832,6 +838,7 @@ fn plug_keyboard(
         ensure!(!remaining.is_zero(), "the guest does not see its keyboard");
         if let Some(record) = journal.next(remaining)? {
             files.append(&record)?;
+            observations.record(&record.entry);
             if scenario::connects_keyboard(&record.entry) {
                 return Ok(());
             }
