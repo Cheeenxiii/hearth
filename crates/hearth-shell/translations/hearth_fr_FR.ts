@@ -312,11 +312,6 @@
 <context>
     <name>HomeMenu</name>
     <message>
-        <source>Home</source>
-        <extracomment>The console&apos;s first screen.</extracomment>
-        <translation>Accueil</translation>
-    </message>
-    <message>
         <source>Close game</source>
         <translation>Fermer le jeu</translation>
     </message>

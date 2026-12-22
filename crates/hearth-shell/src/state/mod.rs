@@ -424,7 +424,6 @@ pub enum MenuEntry {
     Screen,
     /// Of the console's panel: left and right change it.
     Brightness,
-    Home,
     CloseGame,
     Sleep,
     /// Opens the power menu.
@@ -1218,29 +1217,18 @@ impl Shell {
         RecentRow::new(order, self.library.len())
     }
 
-    /// The entries of the HOME menu; none while it is closed. A game's
-    /// entries show while one is open, and Home where it leads elsewhere: not
-    /// over home's recent row, nor over a launch. Screen shows while there is
-    /// a choice of screens. Sleep and Power hide while an import copies.
+    /// The entries of the HOME menu; none while it is closed. Close game
+    /// shows while a game is open, Screen while there is a choice of screens.
+    /// Sleep and Power hide while an import copies.
     pub fn menu_entries(&self) -> Vec<MenuEntry> {
-        let Screen::HomeMenu { over, .. } = self.screen else {
+        if !matches!(self.screen, Screen::HomeMenu { .. }) {
             return Vec::new();
-        };
+        }
         let game_open = self.suspended_game().is_some();
-        let leads_home = match over {
-            MenuOver::Game | MenuOver::Settings | MenuOver::Import { .. } => true,
-            MenuOver::Home { options, .. } => {
-                self.home.view != HomeView::Recent
-                    || options.is_some_and(|options| options.details)
-                    || self.asked_text.is_some()
-            }
-            MenuOver::FirstBoot | MenuOver::Launching(_) => false,
-        };
         [
             (MenuEntry::Volume, true),
             (MenuEntry::Screen, self.displays.mode().is_some()),
             (MenuEntry::Brightness, self.brightness().is_some()),
-            (MenuEntry::Home, leads_home),
             (MenuEntry::CloseGame, game_open),
             (MenuEntry::Sleep, self.sleep_offered()),
             (MenuEntry::Power, !self.writing()),
@@ -3173,7 +3161,6 @@ impl Shell {
                 Vec::new()
             }
             Act::Accept => match focused {
-                Some(MenuEntry::Home) => self.go_home(),
                 Some(MenuEntry::CloseGame) => {
                     self.screen = Screen::HomeMenu {
                         over,

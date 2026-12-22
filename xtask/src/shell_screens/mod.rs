@@ -44,7 +44,7 @@ use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, HOME, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
 };
 use crate::{recreate_dir, repo_root, run_command};
 
@@ -710,10 +710,7 @@ impl Session<'_> {
             hold_home(plumber)?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             // A setting changed while the game is paused shows on its return.
-            for _ in 0..HOME {
-                press(plumber, "ui_down")?;
-            }
-            press(plumber, "ui_accept")?;
+            press(plumber, "ui_guide")?;
             capture(
                 "home-paused",
                 STILL,

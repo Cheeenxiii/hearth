@@ -1069,7 +1069,6 @@ fn view(shell: &Shell) -> View {
                 MenuEntry::Volume => Element::named("row", "Volume"),
                 MenuEntry::Screen => Element::named("row", "Screen"),
                 MenuEntry::Brightness => Element::named("row", "Brightness"),
-                MenuEntry::Home => Element::named("entry", "Home"),
                 MenuEntry::CloseGame => Element::named("entry", "Close game"),
                 MenuEntry::Sleep => Element::named("entry", "Sleep"),
                 MenuEntry::Power => Element::named("entry", "Power"),
@@ -1551,11 +1550,6 @@ impl Expect<'_> {
             "request-pending" => self.pending,
             "sleep-available" => self.can_sleep && self.phase() == SHELL_PHASE,
             "backlight" => self.panel,
-            "home-recent" => self
-                .stack
-                .iter()
-                .rfind(|entry| !self.graph.is_layer(&entry.node))
-                .is_some_and(|screen| screen.node == self.graph.root),
             "launching" => self.on_stack(LAUNCHING) || self.on_stack(LAUNCHING_SPINNER),
             "playing" => self.top() == self.graph.playing,
             "game-open" => self.open.is_some(),
@@ -2014,18 +2008,12 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
             }) => Ok(()),
             _ => Err(format!("focus on {focus:?}, not on the safe choice")),
         };
-    } else if let Some(alternatives) = rule.strip_prefix("fixed:") {
-        let first = alternatives
-            .split('|')
-            .find_map(|on| view.elements.iter().find(|element| element.accepted_by(on)))
-            .map(|element| element.id.as_str());
-        match first {
-            Some(first) => Some(first),
+    } else if let Some(on) = rule.strip_prefix("fixed:") {
+        let fixed = view.elements.iter().find(|element| element.accepted_by(on));
+        match fixed.map(|element| element.id.as_str()) {
+            Some(fixed) => Some(fixed),
             // The element that stands in for one the shell does not show yet.
-            None if alternatives
-                .split('|')
-                .any(|on| GAPS.contains(&(view.node, on))) =>
-            {
+            None if GAPS.contains(&(view.node, on)) => {
                 view.elements.first().map(|element| element.id.as_str())
             }
             None => return Err(format!("fresh entry `{rule}`: no such element shows")),

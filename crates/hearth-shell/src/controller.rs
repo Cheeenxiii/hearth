@@ -1763,7 +1763,6 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Volume => ffi::MenuEntry::VolumeRow,
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
-        MenuEntry::Home => ffi::MenuEntry::ReturnHome,
         MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
         MenuEntry::Power => ffi::MenuEntry::PowerEntry,
@@ -2158,7 +2157,6 @@ mod tests {
         shell.handle(0, Input::Foreground(Some(UNIT.into())));
         press(&mut shell, Action::Quick);
         press(&mut shell, Action::Down);
-        press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu);
@@ -2168,12 +2166,11 @@ mod tests {
             menu.menu_entries
                 == [
                     ffi::MenuEntry::VolumeRow,
-                    ffi::MenuEntry::ReturnHome,
                     ffi::MenuEntry::CloseGame,
                     ffi::MenuEntry::PowerEntry,
                 ]
         );
-        assert_eq!((menu.menu_focus, menu.session_game), (2, 6));
+        assert_eq!((menu.menu_focus, menu.session_game), (1, 6));
         assert_eq!(menu.recent_games[..2], [6, 0]);
 
         shell.handle(0, Input::GameExited(Exit::GpuFailed));
@@ -2219,17 +2216,8 @@ mod tests {
         );
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(Some(UNIT.into())));
-        press(&mut shell, Action::Quick);
-        press(&mut shell, Action::Down);
-        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Guide);
         shell.handle(0, Input::Foreground(None));
-        press(&mut shell, Action::Quick);
-        assert!(
-            View::of(&shell).menu_entries[..2]
-                == [ffi::MenuEntry::VolumeRow, ffi::MenuEntry::CloseGame],
-            "no Home entry over the recent row"
-        );
-        press(&mut shell, Action::Back);
 
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Accept);
@@ -2249,16 +2237,11 @@ mod tests {
         let mut shell = Shell::new(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
-        for _ in 0..12 {
-            press(&mut shell, Action::Right);
-        }
-        press(&mut shell, Action::Accept);
         press(&mut shell, Action::Quick);
-        let menu = View::of(&shell);
-        assert!(menu.menu_entries[1] == ffi::MenuEntry::ReturnHome);
         press(&mut shell, Action::Down);
         let menu = View::of(&shell);
-        press(&mut shell, Action::Accept);
+        assert!(menu.menu_entries == [ffi::MenuEntry::VolumeRow, ffi::MenuEntry::PowerEntry]);
+        press(&mut shell, Action::Back);
         let closed = View::of(&shell).after(&menu);
         assert!(closed.screen == ffi::Screen::Home);
         assert!(closed.menu_entries == menu.menu_entries);
