@@ -65,7 +65,8 @@ class Node:
     fresh: str
     ret: str
     back: str | None = "pop"
-    home: str | None = "menu"
+    home: str | None = "clear"
+    menu: str | None = "open"
     phase: str | list[str] | None = None
     flow: str | None = None
     step: int | None = None
@@ -73,11 +74,12 @@ class Node:
     back_reason: str | None = None
     back_hint: str | None = None
     back_inner: str | None = None
-    home_else: str | None = None
+    menu_else: str | None = None
     home_reason: str | None = None
-    home_hint: str | None = None
+    menu_hint: str | None = None
     editing: bool = False
     ended_by_events: bool = False
+    any_button: bool = False
     slots: bool = False
     ends_with_game: bool = False
     admits: list[str] | None = None
@@ -113,7 +115,7 @@ def layer(id, template, spec, fresh="first", ret="stable-id", **kw):
 
 def dialog(id, spec, *actions, pending=False, **kw):
     """A T6 dialog that focuses its safe choice and closes with Cancel or B. A dialog that sends a power request
-    holds B and HOME while it is pending (`pending`), and Cancel is held with its other choices."""
+    holds B, HOME and the quick menu while it is pending (`pending`), and Cancel is held with its other choices."""
     kw.setdefault("back_hint", "Cancel")
     return layer(id, "T6", spec, "safe-choice", actions=[*actions, *(held(CANCEL) if pending else [CANCEL])], **kw)
 
@@ -133,9 +135,9 @@ def text_page_keys(**kw):
 
 
 def request(on, hint, kind, when=None, effect=None):
-    """A power request to logind (`sleep`, `power-off`, `restart` or `reset`): logind's prepare-for-sleep or
-    prepare-for-shutdown event shows the result. The node that sends it holds B and HOME until logind answers,
-    and lists its choices in `held`."""
+    """A power request, to logind (`sleep`, `power-off` or `restart`) or to systemd (`reset`): the
+    prepare-for-sleep or prepare-for-shutdown event shows the result. The node that sends it holds B, HOME
+    and the quick menu until the answer, and lists its choices in `held`."""
     return accept(on, hint, when=when, request=kind, effect=effect or "request " + kind.replace("-", " "))
 
 
@@ -149,12 +151,14 @@ def language_jump():
 
 
 EVENTS = [
-    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
-    GlobalEvent("power-key-short", SETUP, target="Power menu", when="not sleep-available, not write-in-progress",
+    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress, not request-pending",
+                effect=REQUEST_SLEEP),
+    GlobalEvent("power-key-short", SETUP, target="Power menu",
+                when="not sleep-available, not write-in-progress, not request-pending",
                 over=MENU_IF_PLAYING),
     GlobalEvent("power-key-short", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
-    GlobalEvent("prepare-for-sleep", [SHELL], target=ASLEEP, when="not write-in-progress", over=MENU_IF_PLAYING,
+    GlobalEvent("prepare-for-sleep", [SHELL], target=ASLEEP, when="not write-in-progress",
                 effect="logind starts sleep, whoever asked: a Sleep choice, the power key, the sleep timer, the lid",
                 closes_layers=True),
     GlobalEvent("prepare-for-shutdown", SETUP, target=SHUTTING_DOWN,
@@ -162,19 +166,19 @@ EVENTS = [
     GlobalEvent("shell-start-limit", SETUP, target="Failure",
                 effect="during play, deferred until HOME or the game's end; "
                        "the recovery client takes the shell's place"),
-    GlobalEvent("idle", SETUP, target="Idle", when="not playing, not launching"),
-    GlobalEvent("sleep-timer", [SHELL], when="sleep-available, not playing, not launching, not write-in-progress",
+    GlobalEvent("idle", SETUP, target="Idle", when="not game-in-front, not launching"),
+    GlobalEvent("sleep-timer", [SHELL], when="sleep-available, not game-in-front, not launching, not write-in-progress",
                 effect=REQUEST_SLEEP),
-    GlobalEvent("no-controller", SETUP, target="No-controller state", over=MENU_IF_PLAYING,
+    GlobalEvent("no-controller", SETUP, target="No-controller state",
                 effect="never within 5 s of the shell's first frame or of waking"),
-    GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="playing", over=MENU_IF_PLAYING),
+    GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="game-in-front"),
     GlobalEvent("suspended-game-ended", [SHELL],
                 effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
                        "the place on screen stays, and a failure shows its notice"),
     GlobalEvent("stop-failed", [SHELL],
                 effect="a suspended game that the player closed is still open: nothing moves, it is suspended again; "
                        "notice"),
-    GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
+    GlobalEvent("battery-critical", SETUP, target="Battery critical"),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
                        "action instead"),
@@ -195,10 +199,10 @@ EVENTS = [
 ]
 
 BOOT = [
-    screen("Boot", "boot", "lifecycle.md#boot", "none", "none", back="none", home="none", phase="boot",
+    screen("Boot", "boot", "lifecycle.md#boot", "none", "none", back="none", home="none", menu="none", phase="boot",
            event="power on or restart",
            back_reason="No shell is on screen; presses are not queued.",
-           home_reason="No shell is on screen to draw the HOME menu.",
+           home_reason="No shell is on screen to draw the menu.",
            actions=[event("first-screen-ready", ROOT),
                     event("first-boot-incomplete", "first-incomplete-step:First boot",
                           effect="no record: Language; after a USB install, whose installer wrote step 1's record "
@@ -206,29 +210,31 @@ BOOT = [
                     event("removable-boot", "Installer: Language"), event("shell-start-limit", "Failure"),
                     event("no-session", "No session")]),
     screen("No session", "plymouth", "lifecycle.md#unrecoverable-failure", "none", "none", back="none", home="none",
-           phase="failure", event="no session can run",
+           menu="none", phase="failure", event="no session can run",
            back_reason="Only the power key is read.", home_reason="No program that reads a controller runs."),
     screen("Failure", "recovery", "lifecycle.md#unrecoverable-failure", ret="opener", back="none", home="none",
-           phase="failure", event="shell-start-limit",
+           menu="none", phase="failure", event="shell-start-limit",
            back_reason="The recovery client has no previous place.",
-           home_reason="The recovery client has no HOME menu.",
+           home_reason="The recovery client has no menu.",
            actions=[*held(request("row:Restart", "Choose", "restart")),
                     event("request-refused", effect="the screen stays"),
                     *held(accept("row:Factory reset", "Choose", "Failure (confirm)")),
                     event("prepare-for-shutdown", SHUTTING_DOWN,
                           effect="no global event applies in the failure phase: the recovery client follows logind")]),
     Node("Failure (confirm)", "layer", "recovery", "lifecycle.md#unrecoverable-failure", "safe-choice", "none",
-         home="none", phase="failure", back_hint="Cancel",
-         home_reason="The recovery client has no HOME menu.",
+         home="none", menu="none", phase="failure", back_hint="Cancel",
+         home_reason="The recovery client has no menu.",
          actions=[*held(request("button:Erase", "Erase", "reset", effect="request the factory reset")),
                   event("request-refused", effect="the dialog stays"), *held(CANCEL)]),
     screen(SHUTTING_DOWN, "boot", "lifecycle.md#power-off-and-restart", "none", "none", back="none", home="none",
-           phase="shutdown", event="prepare-for-shutdown",
+           menu="none", phase="shutdown", event="prepare-for-shutdown",
            back_reason="No effect once the sequence has started.",
-           home_reason="No shell is on screen to draw the HOME menu.",
+           home_reason="No shell is on screen to draw the menu.",
            actions=[event("restart", START),
-                    event("shutdown-cancelled", ROOT, clears_stack=True,
-                          effect="logind gave up; a game not stopped yet is suspended")]),
+                    event("shutdown-cancelled", ROOT, when="not first-boot", clears_stack=True,
+                          effect="logind gave up; a game not stopped yet is suspended"),
+                    event("shutdown-cancelled", when="first-boot",
+                          effect="logind gave up; the step of the first boot shows again")]),
 ]
 
 
@@ -266,6 +272,8 @@ GAME_ACTIONS = [
     accept("game", "Play", "Confirm (switch)", when=OTHER_GAME_SUSPENDED),
     press("option", "Options", "Game options", on="game"),
 ]
+GAME_MAPPED = event("game-mapped", PLAYING, clears_stack=True,
+                    effect="after HOME during the launch, Home shows instead, the game suspended behind it")
 LAUNCH_FAILED = event("game-failed", "pop", effect="return to the screen that launched the game, tile focused; notice")
 LAUNCH_STOP_FAILED = event("stop-failed", "pop",
                            effect="the suspended game that had to close first is still open: return to the screen "
@@ -278,7 +286,7 @@ OPENER_GONE = event("opener-gone", "pop", effect="the page closes with the layer
 
 
 HOME = [
-    screen(ROOT, "T1", "experience.md#home", ret="opener", back="none", slots=True,
+    screen(ROOT, "T1", "experience.md#home", ret="opener", back="none", home="clear", slots=True,
            back_reason="The root of the stack: nothing to go back to. Boundary feedback plays.",
            back_inner="From the system row, B moves focus to the recent row, with the hint Back.",
            actions=[*GAME_ACTIONS,
@@ -300,6 +308,7 @@ HOME = [
                    *toggle("Add to favourites", "Remove from favourites", when="more-than-row",
                            effect="switch Favourite; the panel stays"),
                    accept("entry:Game details", "Choose", "Game details"),
+                   accept("entry:Buttons", "Choose", "Game buttons", when="buttons-placed"),
                    accept("entry:Close game", "Choose", "Confirm (close)", when="game-suspended"),
                    accept("entry:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing"),
                    press("option", "", "pop")]),
@@ -311,6 +320,12 @@ HOME = [
                    press("Y", "", "pop")]),
     screen("Game details", "T3", "content.md#game-details", ret="opener",
            actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing")]),
+    screen("Game buttons", "T3", "content.md#buttons-of-a-game", ret="opener",
+           actions=[press("left-right", "Adjust", on="row:value", effect="change the layout of the buttons"),
+                    accept("row:game-button", "Choose", "Choose a button")]),
+    layer("Choose a button", "T6", "content.md#buttons-of-a-game", "none", "none", menu="replace",
+          ended_by_events=True, any_button=True,
+          actions=[event("wait-over", "pop", effect="5 s after it opened: nothing changes")]),
     dialog("Remove game", "content.md#remove-a-game",
            accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games",
                   effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),
@@ -319,19 +334,17 @@ HOME = [
                   effect="stop the suspended game, then start; the spinner shows on the tile under the layers"),
            ends_with_game=True),
     dialog("Confirm (close)", "experience.md#close-a-game",
-           accept("button:Close", "Close", ROOT, when="game-paused", clears_stack=True, effect="stop the game"),
-           accept("button:Close", "Close", "pop-layers", when="not game-paused", effect="stop the game"),
-           home="close-all", home_else="menu", ends_with_game=True),
-    screen("Launching", None, "experience.md#start-a-game", "fixed:game", "fresh", back="none", home="deferred",
+           accept("button:Close", "Close", ROOT, when="game-in-front", clears_stack=True, effect="stop the game"),
+           accept("button:Close", "Close", "pop-layers", when="not game-in-front", effect="stop the game"),
+           menu="close-all", menu_else="open", ends_with_game=True),
+    screen("Launching", None, "experience.md#start-a-game", "fixed:game", "fresh", back="none", home="launch",
            back_reason="A stray press must not cancel a quick launch, which takes under a second.",
-           home_reason="A quick launch is never disturbed: HOME acts as soon as the launch shows its spinner or "
-                       "ends.",
-           actions=[event("game-mapped", PLAYING, clears_stack=True),
+           actions=[GAME_MAPPED,
                     event("one-second", "Launching (spinner)"),
                     LAUNCH_FAILED, LAUNCH_STOP_FAILED, LAUNCH_SLEEP]),
     screen("Launching (spinner)", None, "experience.md#start-a-game", "fixed:game", "fresh",
-           back_hint="Cancel",
-           actions=[event("game-mapped", PLAYING, clears_stack=True), LAUNCH_FAILED,
+           back_hint="Cancel", home="launch",
+           actions=[GAME_MAPPED, LAUNCH_FAILED,
                     LAUNCH_STOP_FAILED, LAUNCH_SLEEP]),
     screen(PLAYING, "none", "experience.md#states-and-transitions", "none", "fresh", back="none",
            back_reason="The game receives B.",
@@ -340,38 +353,34 @@ HOME = [
                           effect="the game cannot go on, though its unit may still run: a pause or resume failed, its "
                                  "picture is gone, the supervisor lost it, or home came to the front unasked. The "
                                  "shell makes sure that the unit ends; notice")]),
-    layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:entry:Resume|entry:Home|row:Volume", "opener", home="close",
-          phase=SETUP, back_hint="Close",
+    layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:row:Volume", "opener",
+          menu="close", phase=SETUP, back_hint="Close",
           actions=[*held(
               request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
-              accept("entry:Resume", "Choose", PLAYING, when="game-open", clears_stack=True),
-              accept("entry:Home", "Choose", ROOT,
-                     when="not first-boot, not installer, not home-recent, not launching", clears_stack=True,
-                     effect="clear the stack to Home; an open game stays suspended"),
               accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
               accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
               press("left-right", "Adjust", on="row:Screen", when="screen-choice",
                     effect="cycle External, This screen, Both, with no repeat while held; applied once the value has "
-                           "rested for 1 s, with no dialog and no pause")),
+                           "rested for 1 s, with no dialog")),
                    press("left-right", "Adjust", on="row:Volume", effect="change the volume in 5 % steps"),
                    press("left-right", "Adjust", on="row:Brightness", when="backlight",
                          effect="change the brightness in 5 % steps"),
                    press("left-right", "Adjust", on="row:Layout", when="two-screens-one-output",
                          effect="cycle the layouts of the two-screen game, including which screen shows"),
                    event("request-refused", effect="the matching notice; the menu stays")]),
-    layer("Power menu", "T6", "lifecycle.md#power-menu", home="close-all", home_else="menu", phase=SETUP,
+    layer("Power menu", "T6", "lifecycle.md#power-menu", menu="close-all", menu_else="open", phase=SETUP,
           actions=[*held(request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress",
                                  REQUEST_SLEEP),
                          request("row:Restart", "Choose", "restart", "not write-in-progress")),
                    *held(request("row:Power off", "Choose", "power-off", "not write-in-progress")),
                    event("request-refused", effect="the matching notice; the menu stays")]),
-    screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", phase="sleep",
-           event="prepare-for-sleep",
+    screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", menu="none",
+           phase="sleep", event="prepare-for-sleep",
            back_reason="Any input wakes the console and is swallowed.",
            home_reason="Any input wakes the console and is swallowed.",
-           actions=[event("wake", "pop", effect="show what the sleep left, focus as it was; a HOME menu takes its fresh focus")]),
-    screen("Idle", "none", "lifecycle.md#idle", "none", "none", back="none", home="none", phase=SETUP, event="idle",
-           ended_by_events=True,
+           actions=[event("wake", "pop", effect="show what the sleep left, focus as it was; a game in front goes on")]),
+    screen("Idle", "none", "lifecycle.md#idle", "none", "none", back="none", home="none", menu="none",
+           phase=SETUP, event="idle", ended_by_events=True,
            back_reason="Any input restores the screen and is swallowed.",
            home_reason="Any input restores the screen and is swallowed.",
            actions=[event("input", "pop",
@@ -435,7 +444,7 @@ SETTINGS = [
          accept("row:Test buttons", "Choose", when="game-open", effect="greyed: notice Close <title> to test buttons"),
          FORGET, OPENER_GONE),
     page("Controller test", "content.md#controller-test",
-         fresh="none", home_hint="Menu",
+         fresh="none", menu_hint="Hold for menu",
          home_reason="B may be the broken button on this page, so HOME is hinted as the second way out."),
     page("Headphones page", "content.md#headphones-page", FORGET, OPENER_GONE),
     dialog("Forget device", "content.md#forget-a-device",
@@ -505,7 +514,7 @@ SETTINGS = [
     page("Date and time page", "content.md#language-and-region",
          accept("row:field", "Edit", "Editing (date/time field)", when="not network-time"),
          accept("row:field", "Edit", when="network-time", effect=NETWORK_SETS_CLOCK)),
-    layer("Editing (date/time field)", None, "lifecycle.md#first-boot", ret="none", home="replace",
+    layer("Editing (date/time field)", None, "lifecycle.md#first-boot", ret="none", menu="replace",
           phase=[SHELL, FIRST_BOOT], back_hint="Cancel", editing=True, ended_by_events=True,
           back_inner="B restores the value from before editing, then closes.",
           actions=[press("up-down", "Adjust", effect="change the edited field, with navigation repeat"),
@@ -529,8 +538,9 @@ SETTINGS = [
          template="T4", fresh="safe-choice"),
     dialog("Factory reset (confirm)", "lifecycle.md#factory-reset",
            *held(request("button:Erase", "Erase", "reset", "not write-in-progress",
-                         "request the factory reset, a write in progress until logind restarts")),
-           event("request-refused", effect="notice The console couldn't be reset; the dialog stays"),
+                         "request the factory reset, which restarts")),
+           event("request-refused",
+                 effect="notice The console couldn't be reset; the dialog stays"),
            accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE), pending=True),
 ]
 
@@ -693,13 +703,14 @@ UPDATE_FLOW = [
 
 def overlay(id, template, spec, event_name, withdrawing_event, effect, phase=None):
     """An overlay: opened by a system event, withdrawn by another, never on the stack and taking no input."""
-    return Node(id, "overlay", template, spec, "none", "none", back=None, home=None, phase=phase, event=event_name,
+    return Node(id, "overlay", template, spec, "none", "none", back=None, home=None, menu=None, phase=phase,
+                event=event_name,
                 actions=[event(withdrawing_event, effect=effect)])
 
 
 SYSTEM_LAYERS = [
     layer("No-controller state", "layer", "feedback.md#no-controller", "none", "fresh", back="none", home="none",
-          phase=SETUP, event="no-controller",
+          menu="none", phase=SETUP, event="no-controller",
           back_reason="It closes by itself when a controller or a keyboard connects.",
           home_reason="No input device exists to press HOME.",
           admits=["battery-critical", "idle", "prepare-for-sleep", "prepare-for-shutdown", "shell-start-limit"],
@@ -713,21 +724,21 @@ SYSTEM_LAYERS = [
     overlay("Notice", "layer", "feedback.md#notice-rules", "notice", "notice-timeout", "the notice fades out", SETUP),
     overlay("Level indicator", "layer", "feedback.md#level-indicator", "level-key", "level-timeout",
             "fades out 1.5 s after the last change", SETUP),
-    layer("Controller lost", "T6", "feedback.md#controller-lost-during-a-game", home="close-all",
+    layer("Controller lost", "T6", "feedback.md#controller-lost-during-a-game", menu="close-all", menu_else="open",
           event="controller-lost", ends_with_game=True,
           actions=[accept("button:Continue without it", "Continue without it", PLAYING, clears_stack=True),
                    event("no-controller", "No-controller state",
                          effect="no gamepad and no keyboard remain: the no-controller state replaces the dialog"),
-                   event("controller-reconnected", "pop", effect="the HOME menu stays, focus as it was; notice")]),
-    layer("Battery critical", "T6", "feedback.md#critical-battery", "safe-choice", home="close-all", home_else="menu",
+                   event("controller-reconnected", "pop", effect="the place under it shows, focus as it was; notice")]),
+    layer("Battery critical", "T6", "feedback.md#critical-battery", "safe-choice", menu="close-all", menu_else="open",
           phase=SETUP, event="battery-critical", back_hint="Close",
           actions=[*held(request("button:Sleep", "Sleep", "sleep", "sleep-available, not write-in-progress",
                                  REQUEST_SLEEP),
                          request("button:Power off", "Power off", "power-off",
                                  "not sleep-available, not write-in-progress"),
                          accept("button:Keep playing", "Keep playing", PLAYING,
-                                when="game-paused, not write-in-progress", clears_stack=True),
-                         accept("button:Close", "Close", "pop", when="not game-paused, not write-in-progress")),
+                                when="game-in-front, not write-in-progress", clears_stack=True),
+                         accept("button:Close", "Close", "pop", when="not game-in-front, not write-in-progress")),
                    accept("button:OK", "OK", "pop", when="write-in-progress"),
                    event("countdown-end", when="not write-in-progress",
                          effect="request sleep, or power off where sleep is unavailable"),
@@ -769,16 +780,20 @@ def action_lines(a):
         ("closes_layers", a.closes_layers), ("on_return", a.on_return)])
 
 
+def in_shell(n):
+    return n.phase is None or SHELL in n.phase
+
+
 def node_lines(n):
     lines = table("[[node]]", [
         ("id", n.id), ("kind", n.kind), ("template", n.template), ("phase", n.phase), ("flow", n.flow),
         ("step", n.step), ("trigger", "event" if n.event else None), ("event", n.event), ("spec", n.spec),
         ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back),
-        ("back_reason", n.back_reason), ("back_hint", n.back_hint), ("back_inner", n.back_inner), ("home", n.home),
-        ("home_else", n.home_else), ("home_reason", n.home_reason), ("home_hint", n.home_hint),
-        ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("slots", n.slots),
-        ("ends_with_game", n.ends_with_game),
-        ("admits", n.admits)])
+        ("back_reason", n.back_reason), ("back_hint", n.back_hint), ("back_inner", n.back_inner),
+        ("home", n.home if in_shell(n) else None), ("menu", n.menu), ("menu_else", n.menu_else),
+        ("home_reason", n.home_reason), ("menu_hint", n.menu_hint),
+        ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("any_button", n.any_button),
+        ("slots", n.slots), ("ends_with_game", n.ends_with_game), ("admits", n.admits)])
     for a in n.actions:
         lines += action_lines(a)
     return lines

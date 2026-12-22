@@ -2,7 +2,7 @@
 
 Hearth draws no art of its own: the typeface, icons, button glyphs and sounds are existing works under free licences, listed with their sources in [assets.md](assets.md). The only shapes the shell draws are interface primitives (rectangles, rounded rectangles, rings, bars).
 
-The QML module `Hearth.Design`, in the `hearth-design` crate shared by the shell and the recovery client ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), implements this document: `Tokens`, a singleton for colour, type families and motion, and `Metrics`, one per window, for every size. It owns the values; the token names are given here so the two can be compared, and a disagreement is a defect. QML elsewhere uses these names and never a literal colour, size or duration. Input timing (navigation repeat) and the spinner's timing are state, owned by the Rust shell ([interaction.md](interaction.md#navigation-repeat), [Spinner](#components)).
+The QML module `Hearth.Design`, in the `hearth-design` crate shared by the shell and the recovery client ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), implements this document: `Tokens`, a singleton for colour, type families and motion, and `Metrics`, one per window, for every size. It owns the values; the token names are given here so the two can be compared, and a disagreement is a defect. A size named here that the module lacks belongs to a component that is not built; it joins the module with the component. QML elsewhere uses these names and never a literal colour, size or duration. Input timing (navigation repeat) and the spinner's timing are state, owned by the Rust shell ([interaction.md](interaction.md#navigation-repeat), [Spinner](#components)).
 
 ## Models
 
@@ -23,7 +23,7 @@ Dark only, and neutral: a console is used in dim rooms and next to game art, so 
 | `bgElevated` | `#222428` | Dialogs, notices, system buttons at rest, selected navigation row, focused row |
 | `bgOverlay` | `#18191c`, opaque | The HOME menu and other panels |
 | `scrim` | `#000000` at 60 % | Drawn by the shell behind dialogs and behind the panels it opens itself (game options, sort and filter); under the HOME menu the compositor dims with `scrimLight` instead, and under the no-controller state it dims with `scrim` ([technical need](technical-needs.md#overlay-dim-level)). The scrim and the surface colours alone separate a layer from what is under it: nothing in Hearth casts a shadow |
-| `scrimLight` | `#000000` at 30 % | The lighter dim the compositor draws over every output under the HOME menu, so that the paused game stays recognisable |
+| `scrimLight` | `#000000` at 30 % | The lighter dim the compositor draws over every output under the HOME menu, so that the game under it, which goes on, stays readable |
 | `stroke`, `strokeStrong` | white at 8 %, 16 % | Outlines, the T3 divider, slider tracks |
 | `textPrimary` | `#f2f3f5` | Text |
 | `textSecondary` | `#c3c6cc` | Values, secondary text |
@@ -107,22 +107,22 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 |---|---|---|
 | `space1` to `space7` | 4, 8, 16, 24, 32, 48, 64 | Spacing steps |
 | `marginX`, `marginTop`, `marginBottom` | 64, 40, 36 | Screen margins |
-| `radiusSmall`, `radiusMedium`, `radiusLarge`, `radiusDialog` | 8, 16, 22, 28 | Badges; rows and notices; tiles; dialogs and the system row's group |
+| `radiusSmall`, `radiusMedium`, `radiusLarge`, `radiusDialog` | 8, 16, 22, 28 | Badges; rows and notices; tiles; dialogs. A shape that wraps others follows their corners: its radius is theirs plus the padding, so round buttons sit in a pill |
 | `focusGap`, `focusRingWidth`, `focusFrameWidth` | 4, 5, 4 | Focus ring; frame inside the edge of a focused row |
 | `homeTile`, `homeTileGap` | 360, 28 | Home recent row; a focused tile keeps its size |
 | `homeRowGap`, `systemRowBottom` | 74, 146 | Home vertical rhythm, from the bottom: the recent row ends `homeRowGap` above the top of the system buttons, whose bottom is `systemRowBottom` from the bottom of the screen |
 | `libraryTile`, `libraryGapX`, `libraryGapY` | 228, 32, 92 | Library grid, left-aligned at `marginX`; `libraryTile` is the minimum tile width: with n = floor((W − 2 × `marginX` + `libraryGapX`) / (`libraryTile` + `libraryGapX`)) columns, the tile is (W − 2 × `marginX` − (n − 1) × `libraryGapX`) / n wide (`Metrics.libraryColumns(width)`, `Metrics.libraryTileWidth(width)`); the vertical gap holds the title and its line |
 | `systemButton`, `systemButtonGap`, `systemButtonIcon` | 96, 40, 52 | System row; the icon in a button |
-| `rowHeight`, `rowPadding` | 80, 28 | Rows |
+| `rowHeight`, `rowPadding` | 80, 28 | Rows: least height; padding at the sides |
 | `iconSize`, `glyphSize` | 48, 48 | Icons in the status bar, at the bottom left of Home, in the HOME menu's bottom row and in notices; button glyphs |
 | `iconRow`, `chevronSize`, `iconGap`, `chevronOffset`, `panelValueMaxWidth` | 44, 36, 20, 12, 230 | Leading icon of a Row; chevrons and the check of a Row; gap between that icon and the label; shift of a chevron to align its stroke with the right edge of values; widest value of a row in a panel |
 | `emptyStateIcon` | 96 | Icon above the title of an empty state; drawn so that its visible stroke, not its box, starts at `marginX` |
-| `buttonHeight`, `buttonMinWidth`, `buttonStackWidth`, `buttonPadding` | 80, 280, 440, 40 | Buttons: height; minimum width; width of buttons stacked with other buttons; horizontal padding |
+| `buttonHeight`, `buttonMinWidth`, `buttonStackWidth`, `buttonPadding` | 80, 280, 440, 40 | Buttons: least height; minimum width; least width of buttons stacked with other buttons; horizontal padding |
 | `overlayPanelWidth`, `dialogWidth` | 640, 800 | The one panel width (the HOME menu, game options, sort and filter) and dialogs |
 | `panelPaddingX`, `panelPaddingY`, `panelFade` | 32, 40, 48 | Panel padding; fade under the panel header while the list scrolls |
 | `settingsNavWidth`, `descriptionBottom` | 470, 100 | Section list of T3 List; distance of the focused entry's description from the bottom |
-| `contentTop`, `contentBottom`, `hintFade` | 132, 980, 40 | Vertical band of the content between the status bar and the hint bar (y from the top); fade above `contentBottom` where scrolling content meets the hint zone |
-| `stageTextWidth`, `stageControlWidth`, `stageControlOffset` | 720, 720, 32 | T4 Stage: width of the text column; maximum width of the control column; its offset from the horizontal centre |
+| `contentTop`, `contentBottom`, `hintFade` | 132, 980, 40 | Vertical band of the content between the status bar and the hint bar (y from the top; `contentBottom` stays 100 above the bottom of the screen at every interface size); fade above `contentBottom` where scrolling content meets the hint zone |
+| `stageTextWidth`, `stageControlWidth`, `stageControlOffset` | 720, 720, 32 | T4 Stage: width of the text column, less where it would come closer than `space5` to the control column; maximum width of the control column; its offset from the horizontal centre |
 | `statusBarHeight`, `clockSize` | 52, 40 | Status bar and the HOME menu's header row; type size of the time and the battery percentage |
 | `toggleWidth`, `toggleHeight` | 64, 36 | Toggle |
 | `sliderTrack`, `sliderKnob`, `sliderValueWidth` | 8, 28, 112 | Slider and level indicator track; width of the right-aligned value of a level row or a controller test row |
@@ -136,10 +136,23 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `playerDot` | 40 | Numbered player dot, beside the controllers icon, at the start of a controller's row and in a controller notice |
 | `readingWidth`, `bootMessageWidth` | 1040, 960 | Width of a paragraph (descriptions, body text, text pages); failure screen text block |
 | `dialogArt`, `panelArt`, `rowArt`, `jumpLetter` | 120, 96, 56, 160 | Art of dialogs; art of a panel header (HOME menu, game options); a game's cover at the start of a row; jump letter |
+| `keyboardMaxWidth` | 1600 | The [keyboard](keyboard.md) is as wide as the screen less `marginX` on both sides, and no wider than this; centred |
+| `keyboardMaxHeight` | 520 | Its five rows, from `contentBottom` upward; less where the interface size leaves less room above `textFieldZone` |
+| `keyGap` | 8 | Between two keys, inside the share of each |
+| `textFieldHeight`, `textFieldWidth` | 96, 960 | The field, centred over the keyboard; narrower where the Cancel button would not fit beside it, `space4` apart, whether or not the button shows |
+| `textFieldZone` | 220 | Kept from `contentTop` for the message, the field and the line under it |
 | `boundaryNudge`, `panelSlide` | 8, 24 | Edge feedback; distance a panel travels as it fades in |
 | `burnInShift` | 24 | Largest offset of static content on idle screens |
 | `wordmarkSize` | 72 | Wordmark |
 | `companionArt`, `companionClockSize` | 420, 120 | Companion screen |
+
+### Room for text
+
+Text never leaves the frame that holds it. A frame (row, button, field, dialog, notice) takes its height from its text: the lines as high as their type styles say, plus `space3` above and below, or `space6` in a dialog. The height in the table above is the least it takes, so that a frame with one line has the same height everywhere. No other frame has a fixed height, but for two whose size the screen gives: a key of the keyboard, whose word is short, and the tile of a game, whose title is elided.
+
+- **Lists.** A list places each row under the real height of the one before, and its scroll stops follow. In a list of like things to choose from or to read (languages, controllers, time zones, the games of a drive, the files not imported), every row is as high as the tallest, so that the list keeps one rhythm. In a list of different entries (settings, the HOME menu, game options, the details of a game), each row has its own height, so that a value that grows moves only what follows it.
+- **Shortened text.** The interface's own words are never cut: they wrap, or go on a line of their own. Only names it does not choose (a game, a drive, a controller, a file) are elided.
+- **Check.** The test `text_fits` of `hearth-shell` lays every screen out with long names, in each language, at each interface size and at the sizes of screens the design targets, and fails for a text that overflows its frame, runs over another, or is cut without being such a name. A new screen or state is added to it.
 
 ## Components
 
@@ -151,18 +164,20 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 | **EmptySlot** | A slot of the home recent row with no game: `homeTile` square, radius `radiusLarge`, flat `bgRaised`, nothing drawn in it. Focusable, with the [FocusRing](#components) of a tile; nothing acts on it ([Home](experience.md#home)). |
 | **FocusRing** | Around tiles, empty slots and system buttons: `focusGap` in `bgBase`, then `focusRingWidth` in `focusRing`. No glow and no breathing: focus is a still ring. |
 | **SystemButton** | Circle `systemButton`, `systemButtonGap` apart, bottom at `systemRowBottom`, `bgElevated`, icon at `systemButtonIcon` in `textPrimary`. Focused: `focusFill` with a `textOnFocus` icon, focus ring, label beneath. |
-| **Row** | Height `rowHeight`, radius `radiusMedium`, padding `rowPadding`, label in body type, value right in `textSecondary`. A Row may carry a leading icon at `iconRow` in the colour of its label, `iconGap` before the label. Navigation entries carry one (every entry of the HOME menu, game options, the settings section list, the power menu, the manage rows of game details); value rows (a setting with its value, a toggle, a choice in a list) outside the HOME menu do not; device rows keep their device-type icon, a network's row has its [signal icon](content.md#the-network-list), and a row about a game starts with its art at `rowArt` ([Art and icons, or text alone](#art-and-icons-or-text-alone)). Focused: `bgElevated` background and a frame `focusFrameWidth` wide in `focusRing` along the inside of the row's edge; the label, icons and controls keep their colours, and the value becomes `textPrimary`. On a surface that is already `bgElevated` (a dialog) the frame alone marks it. The selected section of a T3 navigation column has the background without the frame. A single choice is drawn one way everywhere: the chosen row shows `check` on the right in the colour of a value; there are no radio or check-box icons. A value that cycles shows `caret-left` and `caret-right` when focused, `space2` from the value, in the value's colour; a row that opens a page ends with `caret-right` in the value's colour; chevrons are icons at `chevronSize`, drawn `chevronOffset` to the right so that the glyph's stroke ends on the right edge of a toggle or value in the other rows. In a panel (the HOME menu, game options, sort and filter) a value is at most `panelValueMaxWidth` wide, less where its label leaves less room, and elided beyond that; a label is never elided for its value. A value that does not fit beside its label, with the chevrons it has when focused, goes under it in caption type, still at the right, and the two lines share `rowHeight`. A row may have both a value and a toggle: the value stands `space3` before the toggle. A row that destroys something (Close game, Remove game, Factory reset) looks like any other: its label names the action and a dialog asks before anything is lost. Which layer shows focus is in [navigation.md](navigation.md#layers). |
+| **Row** | As high as its text and at least `rowHeight` ([Room for text](#room-for-text)), radius `radiusMedium`, padding `rowPadding`, label in body type, value right in `textSecondary`. A Row may carry a leading icon at `iconRow` in the colour of its label, `iconGap` before the label. Navigation entries carry one (every entry of the HOME menu, game options, the settings section list, the power menu, the manage rows of game details); value rows (a setting with its value, a toggle, a choice in a list) outside the HOME menu do not; device rows keep their device-type icon, a network's row has its [signal icon](content.md#the-network-list), and a row about a game starts with its art at `rowArt` ([Art and icons, or text alone](#art-and-icons-or-text-alone)). Focused: `bgElevated` background and a frame `focusFrameWidth` wide in `focusRing` along the inside of the row's edge; the label, icons and controls keep their colours, and the value becomes `textPrimary`. On a surface that is already `bgElevated` (a dialog) the frame alone marks it. The selected section of a T3 navigation column has the background without the frame. A single choice is drawn one way everywhere: the chosen row shows `check` on the right in the colour of a value; there are no radio or check-box icons. A value that cycles shows `caret-left` and `caret-right` when focused, `space2` from the value, in the value's colour; a row that opens a page ends with `caret-right` in the value's colour; chevrons are icons at `chevronSize`, drawn `chevronOffset` to the right so that the glyph's stroke ends on the right edge of a toggle or value in the other rows. In a panel (the HOME menu, game options, sort and filter) a value is at most `panelValueMaxWidth` wide, less where its label leaves less room; a label is never elided for its value. A value that does not fit beside its label, with the chevrons it has when focused, goes under it in caption type, still at the right, on as many lines as it takes, and the row grows. In a list to choose from, where a second line tells an entry from its like, the value goes down to that line instead, before the label is shortened. A row may have both a value and a toggle: the value stands `space3` before the toggle. A row that destroys something (Close game, Remove game, Factory reset) looks like any other: its label names the action and a dialog asks before anything is lost. Which layer shows focus is in [navigation.md](navigation.md#layers). |
 | **SectionHeader** | Caption type in `textTertiary`, sentence case, `space4` under the rows before it and `space2` above the first row it heads. It replaces a separator line: sections are told apart by their header, never by a rule. |
 | **Toggle** | `toggleWidth` x `toggleHeight` track; on: `accent` track, `textOnAccent` knob. |
 | **Slider** | Track `sliderTrack` high in `strokeStrong`, fill `accent`, knob `sliderKnob`. Steps of 5 %. |
-| **Level row** | A Row for Volume and Brightness: icon (`iconRow`), `iconGap`, a Slider track filling the remaining width, then the value, `sliderValueWidth` wide, right-aligned, tabular figures. The text label is not drawn and stays the row's accessible name. All tracks start at the same x. Focused as a Row; the slider keeps its colours. |
+| **Level row** | A Row for Volume and Brightness: icon (`iconRow`), `iconGap`, a Slider track filling the remaining width, then the value, right-aligned in a column at least `sliderValueWidth` wide that also holds "Muted", tabular figures. The text label is not drawn and stays the row's accessible name. All tracks start at the same x. Focused as a Row; the slider keeps its colours. |
 | **ProgressBar** | Track `meterHeight` high in `strokeStrong`, fully rounded, fill `accent`, no knob; when it reports a share, the percentage beneath in label type, `textSecondary`, tabular figures (update, installation, import); the storage bar shows no percentage. |
-| **Button** | Height `buttonHeight`, pill, label type, label centred, horizontal padding `buttonPadding`, at least `buttonMinWidth` wide; buttons stacked with other buttons are all `buttonStackWidth` wide. A button's fill at rest is `stroke`, whatever it does. Focused: `focusFill` with `textOnFocus` text. |
+| **Button** | At least `buttonHeight` high, pill (radius `buttonHeight` / 2), label type, label centred, horizontal padding `buttonPadding`, at least `buttonMinWidth` wide; buttons stacked with other buttons are all as wide as the longest label among them asks, at least `buttonStackWidth` and at most the width of their column. A label longer than its button wraps, and the button grows ([Room for text](#room-for-text)). A button's fill at rest is `stroke`, whatever it does. Focused: `focusFill` with `textOnFocus` text. |
+| **Key** | A share of the [keyboard](keyboard.md) less `keyGap`, radius `radiusMedium`. Characters and Space are `bgElevated`, the other keys `bgRaised`. A character is in heading type; "Space", "Done", the name of the arrangement and that of the other page in label type; the rest are icons at `iconRow`, alone, as on any keyboard. The button that presses the key stands before them, `space2` apart. Pressed: `focusFill` with `textOnFocus` at once, back in `durationFast`. Focused: the same fill with the FocusRing, which leaves while the key is held. Shift shows an outlined arrow when off and a filled one for one capital; locked, it stays drawn as pressed, its arrow underlined. The forms of a letter are keys on a `bgOverlay` strip, the keyboard under them dimmed as by `scrim`. |
+| **Text field** | `textFieldWidth` wide and at least `textFieldHeight` high, radius `radiusMedium`, `bgRaised`, outline `strokeStrong`, padding `rowPadding`; the text on one line in heading type, scrolled to keep the caret in sight; a still caret `focusFrameWidth` wide in `accent`. The message, in `textPrimary`, and the line under it, in `textSecondary`, are in label type, `space3` from it. |
 | **Dialog** | Width `dialogWidth`, radius `radiusDialog`, padding `space6`, `bgElevated`, over `scrim`; art `dialogArt`, title, body in `textSecondary`, buttons from the body's x across the content width (two buttons: (content − `space3`) / 2 each; one button: the whole width), safe button focused. |
 | **Panel** | Full height, `overlayPanelWidth` from the left (the HOME menu: from the right), `bgOverlay`, padding `panelPaddingX` by `panelPaddingY`. Header: the game's art at `panelArt` when the panel is about a game, title in heading type (the game's title or the panel's name, as "Sort and filter"), then up to two meta lines (play time first, then the last session), each `captionLine` high in caption type, `textSecondary`. Under the header, while the list scrolls, a fade in `bgOverlay` is fully opaque at the header's bottom edge and transparent `panelFade` below it, so a row under the header is never hard-clipped. The list scrolls as in [navigation.md](navigation.md#within-a-screen); in the HOME menu the header (its game block included) and the bottom row are fixed and only the entries scroll between them. The focused row stays at least `panelFade` + `space4` above the panel's hints. The panel's hints sit inside it, bottom left, at `panelPaddingX` from the left and `marginBottom` from the bottom (the HOME menu: one bottom row, the display-mode icon at the left and the hints right-aligned); the screen's hint bar is hidden while a panel is open. No footer. The HOME menu's header is the status bar's right group, right-aligned at `marginX` from the panel's right edge, the status bar's own right inset, not at `panelPaddingX`, so that it sits exactly where the status bar's group sits. |
 | **Tabs** | Label type; pill with `tabPaddingX`, `tabPaddingY`; the active tab is a `bgElevated` pill with its label in `textPrimary` (the style of the selected Settings section), the others a `textSecondary` label with no pill; L and R glyphs at the ends. A tab never takes focus and never uses `focusFill`: only the focused element does. |
 | **ButtonGlyph** | The [Kenney Input Prompts](assets.md) image for the button on the active controller family, or for its position when the family is unknown ([Button glyphs](interaction.md#button-glyphs)), its drawing `glyphSize` high without the margin of the file. |
-| **HintBar** | Bottom right at `marginBottom`; a ButtonGlyph in `textPrimary`, `hintGlyphGap`, its label in label type; `hintGap` between hints; primary action last. At most three hints (a hint is one label, so "L2 R2 Page" counts as one; a screen that already shows three leaves a fourth action unhinted). One glyph per button: L2 and R2 are two glyphs. Directional hints use the D-pad glyph (horizontal or vertical variant), never arrow characters. A hint never names an action without a focused target ([interaction.md](interaction.md#button-glyphs)). |
+| **HintBar** | Bottom right at `marginBottom`; a ButtonGlyph in `textPrimary`, `hintGlyphGap`, its label in label type; `hintGap` between hints; primary action last, but in text entry ([keyboard.md](keyboard.md#controller)). At most three hints (a hint is one label, so "L2 R2 Page" counts as one; a screen that already shows three leaves a fourth action unhinted). One glyph per button: L2 and R2 are two glyphs. Directional hints use the D-pad glyph (horizontal or vertical variant), never arrow characters. A hint never names an action without a focused target ([interaction.md](interaction.md#button-glyphs)). |
 | **Notice** | Bar, radius `radiusMedium`, `bgElevated`, at least `noticeHeight` high with `space3` of padding above and below the text, `space4` at the sides, at most `noticeMaxWidth` wide, notices stacked together sharing the width of the widest; a status icon at `iconSize` in the tone's colour, in an `iconSize`-wide box so that the sentences align, then one sentence in label type. Top right of the primary output at `marginTop`, the level indicator's place, or left of the panel while the HOME menu is open; stacked notices go downward `space2` apart. Rules and placement in [feedback.md](feedback.md#notice-rules). While a notice covers the status bar's right group, the group is hidden, as under the level indicator. |
 | **LevelIndicator** | Bar `levelIndicatorWidth` by `noticeHeight`, `bgElevated`: icon, a track (`sliderTrack`, `strokeStrong`, `accent` fill, no knob), the value in label type. Rules in [feedback.md](feedback.md#volume-and-brightness). |
 | **StatusBar** | `statusBarHeight` at `marginTop`; on the left, the screen's title (T2, T3) or the controllers (T4, and a T6 over it), nothing on Home; on the right, the Wi-Fi icon (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), the battery and the time, in that order from left to right, the battery percentage in `textSecondary` and the time in `textPrimary`, both at `clockSize`, the time in proportional figures. Dimmed, not hidden, while a panel is open; the HOME menu covers its right group with the same group (Wi-Fi when connected, battery, time) in its own header, at the same place and the same right inset `marginX`. |
@@ -174,7 +189,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 
 ## Icons
 
-Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colour of the text beside them. The glyphs that are only lines have no useful fill and use the bold style: `arrow-clockwise`, `bluetooth`, `caret-left`, `caret-right`, `check`, `circle-notch`, `download-simple`, `globe`, `power`, `wifi-high`, `wifi-low`, `wifi-medium`, `wifi-none` and `x`. Icons mark navigation entries (leading icon of a [Row](#components) at `iconRow`), device rows, network rows, the system row, Home's bottom left (controllers and display mode), the HOME menu's bottom row (display mode), the status bar, status in notices and the subject of an empty or failed screen. [Art and icons, or text alone](#art-and-icons-or-text-alone) says when a new element takes one. The shell refers to an icon by its Phosphor name:
+Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colour of the text beside them. The glyphs that are only lines have no useful fill and use the bold style: `arrow-clockwise`, `bluetooth`, `caret-left`, `caret-right`, `check`, `circle-notch`, `download-simple`, `globe`, `power`, `wifi-high`, `wifi-low`, `wifi-medium`, `wifi-none` and `x`. Three are used in both: `arrow-fat-up-bold` names the outline of `arrow-fat-up`, and `caret-left-fill` and `caret-right-fill` the solid carets, which the keyboard has because its symbols include < and >. Icons mark navigation entries (leading icon of a [Row](#components) at `iconRow`), device rows, network rows, the system row, Home's bottom left (controllers and display mode), the HOME menu's bottom row (display mode), the status bar, status in notices and the subject of an empty or failed screen. [Art and icons, or text alone](#art-and-icons-or-text-alone) says when a new element takes one. The shell refers to an icon by its Phosphor name:
 
 | Use | Name |
 |---|---|
@@ -188,8 +203,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Network that asks for a password | `lock-simple` |
 | Display mode: External, This screen, Both | `monitor`, `device-tablet`, `devices` |
 | Settings; Settings > System | `gear-six` |
-| HOME menu: Resume; game options: Play | `play` |
-| HOME menu: Home | `house` |
+| Game options: Play, Resume | `play` |
 | HOME menu: Screen | `monitor` |
 | HOME menu: Layout | `columns` |
 | HOME menu: bottom row, left | the icon of the current display mode |
@@ -197,19 +211,22 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | HOME menu: Sleep | `moon` |
 | HOME menu: Power | `power` |
 | Power menu: Sleep, Restart, Power off | `moon`, `arrow-clockwise`, `power` |
-| Game options: Favourite, Game details, Remove game | `star`, `info`, `trash` |
+| Game options: Favourite, Game details, Buttons, Remove game | `star`, `info`, `game-controller`, `trash` |
 | Settings > Language and region | `globe` |
 | Battery in five steps, charging | `battery-empty`, `battery-low`, `battery-medium`, `battery-high`, `battery-full`; `battery-charging` |
 | Volume, muted; Settings > Sound | `speaker-high`, `speaker-x` |
 | Brightness | `sun` |
 | Bluetooth | `bluetooth` |
-| Headphones; USB drive, in a row | `headphones`; `usb` |
+| Headphones; USB drive, in a row or as the subject of a failure | `headphones`; `usb` |
 | Display; Settings > Display | `monitor` |
 | Storage; Settings > Storage | `hard-drive` |
 | Information, warning, failure, success | `info`, `warning`, `warning-circle`, `check` |
 | Spinner | `circle-notch` |
 | Row that opens a page; value that cycles | `caret-right`; `caret-left` and `caret-right` |
 | Chosen row of a single choice | `check` |
+| Keyboard: Backspace; caret left, right | `backspace`; `caret-left-fill`, `caret-right-fill` |
+| Keyboard: Shift off, one capital, locked | `arrow-fat-up-bold`, `arrow-fat-up`, `arrow-fat-line-up` |
+| Keyboard: show, hide the password | `eye`, `eye-slash` |
 
 Feature specifications name icons by these Phosphor names only.
 
@@ -236,7 +253,7 @@ For each element, ask whether a picture would help the player find it among seve
 
 **In every case:**
 
-- An icon stands beside its label, never instead of it. Exceptions: the system row, which labels its focused button; the status bar and the HOME menu's header; Home's bottom left; the level and bottom rows of the HOME menu; the level indicator; the spinner.
+- An icon stands beside its label, never instead of it. Exceptions: the system row, which labels its focused button; the status bar and the HOME menu's header; Home's bottom left; the level and bottom rows of the HOME menu; the level indicator; the spinner; the [keyboard](keyboard.md)'s keys that every keyboard marks with a symbol.
 - The rows of one group (under one SectionHeader, or between two gaps) all have a picture, or none has.
 - An icon stands for the subject or action that the [icon table](#icons) gives it. On one screen it repeats only for the same subject, such as several displays.
 - Colour is never the only sign of a state.
@@ -299,7 +316,7 @@ Every interface sound is a file of Kenney's [Interface Sounds](assets.md) pack, 
 | error | `error_008.wav` | 139 ms | −18 dB | A notice of failure appears |
 | boot | `confirmation_002.wav` | 562 ms | −14 dB | First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
 
-Interface sounds follow the system volume and can be turned off in Settings > Sound. No interface sound plays while a game is in the foreground; the HOME menu's sounds play over the paused game.
+Interface sounds follow the system volume and can be turned off in Settings > Sound. No interface sound plays while a game is in the foreground; the HOME menu's sounds play over the game's own.
 
 ## Accessibility
 

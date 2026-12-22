@@ -34,6 +34,7 @@ namespace {
 Q_LOGGING_CATEGORY(lcHost, "hearth.shell")
 
 using Protocol = QtWayland::hearth_shell_v1;
+using ControllerProtocol = QtWayland::hearth_controller_v1;
 
 static_assert(static_cast<std::uint32_t>(ShellAction::Accept) == Protocol::action_accept);
 static_assert(static_cast<std::uint32_t>(ShellAction::Back) == Protocol::action_back);
@@ -51,6 +52,8 @@ static_assert(static_cast<std::uint32_t>(ShellAction::L2) == Protocol::action_l2
 static_assert(static_cast<std::uint32_t>(ShellAction::R2) == Protocol::action_r2);
 static_assert(static_cast<std::uint32_t>(ShellAction::Guide) == Protocol::action_guide);
 static_assert(static_cast<std::uint32_t>(ShellAction::Quick) == Protocol::action_quick);
+static_assert(static_cast<std::uint32_t>(ShellAction::L3) == Protocol::action_l3);
+static_assert(static_cast<std::uint32_t>(ShellAction::R3) == Protocol::action_r3);
 static_assert(static_cast<std::uint32_t>(SystemKey::VolumeUp) == Protocol::system_key_volume_up);
 static_assert(static_cast<std::uint32_t>(SystemKey::VolumeDown) == Protocol::system_key_volume_down);
 static_assert(static_cast<std::uint32_t>(SystemKey::Power) == Protocol::system_key_power);
@@ -61,6 +64,10 @@ static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Position) == Proto
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Xbox) == Protocol::button_labels_xbox);
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::PlayStation) == Protocol::button_labels_playstation);
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Nintendo) == Protocol::button_labels_nintendo);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::UnknownConnection) == ControllerProtocol::connection_type_unknown);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::BuiltIn) == ControllerProtocol::connection_type_built_in);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::Usb) == ControllerProtocol::connection_type_usb);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::Bluetooth) == ControllerProtocol::connection_type_bluetooth);
 static_assert(static_cast<std::uint32_t>(GameButton::South) == Protocol::game_button_south);
 static_assert(static_cast<std::uint32_t>(GameButton::East) == Protocol::game_button_east);
 static_assert(static_cast<std::uint32_t>(GameButton::North) == Protocol::game_button_north);
@@ -77,8 +84,7 @@ static_assert(static_cast<std::uint32_t>(GameButton::Nothing) == Protocol::game_
 
 } // namespace
 
-// One hearth_controller_v1. Its player number and its removal go to the
-// controller; the shell shows nothing else of it yet. The object is
+// One hearth_controller_v1, whose events go to the controller. The object is
 // destroyed once removed, as the protocol asks.
 class ControllerProxy : public QtWayland::hearth_controller_v1
 {
@@ -98,6 +104,9 @@ public:
     ControllerProxy &operator=(const ControllerProxy &) = delete;
 
 protected:
+    void hearth_controller_v1_name(const QString &name) override;
+    void hearth_controller_v1_connection(std::uint32_t connection) override;
+    void hearth_controller_v1_active() override;
     void hearth_controller_v1_player(std::uint32_t number) override;
     void hearth_controller_v1_removed() override;
 
@@ -320,6 +329,21 @@ private:
     // Those the controller has not heard of, in connection order.
     QList<std::uint32_t> m_newDisplays;
 };
+
+void ControllerProxy::hearth_controller_v1_name(const QString &name)
+{
+    m_controller.controllerNamed(m_id, name);
+}
+
+void ControllerProxy::hearth_controller_v1_connection(std::uint32_t connection)
+{
+    m_controller.controllerConnection(m_id, static_cast<Shell::ControllerConnection>(connection));
+}
+
+void ControllerProxy::hearth_controller_v1_active()
+{
+    m_controller.controllerActive(m_id);
+}
 
 void ControllerProxy::hearth_controller_v1_player(std::uint32_t number)
 {
@@ -682,10 +706,11 @@ bool ShellHost::eventFilter(QObject *watched, QEvent *event)
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) {
         return QObject::eventFilter(watched, event);
     }
-    // The state machine repeats held directions itself.
+    // The state machine repeats held directions and editing keys itself.
     const auto *key = static_cast<QKeyEvent *>(event);
     if (!key->isAutoRepeat()) {
-        m_controller.key(static_cast<Qt::Key>(key->key()), event->type() == QEvent::KeyPress,
+        m_controller.key(static_cast<Qt::Key>(key->key()), key->text(),
+                         event->type() == QEvent::KeyPress,
                          static_cast<std::uint32_t>(key->timestamp()));
     }
     return true;

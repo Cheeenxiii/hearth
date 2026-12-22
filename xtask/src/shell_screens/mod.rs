@@ -2,7 +2,8 @@
 //! headless backend, captured at the output sizes the design targets, with
 //! geometric checks of home on the captures.
 //!
-//! For each library (no game, 3 games, and more than the recent row holds)
+//! A console starts for the first time, and goes through its first boot. Then,
+//! for each library (no game, 3 games, and more than the recent row holds)
 //! and each size, a fresh compositor drives one virtual output, beside which
 //! a display is connected for a while, and a fresh shell runs on it, against
 //! the library imported by `hearth-library` and two controllers of a fake
@@ -25,8 +26,9 @@
 //! namespaces and run a PipeWire server.
 
 mod engine;
+mod first_boot;
 mod fixture;
-mod layout;
+pub(crate) mod layout;
 mod lifecycle;
 mod logind;
 
@@ -44,22 +46,23 @@ use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 use hearth_test_localed::FakeLocaled;
+use hearth_test_timedated::FakeTimedated;
 use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SETTINGS_SECTIONS,
 };
 use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
-const SIZES: [(u32, u32); 4] = [(1280, 800), (1920, 1080), (2560, 1080), (1024, 768)];
-const OUTPUT: &str = "eDP-1";
+pub(crate) const SIZES: [(u32, u32); 4] = [(1280, 800), (1920, 1080), (2560, 1080), (1024, 768)];
+pub(crate) const OUTPUT: &str = "eDP-1";
 /// The display connected while home shows, which home moves to and back.
 const DISPLAY: &str = "HDMI-A-1";
 const DISPLAY_SIZE: &str = "1920x1080";
 /// The Wayland socket the compositor creates in `XDG_RUNTIME_DIR`.
-const SOCKET_NAME: &str = "wayland-hearth";
+pub(crate) const SOCKET_NAME: &str = "wayland-hearth";
 /// The system locales of the captures: English, then French once a game plays,
 /// whose strings are longer.
 const ENGLISH: &str = "en_GB.UTF-8";
@@ -69,11 +72,14 @@ const FRENCH: &str = "fr_FR.UTF-8";
 const LIBRARIES: [usize; 3] = [0, 3, fixture::TITLES.len()];
 /// The library and the size at which the shell is left alone until its
 /// display turns off: it takes a minute.
-const LEFT_ALONE: (usize, (u32, u32)) = (0, (1280, 800));
+const LEFT_ALONE: (usize, &str) = (0, "1280x800");
 /// The level of the dimmed picture, `idleDimLevel`.
 const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
+/// The first city of its region, and the place of that region in the list.
+const TIME_ZONE: &str = "Europe/Amsterdam";
+const ZONE_REGION: usize = 6;
 /// The library games are imported into, some of which it holds.
 const IMPORT_LIBRARY: usize = fixture::TITLES.len();
 /// What a line of the shell's log holds when the QML engine warns.
@@ -84,24 +90,32 @@ const QML_WARNINGS: [&str; 4] = ["qrc:/", "TypeError", "ReferenceError", "Bindin
 const TIMEOUT: Duration = Duration::from_secs(45);
 const POLL: Duration = Duration::from_millis(200);
 /// Identical captures in a row that make a still frame.
-const STILL: usize = 3;
+pub(crate) const STILL: usize = 3;
 /// A frame of something that moves: any one capture.
 const MOVING: usize = 1;
 /// The controller that presses the buttons, of the fake's two.
-const CONTROLLER: u32 = 0;
+pub(crate) const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
 /// in front (ADR 0023): every gamepad event reaches the shell.
-const SHELL_MODE: u32 = 3;
+pub(crate) const SHELL_MODE: u32 = 3;
+/// `InterceptMode` it gives them while a game is: only HOME and the quick
+/// menu button reach the shell.
+const GAME_MODE: u32 = 1;
+/// The shell ignores A this soon after an event changed what it does, as the
+/// end of an import (`ACCEPT_SWALLOW_MS`).
+const ACCEPT_SWALLOW: Duration = Duration::from_millis(500);
 /// Time between a press and its release.
-const PRESS: Duration = Duration::from_millis(60);
+pub(crate) const PRESS: Duration = Duration::from_millis(60);
+/// How long HOME is held to open or close the HOME menu, which takes 500 ms.
+const HOLD: Duration = Duration::from_millis(700);
 
 #[derive(clap::Args)]
 pub struct Args {
     /// Directory for the captures and the logs.
     #[arg(long, default_value = "target/shell-screens")]
     out: PathBuf,
-    /// An existing directory that game units can reach, writable by the
-    /// user: outside `/home`, `/tmp`, `/var/tmp` and `/run`, which their
+    /// An existing directory that game units can run an engine from, writable
+    /// by the user: outside `/home`, `/tmp`, `/var` and `/run`, which their
     /// sandbox replaces.
     #[arg(long)]
     games_dir: PathBuf,
@@ -111,7 +125,7 @@ pub struct Args {
     sizes: Vec<(u32, u32)>,
 }
 
-fn parse_size(text: &str) -> Result<(u32, u32), String> {
+pub(crate) fn parse_size(text: &str) -> Result<(u32, u32), String> {
     let known = SIZES.map(|(width, height)| format!("{width}x{height}"));
     match known.iter().position(|name| name == text) {
         Some(index) => Ok(SIZES[index]),
@@ -131,9 +145,7 @@ pub fn run(args: &Args) -> Result<()> {
         "-p",
         "hearth-emu",
     ]))?;
-    let bin = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| root.join("target"), PathBuf::from)
-        .join("debug");
+    let bin = build_dir(&root);
     let out = root.join(&args.out);
     recreate_dir(&out)?;
 
@@ -148,55 +160,71 @@ pub fn run(args: &Args) -> Result<()> {
     plumber.add_device()?;
     let udisks = FakeUdisks::start(bus.address())?;
     let localed = FakeLocaled::start(bus.address())?;
-    localed.set_locale(ENGLISH)?;
+    let timedated = FakeTimedated::start(bus.address())?;
 
     let sizes = if args.sizes.is_empty() {
         &SIZES[..]
     } else {
         &args.sizes
     };
-    let services = Services {
-        plumber,
-        localed,
-        udisks,
-    };
-    let mut failures = lifecycle::capture(
-        &bin,
-        &bus,
-        &engine,
-        work.path(),
-        games_dir.path(),
-        &out,
-        sizes,
-    )?;
-    for games in LIBRARIES {
-        let library = format!("{games}-games");
-        let catalog = games_dir.path().join(&library).join("catalog");
-        fs::create_dir_all(out.join(&library))?;
+    let mut failures = Vec::new();
+    // A run of the shell at each size, each on a new console of `games` games, its
+    // captures under `name`.
+    let mut at_each_size = |name: &str, games: usize, visit: Visit| -> Result<()> {
+        let console = games_dir.path().join(name);
+        let catalog = console.join("catalog");
+        let out = out.join(name);
+        fs::create_dir_all(&out)?;
         for &(width, height) in sizes {
             let size = format!("{width}x{height}");
-            let data = games_dir.path().join(&library).join(&size).join("data");
+            let data = console.join(&size).join("data");
             fixture::create(&data, &catalog, games)?;
-            let runtime = work.path().join(format!("run-{library}-{size}"));
+            let runtime = work.path().join(format!("run-{name}-{size}"));
             fs::create_dir(&runtime)?;
             fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
             let session = Session {
                 bin: &bin,
                 runtime: &runtime,
-                out: &out.join(&library),
+                out: &out,
                 name: &size,
                 bus: &bus,
-                left_alone: (games, (width, height)) == LEFT_ALONE,
+                localed: &localed,
+                timedated: &timedated,
             };
-            let mut found = session
-                .capture_all(&services, &data, &catalog, engine.manifests(), games)
-                .with_context(|| format!("{library} at {size}"))?;
+            let found =
+                visit(&session, &data, &catalog).with_context(|| format!("{name} at {size}"))?;
             failures.extend(
                 found
-                    .drain(..)
-                    .map(|failure| format!("{library} at {size}: {failure}")),
+                    .into_iter()
+                    .map(|failure| format!("{name} at {size}: {failure}")),
             );
         }
+        Ok(())
+    };
+
+    at_each_size("lifecycle", lifecycle::GAMES, &|session, data, catalog| {
+        first_boot::complete(data)?;
+        lifecycle::capture(session, &engine, data, catalog)
+    })?;
+    at_each_size("first-boot", 0, &|session, data, catalog| {
+        first_boot::capture_all(
+            session,
+            &plumber,
+            &udisks,
+            data,
+            catalog,
+            engine.manifests(),
+        )
+    })?;
+    for games in LIBRARIES {
+        at_each_size(
+            &format!("{games}-games"),
+            games,
+            &|session, data, catalog| {
+                first_boot::complete(data)?;
+                session.capture_all(&plumber, &udisks, data, catalog, engine.manifests(), games)
+            },
+        )?;
     }
     println!("captures in {}", out.display());
     if !failures.is_empty() {
@@ -205,12 +233,16 @@ pub fn run(args: &Args) -> Result<()> {
     Ok(())
 }
 
-/// The stand-ins for the system services that the captures drive.
-struct Services {
-    plumber: FakeInputPlumber,
-    localed: FakeLocaled,
-    udisks: FakeUdisks,
+/// Where cargo puts what it builds in the development profile.
+pub(crate) fn build_dir(root: &Path) -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), PathBuf::from)
+        .join("debug")
 }
+
+/// Goes through a session on the data and the catalog of a console, and
+/// returns what its checks found.
+type Visit<'a> = &'a dyn Fn(&Session, &Path, &Path) -> Result<Vec<String>>;
 
 /// One output size: its compositor, its shell and their files.
 struct Session<'a> {
@@ -220,56 +252,61 @@ struct Session<'a> {
     out: &'a Path,
     name: &'a str,
     bus: &'a SystemBus,
-    /// Whether to leave the shell alone until its display turns off.
-    left_alone: bool,
+    localed: &'a FakeLocaled,
+    timedated: &'a FakeTimedated,
 }
 
 impl Session<'_> {
-    /// Captures home, home, the HOME menu's choice of screens and the
-    /// companion while a display is connected, the HOME menu over home, the
-    /// system row and Settings, its picture dimmed and off when `left_alone`,
-    /// the recent row scrolled to its end, then, past the row's slots, the
-    /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
-    /// played, moved to the display and back, and closed, with its options
-    /// before it is played and while it is paused, or into `IMPORT_LIBRARY` an
-    /// import from a USB drive; returns what the checks
-    /// found.
+    /// Starts a compositor with one output, and the shell on it.
+    fn start(&self, data: &Path, catalog: &Path, engines: &Path) -> Result<Console> {
+        let shell_log = self.log_path("shell");
+        Ok(Console {
+            compositor: self.start_compositor()?,
+            notify: self.notification_socket()?,
+            shell: self.start_shell(data, catalog, engines, &shell_log)?,
+            control: self.control(),
+            shell_log,
+        })
+    }
+
+    /// Captures home, the HOME menu's choice of screens and the companion
+    /// while a display is connected, the HOME menu over home, a game with a
+    /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
+    /// and off, the recent row scrolled to its end, then, past the row's
+    /// slots, the library and the HOME menu over it, and from
+    /// `PLAYED_LIBRARY` a game played, moved to the display and back, and
+    /// closed, with its options before it is played and while it is paused,
+    /// and a slow launch cancelled, or into `IMPORT_LIBRARY` an import from a
+    /// USB drive; returns what the checks found.
     fn capture_all(
         &self,
-        Services {
-            plumber,
-            localed,
-            udisks,
-        }: &Services,
+        plumber: &FakeInputPlumber,
+        udisks: &FakeUdisks,
         data: &Path,
         catalog: &Path,
         engines: &Path,
         games: usize,
     ) -> Result<Vec<String>> {
-        localed.set_locale(ENGLISH)?;
+        self.localed.set_locale(ENGLISH)?;
         let library_tile = games > ROW_SLOTS;
         let tiles = ROW_SLOTS + usize::from(library_tile);
         let in_row = games.min(ROW_SLOTS);
-        let control = self.control();
-        let user_runtime = user_runtime()?;
-        let compositor = self.start_compositor()?;
-        let notify = self.notification_socket()?;
-        let shell_log = self.log_path("shell");
-        let mut shell = self.start_shell(data, catalog, engines, &shell_log)?;
-
-        let mut last: Option<Frame> = None;
+        let Console {
+            compositor,
+            mut shell,
+            control,
+            notify,
+            shell_log,
+        } = self.start(data, catalog, engines)?;
+        let mut captures = Captures {
+            session: self,
+            shell: &mut shell,
+            control: &control,
+            last: None,
+        };
         let mut capture =
             |screen: &str, still: usize, shows: &dyn Fn(&Frame) -> bool, what: &str| {
-                if let Some(status) = shell.0.try_wait()? {
-                    bail!("the shell exited with {status}; see its log");
-                }
-                let path = self.out.join(format!("{}-{screen}.png", self.name));
-                let before = last.take();
-                let ready = |frame: &Frame| before.as_ref() != Some(frame) && shows(frame);
-                let frame = await_capture(&control, OUTPUT, &path, still, &ready)
-                    .with_context(|| format!("waiting for {what}"))?;
-                last = Some(frame.clone());
-                Ok(frame)
+                captures.take(screen, still, shows, what)
             };
         let mut failures = Vec::new();
 
@@ -299,7 +336,7 @@ impl Session<'_> {
         await_capture(&control, DISPLAY, &path, STILL, &shows_home)
             .context("waiting for home on the display")?;
         plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
-        press(plumber, "ui_guide")?;
+        press(plumber, "ui_quick")?;
         press(plumber, "ui_down")?;
         // The Screen row, under Volume, goes from External to This screen and
         // back, then on to Both. The compositor alone would leave both on. The
@@ -326,7 +363,7 @@ impl Session<'_> {
             let shows_menu = |frame: &Frame| Home::new(frame).shows_menu(frame);
             await_capture(&control, output, &path, STILL, &shows_menu)
                 .with_context(|| format!("waiting for the HOME menu on {output}"))?;
-            let unused = Path::new(&user_runtime).join("off.png");
+            let unused = self.runtime.join("off.png");
             wait_until(
                 || Ok(is_off(&reply(&control, &capture_line(off, &unused))?)),
                 &format!("{off} to be off"),
@@ -341,7 +378,7 @@ impl Session<'_> {
             || Ok(fs::read_to_string(&settings).is_ok_and(|text| text.contains("\"both\""))),
             "the mode Both to be stored",
         )?;
-        press(plumber, "ui_guide")?;
+        press(plumber, "ui_quick")?;
         let path = self.out.join(format!("{}-display-both.png", self.name));
         await_capture(&control, DISPLAY, &path, STILL, &shows_home)
             .context("waiting for home on the display beside the panel")?;
@@ -360,7 +397,7 @@ impl Session<'_> {
         await_capture(&control, OUTPUT, &path, STILL, &shows_home)
             .context("waiting for home back on the panel")?;
 
-        press(plumber, "ui_guide")?;
+        hold_home(plumber)?;
         let under_menu = capture(
             "home-menu",
             STILL,
@@ -368,13 +405,26 @@ impl Session<'_> {
             "the HOME menu over home",
         )?;
         failures.extend(layout.check_unfocused(&under_menu, 0, tiles));
-        press(plumber, "ui_guide")?;
+        hold_home(plumber)?;
         capture(
             "home-again",
             STILL,
             &|frame| layout.check_row(frame, 0, tiles).is_empty(),
             "home after the HOME menu",
         )?;
+
+        if games == PLAYED_LIBRARY {
+            press(plumber, "ui_right")?;
+            let covered = capture(
+                "home-cover",
+                STILL,
+                &|frame| layout.check_row(frame, fixture::COVERED, tiles).is_empty(),
+                "focus on the game with a cover",
+            )?;
+            failures.extend(layout.check_title(&covered, fixture::COVERED, tiles, true));
+            failures.extend(layout.check_cover(&covered, fixture::COVERED, fixture::COVER_HALVES));
+            press(plumber, "ui_left")?;
+        }
 
         press(plumber, "ui_down")?;
         let system = capture(
@@ -408,7 +458,7 @@ impl Session<'_> {
             "the rows of Display",
         )?;
         failures.extend(layout.check_display_rows(&rows, Some(0)));
-        if self.left_alone {
+        if (games, self.name) == LEFT_ALONE {
             press(plumber, "ui_down")?;
             for _ in ["2 min", "1 min"] {
                 press(plumber, "ui_left")?;
@@ -480,7 +530,58 @@ impl Session<'_> {
         }
         press(plumber, "ui_right")?;
         press(plumber, "ui_back")?;
-        for _ in 1..SETTINGS_SECTIONS {
+        self.timedated.set_time_zone(TIME_ZONE)?;
+        for _ in 0..REGION_SECTION {
+            press(plumber, "ui_down")?;
+        }
+        capture(
+            "settings-region",
+            STILL,
+            &|frame| {
+                layout
+                    .check_sections(frame, REGION_SECTION, true)
+                    .is_empty()
+            },
+            "the Language and region section",
+        )?;
+        press(plumber, "ui_right")?;
+        press(plumber, "ui_accept")?;
+        let shows_list = |frame: &Frame| layout.shows_settings_list(frame, 0);
+        capture("settings-language", STILL, &shows_list, "the languages")?;
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "settings-zone-regions",
+            STILL,
+            &|frame| layout.shows_settings_list(frame, ZONE_REGION),
+            "the regions of the time zones",
+        )?;
+        press(plumber, "ui_accept")?;
+        press(plumber, "ui_down")?;
+        capture(
+            "settings-zone-cities",
+            STILL,
+            &|frame| layout.shows_settings_list(frame, 1),
+            "the second city of a region",
+        )?;
+        for _ in ["the regions", "the row"] {
+            press(plumber, "ui_back")?;
+        }
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture("settings-clock", STILL, &shows_list, "the date and time")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "settings-clock-edited",
+            STILL,
+            &|frame| layout.edits_settings_list(frame),
+            "the date being edited",
+        )?;
+        for _ in ["the date", "the row", "the section"] {
+            press(plumber, "ui_back")?;
+        }
+        for _ in REGION_SECTION + 1..SETTINGS_SECTIONS {
             press(plumber, "ui_down")?;
         }
         capture(
@@ -503,6 +604,24 @@ impl Session<'_> {
             "About",
         )?;
         failures.extend(layout.check_sections(&about, SETTINGS_SECTIONS - 1, false));
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset",
+            STILL,
+            &|frame| layout.check_stage(frame, 0).is_empty(),
+            "the factory reset",
+        )?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset-confirm",
+            STILL,
+            &|frame| layout.check_dialog(frame, 0).is_empty(),
+            "the dialog that confirms the factory reset",
+        )?;
+        press(plumber, "ui_back")?;
         for _ in ["the row", "the section", "home"] {
             press(plumber, "ui_back")?;
         }
@@ -536,7 +655,7 @@ impl Session<'_> {
                 &|frame| layout.shows_library(frame),
                 "the library grid",
             )?;
-            press(plumber, "ui_guide")?;
+            press(plumber, "ui_quick")?;
             let menu = capture(
                 "menu",
                 STILL,
@@ -544,7 +663,7 @@ impl Session<'_> {
                 "the HOME menu",
             )?;
             failures.extend(layout.check_library_unfocused(&menu));
-            press(plumber, "ui_guide")?;
+            press(plumber, "ui_quick")?;
             capture(
                 "library-again",
                 STILL,
@@ -588,7 +707,7 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home back on its first game, after its options",
             )?;
-            localed.set_locale(FRENCH)?;
+            self.localed.set_locale(FRENCH)?;
             wait_until(
                 || {
                     Ok(read_log(&shell_log)?.lines().any(|line| {
@@ -628,18 +747,26 @@ impl Session<'_> {
                 layout.shows_the_game(frame)
             })
             .context("waiting for the game back on the panel")?;
-            press(plumber, "ui_guide")?;
+            hold_home(plumber)?;
             let menu = capture(
                 "game-menu",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, 0),
                 "the HOME menu over the game",
             )?;
-            failures.extend(layout.check_menu_entries(&menu, 0));
+            plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+            capture(
+                "game-menu-later",
+                MOVING,
+                &|frame| layout.shows_menu_over_running_game(frame, &menu),
+                "the game to go on under the HOME menu",
+            )?;
+            press(plumber, "ui_quick")?;
+            plumber.wait_mode(CONTROLLER, GAME_MODE)?;
+            hold_home(plumber)?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             // A setting changed while the game is paused shows on its return.
-            press(plumber, "ui_down")?;
-            press(plumber, "ui_accept")?;
+            press(plumber, "ui_guide")?;
             capture(
                 "home-paused",
                 STILL,
@@ -657,13 +784,37 @@ impl Session<'_> {
             )?;
             press(plumber, "ui_back")?;
             press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "buttons",
+                STILL,
+                &|frame| layout.shows_buttons(frame),
+                "the buttons of the paused game",
+            )?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "buttons-choice",
+                STILL,
+                &|frame| layout.shows_button_choice(frame),
+                "the choice of a button",
+            )?;
+            press(plumber, "ui_l1")?;
+            capture(
+                "buttons-custom",
+                STILL,
+                &|frame| layout.shows_buttons_focused(frame, 1),
+                "the buttons after a choice",
+            )?;
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_down")?;
             let options = capture(
                 "options-paused",
                 STILL,
                 &|frame| layout.shows_options(frame),
                 "the options of the paused game",
             )?;
-            failures.extend(layout.check_option_entries(&options, true, 2));
+            failures.extend(layout.check_option_entries(&options, true, 3));
             press(plumber, "ui_accept")?;
             capture(
                 "options-close",
@@ -694,49 +845,64 @@ impl Session<'_> {
             )?;
             press(plumber, "ui_guide")?;
             capture(
-                "game-menu-again",
+                "home-from-game",
                 STILL,
-                &|frame| layout.shows_menu(frame),
+                &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+                "home after HOME in the game",
+            )?;
+            plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+            // The game may be in front before the button is released, and then
+            // the release goes to the game.
+            plumber.emit_intercepted(CONTROLLER, "ui_accept", 1.0)?;
+            thread::sleep(PRESS);
+            plumber.emit(CONTROLLER, "ui_accept", 0.0)?;
+            capture(
+                "game-from-home",
+                MOVING,
+                &|frame| layout.shows_the_game_stretched(frame),
+                "the game back from home",
+            )?;
+            hold_home(plumber)?;
+            capture(
+                "game-menu-again",
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, 0),
                 "the HOME menu over the stretched game",
             )?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             for _ in 0..POWER {
                 press(plumber, "ui_down")?;
             }
-            let last = capture(
+            capture(
                 "game-menu-last",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, POWER),
                 "the last entry of the HOME menu",
             )?;
-            failures.extend(layout.check_menu_entries(&last, POWER));
             press(plumber, "ui_accept")?;
-            let power = capture(
+            capture(
                 "game-power",
-                STILL,
+                MOVING,
                 &|frame| layout.shows_menu_dialog(frame),
                 "the power menu",
             )?;
-            failures.extend(layout.check_menu_unfocused(&power));
             press(plumber, "ui_back")?;
             for _ in CLOSE_GAME..POWER {
                 press(plumber, "ui_up")?;
             }
-            let entry = capture(
+            capture(
                 "game-menu-close",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, CLOSE_GAME),
                 "Close game in the HOME menu",
             )?;
-            failures.extend(layout.check_menu_entries(&entry, CLOSE_GAME));
             press(plumber, "ui_accept")?;
-            let close = capture(
+            capture(
                 "game-close",
-                STILL,
+                MOVING,
                 &|frame| layout.shows_menu_dialog(frame),
                 "the close dialog",
             )?;
-            failures.extend(layout.check_menu_unfocused(&close));
             press(plumber, "ui_right")?;
             press(plumber, "ui_accept")?;
             capture(
@@ -752,6 +918,41 @@ impl Session<'_> {
                         .any(|line| line.contains("game ended") && line.contains("exit=Normal")))
                 },
                 "the end of the game's unit",
+            )?;
+
+            for _ in 0..fixture::SLOW {
+                press(plumber, "ui_right")?;
+            }
+            press(plumber, "ui_accept")?;
+            let slow = capture(
+                "launch-slow",
+                MOVING,
+                &|frame| layout.shows_spinner(frame, &home, fixture::SLOW),
+                "the spinner of a slow launch",
+            )?;
+            if !layout.shows_hint(&slow) {
+                failures.push("no hint shows with the spinner".to_owned());
+            }
+            press(plumber, "ui_back")?;
+            capture(
+                "launch-cancelled",
+                STILL,
+                &|frame| {
+                    layout.check_row(frame, fixture::SLOW, tiles).is_empty()
+                        && !layout.shows_spinner(frame, &home, fixture::SLOW)
+                },
+                "home after a launch cancelled",
+            )?;
+            wait_until(
+                || {
+                    let log = read_log(&shell_log)?;
+                    Ok(log
+                        .lines()
+                        .filter(|line| line.contains("game ended"))
+                        .count()
+                        == 2)
+                },
+                "the end of the cancelled game's unit",
             )?;
         }
 
@@ -784,8 +985,13 @@ impl Session<'_> {
                 press(plumber, "ui_up")?;
             }
             press(plumber, "ui_accept")?;
-            capture("import-copy", MOVING, &step(1), "the copy")?;
+            let copies = |frame: &Frame| {
+                layout.shows_import_step(frame, 1)
+                    && layout.shows_imported_cover(frame, fixture::COVER_HALVES)
+            };
+            capture("import-copy", MOVING, &copies, "the copy, with a cover")?;
             capture("import-done", STILL, &step(2), "the end of the import")?;
+            thread::sleep(ACCEPT_SWALLOW);
             udisks.unplug("sda")?;
             press(plumber, "ui_accept")?;
             capture(
@@ -810,39 +1016,15 @@ impl Session<'_> {
         self.runtime.join("control")
     }
 
-    /// Starts the compositor on one virtual output of the session's size.
     fn start_compositor(&self) -> Result<Guard> {
-        let (width, height) = self.name.split_once('x').context("size name")?;
-        let control = self.control();
-        let mut compositor = Guard(
-            Command::new(self.bin.join("hearth-compositor"))
-                .arg("--headless")
-                .arg("--output")
-                .arg(format!("{OUTPUT}:{width}x{height}"))
-                .arg("--control")
-                .arg(&control)
-                .env("XDG_RUNTIME_DIR", user_runtime()?)
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
-                .env("RUST_LOG", "info")
-                .env_remove("WAYLAND_DISPLAY")
-                .env_remove("NOTIFY_SOCKET")
-                .env_remove("JOURNAL_STREAM")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(create(&self.log_path("compositor"))?)
-                .spawn()
-                .context("cannot start hearth-compositor")?,
-        );
-        wait_until(
-            || {
-                if let Some(status) = compositor.0.try_wait()? {
-                    bail!("the compositor exited with {status}; see its log");
-                }
-                Ok(control.exists())
-            },
-            "the control socket",
-        )?;
-        Ok(compositor)
+        start_compositor(
+            self.bin,
+            Path::new(&user_runtime()?),
+            &self.control(),
+            self.name,
+            self.bus,
+            &self.log_path("compositor"),
+        )
     }
 
     fn notify_path(&self) -> PathBuf {
@@ -903,12 +1085,105 @@ fn user_runtime() -> Result<OsString> {
     std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")
 }
 
+/// A running compositor and shell.
+struct Console {
+    compositor: Guard,
+    shell: Guard,
+    /// The compositor's control socket.
+    control: PathBuf,
+    /// The shell's notification socket.
+    notify: UnixDatagram,
+    shell_log: PathBuf,
+}
+
+/// The captures of a session's output, one screen after the other.
+struct Captures<'a> {
+    session: &'a Session<'a>,
+    shell: &'a mut Guard,
+    control: &'a Path,
+    last: Option<Frame>,
+}
+
+impl Captures<'_> {
+    /// Waits until the output `shows` another screen than the last one, and
+    /// captures it.
+    fn take(
+        &mut self,
+        screen: &str,
+        still: usize,
+        shows: &dyn Fn(&Frame) -> bool,
+        what: &str,
+    ) -> Result<Frame> {
+        if let Some(status) = self.shell.0.try_wait()? {
+            bail!("the shell exited with {status}; see its log");
+        }
+        let Session { out, name, .. } = self.session;
+        let path = out.join(format!("{name}-{screen}.png"));
+        let before = self.last.take();
+        let ready = |frame: &Frame| before.as_ref() != Some(frame) && shows(frame);
+        let frame = await_capture(self.control, OUTPUT, &path, still, &ready)
+            .with_context(|| format!("waiting for {what}"))?;
+        self.last = Some(frame.clone());
+        Ok(frame)
+    }
+}
+
+/// Starts the compositor on one virtual output of `size`, `WIDTHxHEIGHT`,
+/// and waits until it takes commands on `control`.
+pub(crate) fn start_compositor(
+    bin: &Path,
+    runtime: &Path,
+    control: &Path,
+    size: &str,
+    bus: &SystemBus,
+    log: &Path,
+) -> Result<Guard> {
+    let mut compositor = Guard(
+        Command::new(bin.join("hearth-compositor"))
+            .arg("--headless")
+            .arg("--output")
+            .arg(format!("{OUTPUT}:{size}"))
+            .arg("--control")
+            .arg(control)
+            .env("XDG_RUNTIME_DIR", runtime)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", bus.address())
+            .env("RUST_LOG", "info")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("NOTIFY_SOCKET")
+            .env_remove("JOURNAL_STREAM")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(create(log)?)
+            .spawn()
+            .context("cannot start hearth-compositor")?,
+    );
+    wait_until(
+        || {
+            if let Some(status) = compositor.0.try_wait()? {
+                bail!("the compositor exited with {status}; see its log");
+            }
+            Ok(control.exists())
+        },
+        "the control socket",
+    )?;
+    Ok(compositor)
+}
+
 /// Presses and releases a button of the controller, by the name of its
 /// `InputEvent` (`ui_accept`, `ui_guide`, ...).
-fn press(plumber: &FakeInputPlumber, event: &str) -> Result<()> {
+pub(crate) fn press(plumber: &FakeInputPlumber, event: &str) -> Result<()> {
     for value in [1.0, 0.0] {
         plumber.emit_intercepted(CONTROLLER, event, value)?;
         thread::sleep(PRESS);
+    }
+    Ok(())
+}
+
+/// Holds HOME until the HOME menu opens or closes, then releases it.
+fn hold_home(plumber: &FakeInputPlumber) -> Result<()> {
+    for (value, pause) in [(1.0, HOLD), (0.0, PRESS)] {
+        plumber.emit_intercepted(CONTROLLER, "ui_guide", value)?;
+        thread::sleep(pause);
     }
     Ok(())
 }
@@ -970,7 +1245,7 @@ fn logged(log: &str, message: &str) -> usize {
 }
 
 /// The lines in which the QML engine warns, each once.
-fn qml_warnings(log: &str) -> Vec<String> {
+pub(crate) fn qml_warnings(log: &str) -> Vec<String> {
     let mut warnings: Vec<String> = log
         .lines()
         .filter(|line| QML_WARNINGS.iter().any(|warning| line.contains(warning)))
@@ -981,16 +1256,16 @@ fn qml_warnings(log: &str) -> Vec<String> {
     warnings
 }
 
-fn read_log(path: &Path) -> Result<String> {
+pub(crate) fn read_log(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))
 }
 
-fn create(path: &Path) -> Result<File> {
+pub(crate) fn create(path: &Path) -> Result<File> {
     File::create(path).with_context(|| format!("cannot create {}", path.display()))
 }
 
 /// A child process, killed when dropped.
-struct Guard(Child);
+pub(crate) struct Guard(pub(crate) Child);
 
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -1002,7 +1277,7 @@ impl Drop for Guard {
 /// Captures `output` into `path` until `ready` holds and the frame stays
 /// the same for `still` captures in a row: `STILL` once animations have
 /// ended.
-fn await_capture(
+pub(crate) fn await_capture(
     control: &Path,
     output: &str,
     path: &Path,
@@ -1053,7 +1328,7 @@ fn is_off(reply: &str) -> bool {
 
 /// Sends one command, which must succeed, to the compositor's control
 /// socket.
-fn command(control: &Path, line: &str) -> Result<()> {
+pub(crate) fn command(control: &Path, line: &str) -> Result<()> {
     match reply(control, line)?.as_str() {
         "ok" => Ok(()),
         error => bail!("`{line}`: {error}"),
@@ -1071,7 +1346,7 @@ fn reply(control: &Path, line: &str) -> Result<String> {
     Ok(reply.trim().to_owned())
 }
 
-fn wait_until(mut condition: impl FnMut() -> Result<bool>, what: &str) -> Result<()> {
+pub(crate) fn wait_until(mut condition: impl FnMut() -> Result<bool>, what: &str) -> Result<()> {
     let deadline = Instant::now() + TIMEOUT;
     while !condition()? {
         if Instant::now() > deadline {

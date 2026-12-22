@@ -1,10 +1,12 @@
 //! Game units: names, the properties of `StartTransientUnit` and exit statuses.
 
 use std::fmt;
+use std::fs;
+use std::path::Path;
 
 use zbus::Variant;
 
-use crate::GameId;
+use crate::{GameId, ProfileId};
 
 const PREFIX: &str = "hearth-game-";
 const SUFFIX: &str = ".service";
@@ -27,6 +29,12 @@ const STOP_TIMEOUT_USEC: u64 = 5_000_000;
 
 /// `MS_REC`: bind mounts in the sandbox are recursive, like systemd's own `BindPaths=`.
 const MS_REC: u64 = 1 << 14;
+
+/// The `CLONE_NEW*` flags of the namespaces a game may create, which the container tools of
+/// Wine and Proton need: time, mount, UTS, IPC, user, PID and network. It may not create a
+/// cgroup namespace, in which it could mount its own cgroup again, writable.
+const ALLOWED_NAMESPACES: u64 =
+    0x80 | 0x0002_0000 | 0x0400_0000 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
 
 /// Name of a game unit, `hearth-game-<uuid>.service`. It is also the instance id of the
 /// game's Wayland security context.
@@ -116,13 +124,14 @@ impl RuntimePaths {
     }
 
     /// Directories a game sees empty: `/run`, which holds the runtime directory and every
-    /// system socket; `/dev/shm`, which `PrivateDevices=` shares with the host; the player
-    /// data, which holds other games' saves and the library; and the engines' caches, which
-    /// hold every other engine's cache wherever the cache root lies. Only entries bound back
-    /// in are visible.
+    /// system socket; `/dev/shm`, which `PrivateDevices=` shares with the host; `/var`, which
+    /// holds the journal and the core dumps, readable by the player's user; the player data,
+    /// which holds other games' saves and the library; and the engines' caches, which hold
+    /// every other engine's cache wherever the cache root lies. Only entries bound back in
+    /// are visible.
     fn emptied(&self) -> impl Iterator<Item = String> {
         let outside_run = self.runtime_dir != "/run" && !self.runtime_dir.starts_with("/run/");
-        ["/run".to_owned(), "/dev/shm".to_owned()]
+        ["/run".to_owned(), "/dev/shm".to_owned(), "/var".to_owned()]
             .into_iter()
             .chain(outside_run.then(|| self.runtime_dir.clone()))
             .chain([self.player_data.clone(), self.engines_cache_dir()])
@@ -137,6 +146,27 @@ impl RuntimePaths {
 /// journald's socket for structured entries, through which the engine logs once
 /// `JOURNAL_STREAM` tells it that its output goes to the journal; `/run` is emptied.
 const JOURNAL_SOCKET: &str = "/run/systemd/journal/socket";
+
+/// Directory of the GPUs' device nodes.
+const DRI_DIR: &str = "/dev/dri";
+
+/// The render nodes in `dir`, sorted. The primary nodes next to them, `card*`, control the
+/// displays: whoever opens one while the compositor is away takes the screen.
+fn render_nodes(dir: &Path) -> Vec<String> {
+    let mut nodes: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.path().into_os_string().into_string().ok())
+        .filter(|path| {
+            path.rsplit('/')
+                .next()
+                .is_some_and(|name| name.starts_with("renderD"))
+        })
+        .collect();
+    nodes.sort();
+    nodes
+}
 
 /// Directories the sandbox mounts its own file systems over.
 const SANDBOX_MOUNTS: [&str; 4] = ["/run", "/dev", "/proc", "/sys"];
@@ -161,13 +191,16 @@ pub(crate) struct UnitPlan<'a> {
     /// The command line, program first.
     pub command: Vec<String>,
     pub game: GameId,
+    pub profile: ProfileId,
     pub engine: &'a str,
-    pub content: &'a str,
+    /// The game's file, or the directory of its files.
+    pub files: &'a str,
     pub save_dir: &'a str,
     pub paths: &'a RuntimePaths,
 }
 
 pub(crate) const ENV_GAME: &str = "HEARTH_GAME";
+pub(crate) const ENV_PROFILE: &str = "HEARTH_PROFILE";
 pub(crate) const ENV_ENGINE: &str = "HEARTH_ENGINE";
 
 impl UnitPlan<'_> {
@@ -179,6 +212,7 @@ impl UnitPlan<'_> {
         // failing to set up.
         let bind_optional = |path: &str| (path.to_owned(), path.to_owned(), true, MS_REC);
         let wayland_socket = self.paths.wayland_socket(self.unit);
+        let render_nodes = render_nodes(Path::new(DRI_DIR));
         // Arguments are content paths: systemd must not expand `$` in them.
         let exec = vec![(
             self.program.to_owned(),
@@ -212,6 +246,7 @@ impl UnitPlan<'_> {
                 Variant::from(vec![
                     format!("WAYLAND_DISPLAY={wayland_socket}"),
                     format!("{ENV_GAME}={}", self.game),
+                    format!("{ENV_PROFILE}={}", self.profile),
                     format!("{ENV_ENGINE}={}", self.engine),
                 ]),
             ),
@@ -223,6 +258,8 @@ impl UnitPlan<'_> {
             ("ProtectHome", Variant::from("tmpfs")),
             ("PrivateDevices", Variant::from(true)),
             ("PrivateNetwork", Variant::from(true)),
+            ("ProtectControlGroups", Variant::from(true)),
+            ("RestrictNamespaces", Variant::from(ALLOWED_NAMESPACES)),
             (
                 "RestrictAddressFamilies",
                 Variant::from((true, vec!["AF_UNIX".to_owned()])),
@@ -236,27 +273,33 @@ impl UnitPlan<'_> {
                         .collect::<Vec<_>>(),
                 ),
             ),
-            ("BindReadOnlyPaths", Variant::from(vec![bind(self.content)])),
+            ("BindReadOnlyPaths", Variant::from(vec![bind(self.files)])),
             (
                 "BindPaths",
-                Variant::from(vec![
-                    bind(self.save_dir),
-                    bind(&wayland_socket),
-                    bind(&self.paths.notify_socket()),
-                    bind_optional(JOURNAL_SOCKET),
-                    bind(&self.paths.unit_dir(self.unit)),
-                    bind(&self.paths.engine_cache_dir(self.engine)),
-                    bind_optional(&self.paths.pipewire_socket()),
-                    bind_optional("/dev/dri"),
-                    bind_optional("/dev/input"),
-                ]),
+                Variant::from(
+                    [
+                        bind(self.save_dir),
+                        bind(&wayland_socket),
+                        bind(&self.paths.notify_socket()),
+                        bind_optional(JOURNAL_SOCKET),
+                        bind(&self.paths.unit_dir(self.unit)),
+                        bind(&self.paths.engine_cache_dir(self.engine)),
+                        bind_optional(&self.paths.pipewire_socket()),
+                        bind_optional("/dev/input"),
+                    ]
+                    .into_iter()
+                    .chain(render_nodes.iter().map(|node| bind_optional(node)))
+                    .collect::<Vec<_>>(),
+                ),
             ),
             (
                 "DeviceAllow",
-                Variant::from(vec![
-                    ("char-drm".to_owned(), "rw".to_owned()),
-                    ("char-input".to_owned(), "rw".to_owned()),
-                ]),
+                Variant::from(
+                    [("char-input".to_owned(), "rw".to_owned())]
+                        .into_iter()
+                        .chain(render_nodes.into_iter().map(|node| (node, "rw".to_owned())))
+                        .collect::<Vec<_>>(),
+                ),
             ),
         ]
     }
@@ -317,6 +360,7 @@ mod tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+    const PROFILE: &str = "936da01f9abd4d9d80c702af85c822a8";
     const GAME: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
     #[test]
@@ -423,8 +467,9 @@ mod tests {
                 program: "/usr/bin/hearth-emu",
                 command: vec!["/usr/bin/hearth-emu".to_owned(), "/games/a.gba".to_owned()],
                 game: GAME.parse()?,
+                profile: PROFILE.parse()?,
                 engine: "hearth-emu",
-                content: &self.content,
+                files: &self.content,
                 save_dir: &self.save_dir,
                 paths: &self.paths,
             };
@@ -476,6 +521,8 @@ mod tests {
             ("ProtectHome", "s"),
             ("PrivateDevices", "b"),
             ("PrivateNetwork", "b"),
+            ("ProtectControlGroups", "b"),
+            ("RestrictNamespaces", "t"),
             ("RestrictAddressFamilies", "(bas)"),
             ("TemporaryFileSystem", "a(ss)"),
             ("BindReadOnlyPaths", "a(ssbt)"),
@@ -518,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn environment_names_the_game_engine_and_display() -> TestResult {
+    fn environment_names_the_game_profile_engine_and_display() -> TestResult {
         let fixture = Fixture::new();
         let properties = fixture.properties()?;
         let expected = Variant::from(vec![
@@ -527,6 +574,7 @@ mod tests {
                 fixture.unit
             ),
             format!("HEARTH_GAME={GAME}"),
+            format!("HEARTH_PROFILE={PROFILE}"),
             "HEARTH_ENGINE=hearth-emu".to_owned(),
         ]);
         assert_eq!(find(&properties, "Environment")?, &expected);
@@ -577,6 +625,7 @@ mod tests {
             &Variant::from(vec![
                 ("/run".to_owned(), String::new()),
                 ("/dev/shm".to_owned(), String::new()),
+                ("/var".to_owned(), String::new()),
                 ("/var/lib/hearth".to_owned(), String::new()),
                 (
                     "/var/lib/hearth/.cache/hearth/engines".to_owned(),
@@ -588,6 +637,43 @@ mod tests {
             find(&properties, "RuntimeDirectory")?,
             &Variant::from(vec![fixture.unit.to_string()])
         );
+        Ok(())
+    }
+
+    #[test]
+    fn cgroups_are_read_only_and_cannot_be_mounted_again() -> TestResult {
+        const CLONE_NEWCGROUP: u64 = 0x0200_0000;
+        let properties = Fixture::new().properties()?;
+        assert_eq!(
+            find(&properties, "ProtectControlGroups")?,
+            &Variant::from(true)
+        );
+        let Variant::U64(allowed) = find(&properties, "RestrictNamespaces")? else {
+            return Err("RestrictNamespaces is not a u64".into());
+        };
+        assert_eq!(allowed & CLONE_NEWCGROUP, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn only_render_nodes_are_taken_from_the_gpu_directory() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        for name in ["card0", "renderD129", "renderD128", "controlD64"] {
+            fs::write(dir.path().join(name), b"")?;
+        }
+        fs::create_dir(dir.path().join("by-path"))?;
+        let expected =
+            ["renderD128", "renderD129"].map(|name| dir.path().join(name).display().to_string());
+        assert_eq!(render_nodes(dir.path()), expected);
+        assert!(render_nodes(&dir.path().join("absent")).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_directory_is_not_bound_whole() -> TestResult {
+        let properties = Fixture::new().properties()?;
+        let whole = Variant::from((DRI_DIR.to_owned(), DRI_DIR.to_owned(), true, MS_REC));
+        assert!(!elements(&properties, "BindPaths")?.contains(&whole));
         Ok(())
     }
 
@@ -615,6 +701,7 @@ mod tests {
             &Variant::from(vec![
                 ("/run".to_owned(), String::new()),
                 ("/dev/shm".to_owned(), String::new()),
+                ("/var".to_owned(), String::new()),
                 ("/var/lib/hearth".to_owned(), String::new()),
                 ("/srv/cache/hearth/engines".to_owned(), String::new()),
             ])

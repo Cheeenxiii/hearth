@@ -85,20 +85,9 @@ Item {
         }
     }
 
-    // The whole art against the right margin, as large as the room beside the
-    // rows allows.
-    GameTile {
-        readonly property real roomWidth: root.width / 2 - root.metrics.space5 - root.metrics.marginX
-        readonly property real roomHeight: root.height - root.metrics.descriptionBottom - root.metrics.contentTop
-
-        x: root.width - root.metrics.marginX - width
-        y: root.metrics.contentTop
-        width: Math.min(roomWidth, roomHeight * coverRatio)
-        height: width / coverRatio
+    GameArt {
+        shell: root.shell
         metrics: root.metrics
-        name: root.gameName
-        hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-        cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
         showsTitle: false
     }
 

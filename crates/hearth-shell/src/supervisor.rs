@@ -16,7 +16,7 @@
 //! reported as `GameLost`. While a game is open, `SaveError` reports whether
 //! its saves reach the storage, at first and at each change. Each time a game
 //! stops running, paused or ended, its play time is recorded and `Played`
-//! reports its new record in the library, before the end if it ended.
+//! reports the profile's new history of it, before the end if it ended.
 
 use std::collections::VecDeque;
 use std::pin::pin;
@@ -27,20 +27,25 @@ use futures_util::future::{self, Either};
 use futures_util::stream::{self, BoxStream, Fuse};
 use futures_util::{FutureExt, StreamExt};
 use hearth_games::{
-    Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, Recovered, SaveError,
-    SystemId,
+    Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, ProfileId, Recovered,
+    SaveError, SystemId,
 };
 use tracing::{error, info, warn};
 
+use crate::first_boot::{self, Step};
 use crate::library::Library;
-use crate::logind;
+use crate::logind::{self, Inhibit};
 use crate::paths::Paths;
 use crate::settings::Settings;
 use crate::state::{Input, RecoveredGame};
 
 #[derive(Debug, Clone)]
 pub enum Command {
-    Start(hearth_library::Game),
+    /// Starts a game for the profile that plays it.
+    Start {
+        profile: ProfileId,
+        game: hearth_library::Game,
+    },
     Pause,
     Resume,
     Stop,
@@ -48,12 +53,16 @@ pub enum Command {
     Kill,
     /// The game came to the front: its session counts as play.
     Shown,
+    /// Reports how long the open game has been played.
+    ReadSession,
     /// Releases the inhibitor of sleep and shutdown: the system may go on.
     ReleaseInhibitor,
     /// Takes the inhibitor again.
     TakeInhibitor,
     /// Stores the settings, and gives the open game those of games.
     StoreSettings(Settings),
+    /// Records that the first boot is done up to a step.
+    RecordFirstBoot(Step),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -62,8 +71,10 @@ enum StartError {
     Busy,
     #[error("no engine runs {0}")]
     NoEngine(SystemId),
+    #[error("the console has no profile {0}")]
+    NoProfile(ProfileId),
     #[error("cannot create the save directory: {0}")]
-    SaveDir(#[from] std::io::Error),
+    SaveDir(#[from] hearth_library::Error),
     #[error(transparent)]
     Games(#[from] hearth_games::Error),
 }
@@ -80,6 +91,7 @@ enum Event {
 /// to the front. Time spent paused does not count.
 #[derive(Debug)]
 struct Session {
+    profile: ProfileId,
     game: GameId,
     shown: bool,
     /// The whole session, up to the last pause.
@@ -92,8 +104,9 @@ struct Session {
 }
 
 impl Session {
-    fn new(game: GameId, running: bool) -> Self {
+    fn new(profile: ProfileId, game: GameId, running: bool) -> Self {
         Self {
+            profile,
             game,
             shown: false,
             length: Duration::ZERO,
@@ -112,8 +125,8 @@ impl Session {
         }
     }
 
-    /// What the session lasts if the game pauses now.
-    fn at_pause(&self) -> Input {
+    /// What the session lasts by now.
+    fn length(&self) -> Input {
         let running = self
             .running_since
             .map_or(Duration::ZERO, |since| since.elapsed());
@@ -201,8 +214,13 @@ impl<R: Fn(Input)> Supervisor<R> {
                             log_paused_save(&game, save);
                             adopted = adopted.or(self.recover_game(game, true, games).await);
                         }
-                        Recovered::Exited { game, engine, exit } => {
-                            info!(%game, engine, ?exit, "a game ended while no shell ran");
+                        Recovered::Exited {
+                            game,
+                            profile,
+                            engine,
+                            exit,
+                        } => {
+                            info!(%game, %profile, engine, ?exit, "a game ended while no shell ran");
                             if let Some(game) = games.position(&game) {
                                 (self.report)(Input::EndedUnwatched { game, exit });
                             }
@@ -225,7 +243,7 @@ impl<R: Fn(Input)> Supervisor<R> {
     ) -> Option<RecoveredGame> {
         let index = games
             .position(&game.id())
-            .filter(|_| self.current.is_none());
+            .filter(|_| self.current.is_none() && Some(game.profile()) == games.profile());
         let Some(index) = index else {
             warn!(unit = %game.unit(), "stopping a game the shell cannot show");
             match game.stop().await {
@@ -240,7 +258,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             instance: game.unit().to_string(),
             paused,
         };
-        self.session = Some(Session::new(game.id(), !paused));
+        self.session = Some(Session::new(game.profile(), game.id(), !paused));
         self.current = Some(game);
         self.settings_owed = true;
         Some(recovered)
@@ -312,11 +330,17 @@ impl<R: Fn(Input)> Supervisor<R> {
         waiting: &mut VecDeque<Command>,
     ) -> bool {
         match command {
-            Command::Start(title) => {
-                let input = match self.start(&title, stop_asked(commands, waiting)).await {
+            Command::Start {
+                profile,
+                game: title,
+            } => {
+                let input = match self
+                    .start(profile, &title, stop_asked(commands, waiting))
+                    .await
+                {
                     Ok(game) => {
                         let instance = game.unit().to_string();
-                        self.session = Some(Session::new(game.id(), true));
+                        self.session = Some(Session::new(profile, game.id(), true));
                         self.settings_owed = false;
                         self.current = Some(game);
                         Input::GameStarted { instance }
@@ -341,6 +365,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 }
                 false
             }
+            Command::ReadSession => {
+                self.report_session();
+                false
+            }
             Command::Pause => self.pause().await,
             Command::Resume => self.resume().await,
             Command::ReleaseInhibitor => {
@@ -352,6 +380,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::StoreSettings(settings) => self.store(settings).await,
+            Command::RecordFirstBoot(step) => {
+                self.record_first_boot(step).await;
+                false
+            }
             Command::Kill => {
                 self.kill().await;
                 false
@@ -388,6 +420,14 @@ impl<R: Fn(Input)> Supervisor<R> {
         let before = std::mem::replace(&mut self.settings, settings);
         let changed = game_settings(&before) != game_settings(&self.settings);
         changed && !self.settings_owed && self.configure().await
+    }
+
+    async fn record_first_boot(&self, completed: Step) {
+        let file = self.paths.first_boot.clone();
+        match blocking::unblock(move || first_boot::record(&file, completed)).await {
+            Ok(()) => info!(?completed, "first boot step"),
+            Err(error) => error!(%error, "cannot record the first boot"),
+        }
     }
 
     /// Gives the open game the settings; returns whether it ended instead.
@@ -458,7 +498,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         if self.inhibitor.is_some() {
             return;
         }
-        match logind::inhibit().await {
+        match logind::inhibit(Inhibit::Delay).await {
             Ok(fd) => self.inhibitor = Some(fd),
             Err(error) => {
                 error!(%error, "cannot delay sleep and shutdown: games are not saved before them")
@@ -466,7 +506,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    /// The current game ended. The library's new record of it reaches the
+    /// The current game ended. The profile's new history of it reaches the
     /// state before the end.
     async fn ended(&mut self, input: Input) {
         self.current = None;
@@ -476,7 +516,7 @@ impl<R: Fn(Input)> Supervisor<R> {
     }
 
     /// The current game stopped running: records what it was played since
-    /// the last record and reports the library's new record.
+    /// the last record and reports the profile's new history of it.
     async fn record_play(&mut self) {
         let Some(session) = &mut self.session else {
             return;
@@ -486,20 +526,25 @@ impl<R: Fn(Input)> Supervisor<R> {
             return;
         };
         let library = Arc::clone(&self.library);
-        let game = session.game;
+        let (profile, game) = (session.profile, session.game);
         let recorded = blocking::unblock(move || {
-            library.record_session(&game, SystemTime::now(), length)?;
-            library.game(&game)
+            library.record_session(&profile, &game, SystemTime::now(), length)
         })
         .await;
         match recorded {
-            Ok(game) => {
+            Ok(play) => {
                 session.recorded(length);
-                if let Some(game) = game {
-                    (self.report)(Input::Played(game));
+                if let Some(play) = play {
+                    (self.report)(Input::Played { game, play });
                 }
             }
             Err(error) => error!(%error, "cannot record the play time"),
+        }
+    }
+
+    fn report_session(&self) {
+        if let Some(session) = &self.session {
+            (self.report)(session.length());
         }
     }
 
@@ -509,9 +554,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         let Some(game) = &self.current else {
             return false;
         };
-        if let Some(session) = &self.session {
-            (self.report)(session.at_pause());
-        }
+        self.report_session();
         match game.pause().await {
             Ok(save) => {
                 log_paused_save(game, save);
@@ -543,6 +586,7 @@ impl<R: Fn(Input)> Supervisor<R> {
 
     async fn start(
         &self,
+        profile: ProfileId,
         title: &hearth_library::Game,
         cancelled: impl Future<Output = ()>,
     ) -> Result<Game, StartError> {
@@ -553,9 +597,11 @@ impl<R: Fn(Input)> Supervisor<R> {
             .engines
             .for_system(title.system)
             .ok_or(StartError::NoEngine(title.system))?;
-        let save_dir = self.paths.save_dir(&title.id);
-        let created = save_dir.clone();
-        blocking::unblock(move || std::fs::create_dir_all(created)).await?;
+        let library = Arc::clone(&self.library);
+        let game = title.id;
+        let save_dir = blocking::unblock(move || library.create_save_dir(&profile, &game))
+            .await?
+            .ok_or(StartError::NoProfile(profile))?;
         let game = self
             .games
             .start(
@@ -563,7 +609,9 @@ impl<R: Fn(Input)> Supervisor<R> {
                     engine,
                     system: title.system,
                     game: title.id,
+                    profile,
                     content: &title.content,
+                    content_dir: title.content_dir.as_deref(),
                     save_dir: &save_dir,
                     picture: self.settings.preferences.picture,
                     vibration: self.settings.preferences.vibration,
@@ -638,7 +686,7 @@ mod tests {
 
     #[test]
     fn play_time_is_recorded_once_and_keeps_its_fractions() -> Result<(), InvalidGameId> {
-        let mut session = Session::new(format!("{:064x}", 1).parse()?, true);
+        let mut session = Session::new(ProfileId::generate(), format!("{:064x}", 1).parse()?, true);
         session.length = Duration::from_millis(1700);
         session.played = session.length;
         session.paused();

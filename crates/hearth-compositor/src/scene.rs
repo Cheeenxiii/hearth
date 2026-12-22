@@ -171,12 +171,22 @@ where
 mod tests {
     use super::*;
 
+    /// The design tokens the shell draws with.
+    const TOKENS: &str = include_str!("../../hearth-design/qml/Tokens.qml");
+
     #[test]
-    fn the_compositor_image_is_bg_base() {
-        let [r, g, b] =
-            [BG_BASE.r(), BG_BASE.g(), BG_BASE.b()].map(|value| (value * 255.0).round() as u8);
-        let token = format!("property color bgBase: \"#{r:02x}{g:02x}{b:02x}\"");
-        assert!(include_str!("../../hearth-design/qml/Tokens.qml").contains(&token));
+    fn the_compositor_image_is_the_design_systems_bg_base() {
+        let channel = |value: f32| (value * 255.0).round() as u8;
+        let token = format!(
+            "readonly property color bgBase: \"#{:02x}{:02x}{:02x}\"",
+            channel(BG_BASE.r()),
+            channel(BG_BASE.g()),
+            channel(BG_BASE.b())
+        );
+        assert!(
+            TOKENS.lines().any(|line| line.trim() == token),
+            "Tokens.qml has no line `{token}`"
+        );
         assert_eq!(BG_BASE.a(), 1.0);
     }
 }

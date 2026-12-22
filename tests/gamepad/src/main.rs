@@ -25,6 +25,9 @@ use crate::controller::Controller;
 use crate::drive::Driver;
 use crate::recording::Recording;
 
+/// Made by systemd in the boot that carried out a factory reset.
+const RESET_COMPLETE: &str = "/run/systemd/factory-reset-complete";
+
 #[derive(Parser)]
 struct Args {
     /// The machine has a controller of its own.
@@ -61,6 +64,12 @@ enum Mode {
     /// Imports the games of the USB drive into the empty console, starts the first one and
     /// plays it.
     Import { recording: PathBuf },
+    /// Goes through the first boot, has the console erase everything from Settings while it
+    /// writes an update, then goes through the first boot of the console made new again.
+    FactoryReset,
+    /// Starts the first game, kills InputPlumber during play, plays on once it is
+    /// back, and goes to home and back.
+    KillInputPlumber { recording: PathBuf },
 }
 
 fn main() -> Result<()> {
@@ -95,12 +104,29 @@ fn main() -> Result<()> {
             driver.replay(&recording)?;
             driver.round_trip()?;
         }
+        Mode::FactoryReset => {
+            let mut driver = Driver::start(handheld)?;
+            if !Path::new(RESET_COMPLETE).exists() {
+                driver.open_reset_dialog()?;
+                driver.write_update()?;
+                driver.erase()?;
+            }
+        }
         Mode::Import { recording } => {
             let recording = read(&recording)?;
             let mut driver = Driver::start_with_drive(handheld)?;
             driver.import_games()?;
             driver.launch_first_game()?;
             driver.replay(&recording)?;
+        }
+        Mode::KillInputPlumber { recording } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start(handheld)?;
+            driver.launch_first_game()?;
+            driver.replay(&recording)?;
+            driver.kill_input_plumber()?;
+            driver.replay(&recording)?;
+            driver.round_trip()?;
         }
     }
     println!("done");

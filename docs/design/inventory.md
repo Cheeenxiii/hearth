@@ -7,7 +7,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | **Power and lifecycle** | | | |
 | Power on to the first screen (firmware's picture or dark, then flat `bgBase`, then the boot scene) | Boot scene | [lifecycle.md](lifecycle.md#boot) | M0 |
 | Boot after an update, boot of the previous version after a failed update | Boot scene, notice | [lifecycle.md](lifecycle.md#boot) | M2 |
-| First boot: language, controller, date and time, display, first games | T4 Stage | [lifecycle.md](lifecycle.md#first-boot) | M8 |
+| First boot: language, controller, date and time, interface size, games | T4 Stage | [lifecycle.md](lifecycle.md#first-boot) | M8 |
 | Sleep (power key, menu, idle timer) and wake | Black, then the place that was there | [lifecycle.md](lifecycle.md#sleep-and-wake) | M1 |
 | Screen dimming and screen off when idle | Dimmed screen | [lifecycle.md](lifecycle.md#idle) | M1 |
 | Power menu (Sleep, Restart, Power off) | T6 Dialog | [lifecycle.md](lifecycle.md#power-menu) | M1 |
@@ -35,9 +35,10 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Game errors: crash, unreadable, display, start failure | Notice | [experience.md](experience.md#notices) | M1 |
 | Notice priority, queueing and while a game runs | Notice | [feedback.md](feedback.md#notice-rules) | M1 |
 | **Content and settings** | | | |
-| Home (12 slots: games then empty slots; past 12 games, the Library tile), library, launch, HOME menu (game, Home, volume, screen, brightness, sleep, power) | T1, T2, T5 | [experience.md](experience.md) | M1, M3 |
+| Home (12 slots: games then empty slots; past 12 games, the Library tile), library, launch, HOME menu (volume, screen, brightness, game, sleep, power) | T1, T2, T5 | [experience.md](experience.md) | M1, M3 |
 | Game options, sort and filter | T5 Panel | [content.md](content.md#game-options) | M1, M3 |
 | Game details | T3 List | [content.md](content.md#game-details) | M3 |
+| Buttons of a game, choice of a button | T3 List, T6 Dialog | [content.md](content.md#buttons-of-a-game) | M3 |
 | Favourites | T5 Panel action | [content.md](content.md#game-options) | M3 |
 | Import from USB: detect, choose, copy, done, rejected files | T4 Stage, notice | [content.md](content.md#import) | M3 |
 | Remove a game | T6 Dialog | [content.md](content.md#remove-a-game) | M3 |

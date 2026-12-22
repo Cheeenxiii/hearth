@@ -21,6 +21,8 @@ Item {
         switch (entry) {
         case Shell.DetailsOption:
             return "info";
+        case Shell.ButtonsOption:
+            return "game-controller";
         case Shell.CloseOption:
             return "x";
         default:
@@ -32,6 +34,9 @@ Item {
         switch (entry) {
         case Shell.DetailsOption:
             return qsTr("Game details");
+        case Shell.ButtonsOption:
+            //: Where the buttons of a game are on the controller.
+            return qsTr("Buttons");
         case Shell.CloseOption:
             return qsTr("Close game");
         default:
@@ -95,14 +100,6 @@ Item {
             metrics: root.metrics
             shell: root.shell
             focusIndex: root.shell.optionFocus
-            // Closing the game stands apart.
-            places: root.shell.optionEntries.map((entry, i) => {
-                const y = i * metrics.rowHeight + (entry === Shell.CloseOption ? metrics.space4 : 0);
-                return {
-                    top: y,
-                    stop: y
-                };
-            })
             endRoom: root.metrics.panelFade + root.metrics.space4
             transform: Nudge {
                 id: nudge
@@ -117,12 +114,14 @@ Item {
                     required property int index
                     required property int modelData
 
+                    // Closing the game stands apart.
+                    gapAbove: modelData === Shell.CloseOption ? root.metrics.space4 : 0
                     y: entries.places[index]?.top ?? 0
                     width: entries.width
                     metrics: root.metrics
                     text: root.label(modelData)
                     icon: root.icon(modelData)
-                    opensPage: modelData === Shell.DetailsOption
+                    opensPage: modelData === Shell.DetailsOption || modelData === Shell.ButtonsOption
                     focused: index === root.shell.optionFocus && root.showsFocus
                 }
             }

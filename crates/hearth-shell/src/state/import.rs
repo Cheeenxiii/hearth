@@ -49,6 +49,14 @@ impl Source {
     fn holds_games(&self) -> bool {
         matches!(&self.scan, Scan::Ended(found) if !found.contents.games.is_empty())
     }
+
+    /// How many of its games are not on the console yet.
+    fn new_games(&self) -> usize {
+        match &self.scan {
+            Scan::Ended(found) => found.contents.new_games().count(),
+            Scan::Running { .. } | Scan::Unreadable => 0,
+        }
+    }
 }
 
 /// The games chosen on a drive.
@@ -69,6 +77,8 @@ pub struct Copying {
     games: Vec<usize>,
     index: usize,
     copied: u64,
+    /// Bytes of `copied` that were there when the import started.
+    kept: u64,
     total: u64,
     started_ms: u64,
     /// The player stopped it: it is about to end.
@@ -78,12 +88,9 @@ pub struct Copying {
 }
 
 impl Copying {
-    /// The title of the game being copied.
-    pub fn title(&self) -> &str {
-        self.games
-            .get(self.index)
-            .and_then(|&game| self.found.contents.games.get(game))
-            .map_or("", Candidate::title)
+    /// The game being copied: its position among those found.
+    pub fn game(&self) -> Option<usize> {
+        self.games.get(self.index).copied()
     }
 
     /// Its position, from 0, among the games of the import.
@@ -113,11 +120,12 @@ impl Copying {
     /// The seconds left at the rate so far; none until it is steady.
     fn remaining_seconds(&self, now_ms: u64) -> Option<u64> {
         let elapsed = now_ms.saturating_sub(self.started_ms);
-        if elapsed < REMAINING_AFTER_MS || self.copied == 0 {
+        let read = self.copied.saturating_sub(self.kept);
+        if elapsed < REMAINING_AFTER_MS || read == 0 {
             return None;
         }
         let left = u128::from(self.total.saturating_sub(self.copied));
-        let ms = left * u128::from(elapsed) / u128::from(self.copied);
+        let ms = left * u128::from(elapsed) / u128::from(read);
         u64::try_from(ms / 1000).ok()
     }
 }
@@ -381,6 +389,11 @@ impl Import {
         self.read().map(|source| &source.drive)
     }
 
+    /// How many games not yet on the console the drives hold.
+    pub fn new_games(&self) -> usize {
+        self.drives.iter().map(Source::new_games).sum()
+    }
+
     /// The files examined so far on the drive being read.
     pub fn files_checked(&self) -> u64 {
         match self.read().map(|source| &source.scan) {
@@ -554,7 +567,7 @@ impl Shell {
 
     /// Whether an import writes to the console's storage: until it ends, the
     /// console offers neither sleep nor power off.
-    pub(super) fn writing(&self) -> bool {
+    pub fn writing(&self) -> bool {
         self.import.copying.is_some()
     }
 
@@ -581,7 +594,6 @@ impl Shell {
 
     pub(super) fn act_import(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         match action {
-            Act::Home => self.open_menu(),
             Act::Back => {
                 if !std::mem::take(&mut self.import.help) {
                     self.leave_import();
@@ -648,6 +660,7 @@ impl Shell {
             games: choice.included.iter().copied().collect(),
             index: 0,
             copied: 0,
+            kept: 0,
             total,
             started_ms: self.now_ms,
             stopping: false,
@@ -780,7 +793,13 @@ impl Shell {
         if waits {
             self.import.step = Some(self.import.reading(id));
         }
-        let shown = self.import.shows(id);
+        // The last step of the first boot shows a button for the games.
+        let offered = self.focused_games_button().is_some()
+            && self
+                .import
+                .source(id)
+                .is_some_and(|source| source.new_games() > 0);
+        let shown = self.import.shows(id) || offered;
         let Some(source) = self.import.source_mut(id) else {
             return;
         };
@@ -815,9 +834,14 @@ impl Shell {
                     copying.index = index;
                 }
             }
-            Report::Progress { copied, total } => {
+            Report::Progress {
+                copied,
+                kept,
+                total,
+            } => {
                 if let Some(copying) = &mut self.import.copying {
                     copying.copied = copied;
+                    copying.kept = kept;
                     copying.total = total;
                 }
             }
