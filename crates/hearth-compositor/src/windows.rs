@@ -6,6 +6,7 @@
 //! client is never shown.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::time::Instant;
 
 use smithay::backend::renderer::element::Id;
@@ -24,7 +25,7 @@ use smithay::wayland::shell::xdg::ToplevelSurface;
 
 use crate::game_protocol;
 use crate::input::{ControllerFocus, InputSource, ShellInput, UiAction, monotonic_ms};
-use crate::layout::{self, Entry, Layer, Placement, Role};
+use crate::layout::{self, Entry, Fit, Layer, Placement, Role};
 use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
 use crate::stage::{DIM_FADE, Foreground, Request, TRANSITION, eased_progress};
@@ -63,6 +64,8 @@ pub struct Toplevel {
     pub id: ToplevelId,
     pub window: Window,
     pub kind: ClientKind,
+    /// Whether the client asked to be fullscreen.
+    pub fullscreen: bool,
     /// The output asked for with `xdg_toplevel.set_fullscreen`.
     pub requested_output: Option<Output>,
     /// A request of the client asks for a configure, even one that changes
@@ -86,6 +89,25 @@ pub struct Toplevel {
 impl Toplevel {
     pub fn surface(&self) -> Option<&WlSurface> {
         self.window.toplevel().map(ToplevelSurface::wl_surface)
+    }
+
+    /// Whether the toplevel is a window of a game that chooses its own size.
+    fn is_windowed_game(&self) -> bool {
+        matches!(self.kind, ClientKind::Game(_)) && !self.fullscreen
+    }
+
+    /// Whether the toplevel's own surface hides everything behind the window.
+    pub fn is_opaque(&self) -> bool {
+        let geometry = self.window.geometry();
+        self.surface()
+            .and_then(|surface| {
+                with_renderer_surface_state(surface, |state| {
+                    state
+                        .opaque_regions()
+                        .is_some_and(|regions| regions.iter().any(|r| r.contains_rect(geometry)))
+                })
+            })
+            .unwrap_or(false)
     }
 
     /// Whether the toplevel is still fading in.
@@ -118,6 +140,7 @@ impl Hearth {
             id,
             window: Window::new_wayland_window(surface),
             kind,
+            fullscreen: false,
             requested_output: None,
             configure_due: Cell::new(false),
             mapped: false,
@@ -143,12 +166,20 @@ impl Hearth {
         self.arrange();
     }
 
-    pub fn request_fullscreen_output(&mut self, surface: &ToplevelSurface, output: Option<Output>) {
+    /// Follows a request of the client to be fullscreen, on `output` if it
+    /// names one, or to be so no more.
+    pub fn request_fullscreen(
+        &mut self,
+        surface: &ToplevelSurface,
+        fullscreen: bool,
+        output: Option<Output>,
+    ) {
         if let Some(toplevel) = self
             .toplevels
             .iter_mut()
             .find(|t| t.window.toplevel() == Some(surface))
         {
+            toplevel.fullscreen = fullscreen;
             toplevel.requested_output = output;
         }
         self.answer_state_request(surface);
@@ -213,10 +244,74 @@ impl Hearth {
     /// Puts the toplevel at `index`, which has just been mapped, above the
     /// toplevels mapped before it.
     fn raise_mapped(&mut self, index: usize) {
-        let mapping = self.next_mapping();
-        let mut toplevel = self.toplevels.remove(index);
-        toplevel.mapping = mapping;
-        self.toplevels.push(toplevel);
+        self.toplevels[index].mapping = self.next_mapping();
+        self.raise(index);
+    }
+
+    /// Puts the toplevel at `index` above all others, and the toplevels that
+    /// belong to it above it.
+    fn raise(&mut self, index: usize) {
+        let ranks: HashMap<ToplevelId, usize> = self
+            .toplevels
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| {
+                let distance = if i == index {
+                    0
+                } else {
+                    self.owners(i).position(|owner| owner == index)? + 1
+                };
+                Some((t.id, distance))
+            })
+            .collect();
+        self.toplevels.sort_by_key(|t| ranks.get(&t.id).copied());
+    }
+
+    /// Follows a change of the parent of a toplevel, which stays above the
+    /// toplevels it belongs to.
+    pub fn parent_changed(&mut self, surface: &ToplevelSurface) {
+        let index = self
+            .toplevels
+            .iter()
+            .position(|t| t.window.toplevel() == Some(surface));
+        if let Some(index) = index
+            && self.owners(index).any(|owner| owner > index)
+        {
+            self.raise(index);
+        }
+        self.arrange();
+    }
+
+    /// The toplevels that toplevel `index` belongs to, nearest first, as its
+    /// client says with `xdg_toplevel.set_parent`. Smithay refuses a circle.
+    fn owners(&self, index: usize) -> impl Iterator<Item = usize> {
+        let owner = |&index: &usize| {
+            let parent = self.toplevels[index].window.toplevel()?.parent()?;
+            self.toplevels
+                .iter()
+                .position(|t| t.surface() == Some(&parent))
+        };
+        std::iter::successors(owner(&index), owner)
+    }
+
+    /// The main window that toplevel `index` is a dialog of: the nearest
+    /// mapped one it belongs to that is no dialog itself. None for a
+    /// fullscreen window and for what is not a game's.
+    pub fn dialog_of(&self, index: usize) -> Option<usize> {
+        if !self.toplevels[index].is_windowed_game() {
+            return None;
+        }
+        self.owners(index)
+            .find(|&owner| self.toplevels[owner].mapped && self.dialog_of(owner).is_none())
+    }
+
+    /// How the picture of toplevel `index` is drawn in `place`.
+    pub fn fit(&self, index: usize, place: Rectangle<i32, Logical>) -> Fit {
+        let size = |index: usize| self.toplevels[index].window.geometry().size;
+        match self.dialog_of(index) {
+            Some(main) => layout::fit_dialog(size(index), size(main), place),
+            None => layout::fit(size(index), place),
+        }
     }
 
     /// Starts the fade-in of the toplevel just mapped, the last one, when it
@@ -474,8 +569,8 @@ impl Hearth {
         let shown = toplevel.placement.filter(|_| {
             toplevel.mapped && (toplevel.kind != ClientKind::Shell || self.shell_bound())
         });
-        for (index, output) in self.layout_outputs().enumerate() {
-            if shown.is_none_or(|p| p.output != index) {
+        for (position, output) in self.layout_outputs().enumerate() {
+            if shown.is_none_or(|p| p.output != position) {
                 output_update(output, None, root);
             }
         }
@@ -484,7 +579,7 @@ impl Hearth {
         {
             // The output, in the coordinates of the root surface.
             let geometry = toplevel.window.geometry();
-            let fit = layout::fit(geometry.size, placement.rect);
+            let fit = self.fit(index, placement.rect);
             let to_surface = 1.0 / fit.scale;
             let region = Rectangle::new(
                 geometry.loc - fit.origin.to_f64().upscale(to_surface).to_i32_round(),
@@ -585,8 +680,13 @@ impl Hearth {
             let configure_due = toplevel.configure_due.take();
             if let Some(surface) = toplevel.window.toplevel() {
                 surface.with_pending_state(|state| {
-                    state.size = size;
-                    state.states.set(xdg_toplevel::State::Fullscreen);
+                    if toplevel.is_windowed_game() {
+                        state.size = None;
+                        state.states.unset(xdg_toplevel::State::Fullscreen);
+                    } else {
+                        state.size = size;
+                        state.states.set(xdg_toplevel::State::Fullscreen);
+                    }
                     if focus == Some(index) {
                         state.states.set(xdg_toplevel::State::Activated);
                     } else {
