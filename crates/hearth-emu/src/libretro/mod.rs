@@ -65,6 +65,9 @@ pub enum PixelFormat {
     Xrgb1555,
     /// 32 bits, `XXXXXXXXRRRRRRRRGGGGGGGGBBBBBBBB` in native order.
     Xrgb8888,
+    /// 32 bits, the bytes R, G, B and an unused one in memory: what a core
+    /// draws with the GPU.
+    Rgbx8888,
     /// 16 bits, `RRRRRGGGGGGBBBBB`.
     Rgb565,
 }
@@ -81,7 +84,7 @@ impl PixelFormat {
 
     pub fn bytes_per_pixel(self) -> usize {
         match self {
-            PixelFormat::Xrgb8888 => 4,
+            PixelFormat::Xrgb8888 | PixelFormat::Rgbx8888 => 4,
             PixelFormat::Xrgb1555 | PixelFormat::Rgb565 => 2,
         }
     }

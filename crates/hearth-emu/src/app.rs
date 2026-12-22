@@ -137,10 +137,11 @@ impl Host {
     }
 }
 
-impl Frontend for Host {
-    fn video_frame(&mut self, frame: Option<Frame<'_>>) {
-        let Some(frame) = frame else { return };
-        match self.screens.upload(&frame) {
+impl Host {
+    /// Records whether the latest frame reached the windows, and logs a new
+    /// error.
+    fn shown(&mut self, result: anyhow::Result<()>) {
+        match result {
             Ok(()) => self.video_error = None,
             Err(error) => {
                 let message = format!("{error:#}");
@@ -150,6 +151,14 @@ impl Frontend for Host {
                 }
             }
         }
+    }
+}
+
+impl Frontend for Host {
+    fn video_frame(&mut self, frame: Option<Frame<'_>>) {
+        let Some(frame) = frame else { return };
+        let uploaded = self.screens.upload(&frame);
+        self.shown(uploaded);
     }
 
     fn audio(&mut self, samples: &[i16]) {
@@ -578,7 +587,18 @@ impl App {
     fn emulate(&mut self) {
         for _ in 0..self.pacing.frames_due(Instant::now()) {
             self.host.move_stylus(self.frame_period);
-            self.core.run(&mut self.host);
+            match self.core.run(&mut self.host) {
+                Ok(Some(frame)) => {
+                    let copied = self.host.screens.copy(&frame);
+                    self.host.shown(copied);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!("the core's rendering context failed: {error:#}");
+                    self.stop(Exit::Gpu);
+                    return;
+                }
+            }
             self.host.frame_passed();
             self.saves.frame(media(&self.core));
             if let Some(timing) = self.host.timing.take() {

@@ -6,9 +6,10 @@ use wayland_client::protocol::wl_callback::WlCallback;
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use super::egl::Gpu;
+use super::layout::Rect;
 use super::split::TOUCH_SCREEN;
 use super::{Cache, Configured, Game, PictureSettings, Screen, Split, Window, WindowError};
-use crate::libretro::{Frame, Geometry, PixelFormat};
+use crate::libretro::{Frame, Geometry, HardwareFrame, PixelFormat};
 use crate::touch::{Mark, Point};
 
 /// The game's picture, and how it is shown.
@@ -113,6 +114,28 @@ impl Screens {
             window.upload(&part)?;
         }
         Ok(())
+    }
+
+    /// Takes a frame the core drew with the GPU, each screen its own part.
+    pub fn copy(&mut self, frame: &HardwareFrame) -> anyhow::Result<()> {
+        let Some(split) = self.split else {
+            let (width, height) = frame.size;
+            let whole = Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            return self
+                .windows
+                .iter_mut()
+                .try_for_each(|window| window.copy(frame, whole));
+        };
+        let regions = split.regions(frame.size)?;
+        self.windows
+            .iter_mut()
+            .zip(regions)
+            .try_for_each(|(window, region)| window.copy(frame, region))
     }
 
     /// Tells that one frame of the game passed.

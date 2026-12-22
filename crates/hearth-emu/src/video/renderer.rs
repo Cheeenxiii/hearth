@@ -15,10 +15,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::fill::Fill;
+use super::hardware::Copier;
 use super::original::{self, Cache, Original, Probe, Settled};
 use super::pass::Image;
 use super::rendering::{Inputs, Kind, Rendering, State};
-use crate::libretro::{Frame, PixelFormat};
+use crate::libretro::{Frame, HardwareFrame, PixelFormat};
 use crate::video::layout::{self, Rect};
 use crate::video::{Picture, PictureSettings, Surround};
 
@@ -69,6 +70,10 @@ pub(super) fn texel_function(format: PixelFormat) -> &'static str {
             // Little-endian `XRGB8888` reaches the texture as B, G, R, X.
             r"uniform sampler2D frame;
 vec3 texel(ivec2 p) { return texelFetch(frame, p, 0).bgr; }"
+        }
+        PixelFormat::Rgbx8888 => {
+            r"uniform sampler2D frame;
+vec3 texel(ivec2 p) { return texelFetch(frame, p, 0).rgb; }"
         }
         PixelFormat::Rgb565 => {
             r"uniform highp usampler2D frame;
@@ -173,6 +178,8 @@ pub struct Renderer {
     vertex_array: glow::VertexArray,
     fill: Fill,
     texture: Option<Texture>,
+    /// For the frames of a core that draws with the GPU.
+    copier: Option<Copier>,
     /// Size of the last frame uploaded, in pixels.
     frame: Option<(u32, u32)>,
 }
@@ -218,6 +225,7 @@ impl Renderer {
                 vertex_array,
                 fill: Fill::new(gl)?,
                 texture: None,
+                copier: None,
                 frame: None,
             })
         }
@@ -241,7 +249,9 @@ impl Renderer {
             i32::try_from(frame.height).context("frame height")?,
         );
         let (internal, layout, kind) = match self.format {
-            PixelFormat::Xrgb8888 => (glow::RGBA8, glow::RGBA, glow::UNSIGNED_BYTE),
+            PixelFormat::Xrgb8888 | PixelFormat::Rgbx8888 => {
+                (glow::RGBA8, glow::RGBA, glow::UNSIGNED_BYTE)
+            }
             PixelFormat::Rgb565 | PixelFormat::Xrgb1555 => {
                 (glow::R16UI, glow::RED_INTEGER, glow::UNSIGNED_SHORT)
             }
@@ -270,6 +280,29 @@ impl Renderer {
             );
         }
         self.frame = Some((frame.width, frame.height));
+        Ok(())
+    }
+
+    /// Copies `region` of `frame`, which the core drew with the GPU, into the
+    /// texture.
+    pub fn copy(
+        &mut self,
+        gl: &Rc<glow::Context>,
+        frame: &HardwareFrame,
+        region: Rect,
+    ) -> anyhow::Result<()> {
+        let Rect { width, height, .. } = region;
+        let texture = match &self.texture {
+            Some(t) if t.width >= width && t.height >= height => t.texture,
+            // SAFETY: the context is current.
+            _ => unsafe { self.allocate(gl, glow::RGBA8, width, height)? },
+        };
+        let copier = match &self.copier {
+            Some(copier) => copier,
+            None => self.copier.insert(Copier::new(gl)?),
+        };
+        copier.copy(frame, region, texture)?;
+        self.frame = Some((width, height));
         Ok(())
     }
 

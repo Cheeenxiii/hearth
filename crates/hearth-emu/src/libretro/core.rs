@@ -232,7 +232,11 @@ impl Core {
     }
 
     pub fn pixel_format(&self) -> PixelFormat {
-        self.library.environment.pixel_format
+        let environment = &self.library.environment;
+        match environment.hardware {
+            Some(_) => PixelFormat::Rgbx8888,
+            None => environment.pixel_format,
+        }
     }
 
     /// The rendering context the core asked for while it loaded, which

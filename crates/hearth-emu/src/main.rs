@@ -38,7 +38,9 @@ use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::touch::{Stylus, TouchScreen};
 use crate::video::layout::Rect;
-use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Presentation, Split, Surround};
+use crate::video::{
+    Cache, CoreContext, Game, Kind, Picture, PictureSettings, Presentation, Split, Surround,
+};
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
@@ -243,6 +245,13 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
             },
         })?;
     tracing::info!(screens = cli.screens.len().max(1), "windows configured");
+    if let Some(request) = core.hardware_request() {
+        let context = CoreContext::new(request.version, (geometry.width, geometry.height))
+            .status(Exit::Gpu.status())?;
+        core.start_hardware(request, Box::new(context))
+            .status(Exit::Gpu.status())?;
+        tracing::info!("the core draws with the GPU");
+    }
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
     tracing::info!("audio thread ready");
     let mut buttons = cli.buttons.clone();
