@@ -41,6 +41,7 @@
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
 #define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
+#define RETRO_ENVIRONMENT_SET_CONTROLLER_INFO 35
 #define RETRO_ENVIRONMENT_SET_GEOMETRY 37
 #define RETRO_PIXEL_FORMAT_RGB565 2
 #define RETRO_MEMORY_SAVE_RAM 0
@@ -91,6 +92,16 @@ struct retro_game_info {
     const void *data;
     size_t size;
     const char *meta;
+};
+
+struct retro_controller_description {
+    const char *desc;
+    unsigned id;
+};
+
+struct retro_controller_info {
+    const struct retro_controller_description *types;
+    unsigned num_types;
 };
 
 struct retro_rumble_interface {
@@ -177,13 +188,23 @@ static void send_picture(void)
     video_refresh(doubled_picture, 2 * WIDTH, 2 * HEIGHT, 2 * WIDTH * sizeof(uint16_t));
 }
 
-void retro_set_environment(retro_environment_t cb) { environment = cb; }
+void retro_set_environment(retro_environment_t cb)
+{
+    static const struct retro_controller_description port_1[] = {{"Controller", 1}};
+    static const struct retro_controller_description port_2[] = {{"Controller", 1}, {"Multitap", 513}};
+    static const struct retro_controller_info ports[] = {{port_1, 1}, {port_2, 2}, {NULL, 0}};
+    environment = cb;
+    environment(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void *)ports);
+}
 void retro_set_video_refresh(retro_video_refresh_t cb) { video_refresh = cb; }
 void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch = cb; }
 void retro_set_input_poll(retro_input_poll_t cb) { input_poll = cb; }
 void retro_set_input_state(retro_input_state_t cb) { (void)cb; }
-void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
+void retro_set_controller_port_device(unsigned port, unsigned device)
+{
+    fprintf(stderr, "port %u has device %u\n", port + 1, device);
+}
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 void retro_init(void) {}

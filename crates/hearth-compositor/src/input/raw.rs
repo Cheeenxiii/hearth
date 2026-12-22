@@ -163,8 +163,9 @@ impl State {
         match id {
             0x130 => button(Button::South),
             0x131 => button(Button::East),
-            0x133 => button(Button::North),
-            0x134 => button(Button::West),
+            // InputPlumber names these two by the Xbox marks, X then Y.
+            0x133 => button(Button::West),
+            0x134 => button(Button::North),
             0x136 => button(Button::L1),
             0x137 => button(Button::R1),
             0x13a => button(Button::Select),

@@ -156,7 +156,7 @@ jobs:
             out/mkosi/packages
             out/mkosi/databases
             out/mkosi/build
-          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'cores/**', 'xtask/src/cores/**') }}
+          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs') }}
           restore-keys: mkosi-${{ env.snapshot }}-
 
       # Cargo rebuilds what is newer than its output. A cache that main saved

@@ -133,11 +133,24 @@ impl Session {
 
     /// Starts the game host as its unit would.
     pub fn start_game(&self, launch: &Launch<'_>) -> anyhow::Result<Game> {
+        self.start_game_with(launch, &[])
+    }
+
+    /// Starts the game host on a game of several files: `companions`, by
+    /// name, are put beside the game file, which refers to them.
+    pub fn start_game_with(
+        &self,
+        launch: &Launch<'_>,
+        companions: &[(&str, &[u8])],
+    ) -> anyhow::Result<Game> {
         let dir = tempfile::Builder::new()
             .prefix("unit")
             .tempdir_in(self.dir.path())?;
         let game = dir.path().join(launch.file_name);
         fs::write(&game, launch.content)?;
+        for (name, content) in companions {
+            fs::write(dir.path().join(name), content)?;
+        }
         let runtime = dir.path().join("run");
         fs::create_dir(&runtime)?;
         let instance_id = dir

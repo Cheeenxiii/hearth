@@ -10,7 +10,7 @@ Shared by templates 1 to 4.
 
 | Region | Geometry | Content |
 |---|---|---|
-| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List); on T4 Stage, and on a T6 Dialog over it, the controllers; nothing on T1 Shelf. Right, left to right: Wi-Fi (only while connected, and only once a network feature exists, [ADR 0020](../adr/0020-offline-first-and-player-engines.md)), battery (hidden without one) and time. Nothing else; no date. |
+| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List); on T4 Stage, and on a T6 Dialog over it, the controllers; nothing on T1 Shelf. Right, left to right: Wi-Fi (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), battery (hidden without one) and time. Nothing else; no date. |
 | Content | between the status bar and the hint bar | The template's regions |
 | Hint bar | right-aligned at `marginX`, `marginBottom` from the bottom | At most three hints, primary action rightmost |
 
@@ -43,7 +43,7 @@ One full-screen moment sits outside the frame because nothing else is on screen:
 - One template per screen; a screen never mixes two.
 - A template's regions are filled with the components of [design-system.md](design-system.md#components) only.
 - Centred elements are exactly the boot scene, the failure screen, the T1 system row and the jump letter; everything else is start-aligned (right-aligned in right-to-left languages). Dialogs sit at the centre of the area that an open panel does not cover: the centre of the output with no panel open, x = (`overlayPanelWidth` + W) / 2 over a left panel (game options, sort and filter), x = (W − `overlayPanelWidth`) / 2 over the HOME menu. Where the area beside a panel is narrower than `dialogWidth` + 2 × `space4`, the dialog is centred on the output, over the panel. Notices sit at the top right of the output. Both have start-aligned text.
-- A greyed row or button ([Unavailable elements](navigation.md#within-a-screen)) has its label in `textDisabled` and a line in label type, `textSecondary`, that says why: beneath a button, at the value's place in a row. A choice held by a pending power request has no such line ([Power requests](navigation.md#system-events)).
+- A greyed row or button ([Unavailable elements](navigation.md#within-a-screen)) has its label in `textDisabled` and a line in label type, `textSecondary`, that says why: beneath a button, at the value's place in a row. A greyed row whose value still matters (Date and Time while the network sets the clock) keeps it, in `textDisabled`, and its reason is the description. A choice held by a pending power request has no such line ([Power requests](navigation.md#system-events)).
 - Which layer shows focus is decided in [navigation.md](navigation.md#layers).
 - Lists, grids and shelves never wrap focus; edges are the template's edges.
 - The QML module implements each template as one component (`ShelfTemplate`, `GridTemplate`, `ListTemplate`, `StageTemplate`, `PanelTemplate`, `DialogTemplate`, `CompanionTemplate`, `TextEntryTemplate`) whose regions are properties the screen fills; templates hold geometry only, no logic.

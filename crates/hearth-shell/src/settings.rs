@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use hearth_games::{Picture, PictureSettings, Surround};
+use hearth_games::{ButtonLayout, Picture, PictureSettings, Surround};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
@@ -32,6 +32,7 @@ pub struct Preferences {
     pub screen_off: ScreenOff,
     pub sleep_after: SleepAfter,
     pub picture: PictureSettings,
+    pub buttons_in_games: ButtonLayout,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
     /// Whether the interface fades where it would move.
@@ -48,6 +49,7 @@ impl Default for Preferences {
             screen_off: ScreenOff::FiveMinutes,
             sleep_after: SleepAfter::ThirtyMinutes,
             picture: PictureSettings::default(),
+            buttons_in_games: ButtonLayout::default(),
             vibration: true,
             reduced_motion: false,
             keyboard: None,
@@ -65,6 +67,7 @@ struct Stored {
     picture: Picture,
     around_the_picture: Surround,
     fill_the_screen: bool,
+    buttons_in_games: ButtonLayout,
     vibration: bool,
     reduced_motion: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -136,6 +139,7 @@ impl Settings {
                 surround: reader.take("around-the-picture", default.picture.surround),
                 fill_screen: reader.take("fill-the-screen", default.picture.fill_screen),
             },
+            buttons_in_games: reader.take("buttons-in-games", default.buttons_in_games),
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
             keyboard: reader.take("keyboard", default.keyboard),
@@ -160,6 +164,7 @@ impl Settings {
             screen_off,
             sleep_after,
             picture,
+            buttons_in_games,
             vibration,
             reduced_motion,
             keyboard,
@@ -171,6 +176,7 @@ impl Settings {
             picture: picture.picture,
             around_the_picture: picture.surround,
             fill_the_screen: picture.fill_screen,
+            buttons_in_games,
             vibration,
             reduced_motion,
             keyboard,
@@ -300,6 +306,7 @@ mod tests {
                 surround: Surround::Blurred,
                 fill_screen: true,
             },
+            buttons_in_games: ButtonLayout::Matching,
             vibration: false,
             reduced_motion: true,
             keyboard: Some(Arrangement::Qwertz),
@@ -339,6 +346,7 @@ sleep-after = "never"
 picture = "a picture of a newer version"
 around-the-picture = "blurred"
 fill-the-screen = true
+buttons-in-games = "matching"
 vibration = false
 reduced-motion = true
 keyboard = "azerty"
@@ -368,6 +376,7 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
                     surround: Surround::Blurred,
                     fill_screen: true,
                 },
+                buttons_in_games: ButtonLayout::Matching,
                 vibration: false,
                 reduced_motion: true,
                 keyboard: Some(Arrangement::Azerty),

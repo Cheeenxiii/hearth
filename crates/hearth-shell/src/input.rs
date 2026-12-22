@@ -8,7 +8,7 @@
 use crate::state::text_entry::{self, Edit};
 use crate::state::{Action, Input};
 
-pub use crate::bridge::input::{DisplayInfo, Key, ShellAction, SystemKey};
+pub use crate::bridge::input::{DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 
 /// The shell's action for a compositor action; `None` for the one the shell
 /// does not use yet, and for values the protocol does not define.

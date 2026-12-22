@@ -26,7 +26,7 @@ pub struct Args {
 enum Command {
     /// Check every recipe and engine manifest.
     Check,
-    /// Fetch, build and install the cores.
+    /// Install the cores, fetching and building those not built yet.
     Build(build::Args),
 }
 
@@ -56,15 +56,21 @@ pub fn run(args: &Args) -> Result<()> {
     }
 }
 
-/// A core: its directory under `cores/`, its recipe, its patches and its
-/// engine manifest.
+/// A core: its directory under `cores/`, its recipe, its patches, its engine
+/// manifest and its list of multitap games.
 struct Core {
     name: String,
     recipe: Recipe,
     /// The files of `patches/`, in the order they are applied to the source.
     patches: Vec<PathBuf>,
+    /// The files of `licenses/`: licence texts that the source leaves out.
+    licenses: Vec<PathBuf>,
+    /// Text of `recipe.toml`.
+    recipe_text: String,
     /// Path and text of `engine.toml`.
     engine: (PathBuf, String),
+    /// `multitaps.toml`, for the game host's `--multitaps`.
+    multitaps: Option<PathBuf>,
 }
 
 impl Core {
@@ -90,34 +96,47 @@ impl Core {
     fn load(dir: &Path, name: &str) -> Result<Self> {
         let directory = dir.join(name);
         let recipe_path = directory.join("recipe.toml");
-        let recipe = fs::read_to_string(&recipe_path)
+        let recipe_text = fs::read_to_string(&recipe_path)
             .with_context(|| format!("failed to read {}", recipe_path.display()))?;
-        let recipe = Recipe::parse(&recipe).with_context(|| recipe_path.display().to_string())?;
+        let recipe =
+            Recipe::parse(&recipe_text).with_context(|| recipe_path.display().to_string())?;
         let engine_path = directory.join("engine.toml");
         let engine = fs::read_to_string(&engine_path)
             .with_context(|| format!("failed to read {}", engine_path.display()))?;
-        check_engine(name, &recipe, &engine).with_context(|| engine_path.display().to_string())?;
+        let multitaps = Some(directory.join("multitaps.toml")).filter(|path| path.exists());
+        check_engine(name, &recipe, &engine, multitaps.is_some())
+            .with_context(|| engine_path.display().to_string())?;
         Ok(Self {
             name: name.to_owned(),
             recipe,
             patches: patches(&directory.join("patches"))?,
+            licenses: files(&directory.join("licenses"))?,
+            recipe_text,
             engine: (engine_path, engine),
+            multitaps,
         })
     }
 }
 
-/// The patches of `dir`, sorted by name; none when it does not exist.
-fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
+/// The files of `dir`, sorted by name; none when it does not exist.
+fn files(dir: &Path) -> Result<Vec<PathBuf>> {
     if !dir.exists() {
         return Ok(Vec::new());
     }
-    let mut patches = fs::read_dir(dir)
+    let mut files = fs::read_dir(dir)
         .and_then(|entries| {
             entries
                 .map(|entry| Ok(entry?.path()))
                 .collect::<Result<Vec<_>, _>>()
         })
         .with_context(|| format!("failed to read {}", dir.display()))?;
+    files.sort();
+    Ok(files)
+}
+
+/// The patches of `dir`, sorted by name; none when it does not exist.
+fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
+    let patches = files(dir)?;
     for path in &patches {
         ensure!(
             path.extension()
@@ -126,13 +145,13 @@ fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
             path.display()
         );
     }
-    patches.sort();
     Ok(patches)
 }
 
 /// Checks that the engine manifest of core `name` parses as the shell reads
-/// it, runs the recipe's systems and loads the core the recipe builds.
-fn check_engine(name: &str, recipe: &Recipe, manifest: &str) -> Result<()> {
+/// it, runs the recipe's systems, places the buttons of each, loads the core the
+/// recipe builds, and names the core's list of multitap games if it has one.
+fn check_engine(name: &str, recipe: &Recipe, manifest: &str, multitaps: bool) -> Result<()> {
     let engine = Engine::parse(name, manifest)?;
     let mut expected: Vec<SystemId> = recipe.systems.clone();
     let mut actual: Vec<SystemId> = engine.systems().to_vec();
@@ -142,16 +161,30 @@ fn check_engine(name: &str, recipe: &Recipe, manifest: &str) -> Result<()> {
         expected == actual,
         "the manifest runs systems {actual:?}, the recipe {expected:?}"
     );
+    for &system in engine.systems() {
+        ensure!(
+            engine.buttons(system).is_some(),
+            "no `[buttons.{system}]` places the buttons of the system"
+        );
+    }
     let library = format!("{LIBRARY_DIR}/{name}_libretro.so");
     let cores = engine.flag_values("--core");
     if cores != [library.as_str()] {
         bail!("`--core` must be {library} once, not {cores:?}");
     }
+    let expected = multitaps.then(|| format!("{MULTITAPS_DIR}/{name}.toml"));
+    let actual = engine.flag_values("--multitaps");
+    ensure!(
+        actual == Vec::from_iter(expected.as_deref()),
+        "`--multitaps` must be {expected:?}, not {actual:?}"
+    );
     Ok(())
 }
 
 /// Where the image installs the cores.
 const LIBRARY_DIR: &str = "/usr/lib/libretro";
+/// Where the image installs their lists of multitap games.
+const MULTITAPS_DIR: &str = "/usr/share/hearth/multitaps";
 
 #[cfg(test)]
 mod tests {

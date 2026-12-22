@@ -38,11 +38,11 @@ reuse lint
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked   # levels 1 and 2
-cargo clippy -p hearth-emu --test cores --locked -- -D warnings   # `--all-targets` skips it
-HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   # CI only
+cargo clippy -p hearth-emu --test cores --test cores-ps1 --locked -- -D warnings   # `--all-targets` skips it
+HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --test cores-ps1 --locked   # CI only
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
-cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
+cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed
 cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
 cargo xtask text-entry   # the on-screen keyboard under the headless compositor, typed on and timed

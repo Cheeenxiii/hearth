@@ -1,0 +1,34 @@
+From 9aab05cd04e9b044d1f827a64b2739d40ef8147f Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:41:38 +0000
+Subject: [PATCH] Keep a multitap's pads when the configuration is read again
+
+A port that already had the multitap it is given freed the pads on it and
+went on using them.
+---
+ io.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/io.c b/io.c
+index c9ad7ac..5f9f1c0 100644
+--- a/io.c
++++ b/io.c
+@@ -340,16 +340,16 @@ void process_device(char * device_type, io_port * port)
+ 				port->device.multitap.ready_cycle = CYCLE_NEVER;
+ 				port->input[0] = 0x13;
+ 			}
+-			old_ports = NULL;
+ 		}
++		old_ports = NULL;
+ 	} else if(!strcmp(device_type, "ea_multitap_port_a")) {
+ 		if (port->device_type != IO_EA_MULTI_A) {
+ 			port->device_type = IO_EA_MULTI_A;
+ 			port->device.multitap.ports = old_ports ? old_ports : calloc(4, sizeof(io_port));
+ 			port->device.multitap.tap_num = 1;
+ 			port->device.multitap.cur_port = EA_PASSTHRU_MODE;
+-			old_ports = NULL;
+ 		}
++		old_ports = NULL;
+ 	} else if(!strcmp(device_type, "ea_multitap_port_b")) {
+ 		port->device_type = IO_EA_MULTI_B;
+ 		port->device.multitap.ports = NULL;

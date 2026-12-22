@@ -1,4 +1,4 @@
-#include "hearth-shell/cpp/wall_clock.h"
+#include "hearth-shell/wall_clock.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QLocale>
@@ -133,6 +133,11 @@ QString WallClock::day(qint64 moment, qint64 today) const
     }
     const bool thisYear = date.year() == QDate::fromJulianDay(today).year();
     return formatted((thisYear ? m_formats->dayMonth : m_formats->dayMonthYear).get(), at);
+}
+
+QString WallClock::timeOf(qint64 moment) const
+{
+    return formatted(m_formats->time.get(), static_cast<UDate>(moment));
 }
 
 void WallClock::read()

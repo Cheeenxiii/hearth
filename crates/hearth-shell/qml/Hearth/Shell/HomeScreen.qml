@@ -2,20 +2,21 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The home window of the primary output: the recent row, the library or
-// Settings, and the dialogs over them. A launch stays on home: the
-// chosen tile keeps its place.
+// The home window of the primary output: the recent row, the library,
+// Settings or the details of a game, and the panel and dialogs over them. A
+// launch stays on home: the chosen tile keeps its place.
 Rectangle {
     id: root
 
     required property ShellController shell
     readonly property bool takesFocus: (shell.screen === Shell.Home || shell.screen === Shell.SettingsScreen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.detailsOpen
+    readonly property bool libraryOpen: shell.libraryOpen && !shell.detailsOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: !shell.textEntry.open && !covered
-    // Whether the HOME menu, a dialog or the power menu is over the screen.
-    readonly property bool covered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0
+    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
+    // Whether a dialog or the HOME menu is over what the window shows.
+    readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0
 
     // The primary hint on a game.
     function playHint(game) {
@@ -57,9 +58,9 @@ Rectangle {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        active: root.takesFocus && root.shell.libraryOpen
+        active: root.takesFocus && root.libraryOpen
         showsFocus: root.showsFocus
-        opacity: root.shell.libraryOpen ? 1 : 0
+        opacity: root.libraryOpen ? 1 : 0
         visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
@@ -89,6 +90,24 @@ Rectangle {
         }
     }
 
+    GameDetails {
+        id: details
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.detailsOpen && !root.layered && !root.shell.textEntry.open
+        opacity: root.shell.detailsOpen ? 1 : 0
+        visible: opacity > 0 && !textEntry.covers
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
     StatusBar {
         metrics: metrics
         trailingHidden: root.shell.notices.length > 0
@@ -97,12 +116,16 @@ Rectangle {
             visible: !root.recentOpen
             metrics: metrics
             textStyle: UiText.Title
-            text: root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library")
+            text: {
+                if (root.shell.detailsOpen)
+                    return qsTr("Game details");
+                return root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library");
+            }
         }
 
         UiText {
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.shell.libraryOpen
+            visible: root.libraryOpen
             metrics: metrics
             textStyle: UiText.Label
             color: Tokens.textTertiary
@@ -131,7 +154,7 @@ Rectangle {
     }
 
     HintBar {
-        visible: root.takesFocus
+        visible: root.takesFocus || details.active
         anchors.right: parent.right
         anchors.rightMargin: metrics.marginX
         metrics: metrics
@@ -145,18 +168,33 @@ Rectangle {
                 button: HintBar.Back,
                 label: qsTr("Back")
             };
+            const options = {
+                button: HintBar.Menu,
+                //: What a button does: opens the options of the focused game.
+                label: qsTr("Options")
+            };
+            if (root.shell.detailsOpen)
+                return [back];
             if (root.shell.settingsOpen)
                 return settings.hints;
             if (root.shell.libraryOpen) {
                 const game = root.shell.libraryFocus < root.shell.rowCount() ? root.shell.libraryFocus : -1;
-                return game < 0 ? [back] : [back, root.playHint(game)];
+                return game < 0 ? [back] : [options, back, root.playHint(game)];
             }
             if (recent.inSystemRow)
                 return [back, open];
             if (recent.focusedGame >= 0)
-                return [root.playHint(recent.focusedGame)];
+                return [options, root.playHint(recent.focusedGame)];
             return recent.libraryFocused ? [open] : [];
         }
+    }
+
+    GameOptions {
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        open: root.shell.optionsOpen && !root.shell.detailsOpen
+        showsFocus: !root.layered && !root.shell.textEntry.open
     }
 
     TextEntryScreen {
@@ -165,7 +203,7 @@ Rectangle {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        active: !root.covered
+        active: !root.layered
     }
 
     ConfirmDialog {
@@ -175,6 +213,19 @@ Rectangle {
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
+        panelWidth: root.shell.optionsOpen ? metrics.overlayPanelWidth : 0
+        panelAtLeft: true
+    }
+
+    ConfirmDialog {
+        shell: root.shell
+        metrics: metrics
+        kind: Shell.CloseDialog
+        dialog: root.shell.homeDialog
+        focusIndex: root.shell.homeDialogFocus
+        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
+        panelWidth: metrics.overlayPanelWidth
+        panelAtLeft: true
     }
 
     PowerMenu {

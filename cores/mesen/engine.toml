@@ -19,3 +19,9 @@ exec = [
 [saves.nes]
 media = ["battery-ram", "command-chip"]
 resume_points = false
+
+[buttons.nes.original]
+a = "east"
+b = "south"
+select = "select"
+start = "start"

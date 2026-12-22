@@ -1,0 +1,25 @@
+From 611ccf11207d9403d936d84d9422adcee0b38945 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:58:01 +0000
+Subject: [PATCH] Select the first pad through port 1 of an EA 4-Way Play that
+ passes through
+
+Port 1 reads pad 1 in that mode, but its TH line went to pad 2, so a game
+that reads two pads as usual saw buttons held on the first.
+---
+ io.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/io.c b/io.c
+index 5f9f1c0..fa43203 100644
+--- a/io.c
++++ b/io.c
+@@ -1460,7 +1460,7 @@ void io_data_write(io_port * port, uint8_t value, uint32_t current_cycle)
+ 		break;
+ 	case IO_EA_MULTI_A:
+ 		if ((output & TH) != (old_output & TH)) {
+-			uint8_t port_num = port->device.multitap.cur_port == EA_PASSTHRU_MODE ? 1 : port->device.multitap.cur_port;
++			uint8_t port_num = port->device.multitap.cur_port == EA_PASSTHRU_MODE ? 0 : port->device.multitap.cur_port;
+ 			if (port_num < 4) {
+ 				io_data_write(port->device.multitap.ports + port_num, output & 0x40, current_cycle);
+ 			}
