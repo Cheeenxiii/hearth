@@ -25,6 +25,8 @@ Item {
     readonly property real systemRowTop: height - metrics.systemRowBottom - metrics.systemButton
     readonly property real rowTop: systemRowTop - metrics.homeRowGap - metrics.homeTile
     readonly property real step: metrics.homeTile + metrics.homeTileGap
+    // Whether every cover is loaded, or cannot be.
+    readonly property bool ready: loadingCovers === 0
     // Tiles that fit whole between the margins.
     readonly property int fit: Math.max(1, Math.floor((width - 2 * metrics.marginX + metrics.homeTileGap) / step))
     // The tile at `marginX`. The row scrolls by whole tiles, so a tile
@@ -32,6 +34,7 @@ Item {
     // edge of the tile beyond on each side the row can scroll to.
     property int first: 0
     property real scroll: first * step
+    property int loadingCovers: 0
 
     // Scrolls as little as keeps the focused tile between the margins.
     function followFocus() {
@@ -106,6 +109,7 @@ Item {
                     paused: slot.game >= 0 && slot.game === root.shell.suspendedGame
                     spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
                     focused: slot.focused
+                    onLoadingChanged: root.loadingCovers += loading ? 1 : -1
                 }
 
                 LibraryTile {

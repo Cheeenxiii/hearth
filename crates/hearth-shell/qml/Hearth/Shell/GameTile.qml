@@ -18,6 +18,8 @@ Rectangle {
     property bool spinner: false
     property bool showsTitle: true
     property int titleStyle: UiText.Heading
+    // Whether the cover is on its way.
+    readonly property bool loading: art.status === Image.Loading
 
     radius: metrics.radiusLarge
     color: Qt.hsla(hue / 360, Tokens.keySaturation, Tokens.keyLightness, 1)

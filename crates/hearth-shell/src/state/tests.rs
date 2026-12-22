@@ -13,6 +13,16 @@ const COLUMNS: usize = 6;
 
 type TestResult = Result<(), InvalidGameId>;
 
+/// A shell whose first screen is ready, past the time when the first A is
+/// swallowed.
+pub(crate) fn opened(library: Library, settings: Settings) -> Shell {
+    let mut shell = Shell::new(settings);
+    shell.handle(0, Input::LibraryOpened(library));
+    shell.handle(0, Input::ScreenReady);
+    shell.accept_from_ms = None;
+    shell
+}
+
 /// A shell, its clock, and what the supervisor knows of the game's
 /// session.
 struct Console {
@@ -30,7 +40,7 @@ struct Console {
 impl Console {
     fn new(len: usize) -> Result<Self, InvalidGameId> {
         let mut console = Self {
-            shell: Shell::new(library(len)?, Settings::default()),
+            shell: opened(library(len)?, Settings::default()),
             now: 0,
             shown: None,
             sessions: 0,
@@ -272,7 +282,7 @@ fn a_game_added_last_comes_before_older_games_never_played() -> TestResult {
             ..game(index)?
         })
     };
-    let shell = Shell::new(
+    let shell = opened(
         Library::new(vec![played(0, 50)?, added(1, 60)?, added(2, 10)?]),
         Settings::default(),
     );
@@ -1932,7 +1942,7 @@ fn a_held_direction_stops_when_focus_leaves_the_shell() -> TestResult {
 
 #[test]
 fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     assert_eq!(
         shell.handle(
             100,
@@ -1974,7 +1984,7 @@ fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
 
 #[test]
 fn a_restarted_shell_watches_a_running_game_in_front() -> TestResult {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(0, Input::GameMapped(UNIT.into()));
     assert_eq!(shell.handle(0, Input::Foreground(Some(UNIT.into()))), []);
     assert_eq!(
@@ -1995,7 +2005,7 @@ fn a_restarted_shell_watches_a_running_game_in_front() -> TestResult {
 
 #[test]
 fn a_restarted_shell_maps_the_menu_over_a_paused_game_in_front() -> TestResult {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(
         0,
         Input::Recovered(Some(RecoveredGame {
@@ -2020,7 +2030,7 @@ fn a_restarted_shell_keeps_a_game_suspended_behind_home() -> TestResult {
         (true, vec![Effect::GameShown]),
         (false, vec![Effect::GameShown, Effect::PauseGame]),
     ] {
-        let mut shell = Shell::new(library(10)?, Settings::default());
+        let mut shell = opened(library(10)?, Settings::default());
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(None));
         assert_eq!(
@@ -2054,7 +2064,7 @@ fn the_grid_follows_the_columns_the_view_lays_out() -> TestResult {
 
 #[test]
 fn no_game_starts_before_the_recovered_one_is_adopted() -> TestResult {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(
         0,
         Input::Recovered(Some(RecoveredGame {
@@ -2080,7 +2090,7 @@ fn a_recovered_game_that_ends_before_adoption_is_forgotten() -> TestResult {
         (Input::GameExited(Exit::Normal), None),
         (Input::GameLost, Some(UNIT.to_owned())),
     ] {
-        let mut shell = Shell::new(library(10)?, Settings::default());
+        let mut shell = opened(library(10)?, Settings::default());
         shell.handle(
             0,
             Input::Recovered(Some(RecoveredGame {
@@ -2144,7 +2154,7 @@ fn an_entry_that_comes_back_does_not_take_the_focus_of_the_menu() -> TestResult 
 
 #[test]
 fn games_start_only_once_recovery_is_done() -> TestResult {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Pressed(Action::Right));
     assert_eq!(shell.home().recent_focus, 1, "home answers at once");
@@ -2468,7 +2478,7 @@ fn a_resume_cancelled_before_the_game_is_in_front_has_no_milestone() -> TestResu
 #[test]
 fn an_adopted_game_is_neither_launched_nor_resumed() -> TestResult {
     let mut console = Console {
-        shell: Shell::new(library(10)?, Settings::default()),
+        shell: opened(library(10)?, Settings::default()),
         now: 0,
         shown: None,
         sessions: 0,
@@ -2960,8 +2970,8 @@ fn a_shutdown_stops_the_game_before_it_lets_the_system_go_on() -> TestResult {
         [Effect::PauseGame, Effect::ShowHome]
     );
     assert_eq!(console.screen(), &Screen::ShuttingDown);
-    let hidden = console.input(Input::Foreground(None));
-    assert_eq!(hidden, [Effect::StopGame, Effect::ReleaseInhibitor]);
+    assert_eq!(console.input(Input::Foreground(None)), [Effect::StopGame]);
+    assert_eq!(console.input(Input::SceneShown), [Effect::ReleaseInhibitor]);
     console.exit(Exit::Normal, UNIT);
     assert_eq!(console.screen(), &Screen::ShuttingDown);
     assert_eq!(console.press(Action::Guide), []);
@@ -3018,6 +3028,7 @@ fn shut_down(console: &mut Console) -> Vec<Effect> {
         assert!(!effects.contains(&Effect::ReleaseInhibitor));
         effects.extend(console.input(Input::Foreground(None)));
     }
+    effects.extend(console.input(Input::SceneShown));
     effects
 }
 
@@ -3064,11 +3075,7 @@ fn a_shutdown_does_not_stop_a_closing_game_twice() -> TestResult {
     );
     assert_eq!(
         console.input(Input::Foreground(None)),
-        [
-            Effect::StopGame,
-            Effect::ReleaseInhibitor,
-            Effect::UnmapMenu
-        ]
+        [Effect::StopGame, Effect::UnmapMenu]
     );
     Ok(())
 }
@@ -3083,8 +3090,8 @@ fn a_shutdown_stops_the_game_under_the_menu() -> TestResult {
         [
             Effect::ShowHome,
             Effect::StopGame,
-            Effect::ReleaseInhibitor,
-            Effect::UnmapMenu
+            Effect::UnmapMenu,
+            Effect::ReleaseInhibitor
         ]
     );
     Ok(())
@@ -3108,7 +3115,7 @@ fn a_shutdown_stops_a_game_whose_picture_went() -> TestResult {
     console.input(Input::GameGone(UNIT.into()));
     assert_eq!(
         console.input(Input::Foreground(None)),
-        [Effect::StopGame, Effect::ReleaseInhibitor],
+        [Effect::StopGame],
         "it went before home showed"
     );
     Ok(())
@@ -3134,14 +3141,8 @@ fn a_shutdown_from_sleep_wakes_first_and_a_late_wake_does_nothing() -> TestResul
     let mut console = Console::new(3)?;
     console.input(Input::GoingToSleep);
     let effects = console.input(Input::ShuttingDown);
-    assert_eq!(
-        effects,
-        [
-            Effect::TakeInhibitor,
-            Effect::ReadConsole,
-            Effect::ReleaseInhibitor
-        ]
-    );
+    assert_eq!(effects, [Effect::TakeInhibitor, Effect::ReadConsole]);
+    assert_eq!(console.input(Input::SceneShown), [Effect::ReleaseInhibitor]);
     assert_eq!(console.input(Input::Woke), []);
     assert_eq!(console.screen(), &Screen::ShuttingDown);
     Ok(())
@@ -3157,10 +3158,11 @@ fn recovered(paused: bool) -> Input {
 
 #[test]
 fn a_shutdown_waits_to_know_the_game_a_previous_shell_left() -> TestResult {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(0, Input::GameMapped(UNIT.into()));
     shell.handle(0, Input::Foreground(Some(UNIT.into())));
     assert_eq!(shell.handle(0, Input::ShuttingDown), [Effect::ShowHome]);
+    assert_eq!(shell.handle(0, Input::SceneShown), []);
     assert_eq!(
         shell.handle(0, Input::Foreground(None)),
         [Effect::Milestone(Milestone::HomeShown)]
@@ -3176,9 +3178,10 @@ fn a_shutdown_waits_to_know_the_game_a_previous_shell_left() -> TestResult {
     );
     assert_eq!(shell.screen(), &Screen::ShuttingDown);
 
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(0, Input::Foreground(None));
     assert_eq!(shell.handle(0, Input::ShuttingDown), []);
+    assert_eq!(shell.handle(0, Input::SceneShown), []);
     assert_eq!(
         shell.handle(0, recovered(false)),
         [Effect::StopGame, Effect::ReleaseInhibitor],
@@ -3190,7 +3193,7 @@ fn a_shutdown_waits_to_know_the_game_a_previous_shell_left() -> TestResult {
 
 #[test]
 fn a_game_found_while_asleep_pauses_first_and_shows_paused_on_waking() -> TestResult {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(0, Input::GameMapped(UNIT.into()));
     shell.handle(0, Input::Foreground(Some(UNIT.into())));
     assert_eq!(shell.handle(0, Input::GoingToSleep), []);
@@ -3262,6 +3265,169 @@ fn a_menu_that_loses_its_focused_entry_with_the_game_shows_afresh() -> TestResul
 }
 
 #[test]
+fn a_shutdown_waits_for_the_boot_scene_a_bounded_time() -> TestResult {
+    let mut console = Console::new(3)?;
+    assert_eq!(console.input(Input::ShuttingDown), []);
+    assert_eq!(console.wait(SCENE_WAIT_MS - 1), []);
+    assert_eq!(console.wait(1), [Effect::ReleaseInhibitor]);
+    assert_eq!(console.input(Input::SceneShown), []);
+    assert_eq!(console.shell.next_deadline_ms(), None);
+
+    let mut console = Console::new(3)?;
+    console.input(Input::ShuttingDown);
+    console.input(Input::ShutdownCancelled);
+    assert_eq!(console.wait(SCENE_WAIT_MS), [], "it was given up");
+    Ok(())
+}
+
+#[test]
+fn nothing_acts_on_the_boot_scene_nor_after_it() -> TestResult {
+    let mut shell = Shell::new(Settings::default());
+    let every = [
+        Action::Accept,
+        Action::Back,
+        Action::Guide,
+        Action::Quick,
+        Action::Down,
+    ];
+    for action in every {
+        assert_eq!(shell.handle(0, Input::Pressed(action)), []);
+    }
+    for pressed in [true, false] {
+        assert_eq!(shell.handle(0, Input::PowerKey { pressed }), []);
+    }
+    assert_eq!(shell.next_deadline_ms(), None, "nothing repeats");
+    assert_eq!(shell.screen(), &Screen::Starting);
+
+    assert_eq!(
+        shell.handle(0, Input::LibraryOpened(library(3)?)),
+        [Effect::LoadScreens]
+    );
+    assert_eq!(shell.handle(0, Input::Pressed(Action::Quick)), []);
+    assert_eq!(shell.handle(0, Input::ScreenReady), []);
+    for action in every {
+        assert_eq!(shell.handle(0, Input::Released(action)), []);
+    }
+    assert_eq!(shell.screen(), &home());
+    assert_eq!(shell.home().recent_focus, 0);
+    Ok(())
+}
+
+#[test]
+fn home_counts_as_shown_once_it_is_ready() -> TestResult {
+    let shown = [Effect::Milestone(Milestone::HomeShown)];
+    let mut shell = Shell::new(Settings::default());
+    assert_eq!(shell.handle(0, Input::Foreground(None)), []);
+    shell.handle(0, Input::LibraryOpened(library(3)?));
+    assert_eq!(shell.handle(0, Input::ScreenReady), shown);
+
+    let mut shell = Shell::new(Settings::default());
+    shell.handle(0, Input::LibraryOpened(library(3)?));
+    assert_eq!(shell.handle(0, Input::ScreenReady), []);
+    assert_eq!(shell.handle(0, Input::Foreground(None)), shown);
+    Ok(())
+}
+
+#[test]
+fn a_notice_waits_for_the_first_screen() -> TestResult {
+    let mut shell = Shell::new(Settings::default());
+    let refused = Input::RequestRefused(PowerRequest::Restart);
+    assert_eq!(shell.handle(0, refused), []);
+    shell.handle(0, Input::LibraryOpened(library(3)?));
+    assert_eq!(shell.notices(), []);
+    assert_eq!(shell.handle(0, Input::ScreenReady), [Effect::MapNotices]);
+    Ok(())
+}
+
+#[test]
+fn a_game_a_previous_shell_left_is_adopted_with_the_first_screen() -> TestResult {
+    let mut shell = Shell::new(Settings::default());
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    shell.handle(0, Input::LibraryOpened(library(10)?));
+    assert_eq!(shell.handle(0, recovered(false)), []);
+    assert_eq!(shell.screen(), &Screen::Starting);
+    assert_eq!(shell.handle(0, Input::ScreenReady), [Effect::GameShown]);
+    assert_eq!(shell.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn a_game_a_previous_shell_left_is_let_go_before_the_first_screen() -> TestResult {
+    let starting = |paused: bool| -> Result<Shell, InvalidGameId> {
+        let mut shell = Shell::new(Settings::default());
+        shell.handle(0, Input::GameMapped(UNIT.into()));
+        let front = (!paused).then(|| UNIT.into());
+        shell.handle(0, Input::Foreground(front));
+        shell.handle(0, Input::LibraryOpened(library(10)?));
+        assert_eq!(shell.handle(0, recovered(paused)), []);
+        Ok(shell)
+    };
+
+    let mut shell = starting(true)?;
+    assert_eq!(
+        shell.handle(0, Input::ShuttingDown),
+        [Effect::GameShown, Effect::StopGame]
+    );
+    assert_eq!(
+        shell.handle(0, Input::SceneShown),
+        [Effect::ReleaseInhibitor]
+    );
+
+    let mut shell = starting(false)?;
+    let effects = shell.handle(0, Input::GoingToSleep);
+    assert!(effects.contains(&Effect::PauseGame));
+    assert!(effects.contains(&Effect::ReleaseInhibitor));
+    shell.handle(0, Input::ScreenReady);
+    shell.handle(0, Input::Woke);
+    assert_eq!(shell.screen(), &Screen::MENU_OVER_GAME);
+    Ok(())
+}
+
+#[test]
+fn a_shutdown_given_up_before_the_first_screen_goes_back_to_starting() -> TestResult {
+    let mut shell = Shell::new(Settings::default());
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    shell.handle(0, Input::LibraryOpened(library(3)?));
+    shell.handle(0, Input::Recovered(None));
+    shell.handle(0, Input::ShuttingDown);
+    assert_eq!(shell.handle(0, Input::Foreground(None)), []);
+    assert_eq!(
+        shell.handle(0, Input::ShutdownCancelled),
+        [Effect::TakeInhibitor]
+    );
+    assert_eq!(shell.screen(), &Screen::Starting);
+
+    shell.handle(0, Input::ShuttingDown);
+    shell.handle(0, Input::ScreenReady);
+    assert_eq!(
+        shell.handle(0, Input::ShutdownCancelled),
+        [
+            Effect::TakeInhibitor,
+            Effect::Milestone(Milestone::HomeShown)
+        ]
+    );
+    assert_eq!(shell.screen(), &Screen::HOME);
+    Ok(())
+}
+
+#[test]
+fn a_shutdown_before_the_first_screen_goes_on_and_nothing_replaces_it() -> TestResult {
+    let mut shell = Shell::new(Settings::default());
+    shell.handle(0, Input::Foreground(None));
+    shell.handle(0, Input::LibraryOpened(library(3)?));
+    shell.handle(0, Input::Recovered(None));
+    assert_eq!(shell.handle(0, Input::ShuttingDown), []);
+    assert_eq!(shell.handle(0, Input::ScreenReady), []);
+    assert_eq!(shell.screen(), &Screen::ShuttingDown);
+    assert_eq!(
+        shell.handle(0, Input::SceneShown),
+        [Effect::ReleaseInhibitor]
+    );
+    Ok(())
+}
+
+#[test]
 fn an_a_meant_for_the_shutdown_does_not_act_once_it_is_given_up() -> TestResult {
     let mut console = Console::new(3)?;
     console.input(Input::ShuttingDown);
@@ -3286,6 +3452,7 @@ fn a_shutdown_right_after_a_resume_waits_for_home() -> TestResult {
         }]
     );
     assert_eq!(console.input(Input::ShuttingDown), [Effect::ShowHome]);
+    assert_eq!(console.input(Input::SceneShown), []);
     assert_eq!(
         console.input(Input::Foreground(None)),
         [Effect::StopGame, Effect::ReleaseInhibitor]
@@ -3295,7 +3462,7 @@ fn a_shutdown_right_after_a_resume_waits_for_home() -> TestResult {
 
 /// A shell restarted before a sleep, which finds a game running in front.
 fn asleep_with_a_recovered_game() -> Result<Shell, InvalidGameId> {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(0, Input::GameMapped(UNIT.into()));
     shell.handle(0, Input::Foreground(Some(UNIT.into())));
     shell.handle(0, Input::GoingToSleep);
@@ -3326,9 +3493,45 @@ fn a_recovered_game_whose_picture_went_while_asleep_is_stopped_in_time() -> Test
     Ok(())
 }
 
+/// A shell restarted before a sleep, which finds a game running in front and
+/// wakes before its first screen is ready. `report` arrives while asleep.
+fn woken_before_the_first_screen(report: Input) -> Result<Shell, InvalidGameId> {
+    let mut shell = Shell::new(Settings::default());
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    shell.handle(0, Input::LibraryOpened(library(10)?));
+    shell.handle(0, recovered(false));
+    shell.handle(0, Input::GoingToSleep);
+    shell.handle(0, report);
+    shell.handle(0, Input::Woke);
+    assert_eq!(shell.screen(), &Screen::Starting);
+    Ok(shell)
+}
+
+#[test]
+fn what_became_of_a_recovered_game_waits_for_the_first_screen() -> TestResult {
+    let mut shell = woken_before_the_first_screen(Input::GameEffectFailed)?;
+    assert!(
+        shell
+            .handle(0, Input::ScreenReady)
+            .contains(&Effect::StopGame)
+    );
+
+    let mut shell = woken_before_the_first_screen(Input::GameGone(UNIT.into()))?;
+    let effects = shell.handle(0, Input::ScreenReady);
+    assert!(!effects.contains(&Effect::ResumeGame));
+    assert_eq!(shell.suspended_game(), None);
+    assert!(
+        shell
+            .handle(GONE_GRACE_MS, Input::Tick)
+            .contains(&Effect::StopGame)
+    );
+    Ok(())
+}
+
 #[test]
 fn a_recovered_game_that_maps_while_asleep_stays_paused_on_waking() -> TestResult {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::GoingToSleep);
     shell.handle(0, recovered(false));

@@ -12,6 +12,10 @@
 //! its log must hold the journal lines of the shell contract
 //! (`ARCHITECTURE.md`) and no warning of the QML engine.
 //!
+//! The life of a console comes first, at each size: the boot scene while the
+//! library opens, home, a shell that goes and the next one, between which
+//! home stays, and the boot scene again at a shutdown, which waits for it.
+//!
 //! With 3 games, the shell then plays one, so that the HOME menu and its
 //! dialogs show over a real game: `hearth-emu` with the test core of
 //! its level 2 scenarios, in a game unit that `hearth-games` starts on the
@@ -22,7 +26,10 @@
 mod engine;
 mod fixture;
 mod layout;
+mod lifecycle;
+mod logind;
 
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -131,7 +138,15 @@ pub fn run(args: &Args) -> Result<()> {
     } else {
         &args.sizes
     };
-    let mut failures = Vec::new();
+    let mut failures = lifecycle::capture(
+        &bin,
+        &bus,
+        &engine,
+        work.path(),
+        games_dir.path(),
+        &out,
+        sizes,
+    )?;
     for games in LIBRARIES {
         let library = format!("{games}-games");
         let data = games_dir.path().join(&library).join("data");
@@ -200,71 +215,12 @@ impl Session<'_> {
         let library_tile = games > ROW_SLOTS;
         let tiles = ROW_SLOTS + usize::from(library_tile);
         let in_row = games.min(ROW_SLOTS);
-        let (width, height) = self.name.split_once('x').context("size name")?;
-        let control = self.runtime.join("control");
-        // The user manager's: game units reach the compositor's sockets and
-        // the manager's own there.
-        let user_runtime =
-            std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
-        let mut compositor = Guard(
-            Command::new(self.bin.join("hearth-compositor"))
-                .arg("--headless")
-                .arg("--output")
-                .arg(format!("{OUTPUT}:{width}x{height}"))
-                .arg("--control")
-                .arg(&control)
-                .env("XDG_RUNTIME_DIR", &user_runtime)
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
-                .env("RUST_LOG", "info")
-                .env_remove("WAYLAND_DISPLAY")
-                .env_remove("NOTIFY_SOCKET")
-                .env_remove("JOURNAL_STREAM")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(create(&self.log_path("compositor"))?)
-                .spawn()
-                .context("cannot start hearth-compositor")?,
-        );
-        wait_until(
-            || {
-                if let Some(status) = compositor.0.try_wait()? {
-                    bail!("the compositor exited with {status}; see its log");
-                }
-                Ok(control.exists())
-            },
-            "the control socket",
-        )?;
-        let notify_path = self.runtime.join("notify");
-        let notify = UnixDatagram::bind(&notify_path)
-            .with_context(|| format!("cannot bind {}", notify_path.display()))?;
-        notify.set_nonblocking(true)?;
+        let control = self.control();
+        let user_runtime = user_runtime()?;
+        let compositor = self.start_compositor()?;
+        let notify = self.notification_socket()?;
         let shell_log = self.log_path("shell");
-        let mut shell = Guard(
-            Command::new(self.bin.join("hearth-shell"))
-                .arg("--data-dir")
-                .arg(data)
-                .arg("--catalog")
-                .arg(catalog)
-                .arg("--engines")
-                .arg(engines)
-                .env("XDG_RUNTIME_DIR", &user_runtime)
-                .env("WAYLAND_DISPLAY", SOCKET_NAME)
-                .env("QT_QPA_PLATFORM", "wayland")
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
-                .env("NOTIFY_SOCKET", &notify_path)
-                // Qt may log to the journal when its output is not a terminal.
-                .env("QT_FORCE_STDERR_LOGGING", "1")
-                .env("LC_ALL", LOCALE)
-                .env("LANG", LOCALE)
-                .env_remove("JOURNAL_STREAM")
-                .env_remove("WATCHDOG_USEC")
-                .env_remove("WATCHDOG_PID")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(create(&shell_log)?)
-                .spawn()
-                .context("cannot start hearth-shell")?,
-        );
+        let mut shell = self.start_shell(data, catalog, engines, &shell_log)?;
 
         let mut last: Option<Frame> = None;
         let mut capture =
@@ -666,9 +622,104 @@ impl Session<'_> {
         Ok(failures)
     }
 
+    /// The compositor's control socket.
+    fn control(&self) -> PathBuf {
+        self.runtime.join("control")
+    }
+
+    /// Starts the compositor on one virtual output of the session's size.
+    fn start_compositor(&self) -> Result<Guard> {
+        let (width, height) = self.name.split_once('x').context("size name")?;
+        let control = self.control();
+        let mut compositor = Guard(
+            Command::new(self.bin.join("hearth-compositor"))
+                .arg("--headless")
+                .arg("--output")
+                .arg(format!("{OUTPUT}:{width}x{height}"))
+                .arg("--control")
+                .arg(&control)
+                .env("XDG_RUNTIME_DIR", user_runtime()?)
+                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
+                .env("RUST_LOG", "info")
+                .env_remove("WAYLAND_DISPLAY")
+                .env_remove("NOTIFY_SOCKET")
+                .env_remove("JOURNAL_STREAM")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(create(&self.log_path("compositor"))?)
+                .spawn()
+                .context("cannot start hearth-compositor")?,
+        );
+        wait_until(
+            || {
+                if let Some(status) = compositor.0.try_wait()? {
+                    bail!("the compositor exited with {status}; see its log");
+                }
+                Ok(control.exists())
+            },
+            "the control socket",
+        )?;
+        Ok(compositor)
+    }
+
+    fn notify_path(&self) -> PathBuf {
+        self.runtime.join("notify")
+    }
+
+    /// The socket on which the shells report readiness.
+    fn notification_socket(&self) -> Result<UnixDatagram> {
+        let path = self.notify_path();
+        let notify =
+            UnixDatagram::bind(&path).with_context(|| format!("cannot bind {}", path.display()))?;
+        notify.set_nonblocking(true)?;
+        Ok(notify)
+    }
+
+    /// Starts a shell on the compositor, logging to `log`.
+    fn start_shell(
+        &self,
+        data: &Path,
+        catalog: &Path,
+        engines: &Path,
+        log: &Path,
+    ) -> Result<Guard> {
+        Ok(Guard(
+            Command::new(self.bin.join("hearth-shell"))
+                .arg("--data-dir")
+                .arg(data)
+                .arg("--catalog")
+                .arg(catalog)
+                .arg("--engines")
+                .arg(engines)
+                .env("XDG_RUNTIME_DIR", user_runtime()?)
+                .env("WAYLAND_DISPLAY", SOCKET_NAME)
+                .env("QT_QPA_PLATFORM", "wayland")
+                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
+                .env("NOTIFY_SOCKET", self.notify_path())
+                // Qt may log to the journal when its output is not a terminal.
+                .env("QT_FORCE_STDERR_LOGGING", "1")
+                .env("LC_ALL", LOCALE)
+                .env("LANG", LOCALE)
+                .env_remove("JOURNAL_STREAM")
+                .env_remove("WATCHDOG_USEC")
+                .env_remove("WATCHDOG_PID")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(create(log)?)
+                .spawn()
+                .context("cannot start hearth-shell")?,
+        ))
+    }
+
     fn log_path(&self, program: &str) -> PathBuf {
         self.out.join(format!("{}-{program}.log", self.name))
     }
+}
+
+/// The user manager's: game units reach the compositor's sockets and the
+/// manager's own there.
+fn user_runtime() -> Result<OsString> {
+    std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")
 }
 
 /// Presses and releases a button of the controller, by the name of its

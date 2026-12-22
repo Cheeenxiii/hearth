@@ -37,9 +37,10 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 13] = [
+const IMPLEMENTED: [&str; 14] = [
     ABOUT,
     "Asleep",
+    BOOT,
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
     "HOME menu",
@@ -285,6 +286,7 @@ const LAUNCHING_SPINNER: &str = "Launching (spinner)";
 const CONFIRM_SWITCH: &str = "Confirm (switch)";
 const CONFIRM_CLOSE: &str = "Confirm (close)";
 const POWER_MENU: &str = "Power menu";
+const BOOT: &str = "Boot";
 const SHUTTING_DOWN: &str = "Shutting down";
 const SETTINGS: &str = "Settings";
 const ABOUT: &str = "About";
@@ -614,6 +616,11 @@ fn view(shell: &Shell) -> View {
         };
     }
     match &shell.screen {
+        Screen::Starting => View {
+            node: BOOT,
+            elements: Vec::new(),
+            focus: None,
+        },
         Screen::ShuttingDown => View {
             node: SHUTTING_DOWN,
             elements: Vec::new(),
@@ -1551,6 +1558,8 @@ impl State {
             power_menu,
             pending,
             release_due,
+            // None once `feed` returns: the scene shows at once.
+            scene_due_ms: _,
             // The same all along a walk.
             sleep_available: _,
             volume: _,
@@ -1575,7 +1584,8 @@ impl State {
             power_pressed,
             sleep,
             // Follow from the world and from `State::asleep`.
-            asleep_reports: _,
+            waiting_reports: _,
+            first_screen: _,
             now_ms: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
@@ -1858,6 +1868,7 @@ impl State {
                 }
                 self.world.request = None;
                 self.handle(Input::ShuttingDown);
+                self.handle(Input::SceneShown);
                 return Some(Happening::Event(&["prepare-for-shutdown"]));
             }
             Symbol::ShutdownCancelled => {
@@ -1993,9 +2004,36 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
     path
 }
 
+/// A shell from its start to its first screen: no button acts on the boot
+/// scene, and the graph says what follows it.
+fn boot(graph: &Graph, library: Library) -> (Shell, Result<(), String>) {
+    let mut shell = Shell::new(Settings::default());
+    let mut acted = Vec::new();
+    for action in [Action::Accept, Action::Back, Action::Guide, Action::Quick] {
+        for input in [Input::Pressed(action), Input::Released(action)] {
+            acted.extend(shell.handle(0, input));
+        }
+    }
+    let scene = view(&shell).node;
+    shell.handle(0, Input::LibraryOpened(library));
+    shell.handle(0, Input::ScreenReady);
+    let first = view(&shell).node;
+    let checked = graph.node(BOOT).and_then(|node| {
+        if scene != BOOT || !acted.is_empty() {
+            return Err(format!("presses lead to `{scene}` and cause {acted:?}"));
+        }
+        let ready = |edge: &&Edge| edge.button == "event:first-screen-ready";
+        match node.actions.iter().find(ready) {
+            Some(edge) if edge.target.as_deref() == Some(first) => Ok(()),
+            _ => Err(format!("`{first}` does not follow the boot scene")),
+        }
+    });
+    (shell, checked)
+}
+
 /// Walks every state reachable as `plan` says.
 fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
-    let mut shell = Shell::new(library(plan.games)?, Settings::default());
+    let (mut shell, booted) = boot(graph, library(plan.games)?);
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
@@ -2009,8 +2047,9 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
     }
     let home = State {
         stack: vec![Entry::new(&graph.root)],
+        // The first A is no longer swallowed.
+        now: shell.accept_from_ms.unwrap_or_default(),
         shell,
-        now: 0,
         sessions: 0,
         world: World {
             external: plan.displays.then_some(false),
@@ -2025,9 +2064,12 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
     let first = view(&home.shell);
     let mut result = Walk {
         states: 0,
-        nodes: HashSet::from([first.node]),
+        nodes: HashSet::from([BOOT, first.node]),
         failures: Vec::new(),
     };
+    if let Err(error) = booted {
+        result.failures.push(format!("at boot: {error}"));
+    }
     let checked = graph.node(first.node).and_then(|node| {
         home.expect(graph, &first).check_elements(&first)?;
         check_fresh(&node.fresh, &first)
