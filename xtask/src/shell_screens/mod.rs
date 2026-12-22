@@ -701,12 +701,12 @@ impl Session<'_> {
                 "home after HOME in the game",
             )?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
-            press(plumber, "ui_guide")?;
+            press(plumber, "ui_accept")?;
             capture(
                 "game-from-home",
                 MOVING,
                 &|frame| layout.shows_the_game_stretched(frame),
-                "the game after HOME on home",
+                "the game back from home",
             )?;
             hold_home(plumber)?;
             capture(

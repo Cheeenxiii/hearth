@@ -29,7 +29,7 @@ One grammar, on every screen, in every state where the shell has input.
 |---|---|---|---|
 | A | `accept` | Activates the focused element | Anything else |
 | B | `back` | Goes back exactly one level: closes the top layer, returns to the screen that opened this one, or returns to the previous step of a flow. During play the game receives it | Confirms, destroys, powers off or opens anything. Where it does nothing: [Exceptions to B](#exceptions-to-b) |
-| HOME, pressed | `guide`, released before 500 ms | Goes to Home from every place of the shell and from a game, which stays suspended; on Home it resumes the suspended game ([HOME](#home)). Where it does otherwise: [Exceptions to HOME](#exceptions-to-home) | Confirms, destroys or opens a menu |
+| HOME, pressed | `guide`, released before 500 ms | Goes to Home from every place of the shell and from a game, which stays suspended ([HOME](#home)). Where it does otherwise: [Exceptions to HOME](#exceptions-to-home) | Confirms, destroys or opens a menu |
 | HOME, held; `quick` | `guide`, still held at 500 ms; `quick` | Opens the [quick menu](experience.md#the-home-menu) over the place; in the quick menu it closes it. Where it does otherwise: [Exceptions to the quick menu](#exceptions-to-the-quick-menu) | Anything else |
 | ≡ | `option` | Opens the game options panel of the focused game, and closes it while it is open | Does anything where focus is not on a game, and shows no hint there |
 | Y | `action` | The screen's single action (the library: sort and filter), which closes the panel it opened | Does anything on a screen without one, and shows no hint there |
@@ -200,8 +200,8 @@ A press of HOME, acting on its release, has one effect wherever the shell shows 
 
 - **From a screen, a panel, a dialog or the quick menu**, the stack clears ([Clearing](#navigation-stack)): every layer closes without acting, and an import copy goes on in the background as it does when the player leaves the screen.
 - **From a game**, the game pauses as it does under the quick menu, and stays suspended: Home shows with it first and focused.
-- **On Home itself**, with nothing over it and whichever row is focused, HOME resumes the suspended game. With none, focus goes to the first slot of the recent row, with boundary feedback when it is there already.
-- **During a launch**, before or after the spinner, HOME never disturbs the launch: it asks for the game to stay behind Home. The screen and the focus do not change; when the game maps it pauses at once and stays suspended, Home shows with its tile first and focused, and the game never comes to the front. A second HOME takes the request back. With a layer over the launch, HOME closes the layers and makes the request. A launch that ends otherwise (cancelled, failed, sleep) drops it.
+- **On Home itself**, with nothing over it and whichever row is focused, focus goes to the first slot of the recent row, with boundary feedback when it is there already. HOME never resumes a game: A on its tile does.
+- **During a launch**, before or after the spinner, HOME never disturbs the launch: it asks for the game to stay behind Home. The screen and the focus do not change; when the game maps it pauses at once and stays suspended, Home shows with its tile first and focused, and the game never comes to the front. A second HOME changes nothing. With a layer over the launch, HOME closes the layers and makes the request. A launch that ends otherwise (cancelled, failed, sleep) drops it.
 
 First boot and the installer have no Home, so HOME does nothing there and their nodes have no `home` rule; the quick menu opens as everywhere.
 
@@ -229,8 +229,7 @@ B does nothing in these places, and no hint shows for it. Each is listed here on
 
 | Where | HOME |
 |---|---|
-| `Home Recent` | Resumes the suspended game; with none, focus goes to the first slot of the recent row (`home = "resume"`) |
-| `Launching`, `Launching (spinner)` | Asks for the game to stay behind Home once it maps, or takes that back (`home = "launch"`, [HOME](#home)) |
+| `Launching`, `Launching (spinner)` | Asks for the game to stay behind Home once it maps, (`home = "launch"`, [HOME](#home)) |
 | `Idle` | Nothing: any input wakes the screen and is swallowed |
 | `No-controller state` | Nothing: no input device exists to press HOME |
 | `HOME menu`, `Power menu`, `Battery critical`, `Factory reset (confirm)`, `Update (ready)`, while a request is pending | Nothing: HOME waits with B for logind's answer (the node has a `request` action, [Power requests](#system-events)) |
@@ -302,7 +301,7 @@ A file has one `[meta]` table, any number of `[[global_event]]` tables and any n
 | `back_reason` | Required when `back` is `none` |
 | `back_hint` | Label of the B hint; `Back` when absent. It also labels the B of `back_inner` |
 | `back_inner` | Where B moves focus inside the screen before it leaves, or what it does before it closes |
-| `home` | Required on a node that can appear in the `shell` phase, except on an overlay, and absent elsewhere. The effect of a press of HOME in that phase ([HOME](#home)): `clear` (clears the stack to Home, pausing a game in the foreground; over a launch, only the layers over it close, and the launch takes the request), `resume` (the root: resumes the suspended game, or focuses the first slot), `launch` (a launch: the first press asks for the game to stay behind Home, the next takes that back, and leaving the launch otherwise than by `game-mapped` drops it) or `none` |
+| `home` | Required on a node that can appear in the `shell` phase, except on an overlay, and absent elsewhere. The effect of a press of HOME in that phase ([HOME](#home)): `clear` (clears the stack to Home, pausing a game in the foreground; over a launch, only the layers over it close, and the launch takes the request), `launch` (a launch: asks for the game to stay behind Home; leaving the launch otherwise than by `game-mapped` drops it) or `none` |
 | `menu` | Required except on an overlay. The effect of a hold of HOME and of `quick`: `open` (opens the quick menu over this node), `close` (the quick menu itself: closes it, resuming the game when it is in the foreground), `close-all` (a dialog over the quick menu: closes the dialog and the menu together, [Exceptions to the quick menu](#exceptions-to-the-quick-menu)), `replace` (closes this node, then opens the quick menu over the node under it: a field being edited) or `none` |
 | `menu_else` | `open`, on a `close-all` node that is also opened without the quick menu under it: there the dialog closes and the quick menu acts as on the node under it ([Exceptions to the quick menu](#exceptions-to-the-quick-menu)) |
 | `home_reason` | Why HOME acts as it does, or why it is hinted. Required when `home` or `menu` is `none`, and with `menu_hint` |

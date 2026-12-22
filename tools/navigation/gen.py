@@ -278,7 +278,7 @@ OPENER_GONE = event("opener-gone", "pop", effect="the page closes with the layer
 
 
 HOME = [
-    screen(ROOT, "T1", "experience.md#home", ret="opener", back="none", home="resume", slots=True,
+    screen(ROOT, "T1", "experience.md#home", ret="opener", back="none", home="clear", slots=True,
            back_reason="The root of the stack: nothing to go back to. Boundary feedback plays.",
            back_inner="From the system row, B moves focus to the recent row, with the hint Back.",
            actions=[*GAME_ACTIONS,

@@ -1801,10 +1801,9 @@ impl Shell {
         }
     }
 
-    /// HOME goes home, from the home screen to the suspended game; every layer
-    /// closes without acting. Over a launch, it asks for the game to stay
-    /// behind home or takes that back, and only the layers over the launch
-    /// close.
+    /// HOME goes home, its row first focused; every layer closes without
+    /// acting. Over a launch, it asks for the game to stay behind home, and
+    /// only the layers over the launch close.
     fn press_home(&mut self) -> Vec<Effect> {
         if self.request_pending() {
             return Vec::new();
@@ -1812,14 +1811,8 @@ impl Shell {
         self.held = None;
         let power_menu = self.power_menu.take();
         match self.screen {
-            Screen::Launching(launch) => {
-                self.screen = Screen::Launching(Launch {
-                    behind_home: power_menu.is_some() || !launch.behind_home,
-                    ..launch
-                });
-                Vec::new()
-            }
-            Screen::HomeMenu {
+            Screen::Launching(launch)
+            | Screen::HomeMenu {
                 over: MenuOver::Launching(launch),
                 ..
             } => {
@@ -1829,15 +1822,13 @@ impl Shell {
                 });
                 Vec::new()
             }
-            Screen::HOME if power_menu.is_none() && self.home.view == HomeView::Recent => {
-                if self.suspended_game().is_some() {
-                    self.resume_from_home()
-                } else if self.home.system_focus.is_none() && self.home.recent_focus == 0 {
-                    self.boundary(None, false)
-                } else {
-                    self.home.show_recent(0);
-                    Vec::new()
-                }
+            Screen::HOME
+                if power_menu.is_none()
+                    && self.home.view == HomeView::Recent
+                    && self.home.system_focus.is_none()
+                    && self.home.recent_focus == 0 =>
+            {
+                self.boundary(None, false)
             }
             Screen::ShuttingDown => Vec::new(),
             Screen::Home { .. } | Screen::Settings | Screen::Playing | Screen::HomeMenu { .. } => {

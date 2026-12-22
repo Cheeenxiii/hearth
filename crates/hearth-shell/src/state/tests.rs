@@ -3908,7 +3908,7 @@ fn assert_on_home(console: &Console) {
 }
 
 #[test]
-fn home_leaves_the_game_suspended_and_goes_back_to_it() -> TestResult {
+fn home_leaves_the_game_suspended_first_and_focused() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(5, UNIT);
     assert_eq!(
@@ -3919,54 +3919,32 @@ fn home_leaves_the_game_suspended_and_goes_back_to_it() -> TestResult {
     assert_eq!(console.input(Input::Foreground(None)), []);
     assert_eq!(console.shell.suspended_game(), Some(5));
     assert_eq!(console.recent()[0], 5);
-
-    console.press(Action::Right);
     assert_eq!(
-        console.press(Action::Guide),
+        console.press(Action::Accept),
         [Effect::ShowGame {
             instance: UNIT.into()
-        }],
-        "whatever has the focus"
-    );
-    assert_eq!(console.screen(), &Screen::Playing);
-    assert_eq!(
-        console.input(Input::Foreground(Some(UNIT.into()))),
-        [Effect::ResumeGame]
+        }]
     );
     Ok(())
 }
 
 #[test]
-fn home_from_the_system_row_goes_back_to_the_game() -> TestResult {
-    let mut console = Console::new(20)?;
-    console.suspend(5, UNIT);
-    console.press(Action::Down);
-    assert!(console.shell.home().system_focus.is_some());
-    console.press(Action::Guide);
-    assert_eq!(console.screen(), &Screen::Playing);
-    Ok(())
-}
-
-#[test]
-fn home_pressed_twice_at_once_leaves_the_game_and_comes_back() -> TestResult {
+fn home_on_home_never_resumes_the_game() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(5, UNIT);
     console.press(Action::Guide);
     assert_eq!(
         console.press(Action::Guide),
-        [Effect::ShowGame {
-            instance: UNIT.into()
-        }],
+        [Effect::Boundary(None)],
         "before home is in front"
     );
-    assert_eq!(
-        console.press(Action::Guide),
-        [Effect::ShowHome],
-        "the game is still paused"
-    );
-    assert_eq!(console.input(Input::Foreground(Some(UNIT.into()))), []);
     assert_eq!(console.input(Input::Foreground(None)), []);
-    assert_on_home(&console);
+    for away in [Action::Right, Action::Down] {
+        console.press(away);
+        assert_eq!(console.press(Action::Guide), []);
+        assert_on_home(&console);
+        assert_eq!(console.shell.suspended_game(), Some(5));
+    }
     Ok(())
 }
 
@@ -4161,7 +4139,7 @@ fn home_during_a_launch_keeps_the_game_behind_home() -> TestResult {
 
         console.settle();
         assert_eq!(
-            console.press(Action::Guide),
+            console.press(Action::Accept),
             [
                 Effect::ShowGame {
                     instance: UNIT.into()
@@ -4183,13 +4161,16 @@ fn home_during_a_launch_keeps_the_game_behind_home() -> TestResult {
 }
 
 #[test]
-fn a_second_home_during_a_launch_lets_the_game_show() -> TestResult {
+fn a_second_home_during_a_launch_changes_nothing() -> TestResult {
     let mut console = launching(2)?;
     console.press(Action::Guide);
     console.wait(SPINNER_AFTER_MS);
     console.press(Action::Guide);
-    console.input(Input::GameMapped(UNIT.into()));
-    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(
+        console.input(Input::GameMapped(UNIT.into())),
+        [Effect::PauseGame]
+    );
+    assert_on_home(&console);
     Ok(())
 }
 
@@ -4219,7 +4200,7 @@ fn home_over_the_menu_of_a_launch_keeps_the_game_behind_home() -> TestResult {
 }
 
 #[test]
-fn home_over_the_power_menu_of_a_launch_never_takes_the_request_back() -> TestResult {
+fn home_over_the_power_menu_of_a_launch_keeps_the_game_behind_home() -> TestResult {
     let mut console = launching(2)?;
     console.input(Input::SleepAvailable(false));
     console.press(Action::Guide);

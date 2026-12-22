@@ -83,7 +83,7 @@ A grid of every game, under the status bar, which shows "Library" and the game c
 2. `Launching`: the launch happens where the tile is, on home or in the library. A launch from a layer (Play in the game options panel, "Close and play" in the switch dialog) closes the layers first, and the spinner shows on the tile underneath. The focused tile keeps its place and nothing else moves; on home the row shows no suspended game and no "Paused" badge, because a suspended game is closed before another launches ([Switch games](#switch-games)). The game unit starts at the same time.
 3. When the game maps its first toplevel (`game_mapped`), the shell sends `show_game`; the compositor cross-fades the screen to the game. The stack is cleared to Home at that moment (Playing), so Home shows the game first when the player returns.
 4. Before the spinner shows, B does nothing, so a quick launch is never cancelled by a stray press. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B cancels: the game is stopped and the screen that launched it stays, the tile focused. A hold of HOME, or `quick`, opens the quick menu over that screen, before the spinner or after, and the launch continues; if the menu is still open when the game maps, the shell pauses the game and the menu stays open over Playing, gaining its game entries with focus unchanged. While the spinner shows, the only hint is B Cancel.
-5. A press of HOME during a launch changes nothing on screen: the launch goes on, and the game stays behind Home. When it maps, the shell pauses it at once instead of showing it, and Home shows it first and focused, with its badge; from a launch in the library, Home shows at that moment. A second press before that takes the request back ([HOME](navigation.md#home)).
+5. A press of HOME during a launch changes nothing on screen: the launch goes on, and the game stays behind Home. When it maps, the shell pauses it at once instead of showing it, and Home shows it first and focused, with its badge; from a launch in the library, Home shows at that moment ([HOME](navigation.md#home)).
 6. If the game exits or fails to start before mapping, the shell returns to the screen that launched it, the tile focused, with the matching notice ([Notices](#notices)).
 
 Target: under 1 s from A to the game's first frame on a supported device, so the spinner is the exception.
@@ -195,7 +195,7 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | Confirm, from home | Cancel or B | the screen it opened from | |
 | Confirm, from the HOME menu | Cancel or B | HOME menu | |
 | Confirm, from the HOME menu over a game | HOME held or `quick` | Playing | thaw, `Resume()`, unmap menu |
-| Launching, with or without its spinner | HOME | unchanged; the game will stay behind Home, or a second HOME takes that back | |
+| Launching, with or without its spinner | HOME | unchanged; the game will stay behind Home | |
 | Launching, with or without its spinner | game mapped | Playing, the stack cleared to Home | `show_game` |
 | Launching, with or without its spinner, after HOME | game mapped | Home Recent, the stack cleared; the game suspended and focused | `Pause()`, `FreezeUnit` |
 | Launching | 1 s elapsed | Launching (spinner on the tile) | |

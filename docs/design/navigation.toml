@@ -296,7 +296,7 @@ entry.return = "opener"
 back = "none"
 back_reason = "The root of the stack: nothing to go back to. Boundary feedback plays."
 back_inner = "From the system row, B moves focus to the recent row, with the hint Back."
-home = "resume"
+home = "clear"
 menu = "open"
 slots = true
 [[node.action]]

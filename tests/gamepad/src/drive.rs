@@ -119,13 +119,13 @@ impl Driver {
         Ok(())
     }
 
-    /// From the game to home with a press of HOME, and back with another.
+    /// From the game to home with a press of HOME, and back with A on its tile.
     pub fn round_trip(&mut self) -> Result<()> {
         self.controller.press(Press::Home)?;
         self.wait(&[ENGINE_PAUSED, HOME_SHOWN, INPUT_TO_SHELL])?;
-        self.controller.press(Press::Home)?;
+        self.controller.press(Press::A)?;
         self.wait_for_the_game()?;
-        println!("HOME left the game and came back to it");
+        println!("HOME left the game and A came back to it");
         Ok(())
     }
 

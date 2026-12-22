@@ -1219,15 +1219,8 @@ impl Expect<'_> {
                 clear(&mut stack);
                 Ok(self.with(stack, Entered::Fresh))
             }
-            Some("resume") => {
-                clear(&mut stack);
-                if self.open.is_some() {
-                    stack.push(Entry::new(&self.graph.playing));
-                }
-                Ok(self.with(stack, Entered::Fresh))
-            }
             Some("launch") => Ok(Outcome {
-                behind_home: !self.behind_home,
+                behind_home: true,
                 ..self.same()
             }),
             Some("none") | None => Ok(self.same()),

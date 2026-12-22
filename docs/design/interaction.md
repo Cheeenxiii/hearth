@@ -14,7 +14,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | two glyphs, L2 and R2 | Previous, next jump: by letter or by page ([Button grammar](navigation.md#button-grammar)) |
-| `guide` | ⌂ | HOME. Pressed: goes home, or back to the suspended game from home ([HOME](navigation.md#home)). Held: opens the [quick menu](experience.md#the-home-menu); closes it when open |
+| `guide` | ⌂ | HOME. Pressed: goes home ([HOME](navigation.md#home)). Held: opens the [quick menu](experience.md#the-home-menu); closes it when open |
 | `quick` | ··· | Opens and closes the quick menu, as a hold of HOME does (the Steam Deck's ··· button); no other meaning |
 
 A press acts on press, except `guide` ([Holding HOME](#holding-home)). Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, except Super, which the compositor always sends to the shell as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).

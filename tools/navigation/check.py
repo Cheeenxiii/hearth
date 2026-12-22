@@ -41,7 +41,7 @@ EVENT_PHASES = {"shell", "first-boot", "installer"}
 TRIGGER = {"action", "event"}
 FLOW_RETURN = {"opener", "current-value"}
 REQUEST = {"sleep", "power-off", "restart", "reset"}
-HOME = {"clear", "resume", "launch", "none"}
+HOME = {"clear", "launch", "none"}
 MENU = {"open", "close", "close-all", "replace", "none"}
 MENU_ELSE = {"open"}
 BUTTONS = {"A", "Y", "option", "L1", "R1", "L2", "R2", "left-right", "up-down"}
@@ -161,7 +161,7 @@ def back_exceptions(nodes):
 
 
 def home_exceptions(nodes):
-    """The nodes of the shell phase where a press of HOME does not simply go home: it resumes the game, tells a
+    """The nodes of the shell phase where a press of HOME does not simply go home: it tells a
     launch to stay behind home, does nothing, or is held (navigation.md#exceptions-to-home)."""
     return {i for i, n in nodes.items() if "home" in n and (n["home"] != "clear" or holds_input(n))}
 
@@ -492,8 +492,6 @@ def check_nodes(gr, err, opener):
             err.add(i, f"back = {b} outside a flow")
         if (h is not None) != gr.in_shell(i):
             err.add(i, "`home` belongs to the nodes of the shell phase, and to all of them")
-        if (h == "resume") != (i == gr.root):
-            err.add(i, "home = resume belongs to the root, and only to it")
         if (h == "launch") != any(is_event(a) and a.get("target") == gr.playing for a in gr.actions(i)):
             err.add(i, "home = launch belongs to the nodes that a game leaves for Playing, and only to them")
         if (m == "close") != (i == gr.home_menu):

@@ -23,6 +23,8 @@ InputPlumber 0.86.1, read in its source (`src/input/composite_device/mod.rs`, no
 - **The menu on the release of a long press**: the player cannot know that the hold has lasted long enough.
 - **Home on press, the menu 500 ms later over it**: every opening of the menu from a game would leave the game first.
 
+- **HOME on home going back to the suspended game**, as on a Switch: the project owner wants HOME to mean one thing, and A on the focused tile already resumes it.
+
 ## Consequences
 - An InputPlumber activation of several buttons that targets Guide or the quick button cannot carry a hold. The image sets none.
 - A game that takes the focus while HOME is held gets the physical release of a button whose press it never saw, on its virtual gamepad.
