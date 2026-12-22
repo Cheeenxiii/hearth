@@ -1044,7 +1044,7 @@ hint = "Turn off"
 [[node.action]]
 button = "A"
 on = "row:toggle"
-when = "switch-blocked, not toggled-on"
+when = "switch-blocked"
 effect = "greyed: notice Turned off by a switch on this device"
 hint = "Turn on"
 

@@ -315,7 +315,7 @@ One row per network, under the header "Networks":
 | Part | Content |
 |---|---|
 | Leading icon | The signal in three steps: `wifi-low` (under 34 %), `wifi-medium` (34 to 66 %), `wifi-high` (67 % and over); `wifi-none` for a known network that is not in range. A step changes only once the signal is 5 points past its limit, so the icon does not flicker |
-| Label | The network's name as it reports it, elided before the value |
+| Label | The network's name as it reports it, without the characters that nothing shows, elided before the value; a name with nothing to see shows as its bytes in hexadecimal |
 | Value | "Connected", "Connecting…" (the console joins a known network by itself), "Known" (joined before), "Out of range" (known, not in range), or nothing (never joined) |
 | Lock | `lock-simple` at `chevronSize`, for a network that asks for a password. Its place stays empty on an open one, so the values align |
 | Chevron | `caret-right` on a known network, whose row opens [its page](#network-page) |
@@ -350,6 +350,8 @@ A typed password is kept in memory until the join ends and is never logged.
 ### Joining a network
 
 T6 Dialog over the section or the network's page, opened by A on a new open network, by the end of the text entry and by "Connect". One button, "Cancel" (focused).
+
+The strongest access point of a network tells how it is joined. If it takes only WPA3, the network is joined over WPA3 and never over WPA2 afterwards, a new password included, until the player forgets it; a weaker access point that offers only WPA2 changes nothing.
 
 | State | Title | Body |
 |---|---|---|

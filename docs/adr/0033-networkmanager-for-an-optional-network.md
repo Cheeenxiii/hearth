@@ -13,7 +13,7 @@ Milestone 7 brings Wi-Fi to Settings. Record 0020 sets the frame: the network is
 
 **Off by default, in the image's configuration.** Wi-Fi starts disabled. No wired connection is created by itself: the wired toggle creates and removes the one profile that Hearth owns. NetworkManager's connectivity check, which the distribution points at its own server, is off. systemd-resolved answers nothing on the local network.
 
-**The services hold the state.** Saved networks, their passwords and whether Wi-Fi is on belong to NetworkManager, on the state partition, readable by root only; a factory reset erases them. The shell stores none of it.
+**The services hold the state.** Saved networks, their passwords and whether Wi-Fi is on belong to NetworkManager, on the state partition, in files that only root reads; a factory reset erases them. The polkit rule covers these connections, so the processes of the player's session can read a password through NetworkManager; games cannot, as their sandbox does not reach the system bus. The shell stores none of it.
 
 **A crate for both radios.** `hearth-wireless` holds the clients of BlueZ and NetworkManager, without Qt, so that the same code runs in the shell and in a program that checks it in a virtual machine against the real services.
 
@@ -28,6 +28,7 @@ Milestone 7 brings Wi-Fi to Settings. Record 0020 sets the frame: the network is
 - A wired connection that works as soon as a cable is plugged in: it would put the console on a network nobody asked for.
 
 ## Consequences
+- The first controller pairs by itself while the console has none. A device counts as a gamepad only after its press, but someone within range who presses it at that moment controls the console: the price of a console set up without a cable.
 - The image grows by the Wi-Fi and Bluetooth firmware of the common makers, about 200 MB before compression, and by about 30 MB of programs. The slot size of [0027](0027-verified-system-in-two-slots.md) is not at stake.
 - The console does not say when a network leads nowhere or waits for a sign-in page.
 - How the console learns its country, which decides the radio channels it may use, is open; until then the most restrictive rules apply, relaxed by what the access points announce.

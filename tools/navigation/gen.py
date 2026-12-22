@@ -427,7 +427,7 @@ SETTINGS = [
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *NETWORK_ROWS,
                     *toggle("Turn on", "Turn off", when="not switch-blocked", effect="switch the setting"),
-                    accept("row:toggle", "Turn on", when="switch-blocked, not toggled-on", effect=SWITCHED_OFF)]),
+                    accept("row:toggle", "Turn on", when="switch-blocked", effect=SWITCHED_OFF)]),
     page("Controller page", "content.md#controller-page",
          accept("row:Test buttons", "Choose", "Controller test", when="not game-open, not game-closing"),
          accept("row:Test buttons", "Choose", when="not game-open, game-closing", effect=CLOSING),
