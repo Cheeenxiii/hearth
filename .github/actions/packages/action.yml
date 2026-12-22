@@ -12,7 +12,7 @@ runs:
   using: composite
   steps:
     # The image of the runner decides which dependencies are missing and, with
-    # them, what to keep. A new image comes about every week.
+    # them, what to keep.
     - id: key
       shell: bash
       env:
