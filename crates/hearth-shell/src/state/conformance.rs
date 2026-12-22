@@ -146,6 +146,7 @@ const PLANS: [Plan; 4] = [
         can_sleep: false,
     },
 ];
+
 /// A display of the walk.
 struct TestDisplay {
     id: u32,

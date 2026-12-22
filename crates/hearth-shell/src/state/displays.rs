@@ -210,8 +210,9 @@ pub struct Displays {
     used: Option<u32>,
     /// In the order the compositor answers them.
     requests: VecDeque<Request>,
-    /// Displays the compositor could not light. Without a built-in panel, where
-    /// every display is on, they are left out until they connect again.
+    /// Displays the compositor could not light, and has not lit since. Without
+    /// a built-in panel, where every display is on, they are left out until
+    /// they connect again.
     unlit: Vec<u32>,
     last_serial: u32,
     /// The display the player last knew to show the picture; None before the
@@ -321,6 +322,7 @@ impl Displays {
                 serial,
                 configuration,
             } => {
+                self.unlit.retain(|id| !configuration.enabled.contains(id));
                 self.configuration = configuration;
                 self.configured = true;
                 if serial == 0 {
@@ -377,7 +379,8 @@ impl Displays {
     }
 
     /// The roles to give back after a sleep that starts now. A display still
-    /// awaited from the sleep before keeps its own.
+    /// awaited from the sleep before keeps its own, unless a new display has
+    /// taken over since.
     fn roles(&mut self, now_ms: u64) -> Roles {
         let mut roles = Roles {
             connected: self.connected.iter().map(Display::key).collect(),
@@ -386,13 +389,19 @@ impl Displays {
         };
         self.end_return(now_ms);
         if let Some(before) = self.before_sleep.take() {
+            let taken_over = roles
+                .in_use
+                .as_ref()
+                .is_some_and(|key| !before.connected.contains(key));
             let awaited: Vec<Key> = before
                 .connected
                 .into_iter()
                 .filter(|key| !roles.connected.contains(key))
                 .collect();
             let given_back = |role: Option<Key>| role.filter(|key| awaited.contains(key));
-            roles.in_use = given_back(before.in_use).or(roles.in_use);
+            if !taken_over {
+                roles.in_use = given_back(before.in_use).or(roles.in_use);
+            }
             roles.primary = given_back(before.primary).or(roles.primary);
             roles.connected.extend(awaited);
         }
@@ -570,11 +579,11 @@ impl Displays {
     /// refusal tells which one cannot. `primary` is lit first.
     fn every_display(&self, primary: Option<u32>) -> Option<Target> {
         let on = self.enabled_to_come();
-        let next = primary.or(self
-            .connected
-            .iter()
-            .map(|d| d.id)
-            .find(|id| !on.contains(id) && !self.unlit.contains(id)));
+        let dark = |id: &u32| !on.contains(id);
+        let next = primary.filter(dark).or_else(|| {
+            let mut ids = self.connected.iter().map(|d| d.id);
+            ids.find(|id| dark(id) && !self.unlit.contains(id))
+        });
         let enabled: Vec<u32> = self
             .connected
             .iter()
@@ -1351,6 +1360,107 @@ mod tests {
         assert_eq!(*console.in_effect(), configuration(&[3, 6], 3));
     }
 
+    #[test]
+    fn without_a_built_in_panel_displays_that_connect_at_once_are_all_lit() {
+        let mut console = Console::start(&[external(TV, "TV")], &[TV], TV, Memory::new());
+        console.event(DisplayEvent::Connected(external(3, "Monitor")));
+        console.event(DisplayEvent::Connected(external(4, "Projector")));
+        assert_eq!(console.report(configuration(&[TV], TV)), []);
+        assert_eq!(*console.in_effect(), configuration(&[TV, 3, 4], TV));
+
+        // Two return at once, the primary the last.
+        console.event(DisplayEvent::GoingToSleep);
+        console.event(DisplayEvent::Woke);
+        console.event(DisplayEvent::Removed(TV));
+        console.unplug(3, configuration(&[4], 4));
+        console.event(DisplayEvent::Connected(external(5, "Monitor")));
+        console.event(DisplayEvent::Connected(external(6, "TV")));
+        assert_eq!(
+            console.report(configuration(&[4], 4)),
+            [DisplayEffect::Returned]
+        );
+        assert_eq!(*console.in_effect(), configuration(&[4, 5, 6], 6));
+    }
+
+    #[test]
+    fn without_a_built_in_panel_a_request_builds_on_the_one_before() {
+        let displays = [
+            external(TV, "TV"),
+            external(3, "Monitor"),
+            external(4, "Projector"),
+        ];
+        let mut console = Console::start(&displays, &[TV, 3, 4], 4, Memory::new());
+        console.event(DisplayEvent::GoingToSleep);
+        console.unplug(4, configuration(&[TV, 3], 3));
+        console.busy = true;
+        console.plug(external(5, "Projector"));
+        console.plug(external(6, "Beamer"));
+        let asked: Vec<_> = console.requests.iter().map(|(_, asked)| asked).collect();
+        assert_eq!(
+            asked,
+            [
+                &configuration(&[TV, 3, 5], 5),
+                &configuration(&[TV, 3, 5, 6], 5)
+            ]
+        );
+        console.unplug(5, configuration(&[TV, 3], 3));
+        console.answer_all();
+        assert_eq!(*console.in_effect(), configuration(&[TV, 3, 6], 3));
+    }
+
+    #[test]
+    fn a_display_lit_at_last_is_as_any_other() {
+        let mut console = Console::start(&[external(TV, "TV")], &[TV], TV, Memory::new());
+        console.broken = vec![3];
+        console.plug(external(3, "Monitor"));
+        console.broken = Vec::new();
+        console.busy = true;
+        console.plug(external(4, "Projector"));
+        console.unplug(TV, configuration(&[3], 3));
+        console.answer_all();
+        assert_eq!(*console.in_effect(), configuration(&[3, 4], 3));
+    }
+
+    #[test]
+    fn a_new_display_that_took_over_after_a_wake_keeps_its_role_at_the_next() {
+        let mut console = Console::handheld();
+        console.plug(external(3, "Projector"));
+        console.plug(external(TV, "TV"));
+        console.event(DisplayEvent::GoingToSleep);
+        console.event(DisplayEvent::Woke);
+        console.unplug(TV, configuration(&[PANEL], PANEL));
+        console.plug(external(4, "Monitor"));
+        console.event(DisplayEvent::GoingToSleep);
+        console.event(DisplayEvent::Woke);
+        console.unplug(4, configuration(&[PANEL], PANEL));
+        console.plug(external(5, "Monitor"));
+        assert_eq!(*console.in_effect(), configuration(&[5], 5));
+    }
+
+    #[test]
+    fn an_awaited_display_takes_its_place_back_from_the_one_that_stood_in() {
+        let mut console = Console::handheld();
+        console.plug(external(3, "Projector"));
+        console.plug(external(TV, "TV"));
+        console.event(DisplayEvent::GoingToSleep);
+        console.event(DisplayEvent::Woke);
+        console.unplug(TV, configuration(&[PANEL], PANEL));
+        assert_eq!(*console.in_effect(), configuration(&[3], 3));
+        console.event(DisplayEvent::GoingToSleep);
+        console.event(DisplayEvent::Woke);
+        console.plug(external(4, "TV"));
+        assert_eq!(*console.in_effect(), configuration(&[4], 4));
+
+        // Not when the time to return was over before the second sleep.
+        console.unplug(4, configuration(&[PANEL], PANEL));
+        console.now_ms += RETURN_MS;
+        console.event(DisplayEvent::GoingToSleep);
+        assert_eq!(
+            console.plug(external(5, "TV")).last(),
+            Some(&moved("Acme TV"))
+        );
+    }
+
     /// xorshift64: the same changes at every run.
     struct Random(u64);
 
@@ -1388,17 +1498,24 @@ mod tests {
             self.now_ms += 1000 * u64::from(random.below(3) == 0);
             match random.below(9) {
                 0 | 1 => {
-                    let model = MODELS[random.below(MODELS.len())];
-                    let display = external(*next_id, model);
-                    let key = display.key();
-                    if self.displays.connected.iter().any(|d| d.key() == key) {
-                        return;
+                    for _ in 0..=random.below(2) {
+                        let model = MODELS[random.below(MODELS.len())];
+                        let display = external(*next_id, model);
+                        let key = display.key();
+                        let mut changes = self.displays.changes.iter();
+                        if self.displays.connected.iter().any(|d| d.key() == key)
+                            || changes.any(
+                                |change| matches!(change, Change::Connected(d) if d.key() == key),
+                            )
+                        {
+                            continue;
+                        }
+                        if breaks && model.starts_with("Broken") {
+                            self.broken.push(*next_id);
+                        }
+                        *next_id += 1;
+                        self.event(DisplayEvent::Connected(display));
                     }
-                    if breaks && model.starts_with("Broken") {
-                        self.broken.push(*next_id);
-                    }
-                    *next_id += 1;
-                    self.event(DisplayEvent::Connected(display));
                     let held = self.fall_back();
                     self.report(held);
                 }

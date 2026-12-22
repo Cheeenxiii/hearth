@@ -29,9 +29,9 @@ use hearth_library::Game;
 use crate::library::{Library, key_hue};
 use crate::settings::UiScale;
 use crate::state::{
-    self, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display, DisplayEvent,
-    DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone, Mode, Notice,
-    NoticeKind, PowerRequest, Screen, Shell, Subject,
+    self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
+    DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone,
+    Mode, Notice, NoticeKind, PowerRequest, Screen, Shell, Subject,
 };
 use crate::supervisor::Command;
 
@@ -556,6 +556,7 @@ impl ShellController {
         for shown in &self.view.notices {
             let mut notice = QMap::<QMapPair_QString_QVariant>::default();
             notice.insert(QString::from("kind"), QVariant::from(&shown.kind.repr));
+            notice.insert(QString::from("failure"), QVariant::from(&shown.failure));
             notice.insert(QString::from("subject"), QVariant::from(&shown.subject));
             notice.insert(
                 QString::from("name"),
@@ -645,6 +646,7 @@ struct View {
 #[derive(Clone, PartialEq)]
 struct NoticeView {
     kind: ffi::NoticeKind,
+    failure: bool,
     subject: i32,
     name: String,
 }
@@ -661,6 +663,7 @@ impl NoticeView {
         };
         Self {
             kind: notice_kind(&notice.kind),
+            failure: notice.kind.class() == Class::Failure,
             subject: match notice.subject {
                 Subject::Game(game) => index(game),
                 Subject::Console => -1,
@@ -954,6 +957,7 @@ mod tests {
             ended.notices
                 == [NoticeView {
                     kind: ffi::NoticeKind::DisplayFailed,
+                    failure: true,
                     subject: 6,
                     name: "0006".into(),
                 }]

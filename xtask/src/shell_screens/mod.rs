@@ -286,11 +286,25 @@ impl Session<'_> {
         press(plumber, "ui_guide")?;
         press(plumber, "ui_down")?;
         // The Screen row, under Volume, goes from External to This screen and
-        // back. The compositor alone would leave both on.
-        for (output, off, screen, button) in [
-            (DISPLAY, OUTPUT, "display-menu", "ui_right"),
-            (OUTPUT, DISPLAY, "display-menu-panel", "ui_left"),
-            (DISPLAY, OUTPUT, "display-menu-back", "ui_guide"),
+        // back. The compositor alone would leave both on. The shell stores
+        // each choice.
+        let settings = data.join("settings.toml");
+        for (output, off, mode, screen, button) in [
+            (DISPLAY, OUTPUT, "\"external\"", "display-menu", "ui_right"),
+            (
+                OUTPUT,
+                DISPLAY,
+                "\"this-screen\"",
+                "display-menu-panel",
+                "ui_left",
+            ),
+            (
+                DISPLAY,
+                OUTPUT,
+                "\"external\"",
+                "display-menu-back",
+                "ui_guide",
+            ),
         ] {
             let path = self.out.join(format!("{}-{screen}.png", self.name));
             let shows_menu = |frame: &Frame| Home::new(frame).shows_menu(frame);
@@ -301,13 +315,12 @@ impl Session<'_> {
                 || Ok(is_off(&reply(&control, &capture_line(off, &unused))?)),
                 &format!("{off} to be off"),
             )?;
+            wait_until(
+                || Ok(fs::read_to_string(&settings).is_ok_and(|text| text.contains(mode))),
+                &format!("the mode {mode} to be stored"),
+            )?;
             press(plumber, button)?;
         }
-        let settings = data.join("settings.toml");
-        wait_until(
-            || Ok(fs::read_to_string(&settings).is_ok_and(|text| text.contains("\"external\""))),
-            "the choice of screens to be stored",
-        )?;
         command(&control, &format!("disconnect {DISPLAY}"))?;
         let path = self.out.join(format!("{}-home-back.png", self.name));
         await_capture(&control, OUTPUT, &path, STILL, &shows_home)

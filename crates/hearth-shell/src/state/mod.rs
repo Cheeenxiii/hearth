@@ -41,7 +41,7 @@ pub use displays::{
 };
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot};
 pub use levels::Volume;
-pub use notices::{FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
+pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
