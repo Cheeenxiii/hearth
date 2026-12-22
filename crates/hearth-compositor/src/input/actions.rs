@@ -10,9 +10,10 @@
 //!   ([`Decoder::forget_movable_buttons`]), and InputPlumber then drops the next
 //!   press of the button it was seen as. Releasing everything on that load would
 //!   also release Guide, which is still held when its press leaves a game;
-//! - L2 and R2, which the shell does not use: a controller may send such a press
-//!   as a button before the trigger's first analog value, and the D-Bus target
-//!   drops the button's release from that value on.
+//! - L2 and R2: a controller may send such a press as a button before the
+//!   trigger's first analog value, and the D-Bus target drops the button's
+//!   release from that value on. The shell then misses the next press of that
+//!   trigger.
 
 use std::collections::{HashMap, HashSet};
 

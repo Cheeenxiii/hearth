@@ -579,7 +579,7 @@ any_button = true
 [[node.action]]
 button = "event:wait-over"
 target = "pop"
-effect = "5 s without a press: nothing changes"
+effect = "5 s after it opened: nothing changes"
 hint = ""
 
 [[node]]

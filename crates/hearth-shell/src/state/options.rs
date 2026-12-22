@@ -2,11 +2,11 @@
 //! (`docs/design/content.md`, "Game options", "Game details" and "Buttons of
 //! a game").
 
-use hearth_games::{ConsoleButtons, GameButton, Position};
+use hearth_games::{ButtonMarks, ConsoleButtons, GameButton, Position};
 
 use super::{Action, Direction, step_in};
 
-/// The choice of a button closes by itself after this long without a press.
+/// The choice of a button closes by itself after this long.
 pub const CHOOSE_BUTTON_MS: u64 = 5000;
 
 /// An entry of the panel, in its order.
@@ -39,9 +39,17 @@ pub enum GamePage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ButtonsPage {
     pub focus: ButtonsRow,
-    /// While the player is asked for the button to put the focused one on:
-    /// when that ends by itself.
-    pub choosing_until_ms: Option<u64>,
+    /// While the player is asked for the button to put the focused one on.
+    pub question: Option<ButtonQuestion>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ButtonQuestion {
+    /// When it closes by itself.
+    pub until_ms: u64,
+    /// The marks of the controller that asked, which the places on the page
+    /// are for: the answer may come from another one.
+    pub marks: ButtonMarks,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -62,12 +70,12 @@ impl ButtonsRow {
 impl ButtonsPage {
     pub(super) const OPENED: Self = Self {
         focus: ButtonsRow::Layout,
-        choosing_until_ms: None,
+        question: None,
     };
 
     /// The console's button the player is asked to place.
     pub fn choosing(&self) -> Option<GameButton> {
-        match (self.focus, self.choosing_until_ms) {
+        match (self.focus, self.question) {
             (ButtonsRow::Button(button), Some(_)) => Some(button),
             _ => None,
         }
@@ -127,7 +135,7 @@ impl Options {
     /// Nothing asks for a button any more.
     pub(super) fn without_choice(mut self) -> Self {
         if let Some(GamePage::Buttons(page)) = &mut self.page {
-            page.choosing_until_ms = None;
+            page.question = None;
         }
         self
     }

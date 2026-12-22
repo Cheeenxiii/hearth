@@ -4850,6 +4850,30 @@ fn the_button_pressed_takes_the_one_of_the_game() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn the_button_already_there_changes_nothing() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(console.shell.choosing_for(), None);
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Console);
+    Ok(())
+}
+
+#[test]
+fn another_controller_answers_for_the_places_shown() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    console.press(Action::Left);
+    assert_eq!(console.places(), [Position::South, Position::East]);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.input(Input::Marks(ButtonMarks::PlayStation));
+    console.press(Action::L1);
+    assert_eq!(console.places(), [Position::L1, Position::East]);
+    Ok(())
+}
+
+#[test]
 fn the_choice_of_a_button_ends_without_one() -> Result<(), Box<dyn std::error::Error>> {
     let mut console = on_the_buttons_page()?;
     console.press(Action::Down);

@@ -2104,7 +2104,10 @@ impl State {
         } = &mut screen
             && let Some(GamePage::Buttons(page)) = &mut options.page
         {
-            page.choosing_until_ms = page.choosing_until_ms.map(|_| 0);
+            page.question = page.question.map(|question| ButtonQuestion {
+                until_ms: 0,
+                ..question
+            });
         }
         let mut session = session.clone();
         if let Some(session) = &mut session {

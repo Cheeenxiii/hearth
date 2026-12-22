@@ -819,7 +819,7 @@ impl ShellController {
     }
 
     /// The buttons of the game's console, each `{ mark, place }`.
-    pub(crate) fn game_buttons(&self) -> QList<QVariant> {
+    pub(crate) fn button_rows(&self) -> QList<QVariant> {
         let mut buttons = QList::default();
         for (mark, place) in &self.view.buttons_page.buttons {
             let mut button = QMap::<QMapPair_QString_QVariant>::default();

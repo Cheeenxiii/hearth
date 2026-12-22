@@ -79,14 +79,14 @@ Hints: B Back; A Choose on a manage row. Back: B returns to game options with th
 
 T3 List without a navigation column. Status bar title: "Buttons". Opened from game options. M3. Where each button of the game's own console is on the player's controller ([ADR 0034](../adr/0034-button-layouts-of-games.md)).
 
-The rows are in the left half, `contentTop` down, and scroll by whole rows; the game's art is on the right, as in [Game details](#game-details). The focused row's description stands at the bottom of the left half.
+The rows are in the left half, `contentTop` down, and scroll by whole rows; the game's art is on the right, as in [Game details](#game-details), with the title on the tile of a game without art. The focused row's description stands at the bottom of the left half.
 
 | Row | Value | Control | Description |
 |---|---|---|---|
 | Button layout | Same as Settings (default) · Original layout · Matching labels · Custom, once the player has made one | Left and right | That of [Buttons in games](#settings) |
 | After a `space4` gap, one row for each button of the console, by the mark on it: "A", "Start", "Cross" | The [glyph](interaction.md#button-glyphs) of the button that presses it on the controller last used | A opens the question below | "Choose which button of your controller presses it in this game." |
 
-**The question**, a T6 dialog: "Press the button for A" and "If another one uses that button, the two trade places. Wait a moment to change nothing." The next button pressed takes the row's button, B included, and the button that was there goes where the row's was, so that every button of the console stays within reach. The layout becomes Custom, made from the places on screen. A direction plays the boundary feedback. With no press for 5 s, or at HOME, the question closes and nothing changes. It has no hint, since every button answers it.
+**The question**, a T6 dialog: "Press the button for A" and "If another one uses that button, the two trade places. Wait a moment to change nothing." The next button pressed takes the row's button, B included, and the button that was there goes where the row's was, so that every button of the console stays within reach. The layout becomes Custom, made from the places on screen, in place of the Custom layout made before, if any; a button already on the one pressed changes nothing. A direction plays the boundary feedback. After 5 s, or at HOME, the question closes and nothing changes. It has no hint, since every button answers it.
 
 The layout applies at once, to the paused game too, and is kept by game id in the settings file of the console. Custom is kept while another layout is chosen, and holds one place for each button, the same on every controller, while the others follow the marks of each. When the buttons an engine gives a console change, a Custom layout made before no longer fits and the game goes back to Same as Settings.
 

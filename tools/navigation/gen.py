@@ -318,7 +318,7 @@ HOME = [
                     accept("row:game-button", "Choose", "Choose a button")]),
     layer("Choose a button", "T6", "content.md#buttons-of-a-game", "none", "none", home="replace",
           ended_by_events=True, any_button=True,
-          actions=[event("wait-over", "pop", effect="5 s without a press: nothing changes")]),
+          actions=[event("wait-over", "pop", effect="5 s after it opened: nothing changes")]),
     dialog("Remove game", "content.md#remove-a-game",
            accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games",
                   effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),

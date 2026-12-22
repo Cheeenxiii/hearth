@@ -12,7 +12,7 @@ DialogTemplate {
 
     Binding on button {
         when: root.shown
-        value: Strings.gameButton(root.shell.gameButtons[root.shell.buttonsFocus]?.mark ?? -1)
+        value: Strings.gameButton(root.shell.buttonRows[root.shell.buttonsFocus]?.mark ?? -1)
         restoreMode: Binding.RestoreNone
     }
 

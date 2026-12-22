@@ -72,7 +72,7 @@ pub enum GameButton {
 }
 
 /// The marks on the face buttons of the player's controller.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ButtonMarks {
     /// Not known.
     Unknown,
@@ -132,9 +132,13 @@ impl ButtonPlaces {
         self.0.iter().map(|(&button, &place)| (button, place))
     }
 
+    pub fn get(&self, button: GameButton) -> Option<Position> {
+        self.0.get(&button).copied()
+    }
+
     /// Moves `button` to `place`; the button that was there takes its old one.
     pub fn put(&mut self, button: GameButton, place: Position) {
-        let Some(&old) = self.0.get(&button) else {
+        let Some(old) = self.get(button) else {
             return;
         };
         for at in self.0.values_mut().filter(|at| **at == place) {
@@ -250,7 +254,7 @@ impl ConsoleButtons {
     pub fn seen(&self, places: &ButtonPlaces) -> SeenButtons {
         SeenButtons(Position::ALL.map(|position| {
             match places.iter().find(|&(_, place)| place == position) {
-                Some((button, _)) => self.original.0.get(&button).copied(),
+                Some((button, _)) => self.original.get(button),
                 None => (!self.original().any(|(_, place)| place == position)).then_some(position),
             }
         }))

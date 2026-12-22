@@ -13,7 +13,7 @@ Item {
     required property Metrics metrics
     // Whether the page has the focus, and its edges answer.
     required property bool active
-    readonly property var buttons: shell.gameButtons
+    readonly property var buttons: shell.buttonRows
     readonly property bool onLayout: shell.buttonsFocus < 0
     readonly property var hints: [
         {

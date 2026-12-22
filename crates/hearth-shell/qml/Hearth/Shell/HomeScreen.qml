@@ -3,8 +3,8 @@ import Hearth.Design
 import Hearth.Shell
 
 // The home window of the primary output: the recent row, the library,
-// Settings, Import or a page of the options of a game, and the panel and dialogs over
-// them. A launch stays on home: the chosen tile keeps its place.
+// Settings, Import or a page of the options of a game, and the panel and
+// dialogs over them. A launch stays on home: the chosen tile keeps its place.
 Rectangle {
     id: root
 

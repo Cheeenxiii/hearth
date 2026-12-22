@@ -65,7 +65,9 @@ pub use notices::{
     Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
     Subject,
 };
-pub use options::{ButtonsPage, ButtonsRow, CHOOSE_BUTTON_MS, GameOption, GamePage, Options};
+pub use options::{
+    ButtonQuestion, ButtonsPage, ButtonsRow, CHOOSE_BUTTON_MS, GameOption, GamePage, Options,
+};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -137,7 +139,8 @@ impl Action {
 
     /// What the action does on every screen once it acts, outside text
     /// entry and the choice of a button; none for ≡, which belongs to home,
-    /// and for the buttons that act only there. HOME and `quick` differ only in when they act.
+    /// and for the buttons that act only there. HOME and `quick` differ only in
+    /// when they act.
     fn act(self) -> Option<Act> {
         match self {
             Self::Accept => Some(Act::Accept),
@@ -1403,7 +1406,8 @@ impl Shell {
             wait,
             self.pending.map(|pending| pending.until_ms),
             self.held.map(|held| held.repeat.next_ms),
-            self.buttons_page().and_then(|page| page.choosing_until_ms),
+            self.buttons_page()
+                .and_then(|page| Some(page.question?.until_ms)),
             self.spinner_shown
                 .filter(|_| !self.launching_with_spinner())
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
@@ -1888,7 +1892,7 @@ impl Shell {
                 dialog: None,
             } => match options.focus {
                 _ if options.page.is_some() => match options.buttons_page() {
-                    Some(page) if page.choosing_until_ms.is_none() => match page.focus {
+                    Some(page) if page.question.is_none() => match page.focus {
                         ButtonsRow::Button(button) => Accepts::ChooseFor(button),
                         ButtonsRow::Layout => Accepts::Nothing,
                     },
@@ -2205,7 +2209,9 @@ impl Shell {
             self.tell_save_error();
         }
         if let Some(page) = self.buttons_page()
-            && page.choosing_until_ms.is_some_and(|until| now_ms >= until)
+            && page
+                .question
+                .is_some_and(|question| now_ms >= question.until_ms)
         {
             self.close_choice();
         }
@@ -2412,7 +2418,10 @@ impl Shell {
             (Act::Accept, GamePage::Buttons(mut page))
                 if matches!(page.focus, ButtonsRow::Button(_)) =>
             {
-                page.choosing_until_ms = Some(self.now_ms + CHOOSE_BUTTON_MS);
+                page.question = Some(ButtonQuestion {
+                    until_ms: self.now_ms + CHOOSE_BUTTON_MS,
+                    marks: self.marks,
+                });
                 options.page = Some(GamePage::Buttons(page));
             }
             (Act::Move(direction), GamePage::Details) => {
@@ -2489,18 +2498,26 @@ impl Shell {
 
     /// The button pressed takes the one of the game's console, which gives its
     /// own to the one that was there. The layout becomes the player's own,
-    /// from the places shown.
+    /// from the places shown; it stays as it is when the button is already
+    /// there.
     fn choose_button(&mut self, action: Action) -> Vec<Effect> {
         let Some(place) = options::position_of(action) else {
             return self.boundary(action.direction(), false);
         };
-        let Some((button, game)) = self.choosing_for().zip(self.options().map(|it| it.game)) else {
+        let question = self.buttons_page().and_then(|page| page.question);
+        let Some(((question, button), options)) =
+            question.zip(self.choosing_for()).zip(self.options())
+        else {
             return Vec::new();
         };
         self.close_choice();
-        let Some(mut places) = self.button_places(game, self.marks) else {
+        let game = options.game;
+        let Some(mut places) = self.button_places(game, question.marks) else {
             return Vec::new();
         };
+        if places.get(button) == Some(place) {
+            return Vec::new();
+        }
         places.put(button, place);
         self.set_game_layout(
             game,

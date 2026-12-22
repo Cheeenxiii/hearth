@@ -445,7 +445,7 @@ pub mod ffi {
         #[qproperty(QMap_QString_QVariant, option_title, READ = option_title, NOTIFY = option_title_changed)]
         #[qproperty(bool, buttons_open, READ = buttons_open, NOTIFY = buttons_page_changed)]
         #[qproperty(GameLayout, game_layout, READ = game_layout, NOTIFY = buttons_page_changed)]
-        #[qproperty(QList_QVariant, game_buttons, READ = game_buttons, NOTIFY = buttons_page_changed)]
+        #[qproperty(QList_QVariant, button_rows, READ = button_rows, NOTIFY = buttons_page_changed)]
         #[qproperty(i32, buttons_focus, READ = buttons_focus, NOTIFY = buttons_page_changed)]
         #[qproperty(bool, choosing_button, READ = choosing_button, NOTIFY = buttons_page_changed)]
         #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
@@ -565,8 +565,8 @@ pub mod ffi {
         fn game_layout(self: &ShellController) -> GameLayout;
         /// The buttons of the game's console, each `{ mark: GameButtonMark,
         /// place: ControllerButton }`.
-        fn game_buttons(self: &ShellController) -> QList_QVariant;
-        /// The focused button of `gameButtons`; -1 for the layout.
+        fn button_rows(self: &ShellController) -> QList_QVariant;
+        /// The focused button of `buttonRows`; -1 for the layout.
         fn buttons_focus(self: &ShellController) -> i32;
         /// Whether the player is asked where to put the focused button.
         fn choosing_button(self: &ShellController) -> bool;

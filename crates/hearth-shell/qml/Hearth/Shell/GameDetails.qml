@@ -88,6 +88,7 @@ Item {
     GameArt {
         shell: root.shell
         metrics: root.metrics
+        showsTitle: false
     }
 
     Connections {
