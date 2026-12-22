@@ -95,7 +95,7 @@ impl Hearth {
         self.touched_output(&finger.device) != Some(&finger.output)
             || self
                 .touch_target(&finger.output, finger.landed)
-                .is_none_or(|t| t.id != finger.toplevel)
+                .is_none_or(|index| self.toplevels[index].id != finger.toplevel)
     }
 }
 
@@ -145,12 +145,13 @@ impl State {
             return;
         };
         let landed = position_on(output, point);
-        let Some(toplevel) = hearth.touch_target(output, landed) else {
+        let Some(index) = hearth.touch_target(output, landed) else {
             return;
         };
-        let Some(position) = toplevel.root_position(landed) else {
+        let Some(position) = hearth.root_position(index, landed) else {
             return;
         };
+        let toplevel = &hearth.toplevels[index];
         let Some((surface, offset)) = toplevel.surface_under(position) else {
             return;
         };
@@ -179,12 +180,12 @@ impl State {
         let Some(finger) = self.hearth.touch.fingers.get(&slot) else {
             return;
         };
-        let position = self
-            .hearth
+        let hearth = &self.hearth;
+        let position = hearth
             .toplevels
             .iter()
-            .find(|t| t.id == finger.toplevel)
-            .and_then(|t| t.root_position(position_on(&finger.output, point)));
+            .position(|t| t.id == finger.toplevel)
+            .and_then(|index| hearth.root_position(index, position_on(&finger.output, point)));
         let Some(position) = position else {
             return;
         };
