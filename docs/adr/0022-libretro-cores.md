@@ -51,7 +51,7 @@ A core's licence, and the licence of everything built into it, must be one of: G
 ### Built from pinned sources
 Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.toml`, beside its engine manifest, `cores/<core>/engine.toml`:
 - the systems it runs;
-- its Git source and the full commit it is built from;
+- its Git source and the full commit it is built from, and whether the build needs the source's submodules, which that commit pins;
 - its licence as an SPDX expression, covering what the build includes;
 - its build commands, and the options that leave out anything the licence rule refuses;
 - the path of the built library, the licence files installed beside it, and the files compiled in whose licence could not be checked (`unverified`).

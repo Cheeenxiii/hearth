@@ -19,6 +19,10 @@ pub struct Recipe {
     pub source: String,
     /// The full commit the core is built from.
     pub commit: String,
+    /// Whether the build needs the source's Git submodules, fetched
+    /// recursively at the commits the source records.
+    #[serde(default)]
+    pub submodules: bool,
     /// SPDX expression of the core's licence and that of everything built into it.
     pub license: String,
     /// Commands run in order from the source directory, as argument vectors.
@@ -124,10 +128,17 @@ unverified = ["src/font.c"]
     fn a_recipe_is_parsed() -> Result<()> {
         let recipe = Recipe::parse(RECIPE)?;
         assert_eq!(recipe.systems, [SystemId::Gba]);
+        assert!(!recipe.submodules);
         assert_eq!(recipe.build[0], ["make", "-j{jobs}"]);
         assert_eq!(recipe.output, Path::new("build/core.so"));
         assert_eq!(recipe.license_files.len(), 2);
         assert_eq!(recipe.unverified, [Path::new("src/font.c")]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_recipe_asks_for_the_submodules() -> Result<()> {
+        assert!(Recipe::parse(&format!("submodules = true\n{RECIPE}"))?.submodules);
         Ok(())
     }
 

@@ -35,7 +35,7 @@ pub fn run(args: &Args, cores: &[Core]) -> Result<()> {
     for core in selected {
         println!("== {}", core.name);
         let source = build_dir.join(&core.name);
-        fetch(&core.recipe, &source)?;
+        fetch(&core.recipe, &source, "https")?;
         apply(&core.patches, &source)?;
         check_files(&core.recipe, &source)?;
         build(&core.recipe, &source, jobs)?;
@@ -63,15 +63,39 @@ fn select<'a>(cores: &'a [Core], names: &[String]) -> Result<Vec<&'a Core>> {
         .collect()
 }
 
-/// Fetches the recipe's commit, and nothing else, into an empty `source`.
-fn fetch(recipe: &Recipe, source: &Path) -> Result<()> {
+/// Fetches the recipe's commit into an empty `source`, and the commits its
+/// submodules are at if the recipe asks for them, and nothing else. Git uses
+/// no other transport than `transport`, wherever a submodule points to.
+fn fetch(recipe: &Recipe, source: &Path, transport: &str) -> Result<()> {
     recreate_dir(source)?;
-    let git = |args: &[&str]| run_command(Command::new("git").arg("-C").arg(source).args(args));
+    let git = |args: &[&str]| {
+        run_command(
+            Command::new("git")
+                .arg("-C")
+                .arg(source)
+                .args(["-c", "protocol.allow=never", "-c"])
+                .arg(format!("protocol.{transport}.allow=always"))
+                .args(args),
+        )
+    };
     git(&["init", "--quiet"])?;
     git(&["remote", "add", "origin", &recipe.source])?;
     git(&["fetch", "--quiet", "--depth", "1", "origin", &recipe.commit])
         .with_context(|| format!("failed to fetch {} from {}", recipe.commit, recipe.source))?;
-    git(&["checkout", "--quiet", "--detach", &recipe.commit])
+    git(&["checkout", "--quiet", "--detach", &recipe.commit])?;
+    if recipe.submodules {
+        git(&[
+            "submodule",
+            "--quiet",
+            "update",
+            "--init",
+            "--recursive",
+            "--depth",
+            "1",
+        ])
+        .with_context(|| format!("failed to fetch the submodules of {}", recipe.commit))?;
+    }
+    Ok(())
 }
 
 /// Applies `patches` in order to the fetched source.
@@ -271,6 +295,84 @@ mod tests {
         fs::create_dir(source.path().join("src"))?;
         fs::write(source.path().join("src/font.c"), "")?;
         check_files(&recipe, source.path())
+    }
+
+    /// A Git repository at `directory` with one commit: a file `name`, and the
+    /// repository `submodule` at `externals/library` if there is one. Returns
+    /// the commit.
+    fn repository(directory: &Path, name: &str, submodule: Option<&Path>) -> Result<String> {
+        let git = |args: &[&str]| -> Result<String> {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(directory)
+                .args(["-c", "protocol.file.allow=always"])
+                .args(["-c", "user.name=test", "-c", "user.email=test@example.org"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()?;
+            ensure!(
+                output.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+        };
+        fs::create_dir(directory)?;
+        git(&["init", "--quiet"])?;
+        fs::write(directory.join(name), name)?;
+        git(&["add", name])?;
+        if let Some(submodule) = submodule {
+            let url = submodule.to_str().context("a path that is not UTF-8")?;
+            git(&[
+                "submodule",
+                "--quiet",
+                "add",
+                "--",
+                url,
+                "externals/library",
+            ])?;
+        }
+        git(&["commit", "--quiet", "--message", "test"])?;
+        git(&["rev-parse", "HEAD"])
+    }
+
+    /// A core `core.c` whose submodule holds `library.c`, and the recipe that
+    /// fetches it.
+    fn core_with_a_submodule(directory: &Path) -> Result<Recipe> {
+        let (core, library) = (directory.join("core"), directory.join("library"));
+        repository(&library, "library.c", None)?;
+        let mut recipe = Recipe::parse(RECIPE)?;
+        recipe.commit = repository(&core, "core.c", Some(&library))?;
+        recipe.source = core
+            .to_str()
+            .context("a path that is not UTF-8")?
+            .to_owned();
+        Ok(recipe)
+    }
+
+    #[test]
+    fn submodules_are_fetched_when_the_recipe_asks_for_them() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut recipe = core_with_a_submodule(directory.path())?;
+        let source = directory.path().join("source");
+        let library = source.join("externals/library/library.c");
+
+        fetch(&recipe, &source, "file")?;
+        assert!(source.join("core.c").is_file());
+        assert!(!library.exists());
+
+        recipe.submodules = true;
+        fetch(&recipe, &source, "file")?;
+        assert!(library.is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn a_source_or_a_submodule_on_another_transport_is_refused() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let recipe = core_with_a_submodule(directory.path())?;
+        assert!(fetch(&recipe, &directory.path().join("source"), "https").is_err());
+        Ok(())
     }
 
     #[test]
