@@ -20,7 +20,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 69] = [
+const QML_FILES: [&str; 70] = [
     "qml/Hearth/Shell/Lift.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
@@ -81,6 +81,7 @@ const QML_FILES: [&str; 69] = [
     "qml/Hearth/Shell/MenuRuler.qml",
     "qml/Hearth/Shell/LevelRow.qml",
     "qml/Hearth/Shell/LevelIndicator.qml",
+    "qml/Hearth/Shell/LevelValue.qml",
     "qml/Hearth/Shell/ChoiceRow.qml",
     "qml/Hearth/Shell/ChoiceList.qml",
     "qml/Hearth/Shell/ChoicePage.qml",

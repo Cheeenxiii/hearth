@@ -45,27 +45,15 @@ Rectangle {
         }
     }
 
-    TextMetrics {
-        id: widest
-
-        font: value.font
-        text: Strings.muted
-    }
-
-    UiText {
+    LevelValue {
         id: value
 
         anchors.right: parent.right
         anchors.rightMargin: root.metrics.space4
         anchors.verticalCenter: parent.verticalCenter
-        // The same for every value, so that the track keeps its length.
-        width: Math.max(root.metrics.sliderValueWidth, Math.ceil(widest.advanceWidth))
         metrics: root.metrics
         textStyle: UiText.Label
-        font.features: {
-            "tnum": 1
-        }
-        horizontalAlignment: Text.AlignRight
-        text: Strings.level(root.level, root.muted)
+        level: root.level
+        muted: root.muted
     }
 }
