@@ -149,6 +149,9 @@ pub const INSTALLED_UNIT: &str = "hearth-vm-installed.service";
 /// User unit of the services scenario.
 pub const SERVICES_UNIT: &str = "hearth-vm-services.service";
 
+/// User unit of the wireless scenario.
+pub const WIRELESS_UNIT: &str = "hearth-vm-wireless.service";
+
 /// User unit of the games scenario, and the `SYSLOG_IDENTIFIER` it logs its checks under.
 pub const GAMES_CHECK_UNIT: &str = "hearth-vm-games.service";
 pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
@@ -206,6 +209,10 @@ pub enum Scenario {
     /// the language, which the shell follows, and mounts a USB drive without a prompt,
     /// read-only, after a writable mount is refused.
     Services,
+    /// The compositor boots as in `boot`, and over simulated radios the player's session
+    /// pairs a Bluetooth gamepad, which InputPlumber hands to the compositor, then joins and
+    /// forgets Wi-Fi networks.
+    Wireless,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
     Games,
@@ -351,6 +358,8 @@ pub struct Observations {
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
+    /// The same for the wireless scenario's unit.
+    pub wireless: Option<bool>,
     /// The language the shell last took from the system locale.
     pub language: Option<String>,
     /// The shell changed to the language the services scenario chose.
@@ -665,6 +674,8 @@ impl Observations {
             }
         } else if let Some(finished) = unit_end(SERVICES_UNIT, entry) {
             self.services.get_or_insert(finished);
+        } else if let Some(finished) = unit_end(WIRELESS_UNIT, entry) {
+            self.wireless.get_or_insert(finished);
         } else if let Some(language) = shell_language(entry) {
             let before = self.language.replace(language.to_owned());
             self.language_followed |=
@@ -742,6 +753,23 @@ pub enum Verdict {
     Failed(String),
 }
 
+/// The verdict of a scenario that passes once `boot` passes and `unit` finished, given how
+/// that unit ended so far.
+fn boot_and_unit(
+    machine: Machine<'_>,
+    observations: &Observations,
+    unit: &str,
+    finished: Option<bool>,
+) -> Verdict {
+    if finished == Some(false) {
+        return Verdict::Failed(format!("{unit} failed"));
+    }
+    match evaluate(Scenario::Boot, machine, observations) {
+        Verdict::Passed if finished.is_none() => Verdict::Pending,
+        verdict => verdict,
+    }
+}
+
 /// Decides `scenario` from the observations so far.
 ///
 /// - Boot passes once one compositor process showed every output and the user manager
@@ -778,6 +806,8 @@ pub enum Verdict {
 ///   compositor cannot set a controller's intercept mode.
 /// - Services passes once Boot passes, its unit finished and the shell took the language it
 ///   chose; it fails if the unit failed.
+/// - Wireless passes as Boot does, once its unit finished and the compositor also saw the
+///   gamepad connected.
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
@@ -855,16 +885,20 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 )),
             }
         }
-        Scenario::Services => match observations.services {
-            Some(false) => Verdict::Failed(format!("{SERVICES_UNIT} failed")),
-            Some(true) if observations.language_followed => {
-                evaluate(Scenario::Boot, machine, observations)
+        Scenario::Services => {
+            match boot_and_unit(machine, observations, SERVICES_UNIT, observations.services) {
+                Verdict::Passed if !observations.language_followed => Verdict::Pending,
+                verdict => verdict,
             }
-            _ => match evaluate(Scenario::Boot, machine, observations) {
-                failed @ Verdict::Failed(_) => failed,
-                _ => Verdict::Pending,
-            },
-        },
+        }
+        Scenario::Wireless => {
+            match boot_and_unit(machine, observations, WIRELESS_UNIT, observations.wireless) {
+                Verdict::Passed if observations.controllers_connected <= machine.controllers => {
+                    Verdict::Pending
+                }
+                verdict => verdict,
+            }
+        }
         Scenario::Boot => session(machine, observations, &complete, 1),
         Scenario::FactoryReset => {
             if observations.reset_failed {
@@ -2270,6 +2304,32 @@ mod tests {
         ] {
             assert!(matches!(install(boots), Verdict::Failed(_)));
         }
+    }
+
+    #[test]
+    fn wireless_also_needs_the_gamepad_in_the_compositor() {
+        let wireless = |entries: &[Entry]| {
+            evaluate(Scenario::Wireless, machine(&outputs()), &observe(entries))
+        };
+        let unit = |message_id: &str, job_result: &str| {
+            entry(&[
+                ("USER_UNIT", WIRELESS_UNIT),
+                ("MESSAGE_ID", message_id),
+                ("JOB_RESULT", job_result),
+            ])
+        };
+        let session = || vec![frame_1(P1), frame_2(P1), started(), shell_started()];
+        let mut entries = session();
+        entries.push(unit(UNIT_STARTED_MESSAGE_ID, "done"));
+        assert_eq!(wireless(&entries), Verdict::Pending);
+        entries.push(compositor(P1, CONTROLLER_CONNECTED));
+        assert_eq!(wireless(&entries), Verdict::Passed);
+
+        let mut entries = session();
+        entries.push(unit(UNIT_FAILED_MESSAGE_ID, ""));
+        assert!(
+            matches!(wireless(&entries), Verdict::Failed(reason) if reason.contains(WIRELESS_UNIT))
+        );
     }
 
     fn system_unit(pid: &str, boot_id: &str, unit: &str, message_id: &str) -> Entry {
