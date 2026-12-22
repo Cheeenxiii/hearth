@@ -612,10 +612,11 @@ bool ShellHost::eventFilter(QObject *watched, QEvent *event)
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) {
         return QObject::eventFilter(watched, event);
     }
-    // The state machine repeats held directions itself.
+    // The state machine repeats held directions and editing keys itself.
     const auto *key = static_cast<QKeyEvent *>(event);
     if (!key->isAutoRepeat()) {
-        m_controller.key(static_cast<Qt::Key>(key->key()), event->type() == QEvent::KeyPress,
+        m_controller.key(static_cast<Qt::Key>(key->key()), key->text(),
+                         event->type() == QEvent::KeyPress,
                          static_cast<std::uint32_t>(key->timestamp()));
     }
     return true;

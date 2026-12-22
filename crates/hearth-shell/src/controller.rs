@@ -38,6 +38,7 @@ use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::service;
 use crate::settings::UiScale;
+use crate::state::text_entry::{self, Phase};
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Copying, Dialog, DialogButton, Display,
     DisplayEvent, DisplayName, Effect, GameButtons, GameOption, HomeView, Identity, ImportStep,
@@ -46,6 +47,7 @@ use crate::state::{
     SystemButton, UpdateRow, UpdateStep,
 };
 use crate::supervisor::Command;
+use crate::text_view::{self, TextEntryView};
 use crate::updates::{self, Failure};
 
 pub use crate::bridge::controller::ShellController;
@@ -76,6 +78,15 @@ pub struct ShellControllerRust {
     about: About,
     /// The systems whose games the console runs.
     systems: Vec<SystemId>,
+    text_entry: UniquePtr<TextEntryView>,
+}
+
+impl ShellControllerRust {
+    fn publish_text_entry(&mut self) {
+        if let Some(view) = self.text_entry.as_mut() {
+            view.publish(self.shell.text_entry());
+        }
+    }
 }
 
 impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
@@ -108,6 +119,7 @@ impl ShellController {
                 services,
                 button_labels: ffi::ButtonLabels::Position,
                 about: About::read(),
+                text_entry: TextEntryView::create(),
                 systems,
             }),
         })
@@ -132,6 +144,7 @@ impl ShellController {
         let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
         self.as_mut().publish(&before);
+        self.as_mut().rust_mut().publish_text_entry();
         self.as_mut().request_game_buttons(&before);
         for effect in effects {
             self.as_mut().run(effect);
@@ -563,10 +576,54 @@ impl ShellController {
         }
     }
 
-    pub(crate) fn key(self: Pin<&mut Self>, key: Key, pressed: bool, time: u32) {
-        if let Some(action) = input::from_key(key) {
+    pub(crate) fn key(
+        mut self: Pin<&mut Self>,
+        key: Key,
+        text: &QString,
+        pressed: bool,
+        time: u32,
+    ) {
+        if self.shell.is_typing() {
+            let now_ms = input::event_time(time, input::now_ms());
+            for typed in input::typing_from_key(key, &text.to_string(), pressed) {
+                self.as_mut().handle(now_ms, Input::Typing(typed));
+            }
+        } else if let Some(action) = input::from_key(key) {
             self.press(action, pressed, time);
         }
+    }
+
+    pub(crate) fn touch_keyboard(
+        self: Pin<&mut Self>,
+        finger: i32,
+        phase: ffi::TouchPhase,
+        x: f64,
+        y: f64,
+    ) {
+        let phase = match phase {
+            ffi::TouchPhase::TouchDown => Phase::Down,
+            ffi::TouchPhase::TouchMoved => Phase::Moved,
+            ffi::TouchPhase::TouchUp => Phase::Up,
+            _ => Phase::Cancelled,
+        };
+        self.handle_now(Input::Typing(text_entry::Input::Touch {
+            finger,
+            phase,
+            x,
+            y,
+        }));
+    }
+
+    pub(crate) fn place_text_caret(self: Pin<&mut Self>, position: i32) {
+        let Some((_, entry)) = self.shell.text_entry() else {
+            return;
+        };
+        let index = text_view::char_index(&entry.text(), position);
+        self.handle_now(Input::Typing(text_entry::Input::PlaceCaret(index)));
+    }
+
+    pub(crate) fn cancel_text(self: Pin<&mut Self>) {
+        self.handle_now(Input::Typing(text_entry::Input::Cancel));
     }
 
     fn press(self: Pin<&mut Self>, action: state::Action, pressed: bool, time: u32) {
@@ -1174,6 +1231,10 @@ impl ShellController {
             .memory_gb
             .and_then(|memory| i32::try_from(memory).ok())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn text_entry(&self) -> *mut TextEntryView {
+        self.text_entry.as_mut_ptr()
     }
 
     pub(crate) fn row_count(&self, _parent: &ffi::QModelIndex) -> i32 {
