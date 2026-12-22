@@ -12,10 +12,12 @@ use goblin::elf::Elf;
 const ALLOWED: &[&str] = &[
     "ld-linux-aarch64.so.1",
     "ld-linux-x86-64.so.2",
+    "libatomic.so.1",
     "libc.so.6",
     "libdl.so.2",
     "libgcc_s.so.1",
     "libm.so.6",
+    "libmvec.so.1",
     "libpthread.so.0",
     "librt.so.1",
     "libstdc++.so.6",
