@@ -19,7 +19,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 55] = [
+const QML_FILES: [&str; 61] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
@@ -50,6 +50,11 @@ const QML_FILES: [&str; 55] = [
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/ShutdownScene.qml",
+    "qml/Hearth/Shell/TextEntryScreen.qml",
+    "qml/Hearth/Shell/EntryField.qml",
+    "qml/Hearth/Shell/Keyboard.qml",
+    "qml/Hearth/Shell/KeyboardKey.qml",
+    "qml/Hearth/Shell/KeyGlyph.qml",
     "qml/Hearth/Shell/GameTile.qml",
     "qml/Hearth/Shell/GameArt.qml",
     "qml/Hearth/Shell/LibraryTile.qml",
@@ -61,6 +66,7 @@ const QML_FILES: [&str; 55] = [
     "qml/Hearth/Shell/FocusRing.qml",
     "qml/Hearth/Shell/Nudge.qml",
     "qml/Hearth/Shell/HintBar.qml",
+    "qml/Hearth/Shell/ControllerGlyph.qml",
     "qml/Hearth/Shell/Tabs.qml",
     "qml/Hearth/Shell/StatusBar.qml",
     "qml/Hearth/Shell/Clock.qml",
@@ -145,6 +151,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .files([
             "src/bridge/input.rs",
             "src/bridge/controller.rs",
+            "src/bridge/text_entry.rs",
             "src/bridge/host.rs",
         ])
         .cpp_file("cpp/drive_covers.h")

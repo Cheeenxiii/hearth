@@ -31,6 +31,7 @@ mod profiles;
 mod settings;
 #[cfg(test)]
 mod tests;
+pub mod text_entry;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -50,6 +51,7 @@ use idle::Idle;
 use import::ImportAccept;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
+use text_entry::{Arrangement, Reply, Request, TextEntry};
 
 pub use controllers::{ControllerEvent, Controllers};
 pub use displays::{
@@ -96,7 +98,7 @@ pub const REPEAT_FAST_AFTER_MS: u64 = 1000;
 pub const REPEAT_FAST_INTERVAL_MS: u64 = 40;
 
 /// Controller actions the shell reacts to, from `hearth_shell_v1.action`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     Accept,
     Back,
@@ -112,10 +114,14 @@ pub enum Action {
     Quick,
     /// ≡: the options of the focused game.
     Option,
-    /// The previous tab.
+    /// The previous tab; the caret to the left in text entry.
     L1,
-    /// The next tab.
+    /// The next tab; the caret to the right in text entry.
     R1,
+    /// The buttons that only type, in text entry.
+    Context,
+    L2,
+    R2,
 }
 
 impl Action {
@@ -125,29 +131,22 @@ impl Action {
             Self::Down => Some(Direction::Down),
             Self::Left => Some(Direction::Left),
             Self::Right => Some(Direction::Right),
-            Self::Accept
-            | Self::Back
-            | Self::Action
-            | Self::Guide
-            | Self::Quick
-            | Self::Option
-            | Self::L1
-            | Self::R1 => None,
+            _ => None,
         }
     }
 
-    /// What the action does on every screen once it acts; none for ≡, which
-    /// belongs to home. HOME and `quick` differ only in when they act.
+    /// What the action does on every screen once it acts, outside text
+    /// entry; none for ≡, which belongs to home, and for the buttons that
+    /// only type. HOME and `quick` differ only in when they act.
     fn act(self) -> Option<Act> {
         match self {
             Self::Accept => Some(Act::Accept),
             Self::Back => Some(Act::Back),
             Self::Action => Some(Act::Edit),
             Self::Guide | Self::Quick => Some(Act::Home),
-            Self::Option => None,
             Self::L1 => Some(Act::PreviousTab),
             Self::R1 => Some(Act::NextTab),
-            Self::Up | Self::Down | Self::Left | Self::Right => self.direction().map(Act::Move),
+            _ => self.direction().map(Act::Move),
         }
     }
 }
@@ -174,10 +173,12 @@ pub enum Direction {
 }
 
 /// Something that happened, in the order it happened.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     Pressed(Action),
     Released(Action),
+    /// A finger, or a key of a hardware keyboard, on text entry.
+    Typing(text_entry::Input),
     /// `hearth_shell_v1.system_key` for the power key. Its long press
     /// belongs to logind, which powers off without the shell.
     PowerKey {
@@ -513,6 +514,38 @@ pub enum Spinner {
     Shown,
 }
 
+/// What text entry asks for, which the view words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextSubject {
+    Name,
+    Password,
+}
+
+/// What a screen does with the text it asked for; none when the player
+/// cancels.
+pub type TextAnswer = fn(&mut Shell, Option<String>) -> Vec<Effect>;
+
+/// What text entry opens over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asker {
+    Home,
+    /// The options panel of a game.
+    Options,
+    /// The details page of a game.
+    Details,
+    Settings,
+}
+
+/// The line of text a screen asks for.
+#[derive(Debug, Clone)]
+struct AskedText {
+    subject: TextSubject,
+    /// The screen that asks.
+    over: Option<Asker>,
+    entry: TextEntry,
+    answer: TextAnswer,
+}
+
 /// What the HOME menu opened over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuOver {
@@ -738,23 +771,42 @@ struct SpinnerShown {
     since_ms: u64,
 }
 
-/// A held direction and when it repeats next; never once it has reached
-/// an edge.
+/// When something held repeats, on the curve of the `REPEAT_*` constants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Held {
-    direction: Direction,
+struct Repeat {
     pressed_ms: u64,
-    next_ms: Option<u64>,
+    next_ms: u64,
 }
 
-impl Held {
-    fn interval_at(&self, time_ms: u64) -> u64 {
-        if time_ms.saturating_sub(self.pressed_ms) >= REPEAT_FAST_AFTER_MS {
+impl Repeat {
+    fn pressed(now_ms: u64) -> Self {
+        Self {
+            pressed_ms: now_ms,
+            next_ms: now_ms + REPEAT_DELAY_MS,
+        }
+    }
+
+    /// Whether to repeat now, which sets the time of the next one. True at
+    /// most once per tick: a stall does not queue the missed repeats.
+    fn due(&mut self, now_ms: u64) -> bool {
+        if now_ms < self.next_ms {
+            return false;
+        }
+        let interval = if now_ms.saturating_sub(self.pressed_ms) >= REPEAT_FAST_AFTER_MS {
             REPEAT_FAST_INTERVAL_MS
         } else {
             REPEAT_INTERVAL_MS
-        }
+        };
+        self.next_ms = now_ms + interval;
+        true
     }
+}
+
+/// A held direction, until it is released or reaches an edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Held {
+    direction: Direction,
+    repeat: Repeat,
 }
 
 /// The element of `list` after `focused`, or before it; none at the end.
@@ -783,6 +835,8 @@ pub struct Shell {
     /// keeps.
     preferences: Preferences,
     screen: Screen,
+    /// Over home and Settings, and under every other layer.
+    asked_text: Option<AskedText>,
     /// The HOME menu's focused entry; none while the menu is closed or has
     /// no entry.
     menu_entry: Option<MenuEntry>,
@@ -847,6 +901,7 @@ impl Shell {
             who_plays: None,
             preferences: settings.preferences,
             screen: Screen::HOME,
+            asked_text: None,
             menu_entry: None,
             power_menu: None,
             pending: None,
@@ -886,6 +941,96 @@ impl Shell {
 
     pub fn screen(&self) -> &Screen {
         &self.screen
+    }
+
+    /// Opens text entry over home or Settings, which asks for one text at a
+    /// time; `answer` gets the text, or none when the player cancels or
+    /// leaves that screen. The letters stand as the player last chose.
+    pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
+        self.held = None;
+        self.asked_text = Some(AskedText {
+            subject,
+            over: self.asker(),
+            entry: TextEntry::new(request, self.arrangement()),
+            answer,
+        });
+    }
+
+    /// The arrangement of the letters: the language's, until the player
+    /// chooses another.
+    fn arrangement(&self) -> Arrangement {
+        self.preferences
+            .keyboard
+            .unwrap_or_else(|| Arrangement::of_locale(self.language.locale()))
+    }
+
+    /// What text entry asks for, and its state, while it is open.
+    pub fn text_entry(&self) -> Option<(TextSubject, &TextEntry)> {
+        self.asked_text
+            .as_ref()
+            .map(|asked| (asked.subject, &asked.entry))
+    }
+
+    /// Whether buttons, keys and fingers go to text entry: no other layer is
+    /// over it.
+    pub fn is_typing(&self) -> bool {
+        self.asked_text.is_some()
+            && self.power_menu.is_none()
+            && matches!(
+                self.screen,
+                Screen::Home { dialog: None, .. } | Screen::Settings
+            )
+    }
+
+    fn type_text(&mut self, input: text_entry::Input) -> Vec<Effect> {
+        let Some(asked) = &mut self.asked_text else {
+            return Vec::new();
+        };
+        match asked.entry.handle(self.now_ms, input) {
+            Reply::Nothing => Vec::new(),
+            Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
+            Reply::Arranged(arrangement) => {
+                let of_language = Arrangement::of_locale(self.language.locale());
+                self.preferences.keyboard = (arrangement != of_language).then_some(arrangement);
+                vec![Effect::StoreSettings]
+            }
+            Reply::Done(text) => self.answer_text(Some(text)),
+            Reply::Cancelled => self.answer_text(None),
+        }
+    }
+
+    /// What is in front, or under the HOME menu, when it is one that asks
+    /// for text.
+    fn asker(&self) -> Option<Asker> {
+        match self.screen {
+            Screen::Home { options, .. }
+            | Screen::HomeMenu {
+                over: MenuOver::Home { options, .. },
+                ..
+            } => Some(match options {
+                Some(options) if options.details => Asker::Details,
+                Some(_) => Asker::Options,
+                None => Asker::Home,
+            }),
+            Screen::Settings
+            | Screen::HomeMenu {
+                over: MenuOver::Settings,
+                ..
+            } => Some(Asker::Settings),
+            Screen::Launching { .. }
+            | Screen::Playing
+            | Screen::Import { .. }
+            | Screen::Profiles { .. }
+            | Screen::HomeMenu { .. }
+            | Screen::ShuttingDown => None,
+        }
+    }
+
+    fn answer_text(&mut self, text: Option<String>) -> Vec<Effect> {
+        match self.asked_text.take() {
+            Some(asked) => (asked.answer)(self, text),
+            None => Vec::new(),
+        }
     }
 
     pub fn home(&self) -> &Home {
@@ -1025,7 +1170,9 @@ impl Shell {
             | MenuOver::Import { .. }
             | MenuOver::Profiles { .. } => true,
             MenuOver::Home { options, .. } => {
-                self.home.view != HomeView::Recent || options.is_some_and(|options| options.details)
+                self.home.view != HomeView::Recent
+                    || options.is_some_and(|options| options.details)
+                    || self.asked_text.is_some()
             }
             MenuOver::Launching { .. } => false,
         };
@@ -1236,7 +1383,7 @@ impl Shell {
             stop,
             wait,
             self.pending.map(|pending| pending.until_ms),
-            self.held.and_then(|held| held.next_ms),
+            self.held.map(|held| held.repeat.next_ms),
             self.spinner_shown
                 .filter(|_| !self.launching_with_spinner())
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
@@ -1244,6 +1391,9 @@ impl Shell {
             self.profiles.next_deadline_ms(),
             self.displays.next_deadline_ms(),
             self.notices.next_expiry_ms(),
+            self.asked_text
+                .as_ref()
+                .and_then(|asked| asked.entry.next_deadline_ms()),
             self.saves
                 .due_ms()
                 .filter(|_| self.screen == Screen::Playing && self.sleep != Sleep::Asleep),
@@ -1289,6 +1439,14 @@ impl Shell {
         ) {
             self.who_plays = None;
         }
+        let asker = self.asker();
+        if self
+            .asked_text
+            .as_ref()
+            .is_some_and(|asked| asker.is_none() || asked.over != asker)
+        {
+            effects.extend(self.answer_text(None));
+        }
         let suspended = self.suspended_game();
         // The game could not be closed: A resumes it, and Resume never asks.
         self.who_plays.take_if(|who| suspended == Some(who.game));
@@ -1325,6 +1483,10 @@ impl Shell {
         // released to it.
         if !self.screen.takes_input() && self.power_menu.is_none() {
             self.held = None;
+        }
+        // Nor are a button and a finger, once another layer takes them.
+        if !self.is_typing() || self.sleep == Sleep::Asleep {
+            effects.extend(self.type_text(text_entry::Input::ReleaseAll));
         }
         // Notices that arrive while asleep wait for the wake, and show for
         // their full time from then.
@@ -1439,6 +1601,7 @@ impl Shell {
         match input {
             Input::Pressed(action) => self.pressed(action),
             Input::Released(action) => self.released(action),
+            Input::Typing(input) => self.typed(input),
             Input::PowerKey { pressed } => self.power_key(pressed),
             Input::Tick => self.tick(),
             Input::LibraryColumns(columns) => {
@@ -1639,17 +1802,21 @@ impl Shell {
             Action::Quick => return self.act(Act::Home, false),
             _ => {}
         }
+        if self.is_typing() {
+            return self.type_text(text_entry::Input::Pressed(action));
+        }
         if let Some(direction) = action.direction() {
             self.held = Some(Held {
                 direction,
-                pressed_ms: self.now_ms,
-                next_ms: Some(self.now_ms + REPEAT_DELAY_MS),
+                repeat: Repeat::pressed(self.now_ms),
             });
         }
         match action.act() {
             Some(act) => self.act(act, false),
             None => {
-                self.toggle_options();
+                if action == Action::Option {
+                    self.toggle_options();
+                }
                 Vec::new()
             }
         }
@@ -1675,7 +1842,22 @@ impl Shell {
         {
             self.held = None;
         }
+        if self.is_typing() {
+            return self.type_text(text_entry::Input::Released(action));
+        }
         Vec::new()
+    }
+
+    /// Text entry's own input: a finger on the keyboard, a key of a
+    /// connected one.
+    fn typed(&mut self, input: text_entry::Input) -> Vec<Effect> {
+        if self.swallowed()
+            || input.is_press() && self.idle.activity(self.now_ms)
+            || !self.is_typing()
+        {
+            return Vec::new();
+        }
+        self.type_text(input)
     }
 
     fn accepts(&self) -> Accepts {
@@ -1700,6 +1882,9 @@ impl Shell {
                 dialog: Some(dialog),
                 ..
             } => Accepts::Button(dialog),
+            Screen::Home { dialog: None, .. } | Screen::Settings if self.asked_text.is_some() => {
+                Accepts::Nothing
+            }
             Screen::Home { dialog: None, .. } if self.who_plays.is_some() => {
                 self.profiles_accepts()
             }
@@ -2031,6 +2216,7 @@ impl Shell {
         let applied = self.displays.tick(self.now_ms);
         effects.extend(self.display_effects(applied));
         effects.extend(self.repeat());
+        effects.extend(self.type_text(text_entry::Input::Tick));
         if self.sleep != Sleep::Asleep
             && self
                 .idle
@@ -2072,20 +2258,16 @@ impl Shell {
         }
     }
 
-    /// Repeats a held direction at most once per tick: after a stall, the
-    /// focus does not jump by the missed repeats.
+    /// Repeats a held direction.
     fn repeat(&mut self) -> Vec<Effect> {
-        let Some(held) = self
-            .held
-            .filter(|held| held.next_ms.is_some_and(|next| next <= self.now_ms))
-        else {
+        let Some(held) = &mut self.held else {
             return Vec::new();
         };
-        self.held = Some(Held {
-            next_ms: Some(self.now_ms + held.interval_at(self.now_ms)),
-            ..held
-        });
-        self.act(Act::Move(held.direction), true)
+        if !held.repeat.due(self.now_ms) {
+            return Vec::new();
+        }
+        let direction = held.direction;
+        self.act(Act::Move(direction), true)
     }
 
     /// Acts on a press, or on a repeat of a held direction.
@@ -2163,9 +2345,7 @@ impl Shell {
 
     /// The held direction acts again only once pressed again.
     fn stop_repeat(&mut self) {
-        if let Some(held) = &mut self.held {
-            held.next_ms = None;
-        }
+        self.held = None;
     }
 
     /// ≡ opens the options panel of the focused game, and closes it.
@@ -2802,18 +2982,20 @@ impl Shell {
     /// The game stays paused, first in the recent row and focused; over the
     /// game, the menu leaves once home is in front.
     fn menu_home(&mut self, over: MenuOver) -> Vec<Effect> {
+        let mut effects = self.answer_text(None);
         self.enter_home(0);
         match over {
             MenuOver::Game => {
                 self.menu_until = Some(None);
-                self.show_home(Vec::new())
+                effects.extend(self.show_home(Vec::new()));
             }
             MenuOver::Home { .. }
             | MenuOver::Settings
             | MenuOver::Import { .. }
             | MenuOver::Profiles { .. }
-            | MenuOver::Launching { .. } => Vec::new(),
+            | MenuOver::Launching { .. } => {}
         }
+        effects
     }
 
     /// Over the game, home shows first and the game is stopped once home is

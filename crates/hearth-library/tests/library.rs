@@ -1032,14 +1032,14 @@ fn a_damaged_database_is_set_aside_and_its_readable_rows_kept() -> TestResult {
             &[],
             false,
         ),
-        (&|root| damage(root, "games"), &[], false),
+        (&|root| damage(root, "games"), &[], true),
         (
             &|root| {
                 Ok(database(root)?
                     .execute_batch("ALTER TABLE games RENAME COLUMN title TO titlf")?)
             },
             &[],
-            false,
+            true,
         ),
         (
             &|root| damage(root, "sqlite_autoindex_games_1"),
@@ -1083,9 +1083,9 @@ fn a_damaged_database_is_set_aside_and_its_readable_rows_kept() -> TestResult {
             &["a"],
             true,
         ),
-        (&|root| damage(root, "profiles"), &["a"], false),
+        (&|root| damage(root, "profiles"), &["a"], true),
         (&|root| damage(root, "plays"), &["a"], false),
-        (&|root| damage(root, "one_current_profile"), &["a"], true),
+        (&|root| damage(root, "removed_profiles"), &["a"], true),
         // What an interrupted replacement leaves.
         (
             &|root| {

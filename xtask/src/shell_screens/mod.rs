@@ -24,7 +24,7 @@
 
 mod engine;
 mod fixture;
-mod layout;
+pub(crate) mod layout;
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
@@ -48,13 +48,13 @@ use crate::shell_screens::layout::{
 use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
-const SIZES: [(u32, u32); 4] = [(1280, 800), (1920, 1080), (2560, 1080), (1024, 768)];
-const OUTPUT: &str = "eDP-1";
+pub(crate) const SIZES: [(u32, u32); 4] = [(1280, 800), (1920, 1080), (2560, 1080), (1024, 768)];
+pub(crate) const OUTPUT: &str = "eDP-1";
 /// The display connected while home shows, which home moves to and back.
 const DISPLAY: &str = "HDMI-A-1";
 const DISPLAY_SIZE: &str = "1920x1080";
 /// The Wayland socket the compositor creates in `XDG_RUNTIME_DIR`.
-const SOCKET_NAME: &str = "wayland-hearth";
+pub(crate) const SOCKET_NAME: &str = "wayland-hearth";
 /// The system locales of the captures: English, then French once a game plays,
 /// whose strings are longer.
 const ENGLISH: &str = "en_GB.UTF-8";
@@ -79,14 +79,17 @@ const QML_WARNINGS: [&str; 4] = ["qrc:/", "TypeError", "ReferenceError", "Bindin
 const TIMEOUT: Duration = Duration::from_secs(45);
 const POLL: Duration = Duration::from_millis(200);
 /// Identical captures in a row that make a still frame.
-const STILL: usize = 3;
+pub(crate) const STILL: usize = 3;
 /// A frame of something that moves: any one capture.
 const MOVING: usize = 1;
 /// The controller that presses the buttons, of the fake's two.
-const CONTROLLER: u32 = 0;
+pub(crate) const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
 /// in front (ADR 0023): every gamepad event reaches the shell.
-const SHELL_MODE: u32 = 3;
+pub(crate) const SHELL_MODE: u32 = 3;
+/// The shell ignores A this soon after an event changed what it does, as the
+/// end of an import (`ACCEPT_SWALLOW_MS`).
+const ACCEPT_SWALLOW: Duration = Duration::from_millis(500);
 /// The tabs of the pictures captured after the first, each by its distance
 /// from the one before, with the name of the capture: one in the middle of
 /// the bar, and the last.
@@ -95,15 +98,15 @@ const PICTURE_TABS: [(usize, &str); 2] = [
     (3, "profile-pictures-prints"),
 ];
 /// Time between a press and its release.
-const PRESS: Duration = Duration::from_millis(60);
+pub(crate) const PRESS: Duration = Duration::from_millis(60);
 
 #[derive(clap::Args)]
 pub struct Args {
     /// Directory for the captures and the logs.
     #[arg(long, default_value = "target/shell-screens")]
     out: PathBuf,
-    /// An existing directory that game units can reach, writable by the
-    /// user: outside `/home`, `/tmp`, `/var/tmp` and `/run`, which their
+    /// An existing directory that game units can run an engine from, writable
+    /// by the user: outside `/home`, `/tmp`, `/var` and `/run`, which their
     /// sandbox replaces.
     #[arg(long)]
     games_dir: PathBuf,
@@ -113,7 +116,7 @@ pub struct Args {
     sizes: Vec<(u32, u32)>,
 }
 
-fn parse_size(text: &str) -> Result<(u32, u32), String> {
+pub(crate) fn parse_size(text: &str) -> Result<(u32, u32), String> {
     let known = SIZES.map(|(width, height)| format!("{width}x{height}"));
     match known.iter().position(|name| name == text) {
         Some(index) => Ok(SIZES[index]),
@@ -133,9 +136,7 @@ pub fn run(args: &Args) -> Result<()> {
         "-p",
         "hearth-emu",
     ]))?;
-    let bin = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| root.join("target"), PathBuf::from)
-        .join("debug");
+    let bin = build_dir(&root);
     let out = root.join(&args.out);
     recreate_dir(&out)?;
 
@@ -201,6 +202,13 @@ pub fn run(args: &Args) -> Result<()> {
     Ok(())
 }
 
+/// Where cargo puts what it builds in the development profile.
+pub(crate) fn build_dir(root: &Path) -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), PathBuf::from)
+        .join("debug")
+}
+
 /// One output size: its compositor, its shell and their files.
 struct Session<'a> {
     bin: &'a Path,
@@ -238,39 +246,18 @@ impl Session<'_> {
         let library_tile = games > ROW_SLOTS;
         let tiles = ROW_SLOTS + usize::from(library_tile);
         let in_row = games.min(ROW_SLOTS);
-        let (width, height) = self.name.split_once('x').context("size name")?;
         let control = self.runtime.join("control");
         // The user manager's: game units reach the compositor's sockets and
         // the manager's own there.
         let user_runtime =
             std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
-        let mut compositor = Guard(
-            Command::new(self.bin.join("hearth-compositor"))
-                .arg("--headless")
-                .arg("--output")
-                .arg(format!("{OUTPUT}:{width}x{height}"))
-                .arg("--control")
-                .arg(&control)
-                .env("XDG_RUNTIME_DIR", &user_runtime)
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
-                .env("RUST_LOG", "info")
-                .env_remove("WAYLAND_DISPLAY")
-                .env_remove("NOTIFY_SOCKET")
-                .env_remove("JOURNAL_STREAM")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(create(&self.log_path("compositor"))?)
-                .spawn()
-                .context("cannot start hearth-compositor")?,
-        );
-        wait_until(
-            || {
-                if let Some(status) = compositor.0.try_wait()? {
-                    bail!("the compositor exited with {status}; see its log");
-                }
-                Ok(control.exists())
-            },
-            "the control socket",
+        let compositor = start_compositor(
+            self.bin,
+            Path::new(&user_runtime),
+            &control,
+            self.name,
+            self.bus,
+            &self.log_path("compositor"),
         )?;
         let notify_path = self.runtime.join("notify");
         let notify = UnixDatagram::bind(&notify_path)
@@ -964,6 +951,7 @@ impl Session<'_> {
             press(plumber, "ui_accept")?;
             capture("import-copy", MOVING, &step(1), "the copy")?;
             capture("import-done", STILL, &step(2), "the end of the import")?;
+            thread::sleep(ACCEPT_SWALLOW);
             udisks.unplug("sda")?;
             press(plumber, "ui_accept")?;
             capture(
@@ -991,9 +979,50 @@ impl Session<'_> {
     }
 }
 
+/// Starts the compositor on one virtual output of `size`, `WIDTHxHEIGHT`,
+/// and waits until it takes commands on `control`.
+pub(crate) fn start_compositor(
+    bin: &Path,
+    runtime: &Path,
+    control: &Path,
+    size: &str,
+    bus: &SystemBus,
+    log: &Path,
+) -> Result<Guard> {
+    let mut compositor = Guard(
+        Command::new(bin.join("hearth-compositor"))
+            .arg("--headless")
+            .arg("--output")
+            .arg(format!("{OUTPUT}:{size}"))
+            .arg("--control")
+            .arg(control)
+            .env("XDG_RUNTIME_DIR", runtime)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", bus.address())
+            .env("RUST_LOG", "info")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("NOTIFY_SOCKET")
+            .env_remove("JOURNAL_STREAM")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(create(log)?)
+            .spawn()
+            .context("cannot start hearth-compositor")?,
+    );
+    wait_until(
+        || {
+            if let Some(status) = compositor.0.try_wait()? {
+                bail!("the compositor exited with {status}; see its log");
+            }
+            Ok(control.exists())
+        },
+        "the control socket",
+    )?;
+    Ok(compositor)
+}
+
 /// Presses and releases a button of the controller, by the name of its
 /// `InputEvent` (`ui_accept`, `ui_guide`, ...).
-fn press(plumber: &FakeInputPlumber, event: &str) -> Result<()> {
+pub(crate) fn press(plumber: &FakeInputPlumber, event: &str) -> Result<()> {
     for value in [1.0, 0.0] {
         plumber.emit_intercepted(CONTROLLER, event, value)?;
         thread::sleep(PRESS);
@@ -1058,7 +1087,7 @@ fn logged(log: &str, message: &str) -> usize {
 }
 
 /// The lines in which the QML engine warns, each once.
-fn qml_warnings(log: &str) -> Vec<String> {
+pub(crate) fn qml_warnings(log: &str) -> Vec<String> {
     let mut warnings: Vec<String> = log
         .lines()
         .filter(|line| QML_WARNINGS.iter().any(|warning| line.contains(warning)))
@@ -1069,16 +1098,16 @@ fn qml_warnings(log: &str) -> Vec<String> {
     warnings
 }
 
-fn read_log(path: &Path) -> Result<String> {
+pub(crate) fn read_log(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))
 }
 
-fn create(path: &Path) -> Result<File> {
+pub(crate) fn create(path: &Path) -> Result<File> {
     File::create(path).with_context(|| format!("cannot create {}", path.display()))
 }
 
 /// A child process, killed when dropped.
-struct Guard(Child);
+pub(crate) struct Guard(pub(crate) Child);
 
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -1090,7 +1119,7 @@ impl Drop for Guard {
 /// Captures `output` into `path` until `ready` holds and the frame stays
 /// the same for `still` captures in a row: `STILL` once animations have
 /// ended.
-fn await_capture(
+pub(crate) fn await_capture(
     control: &Path,
     output: &str,
     path: &Path,
@@ -1141,7 +1170,7 @@ fn is_off(reply: &str) -> bool {
 
 /// Sends one command, which must succeed, to the compositor's control
 /// socket.
-fn command(control: &Path, line: &str) -> Result<()> {
+pub(crate) fn command(control: &Path, line: &str) -> Result<()> {
     match reply(control, line)?.as_str() {
         "ok" => Ok(()),
         error => bail!("`{line}`: {error}"),
@@ -1159,7 +1188,7 @@ fn reply(control: &Path, line: &str) -> Result<String> {
     Ok(reply.trim().to_owned())
 }
 
-fn wait_until(mut condition: impl FnMut() -> Result<bool>, what: &str) -> Result<()> {
+pub(crate) fn wait_until(mut condition: impl FnMut() -> Result<bool>, what: &str) -> Result<()> {
     let deadline = Instant::now() + TIMEOUT;
     while !condition()? {
         if Instant::now() > deadline {

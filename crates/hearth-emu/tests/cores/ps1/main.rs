@@ -31,6 +31,7 @@ mod pads;
 #[path = "."]
 mod input {
     //! The host's controller code, without the evdev devices.
+    #![allow(dead_code, reason = "the tests have no stylus")]
     #[path = "../../../src/input/layout.rs"]
     pub mod layout;
     #[path = "../../../src/input/pad.rs"]

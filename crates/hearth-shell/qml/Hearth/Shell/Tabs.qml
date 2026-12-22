@@ -21,20 +21,6 @@ Item {
     readonly property real ends: metrics.glyphSize + metrics.space3
     property real scroll: activeTab ? Math.max(0, Math.min(activeTab.x + (activeTab.width - viewport.width) / 2, overflow)) : 0
 
-    // As printed; on an unknown controller, by the names of their positions.
-    function glyph(left) {
-        switch (shell.buttonLabels) {
-        case Shell.Xbox:
-            return left ? "xbox_lb" : "xbox_rb";
-        case Shell.PlayStation:
-            return left ? "playstation_trigger_l1_alternative" : "playstation_trigger_r1_alternative";
-        case Shell.Nintendo:
-            return left ? "switch_button_l" : "switch_button_r";
-        default:
-            return left ? "steamdeck_button_l1" : "steamdeck_button_r1";
-        }
-    }
-
     implicitHeight: row.height
 
     Behavior on scroll {
@@ -46,9 +32,10 @@ Item {
         }
     }
 
-    ButtonGlyph {
+    ControllerGlyph {
         anchors.verticalCenter: parent.verticalCenter
-        name: root.glyph(true)
+        button: HintBar.L1
+        buttonLabels: root.shell.buttonLabels
         size: root.metrics.glyphSize
         color: Tokens.textPrimary
     }
@@ -110,10 +97,11 @@ Item {
         }
     }
 
-    ButtonGlyph {
+    ControllerGlyph {
         x: viewport.x + viewport.width + root.metrics.space3
         anchors.verticalCenter: parent.verticalCenter
-        name: root.glyph(false)
+        button: HintBar.R1
+        buttonLabels: root.shell.buttonLabels
         size: root.metrics.glyphSize
         color: Tokens.textPrimary
     }

@@ -48,7 +48,7 @@ use zbus::names::BusName;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, Message, MessageStream, Proxy};
 
-use crate::input::actions::{Decoder, GUIDE_EVENT, QUICK_EVENT};
+use crate::input::actions::{Decoder, GUIDE_EVENT};
 use crate::input::buttons::{self, GameButtons, Profile};
 use crate::input::controllers::ControllerInfo;
 use crate::input::raw::{RawDecoder, RawEvent};
@@ -77,9 +77,9 @@ const CAPABILITY_REPORT: &str = "InputCapabilityReport";
 /// The properties of one interface of an object, by name.
 type Properties = HashMap<String, OwnedValue>;
 
-/// Delay after a Guide or Quick event in pass mode before the modes are
-/// written again: in pass mode, InputPlumber switches a device to mode 2 by
-/// itself on these buttons, and does not announce it.
+/// Delay after a Guide event in pass mode before the modes are written again:
+/// in pass mode, InputPlumber switches a device to mode 2 by itself on this
+/// button, and does not announce it.
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// Delay between attempts to reach a system bus that is not there.
@@ -1137,23 +1137,11 @@ impl Bridge {
         }
     }
 
-    /// Changes every device to what its focus and test require. Entering
-    /// pass mode forgets every input but Guide and Quick, which InputPlumber
-    /// stops reporting, with releases: the main loop drops the releases of
-    /// presses it did not forward. The other modes report every input the
-    /// decoder follows, so its state stays correct.
+    /// Changes every device to what its focus and test require.
     fn apply_setups(&mut self, calls: &Calls) {
         let paths: Vec<OwnedObjectPath> = self.devices.keys().cloned().collect();
         for path in &paths {
             self.apply_setup(calls, path);
-        }
-        let (devices, stream, focus) = (&self.devices, self.stream.as_ref(), self.focus);
-        let released = self.decoder.forget_all_but_pass_mode_inputs(
-            |target| target_mode(devices, stream, focus, target) == MODE_PASS,
-            monotonic_ms(),
-        );
-        for input in released {
-            self.send_input(input, None);
         }
     }
 
@@ -1859,7 +1847,7 @@ impl Bridge {
             self.focus,
             target.as_str(),
         );
-        if (event == GUIDE_EVENT || event == QUICK_EVENT) && target_mode == MODE_PASS {
+        if event == GUIDE_EVENT && target_mode == MODE_PASS {
             self.reassert_at = Some(Instant::now() + REASSERT_DELAY);
         }
         let owner = self
@@ -1870,8 +1858,8 @@ impl Bridge {
             device: path.to_string(),
             labels: device.facts.labels,
         });
-        for input in self.decoder.decode(target.as_str(), &event, value, time_ms) {
-            self.send_input(input, source.clone());
+        if let Some(input) = self.decoder.decode(target.as_str(), &event, value, time_ms) {
+            self.send_input(input, source);
         }
     }
 

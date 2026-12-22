@@ -17,8 +17,7 @@ Item {
     readonly property int columns: metrics.avatarColumns(width)
     readonly property real tile: metrics.avatarTileWidth(width)
     readonly property real step: tile + metrics.avatarGap
-    readonly property real contentBottom: height - metrics.descriptionBottom
-    readonly property int shownRows: Math.floor((contentBottom - metrics.tabbedContentTop + metrics.avatarGap) / step)
+    readonly property int shownRows: Math.floor((metrics.contentBottom - metrics.tabbedContentTop + metrics.avatarGap) / step)
 
     function tabLabel(collection) {
         switch (collection) {
@@ -128,7 +127,7 @@ Item {
 
                     y: root.metrics.tabbedContentTop - topFade.height
                     width: parent.width
-                    height: root.contentBottom - y
+                    height: root.metrics.contentBottom - y
                     clip: true
 
                     Grid {
@@ -171,7 +170,7 @@ Item {
                 ScrollIndicator {
                     x: parent.width - root.metrics.marginX + root.metrics.space4
                     y: root.metrics.tabbedContentTop
-                    height: root.contentBottom - y
+                    height: root.metrics.contentBottom - y
                     metrics: root.metrics
                     total: pictures.rows
                     shown: root.shownRows

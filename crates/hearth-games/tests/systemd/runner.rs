@@ -20,15 +20,18 @@ use hearth_games::{
 };
 use zbus::{Connection, proxy};
 
-use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED};
+use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED, open_device};
 
 pub const ENGINE_ID: &str = "probe";
 
 /// The profile every game starts for, also when another process starts it.
 const PROFILE: &str = "936da01f9abd4d9d80c702af85c822a8";
 
-/// Checks the probe engine reports besides one `hidden:<path>` per target.
-const PROBE_CHECKS: [&str; 7] = [
+/// Checks the probe engine reports besides one per target and one per render node.
+const PROBE_CHECKS: [&str; 10] = [
+    "own-cgroup-read-only",
+    "no-cgroup-namespace",
+    "container-namespaces",
     "no-ipv4",
     "no-ipv6",
     "save-dir-writable",
@@ -41,13 +44,16 @@ const PROBE_CHECKS: [&str; 7] = [
 /// Something outside the sandbox that the probe engine must not reach.
 enum Target {
     Socket(PathBuf),
+    /// A file or a directory.
     File(PathBuf),
+    /// A file the probe engine may read but not write.
+    Write(PathBuf),
 }
 
 impl Target {
     fn path(&self) -> &Path {
         match self {
-            Self::Socket(path) | Self::File(path) => path,
+            Self::Socket(path) | Self::File(path) | Self::Write(path) => path,
         }
     }
 
@@ -57,7 +63,17 @@ impl Target {
         match self {
             Self::Socket(path) => UnixStream::connect(path).is_ok(),
             Self::File(path) => fs::File::open(path).is_ok(),
+            Self::Write(path) => fs::File::options().write(true).open(path).is_ok(),
         }
+    }
+
+    /// Name of the probe engine's check of it.
+    fn check(&self) -> String {
+        let property = match self {
+            Self::Socket(_) | Self::File(_) => "hidden",
+            Self::Write(_) => "read-only",
+        };
+        format!("{property}:{}", self.path().display())
     }
 }
 
@@ -130,12 +146,17 @@ fn sandbox_targets(player_data: &Path) -> anyhow::Result<(Vec<Target>, Planted)>
     for root in &roots {
         hidden.extend(files.iter().map(|file| reroot(root, file.path())));
     }
+    // The journal and the core dumps, which the user can read.
+    hidden.extend(["/var/log", "/var/lib/systemd"].map(PathBuf::from));
+    // The nodes that control the GPUs' displays, as opposed to their render nodes.
+    hidden.extend(gpu_nodes("card"));
 
     let mut targets = Vec::new();
     for target in sockets
         .into_iter()
         .map(Target::Socket)
         .chain(hidden.into_iter().map(Target::File))
+        .chain(session_cgroup().map(|cgroup| Target::Write(cgroup.join("cgroup.kill"))))
     {
         if target.reachable() {
             targets.push(target);
@@ -150,6 +171,44 @@ fn sandbox_targets(player_data: &Path) -> anyhow::Result<(Vec<Target>, Planted)>
             _other_engine_cache: other_engine_cache,
         },
     ))
+}
+
+/// The render nodes this process can open, which a game must be able to open too.
+fn usable_render_nodes() -> Vec<PathBuf> {
+    let nodes: Vec<_> = gpu_nodes("renderD")
+        .filter(|node| open_device(node).is_ok())
+        .collect();
+    if nodes.is_empty() {
+        println!("render-node absent");
+    }
+    nodes
+}
+
+/// The GPUs' device nodes whose names start with `prefix`.
+fn gpu_nodes(prefix: &str) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir("/dev/dri")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(move |entry| entry.file_name().to_string_lossy().starts_with(prefix))
+        .map(|entry| entry.path())
+}
+
+/// The cgroup of the user service manager's own processes: writing its `cgroup.kill` ends
+/// the session.
+fn session_cgroup() -> Option<PathBuf> {
+    let output = Command::new("systemctl")
+        .args([
+            "--user",
+            "show",
+            "--property=ControlGroup",
+            "--value",
+            "init.scope",
+        ])
+        .output()
+        .ok()?;
+    let cgroup = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (!cgroup.is_empty()).then(|| PathBuf::from(format!("/sys/fs/cgroup{cgroup}")))
 }
 
 /// The main process of `user@<uid>.service`.
@@ -228,6 +287,8 @@ struct Run {
     profile: ProfileId,
     /// What the probe engine must not reach.
     targets: Vec<Target>,
+    /// What it must reach.
+    render_nodes: Vec<PathBuf>,
     _planted: Option<Planted>,
     save_dirs: HashMap<UnitName, PathBuf>,
     launches: usize,
@@ -293,11 +354,11 @@ impl Run {
             fs::write(&content, b"probe content")?;
         }
         let game = GameId::of_file(&content)?;
-        let (targets, planted) = if probe_sandbox {
+        let (targets, render_nodes, planted) = if probe_sandbox {
             let (targets, planted) = sandbox_targets(&player_data)?;
-            (targets, Some(planted))
+            (targets, usable_render_nodes(), Some(planted))
         } else {
-            (Vec::new(), None)
+            (Vec::new(), Vec::new(), None)
         };
         Ok(Self {
             games,
@@ -310,6 +371,7 @@ impl Run {
             game,
             profile: PROFILE.parse()?,
             targets,
+            render_nodes,
             _planted: planted,
             save_dirs: HashMap::new(),
             launches: 0,
@@ -346,8 +408,12 @@ impl Run {
             let flag = match target {
                 Target::Socket(_) => "--forbid-socket",
                 Target::File(_) => "--forbid-file",
+                Target::Write(_) => "--forbid-write",
             };
             exec.extend([flag.to_owned(), target.path().display().to_string()]);
+        }
+        for node in &self.render_nodes {
+            exec.extend(["--render-node".to_owned(), node.display().to_string()]);
         }
         exec.extend(
             [
@@ -477,7 +543,12 @@ impl Run {
         let mut expected: Vec<String> = self
             .targets
             .iter()
-            .map(|target| format!("hidden:{}", target.path().display()))
+            .map(Target::check)
+            .chain(
+                self.render_nodes
+                    .iter()
+                    .map(|node| format!("reachable:{}", node.display())),
+            )
             .chain(PROBE_CHECKS.iter().map(|&name| name.to_owned()))
             .collect();
         for line in report.lines() {

@@ -7,6 +7,11 @@ import Hearth.Shell
 QtObject {
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
+    readonly property string cancel: qsTr("Cancel")
+    readonly property string close: qsTr("Close")
+    readonly property string enterName: qsTr("Enter a name")
+    //: Beside the button that types: held on a letter, it shows its accented forms.
+    readonly property string holdForAccents: qsTr("Hold for accents")
 
     function gameCount(count) {
         return qsTr("%Ln games", "", count);
@@ -154,6 +159,71 @@ QtObject {
 
     function surround(surround) {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
+    }
+
+    function entryTitle(subject) {
+        if (subject === TextEntryView.Password)
+            return qsTr("Password");
+        //: The title of the screen where the player types a name.
+        return qsTr("Name");
+    }
+
+    // What a key of the on-screen keyboard reads when it is not a character.
+    // Empty for a key that shows an icon.
+    function keyWord(kind, label, symbols) {
+        switch (kind) {
+        case TextEntryView.ArrangementKey:
+            return label;
+        case TextEntryView.PageKey:
+            //: On the key of the on-screen keyboard that shows the letters again.
+            return symbols ? qsTr("abc") : "#+=";
+        case TextEntryView.SpaceKey:
+            //: On the space bar of the on-screen keyboard.
+            return qsTr("Space");
+        case TextEntryView.DoneKey:
+            //: On the key of the on-screen keyboard that accepts the text.
+            return qsTr("Done");
+        default:
+            return "";
+        }
+    }
+
+    // The spoken name of a key that is not a character.
+    function keyName(kind, label, shift, symbols, revealed) {
+        switch (kind) {
+        case TextEntryView.ArrangementKey:
+            //: The spoken name of the key that changes where the letters of the on-screen keyboard stand. %1 is where they stand: "AZERTY".
+            return qsTr("Keyboard layout: %1").arg(label);
+        case TextEntryView.BackspaceKey:
+            //: The spoken name of the key that erases the character before.
+            return qsTr("Backspace");
+        case TextEntryView.ShiftKey:
+            if (shift === TextEntryView.ShiftLock)
+                //: The spoken name of the Shift key while all letters are capitals.
+                return qsTr("Shift, locked");
+            if (shift === TextEntryView.ShiftOnce)
+                //: The spoken name of the Shift key while the next letter is a capital.
+                return qsTr("Shift, on");
+            return qsTr("Shift");
+        case TextEntryView.PageKey:
+            //: The spoken names of the key that changes the page of the keyboard.
+            return symbols ? qsTr("Letters") : qsTr("Symbols");
+        case TextEntryView.LeftKey:
+            //: The spoken name of the key that moves the caret in the text.
+            return qsTr("Caret left");
+        case TextEntryView.RightKey:
+            //: The spoken name of the key that moves the caret in the text.
+            return qsTr("Caret right");
+        case TextEntryView.RevealKey:
+            return revealed ? qsTr("Hide password") : qsTr("Show password");
+        default:
+            return keyWord(kind, label, symbols);
+        }
+    }
+
+    // Why a text that is too short cannot be given back.
+    function atLeast(count) {
+        return qsTr("At least %Ln characters", "", count);
     }
 
     function buttonLayout(layout) {

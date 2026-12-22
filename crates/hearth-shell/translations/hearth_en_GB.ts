@@ -68,6 +68,13 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>At least %Ln characters</source>
+        <translation>
+            <numerusform>At least %Ln character</numerusform>
+            <numerusform>At least %Ln characters</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>USB drive connected · %Ln games to import</source>
         <translation>
             <numerusform>USB drive connected · %Ln game to import</numerusform>

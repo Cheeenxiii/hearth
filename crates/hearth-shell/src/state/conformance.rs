@@ -2370,6 +2370,8 @@ impl State {
             library,
             home,
             screen,
+            // No screen of the walk asks for text.
+            asked_text: _,
             settings_screen,
             import,
             profiles,
