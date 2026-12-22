@@ -113,14 +113,15 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     );
     let player = library.create_profile("default")?.id;
     let games = library.games()?;
-    let now = SystemTime::now();
+    // The row goes by the time a game was added until it is played later.
+    let added = SystemTime::now();
     for (rank, title) in titles.iter().take(PLAYED).enumerate() {
         let game = games
             .iter()
             .find(|game| game.title == *title)
             .with_context(|| format!("{title} is not in the library"))?;
         let hours = u64::try_from(rank + 1)?;
-        let ended = now - Duration::from_secs(hours * 3600);
+        let ended = added + Duration::from_secs(u64::try_from(PLAYED - rank)?);
         library.record_session(&player, &game.id, ended, Duration::from_secs(hours * 1500))?;
     }
     Ok(())
