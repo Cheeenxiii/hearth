@@ -1,5 +1,8 @@
 name: Find what a pull request changes
-description: Tells whether a pull request changes any file but the unrelated ones. Anything but a pull request counts as such a change.
+description: >-
+  Tells whether a pull request changes any file but the unrelated ones. Anything but a
+  pull request into the default branch counts as such a change: the files of a stacked
+  one leave out what its base brings.
 
 inputs:
   unrelated:
@@ -19,10 +22,12 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         PULL_REQUEST: ${{ github.event.pull_request.number }}
+        BASE: ${{ github.base_ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         UNRELATED: ${{ inputs.unrelated }}
       run: |
         related=true
-        if [ -n "$PULL_REQUEST" ]; then
+        if [ "$BASE" = "$DEFAULT_BRANCH" ]; then
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files?per_page=100" \
             --jq '.[] | .filename, .previous_filename // empty')
           if ! grep --invert-match --extended-regexp --quiet "$UNRELATED" <<< "$files"; then

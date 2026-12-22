@@ -288,8 +288,9 @@ jobs:
 
   ready:
     # A draft's result has another name, so that it never stands for a passed run.
+    # Runs by hand report too: GitHub reads a required check from the latest run.
     name: ${{ github.event.pull_request.draft && 'Not run on a draft' || 'Ready to merge' }}
-    if: ${{ always() && github.event_name == 'pull_request' }}
+    if: ${{ always() }}
     needs: [scope, shell-screens, build, core, round-trips, install-update]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
