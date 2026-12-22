@@ -389,8 +389,11 @@ impl App {
         // The controllers are told to stop first; the saves never wait on
         // them.
         host.gamepads.set_rumble_held(true);
-        saves.flush(media(&core))?;
+        if let Err(error) = saves.flush(media(&core)) {
+            tracing::error!("cannot write the save before the core unloads: {error:#}");
+        }
         drop(core);
+        // Tries a failed commit again, so its result is that of every save.
         saves.sync()?;
         drop(host);
         Ok(exit)

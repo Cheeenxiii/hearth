@@ -233,7 +233,8 @@ impl Saves {
     }
 
     /// Returns once every commit so far, and every file the core wrote, is
-    /// on the storage. For the files a core writes as it unloads.
+    /// on the storage, trying a failed commit again. For the files a core
+    /// writes as it unloads.
     pub fn sync(&mut self) -> anyhow::Result<()> {
         let (done, result) = mpsc::channel();
         self.writer.send(Job::Flush(done));
@@ -294,18 +295,18 @@ fn write(
                 if let Some((snapshot, _)) = failed.take() {
                     failed = store.commit(&snapshot).err().map(|error| (snapshot, error));
                 }
+                // Also when the commit failed: one medium must not cost
+                // another its place on the storage.
+                if let Err(error) = watcher::sync_tree(core_dir) {
+                    tracing::error!("cannot sync the files the core wrote: {error:#}");
+                    health.watch.fail();
+                }
                 let result = match &failed {
                     Some((_, error)) => Err(anyhow::anyhow!("{error:#}")),
                     None if health.watch.failed() => Err(anyhow::anyhow!(
                         "a file the core wrote may not have reached the storage"
                     )),
-                    None => {
-                        let synced = watcher::sync_tree(core_dir);
-                        if synced.is_err() {
-                            health.watch.fail();
-                        }
-                        synced
-                    }
+                    None => Ok(()),
                 };
                 Some((done, result))
             }
@@ -411,6 +412,23 @@ mod tests {
         assert_eq!(saves.error(), Some(SaveError::Failed));
         std::fs::remove_file(&unsyncable)?;
         assert!(saves.flush(media(&[2; 16])).is_err());
+        assert_eq!(saves.error(), Some(SaveError::Failed));
+        Ok(())
+    }
+
+    #[test]
+    fn a_flush_whose_commit_fails_still_syncs_the_core_files() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut saves = start(open(dir.path())?, &[0; 16]);
+        std::fs::create_dir_all(dir.path().join("save.0/occupied"))?;
+        let unsyncable = core_directory(dir.path()).join("card");
+        std::os::unix::fs::symlink("card", &unsyncable)?;
+        assert!(saves.flush(media(&[1; 16])).is_err());
+        std::fs::remove_dir_all(dir.path().join("save.0"))?;
+        std::fs::remove_file(&unsyncable)?;
+        // The commit succeeds now; what the first flush found out about the
+        // core's files stays.
+        assert!(saves.sync().is_err());
         assert_eq!(saves.error(), Some(SaveError::Failed));
         Ok(())
     }

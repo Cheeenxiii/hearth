@@ -9,7 +9,7 @@
 //! long as the process.
 
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
+use std::fs::{DirEntry, File, OpenOptions};
 use std::io::ErrorKind;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
@@ -163,27 +163,31 @@ impl Watcher {
 
 /// Makes every regular file under `dir` durable, with the directories that
 /// name them; `dir`'s own entry is its parent's business. Entries the core
-/// removes meanwhile are skipped.
+/// removes meanwhile are skipped. A failure does not keep the rest from
+/// being synced; the first one is returned.
 pub fn sync_tree(dir: &Path) -> anyhow::Result<()> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error).with_context(|| format!("cannot list {}", dir.display())),
     };
+    let mut result = Ok(());
     for entry in entries {
-        let entry = entry.with_context(|| format!("cannot list {}", dir.display()))?;
-        let kind = match entry.file_type() {
-            Ok(kind) => kind,
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(error) => return Err(error.into()),
-        };
-        if kind.is_dir() {
-            sync_tree(&entry.path())?;
-        } else {
-            sync_file(&entry.path())?;
-        }
+        let synced = entry
+            .with_context(|| format!("cannot list {}", dir.display()))
+            .and_then(|entry| sync_entry(&entry));
+        result = result.and(synced);
     }
-    sync_dir(dir)
+    result.and(sync_dir(dir))
+}
+
+fn sync_entry(entry: &DirEntry) -> anyhow::Result<()> {
+    match entry.file_type() {
+        Ok(kind) if kind.is_dir() => sync_tree(&entry.path()),
+        Ok(_) => sync_file(&entry.path()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Makes `dir`'s entries durable.
