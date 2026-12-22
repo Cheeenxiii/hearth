@@ -869,6 +869,7 @@ impl State {
             if self.hearth.stage.is_animating() {
                 self.hearth.queue_redraw_all();
             }
+            self.hearth.queue_redraw_fading_in();
             self.hearth.queue_redraw_fading_outputs(now);
         }
     }
