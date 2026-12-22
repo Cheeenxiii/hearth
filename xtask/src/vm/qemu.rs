@@ -127,6 +127,8 @@ pub struct Config<'a> {
     pub payload: Option<&'a Path>,
     /// Disk image plugged in as a removable USB drive.
     pub usb_drive: Option<&'a Path>,
+    /// Socket of an emulated Bluetooth adapter, plugged into the second serial port.
+    pub bluetooth: Option<&'a Path>,
     pub dmi: Option<&'a Dmi>,
     pub guest_cid: u32,
     pub outputs: &'a [Output],
@@ -227,6 +229,16 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         ),
     );
     push("-serial", "chardev:serial0".to_owned());
+    if let Some(adapter) = config.bluetooth {
+        push(
+            "-chardev",
+            format!(
+                "socket,id=bluetooth,path={}",
+                escape(&adapter.display().to_string())
+            ),
+        );
+        push("-serial", "chardev:bluetooth".to_owned());
+    }
     push(
         "-qmp",
         format!(
@@ -368,6 +380,7 @@ mod tests {
             results: &results,
             payload: Some(Path::new("/out/payload")),
             usb_drive: None,
+            bluetooth: None,
             dmi: Some(&dmi),
             guest_cid: 1234,
             outputs: &outputs,
@@ -458,6 +471,7 @@ mod tests {
             results: &results,
             payload: None,
             usb_drive: None,
+            bluetooth: None,
             dmi: None,
             guest_cid: 3,
             outputs: &[parse("Virtual-1=1280x800")],
