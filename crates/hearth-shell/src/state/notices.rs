@@ -94,6 +94,14 @@ pub enum NoticeKind {
 }
 
 impl NoticeKind {
+    /// Whether it tells how an import ended.
+    fn is_import_result(&self) -> bool {
+        matches!(
+            self,
+            Self::ImportFinished { .. } | Self::RemovedDuringImport { .. }
+        )
+    }
+
     pub fn class(&self) -> Class {
         match self {
             Self::NowShowing(_)
@@ -253,7 +261,7 @@ impl Notices {
     /// console sleeps as soon as the import ends.
     pub fn withdraw(&mut self, now_ms: u64) {
         for Notice { kind, subject, .. } in self.shown.drain(..) {
-            if subject == Subject::Import {
+            if kind.is_import_result() {
                 self.waiting.push_back(Waiting {
                     kind,
                     subject,
@@ -491,11 +499,21 @@ mod tests {
         push(&mut notices, result.clone(), Subject::Import, 0);
         push(&mut notices, moved(), Subject::Displays, 0);
         notices.withdraw(100);
-        assert_eq!(subjects(&notices), []);
+        assert!(notices.as_slice().is_empty());
         notices.woke(10 * INFO_MS);
         notices.show_waiting(10 * INFO_MS);
         assert_eq!(subjects(&notices), [Subject::Import]);
         assert_eq!(notices.as_slice()[0].kind, result);
+    }
+
+    #[test]
+    fn what_an_import_held_back_does_not_show_again_after_a_sleep() {
+        let mut notices = Notices::default();
+        push(&mut notices, NoticeKind::WaitForImport, Subject::Import, 0);
+        notices.withdraw(100);
+        notices.woke(10 * INFO_MS);
+        notices.show_waiting(10 * INFO_MS);
+        assert!(notices.as_slice().is_empty());
     }
 
     #[test]

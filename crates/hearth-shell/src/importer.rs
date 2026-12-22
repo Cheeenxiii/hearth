@@ -371,8 +371,6 @@ pub(crate) mod tests {
         }))
     }
 
-    /// Runs `commands` in turn, each once the previous one has ended, and
-    /// returns the reports of each but for its progress.
     /// Keeps the console awake while it lives.
     struct Awake(Arc<AtomicBool>);
 
