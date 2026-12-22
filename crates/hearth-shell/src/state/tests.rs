@@ -5,7 +5,7 @@ use hearth_games::{Exit, InvalidGameId, Termination};
 use super::*;
 use crate::library::Library;
 use crate::library::tests::{game, library, played};
-use crate::settings::UiScale;
+use crate::settings::{ScreenOff, SleepAfter, UiScale};
 
 const UNIT: &str = "hearth-game-1.service";
 const OTHER_UNIT: &str = "hearth-game-2.service";
@@ -25,16 +25,27 @@ struct Console {
     /// The milestones of the inputs so far, kept out of the effects that
     /// [`Console::input`] returns.
     milestones: Vec<Milestone>,
+    /// The changes of light of the inputs so far, kept out in the same way.
+    lights: Vec<(u32, Light)>,
+}
+
+/// The default settings, without the idle timers.
+fn attended() -> Settings {
+    let mut settings = Settings::default();
+    settings.preferences.screen_off = ScreenOff::Never;
+    settings.preferences.sleep_after = SleepAfter::Never;
+    settings
 }
 
 impl Console {
     fn new(len: usize) -> Result<Self, InvalidGameId> {
         let mut console = Self {
-            shell: Shell::new(library(len)?, Settings::default()),
+            shell: Shell::new(library(len)?, attended()),
             now: 0,
             shown: None,
             sessions: 0,
             milestones: Vec::new(),
+            lights: Vec::new(),
         };
         console.input(Input::LibraryColumns(COLUMNS));
         console.input(Input::Foreground(None));
@@ -51,6 +62,10 @@ impl Console {
         effects.retain(|effect| match effect {
             Effect::Milestone(milestone) => {
                 self.milestones.push(*milestone);
+                false
+            }
+            Effect::LightDisplay(change) => {
+                self.lights.push((change.display, change.light));
                 false
             }
             _ => true,
@@ -2468,11 +2483,12 @@ fn a_resume_cancelled_before_the_game_is_in_front_has_no_milestone() -> TestResu
 #[test]
 fn an_adopted_game_is_neither_launched_nor_resumed() -> TestResult {
     let mut console = Console {
-        shell: Shell::new(library(10)?, Settings::default()),
+        shell: Shell::new(library(10)?, attended()),
         now: 0,
         shown: None,
         sessions: 0,
         milestones: Vec::new(),
+        lights: Vec::new(),
     };
     console.input(Input::GameMapped(UNIT.into()));
     console.input(Input::Recovered(Some(RecoveredGame {
@@ -3443,7 +3459,7 @@ fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     assert_eq!(*console.screen(), Screen::Settings);
     assert_eq!(console.place(), place);
-    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Picture));
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::ScreenOff));
 
     console.press(Action::Guide);
     console.press(Action::Down);
@@ -3482,5 +3498,161 @@ fn the_screen_setting_applies_once_it_rests() -> TestResult {
         console.wait(displays::REST_MS),
         [configure(2, &[PANEL], PANEL)]
     );
+    Ok(())
+}
+
+const MINUTE_MS: u64 = 60_000;
+
+/// A handheld whose screen turns off after 2 min, and that sleeps after 10.
+fn left_alone() -> Result<Console, InvalidGameId> {
+    let mut console = handheld(20)?;
+    console.shell.preferences.screen_off = ScreenOff::TwoMinutes;
+    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(console)
+}
+
+impl Console {
+    /// The changes of light since the last call.
+    fn lights(&mut self) -> Vec<(u32, Light)> {
+        std::mem::take(&mut self.lights)
+    }
+}
+
+#[test]
+fn a_console_left_alone_dims_then_turns_its_screen_off_until_a_button() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS - DIM_LEAD_MS - 1);
+    assert_eq!(console.lights(), []);
+    console.wait(1);
+    assert_eq!(console.lights(), [(PANEL, Light::Dimmed)]);
+    assert_eq!(console.press(Action::Right), []);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert_eq!(
+        console.shell.home().recent_focus,
+        0,
+        "the press is swallowed"
+    );
+
+    console.wait(2 * MINUTE_MS);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    assert_eq!(console.press(Action::Guide), []);
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    console.press(Action::Right);
+    assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+#[test]
+fn a_button_held_until_the_picture_dims_only_lights_it() -> TestResult {
+    let mut console = left_alone()?;
+    console.input(Input::Pressed(Action::Guide));
+    console.wait(2 * MINUTE_MS);
+    assert_eq!(console.input(Input::Released(Action::Guide)), []);
+    assert_eq!(console.screen(), &home());
+
+    console.input(Input::Pressed(Action::Right));
+    console.wait(2 * MINUTE_MS);
+    console.input(Input::Released(Action::Right));
+    console.press(Action::Left);
+    let focus = console.shell.home().recent_focus;
+    console.wait(REPEAT_DELAY_MS);
+    assert_eq!(
+        console.shell.home().recent_focus,
+        focus,
+        "nothing is held any more"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_console_left_alone_asks_for_sleep_once() -> TestResult {
+    let mut console = left_alone()?;
+    let sleep = [Effect::Request(PowerRequest::Sleep)];
+    assert_eq!(console.wait(10 * MINUTE_MS), sleep);
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert_eq!(console.wait(60 * MINUTE_MS), [Effect::UnmapNotices]);
+    console.press(Action::Right);
+    assert_eq!(console.wait(10 * MINUTE_MS), sleep);
+    console.lights();
+    console.input(Input::GoingToSleep);
+    console.wait(60 * MINUTE_MS);
+    assert_eq!(console.lights(), [], "the screen stays off");
+    console.input(Input::Woke);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}
+
+#[test]
+fn the_displays_are_off_from_the_start_of_a_sleep_to_its_end() -> TestResult {
+    let mut console = left_alone()?;
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.lights(), [(PANEL, Light::Off)]);
+    console.connect_television();
+    console.configured(0, &[PANEL, TELEVISION], PANEL);
+    assert_eq!(console.lights(), [(TELEVISION, Light::Off)]);
+    console.input(Input::Woke);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Lit), (TELEVISION, Light::Lit)]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_idle_timers_stop_during_play_and_start_again_from_the_pause() -> TestResult {
+    let mut console = left_alone()?;
+    console.play(1, UNIT);
+    assert_eq!(console.wait(60 * MINUTE_MS), []);
+    assert_eq!(console.lights(), []);
+    console.press(Action::Guide);
+    console.wait(2 * MINUTE_MS - DIM_LEAD_MS - 1);
+    assert_eq!(console.lights(), []);
+    console.wait(1);
+    assert_eq!(console.lights(), [(PANEL, Light::Dimmed)]);
+    Ok(())
+}
+
+#[test]
+fn the_power_key_does_not_light_the_screen_unless_it_opens_its_menu() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS);
+    console.lights();
+    let mut effects = console.input(Input::PowerKey { pressed: true });
+    effects.extend(console.input(Input::PowerKey { pressed: false }));
+    assert_eq!(effects, [Effect::Request(PowerRequest::Sleep)]);
+    assert_eq!(console.lights(), []);
+
+    console.input(Input::SleepAvailable(false));
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}
+
+#[test]
+fn a_display_that_turns_on_takes_the_light_of_the_console() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS);
+    console.lights();
+    console.dock();
+    assert_eq!(console.lights(), [(TELEVISION, Light::Off)]);
+    console.press(Action::Right);
+    assert_eq!(console.lights(), [(TELEVISION, Light::Lit)]);
+    Ok(())
+}
+
+#[test]
+fn a_shutdown_lights_the_screen() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS);
+    console.lights();
+    console.input(Input::ShuttingDown);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
     Ok(())
 }
