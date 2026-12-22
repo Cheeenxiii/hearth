@@ -15,8 +15,10 @@ mod watcher;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use anyhow::Context as _;
 
@@ -107,21 +109,40 @@ pub fn core_directory(save_dir: &Path) -> PathBuf {
 struct Seen {
     /// Each medium as of the last frame.
     media: Snapshot,
-    /// A change has not been committed yet.
+    /// A change the game made has not been committed yet.
     dirty: bool,
+    /// Nor has a change of a medium that changes by itself: it goes with the
+    /// next commit, and calls for none of its own but at a flush.
+    moved: bool,
 }
 
 impl Seen {
-    /// Records the media; returns whether they changed since the last frame.
+    /// Records the media; returns whether the game changed them since the
+    /// last frame.
     fn update(&mut self, media: Media<'_>) -> bool {
         let mut changed = false;
         for medium in Medium::ALL {
-            changed |= self.media.update(medium, media.get(medium));
+            let differs = self.media.update(medium, media.get(medium));
+            if medium.changes_by_itself() {
+                self.moved |= differs;
+            } else {
+                changed |= differs;
+            }
         }
         self.dirty |= changed;
         changed
     }
+
+    /// The media as they are were handed to the writer, or need not be.
+    fn committed(&mut self) {
+        self.dirty = false;
+        self.moved = false;
+    }
 }
+
+/// How often a failed commit is tried again: the game may never write its
+/// save again, and room may come back.
+const RETRY: Duration = Duration::from_secs(5);
 
 enum Job {
     Commit(Snapshot),
@@ -183,7 +204,7 @@ impl SaveDirectory {
     pub fn start(self, media: Media<'_>, policy: Box<dyn CommitPolicy>) -> Saves {
         let mut seen = Seen::default();
         seen.update(media);
-        seen.dirty = false;
+        seen.committed();
         Saves {
             seen,
             policy,
@@ -204,7 +225,7 @@ pub struct Saves {
 impl Saves {
     /// Why the last attempt to write the saves failed; `None` when every
     /// save so far is on the storage. A failed commit is retried with the
-    /// next commit or flush.
+    /// next commit or flush, and every [`RETRY`] until then.
     pub fn error(&self) -> Option<SaveError> {
         self.health.get()
     }
@@ -225,7 +246,7 @@ impl Saves {
     /// returns once everything the game saved is on the storage.
     pub fn flush(&mut self, media: Media<'_>) -> anyhow::Result<()> {
         self.seen.update(media);
-        if self.seen.dirty {
+        if self.seen.dirty || self.seen.moved {
             self.commit();
         }
         self.sync()
@@ -240,7 +261,7 @@ impl Saves {
     }
 
     fn commit(&mut self) {
-        self.seen.dirty = false;
+        self.seen.committed();
         self.policy.committed();
         self.writer.send(Job::Commit(self.seen.media.clone()));
     }
@@ -278,25 +299,40 @@ fn write(
     health: &Health,
     jobs: &mpsc::Receiver<Job>,
 ) {
-    // A failed commit is kept and retried with the next job, so the newest
-    // media always win and a flush reports the failure.
+    // A failed commit is kept and retried with the next job, or after a
+    // while without one, so the newest media always win and a flush reports
+    // the failure.
     let mut failed: Option<(Snapshot, anyhow::Error)> = None;
     // Why the files the core wrote may not be on the storage: kept until a
     // sync of them succeeds, whatever commits happen meanwhile.
     let mut unsynced: Option<SaveError> = None;
-    while let Ok(job) = jobs.recv() {
+    loop {
+        let job = if failed.is_some() {
+            jobs.recv_timeout(RETRY)
+        } else {
+            jobs.recv().map_err(RecvTimeoutError::from)
+        };
+        if let Ok(Job::Flush(_)) | Err(RecvTimeoutError::Timeout) = job
+            && let Some((snapshot, cause)) = failed.take()
+        {
+            failed = store.commit(&snapshot).err().map(|error| {
+                if SaveError::of(&error) != SaveError::of(&cause) {
+                    tracing::error!("still cannot commit the game's save: {error:#}");
+                }
+                (snapshot, error)
+            });
+        }
         let reply = match job {
-            Job::Commit(snapshot) => {
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => None,
+            Ok(Job::Commit(snapshot)) => {
                 failed = store.commit(&snapshot).err().map(|error| {
                     tracing::error!("cannot commit the game's save: {error:#}");
                     (snapshot, error)
                 });
                 None
             }
-            Job::Flush(done) => {
-                if let Some((snapshot, _)) = failed.take() {
-                    failed = store.commit(&snapshot).err().map(|error| (snapshot, error));
-                }
+            Ok(Job::Flush(done)) => {
                 let result = match &failed {
                     Some((_, error)) => Err(anyhow::anyhow!("{error:#}")),
                     None if watch.failed() => Err(anyhow::anyhow!(
@@ -326,6 +362,8 @@ fn state(commit: Option<&anyhow::Error>, unsynced: Option<SaveError>) -> Option<
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     fn media(save_ram: &[u8]) -> Media<'_> {
@@ -381,6 +419,45 @@ mod tests {
         drop(saves);
         let directory = open(dir.path())?;
         assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&[9; 16][..]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_clock_is_committed_with_the_save_and_at_a_flush_only() -> anyhow::Result<()> {
+        fn at<'a>(save_ram: &'a [u8], rtc: &'a [u8]) -> Media<'a> {
+            Media {
+                save_ram: Some(save_ram),
+                rtc: Some(rtc),
+            }
+        }
+        let clock = |dir: &Path| -> anyhow::Result<Option<u8>> {
+            let directory = open(dir)?;
+            Ok(directory.loaded().get(Medium::Rtc).map(|rtc| rtc[0]))
+        };
+        let policy = || Box::new(SettleOrDeadline::new(60.0));
+
+        let dir = tempfile::tempdir()?;
+        let mut saves = open(dir.path())?.start(at(&[0; 16], &[0]), policy());
+        for second in 1..=60 {
+            for _ in 0..60 {
+                saves.frame(at(&[0; 16], &[second]));
+            }
+        }
+        drop(saves);
+        assert_eq!(clock(dir.path())?, None);
+
+        let mut saves = open(dir.path())?.start(at(&[0; 16], &[60]), policy());
+        for _ in 0..=30 {
+            saves.frame(at(&[1; 16], &[61]));
+        }
+        saves.frame(at(&[1; 16], &[62]));
+        drop(saves);
+        assert_eq!(clock(dir.path())?, Some(61));
+
+        let mut saves = open(dir.path())?.start(at(&[1; 16], &[62]), policy());
+        saves.flush(at(&[1; 16], &[63]))?;
+        drop(saves);
+        assert_eq!(clock(dir.path())?, Some(63));
         Ok(())
     }
 
@@ -443,6 +520,24 @@ mod tests {
             changes += 1;
         }
         assert_eq!(changes, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_commit_is_retried_without_another_write_of_the_game() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut saves = start(open(dir.path())?, &[0; 16]);
+        std::fs::create_dir_all(dir.path().join("save.0/occupied"))?;
+        assert!(saves.flush(media(&[1; 16])).is_err());
+        std::fs::remove_dir_all(dir.path().join("save.0"))?;
+        let deadline = Instant::now() + 4 * RETRY;
+        while saves.error().is_some() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(saves.error(), None);
+        drop(saves);
+        let directory = open(dir.path())?;
+        assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&[1; 16][..]));
         Ok(())
     }
 }

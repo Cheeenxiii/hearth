@@ -5,7 +5,7 @@
 1. **The player forgets the games are emulated.** A game in Hearth behaves like a native game on a console or a PC. The interface never names a platform, a format or an emulation concept: no system names, codes or logos on tiles, in the HOME menu or in notices; none of the words ROM, core, BIOS, emulator, save state, shader, dump, or region applied to a game. The import help is the one place that names the file types Hearth accepts, because the player prepares those files. The original platform appears in two places only: the game's details and the library's platform filter. Saving is the game's own; closing a game is closing a game. Deliberate exceptions, where technical names appear because they belong to the player or the law:
    - the import summary shows the names of the files it could not import, which are the player's own files ([content.md](content.md#import));
    - the open-source licence list names each emulator core, a legal requirement ([content.md](content.md#about));
-   - controller names and display names are shown as the devices report them, which includes Bluetooth pairing ([feedback.md](feedback.md#bluetooth-pairing), [feedback.md](feedback.md#displays), [content.md](content.md#controllers)).
+   - controller names, display names and [network names](content.md#the-network-list) are shown as the devices report them, which includes Bluetooth pairing ([feedback.md](feedback.md#bluetooth-pairing), [feedback.md](feedback.md#displays), [content.md](content.md#controllers)).
 2. **Content first.** Game art carries the colour; the interface is a neutral, dark frame around it.
 3. **One obvious action.** Every screen has at most one focused element, and A does the expected thing to it ([Focus on entry](navigation.md#focus-on-entry)).
 4. **Nothing waits for the user to understand the system.** No loading screen without progress, no error code, no dialog that asks a technical question.
@@ -20,12 +20,13 @@
    | Interface size, screen off, sleep after, game picture, screen arrangement | Settings > Display |
    | Language, time zone, date and time, time format | Settings > Language and region |
    | Controllers: pairing, player order, test, button layout, vibration | Settings > Controllers |
+   | Wi-Fi, known networks, wired connection | Settings > Network |
    | Power actions (sleep, restart, power off) | HOME menu (Sleep, and Power, whose menu lists Sleep, Restart and Power off), and the power key; dialogs that ask for one in context (critical battery, installer, end of an update or reset) keep their own buttons |
    | Layout of an open two-screen game | HOME menu (Layout) |
    | Favourite | Game options panel |
    | Sort | Sort and filter panel |
 
-7. **The controller is enough.** Every journey, from first boot to factory reset, completes with a controller alone: no step needs a keyboard, a mouse, a touch screen or another device, and no journey asks for text before the on-screen keyboard exists (M5), which serves the controller as well as touch. A keyboard, where one is connected, is an alternative for the same actions and never the only way. A program that Hearth starts outside its own interface, such as a game or a third-party client, is launched only once its controller path is known. Three exceptions, all outside the interface, are the whole list; other documents refer to it:
+7. **The controller is enough.** Every journey, from first boot to factory reset, completes with a controller alone: no step needs a keyboard, a mouse, a touch screen or another device, and no journey asks for text before the on-screen keyboard exists (M5), a Wi-Fi password included; it serves the controller as well as touch. A keyboard, where one is connected, is an alternative for the same actions and never the only way. A program that Hearth starts outside its own interface, such as a game or a third-party client, is launched only once its controller path is known. Three exceptions, all outside the interface, are the whole list; other documents refer to it:
    - (a) Preparing a USB drive on a computer: games, a system update, the installer.
    - (b) The firmware, before Hearth's first frame, including choosing the boot device for the installer, which uses the device's own key, taken from its manufacturer's documentation ([lifecycle.md](lifecycle.md#installation)).
    - (c) The power key where no controller can answer: powering the console on, waking it where controller wake is unavailable ([lifecycle.md](lifecycle.md#sleep-and-wake)), the failure screen with no paired controller, the last-resort boot sentence and a forced power off.
@@ -53,7 +54,7 @@ Notices (errors, controllers, battery) never take focus; see [Notices](#notices)
 
 From top to bottom, on every output size:
 
-- **Status area**, top right, left to right: the Wi-Fi icon, shown only while the console is connected to a network (the image has no network stack until its first online feature, [ADR 0020](../adr/0020-offline-first-and-player-engines.md)), then the battery (hidden on devices without one) and the time. No date appears on Home. Home has no title or controllers at the top left.
+- **Status area**, top right, left to right: the Wi-Fi icon, shown only while the console is connected by Wi-Fi (M7, [feedback.md](feedback.md#network)), then the battery (hidden on devices without one) and the time. No date appears on Home. Home has no title or controllers at the top left.
 - **Title of the focused tile**: a small title, one line in label type (ellipsis at the tile's width), left-aligned with the focused tile and `space3` above its focus ring; it shows only while a game tile or the Library tile, which reads "Library", has focus, and is hidden on empty slots and on the system row. It follows the focus and cross-fades in `durationFast`. There is no hero and no context line: play time and last played are in the [game options panel](content.md#game-options) (≡ on the game). It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
 - **Recent row**: every game when the console holds 12 or fewer, with no Library tile; past 12, the 12 most recent, then the Library tile with the game count, which opens the [library](#library). Order: the suspended game first, with a "Paused" badge, then by most recent activity: the last play, or for a game never played the time it was added, so a game just imported comes first. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
 - **Empty slots**: the row always has 12 slots. Slots without a game are drawn empty ([EmptySlot](design-system.md#components)) after the last game, so the row keeps its place and length with 0, 3 or 12 games. Focus rests on an empty slot as on a tile, with the same focus ring, and moves through the empty slots to the row's end, the row scrolling with it; nothing acts there: A and ≡ do nothing, with no hint and no feedback sound (as observed on the Switch by the project owner), and no title shows. With no game, focus starts on the first slot ([Focus on entry](navigation.md#focus-on-entry)); a removed game leaves focus where [stable focus](navigation.md#navigation-stack) puts it, on a slot when no game follows.
@@ -120,7 +121,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
 
 From the HOME menu (Close game) or the game options panel on the suspended tile:
 
-1. Confirm dialog: art, "Close <title>?", "Progress since the game's last save will be lost.", buttons Cancel (focused) and Close.
+1. Confirm dialog: art, "Close <title>?", "Progress since the game's last save will be lost." (another text while a save has failed, [feedback.md](feedback.md#storage)), buttons Cancel (focused) and Close.
 2. Close: from the HOME menu, the shell first sends `show_home` if the game is in the foreground, and unmaps the menu on the `foreground` event; then it stops the game. Home's recent row shows with its first tile focused ([navigation.md](navigation.md#focus-on-entry)). When the game was not in the foreground, the screen under the menu stays. From the game options panel, the screen under the panel stays. On "Close failed: the game is still open" ([notices](#notices)) the dialog closes as for a success, and the game stays suspended and first.
 
 ### Switch games
@@ -133,7 +134,7 @@ Five steps on a T4 Stage, the first at the first screen after an installation or
 
 ### Settings
 
-A navigation column (`settingsNavWidth`; each section has an icon, see [content.md](content.md#settings)) and a content column whose rows run to W − `marginX`. Sections: Display, Sound, Controllers, Games, Storage, Language and region, System. Up and down move within a column; right or A enters content. B returns to the navigation column; left does too, except on a row whose value left adjusts and on a page opened from a row (depth 2 or more), where left does nothing, with boundary feedback, and only B goes up. B from the navigation column returns to Home with the Settings button focused. Settings opens on the first section (Display), in the navigation column; entering the content column from it focuses the first row, and coming back to a section within the same visit restores its last row ([navigation.md](navigation.md#focus-on-entry)).
+A navigation column (`settingsNavWidth`; each section has an icon, see [content.md](content.md#settings)) and a content column whose rows run to W − `marginX`. Sections: Display, Sound, Controllers, Network (only with network hardware), Games, Storage, Language and region, System. Up and down move within a column; right or A enters content. B returns to the navigation column; left does too, except on a row whose value left adjusts and on a page opened from a row (depth 2 or more), where left does nothing, with boundary feedback, and only B goes up. B from the navigation column returns to Home with the Settings button focused. Settings opens on the first section (Display), in the navigation column; entering the content column from it focuses the first row, and coming back to a section within the same visit restores its last row ([navigation.md](navigation.md#focus-on-entry)).
 
 Rows: label on the left, value on the right. Value rows cycle with left and right (the value shows `caret-left` and `caret-right` when focused); toggles switch with A; sliders move with left and right in 5 % steps; rows that open a page end with a `caret-right` ([Row](design-system.md#components)). A row's description, if any, shows pinned `descriptionBottom` from the bottom, at the start of the content column, while the row is focused. Changes apply immediately, except the Screen row, which applies once its value has rested ([display modes](multi-screen.md#display-modes)): there is no Save.
 
@@ -147,13 +148,16 @@ One global setting group, Settings > Display > "Game picture" ([content.md](cont
 
 ## Notices
 
-Notices are drawn on the notice layer, top right of the primary output, and never take focus. Anatomy, stacking, durations and sounds are specified in [feedback.md](feedback.md#notice-rules). Notices for game exits and the shell's other game events:
+Notices are drawn on the notice layer, top right of the primary output, and never take focus. Anatomy, stacking, durations and sounds are specified in [feedback.md](feedback.md#notice-rules). Notices for game exits, also those found when the shell restarts, and the shell's other game events:
 
-A failure notice is shown only for an exit the shell did not request: a game the player closed or cancelled, even one systemd had to kill after `TimeoutStopSec`, ends silently.
+A failure notice is shown only for an exit the shell did not request: a game the player closed or cancelled, even one systemd had to kill after `TimeoutStopSec`, ends silently, unless its save could not be written. A shell that restarts does not know what the player had asked of the one before, and tells every end it finds.
 
 | Event | Text | Duration |
 |---|---|---|
 | Game crashed, or the supervisor lost it | "<title> stopped unexpectedly, and your last save is safe" (a save is durable within 5 s of the game writing it, [ADR 0013](../adr/0013-game-saves.md)) | 6 s |
+| The same, while its saves were failing | "<title> stopped unexpectedly, and its latest progress couldn't be saved" | 6 s |
+| Crashed while no shell ran, so whether it saved is not known | "<title> stopped unexpectedly" | 6 s |
+| Closed by the player, its save not written | "<title> closed without saving its latest progress" | 6 s |
 | Display connection lost (status 6) | "<title> was closed when the display restarted, and its save was kept" | 6 s |
 | Save failed at the end of the game (status 7) | "<title> was closed because its progress couldn't be saved, perhaps because storage is full" | 6 s |
 | Content unreadable | "<title> can't be read and may be damaged" | 6 s |

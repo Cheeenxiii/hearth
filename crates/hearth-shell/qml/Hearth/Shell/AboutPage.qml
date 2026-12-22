@@ -28,6 +28,7 @@ Column {
             model: [
                 {
                     label: qsTr("Version"),
+                    //: %1 is the version of the system, such as "1.0".
                     value: root.shell.consoleVersion !== "" ? qsTr("Hearth %1").arg(root.shell.consoleVersion) : ""
                 },
                 {
@@ -36,6 +37,7 @@ Column {
                 },
                 {
                     label: qsTr("Memory"),
+                    //: The console's memory: %1 is a number of gigabytes.
                     value: root.shell.memoryGb > 0 ? qsTr("%1 GB").arg(root.shell.memoryGb) : ""
                 }
             ].filter(row => row.value !== "")

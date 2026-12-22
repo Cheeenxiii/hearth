@@ -1,0 +1,23 @@
+systems = ["gb", "gbc"]
+# SameBoy runs each game on the console its header asks for: a Game Boy Color
+# when the game has colours for it, whatever the file's extension.
+exec = [
+    "/usr/bin/hearth-emu",
+    "--core", "/usr/lib/libretro/sameboy_libretro.so",
+    "--system", "{system}",
+    "--save-dir", "{save_dir}",
+    "--picture", "{picture}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    "--stick-moves-dpad", "true",
+    "{content}",
+]
+
+[saves.gb]
+media = ["battery-ram"]
+resume_points = false
+
+[saves.gbc]
+media = ["battery-ram", "command-chip"]
+resume_points = false
