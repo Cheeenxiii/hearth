@@ -1,10 +1,11 @@
-//! Games on discs: `.sbi` files, and sets with and without a `.m3u`.
+//! Games on discs: `.sbi` files, sets with and without a `.m3u`, and sets that complete a
+//! game imported before.
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use hearth_games::{GameId, SystemId};
+use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
     DriveContents, Game, ImportEnd, ImportEvent, ImportReport, Interrupt, Interruption, Library,
     Reason,
@@ -81,6 +82,17 @@ impl Console {
         let mut games = self.library.games()?;
         assert_eq!(games.len(), 1);
         Ok(games.pop().ok_or("no game")?)
+    }
+
+    /// A save of `game`, by a new profile.
+    fn save(&self, game: GameId) -> Result<ProfileId, Box<dyn std::error::Error>> {
+        let profile = self.library.create_profile("1")?.id;
+        let dir = self
+            .library
+            .create_save_dir(&profile, &game)?
+            .ok_or("no such profile")?;
+        fs::write(dir.join("save.0"), b"progress")?;
+        Ok(profile)
     }
 }
 
@@ -322,5 +334,87 @@ fn a_set_copied_in_part_goes_on() -> TestResult {
         });
     assert_eq!(there, first);
     assert_eq!(console.only_game()?.id, id(&[ONE, TWO]));
+    Ok(())
+}
+
+#[test]
+fn a_set_completes_the_disc_on_the_console_and_keeps_its_saves() -> TestResult {
+    let mut console = Console::with(&[("G (Disc 1).chd", ONE), ("G (Disc 1).png", PNG)])?;
+    console.import()?;
+    let alone = console.only_game()?;
+    assert_eq!(alone.id, id(&[ONE]));
+    let profile = console.save(alone.id)?;
+
+    // Two discs, then three.
+    let set: [(&str, &[u8]); 2] = [("G (Disc 1).chd", ONE), ("G (Disc 2).chd", TWO)];
+    console.swap_drive(&set)?;
+    assert_eq!(console.import()?.imported, [alone.id]);
+    let game = console.only_game()?;
+    assert_eq!(game.id, alone.id);
+    assert_eq!(content(&game)?.len(), 3);
+    assert_eq!(fs::read(game.cover.as_deref().ok_or("no cover")?)?, PNG);
+    assert!(!alone.content.exists());
+    console.put(&[("G (Disc 3).chd", THREE)])?;
+    assert_eq!(console.import()?.imported, [alone.id]);
+
+    console.library = open(console.dir.path())?;
+    let game = console.only_game()?;
+    assert_eq!(content(&game)?.len(), 4);
+    let saves = console.library.saves()?;
+    assert_eq!(saves.len(), 1);
+    assert_eq!((saves[0].profile, saves[0].game), (profile, game.id));
+    let incoming = console.dir.path().join("hearth/library/incoming");
+    assert_eq!(fs::read_dir(incoming)?.count(), 0);
+
+    // Neither the whole set, renamed, nor less of it changes the game.
+    console.swap_drive(&[
+        ("all/H (Disc 1).chd", ONE),
+        ("all/H (Disc 2).chd", TWO),
+        ("all/H (Disc 3).chd", THREE),
+        ("one/One.chd", ONE),
+    ])?;
+    let report = console.import()?;
+    assert_eq!((report.imported.len(), report.already_on_console), (0, 2));
+    assert_eq!(console.only_game()?, game);
+    Ok(())
+}
+
+#[test]
+fn a_set_completes_a_game_removed_from_the_console() -> TestResult {
+    let console = Console::with(&[("One.chd", ONE)])?;
+    console.import()?;
+    console.library.remove(&id(&[ONE]))?;
+    console.swap_drive(&[("Set.m3u", b"1.chd\n2.chd"), ("1.chd", ONE), ("2.chd", TWO)])?;
+    console.import()?;
+    assert_eq!(console.only_game()?.id, id(&[ONE]));
+    Ok(())
+}
+
+#[test]
+fn a_set_with_another_disc_is_another_game() -> TestResult {
+    let console = Console::with(&[("1.chd", ONE)])?;
+    console.import()?;
+    console.swap_drive(&[("a.m3u", b"1.chd\n2.chd"), ("1.chd", ONE), ("2.chd", TWO)])?;
+    console.import()?;
+    console.swap_drive(&[("b.m3u", b"1.chd\n3.chd"), ("1.chd", ONE), ("3.chd", THREE)])?;
+    assert_eq!(console.import()?.imported, [id(&[ONE, THREE])]);
+    assert_eq!(content(&console.game(id(&[ONE]))?)?.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn of_several_games_a_set_completes_the_one_with_a_save() -> TestResult {
+    let console = Console::with(&[("One.chd", ONE), ("Two.chd", TWO)])?;
+    console.import()?;
+    console.save(id(&[TWO]))?;
+    let set: [(&str, &[u8]); 2] = [("G (Disc 1).chd", ONE), ("G (Disc 2).chd", TWO)];
+    console.swap_drive(&set)?;
+    assert_eq!(console.import()?.imported, [id(&[TWO])]);
+    assert_eq!(console.library.games()?.len(), 2, "the other stays");
+
+    let console = Console::with(&[("One.chd", ONE), ("Two.chd", TWO)])?;
+    console.import()?;
+    console.swap_drive(&set)?;
+    assert_eq!(console.import()?.imported, [id(&[ONE])], "the first disc");
     Ok(())
 }

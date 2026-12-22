@@ -244,7 +244,7 @@ impl<'a> Copy<'a> {
         let cover = import::install_cover(candidate, archive.as_mut(), &staging).map_err(fail)?;
         self.checkpoint().map_err(fail)?;
         Ok(Staged {
-            id: GameId::of_files(data),
+            data,
             sha1: first_data.unwrap_or_default(),
             cover,
             staging: import::Staging::of(staging),

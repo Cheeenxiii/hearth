@@ -13,6 +13,8 @@ Measured in a cloud container on ext4, with files of 16 KiB: 5,000 files took 1.
 - **Names are not in it.** Renaming a track or a folder on a computer keeps the saves.
 - **What the player brings, not what results.** A game laid down by an installer takes its id from the installer's files, all of them data: two runs of one installer may write different dates or paths.
 - **An id is given once.** A game that changes on the console, by an update or an added disc, keeps the id it was installed under. A set of discs that holds every data file of a game already known, as when disc 1 was imported alone first, is that game completed: it replaces the content and keeps the id. This applies to sets of discs only; a PC game that contains another is another game.
+- **Which game a set completes.** A known game is one that was ever on the console: a removed game keeps its record and its saves, so it can be completed too. A set can hold the files of several, as when each disc was imported alone. One already whole on the console is left as it is, and the set counts as already there. Otherwise the set completes the one with a save, of any profile; then the one with the most data files; then the one of the earliest disc. The others stay as they are, with their saves. A set that lacks a data file of a game is another game.
+- **How it is replaced.** The new directory and the old swap places in one step (`renameat2` with `RENAME_EXCHANGE`), inside the transaction that writes the record. A power cut between the swap and the end of the transaction leaves the old record over the new files: the game then opens as before or, if it was one file, shows as removed until it is imported again. Its saves are not touched in any case. A cover is kept when the set brings none.
 
 ### Storage
 - A game of one file stays `games/<game id>/game.<extension>`. Any other is `games/<game id>/content/<relative path>`, beside its `cover.<png|jpg>`. The `games` table has a column `entry`, the path below `content/` of the file the engine opens; it is empty for a game of one file.
@@ -56,6 +58,8 @@ The size of a game is the sum of its files, everywhere: import list, details, st
 - The first readers are those of discs. PC game folders and installers bring their own with the engine that plays them; until a PlayStation engine is in the image, no player sees a game of several files.
 - `hearth-games` binds a directory or a file, and the [engine manifest](../../protocols/engine-manifest.md#game-ids) states the new id rule.
 - The same disc as a `.chd` and as a `.cue` has two ids, so two saves.
+- The digests of the data files of games on discs are in the database (`disc_files`), whether the game is on the console or not. A set imported after that database was lost is a new game, and the saves of the disc it would have completed stay under the id of that disc: importing the disc alone brings them back.
+- A set that completes a game while it is played takes away the files the game was started from; its save is not touched.
 - A portable PC game that wrote settings or logs in its own folder on a computer has another id than a clean copy.
 - A version rolled back to sees a game of several files as removed and leaves its directory; the next version finds it again.
 
