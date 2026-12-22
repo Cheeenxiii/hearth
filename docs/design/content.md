@@ -288,7 +288,7 @@ Heading "Button layout". Content: each button's [ButtonGlyph](design-system.md#c
 | L, R | "Previous and next tab" |
 | L2, R2 | "Jump by letter or by page in the library" |
 
-Unverified: this page restates [interaction.md](interaction.md#button-glyphs), and must change with open question 1 of [README.md](README.md#open-questions) (the glyph set for the controller family).
+Unverified: this page restates [interaction.md](interaction.md#button-glyphs), and must change with it.
 
 Hints: B Back.
 

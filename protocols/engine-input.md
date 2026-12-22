@@ -14,6 +14,8 @@ use `wl_keyboard`.
   `BTN_START`, `BTN_THUMBL`, `BTN_THUMBR`, `ABS_X`, `ABS_Y`, `ABS_RX`,
   `ABS_RY`, `ABS_Z`, `ABS_RZ`, `ABS_HAT0X`, `ABS_HAT0Y`. Positions, not
   labels: the label rule is applied by InputPlumber's capability maps.
+- **Layout**: where a console's buttons are on those positions is data of the
+  engine manifest ([engine-manifest.md](engine-manifest.md)), never code.
 - **Discovery**: every `/dev/input/event*` node the engine can open that
   reports `BTN_SOUTH` and `ABS_X`, followed with inotify on `/dev/input`. The
   sandbox has no network namespace access, so udev monitor messages never
@@ -46,5 +48,8 @@ use `wl_keyboard`.
   engines need no focus logic.
 
 Verification: at level 3, recordings are replayed through virtual
-controllers in the VM. Level 2 has no `/dev/uinput`, so engine input is not
-exercised there.
+controllers in the VM. Level 2 has no `/dev/uinput`, so reading a device is not
+exercised there; the cores' tests feed evdev events to the host's mapping, with
+the layout of each engine manifest, and check every button the game reads
+(`crates/hearth-emu/tests/cores/controls.rs`). They do not go through the host's
+main loop: that a manifest's layout reaches a device is unverified until level 3.

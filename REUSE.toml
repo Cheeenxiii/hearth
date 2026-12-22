@@ -15,6 +15,12 @@ SPDX-FileCopyrightText = "2023 Phosphor Icons"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = "crates/hearth-design/assets/kenney-input-prompts/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Kenney (https://kenney.nl)"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
 path = ["image/inputplumber/patches/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "InputPlumber contributors"

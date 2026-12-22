@@ -21,8 +21,8 @@
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of the HOME menu, home's system row with the Settings screen it
-//! opens, and the USB drives with the Import screen, each have a walk of
-//! their own.
+//! opens, the USB drives with the Import screen, and the idle timers each
+//! have a walk of their own.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -40,13 +40,14 @@ use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::tests::library;
+use crate::settings::{ScreenOff, SleepAfter};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 /// A walk that reaches more states than this has lost its bounds.
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 28] = [
+const IMPLEMENTED: [&str; 29] = [
     ABOUT,
     "Asleep",
     CONFIRM_CLOSE,
@@ -56,6 +57,7 @@ const IMPLEMENTED: [&str; 28] = [
     "HOME menu",
     HOME_LIBRARY,
     HOME_RECENT,
+    IDLE,
     IMPORT_CHOOSE,
     IMPORT_COPY,
     IMPORT_DONE,
@@ -133,11 +135,13 @@ struct Plan {
     drives: bool,
     /// Whether the walk presses ≡.
     options: bool,
+    /// The values of the idle timers.
+    timers: (ScreenOff, SleepAfter),
 }
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 9] = [
+const PLANS: [Plan; 12] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
@@ -147,6 +151,7 @@ const PLANS: [Plan; 9] = [
         system_row: false,
         drives: false,
         options: false,
+        timers: ATTENDED,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -174,6 +179,7 @@ const PLANS: [Plan; 9] = [
         system_row: false,
         drives: false,
         options: false,
+        timers: ATTENDED,
     },
     Plan {
         games: 1,
@@ -191,6 +197,7 @@ const PLANS: [Plan; 9] = [
         system_row: false,
         drives: false,
         options: false,
+        timers: ATTENDED,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -209,6 +216,7 @@ const PLANS: [Plan; 9] = [
         system_row: false,
         drives: false,
         options: false,
+        timers: ATTENDED,
     },
     Plan {
         games: 1,
@@ -230,6 +238,7 @@ const PLANS: [Plan; 9] = [
         system_row: true,
         drives: false,
         options: false,
+        timers: ATTENDED,
     },
     Plan {
         games: 1,
@@ -256,6 +265,7 @@ const PLANS: [Plan; 9] = [
         system_row: true,
         drives: true,
         options: false,
+        timers: ATTENDED,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -287,6 +297,7 @@ const PLANS: [Plan; 9] = [
         system_row: false,
         drives: false,
         options: true,
+        timers: ATTENDED,
     },
     // A removal leaves empty slots only, or a library.
     Plan {
@@ -309,6 +320,7 @@ const PLANS: [Plan; 9] = [
         system_row: false,
         drives: false,
         options: true,
+        timers: ATTENDED,
     },
     Plan {
         games: ROW_SLOTS + 2,
@@ -330,6 +342,55 @@ const PLANS: [Plan; 9] = [
         system_row: false,
         drives: false,
         options: true,
+        timers: ATTENDED,
+    },
+    // The console left alone, where it can sleep and where it cannot.
+    Plan {
+        games: 1,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: false,
+        options: false,
+        timers: DEFAULT_TIMERS,
+    },
+    Plan {
+        games: 1,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: false,
+        system_row: true,
+        drives: false,
+        options: false,
+        timers: DEFAULT_TIMERS,
+    },
+    // Asleep before its screen turns off.
+    Plan {
+        games: 1,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: false,
+        timers: (ScreenOff::Never, SleepAfter::TenMinutes),
+    },
+];
+
+/// The timers never fire.
+const ATTENDED: (ScreenOff, SleepAfter) = (ScreenOff::Never, SleepAfter::Never);
+const DEFAULT_TIMERS: (ScreenOff, SleepAfter) = (ScreenOff::FiveMinutes, SleepAfter::ThirtyMinutes);
+
+const IDLE_STARTS: [Start; 2] = [
+    AT_HOME,
+    Start {
+        path: &SUSPENDED,
+        node: HOME_RECENT,
+        game_open: true,
     },
 ];
 
@@ -479,6 +540,7 @@ const IMPORT_DRIVE_REMOVED: &str = "Import: Drive removed";
 const IMPORT_STORAGE_FULL: &str = "Import: Storage full";
 const IMPORT_HELP: &str = "Import help";
 const STOP_IMPORTING: &str = "Stop importing";
+const IDLE: &str = "Idle";
 
 type Error = Box<dyn std::error::Error>;
 
@@ -502,6 +564,7 @@ struct Node {
     home: String,
     home_else: Option<String>,
     ends_with_game: bool,
+    ended_by_events: bool,
     fresh: String,
     back_to: String,
     actions: Vec<Edge>,
@@ -631,6 +694,7 @@ impl Graph {
                     home: string(node, "home").unwrap_or_default(),
                     home_else: string(node, "home_else"),
                     ends_with_game: flag(node, "ends_with_game"),
+                    ended_by_events: flag(node, "ended_by_events"),
                     fresh: required(entry, "fresh")?,
                     back_to: required(entry, "return")?,
                     actions,
@@ -767,6 +831,8 @@ impl Element {
                 "row",
                 match row {
                     SettingsRow::InterfaceSize => "Interface size",
+                    SettingsRow::ScreenOff => "Screen off after",
+                    SettingsRow::SleepAfter => "Sleep after",
                     SettingsRow::Picture => "Picture",
                     SettingsRow::Surround => "Around the picture",
                     SettingsRow::FillScreen => "Fill the screen",
@@ -802,6 +868,13 @@ fn view(shell: &Shell) -> View {
     if shell.sleep == Sleep::Asleep {
         return View {
             node: "Asleep",
+            elements: Vec::new(),
+            focus: None,
+        };
+    }
+    if shell.idle.is_idle() {
+        return View {
+            node: IDLE,
             elements: Vec::new(),
             focus: None,
         };
@@ -957,7 +1030,7 @@ fn settings_view(shell: &Shell) -> View {
     };
     let rows = Section::ALL
         .into_iter()
-        .flat_map(|section| section.rows(shell.displays.mode().is_some()));
+        .flat_map(|section| section.rows(shell.conditions()));
     View {
         node: SETTINGS,
         elements: Section::ALL
@@ -1497,6 +1570,14 @@ impl Expect<'_> {
             return self.same();
         };
         let mut stack = self.stack.to_vec();
+        if self
+            .graph
+            .nodes
+            .get(self.top())
+            .is_some_and(|node| node.ended_by_events)
+        {
+            stack.pop();
+        }
         if global.over_menu_if_playing && self.top() == self.graph.playing {
             stack.push(Entry::new(&self.graph.home_menu));
         }
@@ -2006,7 +2087,8 @@ impl State {
             screen,
             settings_screen,
             import,
-            // Where the buttons lead does not depend on their values.
+            // They tell when the idle timers fire, not where anything leads: a
+            // state is walked on with the first values that reach it.
             preferences: _,
             menu_entry,
             power_menu,
@@ -2035,6 +2117,7 @@ impl State {
             guide_pressed,
             power_pressed,
             sleep,
+            idle,
             // Follow from the world and from `State::asleep`.
             asleep_reports: _,
             now_ms: _,
@@ -2083,6 +2166,7 @@ impl State {
         (foreground, recovering, recovered, awaited).hash(&mut hasher);
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
+        (idle.light, idle.sleep_requested).hash(&mut hasher);
         (guide_pressed, power_pressed, power_menu).hash(&mut hasher);
         (pending.map(|pending| pending.request), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
@@ -2339,6 +2423,7 @@ impl State {
 
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
+        let idle = !asleep && self.shell.idle.is_idle();
         match symbol {
             Symbol::Move(Direction::Down)
                 if !self.world.system_row && view(&self.shell).node == HOME_RECENT =>
@@ -2373,7 +2458,15 @@ impl State {
                     matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
                 });
                 self.handle(Input::Tick);
-                return Some(if unanswered {
+                let requested = self.world.request;
+                if !self.shell.request_pending() {
+                    self.world.request = None;
+                }
+                return Some(if !asleep && !idle && self.shell.idle.is_idle() {
+                    Happening::Event(&["idle"])
+                } else if !unanswered && requested.is_some() && self.world.request.is_none() {
+                    Happening::Event(&["sleep-timer"])
+                } else if unanswered {
                     self.world.request = None;
                     Happening::Event(&["request-refused"])
                 } else if spinner_due {
@@ -2526,7 +2619,11 @@ impl State {
                 });
             }
         }
-        Some(Happening::Press)
+        Some(if idle {
+            Happening::Event(&["input"])
+        } else {
+            Happening::Press
+        })
     }
 
     /// As [`State::take`], for what happens to the game unit.
@@ -2631,7 +2728,12 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
 /// Walks every state reachable as `plan` says; a drive with games holds
 /// `found`.
 fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidGameId> {
-    let mut shell = Shell::new(library(plan.games)?, Settings::default());
+    let mut settings = Settings::default();
+    (
+        settings.preferences.screen_off,
+        settings.preferences.sleep_after,
+    ) = plan.timers;
+    let mut shell = Shell::new(library(plan.games)?, settings);
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));

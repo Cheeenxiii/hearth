@@ -31,7 +31,7 @@ use tracing_subscriber::prelude::*;
 use crate::app::{App, Exit, Host};
 use crate::audio::Audio;
 use crate::control::{Control, State, Status};
-use crate::input::Gamepads;
+use crate::input::{Button, Gamepads, Layout};
 use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Surround};
@@ -78,6 +78,16 @@ struct Cli {
     /// again for the same key, the last one wins.
     #[arg(long = "option", value_name = "KEY=VALUE")]
     options: Vec<OptionOverride>,
+
+    /// A button of the controller and the RetroPad button it presses, in place
+    /// of the one at the same position; given again for the same button, the
+    /// last one wins.
+    #[arg(long = "button", value_name = "POSITION=RETROPAD")]
+    buttons: Vec<Button>,
+
+    /// Let the left stick move the D-pad too.
+    #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
+    stick_moves_dpad: bool,
 
     /// The game file.
     content: PathBuf,
@@ -207,7 +217,11 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     tracing::info!("window configured");
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
     tracing::info!("audio thread ready");
-    let gamepads = Gamepads::open(cli.vibration).status(STATUS_FAILURE)?;
+    let gamepads = Gamepads::open(
+        cli.vibration,
+        Layout::new(&cli.buttons, cli.stick_moves_dpad),
+    )
+    .status(STATUS_FAILURE)?;
 
     let handle = event_loop.handle();
     let wayland::Display {
