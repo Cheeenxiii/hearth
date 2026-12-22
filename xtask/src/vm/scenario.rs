@@ -40,8 +40,9 @@ const PRIMARY_OUTPUT_PREFIX: &str = "primary-output output=";
 /// `MESSAGE_ID` of the entry systemd-coredump logs for each core dump.
 const COREDUMP_MESSAGE_ID: &str = "fc2e22bc6ee647b6b90729ab34a250b1";
 
-/// `MESSAGE_ID`s of the user manager's entries about a unit: started (the unit signalled
-/// readiness), failed, and restart scheduled.
+/// `MESSAGE_ID`s of the user manager's entries about a unit: starting, started (the unit
+/// signalled readiness), failed, and restart scheduled.
+const UNIT_STARTING_MESSAGE_ID: &str = "7d4958e842da4a758f6c1cdc7b36dcc5";
 const UNIT_STARTED_MESSAGE_ID: &str = "39f53479d3a045ac8e11786248231fbf";
 const UNIT_FAILED_MESSAGE_ID: &str = "d9b373ed55a64feb8242e02dbe79a49c";
 const UNIT_RESTART_MESSAGE_ID: &str = "5eb03494b6584870a536b337290809b3";
@@ -52,6 +53,32 @@ const RESCUE_UNIT: &str = "rescue.service";
 
 /// System unit that fails boot in the boot failure scenarios.
 pub const FAILURE_UNIT: &str = "hearth-vm-failure.service";
+
+/// System unit of the update scenarios that logs the version of the system, and the
+/// `SYSLOG_IDENTIFIER` it logs under.
+pub const VERSION_UNIT: &str = "hearth-vm-version.service";
+pub const VERSION_IDENTIFIER: &str = "hearth-vm-version";
+
+/// User unit of the update scenarios that applies the update.
+pub const UPDATE_UNIT: &str = "hearth-vm-update.service";
+
+/// System unit that waits for the first screen of a version on trial, and restarts the
+/// machine when the shell fails.
+const CONFIRM_UNIT: &str = "hearth-confirm-boot.service";
+
+/// User unit of the power cuts scenario that checks the player's data, the
+/// `SYSLOG_IDENTIFIER` it logs under, and what it logs.
+pub const DATA_UNIT: &str = "hearth-vm-data.service";
+pub const DATA_IDENTIFIER: &str = "hearth-vm-data";
+pub const DATA_WRITTEN: &str = "written";
+pub const DATA_INTACT: &str = "intact";
+pub const DATA_LOST: &str = "lost";
+
+/// System unit that ends the trial of a version.
+const BLESS_UNIT: &str = "systemd-bless-boot.service";
+
+/// Attempts a new version gets (`TriesLeft=` of its kernel image).
+const TRIAL_BOOTS: usize = 3;
 
 /// Start and end of the kernel's message about a block whose hash dm-verity finds wrong.
 const VERITY_PREFIX: &str = "device-mapper: verity: ";
@@ -120,6 +147,16 @@ pub enum Scenario {
     /// dm-verity can tell; every boot enters emergency mode and restarts the machine,
     /// without a session.
     DamagedSystem,
+    /// The player's session applies the update on a USB drive and restarts; the new version
+    /// shows the first screen, which ends its trial.
+    Update,
+    /// As `update`, but the shell cannot start in a version on trial; after three attempts
+    /// the previous version is back, with its session.
+    Rollback,
+    /// As `update`, but the power is cut at a random instant of the update, again and again;
+    /// the installed version is back each time with the player's data and starts the update
+    /// again, which in the end succeeds.
+    PowerCuts,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
@@ -153,6 +190,9 @@ impl Scenario {
             Self::SystemFailure => "system-failure",
             Self::Rescue => "rescue",
             Self::DamagedSystem => "damaged-system",
+            Self::Update => "update",
+            Self::Rollback => "rollback",
+            Self::PowerCuts => "power-cuts",
             Self::Controller => "controller",
             Self::Services => "services",
             Self::Games => "games",
@@ -165,6 +205,11 @@ impl Scenario {
     /// Whether the scenario plays a game until the console powers off.
     pub fn plays(self) -> bool {
         matches!(self, Self::Play | Self::RoundTrips | Self::ShellKilled)
+    }
+
+    /// Whether the scenario applies an update, which restarts the guest.
+    pub fn updates(self) -> bool {
+        matches!(self, Self::Update | Self::Rollback | Self::PowerCuts)
     }
 
     /// Whether every boot of the scenario ends before the session, so that the guest
@@ -217,7 +262,7 @@ impl CoreDump {
     }
 }
 
-/// Compositor events found in the journal.
+/// What the journal reported of the latest boot, and of each boot in `boots`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Observations {
     /// Compositor processes that showed a first frame, in order of first appearance.
@@ -242,7 +287,13 @@ pub struct Observations {
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
+    /// The update scenarios' unit started to apply the update.
+    pub update_started: bool,
+    /// The update could not be applied.
+    pub update_failed: bool,
     pub play: Play,
+    /// Boot ids seen, in order.
+    boot_ids: Vec<String>,
 }
 
 /// What the shell, the game host and logind reported of play.
@@ -375,6 +426,23 @@ pub struct Boot {
     pub damage_detected: bool,
     pub emergency_mode: bool,
     pub rescue_mode: bool,
+    /// Version of the system, in the update scenarios.
+    pub version: Option<String>,
+    /// The version ended its trial.
+    pub confirmed: bool,
+    /// The version on trial was refused because its shell failed.
+    pub refused: bool,
+    /// What became of the player's data, in the power cuts scenario.
+    pub data: Option<PlayerData>,
+}
+
+/// What the power cuts scenario's unit reports of the player's data in one boot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlayerData {
+    Written,
+    Intact,
+    Lost,
 }
 
 /// What the `hearth-games` checks logged: `check=<name> result=pass|fail|blocked[ detail=…]`
@@ -448,8 +516,23 @@ fn done_counts(counts: &str) -> Option<(u32, u32, u32)> {
 }
 
 impl Observations {
+    /// Id of the latest boot.
+    pub fn boot_id(&self) -> Option<&str> {
+        self.boot_ids.last().map(String::as_str)
+    }
+
     /// Takes note of `entry` if it reports an event that a scenario depends on.
     pub fn record(&mut self, entry: &Entry) {
+        if let Some(boot_id) = entry.text("_BOOT_ID")
+            && !self.boot_ids.iter().any(|id| id == boot_id)
+        {
+            self.boot_ids.push(boot_id.to_owned());
+            *self = Self {
+                boots: std::mem::take(&mut self.boots),
+                boot_ids: std::mem::take(&mut self.boot_ids),
+                ..Self::default()
+            };
+        }
         if self.play.record(entry) {
             return;
         }
@@ -471,6 +554,10 @@ impl Observations {
                         damage_detected: false,
                         emergency_mode: false,
                         rescue_mode: false,
+                        version: None,
+                        confirmed: false,
+                        refused: false,
+                        data: None,
                     });
                     self.boots.len() - 1
                 }
@@ -481,6 +568,10 @@ impl Observations {
                 SystemEvent::DamageDetected => boot.damage_detected = true,
                 SystemEvent::EmergencyMode => boot.emergency_mode = true,
                 SystemEvent::RescueMode => boot.rescue_mode = true,
+                SystemEvent::Version(version) => boot.version = Some(version.to_owned()),
+                SystemEvent::Confirmed => boot.confirmed = true,
+                SystemEvent::Refused => boot.refused = true,
+                SystemEvent::Data(data) => boot.data = Some(data),
             }
         } else if let Some(message) = compositor_message(entry) {
             if message == CONTROLLER_CONNECTED {
@@ -495,6 +586,10 @@ impl Observations {
             }
         } else if let Some(finished) = services_end(entry) {
             self.services.get_or_insert(finished);
+        } else if update_started(entry) {
+            self.update_started = true;
+        } else if update_failed(entry) {
+            self.update_failed = true;
         } else if let Some(message) = games_check_message(entry) {
             self.games.record(message);
         } else if games_check_failed(entry) {
@@ -575,6 +670,13 @@ pub enum Verdict {
 ///   injected unit and entered emergency mode; rescue passes once two boots entered
 ///   rescue mode; damaged system passes once two boots each logged a block that dm-verity
 ///   refused and entered emergency mode. All four fail if a compositor process starts.
+/// - Update passes once the installed version applied the update, and the new version, in
+///   the next boot, ended its trial and passes as Boot does; rollback once the new version
+///   booted three times without ending its trial, and the installed one then passes as Boot
+///   does. Both fail if the update cannot be applied or on any other sequence of versions.
+/// - Power cuts passes once the installed version booted any number of times and the new
+///   version once, ended its trial and passes as Boot does, with the player's data intact
+///   in every boot after the first. It fails as Update does.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
 ///   the compositor saw a controller connected; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
@@ -636,6 +738,19 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             },
         },
         Scenario::Boot => session(machine, observations, &complete, 1),
+        Scenario::Update | Scenario::Rollback | Scenario::PowerCuts => {
+            if observations.update_failed {
+                return Verdict::Failed(format!("{UPDATE_UNIT} failed"));
+            }
+            let update = match scenario {
+                Scenario::PowerCuts => interrupted(observations),
+                _ => trial(scenario, &observations.boots),
+            };
+            match update {
+                Verdict::Passed => session(machine, observations, &complete, 1),
+                other => other,
+            }
+        }
         Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
@@ -744,6 +859,93 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
         }
     }
+}
+
+/// Decides the boots of the update scenarios: the installed version, then the new one, once
+/// with its trial ended or, in rollback, as often as its trial allows, before the installed
+/// version is back.
+fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
+    let versions: Vec<&str> = boots
+        .iter()
+        .filter_map(|boot| boot.version.as_deref())
+        .collect();
+    let (Some(&installed), Some(&new)) = (versions.first(), versions.get(1)) else {
+        return Verdict::Pending;
+    };
+    let mut expected = vec![installed];
+    if scenario == Scenario::Rollback {
+        expected.extend([new; TRIAL_BOOTS]);
+        expected.push(installed);
+    } else {
+        expected.push(new);
+    }
+    if installed == new || !expected.starts_with(&versions) {
+        return Verdict::Failed(format!("the guest booted the versions {versions:?}"));
+    }
+    let confirmed = boots.iter().any(|boot| boot.confirmed);
+    if confirmed && scenario == Scenario::Rollback {
+        return Verdict::Failed(format!("version {new} ended its trial without a shell"));
+    }
+    if versions != expected {
+        return Verdict::Pending;
+    }
+    if scenario == Scenario::Rollback {
+        let refused = boots.iter().filter(|boot| boot.refused).count();
+        if refused != TRIAL_BOOTS {
+            return Verdict::Failed(format!(
+                "{refused} of {TRIAL_BOOTS} attempts ended with the failure of the shell"
+            ));
+        }
+        Verdict::Passed
+    } else if confirmed {
+        Verdict::Passed
+    } else {
+        Verdict::Pending
+    }
+}
+
+/// Decides the boots of the power cuts scenario: the installed version, as often as the
+/// power is cut, then the new one, which ends its trial. Every boot reaches the session. The
+/// player's data is written once, in the first boot, and must be intact in every other.
+fn interrupted(observations: &Observations) -> Verdict {
+    let boots = &observations.boots;
+    for (index, boot) in boots.iter().enumerate() {
+        if boot.emergency_mode || boot.damage_detected || boot.refused {
+            return Verdict::Failed(format!("boot {} did not reach the session", index + 1));
+        }
+        let intact = match boot.data {
+            Some(PlayerData::Written) => index == 0,
+            Some(PlayerData::Intact) => index > 0,
+            Some(PlayerData::Lost) => false,
+            None => index + 1 == boots.len(),
+        };
+        if !intact {
+            return Verdict::Failed(format!("the player's data was lost in boot {}", index + 1));
+        }
+    }
+    let versions: Vec<&str> = boots
+        .iter()
+        .filter_map(|boot| boot.version.as_deref())
+        .collect();
+    let mut changes = versions.clone();
+    changes.dedup();
+    let last = match (changes.as_slice(), boots.last()) {
+        ([] | [_], _) | (_, None) => return Verdict::Pending,
+        ([_, new], Some(last))
+            if versions.iter().filter(|version| version == &new).count() == 1 =>
+        {
+            last
+        }
+        _ => return Verdict::Failed(format!("the guest booted the versions {versions:?}")),
+    };
+    if !last.confirmed || last.data.is_none() {
+        return Verdict::Pending;
+    }
+    let silent = observations.boot_ids.len() - boots.len();
+    if silent > 0 {
+        return Verdict::Failed(format!("{silent} boots did not reach the session"));
+    }
+    Verdict::Passed
 }
 
 /// Decides a session in which one compositor process showed every output, saw the
@@ -889,17 +1091,38 @@ fn compositor_core_dump(entry: &Entry) -> Option<CoreDump> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum SystemEvent {
+enum SystemEvent<'a> {
     InjectedFailure,
     DamageDetected,
     EmergencyMode,
     RescueMode,
+    Version(&'a str),
+    Confirmed,
+    Refused,
+    Data(PlayerData),
 }
 
 /// The boot id and event of an entry in which the kernel reports a block that dm-verity
-/// refused, or the system manager reports that the injected unit failed, or that emergency
-/// or rescue mode started.
-fn system_event(entry: &Entry) -> Option<(&str, SystemEvent)> {
+/// refused, the version unit logs the version, the data unit reports on the data, or the
+/// system manager reports that the injected unit failed, that emergency or rescue mode
+/// started, or that a trial ended or its attempt failed.
+fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
+    if entry.text("_SYSTEMD_UNIT") == Some(VERSION_UNIT)
+        && entry.text("SYSLOG_IDENTIFIER") == Some(VERSION_IDENTIFIER)
+    {
+        let version = SystemEvent::Version(entry.text("MESSAGE")?);
+        return Some((entry.text("_BOOT_ID")?, version));
+    }
+    // journald cannot always tell the unit of a process that logs one line and exits.
+    if entry.text("SYSLOG_IDENTIFIER") == Some(DATA_IDENTIFIER) {
+        let data = match entry.text("MESSAGE")? {
+            DATA_WRITTEN => PlayerData::Written,
+            DATA_INTACT => PlayerData::Intact,
+            DATA_LOST => PlayerData::Lost,
+            _ => return None,
+        };
+        return Some((entry.text("_BOOT_ID")?, SystemEvent::Data(data)));
+    }
     if entry.text("_TRANSPORT") == Some("kernel") {
         let message = entry.text("MESSAGE")?;
         return (message.starts_with(VERITY_PREFIX) && message.ends_with(VERITY_CORRUPTED))
@@ -915,9 +1138,23 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent)> {
         FAILURE_UNIT if failed => SystemEvent::InjectedFailure,
         EMERGENCY_UNIT if started => SystemEvent::EmergencyMode,
         RESCUE_UNIT if started => SystemEvent::RescueMode,
+        BLESS_UNIT if started => SystemEvent::Confirmed,
+        CONFIRM_UNIT if failed => SystemEvent::Refused,
         _ => return None,
     };
     Some((entry.text("_BOOT_ID")?, event))
+}
+
+/// Whether `entry` reports that the update scenarios' unit is starting.
+fn update_started(entry: &Entry) -> bool {
+    entry.text("USER_UNIT") == Some(UPDATE_UNIT)
+        && entry.text("MESSAGE_ID") == Some(UNIT_STARTING_MESSAGE_ID)
+}
+
+/// Whether `entry` reports that the update scenarios' unit failed.
+fn update_failed(entry: &Entry) -> bool {
+    entry.text("USER_UNIT") == Some(UPDATE_UNIT)
+        && entry.text("MESSAGE_ID") == Some(UNIT_FAILED_MESSAGE_ID)
 }
 
 /// Whether `entry` is the system manager's about restarting the session's unit.
@@ -1820,6 +2057,161 @@ mod tests {
         assert!(matches!(
             damaged(&[refused("a"), frame_1(P1)]),
             Verdict::Failed(reason) if reason.contains("reached the session")
+        ));
+    }
+
+    #[test]
+    fn updates_are_decided_by_the_versions_booted_and_the_last_session() {
+        let version = |boot_id: &str, version: &str| {
+            entry(&[
+                ("_SYSTEMD_UNIT", VERSION_UNIT),
+                ("SYSLOG_IDENTIFIER", VERSION_IDENTIFIER),
+                ("_BOOT_ID", boot_id),
+                ("MESSAGE", version),
+            ])
+        };
+        let confirmed =
+            |boot_id: &str| system_unit("1", boot_id, BLESS_UNIT, UNIT_STARTED_MESSAGE_ID);
+        let up = || vec![frame_1(P1), frame_2(P1), started(), shell_started()];
+        let decide = |scenario, boots: Vec<Vec<Entry>>| {
+            evaluate(scenario, machine(&outputs()), &observe(&boots.concat()))
+        };
+        let installed = [vec![version("a", "1")], up()].concat();
+        let new = |boot_id: &str| vec![version(boot_id, "2")];
+
+        let update = |last: Vec<Entry>| decide(Scenario::Update, vec![installed.clone(), last]);
+        assert_eq!(update(vec![]), Verdict::Pending);
+        assert_eq!(update([new("b"), up()].concat()), Verdict::Pending);
+        assert_eq!(
+            update([new("b"), vec![confirmed("b")]].concat()),
+            Verdict::Pending,
+            "the first boot's session does not count for the second"
+        );
+        assert_eq!(
+            update([new("b"), up(), vec![confirmed("b")]].concat()),
+            Verdict::Passed
+        );
+        assert!(matches!(
+            update(vec![version("b", "1")]),
+            Verdict::Failed(reason) if reason.contains("booted the versions")
+        ));
+
+        let refused = |boot_id: &str| {
+            [
+                new(boot_id),
+                vec![system_unit(
+                    "1",
+                    boot_id,
+                    CONFIRM_UNIT,
+                    UNIT_FAILED_MESSAGE_ID,
+                )],
+            ]
+            .concat()
+        };
+        let rollback = |trials: &[&str], last: Vec<Entry>| {
+            let mut boots = vec![installed.clone()];
+            boots.extend(trials.iter().map(|id| refused(id)));
+            boots.push(last);
+            decide(Scenario::Rollback, boots)
+        };
+        let back = [vec![version("e", "1")], up()].concat();
+        assert_eq!(rollback(&["b", "c", "d"], vec![]), Verdict::Pending);
+        assert_eq!(rollback(&["b", "c", "d"], back.clone()), Verdict::Passed);
+        assert!(matches!(rollback(&["b", "c"], back), Verdict::Failed(_)));
+        assert!(matches!(
+            rollback(&["b"], vec![confirmed("b")]),
+            Verdict::Failed(reason) if reason.contains("without a shell")
+        ));
+        let timed_out = [refused("b"), refused("c"), new("d")].concat();
+        assert!(matches!(
+            decide(
+                Scenario::Rollback,
+                vec![installed.clone(), timed_out, vec![version("e", "1")]]
+            ),
+            Verdict::Failed(reason) if reason.starts_with("2 of 3 attempts")
+        ));
+    }
+
+    #[test]
+    fn the_update_starts_with_its_unit() {
+        let starting = |unit| {
+            observe(&[entry(&[
+                ("USER_UNIT", unit),
+                ("MESSAGE_ID", "7d4958e842da4a758f6c1cdc7b36dcc5"),
+            ])])
+        };
+        assert!(starting(UPDATE_UNIT).update_started);
+        assert!(!starting(DATA_UNIT).update_started);
+    }
+
+    #[test]
+    fn power_cuts_are_decided_by_the_versions_booted_and_the_data() {
+        let boot = |id: &str, version: &str, data: Option<PlayerData>, confirmed: bool| Boot {
+            id: id.to_owned(),
+            injected_failure: false,
+            damage_detected: false,
+            emergency_mode: false,
+            rescue_mode: false,
+            version: Some(version.to_owned()),
+            confirmed,
+            refused: false,
+            data,
+        };
+        let (written, intact) = (Some(PlayerData::Written), Some(PlayerData::Intact));
+        let first = boot("a", "1", written, false);
+        let cut = boot("b", "1", intact, false);
+        let new = boot("c", "2", intact, true);
+        let decide = |boots: &[&Boot]| {
+            let boots: Vec<Boot> = boots
+                .iter()
+                .map(|boot| Boot {
+                    id: boot.id.clone(),
+                    version: boot.version.clone(),
+                    ..**boot
+                })
+                .collect();
+            let boot_ids = boots.iter().map(|boot| boot.id.clone()).collect();
+            interrupted(&Observations {
+                boots,
+                boot_ids,
+                ..Observations::default()
+            })
+        };
+        assert_eq!(decide(&[]), Verdict::Pending);
+        assert_eq!(decide(&[&first, &cut]), Verdict::Pending);
+        assert_eq!(decide(&[&first, &cut, &new]), Verdict::Passed);
+        assert_eq!(
+            decide(&[&first, &boot("c", "2", None, true)]),
+            Verdict::Pending
+        );
+        let lost = boot("b", "1", Some(PlayerData::Lost), false);
+        let unknown = boot("b", "1", None, false);
+        for boots in [
+            vec![&first, &lost],
+            vec![&first, &first],
+            vec![&first, &unknown, &cut],
+        ] {
+            assert!(matches!(
+                decide(&boots),
+                Verdict::Failed(reason) if reason.contains("data was lost in boot 2")
+            ));
+        }
+        let mut refused = boot("b", "2", None, false);
+        refused.emergency_mode = true;
+        assert!(matches!(
+            decide(&[&first, &refused]),
+            Verdict::Failed(reason) if reason.contains("boot 2 did not reach")
+        ));
+        let mut silent = observe(&[entry(&[("_BOOT_ID", "b"), ("MESSAGE", "Linux version")])]);
+        silent.boots = vec![boot("a", "1", written, false), boot("c", "2", intact, true)];
+        silent.boot_ids.extend(["a".to_owned(), "c".to_owned()]);
+        assert!(matches!(
+            interrupted(&silent),
+            Verdict::Failed(reason) if reason.contains("1 boots did not reach")
+        ));
+        assert!(matches!(
+            decide(&[&first, &new, &cut]),
+            Verdict::Failed(reason) if reason.contains("booted the versions")
         ));
     }
 

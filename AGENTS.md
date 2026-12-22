@@ -51,6 +51,7 @@ Image and VM:
 ```sh
 cargo xtask image                 # CI only
 cargo xtask vm                    # level 3; CI only (no KVM in agent containers)
+cargo xtask update <version>      # an update for a USB drive, for the update scenarios; CI only
 ```
 
 ## Post-mortem rules

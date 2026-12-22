@@ -1,4 +1,4 @@
-//! Per-run vsock context ids drawn from the kernel's random number generator.
+//! Values drawn from the kernel's random number generator.
 
 use std::fs::File;
 use std::io::Read;
@@ -21,8 +21,15 @@ pub fn guest_cid() -> Result<u32> {
     Ok(cid_from(u32::from_ne_bytes(bytes()?)))
 }
 
-fn bytes() -> Result<[u8; 4]> {
-    let mut bytes = [0; 4];
+/// A random number below `bound`, or 0 if `bound` is 0. The modulo bias is negligible for
+/// the bounds in use, far below 2^64.
+pub fn below(bound: u64) -> Result<u64> {
+    let value = u64::from_ne_bytes(bytes()?);
+    Ok(value.checked_rem(bound).unwrap_or(0))
+}
+
+fn bytes<const N: usize>() -> Result<[u8; N]> {
+    let mut bytes = [0; N];
     File::open(URANDOM)
         .and_then(|mut file| file.read_exact(&mut bytes))
         .with_context(|| format!("failed to read {URANDOM}"))?;
@@ -48,6 +55,8 @@ mod tests {
 
     #[test]
     fn reads_random_values() -> Result<()> {
+        assert!(below(7)? < 7);
+        assert_eq!(below(0)?, 0);
         assert!((FIRST_GUEST_CID..=LAST_GUEST_CID).contains(&guest_cid()?));
         Ok(())
     }
