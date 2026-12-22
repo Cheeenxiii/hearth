@@ -157,7 +157,7 @@ Saves of removed games are listed in [Storage](#storage) ("Saves without a game"
 
 ## Settings
 
-T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). The navigation column lists the sections with their icons: Display `monitor`, Sound `speaker-high`, Controllers `game-controller`, Games `squares-four`, Storage `hard-drive`, Language and region `globe`, System `gear-six`. Every value applies immediately, except the Screen row, which applies once its value has rested ([display modes](multi-screen.md#display-modes)). Volume and brightness are not here: they are set in the [HOME menu](experience.md#the-home-menu). Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Rows marked † appear only when the condition in their description holds.
+T3 List, status bar title "Settings". Navigation and value rules are in [experience.md](experience.md#settings). The navigation column lists the sections with their icons: Display `monitor`, Sound `speaker-high`, Controllers `game-controller`, Network `network`, Games `squares-four`, Storage `hard-drive`, Language and region `globe`, System `gear-six`. Every value applies immediately, except the Screen row, which applies once its value has rested ([display modes](multi-screen.md#display-modes)). Volume and brightness are not here: they are set in the [HOME menu](experience.md#the-home-menu). Owner is the component that stores the value; "shell" means the shell's single settings struct ([AGENTS.md](../../AGENTS.md) rule 7). Rows marked † appear only when the condition in their description holds.
 
 ### Display
 
@@ -183,7 +183,7 @@ The three "Game picture" settings are global; the picture itself is described in
 | Audio output † | One value per output: "Speakers", "Headphones", "TV", "USB headphones", or the device name | the output in use | "Sound plays through this output. Headphones are chosen when plugged in." (shown with two outputs or more) | M3 | WirePlumber |
 | Interface sounds | Toggle | On | "Sounds when you move and choose in menus. Games are not affected." | M1 | shell |
 | Pair headphones `caret-right` † | Page, [feedback.md](feedback.md#bluetooth-pairing): pairing for audio devices | — | "Put the headphones in pairing mode." (hidden without a Bluetooth adapter) | M7 | BlueZ |
-| *Headphones* (section) † | One row per paired audio device: its name, `caret-right`; opens [its page](#headphones-page) | — | shown when any is paired | M7 | BlueZ |
+| *Headphones* (section) † | One row per paired audio device: leading icon `headphones`, its name, `caret-right`; opens [its page](#headphones-page) | — | shown when any is paired | M7 | BlueZ |
 
 ### Controllers
 
@@ -192,11 +192,25 @@ The three "Game picture" settings are global; the picture itself is described in
 | *Connected* (section) | One row per controller: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `caret-right`; opens the [controller page](#controller-page) | — | "Test its buttons or forget it." | M1 | InputPlumber (name, player order), UPower (battery) |
 | No controller | Read-only text "No controller connected." | — | — | M1 | — |
 | Button layout `caret-right` | Page | — | "Which button does what in menus." | M1 | — |
+| Buttons in games | Original layout, Matching labels | Original layout | "Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one." | M3 | shell; compositor ([technical-needs.md](technical-needs.md#buttons-games-see)) |
 | Vibration | Toggle | On | "Lets games make controllers vibrate." | M3, unverified ([technical-needs.md](technical-needs.md#rumble)) | shell; game host |
 | Change player order † | Opens [Change player order](#change-player-order); shown with two controllers or more | — | "Choose which controller is player 1, 2 and so on." | M3, unverified ([technical-needs.md](technical-needs.md#player-order-request)) | compositor |
 | Pair a controller `caret-right` | Page, [feedback.md](feedback.md#bluetooth-pairing) | — | — | M7 | BlueZ |
 
+**Buttons in games** is about games only: menus keep their buttons whatever it says, and so do their glyphs. It applies at once, to the paused game too, on every controller according to its own marks. A controller that has none of the marks of the game's console, or whose family is unknown, keeps the original layout with either value. A console's button whose mark no controller has takes the place its [engine manifest](../../protocols/engine-manifest.md#buttons) gives it: C and Z of a six-button controller go to R and L. The D-pad, the sticks and HOME never move.
+
 See [Controller pages](#controller-pages) for the controller page, the controller test and button layout.
+
+### Network section
+
+M7. Owner of every value: NetworkManager ([technical-needs.md](technical-needs.md#network)). Shown only while the console has a Wi-Fi adapter or a network port (`wifi-adapter`, `network-port`), so a console with neither has no Network section. Pages, strings and failures are in [Network](#network). The wired row comes first so that nothing sits under a list that grows.
+
+| Row | Control and values | Default | Description |
+|---|---|---|---|
+| Wired connection † | Toggle | Off | "Connects when a network cable is plugged in." While connected: "Connected by cable." (hidden without a network port) |
+| Wi-Fi † | Toggle | Off | "System updates and the clock can use a network. The console works without one." (hidden without a Wi-Fi adapter) |
+| *Networks* (section) † | One row per network, see [The network list](#the-network-list) | — | shown while Wi-Fi is on |
+| Other network † | A opens the [text entry](#text-typed-to-join) for the name of a network that does not show its name | — | "Joins a network that doesn't show its name." (shown while Wi-Fi is on; the last row) |
 
 ### Games
 
@@ -215,8 +229,10 @@ See [Storage](#storage). M3.
 |---|---|---|---|---|---|
 | Language `caret-right` | Page: one row per shipped translation, each written in itself, `check` on the right of the current one | English until first boot exists (M8), then the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
 | Time zone `caret-right` | Page: a list of regions, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
-| Date and time `caret-right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "The console has no network, so the clock is set here." | M3 | systemd-timedated `SetTime` |
+| Date and time `caret-right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "Set here by hand, or by the network while the console is connected." | M3; the network's time M7 | systemd-timedated `SetTime`; systemd-timesyncd |
 | Time format | 24-hour, 12-hour | from the language | — | M3 | shell |
+
+**Time from the network** (M7). While the console is connected and its clock follows the network's time (`network-time`), the rows "Date" and "Time" of the Date and time page keep their values and are [greyed](navigation.md#within-a-screen), with the description "The network sets the clock", which A shows as a notice. When the connection ends they can be edited again, at once. A field being edited when the network's time arrives closes and keeps nothing. There is no setting for it: Settings > Network decides whether the console has a network, and the time zone stays the player's choice. The clock changes without a notice.
 
 Each page in this section returns to its row with B. A list page (language, time zone regions and cities) opens with focus on the current value; choosing a language or a city applies it and returns to its row in this section. L2 and R2 jump by letter in the city lists, and in the language list when it is longer than one screen ([button grammar](navigation.md#button-grammar)). The interface changes language at once, without a restart.
 
@@ -241,7 +257,7 @@ Pages of Settings > Controllers. T3. M1.
 Opened from a controller row. Heading "Controller <n>", in heading type. Rows, focus on the first:
 
 - "Test buttons" `caret-right`: opens the [controller test](#controller-test).
-- "Forget this device" (icon `trash`; shown for a paired Bluetooth controller): opens [Forget a device](#forget-a-device).
+- "Forget this device" (shown for a paired Bluetooth controller): opens [Forget a device](#forget-a-device).
 
 B returns to the controller row. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice; while the game is [closing](navigation.md#end-of-a-game), the line is "<title> is closing". M7 for "Forget this device".
 
@@ -263,7 +279,7 @@ Description: "Press buttons and move the sticks: each value changes when the con
 
 ### Headphones page
 
-Opened from a paired headphones row in Settings > Sound. Heading: the device's name. One row, focused: "Forget this device" (icon `trash`), which opens [Forget a device](#forget-a-device). B returns to the row. M7.
+Opened from a paired headphones row in Settings > Sound. Heading: the device's name. One row, focused: "Forget this device", which opens [Forget a device](#forget-a-device). B returns to the row. M7.
 
 ### Forget a device
 
@@ -290,6 +306,92 @@ Heading "Button layout". Content: each button's [ButtonGlyph](design-system.md#c
 Unverified: this page restates [interaction.md](interaction.md#button-glyphs), and must change with it.
 
 Hints: B Back.
+
+## Network
+
+Settings > Network and what it opens. M7. The network is optional ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): only this section and what the player does in it speak of a network, and nothing tells the player that one is missing or lost ([feedback.md](feedback.md#network)). Networks belong to the console, not to a player. A factory reset forgets them.
+
+### The network list
+
+One row per network, under the header "Networks":
+
+| Part | Content |
+|---|---|
+| Leading icon | The signal in three steps: `wifi-low` (under 34 %), `wifi-medium` (34 to 66 %), `wifi-high` (67 % and over); `wifi-none` for a known network that is not in range. A step changes only once the signal is 5 points past its limit, so the icon does not flicker |
+| Label | The network's name as it reports it, without the characters that nothing shows, elided before the value; a name with nothing to see shows as its bytes in hexadecimal |
+| Value | "Connected", "Connecting…" (the console joins a known network by itself), "Known" (joined before), "Out of range" (known, not in range), or nothing (never joined) |
+| Lock | `lock-simple` at `chevronSize`, for a network that asks for a password. Its place stays empty on an open one, so the values align |
+| Chevron | `caret-right` on a known network, whose row opens [its page](#network-page) |
+
+- **Order.** Set when the section opens: the network in use, the networks in range from the strongest signal to the weakest, then the known ones out of range by name. After that no row moves or goes: a network found later is added after the last one, a change of signal or of connection changes the row in place, and a network no longer found keeps its row, with `wifi-none` (value "Out of range" if it is known). While "Other network" has focus, a network found waits until the focus leaves it. The next opening sorts again. When Wi-Fi has just been turned on, the first search sets the order.
+- **Searching.** While no network has been found since the section opened or Wi-Fi was turned on, a [Spinner](design-system.md#components) and "Searching…" in `textTertiary` take the place of the list; after 10 s without any, "No Wi-Fi network in range." replaces them. The search goes on. The console searches on opening, then every 15 s while the section shows Wi-Fi networks and no [join](#joining-a-network) is in progress.
+- **What is listed.** The access points that share a name and a kind of protection are one row, with the strongest signal. A network that does not show its name has no row until "Other network" finds it.
+- **A** opens the page of a known network, asks for the password of a new secured one, and joins a new open one at once.
+- **Networks the console cannot use** are [greyed](navigation.md#within-a-screen), sorted with the others, with their reason at the value's place; A shows the notice:
+
+  | Network | Reason line | Notice |
+  |---|---|---|
+  | Asks for a user account (companies, schools) | "Needs a user account" | "The console can't join a network that needs a user account" |
+  | Its protection is no longer safe | "Protection too old" | "The console can't join a network whose protection is too old" |
+
+- **Toggles.** Turning Wi-Fi off disconnects at once, without a question, and hides the list; the known networks are kept. Turned on again, the console joins the known networks in range by itself. A device with a switch or a key that turns its radios off greys the Wi-Fi row while they are off, with the reason line "Turned off by a switch on this device" and the same sentence as notice. Turning the wired connection on or off asks nothing either; with both, the cable is used.
+- **Hardware removed** (a USB adapter): its rows go, with the pages and dialogs opened from them ([opener gone](navigation.md#navigation-stack)); without any network hardware the section goes too, and stable focus applies in the navigation column.
+
+### Text typed to join
+
+The shell's text entry screen (M5) opens over the screen that asks and ends with the text or, on B, with nothing, which ends the join.
+
+| Asked for | Title | Kind | Length | Starting text |
+|---|---|---|---|---|
+| Password of a network | "Password for <name>" | Password, with its show key | 8 to 63 characters | Empty |
+| The same, after a wrong one | "Wrong password for <name>" | Password, with its show key | 8 to 63 characters | The password just typed; empty when a saved one was refused |
+| Name, from "Other network" | "Network name" | Plain | 1 to 32 bytes | Empty |
+| The same, after a name not found | "Network name" | Plain | 1 to 32 bytes | The name just typed |
+
+A typed password is kept in memory until the join ends and is never logged.
+
+### Joining a network
+
+T6 Dialog over the section or the network's page, opened by A on a new open network, by the end of the text entry and by "Connect". One button, "Cancel" (focused).
+
+The strongest access point of a network tells how it is joined. If it takes only WPA3, the network is joined over WPA3 and never over WPA2 afterwards, a new password included, until the player forgets it; a weaker access point that offers only WPA2 changes nothing. With only WPA2 in range, the join fails as Less protected.
+
+| State | Title | Body |
+|---|---|---|
+| Joining | "Connecting to <name>" | A [Spinner](design-system.md#components) |
+| Looking for the name typed in "Other network" | "Looking for <name>" | A Spinner |
+
+| Result | What happens |
+|---|---|
+| Connected | The dialog and the network's page close; the network's row is focused and reads "Connected", and the Wi-Fi icon shows in the status area. No notice. The network becomes a known one, joined by itself from then on |
+| The name typed is found, and asks for a password | The text entry replaces the dialog, for its password. An open one is joined at once |
+| Wrong password | The text entry replaces the dialog, with the title "Wrong password for <name>" and the text typed |
+| Any other failure, or 60 s without a result | The dialog "Couldn't connect to <name>" replaces it: a body from the table below, buttons "Try again" (focused) and "Close" |
+
+| Failure | Body |
+|---|---|
+| Out of range | "The network is out of range or turned off." |
+| The name typed is not found | "No network with this name was found. Check the name and that the network is turned on." Try again opens the text entry on the name |
+| Less protected | "Only a less protected network with this name is in range. If the router was replaced, forget this network, then connect again." |
+| No address | "The network accepted the console, then didn't answer. Restarting the router may help." |
+| Other | "The network refused the connection or stopped answering." |
+
+- **Try again** joins again with the same password.
+- **The join ends with its dialog.** Cancel, B, Home or Resume in the HOME menu and sleep all cancel it: nothing of it goes on behind another screen or a game. The HOME menu over the dialog cancels nothing.
+- **A failed or cancelled join leaves no trace.** A new network does not become known, and a known one keeps its saved password until another one has worked, but is not joined by itself again before the next start or the next join. The console stays disconnected from the network it used before the join, which it joins again by itself when it is in range.
+- **Connected without use.** A network that lets the console in and leads nowhere, or that waits for a sign-in on a web page (hotels), reads "Connected": Hearth does not test what a network reaches.
+- Sound: `error` when a join fails, a wrong password included; none on success.
+
+### Network page
+
+Opened from a known network's row. T3. Heading: the network's name. Rows, focus on the first:
+
+- "Connect", which opens [Joining a network](#joining-a-network); or, while connected to it, "Disconnect", which closes the page: the row reads "Known", and the console does not join this network by itself until the player connects to it again. Another known network in range may then be joined. Description of Disconnect: "The console stays off this network until you connect again."
+- "Forget this network", which opens the dialog below.
+
+When the connection starts or ends while the page shows, the first row changes in place and keeps the focus it had. B returns to the network's row.
+
+**Forget** is a T6 Dialog: title "Forget <name>?", body "The console will need its password to join it again." (an open network: "The console won't join it by itself any more."), buttons "Cancel" (focused) and "Forget". Forget disconnects, deletes the network and its password, and closes the dialog and the page. The network's row stays, as a new network's; one that was out of range goes, and focus follows [stable focus](navigation.md#navigation-stack).
 
 ## Storage
 

@@ -25,8 +25,8 @@ const RIGHT_TRIGGER: u16 = 0x501;
 const BUTTONS: [(Button, u16); 14] = [
     (Button::South, 0x130),
     (Button::East, 0x131),
-    (Button::North, 0x133),
-    (Button::West, 0x134),
+    (Button::West, 0x133),
+    (Button::North, 0x134),
     (Button::L1, 0x136),
     (Button::R1, 0x137),
     (Button::L3, 0x13d),

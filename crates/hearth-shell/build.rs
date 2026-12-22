@@ -114,6 +114,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
         .qml_files(QML_FILES);
     let builder = CxxQtBuilder::new_qml_module(module)
+        // Only the directory of the headers: cxx-qt-build watches it for changes, and
+        // writes `.qmlls.ini` at the root, so the second build would start over.
+        .crate_include_root(Some("cpp".to_owned()))
         .qt_module("Quick")
         .qt_module("WaylandClient")
         .files([
@@ -124,13 +127,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         .cpp_file("cpp/shell_host.h")
         .cpp_file("cpp/shell_host.cpp")
         .cpp_file("cpp/wall_clock.h")
-        .cpp_file("cpp/wall_clock.cpp")
-        .cpp_file(generated.join("qwayland-hearth-shell-v1.cpp"));
-    // SAFETY: only include directories are added; cxx-qt's own settings are
-    // left as they are.
+        .cpp_file("cpp/wall_clock.cpp");
+    // SAFETY: only a source file and include directories are added; cxx-qt's own
+    // settings are left as they are.
     #[allow(unsafe_code)]
     let builder = unsafe {
         builder.cc_builder(|cc| {
+            // Not a `cpp_file`, which cxx-qt-build watches: this script writes the
+            // file, so every build would run it again.
+            cc.file(generated.join("qwayland-hearth-shell-v1.cpp"));
             cc.include(&generated);
             cc.includes(&private_includes);
             for library in &icu {
@@ -149,7 +154,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     println!("cargo:rerun-if-changed={PROTOCOL}");
-    println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=qml");
     println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=QMAKE");
