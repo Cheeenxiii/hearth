@@ -88,9 +88,18 @@ impl Headless {
 
     /// A frame in the core's `XRGB8888` format.
     fn frame(&self, pixel: impl Fn(u32, u32) -> [u8; 3]) -> anyhow::Result<Image> {
+        self.frame_of(FRAME, pixel)
+    }
+
+    /// As [`Headless::frame`], in `size` pixels.
+    fn frame_of(
+        &self,
+        size: (u32, u32),
+        pixel: impl Fn(u32, u32) -> [u8; 3],
+    ) -> anyhow::Result<Image> {
         let mut bytes = Vec::new();
-        for y in 0..FRAME.1 {
-            for x in 0..FRAME.0 {
+        for y in 0..size.1 {
+            for x in 0..size.0 {
                 let [r, g, b] = pixel(x, y);
                 bytes.extend([b, g, r, 0]);
             }
@@ -103,16 +112,16 @@ impl Headless {
                 glow::TEXTURE_2D,
                 1,
                 glow::RGBA8,
-                FRAME.0 as i32,
-                FRAME.1 as i32,
+                size.0 as i32,
+                size.1 as i32,
             );
             self.gl.tex_sub_image_2d(
                 glow::TEXTURE_2D,
                 0,
                 0,
                 0,
-                FRAME.0 as i32,
-                FRAME.1 as i32,
+                size.0 as i32,
+                size.1 as i32,
                 glow::RGBA,
                 glow::UNSIGNED_BYTE,
                 glow::PixelUnpackData::Slice(Some(&bytes)),
@@ -121,10 +130,7 @@ impl Headless {
                 self.gl
                     .tex_parameter_i32(glow::TEXTURE_2D, parameter, glow::NEAREST as i32);
             }
-            Ok(Image {
-                texture,
-                size: FRAME,
-            })
+            Ok(Image { texture, size })
         }
     }
 
@@ -244,6 +250,61 @@ fn every_level_draws_dark_scanlines_with_the_period_of_the_game_lines() -> anyho
         for pair in starts.windows(2) {
             assert_eq!(pair[1] - pair[0], LINE as usize, "{level:?}: {starts:?}");
         }
+    }
+    Ok(())
+}
+
+/// A picture with an edge in both directions.
+fn quadrants(size: (u32, u32)) -> impl Fn(u32, u32) -> [u8; 3] {
+    move |x, y| match (2 * x < size.0, 2 * y < size.1) {
+        (true, true) => [200, 40, 40],
+        (false, true) => [40, 200, 40],
+        (true, false) => [40, 40, 200],
+        (false, false) => [200, 200, 200],
+    }
+}
+
+/// The two fields differ by 20 from their mean, which is what is drawn.
+#[test]
+fn an_interlaced_frame_is_drawn_with_the_scanlines_of_one_field() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let both = (FRAME.0, 2 * FRAME.1);
+    let picture = quadrants(both);
+    let field = |x, y: u32| {
+        let color: [u8; 3] = picture(x, y);
+        color.map(|c| if y.is_multiple_of(2) { c - 20 } else { c + 20 })
+    };
+    let (progressive, interlaced) = (
+        headless.frame(quadrants(FRAME))?,
+        headless.frame_of(both, field)?,
+    );
+    for level in Level::ALL {
+        let mut chain = original(&headless, level)?;
+        let look = television(level, Mask::Stripes(2), Scanlines::Crisp);
+        let expected = headless.draw(&mut chain, progressive, look)?;
+        let drawn = headless.draw(&mut chain, interlaced, look)?;
+        assert!(drawn.bytes == expected.bytes, "{level:?}");
+    }
+    Ok(())
+}
+
+/// A game that changes the width of its picture keeps its chain, which must
+/// then draw what one built for the new width does.
+#[test]
+fn a_television_follows_a_change_of_width() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let wide = (320, FRAME.1);
+    let (before, after) = (
+        headless.frame(quadrants(FRAME))?,
+        headless.frame_of(wide, quadrants(wide))?,
+    );
+    for level in Level::ALL {
+        let look = television(level, Mask::Stripes(2), Scanlines::Crisp);
+        let mut kept = original(&headless, level)?;
+        headless.draw(&mut kept, before, look)?;
+        let drawn = headless.draw(&mut kept, after, look)?;
+        let expected = headless.draw(&mut original(&headless, level)?, after, look)?;
+        assert!(drawn.bytes == expected.bytes, "{level:?}");
     }
     Ok(())
 }
@@ -449,12 +510,7 @@ fn lcd_pixels_take_a_few_presents_to_change_when_the_frame_repeats() -> anyhow::
 
 fn settle_with(headless: &Headless, kind: Kind) -> anyhow::Result<Settled> {
     let frame = headless.frame(|_, _| [255, 0, 0])?;
-    let inputs = Inputs {
-        kind: Some(kind),
-        frame: FRAME,
-        picture: PICTURE,
-        screen: Screen::UNKNOWN,
-    };
+    let inputs = Inputs::new(Some(kind), FRAME, PICTURE, Screen::UNKNOWN);
     let probe = Probe {
         frame,
         picture: super::Picture {

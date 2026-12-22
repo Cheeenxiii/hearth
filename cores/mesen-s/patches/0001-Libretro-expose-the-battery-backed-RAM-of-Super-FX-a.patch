@@ -1,0 +1,160 @@
+From a21026f47b805a1a466bbef3cdba79a1b5fdc9f1 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 06:13:26 +0000
+Subject: [PATCH] Libretro: expose the battery-backed RAM of Super FX and SA-1
+ cartridges
+
+retro_get_memory_data returned the cartridge's save RAM only. A Super FX
+game keeps its save in the GSU's RAM, and an SA-1 game without BW-RAM in
+the SA-1's internal RAM. BatteryManager writes no .srm file in the libretro
+build, so these saves were lost when the game closed.
+---
+ Core/BaseCartridge.cpp | 11 +++++++++++
+ Core/BaseCartridge.h   |  1 +
+ Core/BaseCoprocessor.h |  9 +++++++++
+ Core/Gsu.cpp           |  5 +++++
+ Core/Gsu.h             |  1 +
+ Core/Sa1.cpp           |  8 ++++++++
+ Core/Sa1.h             |  1 +
+ Libretro/libretro.cpp  |  4 ++--
+ 8 files changed, 38 insertions(+), 2 deletions(-)
+
+diff --git a/Core/BaseCartridge.cpp b/Core/BaseCartridge.cpp
+index 704b03e..415d228 100644
+--- a/Core/BaseCartridge.cpp
++++ b/Core/BaseCartridge.cpp
+@@ -388,6 +388,17 @@ void BaseCartridge::SaveBattery()
+ 	}
+ }
+ 
++BatteryRam BaseCartridge::GetBatteryRam()
++{
++	if(_coprocessor && _hasBattery) {
++		BatteryRam ram = _coprocessor->GetBatteryRam();
++		if(ram.Size > 0) {
++			return ram;
++		}
++	}
++	return { _saveRam, _saveRamSize };
++}
++
+ void BaseCartridge::Init(MemoryMappings &mm)
+ {
+ 	_prgRomHandlers.clear();
+diff --git a/Core/BaseCartridge.h b/Core/BaseCartridge.h
+index 068b0ac..8e23443 100644
+--- a/Core/BaseCartridge.h
++++ b/Core/BaseCartridge.h
+@@ -89,6 +89,7 @@ public:
+ 	void Reset();
+ 
+ 	void SaveBattery();
++	BatteryRam GetBatteryRam();
+ 
+ 	void Init(MemoryMappings &mm);
+ 
+diff --git a/Core/BaseCoprocessor.h b/Core/BaseCoprocessor.h
+index dbbd9bb..14b9299 100644
+--- a/Core/BaseCoprocessor.h
++++ b/Core/BaseCoprocessor.h
+@@ -3,6 +3,12 @@
+ #include "../Utilities/ISerializable.h"
+ #include "IMemoryHandler.h"
+ 
++struct BatteryRam
++{
++	uint8_t* Data;
++	uint32_t Size;
++};
++
+ class BaseCoprocessor : public ISerializable, public IMemoryHandler
+ {
+ public:
+@@ -14,4 +20,7 @@ public:
+ 	virtual void ProcessEndOfFrame() { }
+ 	virtual void LoadBattery() { }
+ 	virtual void SaveBattery() { }
++
++	//The battery-backed RAM of the coprocessor, when it has one in place of the cartridge's save RAM
++	virtual BatteryRam GetBatteryRam() { return {}; }
+ };
+\ No newline at end of file
+diff --git a/Core/Gsu.cpp b/Core/Gsu.cpp
+index bb5e933..6e68eaa 100644
+--- a/Core/Gsu.cpp
++++ b/Core/Gsu.cpp
+@@ -632,6 +632,11 @@ void Gsu::SaveBattery()
+ 	_console->GetBatteryManager()->SaveBattery(".srm", (uint8_t*)_gsuRam, _gsuRamSize);
+ }
+ 
++BatteryRam Gsu::GetBatteryRam()
++{
++	return { _gsuRam, _gsuRamSize };
++}
++
+ GsuState Gsu::GetState()
+ {
+ 	return _state;
+diff --git a/Core/Gsu.h b/Core/Gsu.h
+index e8524d6..c07096a 100644
+--- a/Core/Gsu.h
++++ b/Core/Gsu.h
+@@ -154,6 +154,7 @@ public:
+ 
+ 	void LoadBattery() override;
+ 	void SaveBattery() override;
++	BatteryRam GetBatteryRam() override;
+ 	
+ 	void Run() override;
+ 	void Reset() override;
+diff --git a/Core/Sa1.cpp b/Core/Sa1.cpp
+index bc61b6c..3ac4a36 100644
+--- a/Core/Sa1.cpp
++++ b/Core/Sa1.cpp
+@@ -832,6 +832,14 @@ void Sa1::SaveBattery()
+ 	}
+ }
+ 
++BatteryRam Sa1::GetBatteryRam()
++{
++	if(_cpuBwRamHandlers.empty()) {
++		return { _iRam, Sa1::InternalRamSize };
++	}
++	return {};
++}
++
+ 
+ void Sa1::Serialize(Serializer &s)
+ {
+diff --git a/Core/Sa1.h b/Core/Sa1.h
+index 4ffafd2..e145f4a 100644
+--- a/Core/Sa1.h
++++ b/Core/Sa1.h
+@@ -95,4 +95,5 @@ public:
+ 	MemoryMappings* GetMemoryMappings();
+ 	void LoadBattery() override;
+ 	void SaveBattery() override;
++	BatteryRam GetBatteryRam() override;
+ };
+diff --git a/Libretro/libretro.cpp b/Libretro/libretro.cpp
+index 6ecae6d..ea4d1fc 100644
+--- a/Libretro/libretro.cpp
++++ b/Libretro/libretro.cpp
+@@ -768,7 +768,7 @@ extern "C" {
+ 			}
+ 		} else {
+ 			switch(id) {
+-				case RETRO_MEMORY_SAVE_RAM: return cart->DebugGetSaveRam();
++				case RETRO_MEMORY_SAVE_RAM: return cart->GetBatteryRam().Data;
+ 				case RETRO_MEMORY_SYSTEM_RAM: return _console->GetMemoryManager()->DebugGetWorkRam();
+ 			}
+ 		}
+@@ -785,7 +785,7 @@ extern "C" {
+ 			}
+ 		} else {
+ 			switch(id) {
+-				case RETRO_MEMORY_SAVE_RAM: return cart->DebugGetSaveRamSize(); break;
++				case RETRO_MEMORY_SAVE_RAM: return cart->GetBatteryRam().Size;
+ 				case RETRO_MEMORY_SYSTEM_RAM: return MemoryManager::WorkRamSize;
+ 			}
+ 		}
