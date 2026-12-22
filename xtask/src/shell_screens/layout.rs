@@ -669,13 +669,17 @@ impl Home {
                 ));
             }
         }
-        // Above the middle, where the ring of the first button nears the edge.
-        let beside_ring = top + self.px(SPACE3);
-        if frame.is(shape + INSET, beside_ring, BG_RAISED) != Some(true)
-            || frame.is_background(shape - INSET, beside_ring) != Some(true)
+        // At the end away from the focus: the ring of a button nears its own.
+        let (end, side, outwards) = if focus == Some(0) {
+            (2.0 * centre - shape, "end", 1.0)
+        } else {
+            (shape, "start", -1.0)
+        };
+        if frame.is(end - outwards * INSET, middle, BG_RAISED) != Some(true)
+            || frame.is_background(end + outwards * INSET, middle) != Some(true)
         {
             failures.push(format!(
-                "the shape of the system row does not start at x = {shape:.0}"
+                "the shape of the system row does not {side} at x = {end:.0}"
             ));
         }
         let beside = self.px(SYSTEM_BUTTON + SPACE3 + INSET);
