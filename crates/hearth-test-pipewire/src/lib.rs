@@ -66,11 +66,14 @@ impl PipeWire {
         )?;
 
         graph.spawn("wireplumber", &[])?;
+        // It stays for as long as the graph: PipeWire before 1.6.9 stops
+        // telling its clients of the default sink once a client that asked
+        // for it left too early.
+        graph.spawn("pw-metadata", &["--monitor", "0", "default.audio.sink"])?;
         graph.wait_until(
             || {
-                graph
-                    .dump()
-                    .is_ok_and(|dump| dump.contains(&format!("\"name\": \"{SINK_NAME}\"")))
+                fs::read_to_string(graph.log("pw-metadata"))
+                    .is_ok_and(|sinks| sinks.contains(SINK_NAME))
             },
             "the default sink",
         )?;
@@ -88,31 +91,15 @@ impl PipeWire {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
-    /// Adds a null sink called `name` beside the default one.
+    /// Adds a null sink called `name`, which WirePlumber prefers to the one
+    /// in use, as it does headphones that are plugged in.
     pub fn add_sink(&self, name: &str) -> anyhow::Result<()> {
         let props = format!(
             "{{ factory.name = support.null-audio-sink, node.name = {name}, \
-             media.class = Audio/Sink, audio.position = [ FL FR ], object.linger = true }}"
+             media.class = Audio/Sink, audio.position = [ FL FR ], \
+             priority.session = 2000, object.linger = true }}"
         );
-        self.run("pw-cli", &["create-node", "adapter", &props])?;
-        self.wait_until(
-            || self.dump().is_ok_and(|dump| dump.contains(name)),
-            "the new sink",
-        )
-    }
-
-    /// Chooses the default sink, as a player's choice of output does.
-    pub fn choose_sink(&self, name: &str) -> anyhow::Result<()> {
-        let value = format!("{{ \"name\": \"{name}\" }}");
-        self.run(
-            "pw-metadata",
-            &[
-                "0",
-                "default.configured.audio.sink",
-                &value,
-                "Spa:String:JSON",
-            ],
-        )
+        self.run("pw-cli", &["create-node", "adapter", &props])
     }
 
     /// Removes the sink `name`, as unplugging it does.
@@ -194,7 +181,7 @@ impl PipeWire {
     }
 
     fn spawn(&mut self, program: &str, args: &[&str]) -> anyhow::Result<()> {
-        let log = File::create(self.runtime_dir.join(format!("{program}.log")))?;
+        let log = File::create(self.log(program))?;
         let child = self
             .command(program)
             .args(args)
@@ -217,12 +204,16 @@ impl PipeWire {
         Ok(())
     }
 
+    fn log(&self, program: &str) -> PathBuf {
+        self.runtime_dir.join(format!("{program}.log"))
+    }
+
     /// The daemons' logs, for the message of a failed wait.
     fn logs(&self) -> String {
-        ["dbus-daemon", "pipewire", "wireplumber"]
+        ["dbus-daemon", "pipewire", "wireplumber", "pw-metadata"]
             .iter()
             .filter_map(|name| {
-                let log = fs::read_to_string(self.runtime_dir.join(format!("{name}.log"))).ok()?;
+                let log = fs::read_to_string(self.log(name)).ok()?;
                 Some(format!("\n--- {name} ---\n{log}"))
             })
             .collect()
