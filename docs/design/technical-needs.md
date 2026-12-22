@@ -34,7 +34,7 @@ A request through which the shell sets the order of the players after the player
 
 ### Controller family
 
-The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); the udev lookup is unverified until level 3).
+The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)). The controller scenario checks it with a wired Xbox 360 controller; the other controllers are unverified.
 
 ### Raw input of one controller
 

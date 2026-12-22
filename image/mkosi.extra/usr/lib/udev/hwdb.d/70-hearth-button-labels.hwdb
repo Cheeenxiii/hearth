@@ -1,0 +1,30 @@
+# HEARTH_BUTTON_LABELS: the labels printed on a controller's face buttons
+# (xbox, playstation or nintendo), which button hints show (ADR 0012). A
+# controller without the property gets hints by button position.
+
+# The interfaces that the kernel's xpad driver takes: Xbox 360 wired and
+# wireless, Xbox One and later.
+usb:v*p*d*dc*dsc*dp*icFFisc5Dip01in*
+usb:v*p*d*dc*dsc*dp*icFFisc5Dip81in*
+usb:v*p*d*dc*dsc*dp*icFFisc47ipD0in*
+# Xbox controllers over Bluetooth.
+hid:b0005g*v0000045Ep*
+# Valve's controllers, built in or not.
+hid:b*g*v000028DEp*
+ HEARTH_BUTTON_LABELS=xbox
+
+# Sony.
+hid:b*g*v0000054Cp*
+ HEARTH_BUTTON_LABELS=playstation
+
+# Joy-Con and their charging grip, Pro Controller, Super Nintendo controller.
+hid:b*g*v0000057Ep00002006*
+hid:b*g*v0000057Ep00002007*
+hid:b*g*v0000057Ep0000200E*
+hid:b*g*v0000057Ep00002009*
+hid:b*g*v0000057Ep00002017*
+# Joy-Con 2, Switch 2 Pro Controller.
+hid:b*g*v0000057Ep00002066*
+hid:b*g*v0000057Ep00002067*
+hid:b*g*v0000057Ep00002069*
+ HEARTH_BUTTON_LABELS=nintendo
