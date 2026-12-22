@@ -459,6 +459,7 @@ pub mod ffi {
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
         #[qproperty(bool, request_pending, READ = request_pending, NOTIFY = request_pending_changed)]
+        #[qproperty(bool, writing, READ = writing, NOTIFY = writing_changed)]
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
         #[qproperty(i32, power_focus, READ = power_focus, NOTIFY = power_focus_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
@@ -594,6 +595,9 @@ pub mod ffi {
         /// Whether the menu or the dialog that asked something of the system
         /// waits for the answer, its choices held.
         fn request_pending(self: &ShellController) -> bool;
+        /// Whether an import writes to the console's storage, which must not
+        /// restart then.
+        fn writing(self: &ShellController) -> bool;
         /// The rows of the power menu, as `PowerRow` values.
         fn power_rows(self: &ShellController) -> QList_i32;
         /// The focused row of `powerRows`; -1 while the power menu is closed.
@@ -793,6 +797,8 @@ pub mod ffi {
         fn menu_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn request_pending_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn writing_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn power_rows_changed(self: Pin<&mut ShellController>);
         #[qsignal]

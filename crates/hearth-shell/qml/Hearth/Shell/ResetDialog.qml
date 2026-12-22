@@ -11,7 +11,7 @@ DialogTemplate {
     // 0 for Cancel, 1 for Erase.
     required property int focusIndex
     readonly property string loss: {
-        const games = shell.rowCount();
+        const games = shell.libraryGames;
         if (games === 0)
             return qsTr("Saves and settings will be deleted. This can't be undone.");
         //: %Ln is the number of games on the console.
@@ -62,5 +62,6 @@ DialogTemplate {
         labels: [qsTr("Cancel"), qsTr("Erase")]
         focusIndex: root.focusIndex
         held: root.shell.requestPending
+        lastHeld: root.shell.writing
     }
 }

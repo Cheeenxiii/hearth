@@ -171,7 +171,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 72] = [
+        let changes: [(bool, Notify); 73] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -278,6 +278,7 @@ impl ShellController {
                 before.request_pending != after.request_pending,
                 Self::request_pending_changed,
             ),
+            (before.writing != after.writing, Self::writing_changed),
             (
                 before.power_rows != after.power_rows,
                 Self::power_rows_changed,
@@ -948,6 +949,10 @@ impl ShellController {
         self.view.request_pending
     }
 
+    pub(crate) fn writing(&self) -> bool {
+        self.view.writing
+    }
+
     pub(crate) fn power_rows(&self) -> QList<i32> {
         list(self.view.power_rows.iter().map(|row| row.repr))
     }
@@ -1356,6 +1361,7 @@ struct View {
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
     request_pending: bool,
+    writing: bool,
     power_rows: Vec<ffi::PowerRow>,
     power_focus: i32,
     volume: i32,
@@ -1645,6 +1651,7 @@ impl View {
             ),
             menu_entries: menu_entries.into_iter().map(menu_entry).collect(),
             request_pending: shell.request_pending(),
+            writing: shell.writing(),
             power_focus: optional_index(
                 shell
                     .power_menu()

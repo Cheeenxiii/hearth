@@ -17,7 +17,7 @@ use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
 
-use crate::bus::{RECONNECT_AFTER, system, system_waiting, within};
+use crate::bus::{CALL_TIMEOUT, RECONNECT_AFTER, system, system_waiting, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
 use crate::system_units;
 
@@ -110,12 +110,12 @@ async fn serve_through(
             match command {
                 PowerCommand::Request(asked) => {
                     let answer = within(REQUEST_TIMEOUT, async {
-                        request(&system().await?, asked).await
+                        request(&connect(Some(CALL_TIMEOUT)).await?, asked).await
                     });
                     report_answer(asked, answer.await, report);
                 }
                 PowerCommand::ReadSleepAvailable => {
-                    let answer = async { can_sleep(&system().await?).await };
+                    let answer = async { can_sleep(&connect(Some(CALL_TIMEOUT)).await?).await };
                     match answer.await {
                         Ok(available) => report(Input::SleepAvailable(available)),
                         Err(error) => debug!(%error, "cannot tell whether the console can sleep"),

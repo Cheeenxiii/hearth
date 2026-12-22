@@ -1582,16 +1582,17 @@ impl Shell {
     fn layers(&self) -> [bool; 6] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
-            Screen::Home { dialog, .. } | Screen::Import { dialog } => {
-                (dialog.is_some(), false, false)
-            }
+            Screen::Home { dialog, .. }
+            | Screen::Settings { dialog }
+            | Screen::Import { dialog } => (dialog.is_some(), false, false),
             Screen::HomeMenu { over, dialog } => {
                 let under = matches!(
                     over,
                     MenuOver::Home {
                         dialog: Some(_),
                         ..
-                    } | MenuOver::Import { dialog: Some(_) }
+                    } | MenuOver::Settings { dialog: Some(_) }
+                        | MenuOver::Import { dialog: Some(_) }
                 );
                 (under, true, dialog.is_some())
             }
@@ -2034,14 +2035,19 @@ impl Shell {
         {
             Vec::new()
         } else if self.writing() {
-            self.notices
-                .push(NoticeKind::WaitForImport, Subject::Import, self.now_ms);
-            Vec::new()
+            self.ask_to_wait()
         } else if self.sleep_offered() {
             vec![Effect::Request(PowerRequest::Sleep)]
         } else {
             self.power_key_menu()
         }
+    }
+
+    /// The notice that tells to wait for the end of a write.
+    fn ask_to_wait(&mut self) -> Vec<Effect> {
+        self.notices
+            .push(NoticeKind::WaitForImport, Subject::Import, self.now_ms);
+        Vec::new()
     }
 
     /// The power menu over whatever shows; a game in front pauses under the
@@ -3042,6 +3048,7 @@ impl Shell {
             (Confirm::Close, Screen::HomeMenu { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => self.close_suspended(),
             (Confirm::StopImport, _) => self.stop_import(),
+            (Confirm::Erase, _) if self.writing() => self.ask_to_wait(),
             (Confirm::Erase, _) => {
                 self.pending = Some(Pending {
                     asked: Asked::Reset,

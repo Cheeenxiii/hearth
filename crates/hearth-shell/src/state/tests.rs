@@ -5251,6 +5251,35 @@ fn a_confirmed_factory_reset_holds_the_dialog_until_the_console_restarts() -> Te
 }
 
 #[test]
+fn nothing_is_erased_while_an_import_copies() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Back);
+    console.open_factory_reset();
+    assert_eq!(console.erase_everything(), [Effect::MapNotices]);
+    assert_eq!(console.kinds(), [NoticeKind::WaitForImport]);
+    assert_eq!(
+        console.reset_dialog().map(|dialog| dialog.confirm),
+        Some(Confirm::Erase)
+    );
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::RequestReset]);
+    Ok(())
+}
+
+#[test]
+fn a_direction_held_as_the_reset_dialog_opens_does_not_act_in_it() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.input(Input::Pressed(Action::Down));
+    console.press(Action::Accept);
+    assert_eq!(console.reset_dialog(), Some(Dialog::new(Confirm::Erase)));
+    assert_eq!(console.wait(2 * REPEAT_DELAY_MS), []);
+    Ok(())
+}
+
+#[test]
 fn both_safe_choices_leave_the_factory_reset() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_factory_reset();
