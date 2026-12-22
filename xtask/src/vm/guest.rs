@@ -441,14 +441,14 @@ fn lose_update_unit() -> String {
 Description=Lose the first update (VM update scenario)
 ConditionPathExists=!/etc/initrd-release
 ConditionPathExists=!{UPDATE_LOST}
-RequiresMountsFor=/boot
-After=boot.automount
+# Not RequiresMountsFor=: the automount expires, and would stop this unit with it.
+After=boot.automount boot.mount
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/true
-ExecStop=/usr/bin/sh -c 'truncate --no-create --size=0 /boot/EFI/Linux/hearth_*+3*.efi && touch {UPDATE_LOST}'
+ExecStop=/usr/bin/sh -c 'for kernel in /boot/EFI/Linux/hearth_*+3*.efi; do [ -s \"$$kernel\" ] && truncate --size=0 \"$$kernel\" && touch {UPDATE_LOST}; done'
 "
     )
 }

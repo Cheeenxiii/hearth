@@ -965,8 +965,9 @@ fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
     let Some(&installed) = versions.first() else {
         return Verdict::Pending;
     };
+    let lost = if scenario == Scenario::Rollback { 0 } else { 1 };
     let Some(&new) = versions.iter().find(|&&version| version != installed) else {
-        return if versions.len() > 2 {
+        return if versions.len() > lost + 1 {
             Verdict::Failed("the update never starts".to_owned())
         } else {
             Verdict::Pending
@@ -2333,7 +2334,14 @@ mod tests {
         let back = [vec![version("e", "1")], up()].concat();
         assert_eq!(rollback(&["b", "c", "d"], vec![]), Verdict::Pending);
         assert_eq!(rollback(&["b", "c", "d"], back.clone()), Verdict::Passed);
-        assert!(matches!(rollback(&["b", "c"], back), Verdict::Failed(_)));
+        assert!(matches!(
+            rollback(&["b", "c"], back.clone()),
+            Verdict::Failed(_)
+        ));
+        assert!(matches!(
+            rollback(&[], back),
+            Verdict::Failed(reason) if reason.contains("never starts")
+        ));
         assert!(matches!(
             rollback(&["b"], vec![confirmed("b")]),
             Verdict::Failed(reason) if reason.contains("without a shell")
