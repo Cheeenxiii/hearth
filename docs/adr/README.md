@@ -14,8 +14,8 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015 and 0028 |
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted |
 | [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted, amended by 0016 |
-| [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, extended by 0023 |
-| [0012](0012-shell-protocol-input-and-outputs.md) | Controller labels, primary output, idleness and HOME keys in the shell protocol | accepted, amended by 0026 |
+| [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, extended by 0023, amended by 0033 |
+| [0012](0012-shell-protocol-input-and-outputs.md) | Controller labels, primary output, idleness and HOME keys in the shell protocol | accepted, amended by 0026, extended by 0033 |
 | [0013](0013-game-saves.md) | Game saves: one atomic container per game, committed shortly after each change | accepted, amended by 0029 |
 | [0014](0014-no-splash-before-the-compositor.md) | Nothing draws between the firmware and the compositor | accepted |
 | [0015](0015-text-is-a-client-surface.md) | Text is always a client's surface | accepted, amended by 0026 |
@@ -33,3 +33,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0027](0027-verified-system-in-two-slots.md) | The system is a verified image in one of two fixed slots | accepted |
 | [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted |
 | [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted |
+| [0033](0033-home-goes-home.md) | HOME goes home, holding it opens the quick menu | accepted |

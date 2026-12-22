@@ -4,7 +4,7 @@ Game options, sort and filter, game details, import, removal, settings and their
 
 Shared rules:
 
-- **Settings pages.** A row ending with `caret-right` opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type at `contentTop`, its rows from `contentTop` + `headingLine` + `space4`. B returns to the row that opened it. HOME opens the HOME menu from every screen in this document ([navigation.md](navigation.md#ways-back-and-exceptions)), the controller test included (HOME is not tested; see [Controller test](#controller-test)).
+- **Settings pages.** A row ending with `caret-right` opens a page that replaces the content column; the navigation column stays, its section marked as selected, and the page starts with its name in heading type at `contentTop`, its rows from `contentTop` + `headingLine` + `space4`. B returns to the row that opened it. HOME goes home and its hold opens the quick menu from every screen in this document ([navigation.md](navigation.md#ways-back-and-exceptions)), the controller test included (HOME is not tested; see [Controller test](#controller-test)).
 - **Read-only rows** (a label and a value) are not focusable. A column whose rows are all read-only keeps focus in the navigation column; right and A do nothing there, as for [A on a section without a focusable row](navigation.md#within-a-screen).
 - **Unavailable rows** are hidden or greyed by the rule of [Unavailable elements](navigation.md#within-a-screen).
 - **Lists** longer than the column scroll as in [navigation.md](navigation.md#within-a-screen); no scrollbar in T3 and T4, except the import list, which shows the [ScrollIndicator](design-system.md#components). A list that scrolls under the hint bar (the import list) has a `hintFade` fade above it; one that scrolls under a panel's hints (sort and filter) has a `panelFade` fade above them. A panel scrolls by whole rows ([Panel](design-system.md#components)).
@@ -29,7 +29,7 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is [hidden](navigation.md#within-a-screen) while the game is suspended or closing: a running game is closed first.
 
-Focus starts on the first entry every time (Resume or Play). Resume clears the stack to Home ([Clearing](navigation.md#navigation-stack)); Play closes the panel first: a launch shows its spinner on the tile underneath. Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME: the HOME menu over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
+Focus starts on the first entry every time (Resume or Play). Resume clears the stack to Home ([Clearing](navigation.md#navigation-stack)); Play closes the panel first: a launch shows its spinner on the tile underneath. Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME closes it and goes to home's recent row; held, the quick menu over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
 
 ## Sort and filter
 
@@ -50,7 +50,7 @@ T5 Panel from the left, opened with Y in the library (screen action "Sort and fi
 - Jump (L2, R2): by letter or by page, as in the [button grammar](navigation.md#button-grammar).
 - **No result**: the grid area shows "No games match these filters." in body type, left-aligned at the grid's first column. Nothing is focusable: the hint bar shows B only, and Y, drawn in the library header, reopens sort and filter.
 
-Hints: B Close, A Choose. Back: B closes the panel. HOME: the HOME menu over the panel.
+Hints: B Close, A Choose. Back: B closes the panel. HOME closes it and goes home; held, the quick menu over the panel.
 
 ## Game details
 
@@ -127,7 +127,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 - **Drive removed before the copy**: when it is the drive the state reads (Reading, Unreadable drive, Nothing found, Choose), the import closes to the screen it was opened from, with the notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)). On Several drives the state stays and the list updates, focus by stable focus; when one drive remains, Reading replaces the state for that drive.
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. Plugging the drive back in returns to Choose, where the imported games are now "Already on the console".
 - **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
-- **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. HOME opens the HOME menu.
+- **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Home, Settings > Games, or Home after first boot); a copy in progress continues. HOME goes home, and a copy continues there too; held, it opens the quick menu.
 - **Storage full, then Manage storage.** When the player comes back from Manage storage with enough space for the games not imported and the import's drive still mounted (`read-drive-mounted`), Choose replaces Storage full, with those games selected. A drive removed meanwhile shows Drive removed instead.
 - **Manage storage** is a row wherever it appears. From Import it opens the "Games on the console" page of [Storage](#storage), the same page as in Settings, shown without the Settings navigation column; B returns to Import; removing the import's drive closes it, and the import follows its own drive-removed rule ([Events of a node](navigation.md#navigation-stack)).
 - **Power during the copy.** The copy is a [write in progress](navigation.md#system-events): the power key shows the notice "Wait until the import finishes", the sleep timer does not fire, and the critical battery dialog offers only "OK", never "Stop importing", while the copy continues. At UPower's action level the console powers off ([feedback.md](feedback.md#critical-battery)) and the copy ends as when the drive is removed mid-copy (above).
@@ -257,7 +257,7 @@ Opened from "Test buttons". Heading "Controller <n> · Test buttons", in heading
 Description: "Press buttons and move the sticks: each value changes when the controller reports it."
 
 - Only events of this controller change the page; other controllers keep navigating.
-- B leaves (pressing it proves it works) and returns to the controller page. The hints are "HOME Menu" and "B Back", in that order (primary action last). This is the one screen where HOME has a hint, because B may be the button under test. For a controller whose B does not work, HOME is the second way out: HOME, then Home in the HOME menu, so the page never traps a controller. Every other button only lights its glyph.
+- B leaves (pressing it proves it works) and returns to the controller page. The hints are "HOME Hold for menu" and "B Back", in that order (primary action last). This is the one screen where HOME has a hint, because B may be the button under test. For a controller whose B does not work, HOME is the second way out: a press goes home, a hold opens the quick menu, so the page never traps a controller. The hint names the hold because a player who presses HOME learns the press at once. Every other button only lights its glyph.
 - Controller disconnected while open: the test and the controller page close ([opener gone](navigation.md#navigation-stack)), and the notice of [feedback.md](feedback.md#controllers) shows.
 - Needs [raw input of one controller](technical-needs.md#raw-input-of-one-controller); until it is built the page is not shipped. The compositor grants raw input only while no game is open ([ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md)): with a game open, the controller page stays reachable and its "Test buttons" row is greyed ([controller page](#controller-page)).
 
@@ -283,7 +283,7 @@ Heading "Button layout". Content: each button's [ButtonGlyph](design-system.md#c
 | B | "Back" |
 | Y | "Screen action, such as sort and filter" |
 | Menu | "Options of the selected game" |
-| Home | "Open the HOME menu." |
+| Home | "Home. Hold for the menu" |
 | L, R | "Previous and next tab" |
 | L2, R2 | "Jump by letter or by page in the library" |
 

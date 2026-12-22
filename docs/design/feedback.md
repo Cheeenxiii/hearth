@@ -52,7 +52,7 @@ A deferred notice is dropped if its condition no longer holds when it would show
 
 ### What never interrupts
 
-Notices never take focus, never dim the screen and never pause a game. Two events pause a running game without the player asking, each by mapping the HOME menu and pausing as for HOME ([experience.md](experience.md#the-home-menu)): battery critical, and any player's controller lost during play (no setting turns this off). A change of display never pauses ([multi-screen.md](multi-screen.md#game-continuity)). Nothing else opens a dialog or takes focus while a game is in the foreground.
+Notices never take focus, never dim the screen and never pause a game. Two events pause a running game without the player asking, each by mapping the quick menu and pausing as when the player opens it ([experience.md](experience.md#the-home-menu)): battery critical, and any player's controller lost during play (no setting turns this off). A change of display never pauses ([multi-screen.md](multi-screen.md#game-continuity)). Nothing else opens a dialog or takes focus while a game is in the foreground.
 
 ## Volume and brightness
 
@@ -125,7 +125,7 @@ Low and critical each show once per discharge; charging resets them. All on the 
    | Sleep unavailable (first boot, the installer, devices that cannot sleep) | As above with "power off" for "sleep"; in a game it adds "Progress since the game's last save will be lost." | "Power off", then "Keep playing" or "Close" (focused): the safe choice |
    | A write in progress ([System events](navigation.md#system-events)) | "Connect the charger now." | "OK" (focused) |
 
-   The count starts at 60 and updates each second. A game is paused under the dialog when a game is running and the HOME menu was mapped by this event or was already open over it. "Keep playing" closes the layers and resumes the game (Playing); "Close" and "OK" close the dialog. B closes the dialog only, one level, like [Controller lost](#controller-lost-during-a-game): over a game, the HOME menu stays. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
+   The count starts at 60 and updates each second. A game is paused under the dialog when a game is running and the HOME menu was mapped by this event or was already open over it. "Keep playing" closes the layers and resumes the game (Playing); "Close" and "OK" close the dialog. B closes the dialog only, one level, like [Controller lost](#controller-lost-during-a-game): over a game, the HOME menu stays. HOME goes home; held, or `quick`: [Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu).
 3. At zero, or on "Sleep" or "Power off": the shell requests sleep from logind, or power off where sleep is unavailable; when sleep starts, the layers close as [Closing layers](navigation.md#navigation-stack) states. If logind refuses, the dialog stays and the notice "The console couldn't go to sleep" or "The console couldn't power off" shows ([lifecycle.md](lifecycle.md#sleep-and-wake)). On waking, if the battery is still critical and discharging, the dialog opens again with a new count. During a write there is no count.
 4. Charger connected while the dialog is open: the dialog closes and the "Charging" notice shows; the place under the dialog shows, focus as it was (over a game, the HOME menu, the game paused).
 5. Once the dialog is closed without sleeping, it does not return during this discharge; the per-percent notice replaces it.
@@ -162,9 +162,9 @@ Whenever no device can drive the interface (no gamepad and no keyboard), and aft
 
 When any player's controller disappears while the state is Playing, whatever the cause (out of battery, turned off, out of range, unplugged):
 
-1. The shell maps the HOME menu and pauses the game as for HOME.
+1. The shell maps the quick menu and pauses the game as when the player opens it.
 2. A T6 Dialog opens over the HOME menu: title "Controller <n> disconnected", body "The game is paused. Turn controller <n> back on or reconnect it to continue with it.", one button "Continue without it" (focused), which resumes the game. Several controllers lost: "Controllers 2 and 3 disconnected", "Turn them back on or reconnect them to continue with them."
-3. B returns to the HOME menu. HOME: [Exceptions to HOME](navigation.md#exceptions-to-home).
+3. B returns to the HOME menu. HOME goes home, the game suspended; held, or `quick`: [Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu).
 4. A controller taking the lost slot closes the dialog; the HOME menu stays, focus as it was, and the "Controller <n> connected" notice shows.
 5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key still requests sleep, and its long press powers off; a power menu does not open over the no-controller state ([Idle and the no-controller state](navigation.md#system-events)).
 6. If the game ends under the dialog, the dialog closes and the HOME menu stays over Home ([End of a game](navigation.md#end-of-a-game)).

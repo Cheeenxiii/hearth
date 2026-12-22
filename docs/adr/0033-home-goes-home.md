@@ -1,0 +1,32 @@
+# 0033: HOME goes home, holding it opens the quick menu
+
+Status: accepted (2026-12-22). Extends [0012](0012-shell-protocol-input-and-outputs.md); amends [0011](0011-input-focus-in-the-compositor.md): in pass mode the intercept mode is written again only once HOME and the quick button are released.
+
+## Context
+A press of HOME opened a menu everywhere, and home was one entry of that menu. On a Nintendo Switch a press goes to the home screen and a hold opens a small menu of quick settings, which is what the project owner wants. Two effects on one button need the real times of its press and of its release, during play too.
+
+InputPlumber 0.86.1, read in its source (`src/input/composite_device/mod.rs`, not run on hardware):
+
+- With its default activation, Guide alone, a press in pass mode switches the device to "always" and sends `ui_guide` at once; the release is sent when the button is released, whatever the mode then.
+- Writing the pass mode sends a release for every event still held. The compositor wrote it 500 ms after the press, to return a device that InputPlumber had switched, so a held HOME got a made-up release at the very time a hold takes effect.
+- Writing "gamepad only", which the compositor does when an overlay maps, makes up nothing.
+- An activation of several buttons (`SetInterceptActivation`) sends its target event as a press and a release 80 ms apart, whatever the buttons do.
+
+## Decision
+- **The shell tells the two apart**, with one constant (500 ms) and one timer of its state machine. A press released earlier goes home, on the release; one still held at 500 ms opens or closes the menu at that instant, and its release does nothing. `quick` opens and closes the menu on press. The compositor keeps forwarding `guide` and `quick` as they are.
+- **The compositor makes up no release.** In pass mode it writes the mode again 500 ms after the last HOME or quick button event, and never while one of them is held. A device that goes away releases what it held.
+- **One mechanism during a launch.** HOME never opens anything over a launch: it asks for the game to stay suspended behind home. The deferral of HOME before the spinner is gone.
+- **The graph has two rules per node** ([schema](../design/navigation.md#schema), version 15): `home` for the press, in the shell phase only, and `menu` for the hold and `quick`.
+
+## Alternatives rejected
+- **The compositor telling a press from a hold** and sending two actions: a product decision in the compositor, which 0011 leaves to the shell, and a second timer next to the shell's own.
+- **The menu on the release of a long press**: the player cannot know that the hold has lasted long enough.
+- **Home on press, the menu 500 ms later over it**: every opening of the menu from a game would leave the game first.
+
+## Consequences
+- An InputPlumber activation of several buttons that targets Guide or the quick button cannot carry a hold. The image sets none.
+- A game that takes the focus while HOME is held gets the physical release of a button whose press it never saw, on its virtual gamepad.
+- Level 2 covers the hold in pass mode against the fake InputPlumber, which makes up releases as the real one does. The timing on real controllers is unverified, and so is the quick button in pass mode (0012).
+
+## What would change it
+Controllers whose HOME button reports a press and a release together, whatever the time it is held: the hold would need another button.
