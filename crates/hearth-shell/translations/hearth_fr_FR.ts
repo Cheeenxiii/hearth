@@ -895,8 +895,8 @@
         <translation>Permet aux jeux de faire vibrer les manettes.</translation>
     </message>
     <message>
-        <source>Replaces slides with short fades.</source>
-        <translation>Remplace les glissements par de courts fondus.</translation>
+        <source>Replaces movement with short fades.</source>
+        <translation>Remplace les mouvements par de courts fondus.</translation>
     </message>
     <message>
         <source>Game picture</source>
@@ -935,6 +935,18 @@
     <message>
         <source>Buttons in games</source>
         <translation>Boutons dans les jeux</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Son</translation>
+    </message>
+    <message>
+        <source>Interface sounds</source>
+        <translation>Sons de l’interface</translation>
+    </message>
+    <message>
+        <source>Sounds when you move and choose in menus. Games are not affected.</source>
+        <translation>Sons quand vous naviguez et choisissez dans les menus. Les jeux ne changent pas.</translation>
     </message>
     <message>
         <source>Language and region</source>

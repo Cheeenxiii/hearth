@@ -172,21 +172,6 @@ Item {
         spacing: metrics.space2
         model: shown
 
-        add: Transition {
-            NumberAnimation {
-                property: "opacity"
-                from: 0
-                to: 1
-                duration: Tokens.durationBase
-                easing.type: Tokens.easingEnter
-            }
-            NumberAnimation {
-                property: "y"
-                from: root.shell.reducedMotion ? 0 : -metrics.space3
-                duration: Tokens.durationBase
-                easing.type: Tokens.easingEnter
-            }
-        }
         remove: Transition {
             NumberAnimation {
                 property: "opacity"
@@ -199,7 +184,7 @@ Item {
         displaced: Transition {
             NumberAnimation {
                 property: "y"
-                duration: root.shell.reducedMotion ? 0 : Tokens.durationBase
+                duration: Motion.reduced ? 0 : Tokens.durationBase
                 easing.type: Tokens.easingMove
             }
         }
@@ -249,6 +234,22 @@ Item {
 
             Rectangle {
                 id: notice
+
+                // The list places the slot; the notice drops inside it.
+                SpringAnimation on y {
+                    running: !Motion.reduced
+                    from: -metrics.noticeDrop
+                    to: 0
+                    spring: Tokens.liftSpring
+                    damping: Tokens.liftDamping
+                    epsilon: metrics.travelEpsilon
+                }
+                NumberAnimation on opacity {
+                    from: 0
+                    to: 1
+                    duration: Tokens.durationBase
+                    easing.type: Tokens.easingEnter
+                }
 
                 width: parent.width
                 height: Math.max(metrics.noticeHeight, sentence.height + 2 * metrics.space3)

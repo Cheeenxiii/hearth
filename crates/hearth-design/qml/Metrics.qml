@@ -108,8 +108,10 @@ QtObject {
     readonly property real textFieldHeight: 96 * unit
     readonly property real textFieldWidth: 960 * unit
     readonly property real textFieldZone: 220 * unit
-    readonly property real boundaryNudge: 8 * unit
-    readonly property real panelSlide: 24 * unit
+    readonly property real boundaryNudge: 15 * unit
+    readonly property real panelSlide: 110 * unit
+    readonly property real noticeDrop: 66 * unit
+    readonly property real travelEpsilon: 0.1 * unit
     readonly property real burnInShift: 24 * unit
     readonly property int wordmarkSize: Math.round(72 * unit)
     readonly property real companionArt: 420 * unit

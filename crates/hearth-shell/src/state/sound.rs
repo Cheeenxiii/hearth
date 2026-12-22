@@ -1,0 +1,229 @@
+//! What an input sounds like (`docs/design/design-system.md`, "Sound").
+
+use hearth_design::sounds::Sound;
+
+use super::clock::Editor;
+use super::import::ImportAccept;
+use super::text_entry::{self, Reply};
+use super::{
+    Accepts, Act, Effect, FirstBoot, Home, ImportStep, MenuEntry, MenuOver, Mode, Outcome,
+    PowerRequest, RowKind, Screen, SettingsScreen, Shell,
+};
+
+/// The focus or a value moves with one sound at most in this long while a
+/// direction is held.
+const MOVE_SOUND_INTERVAL_MS: u64 = 50;
+
+/// What the sound of a press depends on: what is in front, and its focus.
+pub(super) struct Scene {
+    screen: Screen,
+    home: Home,
+    settings: SettingsScreen,
+    first_boot: Option<FirstBoot>,
+    /// The focused region, and city once one is open.
+    zones: Option<(usize, Option<usize>)>,
+    editor: Option<Editor>,
+    import: ImportScene,
+    menu_entry: Option<MenuEntry>,
+    power_menu: Option<PowerRequest>,
+    screen_choice: Option<Mode>,
+    typing: bool,
+    accepts: Accepts,
+}
+
+/// Where the Import screen is.
+#[derive(PartialEq)]
+struct ImportScene {
+    step: Option<ImportStep>,
+    drive: Option<usize>,
+    game: Option<usize>,
+    /// The first line shown of the games not imported.
+    line: Option<usize>,
+}
+
+impl Scene {
+    fn home_menu(&self) -> bool {
+        matches!(self.screen, Screen::HomeMenu { .. })
+    }
+
+    fn options(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Home {
+                options: Some(_),
+                ..
+            }
+        )
+    }
+
+    fn launching(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Launching(_)
+                | Screen::HomeMenu {
+                    over: MenuOver::Launching(_),
+                    ..
+                }
+        )
+    }
+
+    /// Whether the HOME menu or the options of a game closed since.
+    fn closed_a_panel(&self, after: &Self) -> bool {
+        self.home_menu() && !after.home_menu() || self.options() && after.screen == Screen::HOME
+    }
+
+    /// Whether another element has the focus, on another screen or not.
+    fn moved(&self, before: &Self) -> bool {
+        self.screen != before.screen
+            || self.home != before.home
+            || self.settings != before.settings
+            || self.first_boot != before.first_boot
+            || self.zones != before.zones
+            || self.editor != before.editor
+            || self.import != before.import
+            || self.menu_entry != before.menu_entry
+            || self.power_menu != before.power_menu
+            || self.typing != before.typing
+    }
+}
+
+impl Shell {
+    /// The sound of the input handled last, if it has one. None plays while a
+    /// game is in front, nor while the player has turned them off.
+    pub fn sound(&self) -> Option<Sound> {
+        self.sound
+    }
+
+    /// Whether the input handled last pressed the focused element, which acted.
+    pub fn element_pressed(&self) -> bool {
+        self.element_pressed
+    }
+
+    pub(super) fn scene(&self) -> Scene {
+        Scene {
+            screen: self.screen,
+            home: self.home.clone(),
+            settings: self.settings_screen.clone(),
+            first_boot: self.first_boot.clone(),
+            zones: self
+                .zone_lists
+                .as_ref()
+                .map(|lists| (lists.region(), lists.city())),
+            editor: self.editor,
+            import: ImportScene {
+                step: self.import.step(),
+                drive: self.import.focused_drive(),
+                game: self.import.focused_game(),
+                line: self.import.outcome().map(Outcome::first_line),
+            },
+            menu_entry: self.menu_entry(),
+            power_menu: self.power_menu,
+            screen_choice: self.displays.mode(),
+            typing: self.is_typing(),
+            accepts: self.accepts(),
+        }
+    }
+
+    /// The sound that answers a press, from what it did since `before`.
+    pub(super) fn answer(
+        &mut self,
+        action: Act,
+        repeat: bool,
+        before: &Scene,
+        effects: &[Effect],
+    ) -> Option<Sound> {
+        let after = self.scene();
+        if let Some(sound) = Self::layer_answer(before, &after, effects) {
+            return Some(sound);
+        }
+        if after.launching() && !before.launching() {
+            return Some(Sound::Launch);
+        }
+        match action {
+            Act::Accept => match before.accepts {
+                Accepts::Nothing => after.moved(before).then_some(Sound::Accept),
+                Accepts::Game { .. } if self.recovering => None,
+                Accepts::Row(row) if row.kind() == RowKind::Toggle => Some(Sound::Toggle),
+                Accepts::Import(ImportAccept::Toggle(_)) => Some(Sound::Toggle),
+                _ => Some(Sound::Accept),
+            },
+            Act::Back if before.closed_a_panel(&after) => Some(Sound::PanelClose),
+            Act::Back => after.moved(before).then_some(Sound::Back),
+            Act::Move(_) => {
+                let changed = after.moved(before)
+                    || after.screen_choice != before.screen_choice
+                    || effects.iter().any(|effect| {
+                        matches!(
+                            effect,
+                            Effect::SetVolume(_) | Effect::SetBrightness(_) | Effect::StoreSettings
+                        )
+                    });
+                changed.then(|| self.move_sound(repeat)).flatten()
+            }
+        }
+    }
+
+    /// The sound of HOME or `quick`, from what it did since `before`: it goes
+    /// home, or opens or closes the HOME menu.
+    pub(super) fn home_answer(&self, before: &Scene, effects: &[Effect]) -> Option<Sound> {
+        let after = self.scene();
+        Self::layer_answer(before, &after, effects).or_else(|| {
+            if before.closed_a_panel(&after) {
+                Some(Sound::PanelClose)
+            } else {
+                // Over a launch, HOME only closes the layers in front of it.
+                let left = if after.launching() {
+                    after.power_menu != before.power_menu
+                } else {
+                    after.moved(before)
+                };
+                left.then_some(Sound::Back)
+            }
+        })
+    }
+
+    /// The sound of an edge, or of a menu that opens over the place.
+    fn layer_answer(before: &Scene, after: &Scene, effects: &[Effect]) -> Option<Sound> {
+        if effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Boundary(_)))
+        {
+            return Some(Sound::Boundary);
+        }
+        (after.home_menu() && !before.home_menu()
+            || after.power_menu.is_some() && before.power_menu.is_none())
+        .then_some(Sound::PanelOpen)
+    }
+
+    /// The sound of the button that opens the options panel of a game and
+    /// closes it.
+    pub(super) fn options_answer(&self, before: &Scene) -> Option<Sound> {
+        match (before.options(), self.scene().options()) {
+            (false, true) => Some(Sound::PanelOpen),
+            (true, false) => Some(Sound::PanelClose),
+            _ => None,
+        }
+    }
+
+    /// The sound that answers an input of text entry. A key makes that of a
+    /// move, the quietest: the player presses many.
+    pub(super) fn text_answer(input: text_entry::Input, reply: &Reply) -> Option<Sound> {
+        match reply {
+            Reply::Boundary(_) => Some(Sound::Boundary),
+            Reply::Done(_) => Some(Sound::Accept),
+            Reply::Cancelled => Some(Sound::Back),
+            Reply::Nothing | Reply::Arranged(_) => input.is_press().then_some(Sound::Move),
+        }
+    }
+
+    pub(super) fn move_sound(&mut self, repeat: bool) -> Option<Sound> {
+        let recent = self
+            .move_sound_ms
+            .is_some_and(|last| self.now_ms < last + MOVE_SOUND_INTERVAL_MS);
+        if repeat && recent {
+            return None;
+        }
+        self.move_sound_ms = Some(self.now_ms);
+        Some(Sound::Move)
+    }
+}

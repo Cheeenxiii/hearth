@@ -228,6 +228,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
     let sections = [
         ("Display", 7),
+        ("Sound", 1),
         ("Controllers", 2),
         ("Language and region", 5),
         ("System", 3),
@@ -265,7 +266,8 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
 fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
-    console.presses(&[Action::Down, Action::Down, Action::Right, Action::Accept]);
+    console.presses(&[Action::Down; 3]);
+    console.presses(&[Action::Right, Action::Accept]);
     check.home(&mut console, "ChoicePage", "settings, languages");
     console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
     console.read_clock()?;

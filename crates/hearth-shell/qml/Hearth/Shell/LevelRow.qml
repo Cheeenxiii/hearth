@@ -9,6 +9,26 @@ RowFrame {
     required property int level
     property bool muted: false
     readonly property bool adjustable: level >= 0
+    // Where the knob is, which follows the level.
+    property real position: level
+
+    Behavior on position {
+        enabled: !Motion.reduced
+
+        NumberAnimation {
+            duration: Tokens.durationFast
+            easing.type: Tokens.easingEnter
+        }
+    }
+
+    onLevelChanged: held.restart()
+
+    // The knob is grown while the level changes, and between two repeats.
+    Timer {
+        id: held
+
+        interval: Tokens.durationSlow
+    }
 
     Rectangle {
         id: track
@@ -34,11 +54,20 @@ RowFrame {
 
             visible: root.adjustable
             anchors.verticalCenter: parent.verticalCenter
-            x: (parent.width - width) * root.level / 100
+            x: (parent.width - width) * root.position / 100
             width: root.metrics.sliderKnob
             height: width
             radius: width / 2
             color: Tokens.accent
+            scale: held.running && !Motion.reduced ? Tokens.knobScale : 1
+
+            Behavior on scale {
+                SpringAnimation {
+                    spring: Tokens.liftSpring
+                    damping: Tokens.liftDamping
+                    epsilon: Tokens.liftEpsilon
+                }
+            }
         }
     }
 

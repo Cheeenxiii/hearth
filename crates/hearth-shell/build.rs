@@ -20,7 +20,8 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 69] = [
+const QML_FILES: [&str; 70] = [
+    "qml/Hearth/Shell/Lift.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
@@ -149,6 +150,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .depend("QtQuick")
         .depend("Hearth.Design")
         .depend("QtQuick.Shapes")
+        .qml_file(QmlFile::from("qml/Hearth/Shell/Motion.qml").singleton(true))
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
         .qml_files(QML_FILES);
     let builder = CxxQtBuilder::new_qml_module(module)

@@ -21,6 +21,7 @@ Item {
     default property alias content: column.data
 
     anchors.fill: parent
+    enabled: shown
     opacity: shown ? 1 : 0
     visible: opacity > 0
 
@@ -49,10 +50,21 @@ Item {
         height: column.implicitHeight + 2 * root.metrics.space6
         radius: root.metrics.radiusDialog
         color: Tokens.bgElevated
+        scale: root.shown || Motion.reduced ? 1 : Tokens.dialogScale
         transform: Nudge {
             id: nudge
 
             metrics: root.metrics
+        }
+
+        Behavior on scale {
+            enabled: !Motion.reduced
+
+            SpringAnimation {
+                spring: Tokens.liftSpring
+                damping: Tokens.liftDamping
+                epsilon: Tokens.liftEpsilon
+            }
         }
 
         Column {

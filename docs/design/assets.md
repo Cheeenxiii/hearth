@@ -1,6 +1,6 @@
 # Third-party assets
 
-Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for the pictures of player profiles, which are adapted as [below](#adding-an-asset). The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). Game art comes from the player's games, never from Hearth.
+Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for its file format and for the pictures of player profiles, which are adapted as [below](#adding-an-asset). The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). Game art comes from the player's games, never from Hearth.
 
 | Asset | Use | Version | Source | Licence |
 |---|---|---|---|---|
@@ -9,7 +9,7 @@ Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and s
 | Phosphor | Icons, fill style, bold for line glyphs ([Icons](design-system.md#icons)) | 2.1.1 (npm `@phosphor-icons/core`) | [phosphor-icons/core](https://github.com/phosphor-icons/core) | MIT |
 | Pictures of player profiles | [Avatars](#avatars), seven collections | In the README of each | [Avatars](#avatars) | CC0-1.0, CC-BY-4.0, MIT and public domain, by collection |
 | Kenney Input Prompts | Controller button glyphs, in one colour: the filled buttons, the outline style of the others, the shoulder buttons with their letters | 1.5A | [kenney.nl/assets/input-prompts](https://kenney.nl/assets/input-prompts) | CC0-1.0 |
-| Kenney Interface Sounds | Interface sounds | 1.0 (WAV files from the 1.0.0 release of [Calinou/kenney-interface-sounds](https://github.com/Calinou/kenney-interface-sounds)) | [kenney.nl/assets/interface-sounds](https://kenney.nl/assets/interface-sounds) | CC0-1.0 |
+| Material sound resources, by Google | Interface sounds | The set has no version; Ogg Vorbis files decoded to WAV, from the copy in [materia-sound-theme](https://github.com/nana-4/materia-sound-theme) at commit `10d30e9` | [m2.material.io](https://m2.material.io/design/sound/sound-resources.html) | CC-BY-4.0, which asks to credit Google |
 
 ## Avatars
 
@@ -33,8 +33,8 @@ Fonts are installed by the image and found through fontconfig; the shell names t
 
 ## Licensing
 
-Each vendored directory gets its own annotation in `REUSE.toml`, which overrides the repository-wide GPL-3.0-or-later default for those paths, with the upstream copyright line and SPDX identifier, and `LICENSES/`, which holds `MIT.txt` and `CC0-1.0.txt`, `CC-BY-4.0.txt` for the pictures by David Revoy and `CC-PDM-1.0.txt` for the prints, gains `OFL-1.1.txt` (the boot scene and the failure screens render the wordmark in Manrope). Settings > System > About > Open source licences lists every asset above with its licence text, read from the files the image installs. CC-BY-4.0 asks for more than the text of the licence: the entry of Birds and cats names David Revoy, links to the source and to the licence and says that the drawings were changed, as the README of the directory does.
+Each vendored directory gets its own annotation in `REUSE.toml`, which overrides the repository-wide GPL-3.0-or-later default for those paths, with the upstream copyright line and SPDX identifier, and `LICENSES/`, which holds `MIT.txt` and `CC0-1.0.txt`, `CC-BY-4.0.txt` for the pictures by David Revoy and the sounds by Google and `CC-PDM-1.0.txt` for the prints, gains `OFL-1.1.txt` (the boot scene and the failure screens render the wordmark in Manrope). Settings > System > About > Open source licences lists every asset above with its licence text, read from the files the image installs. CC-BY-4.0 asks for more than the text of the licence: the entry of Birds and cats names David Revoy, links to the source and to the licence and says that the drawings were changed, as the README of the directory does; that of the Material sound resources credits Google and links to both.
 
 ## Adding an asset
 
-An asset is added only when the interface needs it and an existing free work provides it. The pull request names the asset, its version, its source and its licence in the table above. A drawing, sound or typeface made for Hearth is not accepted, and neither is a modified copy of an existing one, but for a picture of a profile, which may be cropped, scaled, rendered from the author's model, assembled from the author's own parts or set on a plain background, as its licence allows: when no existing work fits, the design changes instead.
+An asset is added only when the interface needs it and an existing free work provides it. The pull request names the asset, its version, its source and its licence in the table above. A drawing, sound or typeface made for Hearth is not accepted, and neither is a copy of an existing one modified in anything but its file format, but for a picture of a profile, which may be cropped, scaled, rendered from the author's model, assembled from the author's own parts or set on a plain background, as its licence allows: when no existing work fits, the design changes instead.

@@ -36,7 +36,7 @@ Language models converge on the most frequent choices in their training data, so
 17. Does a picture break [Art and icons, or text alone](design-system.md#art-and-icons-or-text-alone): missing where the rule asks for one, present where it asks for text, or on some rows of a group only? The rule's exceptions apply, and each icon comes from the [icon table](design-system.md#icons).
 18. Are there emojis, sparkles, arrows on buttons, decorative dots, lines or badges that carry no state?
 19. Is there a pulsing or blinking element that does not represent a changing state?
-20. Is there bounce or elastic easing, or animation on appearance for its own sake, beyond the short fades of [design-system.md](design-system.md#motion)?
+20. Does anything move without answering the player, overshoot where [design-system.md](design-system.md#motion) does not say so, or make the player wait? A spring on an ambient or decorative element is a defect.
 
 ### Words
 

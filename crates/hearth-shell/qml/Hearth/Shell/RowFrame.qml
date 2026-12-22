@@ -27,6 +27,11 @@ Rectangle {
 
     implicitHeight: Math.max(metrics.rowHeight, textHeight + 2 * metrics.space3)
     radius: metrics.radiusMedium
+    transform: Lift {
+        target: root
+        focused: root.focused
+        pressScale: Tokens.rowPressScale
+    }
     color: focused || selected ? Tokens.bgElevated : "transparent"
     border.color: Tokens.focusRing
     border.width: focused ? metrics.focusFrameWidth : 0

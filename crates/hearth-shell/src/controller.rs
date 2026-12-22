@@ -40,6 +40,7 @@ use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::settings::{LayoutChoice, UiScale};
+use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
     self, ButtonsRow, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
@@ -63,6 +64,7 @@ pub struct Services {
     pub supervisor: Sender<Command>,
     pub power: Sender<PowerCommand>,
     pub volume: VolumeSender,
+    pub sounds: SoundSender,
     pub brightness: Sender<BrightnessCommand>,
     pub language: Sender<Language>,
     pub clock: Sender<ClockCommand>,
@@ -140,11 +142,19 @@ impl ShellController {
         if new_row.is_some() {
             self.as_mut().end_insert_rows();
         }
+        if self.shell.element_pressed() {
+            self.as_mut().element_pressed();
+        }
         let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
         self.as_mut().publish(&before);
         self.as_mut().rust_mut().publish_text_entry();
         self.as_mut().request_game_buttons(&before);
+        if let Some(sound) = self.shell.sound()
+            && self.services.sounds.send(sound).is_err()
+        {
+            error!("nothing plays the interface sounds any more");
+        }
         for effect in effects {
             self.as_mut().run(effect);
         }
@@ -169,7 +179,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 81] = [
+        let changes: [(bool, Notify); 83] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -211,6 +221,10 @@ impl ShellController {
             (
                 before.save_error != after.save_error,
                 Self::save_error_changed,
+            ),
+            (
+                before.launched_game != after.launched_game,
+                Self::launched_game_changed,
             ),
             (
                 before.spinner_game != after.spinner_game,
@@ -448,6 +462,10 @@ impl ShellController {
             (
                 before.buttons_in_games != after.buttons_in_games,
                 Self::buttons_in_games_changed,
+            ),
+            (
+                before.interface_sounds != after.interface_sounds,
+                Self::interface_sounds_changed,
             ),
             (
                 before.keyboard_layout != after.keyboard_layout,
@@ -911,6 +929,10 @@ impl ShellController {
         self.view.save_error
     }
 
+    pub(crate) fn launched_game(&self) -> i32 {
+        self.view.launched_game
+    }
+
     pub(crate) fn spinner_game(&self) -> i32 {
         self.view.spinner_game
     }
@@ -1355,6 +1377,10 @@ impl ShellController {
         self.view.buttons_in_games
     }
 
+    pub(crate) fn interface_sounds(&self) -> bool {
+        self.view.interface_sounds
+    }
+
     pub(crate) fn keyboard_layout(&self) -> QString {
         self.view.keyboard_layout.into()
     }
@@ -1442,6 +1468,7 @@ struct View {
     suspended_game: i32,
     session_game: i32,
     save_error: ffi::SaveError,
+    launched_game: i32,
     spinner_game: i32,
     launch_cancellable: bool,
     home_dialog: ffi::Dialog,
@@ -1494,6 +1521,7 @@ struct View {
     surround: ffi::Surround,
     fill_screen: bool,
     buttons_in_games: ffi::ButtonLayout,
+    interface_sounds: bool,
     keyboard_layout: &'static str,
     vibration: bool,
     reduced_motion: bool,
@@ -1778,6 +1806,7 @@ impl View {
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
             save_error: save_error(shell.save_error()),
+            launched_game: optional_index(shell.launched_game()),
             spinner_game: optional_index(shell.spinner_game()),
             launch_cancellable: shell.launch_cancellable(),
             home_dialog: dialog_kind(home_dialog),
@@ -1859,6 +1888,7 @@ impl View {
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
             buttons_in_games: button_layout(preferences.buttons_in_games),
+            interface_sounds: preferences.interface_sounds,
             keyboard_layout: shell.arrangement().name(),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
@@ -2048,6 +2078,7 @@ pub fn language_index(language: Language) -> i32 {
 fn settings_section(section: Section) -> ffi::SettingsSection {
     match section {
         Section::Display => ffi::SettingsSection::DisplaySection,
+        Section::Sound => ffi::SettingsSection::SoundSection,
         Section::Controllers => ffi::SettingsSection::ControllersSection,
         Section::Region => ffi::SettingsSection::RegionSection,
         Section::System => ffi::SettingsSection::SystemSection,
@@ -2064,6 +2095,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
+        SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::Language => ffi::SettingsRow::LanguageRow,
         SettingsRow::KeyboardLayout => ffi::SettingsRow::KeyboardLayoutRow,
