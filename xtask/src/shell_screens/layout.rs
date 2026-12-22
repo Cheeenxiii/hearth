@@ -1011,9 +1011,9 @@ impl Home {
         }
     }
 
-    /// Whether the level indicator shows, whole, a level that is neither 0
-    /// nor 100: its bar over the status bar's right group, with its icon, its
-    /// track filled from the left, and its value.
+    /// Whether the level indicator shows, whole, a level between 0 and half:
+    /// its bar over the status bar's right group, with its icon, its track
+    /// filled from the left, and its value.
     pub fn shows_level_indicator(&self, frame: &Frame) -> bool {
         let right = self.width - self.px(MARGIN_X);
         let left = right - self.px(LEVEL_INDICATOR_WIDTH);
@@ -1024,6 +1024,9 @@ impl Home {
         let track = icon + self.px(ICON_SIZE + SPACE3);
         let value = right - self.px(SPACE4 + SLIDER_VALUE_WIDTH);
         let round = self.px(SLIDER_TRACK / 2.0);
+        // Past the fill; the track ends sooner where the word for a muted sound
+        // is wider than the value.
+        let empty = track + 0.7 * (value - track);
         frame.is(left - INSET, middle, BG_ELEVATED) == Some(false)
             && frame.is(right + INSET, middle, BG_ELEVATED) == Some(false)
             && frame.is((left + right) / 2.0, bottom + INSET, BG_ELEVATED) == Some(false)
@@ -1037,8 +1040,8 @@ impl Home {
                 BG_ELEVATED,
             )
             && frame.is(track + round, middle, ACCENT) == Some(true)
-            && frame.is(value - round, middle, ACCENT) == Some(false)
-            && frame.is(value - round, middle, BG_ELEVATED) == Some(false)
+            && frame.is(empty, middle, ACCENT) == Some(false)
+            && frame.is(empty, middle, BG_ELEVATED) == Some(false)
             && frame.differs_in(
                 value + INSET,
                 top + INSET,
