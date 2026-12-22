@@ -134,7 +134,19 @@ Item {
             required property bool failure
             required property string name
 
-            readonly property bool aboutScreens: [Shell.NowOnThisScreen, Shell.NowOnExternalScreen, Shell.NowOnDisplay, Shell.SwitchFailed].includes(kind)
+            readonly property string iconName: {
+                switch (kind) {
+                case Shell.NowOnThisScreen:
+                case Shell.NowOnExternalScreen:
+                case Shell.NowOnDisplay:
+                case Shell.SwitchFailed:
+                    return "monitor";
+                case Shell.NotSavedStorageFull:
+                    return "hard-drive";
+                default:
+                    return "warning-circle";
+                }
+            }
 
             readonly property real natural: Math.min(metrics.noticeMaxWidth, list.rightEdge - metrics.marginX, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
 
@@ -161,7 +173,7 @@ Item {
 
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
-                        name: slot.aboutScreens ? "monitor" : "warning-circle"
+                        name: slot.iconName
                         color: slot.failure ? Tokens.danger : Tokens.textPrimary
                     }
 
