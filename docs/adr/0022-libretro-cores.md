@@ -27,13 +27,13 @@ One core per system. An engine manifest names the core of each system it runs; t
 | `md` | BlastEm | libretro/blastem | GPL-3.0-or-later | none |
 | `gb`, `gbc` | SameBoy | LIJI32/SameBoy | MIT | none: its own boot ROMs, free software |
 | `ps1` | SwanStation | libretro/swanstation | GPL-3.0-only | none: the PCSX-Redux OpenBIOS (MIT) built into the core |
+| `nds` | melonDS DS | JesseTG/melonds-ds | GPL-3.0-or-later | none: free BIOS replacements and a generated firmware; DSi mode excluded, and its keys left out of the build; a dump whose secure area is still encrypted is refused, as its key is in the console's BIOS |
 
 Later systems, each added with its system id, library rows and tests:
 
 | System | Core | Licence | Firmware |
 |---|---|---|---|
 | Master System, Game Gear | BlastEm | GPL-3.0-only | none |
-| Nintendo DS | melonDS DS | GPL-3.0-or-later | none: free BIOS replacements and a generated firmware; DSi mode excluded |
 | PlayStation 2 | LRPS2 | GPL-3.0-only | the player's BIOS, always |
 | PSP | PPSSPP | GPL-2.0-or-later | none |
 | Dreamcast | Flycast | GPL-2.0-or-later | none: its own BIOS replacement |
@@ -66,7 +66,7 @@ Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.to
 
 A licence text that the source leaves out is a file of `cores/<core>/licenses/`, installed with the others.
 
-A core is changed only where it cannot do what this record asks of it. The changes are patches in `cores/<core>/patches/`, under the core's licence, applied in name order to the pinned source; one that no longer matches fails the build. Each states what it fixes, and is dropped once the pinned commit includes the fix. Mesen and Mesen-S have one each, for the saves of cartridges that keep them elsewhere than in plain battery RAM, each kind with a level 2 test. BlastEm has three, for the adapters for more than two controllers, and Mesen-S another, for the fifth controller of its own. SameBoy has one: its save memory held a raw copy of its internal clock state for some cartridges and no clock for others, so the patch exposes the whole clock of each kind in the layout of SameBoy's own save files, keeps it when the console's clock was set back, and leaves out the opening of the Game Boy Color, which shows SameBoy's logo. SwanStation has two: its fast boot also skips the opening screen of OpenBIOS, and the buttons that switch the analog mode of a controller can be disabled.
+A core is changed only where it cannot do what this record asks of it. The changes are patches in `cores/<core>/patches/`, under the core's licence, applied in name order to the pinned source; one that no longer matches fails the build. Each states what it fixes, and is dropped once the pinned commit includes the fix. Mesen and Mesen-S have one each, for the saves of cartridges that keep them elsewhere than in plain battery RAM, each kind with a level 2 test. BlastEm has three, for the adapters for more than two controllers, and Mesen-S another, for the fifth controller of its own. SameBoy has one: its save memory held a raw copy of its internal clock state for some cartridges and no clock for others, so the patch exposes the whole clock of each kind in the layout of SameBoy's own save files, keeps it when the console's clock was set back, and leaves out the opening of the Game Boy Color, which shows SameBoy's logo. SwanStation has two: its fast boot also skips the opening screen of OpenBIOS, and the buttons that switch the analog mode of a controller can be disabled. melonDS DS has two. One has its build patch melonDS, which it fetches itself, to leave out the constants of the DSi's keys, guarded by a macro nobody defines so that the patch does not repeat them, and an SD card driver for homebrew that comes as a binary without its source. The other removes the screen the core drew, with its name and advice about its settings, when a game cannot start: loading fails instead, and the shell explains it.
 
 SameBoy decides from the header of a game, not from its file's extension, which console runs it: a Game Boy Color for a game with colours, and a Game Boy, in greys, for the others. The opening of the Game Boy stays, because the logo that slides down is the cartridge's own. Its boot ROMs are the ones assembled in the release's tag, since Ubuntu has no RGBDS to assemble them with; assembled from the sources beside them, with RGBDS 0.9.4 and 1.0.1, they come out byte for byte the same.
 

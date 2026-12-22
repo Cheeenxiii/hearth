@@ -1,0 +1,53 @@
+systems = ["nds"]
+exec = [
+    "/usr/bin/hearth-emu",
+    "--core", "/usr/lib/libretro/melonds-ds_libretro.so",
+    "--system", "{system}",
+    "--save-dir", "{save_dir}",
+    "--picture", "{picture}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    # The upper screen, then the lower one, in the core's 256x384 frame.
+    "--screen", "0,0,256x192",
+    "--screen", "0,192,256x192",
+    "--option", "melonds_console_mode=ds",
+    # The free BIOS and the generated firmware; by default the core looks for
+    # files copied from a console.
+    "--option", "melonds_sysfile_mode=builtin",
+    "--option", "melonds_boot_mode=direct",
+    # One layout: with a second one, a controller button would switch to it.
+    "--option", "melonds_number_of_screen_layouts=1",
+    "--option", "melonds_screen_layout1=top-bottom",
+    "--option", "melonds_screen_gap=0",
+    # The host's pointer alone touches the screen: the other modes move a
+    # cursor of the core's with the right stick.
+    "--option", "melonds_touch_mode=touch",
+    "--option", "melonds_show_cursor=disabled",
+    "--option", "melonds_mic_input=silence",
+    "--option", "melonds_network_mode=disabled",
+    # The name the host gives; the other values name the emulator.
+    "--option", "melonds_firmware_username=guess_username",
+    "--option", "melonds_homebrew_sdcard=disabled",
+    "--option", "melonds_show_unsupported_features=disabled",
+    "--option", "melonds_show_bios_warnings=disabled",
+    "--option", "melonds_show_current_layout=disabled",
+    "--option", "melonds_show_mic_state=disabled",
+    "--option", "melonds_show_camera_state=disabled",
+    "--option", "melonds_show_lid_state=disabled",
+    "--option", "melonds_show_sensor_reading=disabled",
+    # The DS has neither these triggers nor stick buttons; the core uses them to
+    # close the lid (L2 with Y), blow into the microphone (L3) and change the
+    # screen layout (R3). R2 holds the stylus down while the right stick moves
+    # it.
+    "--stylus", "r2",
+    "--button", "l2=none",
+    "--button", "l3=none",
+    "--button", "r3=none",
+    "--stick-moves-dpad", "true",
+    "{content}",
+]
+
+[saves.nds]
+media = ["command-chip"]
+resume_points = false
