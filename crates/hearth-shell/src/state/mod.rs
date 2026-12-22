@@ -174,7 +174,8 @@ pub enum Input {
     },
     /// A `StartGame` failed; the exit status when the unit ran.
     GameStartFailed(Option<Exit>),
-    /// A `PauseGame` or `ResumeGame` failed: the game's state is unknown.
+    /// A `PauseGame`, a `ResumeGame` or the settings of a `StoreSettings`
+    /// failed: the game's state is unknown.
     GameEffectFailed,
     /// A `StopGame` failed: the unit may still be alive.
     GameStopFailed,
@@ -1039,7 +1040,8 @@ impl Shell {
         self.menu_entry = self.menu_entry();
         // Under a layer or asleep, the return gives focus back to a row that
         // shows again.
-        if self.screen == Screen::Settings && self.sleep != Sleep::Asleep {
+        let settings_in_front = self.screen == Screen::Settings && self.power_menu.is_none();
+        if settings_in_front && self.sleep != Sleep::Asleep {
             self.settings_screen
                 .settle_row(self.displays.mode().is_some());
         }
@@ -2601,8 +2603,8 @@ impl Shell {
         effects
     }
 
-    /// The game's state is unknown after a failed pause or resume: home
-    /// shows and the game is stopped.
+    /// The game's state is unknown after a failed pause, resume or change of
+    /// its settings: home shows and the game is stopped.
     fn control_failed(&mut self) -> Vec<Effect> {
         if self
             .session

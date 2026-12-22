@@ -14,8 +14,9 @@ use std::{env, process};
 use futures_util::future::{self, Either};
 use futures_util::{Stream, StreamExt};
 use hearth_games::{
-    Engine, Error, Exit, Game, GameEvent, GameId, GameState, Games, Launch, PausedSave, Picture,
-    PictureSettings, Recovered, SaveError, Surround, SystemId, Termination, UnitName,
+    Engine, Error, Exit, Game, GameEvent, GameId, GameSettings, GameState, Games, Launch,
+    PausedSave, Picture, PictureSettings, Recovered, SaveError, Surround, SystemId, Termination,
+    UnitName,
 };
 use zbus::{Connection, proxy};
 
@@ -576,7 +577,7 @@ impl Run {
         self.record("pause", paused);
 
         let resumed = async {
-            game.resume().await.map_err(fail)?;
+            game.resume(None).await.map_err(fail)?;
             self.expect_state(&game, GameState::Running).await?;
             wait_event(&mut events, GameEvent::State(GameState::Running)).await
         }
@@ -621,7 +622,11 @@ impl Run {
                 surround: Surround::Blurred,
                 fill_screen: true,
             };
-            if !game.configure(picture, true).await.map_err(fail)? {
+            let settings = GameSettings {
+                picture,
+                vibration: true,
+            };
+            if !game.configure(settings).await.map_err(fail)? {
                 return Err("the engine did not take the settings".to_owned());
             }
             let received = fs::read_to_string(save_dir.join(SETTINGS_RECEIVED)).map_err(fail)?;
@@ -656,12 +661,14 @@ impl Run {
         }
         .await;
         self.record("pause-forced", forced);
+        // Its `Pause`, never answered, holds up the writes, as that of an engine busy with a
+        // slow save does.
         let refused = async {
-            let taken = game
-                .configure(PictureSettings::default(), true)
-                .await
-                .map_err(fail)?;
-            if taken {
+            let settings = GameSettings {
+                picture: PictureSettings::default(),
+                vibration: true,
+            };
+            if game.configure(settings).await.map_err(fail)? {
                 return Err("an engine that does not answer took the settings".to_owned());
             }
             self.expect_state(&game, GameState::Frozen).await
@@ -755,7 +762,7 @@ impl Run {
             self.pause_with(&game, PausedSave::AlreadyPaused).await?;
             self.expect_state(&game, GameState::Frozen).await?;
             // The probe's saves succeed again once resumed, and the next pause writes one.
-            game.resume().await.map_err(fail)?;
+            game.resume(None).await.map_err(fail)?;
             self.pause_with(&game, PausedSave::Written).await?;
             wait_save(&mut events, None).await?;
             self.expect_state(&game, GameState::Frozen).await?;
