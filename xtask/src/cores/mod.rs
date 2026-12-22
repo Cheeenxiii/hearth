@@ -56,10 +56,13 @@ pub fn run(args: &Args) -> Result<()> {
     }
 }
 
-/// A core: its directory under `cores/`, its recipe and its engine manifest.
+/// A core: its directory under `cores/`, its recipe, its patches and its
+/// engine manifest.
 struct Core {
     name: String,
     recipe: Recipe,
+    /// The files of `patches/`, in the order they are applied to the source.
+    patches: Vec<PathBuf>,
     /// Path and text of `engine.toml`.
     engine: (PathBuf, String),
 }
@@ -97,9 +100,34 @@ impl Core {
         Ok(Self {
             name: name.to_owned(),
             recipe,
+            patches: patches(&directory.join("patches"))?,
             engine: (engine_path, engine),
         })
     }
+}
+
+/// The patches of `dir`, sorted by name; none when it does not exist.
+fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut patches = fs::read_dir(dir)
+        .and_then(|entries| {
+            entries
+                .map(|entry| Ok(entry?.path()))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .with_context(|| format!("failed to read {}", dir.display()))?;
+    for path in &patches {
+        ensure!(
+            path.extension()
+                .is_some_and(|extension| extension == "patch"),
+            "{} is not a .patch file",
+            path.display()
+        );
+    }
+    patches.sort();
+    Ok(patches)
 }
 
 /// Checks that the engine manifest of core `name` parses as the shell reads
@@ -124,3 +152,27 @@ fn check_engine(name: &str, recipe: &Recipe, manifest: &str) -> Result<()> {
 
 /// Where the image installs the cores.
 const LIBRARY_DIR: &str = "/usr/lib/libretro";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_patches_of_a_core_are_sorted_by_name() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        assert!(patches(&directory.path().join("patches"))?.is_empty());
+
+        let path = |name: &str| directory.path().join(name);
+        for name in ["0002-b.patch", "0001-c.patch", "0010-a.patch"] {
+            fs::write(path(name), "")?;
+        }
+        assert_eq!(
+            patches(directory.path())?,
+            ["0001-c.patch", "0002-b.patch", "0010-a.patch"].map(path)
+        );
+
+        fs::write(path("0003.diff"), "")?;
+        assert!(patches(directory.path()).is_err());
+        Ok(())
+    }
+}
