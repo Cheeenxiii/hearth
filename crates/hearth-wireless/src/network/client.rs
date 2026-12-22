@@ -36,7 +36,7 @@ const LIMITS: Limits = Limits {
 };
 
 /// Follows NetworkManager and serves `commands`, one after the other, until their channel
-/// closes. NetworkManager may be absent, start later or restart.
+/// closes. NetworkManager is started if it does not run; it may be absent or restart.
 pub async fn serve(commands: Receiver<Command>, report: impl Fn(Event)) {
     serve_through(system, SCAN_EVERY, LIMITS, commands, report).await;
 }
@@ -172,6 +172,14 @@ impl<R: Fn(Event)> Client<R> {
             Err(fdo::Error::NameHasNoOwner(_)) => None,
             Err(error) => return Err(error.into()),
         };
+        if owner.is_none() {
+            // Nothing else starts NetworkManager, so that no boot waits for it. Its name on the
+            // bus tells when it has started: the answer may take minutes, and is not needed.
+            daemon
+                .inner()
+                .call_noreply("StartServiceByName", &(bus::NAME, 0_u32))
+                .await?;
+        }
         loop {
             info!(running = owner.is_some(), "NetworkManager");
             let next = match owner {
