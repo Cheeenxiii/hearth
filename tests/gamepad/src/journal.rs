@@ -65,6 +65,16 @@ impl Journal {
     /// Waits until each of `events` was logged, in any order: programs log on their own, so
     /// two that follow from the same press have no order between them.
     pub fn wait(&mut self, events: &[Event], timeout: Duration) -> Result<()> {
+        self.wait_without(events, &[], timeout)
+    }
+
+    /// Waits for `events`, and fails if any of `refused` is logged before the last of them.
+    pub fn wait_without(
+        &mut self,
+        events: &[Event],
+        refused: &[Event],
+        timeout: Duration,
+    ) -> Result<()> {
         let mut awaited = events.to_vec();
         let deadline = Instant::now() + timeout;
         while !awaited.is_empty() {
@@ -72,6 +82,7 @@ impl Journal {
             match self.entries.recv_timeout(remaining) {
                 Ok(entry) => {
                     let entry = entry?;
+                    check(&entry, refused)?;
                     awaited.retain(|event| !event.matches(&entry));
                 }
                 Err(RecvTimeoutError::Timeout) => {
@@ -83,13 +94,10 @@ impl Journal {
         Ok(())
     }
 
-    /// Fails if any of `events` was logged and not waited for.
-    pub fn refuse(&mut self, events: &[Event]) -> Result<()> {
+    /// Fails if any of `refused` was logged since the last wait.
+    pub fn refuse(&mut self, refused: &[Event]) -> Result<()> {
         while let Ok(entry) = self.entries.try_recv() {
-            let entry = entry?;
-            if let Some(event) = events.iter().find(|event| event.matches(&entry)) {
-                bail!("logged out of place: {event:?}");
-            }
+            check(&entry?, refused)?;
         }
         Ok(())
     }
@@ -99,6 +107,14 @@ impl Drop for Journal {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Fails if `entry` is any of `refused`.
+fn check(entry: &Entry, refused: &[Event]) -> Result<()> {
+    match refused.iter().find(|event| event.matches(entry)) {
+        Some(event) => bail!("logged out of place: {event:?}"),
+        None => Ok(()),
     }
 }
 

@@ -347,9 +347,6 @@ HOME = [
           menu="close", phase=SETUP, back_hint="Close",
           actions=[*held(
               request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
-              accept("entry:Home", "Choose", ROOT,
-                     when="not first-boot, not installer, not home-recent, not launching", clears_stack=True,
-                     effect="clear the stack to Home; an open game stays suspended"),
               accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
               accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
               press("left-right", "Adjust", on="row:Screen", when="screen-choice",

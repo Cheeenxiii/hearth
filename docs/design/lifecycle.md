@@ -75,7 +75,7 @@ Details:
 
 **Back.** The previous step ([Navigation stack](navigation.md#navigation-stack)), also when first boot started later in the sequence (after a USB install, or resumed); on Language B does nothing ([Exceptions to B](navigation.md#exceptions-to-b)). In the city list B returns to the regions, and in a field being edited it ends editing first.
 
-**HOME.** A press does nothing, since there is no home yet. Held, or `quick`: the [quick menu](experience.md#the-home-menu) with Volume, Screen (with `screen-choice`), Brightness and Power only: no Home entry and no game entries. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body.
+**HOME.** A press does nothing, since there is no home yet. Held, or `quick`: the [quick menu](experience.md#the-home-menu) with Volume, Screen (with `screen-choice`), Brightness and Power only. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body.
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 

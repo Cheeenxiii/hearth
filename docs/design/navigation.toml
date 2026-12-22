@@ -743,14 +743,6 @@ request = "sleep"
 hint = "Choose"
 [[node.action]]
 button = "A"
-on = "entry:Home"
-when = "not first-boot, not installer, not home-recent, not launching, not request-pending"
-target = "Home Recent"
-effect = "clear the stack to Home; an open game stays suspended"
-hint = "Choose"
-clears_stack = true
-[[node.action]]
-button = "A"
 on = "entry:Close game"
 when = "game-open, not request-pending"
 target = "Confirm (close)"

@@ -132,14 +132,12 @@ const SLIDER_TRACK: f64 = 8.0;
 const SLIDER_VALUE_WIDTH: f64 = 112.0;
 
 /// The groups of the HOME menu over a game, on a console that cannot sleep:
-/// Volume, then Home and Close game, then Power.
-const MENU_GROUPS: [usize; 3] = [1, 2, 1];
-/// The place of Home among the entries.
-pub const HOME: usize = 1;
+/// Volume, then Close game, then Power.
+const MENU_GROUPS: [usize; 3] = [1, 1, 1];
 /// The place of Close game among the entries.
-pub const CLOSE_GAME: usize = 2;
+pub const CLOSE_GAME: usize = 1;
 /// The place of Power, the last entry.
-pub const POWER: usize = 3;
+pub const POWER: usize = 2;
 /// The picture of hearth-emu's test core, by quarter: top left, top right,
 /// bottom left, bottom right.
 const GAME_QUARTERS: [[u8; 3]; 4] = [

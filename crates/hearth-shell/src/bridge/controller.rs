@@ -175,7 +175,6 @@ pub mod ffi {
         VolumeRow,
         ScreenRow,
         BrightnessRow,
-        ReturnHome,
         CloseGame,
         SleepEntry,
         PowerEntry,

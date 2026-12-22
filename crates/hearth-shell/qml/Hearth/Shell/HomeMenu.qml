@@ -25,8 +25,6 @@ Item {
 
     function icon(entry) {
         switch (entry) {
-        case Shell.ReturnHome:
-            return "house";
         case Shell.CloseGame:
             return "x";
         case Shell.VolumeRow:
@@ -46,9 +44,6 @@ Item {
 
     function label(entry) {
         switch (entry) {
-        case Shell.ReturnHome:
-            //: The console's first screen.
-            return qsTr("Home");
         case Shell.CloseGame:
             return qsTr("Close game");
         case Shell.ScreenRow:
@@ -73,8 +68,8 @@ Item {
         return entry === Shell.VolumeRow ? shell.volume : shell.brightness;
     }
 
-    // The levels and the screen, then Home and the game, then the ways to
-    // stop the console.
+    // The levels and the screen, then the game, then the ways to stop the
+    // console.
     function group(entry) {
         switch (entry) {
         case Shell.VolumeRow:

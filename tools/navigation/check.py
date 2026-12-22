@@ -268,7 +268,7 @@ def check_node_schema(err, n, words):
     check_keys(err, f"{i} entry", entry, ENTRY, ENTRY)
     if check_types(err, f"{i} entry", entry):
         fresh = entry.get("fresh", "")
-        fixed = fresh.startswith(FIXED) and all(map(valid_on, fresh[len(FIXED):].split("|")))
+        fixed = fresh.startswith(FIXED) and valid_on(fresh[len(FIXED):])
         if fresh not in words["fresh"] and not fixed:
             err.add(i, f"undocumented value entry.fresh = {fresh!r}")
         check_enum(err, i, "entry.return", entry.get("return"), words["return"])
@@ -942,8 +942,8 @@ def check_back_chains(gr, err, opener, flow_opener):
             counts["HOME"] += 1
         else:
             err.add(i, f"cannot return to Home, back chain ends in {sorted(ends)}")
-    if not any(a.get("target") == gr.root and a.get("clears_stack") for a in gr.actions(gr.home_menu)):
-        err.add(gr.home_menu, "no Home action that clears the stack")
+    if N[gr.home_menu]["home"] != "clear":
+        err.add(gr.home_menu, "HOME does not clear the stack")
     return counts
 
 

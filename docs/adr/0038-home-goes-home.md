@@ -18,7 +18,7 @@ The menu used to pause the game and offer to resume it. On a Switch the quick se
 
 ## Decision
 - **The shell tells the two apart**, with one constant (500 ms) and one timer of its state machine. A press released earlier goes home, on the release; one still held at 500 ms opens or closes the menu at that instant, and its release does nothing. `quick` opens and closes the menu on press. The compositor keeps forwarding `guide` and `quick` as they are.
-- **The menu leaves the game running**, picture and sound, and takes only its controllers. It has no entry to resume: closing it is enough. It opens on Volume, on which A does nothing, with the settings first, then Home and Close game. What pauses a game is leaving it (HOME, Home, Close game), sleep, and the two events that need an answer (critical battery, a lost controller).
+- **The menu leaves the game running**, picture and sound, and takes only its controllers. It has no entry to resume: closing it is enough. It opens on Volume, on which A does nothing, with the settings first, then Close game. No entry leads home either: a press of HOME does, over the menu too, and a controller without HOME cannot open the menu either. What pauses a game is leaving it (HOME, Close game), sleep, and the two events that need an answer (critical battery, a lost controller).
 - **Waking goes back to the game**: sleep closes the menu, and a game that was in front resumes on waking; so does one that a restarted shell finds paused in front. It resumes only once what was reported during the sleep is read, so a game that ended or lost its picture meanwhile does not.
 - **No idle timer runs under the menu over a game**, as during play: the picture that would dim is the game's.
 - **No release is made up during a hold.** In pass mode, the compositor writes the mode again 500 ms after the last HOME event, and never while HOME is held; only a change of focus writes it sooner. A device that goes away releases what it held. A game that comes to the front with no menu over it takes the controllers, whose buttons are released for the shell: the shell forgets a HOME still held then, which would otherwise read as a short press and leave the game.
@@ -30,6 +30,7 @@ The menu used to pause the game and offer to resume it. On a Switch the quick se
 - **The menu on the release of a long press**: the player cannot know that the hold has lasted long enough.
 - **Home on press, the menu 500 ms later over it**: every opening of the menu from a game would leave the game first.
 - **Pausing under the menu**: it cuts the sound the player is setting, interrupts the game for a change of volume, and needs a Resume entry. A player who wants a pause has the game's own, or HOME.
+- **A Home entry in the menu**, for a player who does not know the short press: it does exactly what the button that opened the menu does.
 - **The menu left over the paused game on waking**: with no Resume entry, nothing on it would say how to go on.
 - **HOME on home going back to the suspended game**, as on a Switch: the project owner wants HOME to mean one thing, and A on the focused tile already resumes it.
 
