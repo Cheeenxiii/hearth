@@ -23,7 +23,7 @@ use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, logind};
+use hearth_shell::{audio, backlight, logind, sounds};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -164,6 +164,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         supervisor: commands,
         power,
         volume,
+        sounds: sounds::play().context("cannot start the interface sounds")?,
         brightness,
     };
     let controller = ShellController::create(shell, services);

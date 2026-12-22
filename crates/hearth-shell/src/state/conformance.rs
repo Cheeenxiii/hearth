@@ -527,6 +527,7 @@ impl Element {
                 "row",
                 match section {
                     Section::Display => "Display",
+                    Section::Sound => "Sound",
                     Section::Controllers => "Controllers",
                     Section::System => "System",
                 },
@@ -550,6 +551,7 @@ impl Element {
                     SettingsRow::Surround => "Around the picture",
                     SettingsRow::FillScreen => "Fill the screen",
                     SettingsRow::Screen => "Screen",
+                    SettingsRow::InterfaceSounds => "Interface sounds",
                     SettingsRow::Vibration => "Vibration",
                     SettingsRow::ReducedMotion => "Reduced motion",
                     SettingsRow::About => "About",
@@ -1577,6 +1579,9 @@ impl State {
             // Follow from the world and from `State::asleep`.
             asleep_reports: _,
             now_ms: _,
+            // Leads nowhere.
+            sound: _,
+            move_sound_ms: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
         // The order of the games' last plays, not their times.
@@ -1653,6 +1658,7 @@ impl State {
         let preferences = self.shell.preferences();
         match self.shell.settings_row() {
             Some(SettingsRow::FillScreen) => preferences.picture.fill_screen,
+            Some(SettingsRow::InterfaceSounds) => preferences.interface_sounds,
             Some(SettingsRow::Vibration) => preferences.vibration,
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
             _ => false,

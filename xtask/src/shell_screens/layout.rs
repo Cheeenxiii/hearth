@@ -102,8 +102,8 @@ const CONTENT_TOP: f64 = 132.0;
 const DESCRIPTION_BOTTOM: f64 = 100.0;
 /// The line of body type, that of a description.
 const BODY_LINE: f64 = 42.0;
-/// The sections of Settings: Display, Controllers and System.
-pub const SETTINGS_SECTIONS: usize = 3;
+/// The sections of Settings: Display, Sound, Controllers and System.
+pub const SETTINGS_SECTIONS: usize = 4;
 /// The rows of Display on a console without a second display: Interface
 /// size, Picture, Around the picture and Fill the screen.
 pub const DISPLAY_ROWS: usize = 4;

@@ -21,6 +21,12 @@ SPDX-FileCopyrightText = "Kenney (https://kenney.nl)"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
+path = "crates/hearth-design/assets/uisfx-zen/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Yuki Capital"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
 path = ["image/inputplumber/patches/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "InputPlumber contributors"

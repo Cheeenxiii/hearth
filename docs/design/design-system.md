@@ -239,23 +239,25 @@ Other values in `Tokens`:
 
 ## Sound
 
-Every interface sound is a file of Kenney's [Interface Sounds](assets.md) pack, vendored byte for byte from its WAV distribution (44.1 kHz, 16-bit, peaks at about −1 dBFS), loaded in memory and played with `QSoundEffect` at the gain below; lengths are measured from those files. Each pairing is confirmed by listening when the shell first plays it, and a replacement comes from the same pack.
+Every interface sound is a file of the Zen pack of [UI SFX](assets.md), decoded once to WAV (48 kHz, 16-bit), loaded in memory and played by the shell through one PipeWire stream, its loudest sample at the level below; lengths are measured from those files. Each pairing is confirmed by listening when the shell first plays it, and a replacement comes from the same pack.
 
-| Sound | File | Length | Gain | When |
+| Sound | File | Length | Level | When |
 |---|---|---|---|---|
-| move | `tick_002.wav` | 23 ms | −24 dB | Focus moves; at most one per 50 ms during repeat |
-| boundary | `tick_004.wav` | 55 ms | −22 dB | Edge reached |
-| accept | `select_001.wav` | 62 ms | −18 dB | A on any element |
-| back | `back_001.wav` | 68 ms | −20 dB | B |
-| tab | `click_004.wav` | 22 ms | −22 dB | L1, R1, L2, R2 |
-| toggle | `toggle_004.wav` | 74 ms | −20 dB | Toggle and slider steps |
-| panel open, close | `open_001.wav`, `close_001.wav` | 148 ms | −20 dB | The HOME menu and other panels |
-| launch | `maximize_003.wav` | 212 ms | −16 dB | Launch begins |
-| notice | `pluck_001.wav` | 112 ms | −20 dB | A notice of information or warning appears |
-| error | `error_008.wav` | 139 ms | −18 dB | A notice of failure appears |
-| boot | `confirmation_002.wav` | 562 ms | −14 dB | First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
+| move | `hover.wav` | 122 ms | −24 dB | Focus moves, or left and right change a value; at most one per 50 ms during repeat |
+| boundary | `press.wav` | 155 ms | −22 dB | Edge reached |
+| accept | `select.wav` | 254 ms | −18 dB | A on any element |
+| back | `back.wav` | 269 ms | −20 dB | B |
+| tab | `focus.wav` | 207 ms | −22 dB | L1, R1, L2, R2 |
+| toggle | `toggle-on.wav` | 268 ms | −20 dB | A toggle switches |
+| panel open, close | `open.wav`, `close.wav` | 327 ms, 303 ms | −20 dB | The HOME menu and other panels |
+| launch | `start.wav` | 401 ms | −16 dB | Launch begins |
+| notice | `notification.wav` | 458 ms | −20 dB | A notice of information or warning appears |
+| error | `error.wav` | 481 ms | −18 dB | A notice of failure appears |
+| boot | `complete.wav` | 637 ms | −14 dB | First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
 
 Interface sounds follow the system volume and can be turned off in Settings > Sound. No interface sound plays while a game is in the foreground; the HOME menu's sounds play over the paused game.
+
+An input makes one sound at most: that of a notice, before that of the press. A press that changes nothing is silent, and B at the edge of Home sounds as an edge. B closes the HOME menu with `panel close` and any other layer with `back`. A sound asked for while the same one plays starts it again; different sounds mix. The stream is active only around a sound, so the output can go to sleep, and a sound that no output took within 500 ms is dropped.
 
 ## Accessibility
 

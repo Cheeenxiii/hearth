@@ -29,6 +29,8 @@ pub struct Settings {
 pub struct Preferences {
     pub ui_scale: UiScale,
     pub picture: PictureSettings,
+    /// Whether the interface has sounds.
+    pub interface_sounds: bool,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
     /// Whether the interface fades where it would move.
@@ -40,6 +42,7 @@ impl Default for Preferences {
         Self {
             ui_scale: UiScale::Standard,
             picture: PictureSettings::default(),
+            interface_sounds: true,
             vibration: true,
             reduced_motion: false,
         }
@@ -54,6 +57,7 @@ struct Stored {
     picture: Picture,
     around_the_picture: Surround,
     fill_the_screen: bool,
+    interface_sounds: bool,
     vibration: bool,
     reduced_motion: bool,
     displays: Vec<StoredDisplay>,
@@ -121,6 +125,7 @@ impl Settings {
                 surround: reader.take("around-the-picture", default.picture.surround),
                 fill_screen: reader.take("fill-the-screen", default.picture.fill_screen),
             },
+            interface_sounds: reader.take("interface-sounds", default.interface_sounds),
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
         };
@@ -142,6 +147,7 @@ impl Settings {
         let Preferences {
             ui_scale,
             picture,
+            interface_sounds,
             vibration,
             reduced_motion,
         } = self.preferences;
@@ -150,6 +156,7 @@ impl Settings {
             picture: picture.picture,
             around_the_picture: picture.surround,
             fill_the_screen: picture.fill_screen,
+            interface_sounds,
             vibration,
             reduced_motion,
             displays: self
@@ -212,6 +219,7 @@ mod tests {
                 surround: Surround::Blurred,
                 fill_screen: true,
             },
+            interface_sounds: false,
             vibration: false,
             reduced_motion: true,
         };
@@ -248,6 +256,7 @@ interface-size = "large"
 picture = "a picture of a newer version"
 around-the-picture = "blurred"
 fill-the-screen = true
+interface-sounds = false
 vibration = false
 reduced-motion = true
 
@@ -274,6 +283,7 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
                     surround: Surround::Blurred,
                     fill_screen: true,
                 },
+                interface_sounds: false,
                 vibration: false,
                 reduced_motion: true,
             }

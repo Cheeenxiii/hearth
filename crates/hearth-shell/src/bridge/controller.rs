@@ -94,6 +94,7 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum SettingsSection {
         DisplaySection,
+        SoundSection,
         ControllersSection,
         SystemSection,
     }
@@ -106,6 +107,7 @@ pub mod ffi {
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
+        InterfaceSoundsRow,
         VibrationRow,
         ReducedMotionRow,
         AboutRow,
@@ -277,6 +279,7 @@ pub mod ffi {
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
@@ -374,6 +377,8 @@ pub mod ffi {
         fn surround(self: &ShellController) -> Surround;
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
+        /// Whether the interface has sounds.
+        fn interface_sounds(self: &ShellController) -> bool;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
@@ -471,6 +476,8 @@ pub mod ffi {
         fn surround_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn fill_screen_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn interface_sounds_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]

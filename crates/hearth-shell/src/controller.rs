@@ -31,6 +31,7 @@ use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::settings::UiScale;
+use crate::sounds::SoundSender;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
     DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone,
@@ -51,6 +52,7 @@ pub struct Services {
     pub supervisor: Sender<Command>,
     pub power: Sender<PowerCommand>,
     pub volume: VolumeSender,
+    pub sounds: SoundSender,
     pub brightness: Sender<BrightnessCommand>,
 }
 
@@ -105,6 +107,11 @@ impl ShellController {
         let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
         self.as_mut().publish(&before);
+        if let Some(sound) = self.shell.sound()
+            && self.services.sounds.send(sound).is_err()
+        {
+            error!("nothing plays the interface sounds any more");
+        }
         for effect in effects {
             self.as_mut().run(effect);
         }
@@ -120,7 +127,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 43] = [
+        let changes: [(bool, Notify); 44] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -260,6 +267,10 @@ impl ShellController {
             (
                 before.fill_screen != after.fill_screen,
                 Self::fill_screen_changed,
+            ),
+            (
+                before.interface_sounds != after.interface_sounds,
+                Self::interface_sounds_changed,
             ),
             (before.vibration != after.vibration, Self::vibration_changed),
             (
@@ -699,6 +710,10 @@ impl ShellController {
         self.view.fill_screen
     }
 
+    pub(crate) fn interface_sounds(&self) -> bool {
+        self.view.interface_sounds
+    }
+
     pub(crate) fn vibration(&self) -> bool {
         self.view.vibration
     }
@@ -804,6 +819,7 @@ struct View {
     picture: ffi::Picture,
     surround: ffi::Surround,
     fill_screen: bool,
+    interface_sounds: bool,
     vibration: bool,
     reduced_motion: bool,
 }
@@ -943,6 +959,7 @@ impl View {
             picture: picture(preferences.picture.picture),
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
+            interface_sounds: preferences.interface_sounds,
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
             settings_rows: settings_rows.into_iter().map(settings_row).collect(),
@@ -1048,6 +1065,7 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
 fn settings_section(section: Section) -> ffi::SettingsSection {
     match section {
         Section::Display => ffi::SettingsSection::DisplaySection,
+        Section::Sound => ffi::SettingsSection::SoundSection,
         Section::Controllers => ffi::SettingsSection::ControllersSection,
         Section::System => ffi::SettingsSection::SystemSection,
     }
@@ -1060,6 +1078,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
+        SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,

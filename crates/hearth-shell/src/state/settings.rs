@@ -13,12 +13,13 @@ use crate::settings::{Preferences, UiScale};
 pub enum Section {
     #[default]
     Display,
+    Sound,
     Controllers,
     System,
 }
 
 impl Section {
-    pub const ALL: [Self; 3] = [Self::Display, Self::Controllers, Self::System];
+    pub const ALL: [Self; 4] = [Self::Display, Self::Sound, Self::Controllers, Self::System];
 
     /// Its rows; Screen among them while there is a `screen_choice`.
     pub(super) fn rows(self, screen_choice: bool) -> Vec<SettingsRow> {
@@ -39,6 +40,7 @@ pub enum SettingsRow {
     FillScreen,
     /// Which screens are on; shows while there is a choice.
     Screen,
+    InterfaceSounds,
     Vibration,
     ReducedMotion,
     About,
@@ -62,12 +64,13 @@ pub enum Page {
 }
 
 impl SettingsRow {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::InterfaceSize,
         Self::Picture,
         Self::Surround,
         Self::FillScreen,
         Self::Screen,
+        Self::InterfaceSounds,
         Self::Vibration,
         Self::ReducedMotion,
         Self::About,
@@ -80,6 +83,7 @@ impl SettingsRow {
             | Self::Surround
             | Self::FillScreen
             | Self::Screen => Section::Display,
+            Self::InterfaceSounds => Section::Sound,
             Self::Vibration => Section::Controllers,
             Self::ReducedMotion | Self::About => Section::System,
         }
@@ -88,7 +92,9 @@ impl SettingsRow {
     pub fn kind(self) -> RowKind {
         match self {
             Self::InterfaceSize | Self::Picture | Self::Surround | Self::Screen => RowKind::Value,
-            Self::FillScreen | Self::Vibration | Self::ReducedMotion => RowKind::Toggle,
+            Self::FillScreen | Self::InterfaceSounds | Self::Vibration | Self::ReducedMotion => {
+                RowKind::Toggle
+            }
             Self::About => RowKind::Page(Page::About),
         }
     }
@@ -115,6 +121,7 @@ impl Preferences {
                 forward,
             ),
             SettingsRow::FillScreen => self.picture.fill_screen = !self.picture.fill_screen,
+            SettingsRow::InterfaceSounds => self.interface_sounds = !self.interface_sounds,
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
             SettingsRow::Screen | SettingsRow::About => {}
@@ -232,7 +239,7 @@ mod tests {
         assert!(!screen.move_row(Direction::Up, false));
         assert!(screen.move_row(Direction::Down, false));
         assert!(screen.move_section(Direction::Down));
-        assert_eq!(screen.row(false), Some(SettingsRow::Vibration));
+        assert_eq!(screen.row(false), Some(SettingsRow::InterfaceSounds));
         assert!(screen.move_section(Direction::Up));
         assert_eq!(screen.row(false), Some(SettingsRow::Picture));
         assert!(!screen.move_section(Direction::Up));

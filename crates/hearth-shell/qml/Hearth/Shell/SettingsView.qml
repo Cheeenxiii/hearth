@@ -54,6 +54,8 @@ Item {
         switch (section) {
         case Shell.DisplaySection:
             return "monitor";
+        case Shell.SoundSection:
+            return "speaker-high";
         case Shell.ControllersSection:
             return "game-controller";
         default:
@@ -65,6 +67,8 @@ Item {
         switch (section) {
         case Shell.DisplaySection:
             return qsTr("Display");
+        case Shell.SoundSection:
+            return qsTr("Sound");
         case Shell.ControllersSection:
             return qsTr("Controllers");
         default:
@@ -84,6 +88,8 @@ Item {
             return qsTr("Fill the screen");
         case Shell.DisplayModeRow:
             return qsTr("Screen");
+        case Shell.InterfaceSoundsRow:
+            return qsTr("Interface sounds");
         case Shell.VibrationRow:
             return qsTr("Vibration");
         case Shell.ReducedMotionRow:
@@ -107,6 +113,8 @@ Item {
             return qsTr("Stretches the picture to the whole screen.");
         case Shell.DisplayModeRow:
             return qsTr("Chooses which screens are on while an external display is connected.");
+        case Shell.InterfaceSoundsRow:
+            return qsTr("Sounds when you move and choose in menus. Games are not affected.");
         case Shell.VibrationRow:
             return qsTr("Lets games make controllers vibrate.");
         case Shell.ReducedMotionRow:
@@ -148,13 +156,15 @@ Item {
     }
 
     function toggles(row) {
-        return row === Shell.FillScreenRow || row === Shell.VibrationRow || row === Shell.ReducedMotionRow;
+        return row === Shell.FillScreenRow || row === Shell.InterfaceSoundsRow || row === Shell.VibrationRow || row === Shell.ReducedMotionRow;
     }
 
     function isOn(row) {
         switch (row) {
         case Shell.FillScreenRow:
             return shell.fillScreen;
+        case Shell.InterfaceSoundsRow:
+            return shell.interfaceSounds;
         case Shell.VibrationRow:
             return shell.vibration;
         case Shell.ReducedMotionRow:

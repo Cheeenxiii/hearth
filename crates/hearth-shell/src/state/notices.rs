@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 
+use hearth_design::sounds::Sound;
 use hearth_games::Exit;
 
 use super::displays::DisplayName;
@@ -26,6 +27,14 @@ impl Class {
         match self {
             Self::Failure => FAILURE_MS,
             Self::Info => INFO_MS,
+        }
+    }
+
+    /// What a notice sounds like when it appears.
+    pub(super) fn sound(self) -> Sound {
+        match self {
+            Self::Failure => Sound::Error,
+            Self::Info => Sound::Notice,
         }
     }
 }
@@ -187,26 +196,31 @@ impl Notices {
         self.shown.clear();
     }
 
-    /// Shows waiting notices, oldest first, while there is room.
-    pub fn show_waiting(&mut self, now_ms: u64) {
+    /// Shows waiting notices, oldest first, while there is room. Returns the
+    /// most serious class among those that appear.
+    pub fn show_waiting(&mut self, now_ms: u64) -> Option<Class> {
         self.waiting.retain(|waiting| match waiting.kind.class() {
             Class::Failure => true,
             Class::Info => now_ms < waiting.since_ms + INFO_MS,
         });
+        let mut appeared = None;
         while !self.waiting.is_empty() && self.make_room() {
             let Some(Waiting { kind, subject, .. }) = self.waiting.pop_front() else {
-                return;
+                break;
             };
+            let class = kind.class();
+            appeared = Some(appeared.map_or(class, |other: Class| other.min(class)));
             self.shown.insert(
                 0,
                 Notice {
-                    expires_ms: now_ms + kind.class().duration_ms(),
+                    expires_ms: now_ms + class.duration_ms(),
                     kind,
                     subject,
                 },
             );
             self.stack();
         }
+        appeared
     }
 
     /// Whether one more notice can show, once the oldest info notice has

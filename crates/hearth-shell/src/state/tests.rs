@@ -3376,8 +3376,7 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
     assert_eq!(console.shell.home().recent_focus, 1, "the row keeps it");
 
     console.open_settings();
-    console.press(Action::Down);
-    console.press(Action::Down);
+    console.presses(Action::Down, 3);
     console.press(Action::Right);
     assert_eq!(console.place(), (Section::System, Place::Rows));
     console.focus_setting(SettingsRow::About);
@@ -3482,5 +3481,206 @@ fn the_screen_setting_applies_once_it_rests() -> TestResult {
         console.wait(displays::REST_MS),
         [configure(2, &[PANEL], PANEL)]
     );
+    Ok(())
+}
+
+impl Console {
+    /// The sound of a press and its release.
+    fn sound(&mut self, action: Action) -> Option<Sound> {
+        self.input(Input::Pressed(action));
+        let pressed = self.shell.sound();
+        self.input(Input::Released(action));
+        pressed.or(self.shell.sound())
+    }
+
+    fn hears(&mut self, sounds: &[(Action, Option<Sound>)]) {
+        for (step, (action, sound)) in sounds.iter().enumerate() {
+            assert_eq!(self.sound(*action), *sound, "step {step}, {action:?}");
+        }
+    }
+}
+
+#[test]
+fn each_press_on_home_and_in_the_menus_has_its_sound() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.input(Input::Volume(Some(Volume {
+        percent: 95,
+        muted: false,
+    })));
+    console.hears(&[
+        (Action::Left, Some(Sound::Boundary)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Back, Some(Sound::Boundary)),
+        (Action::Guide, Some(Sound::PanelOpen)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Accept, None),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::PanelOpen)),
+        (Action::Back, Some(Sound::Back)),
+        (Action::Back, Some(Sound::PanelClose)),
+        (Action::Quick, Some(Sound::PanelOpen)),
+        (Action::Guide, Some(Sound::PanelClose)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Accept, None),
+    ]);
+    Ok(())
+}
+
+#[test]
+fn each_press_in_settings_has_its_sound() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.hears(&[
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Left, Some(Sound::Boundary)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Accept, None),
+        (Action::Left, Some(Sound::Move)),
+        (Action::Back, Some(Sound::Back)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Left, Some(Sound::Move)),
+        (Action::Back, Some(Sound::Back)),
+    ]);
+    Ok(())
+}
+
+#[test]
+fn interface_sounds_can_be_turned_off() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_settings();
+    console.press(Action::Down);
+    console.press(Action::Right);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::InterfaceSounds)
+    );
+    console.hears(&[
+        (Action::Accept, None),
+        (Action::Up, None),
+        (Action::Back, None),
+        (Action::Accept, None),
+        (Action::Accept, Some(Sound::Toggle)),
+    ]);
+    Ok(())
+}
+
+#[test]
+fn a_launch_has_its_sound_and_a_game_in_front_none() -> TestResult {
+    let mut console = Console::new(3)?;
+    assert_eq!(console.sound(Action::Accept), Some(Sound::Launch));
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.input(Input::GameMapped(UNIT.into()));
+    console.input(Input::Foreground(Some(UNIT.into())));
+    assert_eq!(*console.screen(), Screen::Playing);
+    console.hears(&[
+        (Action::Accept, None),
+        (Action::Down, None),
+        (Action::Guide, Some(Sound::PanelOpen)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Up, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+    ]);
+    assert_eq!(*console.screen(), Screen::Playing);
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert_eq!(console.shell.notices().len(), 1);
+    assert_eq!(console.shell.sound(), None, "a notice during play");
+    Ok(())
+}
+
+#[test]
+fn home_pressed_early_in_a_launch_sounds_when_the_menu_opens() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.press(Action::Accept);
+    assert_eq!(console.sound(Action::Guide), None);
+    console.now += SPINNER_AFTER_MS;
+    console.input(Input::Tick);
+    assert_eq!(console.shell.sound(), Some(Sound::PanelOpen));
+    assert_eq!(console.sound(Action::Back), Some(Sound::PanelClose));
+    assert_eq!(console.sound(Action::Back), Some(Sound::Back), "cancelled");
+    Ok(())
+}
+
+#[test]
+fn a_notice_sounds_when_it_appears_and_not_when_it_changes() -> TestResult {
+    let mut console = Console::new(3)?;
+    let refused = |request| Input::RequestRefused(request);
+    console.input(refused(PowerRequest::Sleep));
+    assert_eq!(console.shell.sound(), Some(Sound::Error));
+    console.input(refused(PowerRequest::Restart));
+    assert_eq!(console.shell.sound(), None, "it replaces the first");
+
+    let mut console = handheld(3)?;
+    console.connect_television();
+    console.configured(1, &[TELEVISION], TELEVISION);
+    assert_eq!(console.shell.sound(), Some(Sound::Notice));
+    Ok(())
+}
+
+#[test]
+fn sleep_and_wake_are_silent() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.shell.sound(), None);
+    console.input(Input::Woke);
+    assert_eq!(console.shell.sound(), None);
+    assert_eq!(
+        console.sound(Action::Accept),
+        None,
+        "the press that woke it"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_ticks_at_most_every_50_ms_and_not_at_the_edge() -> TestResult {
+    let mut console = Console::new(100)?;
+    console.open_library();
+    console.input(Input::Pressed(Action::Down));
+    let mut ticks = vec![console.now];
+    let mut last = console.shell.sound();
+    while let Some(at) = console.shell.next_deadline_ms() {
+        console.now = at;
+        console.input(Input::Tick);
+        last = console.shell.sound();
+        if last.is_some() {
+            assert_eq!(last, Some(Sound::Move));
+            ticks.push(at);
+        }
+    }
+    assert_eq!(last, None, "the edge, still held");
+    assert!(ticks.len() > 5);
+    assert!(ticks.windows(2).all(|pair| pair[1] - pair[0] >= 50));
+    Ok(())
+}
+
+#[test]
+fn a_deferred_home_is_silent_until_its_own_game_shows() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.press(Action::Accept);
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.wait(SPINNER_AFTER_MS);
+    console.press(Action::Back);
+    console.press(Action::Right);
+    assert_eq!(console.sound(Action::Accept), Some(Sound::Launch));
+    assert_eq!(console.sound(Action::Guide), None);
+    console.input(Input::GameMapped(UNIT.into()));
+    assert_eq!(console.shell.sound(), None, "the cancelled game maps");
+
+    console.end(Exit::Normal);
+    console.input(Input::GameStarted {
+        instance: OTHER_UNIT.into(),
+    });
+    console.input(Input::GameMapped(OTHER_UNIT.into()));
+    assert_eq!(console.screen(), &menu_over_game());
+    assert_eq!(console.shell.sound(), Some(Sound::PanelOpen));
     Ok(())
 }
