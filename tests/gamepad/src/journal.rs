@@ -42,10 +42,9 @@ pub struct Journal {
 }
 
 impl Journal {
-    /// Reads the journal of every boot (`--merge`: `--follow` alone implies `--boot`) and keeps
-    /// this one here. journald counts an entry in its file before it links it to its fields, and
-    /// a journalctl with a filter that wakes between the two takes the entry for read: it shows
-    /// it only once another one is logged. Without a filter it needs no such link.
+    /// Reads every boot (`--merge`; `--follow` alone implies `--boot`) and keeps this one here.
+    /// journald counts an entry in its file before it links it to its fields: a journalctl with a
+    /// filter that wakes in between finds nothing, and skips the file until its next entry.
     pub fn follow() -> Result<Self> {
         let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")
             .context("reading the identifier of the boot")?
