@@ -15,7 +15,7 @@ Template T8 ([templates.md](templates.md#templates)). A screen opens it with a r
 | Part of the request | Meaning |
 |---|---|
 | Title | What is asked: "Name", "Password". In the status bar's title place |
-| Message | Optional, one line above the field: "Wrong password" |
+| Message | Optional, one line above the field: "Wrong password". Built with the first screen that needs it |
 | Starting text | The caret starts at its end |
 | Kind | Name: the first letter is a capital, spaces at both ends are dropped. Text: taken as typed. Password: as typed, and hidden |
 | Length | The least, in characters, and the most, in characters or in bytes of UTF-8 |

@@ -106,6 +106,20 @@ pub enum Input {
     Tick,
 }
 
+impl Input {
+    /// Whether the player acts, rather than lets go or time passes.
+    pub(super) fn is_press(self) -> bool {
+        match self {
+            Self::Pressed(_) | Self::PlaceCaret(_) | Self::Typed(_) | Self::Done | Self::Cancel => {
+                true
+            }
+            Self::Touch { phase, .. } => phase == Phase::Down,
+            Self::Edit { pressed, .. } => pressed,
+            Self::Released(_) | Self::ReleaseAll | Self::Tick => false,
+        }
+    }
+}
+
 /// The key that a button presses, wherever the focus is.
 fn key_of(action: Action) -> Option<Key> {
     match action {

@@ -63,9 +63,9 @@ Rectangle {
             spacing: root.metrics.space2
 
             KeyGlyph {
-                visible: root.showsGlyph && text !== ""
+                visible: root.showsGlyph && name !== ""
                 anchors.verticalCenter: parent.verticalCenter
-                metrics: root.metrics
+                size: root.metrics.iconRow
                 kind: root.kind
                 buttonLabels: root.buttonLabels
                 color: root.glyphTint

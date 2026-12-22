@@ -22,6 +22,7 @@ mod conformance;
 mod controllers;
 mod displays;
 mod home;
+mod idle;
 mod levels;
 mod notices;
 mod settings;
@@ -37,6 +38,8 @@ use hearth_games::Exit;
 use crate::library::Library;
 use crate::settings::{Preferences, Settings};
 use displays::{DisplayEffect, Displays};
+use idle::Idle;
+use settings::Conditions;
 use text_entry::{Reply, Request, TextEntry};
 
 pub use controllers::{ControllerEvent, Controllers};
@@ -44,6 +47,7 @@ pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
+pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use levels::Volume;
 pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
@@ -152,7 +156,8 @@ pub enum Input {
         pressed: bool,
     },
     /// The time given to [`Shell::handle`] has come; drives key repeat,
-    /// the launch spinner, the waits for a game that ends and notice expiry.
+    /// the launch spinner, the waits for a game that ends, notice expiry and
+    /// the idle timers.
     Tick,
     /// The number of columns the view gives the library grid.
     LibraryColumns(usize),
@@ -288,6 +293,8 @@ pub enum Effect {
         enabled: Vec<u32>,
         primary: u32,
     },
+    /// `hearth_shell_v1.set_output_level`, on the output of a display.
+    LightDisplay(LightChange),
     /// [`Shell::settings`] changed: they are stored, and the open game takes
     /// those of games.
     StoreSettings,
@@ -706,6 +713,7 @@ pub struct Shell {
     /// The power key acts on a release that follows its press.
     power_pressed: bool,
     sleep: Sleep,
+    idle: Idle,
     /// The game reports that arrived while asleep, in order.
     asleep_reports: Vec<Input>,
     now_ms: u64,
@@ -745,6 +753,7 @@ impl Shell {
             guide_pressed: false,
             power_pressed: false,
             sleep: Sleep::Awake,
+            idle: Idle::default(),
             asleep_reports: Vec::new(),
             now_ms: 0,
         }
@@ -827,13 +836,20 @@ impl Shell {
 
     /// The rows of the Settings section shown.
     pub fn settings_rows(&self) -> Vec<SettingsRow> {
-        self.settings_screen.rows(self.displays.mode().is_some())
+        self.settings_screen.rows(self.conditions())
     }
 
     /// The row of the Settings section shown that has the focus, or takes it
     /// when the focus enters the rows.
     pub fn settings_row(&self) -> Option<SettingsRow> {
-        self.settings_screen.row(self.displays.mode().is_some())
+        self.settings_screen.row(self.conditions())
+    }
+
+    fn conditions(&self) -> Conditions {
+        Conditions {
+            screen_choice: self.displays.mode().is_some(),
+            can_sleep: self.sleep_available,
+        }
     }
 
     pub fn preferences(&self) -> &Preferences {
@@ -1074,6 +1090,9 @@ impl Shell {
             self.asked_text
                 .as_ref()
                 .and_then(|asked| asked.entry.next_deadline_ms()),
+            self.idle
+                .next_deadline_ms(&self.preferences, self.sleep_available)
+                .filter(|_| self.sleep != Sleep::Asleep),
         ]
         .into_iter()
         .flatten()
@@ -1148,10 +1167,26 @@ impl Shell {
         // shows again.
         let settings_in_front = self.screen == Screen::Settings && self.power_menu.is_none();
         if settings_in_front && self.sleep != Sleep::Asleep {
-            self.settings_screen
-                .settle_row(self.displays.mode().is_some());
+            self.settings_screen.settle_row(self.conditions());
         }
+        if self.can_idle() {
+            self.idle.run(self.now_ms);
+        } else {
+            self.idle.stop();
+        }
+        let lights = self.idle.light_displays(self.displays.enabled());
+        effects.extend(lights.into_iter().map(Effect::LightDisplay));
         effects
+    }
+
+    /// Whether the idle timers run: not while a game is in front or starting,
+    /// nor once the console shuts down.
+    fn can_idle(&self) -> bool {
+        match self.screen {
+            Screen::Home { .. } | Screen::Settings => true,
+            Screen::HomeMenu { over, .. } => !matches!(over, MenuOver::Launching { .. }),
+            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => false,
+        }
     }
 
     /// Whether the HOME menu or the power menu is open.
@@ -1171,8 +1206,7 @@ impl Shell {
         match input {
             Input::Pressed(action) => self.pressed(action),
             Input::Released(action) => self.released(action),
-            Input::Typing(_) if self.swallowed() || !self.is_typing() => Vec::new(),
-            Input::Typing(input) => self.type_text(input),
+            Input::Typing(input) => self.typed(input),
             Input::PowerKey { pressed } => self.power_key(pressed),
             Input::Tick => self.tick(),
             Input::LibraryColumns(columns) => {
@@ -1296,7 +1330,7 @@ impl Shell {
     }
 
     fn pressed(&mut self, action: Action) -> Vec<Effect> {
-        if self.swallowed() {
+        if self.swallowed() || self.idle.activity(self.now_ms) {
             return Vec::new();
         }
         match action {
@@ -1333,6 +1367,9 @@ impl Shell {
         if self.swallowed() {
             return Vec::new();
         }
+        if self.idle.activity(self.now_ms) {
+            self.guide_pressed = false;
+        }
         if action == Action::Guide {
             return if std::mem::take(&mut self.guide_pressed) {
                 self.act(Act::Home, false)
@@ -1350,6 +1387,18 @@ impl Shell {
             return self.type_text(text_entry::Input::Released(action));
         }
         Vec::new()
+    }
+
+    /// Text entry's own input: a finger on the keyboard, a key of a
+    /// connected one.
+    fn typed(&mut self, input: text_entry::Input) -> Vec<Effect> {
+        if self.swallowed()
+            || input.is_press() && self.idle.activity(self.now_ms)
+            || !self.is_typing()
+        {
+            return Vec::new();
+        }
+        self.type_text(input)
     }
 
     fn accepts(&self) -> Accepts {
@@ -1410,9 +1459,9 @@ impl Shell {
     }
 
     /// A short press asks for sleep, or opens the power menu where the
-    /// console cannot sleep. A long press is logind's: it powers
-    /// off before the key is released, and the sleep asked for then is
-    /// refused as already under way.
+    /// console cannot sleep; it does not light a console left alone by
+    /// itself. A long press is logind's: it powers off before the key is
+    /// released, and the sleep asked for then is refused as already under way.
     fn power_key(&mut self, pressed: bool) -> Vec<Effect> {
         if self.swallowed() {
             return Vec::new();
@@ -1450,6 +1499,7 @@ impl Shell {
     }
 
     fn open_power_menu(&mut self) {
+        self.idle.activity(self.now_ms);
         self.power_menu = self.power_rows().first().copied();
     }
 
@@ -1519,6 +1569,7 @@ impl Shell {
         };
         self.release_all();
         self.sleep = Sleep::Asleep;
+        self.idle.sleep();
         self.notices.withdraw();
         effects.extend(self.display_changed(DisplayEvent::GoingToSleep));
         self.release_due = true;
@@ -1610,6 +1661,7 @@ impl Shell {
             swallow_until_ms: self.now_ms + WAKE_SWALLOW_MS,
         };
         self.release_due = false;
+        self.idle.activity(self.now_ms);
         self.notices.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
@@ -1653,6 +1705,13 @@ impl Shell {
         effects.extend(self.display_effects(applied));
         effects.extend(self.repeat());
         effects.extend(self.type_text(text_entry::Input::Tick));
+        if self.sleep != Sleep::Asleep
+            && self
+                .idle
+                .tick(self.now_ms, &self.preferences, self.sleep_available)
+        {
+            effects.push(Effect::Request(PowerRequest::Sleep));
+        }
         effects
     }
 
@@ -1853,8 +1912,8 @@ impl Shell {
         let row = self.settings_row();
         match (action, row.map(SettingsRow::kind)) {
             (Act::Move(direction @ (Direction::Up | Direction::Down)), _) => {
-                let screen_choice = self.displays.mode().is_some();
-                if self.settings_screen.move_row(direction, screen_choice) {
+                let conditions = self.conditions();
+                if self.settings_screen.move_row(direction, conditions) {
                     Vec::new()
                 } else {
                     self.boundary(Some(direction), repeat)
