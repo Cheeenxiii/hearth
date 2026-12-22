@@ -312,8 +312,17 @@ impl Hearth {
         if !self.toplevels[index].is_windowed_game() {
             return None;
         }
-        self.owners(index)
-            .find(|&owner| self.toplevels[owner].mapped && self.dialog_of(owner).is_none())
+        let mut main = None;
+        for owner in self.owners(index) {
+            let toplevel = &self.toplevels[owner];
+            if toplevel.mapped {
+                main = Some(owner);
+                if !toplevel.is_windowed_game() {
+                    break;
+                }
+            }
+        }
+        main
     }
 
     /// How the picture of toplevel `index` is drawn in `place`.
@@ -338,8 +347,8 @@ impl Hearth {
         Some(in_picture + toplevel.window.geometry().loc.to_f64())
     }
 
-    /// What toplevel `index` covers of its `place`: a dialog its picture, any
-    /// other all of it, as nothing under it is seen beside its picture.
+    /// What toplevel `index` covers of its `place`: a dialog the picture of
+    /// its window, any other all of it, as a game is on black.
     fn covered(&self, index: usize, place: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
         if self.dialog_of(index).is_none() {
             return place;
