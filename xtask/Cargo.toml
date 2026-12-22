@@ -10,12 +10,13 @@ publish.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 clap.workspace = true
-goblin = { version = "0.10", default-features = false, features = ["std", "elf32", "elf64", "endian_fd"] }
+goblin = { version = "0.10", default-features = false, features = ["std", "elf32", "elf64", "endian_fd", "pe32", "pe64"] }
 hearth-games = { path = "../crates/hearth-games" }
 hearth-library = { path = "../crates/hearth-library" }
 hearth-test-inputplumber = { path = "../crates/hearth-test-inputplumber" }
 hearth-test-localed = { path = "../crates/hearth-test-localed" }
 hearth-test-save = { path = "../crates/hearth-test-save" }
+memchr = "2.8"
 png = "0.18"
 roxmltree = "0.21"
 serde.workspace = true

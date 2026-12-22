@@ -9,7 +9,7 @@ runs:
         packages: >-
           dosfstools mtools
           qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
-          qemu-img edk2-ovmf
+          qemu-img edk2-ovmf virt-firmware
 
     - uses: actions/download-artifact@v4
       with:

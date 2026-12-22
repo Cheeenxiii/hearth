@@ -142,7 +142,7 @@ jobs:
           packages: >-
             rustup gcc arm-none-eabi-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
             qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
-            qemu-img edk2-ovmf
+            qemu-img edk2-ovmf virt-firmware
 
       # Caches are saved on main only, where every branch finds them: those of
       # the branches would evict them.
@@ -213,7 +213,7 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: |
           tar --create --sparse --file=out/vm-inputs.tar.zst --use-compress-program='zstd -T0' \
-            out/image/prod/hearth.raw out/update out/payload target/debug/xtask
+            out/image/prod/hearth.raw out/boot-key/certificate.pem out/update out/payload target/debug/xtask
 
       - name: Upload the inputs of the VM jobs
         id: vm-inputs
@@ -328,6 +328,14 @@ jobs:
         # Each boot waits 90 s for the refused partition before it restarts the machine.
         run: target/debug/xtask vm --twin tv-1080p --scenario damaged-system --label damaged-system --timeout 360
 
+      - name: The firmware refuses an altered kernel image
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario altered-kernel --label altered-kernel
+
+      - name: The firmware refuses the kernel without its image
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario extracted-kernel --label extracted-kernel
+
       - name: InputPlumber hands a USB gamepad to the compositor
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
@@ -417,13 +425,16 @@ jobs:
 
       - name: Compress image
         run: |
-          tar --extract --file=vm-inputs.tar.zst out/image/prod/hearth.raw
+          tar --extract --file=vm-inputs.tar.zst out/image/prod/hearth.raw out/boot-key/certificate.pem
           zstd -T0 -10 out/image/prod/hearth.raw -o hearth.raw.zst
+          mv out/boot-key/certificate.pem .
 
       - uses: actions/upload-artifact@v4
         with:
           name: hearth-image
-          path: hearth.raw.zst
+          path: |
+            hearth.raw.zst
+            certificate.pem
           compression-level: 0
           retention-days: 7
 

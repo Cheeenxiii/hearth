@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
+use goblin::pe::PE;
 use serde::Serialize;
 use serde_json::json;
 
@@ -34,7 +35,7 @@ use self::scenario::{Boot, CompositorRun, CoreDump, Machine, Observations, Scena
 use self::sound::Sound;
 use self::twin::{TWINS_DIR, Twin};
 use crate::disk::{self, BOOT_PARTITION, SYSTEM_PARTITION};
-use crate::{installer, recreate_dir, repo_root, run_command, spawn_error};
+use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -78,6 +79,10 @@ pub struct Args {
     /// Disk image to boot [default: out/image/prod/hearth.raw]
     #[arg(long, value_name = "PATH")]
     image: Option<PathBuf>,
+    /// Certificate of the key that signed the image, the only one the machine trusts
+    /// [default: out/boot-key/certificate.pem]
+    #[arg(long, value_name = "PATH")]
+    certificate: Option<PathBuf>,
     /// Hardware twin to boot as, from tests/twins/<NAME>.toml.
     #[arg(long, value_name = "NAME", conflicts_with = "outputs")]
     twin: Option<String>,
@@ -202,9 +207,9 @@ impl ResultsDir {
         self.0.join("usb-drive.img")
     }
 
-    /// What the internal disk holds before the install scenario.
-    fn used_disk(&self) -> PathBuf {
-        self.0.join("used-disk.img")
+    /// What the internal disk holds at first, when it is not the image as built.
+    fn changed_image(&self) -> PathBuf {
+        self.0.join("changed-image.raw")
     }
 
     /// Picture of `output` at the end of the scenario, or of the screen `name` during it.
@@ -314,6 +319,7 @@ struct Plan<'a> {
     machine: Machine<'a>,
     timeout: Duration,
     qmp_socket: PathBuf,
+    serial_log: PathBuf,
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -425,14 +431,28 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let timeout = Duration::from_secs(args.timeout.unwrap_or(default_timeout));
 
     let firmware = Firmware::find()?;
-    fs::copy(&firmware.vars, results.vars())
-        .with_context(|| format!("failed to copy {}", firmware.vars.display()))?;
-    let used_disk = results.used_disk();
-    let disk_content = if args.scenario == Scenario::Install {
-        make_used_disk(&image, &used_disk)?;
-        &used_disk
-    } else {
-        &image
+    let certificate = args
+        .certificate
+        .clone()
+        .unwrap_or_else(|| boot_key::certificate(&root));
+    if !certificate.is_file() {
+        bail!(
+            "{} not found; it comes with the image",
+            certificate.display()
+        );
+    }
+    firmware.trust(&certificate, &results.vars())?;
+    let changed_image = results.changed_image();
+    let disk_content = match args.scenario {
+        Scenario::Install => {
+            make_used_disk(&image, &changed_image)?;
+            &changed_image
+        }
+        Scenario::ExtractedKernel => {
+            extract_kernel(&image, &changed_image)?;
+            &changed_image
+        }
+        _ => &image,
     };
     run_command(
         Command::new("qemu-img")
@@ -443,6 +463,9 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     )?;
     if args.scenario == Scenario::DamagedSystem {
         damage_system(&image, &results.disk())?;
+    }
+    if args.scenario == Scenario::AlteredKernel {
+        alter_kernel(&image, &results.disk())?;
     }
     let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
     match &usb_drive {
@@ -514,6 +537,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             machine,
             timeout,
             qmp_socket: results.qmp_socket(),
+            serial_log: results.serial_log(),
         },
         &mut power_cuts,
         |name| {
@@ -529,8 +553,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     // QMP serves one connection at a time, and an armed cut holds it.
     let power_cuts = power_cuts.into_done();
 
-    // A guest whose boots end before the session restarts until it is stopped; there is
-    // nothing to show or power off.
+    // Without a session there is nothing to show or power off.
     let powered_off = if args.scenario.ends_before_session() {
         vm.kill();
         false
@@ -671,13 +694,19 @@ fn watch(
             {
                 return Ok((no_power_cut(&err), observations));
             }
-            match scenario::evaluate(plan.scenario, plan.machine, &observations) {
-                Verdict::Passed => {
-                    settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
-                }
-                Verdict::Pending => settled_at = None,
-                failed @ Verdict::Failed(_) => return Ok((failed, observations)),
+        }
+        // The journal says nothing of a kernel that never started.
+        if plan.scenario.is_refused() {
+            let console = fs::read(&plan.serial_log).unwrap_or_default();
+            observations.kernel_refused =
+                scenario::refuses_kernel(&String::from_utf8_lossy(&console));
+        }
+        match scenario::evaluate(plan.scenario, plan.machine, &observations) {
+            Verdict::Passed => {
+                settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
             }
+            Verdict::Pending => settled_at = None,
+            failed @ Verdict::Failed(_) => return Ok((failed, observations)),
         }
     }
 }
@@ -928,18 +957,55 @@ fn damage_system(image: &Path, disk: &Path) -> Result<()> {
     )
 }
 
+/// Changes, in the overlay `disk` of `image`, one digit of the kernel command line inside the
+/// kernel image: without a signature the system would start as usual.
+fn alter_kernel(image: &Path, disk: &Path) -> Result<()> {
+    const OPTION: &[u8] = b" loglevel=3";
+    let start = disk::partition_offset(image, BOOT_PARTITION)?;
+    let digit = disk::find(image, start, OPTION)? + OPTION.len() as u64 - 1;
+    run_command(
+        Command::new("qemu-io")
+            .args(["-f", "qcow2", "-c"])
+            .arg(format!("write -P {} {digit} 1", b'4'))
+            .arg(disk)
+            .stdout(Stdio::null()),
+    )
+}
+
+/// Makes the file `disk` a copy of `image` that starts the kernel inside the kernel image
+/// on its own.
+fn extract_kernel(image: &Path, disk: &Path) -> Result<()> {
+    fs::copy(image, disk)
+        .with_context(|| format!("failed to copy {} to {}", image.display(), disk.display()))?;
+    let boot = disk::BootPartition::open(disk)?;
+    let kernel_image = boot.read("EFI/Linux/hearth_*.efi")?;
+    let pe = PE::parse(&kernel_image).context("the kernel image is not a PE file")?;
+    let kernel = pe
+        .sections
+        .iter()
+        .find(|section| section.name().is_ok_and(|name| name == ".linux"))
+        .and_then(|section| {
+            let start = section.pointer_to_raw_data as usize;
+            kernel_image.get(start..start + section.virtual_size as usize)
+        })
+        .context("the kernel image holds no kernel")?;
+    boot.write("vmlinuz", kernel)?;
+    boot.remove_dir("loader")?;
+    boot.make_dir("loader")?;
+    boot.make_dir("loader/entries")?;
+    boot.write(
+        "loader/entries/extracted.conf",
+        b"linux /vmlinuz\noptions console=ttyS0\n",
+    )?;
+    boot.write("loader/loader.conf", b"timeout 0\ndefault extracted.conf\n")
+}
+
 /// Makes the file `disk` a copy of `image`, with every partition identifier, but without its
 /// boot files, so that the firmware goes on to the USB drive.
 fn make_used_disk(image: &Path, disk: &Path) -> Result<()> {
     fs::copy(image, disk)
         .with_context(|| format!("failed to copy {} to {}", image.display(), disk.display()))?;
-    let boot_partition = disk::partition_offset(disk, BOOT_PARTITION)?;
-    run_command(
-        Command::new("mdeltree")
-            .arg("-i")
-            .arg(format!("{}@@{boot_partition}", disk.display()))
-            .arg("::/EFI"),
-    )
+    disk::BootPartition::open(disk)?.remove_dir("EFI")
 }
 
 /// Prints the last lines of the guest's serial console to stderr.

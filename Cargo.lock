@@ -3411,6 +3411,7 @@ dependencies = [
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-save",
+ "memchr",
  "png",
  "roxmltree",
  "serde",
