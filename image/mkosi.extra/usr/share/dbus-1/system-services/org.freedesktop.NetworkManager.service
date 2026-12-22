@@ -1,0 +1,6 @@
+# The shell starts NetworkManager when it asks for it on the bus (ADR 0036).
+[D-BUS Service]
+Name=org.freedesktop.NetworkManager
+Exec=/bin/false
+User=root
+SystemdService=NetworkManager.service

@@ -126,11 +126,7 @@ impl Preferences {
     /// the first, and switches a toggle. The displays keep the Screen row's.
     pub(super) fn change(&mut self, row: SettingsRow, forward: bool) {
         match row {
-            SettingsRow::InterfaceSize => cycle(
-                &mut self.ui_scale,
-                &[UiScale::Standard, UiScale::Large, UiScale::Larger],
-                forward,
-            ),
+            SettingsRow::InterfaceSize => cycle(&mut self.ui_scale, &UiScale::ALL, forward),
             SettingsRow::ScreenOff => cycle(&mut self.screen_off, &ScreenOff::ALL, forward),
             SettingsRow::SleepAfter => cycle(&mut self.sleep_after, &SleepAfter::ALL, forward),
             SettingsRow::Picture => cycle(
@@ -156,7 +152,7 @@ impl Preferences {
     }
 }
 
-fn cycle<T: Copy + PartialEq>(value: &mut T, values: &[T], forward: bool) {
+pub(super) fn cycle<T: Copy + PartialEq>(value: &mut T, values: &[T], forward: bool) {
     if let Some(index) = values.iter().position(|other| other == value) {
         let step = if forward { 1 } else { values.len() - 1 };
         *value = values[(index + step) % values.len()];

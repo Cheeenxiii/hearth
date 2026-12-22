@@ -31,6 +31,18 @@
     </message>
 </context>
 <context>
+    <name>ChooseButtonDialog</name>
+    <message>
+        <source>Press the button for %1</source>
+        <extracomment>%1 is a button of a game&apos;s own console, such as &quot;A&quot; or &quot;Start&quot;.</extracomment>
+        <translation>Appuyez sur le bouton pour %1</translation>
+    </message>
+    <message>
+        <source>If another one uses that button, the two trade places. Wait a moment to change nothing.</source>
+        <translation>Si un autre bouton s’y trouve déjà, les deux sont échangés. Attendez un instant pour ne rien changer.</translation>
+    </message>
+</context>
+<context>
     <name>Companion</name>
     <message>
         <source>Now playing: %1</source>
@@ -79,6 +91,186 @@
         <source>To play %1</source>
         <extracomment>Why the open game must close: %1 is the title of the other game.</extracomment>
         <translation>Pour lancer %1</translation>
+    </message>
+</context>
+<context>
+    <name>FirstBootView</name>
+    <message>
+        <source>How to prepare the drive</source>
+        <translation>Comment préparer la clé</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Go to home</source>
+        <translation>Aller à l’accueil</translation>
+    </message>
+    <message numerus="yes">
+        <source>Import %Ln games</source>
+        <translation>
+            <numerusform>Importer %Ln&#xa0;jeu</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <extracomment>Keeps the date or the time as edited.</extracomment>
+        <translation>Garder</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <extracomment>Starts changing the date or the time.</extracomment>
+        <translation>Modifier</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <extracomment>Goes on to the next step.</extracomment>
+        <translation>Suivant</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <extracomment>Checks that a controller responds.</extracomment>
+        <translation>Vérifier</translation>
+    </message>
+    <message>
+        <source>Built in</source>
+        <extracomment>How a controller is connected: it is part of the console.</extracomment>
+        <translation>Intégrée</translation>
+    </message>
+    <message>
+        <source>USB</source>
+        <translation>USB</translation>
+    </message>
+    <message>
+        <source>Bluetooth</source>
+        <translation>Bluetooth</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Choose the language of the console.</source>
+        <translation>Choisissez la langue de la console.</translation>
+    </message>
+    <message>
+        <source>Your controller</source>
+        <translation>Votre manette</translation>
+    </message>
+    <message>
+        <source>Press this button to check that it responds.</source>
+        <extracomment>A picture of the button shows under the text.</extracomment>
+        <translation>Appuyez sur ce bouton pour vérifier qu’elle répond.</translation>
+    </message>
+    <message>
+        <source>Controller %L1</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1</translation>
+    </message>
+    <message>
+        <source>Responds</source>
+        <extracomment>The controller works: its button was pressed.</extracomment>
+        <translation>Répond</translation>
+    </message>
+    <message>
+        <source>Date and time</source>
+        <translation>Date et heure</translation>
+    </message>
+    <message>
+        <source>Set the clock of the console.</source>
+        <translation>Réglez l’horloge de la console.</translation>
+    </message>
+    <message>
+        <source>Time zone</source>
+        <translation>Fuseau horaire</translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>Heure</translation>
+    </message>
+    <message>
+        <source>Time format</source>
+        <translation>Format de l’heure</translation>
+    </message>
+    <message>
+        <source>12-hour</source>
+        <translation>12 heures</translation>
+    </message>
+    <message>
+        <source>24-hour</source>
+        <translation>24 heures</translation>
+    </message>
+    <message>
+        <source>Interface size</source>
+        <translation>Taille de l’interface</translation>
+    </message>
+    <message>
+        <source>You can change it later in Settings&#xa0;›&#xa0;Display.</source>
+        <translation>Vous pourrez la changer plus tard dans Paramètres&#xa0;›&#xa0;Affichage.</translation>
+    </message>
+    <message>
+        <source>Your games</source>
+        <translation>Vos jeux</translation>
+    </message>
+    <message>
+        <source>Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.</source>
+        <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console. Hearth vous proposera de les importer.</translation>
+    </message>
+</context>
+<context>
+    <name>GameButtons</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <extracomment>What left and right do on a setting: they go through its choices.</extracomment>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <extracomment>The layout of the buttons of a game: the player&apos;s own.</extracomment>
+        <translation>Personnalisée</translation>
+    </message>
+    <message>
+        <source>Same as Settings</source>
+        <extracomment>The layout of the buttons of a game: the one chosen in Settings.</extracomment>
+        <translation>Comme dans les paramètres</translation>
+    </message>
+    <message>
+        <source>Button layout</source>
+        <translation>Disposition</translation>
+    </message>
+    <message>
+        <source>Choose which button of your controller presses it in this game.</source>
+        <translation>Choisissez le bouton de votre manette qui l’actionne dans ce jeu.</translation>
     </message>
 </context>
 <context>
@@ -154,6 +346,11 @@
     <message>
         <source>Choose</source>
         <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <extracomment>Where the buttons of a game are on the controller.</extracomment>
+        <translation>Boutons</translation>
     </message>
 </context>
 <context>
@@ -252,6 +449,11 @@
         <source>Options</source>
         <extracomment>What a button does: opens the options of the focused game.</extracomment>
         <translation>Options</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <extracomment>Where the buttons of a game are on the controller.</extracomment>
+        <translation>Boutons</translation>
     </message>
 </context>
 <context>
@@ -706,10 +908,6 @@
     <message>
         <source>Buttons in games</source>
         <translation>Boutons dans les jeux</translation>
-    </message>
-    <message>
-        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
-        <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
     </message>
 </context>
 <context>
@@ -1181,6 +1379,87 @@
     <message>
         <source>Not enough space on the console</source>
         <translation>Pas assez d’espace sur la console</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <extracomment>A time zone: %1 is a city and %2 its offset, &quot;Paris (UTC+01:00)&quot;.</extracomment>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Africa</source>
+        <translation>Afrique</translation>
+    </message>
+    <message>
+        <source>America</source>
+        <translation>Amérique</translation>
+    </message>
+    <message>
+        <source>Antarctica</source>
+        <translation>Antarctique</translation>
+    </message>
+    <message>
+        <source>Asia</source>
+        <translation>Asie</translation>
+    </message>
+    <message>
+        <source>Atlantic</source>
+        <extracomment>The islands of the Atlantic Ocean.</extracomment>
+        <translation>Atlantique</translation>
+    </message>
+    <message>
+        <source>Australia</source>
+        <translation>Australie</translation>
+    </message>
+    <message>
+        <source>Europe</source>
+        <translation>Europe</translation>
+    </message>
+    <message>
+        <source>Indian Ocean</source>
+        <extracomment>The islands of the Indian Ocean.</extracomment>
+        <translation>Océan Indien</translation>
+    </message>
+    <message>
+        <source>Pacific</source>
+        <extracomment>The islands of the Pacific Ocean.</extracomment>
+        <translation>Pacifique</translation>
+    </message>
+    <message>
+        <source>UTC</source>
+        <extracomment>Coordinated Universal Time, the time zone of no place.</extracomment>
+        <translation>UTC</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t set its clock</source>
+        <translation>La console n’a pas pu régler son horloge</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t change its language</source>
+        <translation>La console n’a pas pu changer de langue</translation>
+    </message>
+    <message>
+        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
+        <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
+    <message>
+        <source>Cross</source>
+        <extracomment>The button of a PlayStation controller marked with a cross.</extracomment>
+        <translation>Croix</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <extracomment>The button of a PlayStation controller marked with a circle.</extracomment>
+        <translation>Rond</translation>
+    </message>
+    <message>
+        <source>Square</source>
+        <extracomment>The button of a PlayStation controller marked with a square.</extracomment>
+        <translation>Carré</translation>
+    </message>
+    <message>
+        <source>Triangle</source>
+        <extracomment>The button of a PlayStation controller marked with a triangle.</extracomment>
+        <translation>Triangle</translation>
     </message>
 </context>
 <context>
