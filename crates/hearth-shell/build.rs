@@ -15,7 +15,7 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 40] = [
+const QML_FILES: [&str; 43] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
@@ -28,12 +28,15 @@ const QML_FILES: [&str; 40] = [
     "qml/Hearth/Shell/ImportChoice.qml",
     "qml/Hearth/Shell/ImportHelp.qml",
     "qml/Hearth/Shell/StopImportDialog.qml",
+    "qml/Hearth/Shell/FactoryResetStage.qml",
     "qml/Hearth/Shell/StageTemplate.qml",
     "qml/Hearth/Shell/StepDots.qml",
     "qml/Hearth/Shell/ProgressBar.qml",
     "qml/Hearth/Shell/ScrollIndicator.qml",
     "qml/Hearth/Shell/DialogTemplate.qml",
+    "qml/Hearth/Shell/DialogButtons.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
+    "qml/Hearth/Shell/ResetDialog.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/ShutdownScene.qml",
     "qml/Hearth/Shell/GameTile.qml",

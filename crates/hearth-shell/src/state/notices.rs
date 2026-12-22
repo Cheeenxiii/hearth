@@ -48,6 +48,8 @@ pub enum NoticeKind {
     RestartFailed,
     /// logind could not power the console off.
     PowerOffFailed,
+    /// The factory reset could not be requested; nothing is erased.
+    ResetFailed,
     /// The picture moved to another display.
     NowShowing(DisplayName),
     /// The compositor could not apply a choice of screens.
@@ -101,6 +103,7 @@ impl NoticeKind {
             | Self::SleepFailed
             | Self::RestartFailed
             | Self::PowerOffFailed
+            | Self::ResetFailed
             | Self::SwitchFailed => Class::Failure,
         }
     }

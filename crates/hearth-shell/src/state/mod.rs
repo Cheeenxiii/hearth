@@ -50,7 +50,7 @@ pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::Volume;
 pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
-pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
+pub use settings::{Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -201,8 +201,10 @@ pub enum Input {
     /// logind dropped what an [`Effect::Request`] asked: a sleep or a power
     /// off is already under way.
     RequestDropped(PowerRequest),
-    /// logind's `PrepareForShutdown(true)`: the console is about to restart
-    /// or power off.
+    /// An [`Effect::RequestReset`] failed: nothing is erased.
+    ResetRefused,
+    /// The console is about to restart or power off: logind's
+    /// `PrepareForShutdown(true)`, or the restart of a factory reset.
     ShuttingDown,
     /// logind's `PrepareForShutdown(false)`: it does not after all.
     ShutdownCancelled,
@@ -269,6 +271,10 @@ pub enum Effect {
     /// Asks logind for a sleep, a restart or a power off. The shell pauses
     /// or closes a game when logind announces it, whoever asked for it.
     Request(PowerRequest),
+    /// Restarts the console, whose next start erases everything the player has;
+    /// `Input::ShuttingDown` or `Input::ResetRefused` answers it, however
+    /// long it takes.
+    RequestReset,
     /// Releases the inhibitor of sleep and shutdown, after the game effects
     /// issued before it: the system may go on.
     ReleaseInhibitor,
@@ -374,6 +380,8 @@ pub enum Confirm {
     Close,
     /// Stop the import that copies; over its screen.
     StopImport,
+    /// Erase everything and restart; over Settings.
+    Erase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -403,8 +411,9 @@ impl Dialog {
 pub enum Screen {
     /// Home in front, with a confirm dialog over it or not.
     Home { dialog: Option<Dialog> },
-    /// The Settings screen; [`Shell::settings_screen`] tells where in it.
-    Settings,
+    /// The Settings screen, with a confirm dialog over it or not;
+    /// [`Shell::settings_screen`] tells where in it.
+    Settings { dialog: Option<Dialog> },
     /// The Import screen, with a confirm dialog over it or not;
     /// [`Shell::import`] tells what it shows.
     Import { dialog: Option<Dialog> },
@@ -445,22 +454,18 @@ pub enum MenuOver {
     Game,
     /// Home, with the dialog it showed, which the menu gives back when it
     /// closes.
-    Home {
-        dialog: Option<Dialog>,
-    },
-    Settings,
+    Home { dialog: Option<Dialog> },
+    /// Settings, with its dialog, as home.
+    Settings { dialog: Option<Dialog> },
     /// The Import screen, with its dialog, as home.
-    Import {
-        dialog: Option<Dialog>,
-    },
+    Import { dialog: Option<Dialog> },
     /// A launch showing its spinner, which goes on under the menu.
-    Launching {
-        game: usize,
-    },
+    Launching { game: usize },
 }
 
 impl Screen {
     const HOME: Self = Self::Home { dialog: None };
+    const SETTINGS: Self = Self::Settings { dialog: None };
     const MENU_OVER_GAME: Self = Self::HomeMenu {
         over: MenuOver::Game,
         dialog: None,
@@ -471,16 +476,17 @@ impl Screen {
     fn takes_input(&self) -> bool {
         matches!(
             self,
-            Self::Home { .. } | Self::Settings | Self::Import { .. } | Self::HomeMenu { .. }
+            Self::Home { .. } | Self::Settings { .. } | Self::Import { .. } | Self::HomeMenu { .. }
         )
     }
 
     fn dialog_mut(&mut self) -> Option<&mut Dialog> {
         match self {
-            Self::Home { dialog } | Self::Import { dialog } | Self::HomeMenu { dialog, .. } => {
-                dialog.as_mut()
-            }
-            Self::Settings | Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
+            Self::Home { dialog }
+            | Self::Settings { dialog }
+            | Self::Import { dialog }
+            | Self::HomeMenu { dialog, .. } => dialog.as_mut(),
+            Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
         }
     }
 
@@ -547,12 +553,20 @@ impl Session {
     }
 }
 
-/// A request that a menu waits for.
+/// What a choice asked of the system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Asked {
+    Power(PowerRequest),
+    Reset,
+}
+
+/// A request that a menu or a dialog waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Pending {
-    request: PowerRequest,
-    /// Unanswered then, it counts as refused.
-    until_ms: u64,
+    asked: Asked,
+    /// Unanswered then, it counts as refused; none for a request that may
+    /// still succeed.
+    until_ms: Option<u64>,
 }
 
 /// A foreground the shell asked for and the compositor has not reported
@@ -601,6 +615,7 @@ enum Accepts {
     Section(Section),
     Row(SettingsRow),
     Import(ImportAccept),
+    Reset(ResetButton),
     Entry(MenuEntry),
     Button(Dialog),
     Power(PowerRequest),
@@ -657,8 +672,8 @@ pub struct Shell {
     menu_entry: Option<MenuEntry>,
     /// The power menu's focused row while it is open, over any other layer.
     power_menu: Option<PowerRequest>,
-    /// What a choice in the HOME menu or the power menu asked of logind,
-    /// which has not answered: until it does, the menu offers nothing else.
+    /// What a choice in a menu or a dialog asked of the system, which has not
+    /// answered: until it does, the menu or the dialog offers nothing else.
     pending: Option<Pending>,
     /// logind announced a sleep or a shutdown, and the shell has yet to let
     /// it go on.
@@ -761,9 +776,9 @@ impl Shell {
     pub fn settings_open(&self) -> bool {
         matches!(
             self.screen,
-            Screen::Settings
+            Screen::Settings { .. }
                 | Screen::HomeMenu {
-                    over: MenuOver::Settings,
+                    over: MenuOver::Settings { .. },
                     ..
                 }
         )
@@ -819,7 +834,7 @@ impl Shell {
         };
         let game_open = self.suspended_game().is_some();
         let leads_home = match over {
-            MenuOver::Game | MenuOver::Settings | MenuOver::Import { .. } => true,
+            MenuOver::Game | MenuOver::Settings { .. } | MenuOver::Import { .. } => true,
             MenuOver::Home { .. } => self.home.view != HomeView::Recent,
             MenuOver::Launching { .. } => false,
         };
@@ -867,7 +882,8 @@ impl Shell {
         self.power_menu
     }
 
-    /// Whether the menu that asked something of logind waits for the answer.
+    /// Whether the menu or the dialog that asked something of the system waits
+    /// for the answer.
     pub fn request_pending(&self) -> bool {
         self.pending.is_some()
     }
@@ -890,7 +906,7 @@ impl Shell {
                 Screen::HomeMenu { dialog: None, .. } => {
                     self.menu_entry() == Some(MenuEntry::Screen)
                 }
-                Screen::Settings => {
+                Screen::Settings { dialog: None } => {
                     self.settings_screen.place() == Place::Rows
                         && self.settings_row() == Some(SettingsRow::Screen)
                 }
@@ -1005,7 +1021,7 @@ impl Shell {
         [
             stop,
             wait,
-            self.pending.map(|pending| pending.until_ms),
+            self.pending.and_then(|pending| pending.until_ms),
             self.held.and_then(|held| held.next_ms),
             self.spinner_shown
                 .filter(|_| !self.launching_with_spinner())
@@ -1086,7 +1102,7 @@ impl Shell {
         self.menu_entry = self.menu_entry();
         // Under a layer or asleep, the return gives focus back to a row that
         // shows again.
-        let settings_in_front = self.screen == Screen::Settings && self.power_menu.is_none();
+        let settings_in_front = self.screen == Screen::SETTINGS && self.power_menu.is_none();
         if settings_in_front && self.sleep != Sleep::Asleep {
             self.settings_screen
                 .settle_row(self.displays.mode().is_some());
@@ -1158,12 +1174,17 @@ impl Shell {
                 Vec::new()
             }
             Input::RequestRefused(request) => {
-                self.answered(request);
-                self.request_failed(request);
+                self.answered(Asked::Power(request));
+                self.request_failed(Asked::Power(request));
                 Vec::new()
             }
             Input::RequestDropped(request) => {
-                self.answered(request);
+                self.answered(Asked::Power(request));
+                Vec::new()
+            }
+            Input::ResetRefused => {
+                self.answered(Asked::Reset);
+                self.request_failed(Asked::Reset);
                 Vec::new()
             }
             Input::ShuttingDown => self.shutting_down(),
@@ -1330,6 +1351,9 @@ impl Shell {
             | Screen::Import {
                 dialog: Some(dialog),
             }
+            | Screen::Settings {
+                dialog: Some(dialog),
+            }
             | Screen::HomeMenu {
                 dialog: Some(dialog),
                 ..
@@ -1351,13 +1375,14 @@ impl Shell {
                     Some(Slot::Empty) | None => Accepts::Nothing,
                 }
             }
-            Screen::Settings => match self.settings_screen.place() {
+            Screen::Settings { dialog: None } => match self.settings_screen.place() {
                 Place::Sections => Accepts::Section(self.settings_screen.section()),
                 Place::Rows => self
                     .settings_row()
                     .filter(|row| row.kind() != RowKind::Value)
                     .map_or(Accepts::Nothing, Accepts::Row),
-                Place::Page(_) => Accepts::Nothing,
+                Place::About => Accepts::Nothing,
+                Place::FactoryReset(button) => Accepts::Reset(button),
             },
             Screen::Import { dialog: None } => self.import_accepts(),
             Screen::HomeMenu { dialog: None, .. } => match self.menu_entry() {
@@ -1432,24 +1457,25 @@ impl Shell {
     /// the answer.
     fn request(&mut self, request: PowerRequest) -> Vec<Effect> {
         self.pending = Some(Pending {
-            request,
-            until_ms: self.now_ms + REQUEST_TIMEOUT_MS,
+            asked: Asked::Power(request),
+            until_ms: Some(self.now_ms + REQUEST_TIMEOUT_MS),
         });
         vec![Effect::Request(request)]
     }
 
-    /// The menu waits no longer for the answer to `request`. The power key
-    /// asks without waiting: its answer may come while a choice waits for
-    /// another.
-    fn answered(&mut self, request: PowerRequest) {
-        self.pending.take_if(|pending| pending.request == request);
+    /// The menu or the dialog waits no longer for the answer to `asked`. The
+    /// power key asks without waiting: its answer may come while a choice
+    /// waits for another.
+    fn answered(&mut self, asked: Asked) {
+        self.pending.take_if(|pending| pending.asked == asked);
     }
 
-    fn request_failed(&mut self, request: PowerRequest) {
-        let kind = match request {
-            PowerRequest::Sleep => NoticeKind::SleepFailed,
-            PowerRequest::Restart => NoticeKind::RestartFailed,
-            PowerRequest::PowerOff => NoticeKind::PowerOffFailed,
+    fn request_failed(&mut self, asked: Asked) {
+        let kind = match asked {
+            Asked::Power(PowerRequest::Sleep) => NoticeKind::SleepFailed,
+            Asked::Power(PowerRequest::Restart) => NoticeKind::RestartFailed,
+            Asked::Power(PowerRequest::PowerOff) => NoticeKind::PowerOffFailed,
+            Asked::Reset => NoticeKind::ResetFailed,
         };
         self.notices.push(kind, Subject::Console, self.now_ms);
     }
@@ -1482,12 +1508,12 @@ impl Shell {
                 self.screen = Screen::HOME;
                 Vec::new()
             }
-            Screen::Settings
+            Screen::Settings { .. }
             | Screen::HomeMenu {
-                over: MenuOver::Settings,
+                over: MenuOver::Settings { .. },
                 ..
             } => {
-                self.screen = Screen::Settings;
+                self.screen = Screen::SETTINGS;
                 Vec::new()
             }
             Screen::Import { .. }
@@ -1606,8 +1632,11 @@ impl Shell {
     fn tick(&mut self) -> Vec<Effect> {
         self.notices.expire(self.now_ms);
         let now_ms = self.now_ms;
-        if let Some(unanswered) = self.pending.take_if(|pending| now_ms >= pending.until_ms) {
-            self.request_failed(unanswered.request);
+        if let Some(unanswered) = self
+            .pending
+            .take_if(|pending| pending.until_ms.is_some_and(|until| now_ms >= until))
+        {
+            self.request_failed(unanswered.asked);
         }
         if let Screen::Launching {
             game,
@@ -1696,7 +1725,7 @@ impl Shell {
         match self.screen {
             Screen::Home { .. } if action == Act::Home => self.open_menu(),
             Screen::Home { .. } => self.act_home(action, repeat),
-            Screen::Settings => self.act_settings(action, repeat),
+            Screen::Settings { .. } => self.act_settings(action, repeat),
             Screen::Import { .. } => self.act_import(action, repeat),
             Screen::Launching { .. } => self.act_launching(action),
             Screen::Playing if action == Act::Home => self.pause_to_menu(),
@@ -1802,7 +1831,7 @@ impl Shell {
             (Act::Accept, SystemButton::Import) => return self.open_import(),
             (Act::Accept, SystemButton::Settings) => {
                 self.settings_screen = SettingsScreen::default();
-                self.screen = Screen::Settings;
+                self.screen = Screen::SETTINGS;
             }
             (Act::Back, _) => self.home.system_focus = None,
             (Act::Home | Act::Move(_), _) => {}
@@ -1814,13 +1843,7 @@ impl Shell {
     /// rows to the sections, and from there to home.
     fn act_settings(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         match (self.settings_screen.place(), action) {
-            (_, Act::Home) => {
-                self.screen = Screen::HomeMenu {
-                    over: MenuOver::Settings,
-                    dialog: None,
-                };
-                Vec::new()
-            }
+            (_, Act::Home) => self.open_menu(),
             (Place::Sections, Act::Back) => {
                 self.screen = Screen::HOME;
                 Vec::new()
@@ -1838,12 +1861,29 @@ impl Shell {
                 Vec::new()
             }
             (Place::Rows, _) => self.act_settings_row(action, repeat),
-            (Place::Page(_), Act::Back) => {
+            (Place::About | Place::FactoryReset(_), Act::Back)
+            | (Place::FactoryReset(ResetButton::Back), Act::Accept) => {
                 self.settings_screen.place = Place::Rows;
                 Vec::new()
             }
-            (Place::Page(_), Act::Accept) => Vec::new(),
-            (Place::Sections | Place::Page(_), Act::Move(direction)) => {
+            (Place::About, Act::Accept) => Vec::new(),
+            (Place::FactoryReset(ResetButton::Erase), Act::Accept) => {
+                self.screen = Screen::Settings {
+                    dialog: Some(Dialog::new(Confirm::Erase)),
+                };
+                Vec::new()
+            }
+            (
+                Place::FactoryReset(focused),
+                Act::Move(direction @ (Direction::Up | Direction::Down)),
+            ) => match step_in(&ResetButton::ALL, Some(focused), direction) {
+                Some(button) => {
+                    self.settings_screen.place = Place::FactoryReset(button);
+                    Vec::new()
+                }
+                None => self.boundary(Some(direction), repeat),
+            },
+            (Place::Sections | Place::About | Place::FactoryReset(_), Act::Move(direction)) => {
                 self.boundary(Some(direction), repeat)
             }
         }
@@ -1864,8 +1904,8 @@ impl Shell {
                 self.change_setting(row, direction == Direction::Right)
             }
             (Act::Accept, Some(RowKind::Toggle)) => self.change_setting(row, true),
-            (Act::Accept, Some(RowKind::Page(page))) => {
-                self.settings_screen.place = Place::Page(page);
+            (Act::Accept, Some(RowKind::Page(place))) => {
+                self.settings_screen.place = place;
                 Vec::new()
             }
             (Act::Back | Act::Move(Direction::Left), _) => {
@@ -1994,6 +2034,9 @@ impl Shell {
     }
 
     fn act_dialog(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.request_pending() {
+            return Vec::new();
+        }
         let Some(dialog) = self.screen.dialog_mut() else {
             return Vec::new();
         };
@@ -2026,6 +2069,7 @@ impl Shell {
     fn dismiss_dialog(&mut self) {
         if let Screen::Home { dialog }
         | Screen::Import { dialog }
+        | Screen::Settings { dialog }
         | Screen::HomeMenu { dialog, .. } = &mut self.screen
         {
             *dialog = None;
@@ -2038,6 +2082,13 @@ impl Shell {
             (Confirm::Close, Screen::HomeMenu { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => Vec::new(),
             (Confirm::StopImport, _) => self.stop_import(),
+            (Confirm::Erase, _) => {
+                self.pending = Some(Pending {
+                    asked: Asked::Reset,
+                    until_ms: None,
+                });
+                vec![Effect::RequestReset]
+            }
         }
     }
 
@@ -2199,13 +2250,17 @@ impl Shell {
         }
     }
 
-    /// HOME over home or the Import screen opens the menu over it, dialog
-    /// included.
+    /// HOME over home, Settings or the Import screen opens the menu over it,
+    /// dialog included.
     fn open_menu(&mut self) -> Vec<Effect> {
         let over = match self.screen {
             Screen::Home { dialog } => MenuOver::Home { dialog },
+            Screen::Settings { dialog } => MenuOver::Settings { dialog },
             Screen::Import { dialog } => MenuOver::Import { dialog },
-            _ => return Vec::new(),
+            Screen::Launching { .. }
+            | Screen::Playing
+            | Screen::HomeMenu { .. }
+            | Screen::ShuttingDown => return Vec::new(),
         };
         self.screen = Screen::HomeMenu { over, dialog: None };
         Vec::new()
@@ -2238,8 +2293,8 @@ impl Shell {
                 self.screen = Screen::Home { dialog };
                 Vec::new()
             }
-            MenuOver::Settings => {
-                self.screen = Screen::Settings;
+            MenuOver::Settings { dialog } => {
+                self.screen = Screen::Settings { dialog };
                 Vec::new()
             }
             MenuOver::Import { dialog } => {
@@ -2263,14 +2318,14 @@ impl Shell {
         match (over, self.shown_instance()) {
             (MenuOver::Game, _) => self.close_menu(over),
             (
-                MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Import { .. },
+                MenuOver::Home { .. } | MenuOver::Settings { .. } | MenuOver::Import { .. },
                 Some(instance),
             ) => {
                 self.screen = Screen::Playing;
                 self.menu_until = Some(Some(instance.clone()));
                 self.resume_in_front(instance)
             }
-            (MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Import { .. }, None)
+            (MenuOver::Home { .. } | MenuOver::Settings { .. } | MenuOver::Import { .. }, None)
             | (MenuOver::Launching { .. }, _) => Vec::new(),
         }
     }
@@ -2293,7 +2348,7 @@ impl Shell {
                 self.show_home(Vec::new())
             }
             MenuOver::Home { .. }
-            | MenuOver::Settings
+            | MenuOver::Settings { .. }
             | MenuOver::Import { .. }
             | MenuOver::Launching { .. } => Vec::new(),
         }
@@ -2316,8 +2371,8 @@ impl Shell {
                 self.screen = Screen::HOME;
                 vec![Effect::StopGame]
             }
-            MenuOver::Settings => {
-                self.screen = Screen::Settings;
+            MenuOver::Settings { .. } => {
+                self.screen = Screen::SETTINGS;
                 vec![Effect::StopGame]
             }
             MenuOver::Import { .. } => {
@@ -2448,10 +2503,10 @@ impl Shell {
                 *dialog = None;
             }
             Screen::HomeMenu {
-                over: MenuOver::Settings | MenuOver::Import { .. },
+                over: MenuOver::Settings { .. } | MenuOver::Import { .. },
                 dialog,
             } => *dialog = None,
-            Screen::Settings
+            Screen::Settings { .. }
             | Screen::Import { .. }
             | Screen::Launching { .. }
             | Screen::Playing
@@ -2520,7 +2575,7 @@ impl Shell {
                 ..
             } => (game, true),
             Screen::Home { .. }
-            | Screen::Settings
+            | Screen::Settings { .. }
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
@@ -2678,7 +2733,7 @@ impl Shell {
                 ..
             } => launching == game,
             Screen::Home { .. }
-            | Screen::Settings
+            | Screen::Settings { .. }
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }

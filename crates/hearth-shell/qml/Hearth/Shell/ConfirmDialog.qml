@@ -81,28 +81,10 @@ DialogTemplate {
         text: qsTr("Progress since the game's last save will be lost.")
     }
 
-    // From the body's x across the content width, shared by the two buttons
-    // (templates.md, T6).
-    Row {
-        id: buttons
-
-        readonly property real buttonWidth: (width - spacing) / 2
-
+    DialogButtons {
         width: parent.width
-        spacing: root.metrics.space3
-
-        PillButton {
-            width: buttons.buttonWidth
-            metrics: root.metrics
-            focused: root.focusIndex === 0
-            text: qsTr("Cancel")
-        }
-
-        PillButton {
-            width: buttons.buttonWidth
-            metrics: root.metrics
-            focused: root.focusIndex === 1
-            text: root.confirmation
-        }
+        metrics: root.metrics
+        labels: [qsTr("Cancel"), root.confirmation]
+        focusIndex: root.focusIndex
     }
 }

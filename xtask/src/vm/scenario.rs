@@ -74,9 +74,6 @@ pub const DATA_WRITTEN: &str = "written";
 pub const DATA_INTACT: &str = "intact";
 pub const DATA_LOST: &str = "lost";
 
-/// User unit of the factory reset scenario that requests the reset during an update.
-pub const RESET_UNIT: &str = "hearth-vm-reset.service";
-
 /// System unit that ends the trial of a version.
 const BLESS_UNIT: &str = "systemd-bless-boot.service";
 
@@ -173,8 +170,8 @@ pub enum Scenario {
     /// boots as in `boot`, from its own system partition, with the state that the session
     /// gave the installer.
     Install,
-    /// The player's session requests a factory reset while an update is being written, and
-    /// restarts; the same version then boots as in `boot`, without the player's data.
+    /// With a gamepad, the player has the console erase everything from Settings while an
+    /// update is being written; the same version then boots as in `boot`, without the player's data.
     FactoryReset,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
@@ -335,8 +332,6 @@ pub struct Observations {
     pub update_started: bool,
     /// The update could not be applied.
     pub update_failed: bool,
-    /// The factory reset could not be requested.
-    pub reset_failed: bool,
     pub play: Play,
     /// Boot ids seen, in order.
     boot_ids: Vec<String>,
@@ -640,8 +635,6 @@ impl Observations {
             self.install.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
             self.installed.get_or_insert(finished);
-        } else if unit_end(RESET_UNIT, entry) == Some(false) {
-            self.reset_failed = true;
         } else if update_started(entry) {
             self.update_started = true;
         } else if update_failed(entry) {
@@ -737,8 +730,8 @@ pub enum Verdict {
 ///   passes as Boot does and has the state that the first gave the installer. It fails on a
 ///   third boot, or if a unit of the scenario fails.
 /// - Factory reset passes once the installed version booted twice, each time without the
-///   player's data, and the second boot passes as Boot does. It fails if the reset cannot be
-///   requested.
+///   player's data, and the second boot passes as Boot does. It fails if the gamepad's drive
+///   does.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
 ///   the compositor saw a controller connected; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
@@ -827,8 +820,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         },
         Scenario::Boot => session(machine, observations, &complete, 1),
         Scenario::FactoryReset => {
-            if observations.reset_failed {
-                return Verdict::Failed(format!("{RESET_UNIT} failed"));
+            // The restart may stop the unit of a drive that is done.
+            if observations.gamepad.failed && !observations.gamepad.done {
+                return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             match reset(observations) {
                 Verdict::Passed => session(machine, observations, &complete, 1),

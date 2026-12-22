@@ -20,6 +20,7 @@ use zbus::{Connection, OwnedFd};
 
 use crate::bus::{self, CALL_TIMEOUT, RECONNECT_AFTER, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
+use crate::system_units;
 
 const DESTINATION: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
@@ -83,13 +84,16 @@ enum Answer {
     UnderWay,
 }
 
-/// What the state machine asks of logind about sleep and power.
+/// What the state machine asks of the system about sleep and power.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerCommand {
     /// A sleep, a restart or a power off.
     Request(PowerRequest),
     /// Reports whether the console can sleep.
     ReadSleepAvailable,
+    /// Restarts the console, whose next start erases everything the player
+    /// has.
+    RequestReset,
 }
 
 /// Serves `commands` until their channel closes, each on its own: neither a
@@ -121,6 +125,18 @@ async fn serve_through(
                         Ok(available) => report(Input::SleepAvailable(available)),
                         Err(error) => debug!(%error, "cannot tell whether the console can sleep"),
                     }
+                }
+                PowerCommand::RequestReset => {
+                    let reset = async {
+                        system_units::run(&connect().await?, system_units::FACTORY_RESET).await
+                    };
+                    report(match reset.await {
+                        Ok(()) => Input::ShuttingDown,
+                        Err(error) => {
+                            error!(%error, "cannot reset the console");
+                            Input::ResetRefused
+                        }
+                    });
                 }
             }
         })

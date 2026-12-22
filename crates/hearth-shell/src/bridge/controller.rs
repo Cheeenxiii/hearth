@@ -91,6 +91,7 @@ pub mod ffi {
         AtSections,
         AtRows,
         AtAbout,
+        AtFactoryReset,
     }
 
     #[qenum]
@@ -112,6 +113,7 @@ pub mod ffi {
         VibrationRow,
         ReducedMotionRow,
         AboutRow,
+        FactoryResetRow,
     }
 
     #[qenum]
@@ -172,7 +174,7 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over home or over the HOME menu.
+    /// A confirm dialog, over home, Settings or the HOME menu.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Dialog {
@@ -180,6 +182,7 @@ pub mod ffi {
         SwitchDialog,
         CloseDialog,
         StopImportDialog,
+        EraseDialog,
     }
 
     /// What the Import screen shows.
@@ -235,6 +238,7 @@ pub mod ffi {
         SleepFailed,
         RestartFailed,
         PowerOffFailed,
+        ResetFailed,
         /// The picture moved to the console's panel.
         NowOnThisScreen,
         /// It moved to a display that does not say its name.
@@ -320,6 +324,7 @@ pub mod ffi {
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
+        #[qproperty(i32, reset_focus, READ = reset_focus, NOTIFY = reset_focus_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
         #[qproperty(i32, settings_focus, READ = settings_focus, NOTIFY = settings_focus_changed)]
@@ -381,7 +386,7 @@ pub mod ffi {
         fn session_game(self: &ShellController) -> i32;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
-        /// The dialog over home, kept under the HOME menu.
+        /// The dialog over home or Settings, kept under the HOME menu.
         fn home_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
         fn home_dialog_focus(self: &ShellController) -> i32;
@@ -397,8 +402,8 @@ pub mod ffi {
         fn menu_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
         fn menu_focus(self: &ShellController) -> i32;
-        /// Whether the menu that asked something of the system waits for the
-        /// answer, its choices held.
+        /// Whether the menu or the dialog that asked something of the system
+        /// waits for the answer, its choices held.
         fn request_pending(self: &ShellController) -> bool;
         /// The rows of the power menu, as `PowerRow` values.
         fn power_rows(self: &ShellController) -> QList_i32;
@@ -458,6 +463,9 @@ pub mod ffi {
         fn import_first_line(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
+        /// The focused button of the factory reset's stage: 0 for Back, 1 for
+        /// the other, -1 elsewhere.
+        fn reset_focus(self: &ShellController) -> i32;
         /// The section whose rows show.
         fn settings_section(self: &ShellController) -> SettingsSection;
         /// The rows of that section, as `SettingsRow` values.
@@ -558,6 +566,8 @@ pub mod ffi {
         fn import_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_place_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn reset_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_section_changed(self: Pin<&mut ShellController>);
         #[qsignal]

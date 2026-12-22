@@ -46,11 +46,13 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 25] = [
+const IMPLEMENTED: [&str; 27] = [
     ABOUT,
     "Asleep",
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
+    RESET,
+    CONFIRM_RESET,
     "HOME menu",
     HOME_LIBRARY,
     HOME_RECENT,
@@ -76,7 +78,7 @@ const IMPLEMENTED: [&str; 25] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 21] = [
+const GAPS: [(&str, &str); 20] = [
     ("HOME menu", "row:Layout"),
     (SETTINGS, "row:controller"),
     (SETTINGS, "row:Button layout"),
@@ -90,7 +92,6 @@ const GAPS: [(&str, &str); 21] = [
     (SETTINGS, "row:Time zone"),
     (SETTINGS, "row:Date and time"),
     (SETTINGS, "row:System update"),
-    (SETTINGS, "row:Factory reset"),
     (SETTINGS, "row:Games on the console"),
     (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
@@ -371,6 +372,8 @@ const IMPORT_DRIVE_REMOVED: &str = "Import: Drive removed";
 const IMPORT_STORAGE_FULL: &str = "Import: Storage full";
 const IMPORT_HELP: &str = "Import help";
 const STOP_IMPORTING: &str = "Stop importing";
+const RESET: &str = "Factory reset (explain)";
+const CONFIRM_RESET: &str = "Factory reset (confirm)";
 
 type Error = Box<dyn std::error::Error>;
 
@@ -666,6 +669,7 @@ impl Element {
                     SettingsRow::Vibration => "Vibration",
                     SettingsRow::ReducedMotion => "Reduced motion",
                     SettingsRow::About => "About",
+                    SettingsRow::FactoryReset => "Factory reset",
                 },
             )
         }
@@ -703,15 +707,17 @@ fn view(shell: &Shell) -> View {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
+            Confirm::Erase => (CONFIRM_RESET, "Erase"),
         };
-        let elements = vec![
-            Element::named("button", "Cancel"),
-            Element::named("button", confirm),
-        ];
-        let focus = elements[usize::from(dialog.focus == DialogButton::Confirm)].clone();
+        let confirm = Element::named("button", confirm);
+        let cancel = Element::named("button", "Cancel");
+        let focus = match dialog.focus {
+            DialogButton::Cancel => cancel.clone(),
+            DialogButton::Confirm => confirm.clone(),
+        };
         View {
             node,
-            elements,
+            elements: vec![cancel, confirm],
             focus: Some(focus),
         }
     };
@@ -739,6 +745,9 @@ fn view(shell: &Shell) -> View {
         | Screen::Import {
             dialog: Some(shown),
         }
+        | Screen::Settings {
+            dialog: Some(shown),
+        }
         | Screen::HomeMenu {
             dialog: Some(shown),
             ..
@@ -751,7 +760,7 @@ fn view(shell: &Shell) -> View {
                 elements,
             }
         }
-        Screen::Settings => settings_view(shell),
+        Screen::Settings { dialog: None } => settings_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Launching { game, spinner, .. } => {
             let (_, elements, focus) = home_elements(shell);
@@ -794,11 +803,27 @@ fn view(shell: &Shell) -> View {
 fn settings_view(shell: &Shell) -> View {
     let screen = shell.settings_screen();
     let focus = match screen.place() {
-        Place::Page(Page::About) => {
+        Place::About => {
             return View {
                 node: ABOUT,
                 elements: Vec::new(),
                 focus: None,
+            };
+        }
+        Place::FactoryReset(focused) => {
+            let button = |button| {
+                Element::named(
+                    "button",
+                    match button {
+                        ResetButton::Back => "Back",
+                        ResetButton::Erase => "Erase everything",
+                    },
+                )
+            };
+            return View {
+                node: RESET,
+                elements: ResetButton::ALL.into_iter().map(button).collect(),
+                focus: Some(button(focused)),
             };
         }
         Place::Sections => Some(Element::section(screen.section())),
@@ -1425,7 +1450,7 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
         return match &view.focus {
             Some(Element {
                 kind: "button",
-                name: Some("Cancel" | "Keep"),
+                name: Some("Back" | "Cancel" | "Keep"),
                 ..
             }) => Ok(()),
             _ => Err(format!("focus on {focus:?}, not on the safe choice")),
@@ -1527,14 +1552,15 @@ struct World {
     /// Whether the console's own panel is on.
     panel: bool,
     can_sleep: bool,
+    /// Whether the walk goes to home's system row, and to Settings from it.
     system_row: bool,
     /// The USB drives, in the order they were connected; none on a console
     /// that no drive is plugged into.
     drives: Option<Vec<WalkedDrive>>,
     /// The drive an import copies from.
     copying: Option<DriveId>,
-    /// What the shell asked of logind last, until it answers.
-    request: Option<PowerRequest>,
+    /// What the shell asked of the system last, until it answers.
+    request: Option<Asked>,
     /// Whether the shell let the system go on while a game ran that it had
     /// not asked to stop.
     let_go_running: bool,
@@ -1636,7 +1662,8 @@ impl World {
                         unit.controlled = true;
                     }
                 }
-                Effect::Request(request) => self.request = Some(*request),
+                Effect::Request(request) => self.request = Some(Asked::Power(*request)),
+                Effect::RequestReset => self.request = Some(Asked::Reset),
                 Effect::ReleaseInhibitor => {
                     self.let_go_running =
                         self.unit.as_ref().is_some_and(|unit| !unit.stop_requested);
@@ -1699,7 +1726,7 @@ enum Symbol {
     /// The stop asked for fails.
     StopFailed,
     PowerKey,
-    /// logind refuses what a choice asked.
+    /// logind refuses what a choice asked, or systemd the factory reset.
     Refused,
     Sleep,
     Wake,
@@ -1892,7 +1919,7 @@ impl State {
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
         (guide_pressed, power_pressed, power_menu).hash(&mut hasher);
-        (pending.map(|pending| pending.request), release_due).hash(&mut hasher);
+        (pending.map(|pending| pending.asked), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         // The world tells the rest of the import.
         let read = self.read_drive().and_then(|drive| self.place(drive));
@@ -2169,7 +2196,8 @@ impl State {
                 let unanswered = self
                     .shell
                     .pending
-                    .is_some_and(|pending| pending.until_ms <= self.now);
+                    .and_then(|pending| pending.until_ms)
+                    .is_some_and(|until| until <= self.now);
                 let spinner_due = matches!(
                     self.shell.screen,
                     Screen::Launching {
@@ -2222,7 +2250,10 @@ impl State {
             }
             Symbol::Refused => {
                 let request = self.world.request.take()?;
-                self.handle(Input::RequestRefused(request));
+                self.handle(match request {
+                    Asked::Power(request) => Input::RequestRefused(request),
+                    Asked::Reset => Input::ResetRefused,
+                });
                 return Some(Happening::Event(&["request-refused"]));
             }
             Symbol::Shutdown => {

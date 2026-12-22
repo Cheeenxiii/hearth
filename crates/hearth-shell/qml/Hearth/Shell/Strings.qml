@@ -136,6 +136,8 @@ QtObject {
             return qsTr("The console couldn't restart");
         case Shell.PowerOffFailed:
             return qsTr("The console couldn't power off");
+        case Shell.ResetFailed:
+            return qsTr("The console couldn't be reset");
         case Shell.NowOnThisScreen:
             return qsTr("Now showing on this screen");
         case Shell.NowOnExternalScreen:
