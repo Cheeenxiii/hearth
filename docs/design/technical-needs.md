@@ -14,7 +14,7 @@ After the shell's client disconnects, the compositor keeps showing, on each outp
 
 ### Output power and dimming
 
-A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims an output without a backlight it controls to `idleDimLevel`; for internal panels it lowers the backlight itself ([lifecycle.md](lifecycle.md#idle), [Backlight](#backlight)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
+A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims every output to `idleDimLevel` ([lifecycle.md](lifecycle.md#idle)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
 
 ### Overlay dim level
 
@@ -34,7 +34,7 @@ A request through which the shell sets the order of the players after the player
 
 ### Controller family
 
-The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); the udev lookup is unverified until level 3).
+The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)). The controller scenario checks it with a wired Xbox 360 controller; the other controllers are unverified. To check among them: a controller that InputPlumber reads through hidraw, whose udev record InputPlumber removes and adds again while it takes the controller, so that a lookup in between would find no labels.
 
 ### Raw input of one controller
 
@@ -106,7 +106,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### Backlight
 
-The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness), [lifecycle.md](lifecycle.md#idle)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, implemented in the shell. The shell takes the backlight of sysfs the kernel ranks first (firmware, then platform, then raw) for that of the built-in panel; the match on a machine with several backlights, and the curve on real panels, are unverified.
+The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, implemented in the shell. The shell takes the backlight of sysfs the kernel ranks first (firmware, then platform, then raw) for that of the built-in panel; the match on a machine with several backlights, and the curve on real panels, are unverified.
 
 ### Audio levels and output kinds
 
@@ -154,7 +154,7 @@ Unverified: that NetworkManager's own searches while disconnected do not disturb
 
 ### Update source
 
-systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: the transfer definitions, which read `/run/hearth/update`, a link that the player's session makes to the drive udisks2 mounted; level 3 proves an update from a USB drive that the player's session starts. `hearth-update-prepare.service` frees the slot of an interrupted or failed update; level 3 cuts the power at random instants of an update and proves that the console starts with the player's data and that a later attempt succeeds. An attempt after a rollback is not covered yet. To implement: the shell's side.
+systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: the transfer definitions, which read `/run/hearth/update`, a link that the player's session makes to the drive udisks2 mounted; level 3 proves an update from a USB drive that the player's session starts. `hearth-update-prepare.service` frees the slot of an interrupted or failed update; level 3 cuts the power at random instants of an update and proves that the console starts with the player's data and that a later attempt succeeds. `hearth-update-discard.service` removes at start an update whose kernel image a power cut left unusable; level 3 empties the kernel image of a first update and proves that a second one succeeds. An attempt after a rollback is not covered yet. To implement: the shell's side.
 
 ### Update authenticity
 

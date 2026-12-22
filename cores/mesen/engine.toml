@@ -17,5 +17,5 @@ exec = [
 ]
 
 [saves.nes]
-media = ["battery-ram"]
+media = ["battery-ram", "command-chip"]
 resume_points = false

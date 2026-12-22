@@ -3,20 +3,15 @@
 //! controllers it reads into its battery RAM. The controller is a sequence of
 //! evdev events through the host's own mapping, so the tests need no device.
 
-use std::ffi::c_uint;
-use std::path::Path;
-
 use anyhow::{Context as _, ensure};
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode};
 
 use crate::games::{self, Region};
 use crate::input::layout::{Button, Layout};
 use crate::input::pad::Mapper;
-use crate::libretro::{
-    Core as Machine, CoreLibrary, DEVICE_ID_JOYPAD_MASK, DEVICE_JOYPAD, Environment, Frame,
-    Frontend, Geometry, Memory, OptionOverride, RumbleEffect, Timing,
-};
-use crate::{BLASTEM, Core, MESEN, MESEN_S, MGBA, SERIAL, core_library, manifest_values};
+use crate::libretro::Memory;
+use crate::machine::Machine;
+use crate::{BLASTEM, Core, MESEN, MESEN_S, MGBA, SERIAL, manifest_values};
 
 /// Frames for the game to start, its sound included.
 const START_FRAMES: usize = 60;
@@ -222,93 +217,26 @@ const MD: Console = Console {
     ],
 };
 
-/// The players' controllers and what the core plays.
-struct Player {
-    pads: Vec<Mapper>,
-    sound: Vec<i16>,
-}
-
-impl Frontend for Player {
-    fn video_frame(&mut self, _: Option<Frame<'_>>) {}
-
-    fn audio(&mut self, samples: &[i16]) {
-        self.sound.extend_from_slice(samples);
-    }
-
-    fn poll_input(&mut self) {}
-
-    fn input(&self, port: c_uint, device: c_uint, _: c_uint, id: c_uint) -> i16 {
-        let buttons = match self.pads.get(port as usize) {
-            Some(mapper) if device == DEVICE_JOYPAD => mapper.pad().buttons,
-            _ => return 0,
-        };
-        if id == DEVICE_ID_JOYPAD_MASK {
-            buttons.cast_signed()
-        } else {
-            (buttons >> id & 1).cast_signed()
-        }
-    }
-
-    fn geometry_changed(&mut self, _: Geometry) {}
-
-    fn timing_changed(&mut self, _: Timing) {}
-
-    fn set_rumble(&mut self, _: c_uint, _: RumbleEffect, _: u16) -> bool {
-        false
-    }
-}
-
 /// The console running its game.
 struct Running {
     console: &'static Console,
     machine: Machine,
-    player: Player,
-    // Holds the directories the core was given.
-    _directory: tempfile::TempDir,
 }
 
 impl Running {
     fn start(console: &'static Console, region: Region) -> anyhow::Result<Running> {
-        let name = console.core.name;
-        let directory = tempfile::tempdir()?;
-        let c_path = |path: &Path| std::ffi::CString::new(path.as_os_str().as_encoded_bytes());
-        let options = manifest_values(name, "--option")?
-            .iter()
-            .map(|option| option.parse::<OptionOverride>())
-            .collect::<Result<_, _>>()
-            .map_err(anyhow::Error::msg)?;
-        let environment = Environment::new(
-            c_path(directory.path())?,
-            c_path(directory.path())?,
-            options,
-        );
-        let library = CoreLibrary::open(&core_library(name)?, environment)?;
-        let file = directory.path().join(console.file_name);
-        let rom = (console.rom)(region);
-        std::fs::write(&file, &rom)?;
-        let mut running = Running {
-            console,
-            machine: library.load(&file, Some(rom))?,
-            player: Player {
-                pads: vec![controller(name)?; console.players],
-                sound: Vec::new(),
-            },
-            _directory: directory,
-        };
-        running.run(START_FRAMES);
-        Ok(running)
-    }
-
-    fn run(&mut self, frames: usize) {
-        for _ in 0..frames {
-            self.machine.run(&mut self.player);
-        }
+        let pads = vec![controller(console.core.name)?; console.players];
+        let mut machine =
+            Machine::load(console.core, console.file_name, (console.rom)(region), pads)?;
+        machine.run(START_FRAMES);
+        Ok(Running { console, machine })
     }
 
     /// The buttons the game sees held by each player.
     fn buttons(&self) -> anyhow::Result<Vec<u32>> {
         let ram = self
             .machine
+            .core
             .memory(Memory::SaveRam)
             .context("the game has no battery RAM")?;
         Ok((0..self.console.players)
@@ -349,8 +277,8 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
     );
     for port in 0..console.players {
         for &(control, pressed) in console.controls {
-            game.player.pads[port].apply(control.event(true));
-            game.run(REACTION_FRAMES);
+            game.machine.player.pads[port].apply(control.event(true));
+            game.machine.run(REACTION_FRAMES);
             let mut expected = released.clone();
             expected[port] = pressed;
             let seen = game.buttons()?;
@@ -359,8 +287,8 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
                 "{control:?} of player {}: the game sees {seen:x?}, not {expected:x?}",
                 port + 1
             );
-            game.player.pads[port].apply(control.event(false));
-            game.run(REACTION_FRAMES);
+            game.machine.player.pads[port].apply(control.event(false));
+            game.machine.run(REACTION_FRAMES);
             ensure!(game.buttons()? == released, "{control:?} is stuck");
         }
     }
@@ -377,15 +305,15 @@ fn check_speed_and_sound(
     const FRAMES: usize = 120;
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut game = Running::start(console, region)?;
-    let (_, timing) = game.machine.av_info();
+    let (_, timing) = game.machine.core.av_info();
     ensure!(
         (timing.fps - frames_per_second).abs() < 0.5,
         "{region:?}: {} frames per second",
         timing.fps
     );
-    game.player.sound.clear();
-    game.run(FRAMES);
-    let sound = &game.player.sound;
+    game.machine.player.sound.clear();
+    game.machine.run(FRAMES);
+    let sound = &game.machine.player.sound;
     let expected = timing.sample_rate * FRAMES as f64 / timing.fps;
     let played = (sound.len() / 2) as f64;
     ensure!(
