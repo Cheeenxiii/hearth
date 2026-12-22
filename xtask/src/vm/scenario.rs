@@ -327,7 +327,9 @@ pub struct Observations {
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
-    /// The shell took the language the services scenario chose.
+    /// The language the shell last took from the system locale.
+    pub language: Option<String>,
+    /// The shell changed to the language the services scenario chose.
     pub language_followed: bool,
     /// The same for the install scenario's unit of each system.
     pub install: Option<bool>,
@@ -637,8 +639,10 @@ impl Observations {
             }
         } else if let Some(finished) = unit_end(SERVICES_UNIT, entry) {
             self.services.get_or_insert(finished);
-        } else if language_followed(entry) {
-            self.language_followed = true;
+        } else if let Some(language) = shell_language(entry) {
+            let before = self.language.replace(language.to_owned());
+            self.language_followed |=
+                language == CHOSEN_LANGUAGE && before.is_some_and(|before| before != language);
         } else if let Some(finished) = unit_end(INSTALL_UNIT, entry) {
             self.install.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
@@ -1353,12 +1357,15 @@ fn unit_end(unit: &str, entry: &Entry) -> Option<bool> {
     }
 }
 
-/// Whether an entry reports that the shell took the language the services scenario chose.
-fn language_followed(entry: &Entry) -> bool {
-    entry.text("_SYSTEMD_USER_UNIT") == Some(SHELL_UNIT)
-        && entry.text("SYSLOG_IDENTIFIER") == Some(SHELL_IDENTIFIER)
-        && entry.text("MESSAGE") == Some(SYSTEM_LOCALE)
-        && entry.text("LANGUAGE") == Some(CHOSEN_LANGUAGE)
+/// The language an entry reports that the shell took from the system locale.
+fn shell_language(entry: &Entry) -> Option<&str> {
+    if entry.text("_SYSTEMD_USER_UNIT")? != SHELL_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != SHELL_IDENTIFIER
+        || entry.text("MESSAGE")? != SYSTEM_LOCALE
+    {
+        return None;
+    }
+    entry.text("LANGUAGE")
 }
 
 /// The message of an entry logged by the game unit checks.
@@ -2075,17 +2082,19 @@ mod tests {
             services(&[frame_1(P1), frame_2(P1), started()]),
             Verdict::Pending
         );
-        assert_eq!(
-            services(&[
-                frame_1(P1),
-                frame_2(P1),
-                started(),
-                shell_started(),
-                speaks("English"),
-                finished()
-            ]),
-            Verdict::Pending
-        );
+        for language in ["English", CHOSEN_LANGUAGE] {
+            assert_eq!(
+                services(&[
+                    frame_1(P1),
+                    frame_2(P1),
+                    started(),
+                    shell_started(),
+                    speaks(language),
+                    finished()
+                ]),
+                Verdict::Pending
+            );
+        }
         assert_eq!(
             services(&[
                 frame_1(P1),

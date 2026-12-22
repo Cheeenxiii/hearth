@@ -19,9 +19,10 @@ class ShellProtocol;
 
 // The Qt side of the shell: the hearth_shell_v1 connection, the home,
 // companion, HOME menu and notice windows, the translation in use, keyboard
-// input, the tick timer and the watchdog timer. It holds no application state; it forwards events
-// to the controller and carries out the display effects the controller
-// signals, once the controller has returned from the input that caused them.
+// input, the tick timer and the watchdog timer. It holds no application
+// state; it forwards events to the controller and carries out the display
+// effects the controller signals, once the controller has returned from the
+// input that caused them.
 class ShellHost : public QObject
 {
     Q_OBJECT

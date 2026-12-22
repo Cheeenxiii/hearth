@@ -62,7 +62,7 @@
     <name>HintBar</name>
     <message>
         <source>D-pad</source>
-        <translation>Croix directionnelle</translation>
+        <translation>Touches directionnelles</translation>
     </message>
     <message>
         <source>Cross</source>
@@ -196,7 +196,7 @@
     <name>Strings</name>
     <message>
         <source>Muted</source>
-        <translation>Muet</translation>
+        <translation>Son coupé</translation>
     </message>
     <message numerus="yes">
         <source>%n games</source>

@@ -379,6 +379,7 @@ bool ShellHost::bind()
 
 bool ShellHost::load()
 {
+    QCoreApplication::installTranslator(&m_translator);
     applyLanguage();
     if (!prepare(m_home, "HomeScreen", Protocol::role_home)
         || !prepare(m_menu, "HomeMenu", Protocol::role_overlay)
@@ -447,8 +448,11 @@ void ShellHost::applyLanguage()
     if (!m_translator.load(translation.data(), static_cast<int>(translation.size()))) {
         qCCritical(lcHost) << "the translation for" << locale << "cannot be read";
     }
-    QCoreApplication::installTranslator(&m_translator);
-    m_engine.singletonInstance<WallClock *>("Hearth.Shell", "WallClock")->followLocale();
+    if (auto *clock = m_engine.singletonInstance<WallClock *>("Hearth.Shell", "WallClock")) {
+        clock->followLocale();
+    } else {
+        qCCritical(lcHost) << "the wall clock is not available";
+    }
     m_engine.retranslate();
 }
 

@@ -1,5 +1,5 @@
 //! The languages of the interface, and the system locale that chooses among
-//! them. localed owns the locale: the shell keeps no copy (ADR 0029).
+//! them. localed owns the locale: the shell keeps no copy (ADR 0030).
 
 use async_io::Timer;
 use futures_util::StreamExt;

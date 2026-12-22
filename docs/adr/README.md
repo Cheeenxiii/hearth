@@ -32,4 +32,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0026](0026-display-switching-without-dialogs.md) | Display switching without dialogs | accepted |
 | [0027](0027-verified-system-in-two-slots.md) | The system is a verified image in one of two fixed slots | accepted |
 | [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted |
-| [0029](0029-interface-translations.md) | Interface translations with Qt Linguist, following the system locale | accepted |
+| [0030](0030-interface-translations.md) | Interface translations with Qt Linguist, following the system locale | accepted |

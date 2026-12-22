@@ -438,6 +438,14 @@ impl Session<'_> {
                 "home back on its first game",
             )?;
             self.localed.set_locale(FRENCH)?;
+            wait_until(
+                || {
+                    Ok(read_log(&shell_log)?.lines().any(|line| {
+                        line.contains("system locale") && line.contains("language=French")
+                    }))
+                },
+                "the shell to take the French locale",
+            )?;
             capture(
                 "home-french",
                 STILL,

@@ -252,7 +252,7 @@ ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 }
 
 /// User unit of the services scenario: does, as the shell will, what the player's session
-/// may do without a prompt, and checks that a USB drive cannot be mounted writable. It
+/// may do without a prompt, once the shell shows, and checks that a USB drive cannot be mounted writable. It
 /// waits for udisks2 to know the drive, which it learns after udev. systemd would expand
 /// `$`, so the shell's own are written `$$`.
 fn services_unit() -> String {
@@ -262,8 +262,8 @@ fn services_unit() -> String {
         "\
 [Unit]
 Description=Use system services as the player's session (VM services scenario)
-After=hearth-compositor.service {device_unit}
-Requisite=hearth-compositor.service
+After=hearth-shell.service {device_unit}
+Requisite=hearth-shell.service
 Wants={device_unit}
 
 [Service]

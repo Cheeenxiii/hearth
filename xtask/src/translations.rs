@@ -1,6 +1,6 @@
 //! `cargo xtask translations`: extracts the strings of the interface into its
 //! translation files with Qt's lupdate, and checks that every language has
-//! every string (ADR 0029).
+//! every string (ADR 0030).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -10,7 +10,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 
-use crate::{repo_root, run_command};
+use crate::repo_root;
 
 /// Relative to the shell's directory, as are the sources.
 const TRANSLATIONS: &str = "translations";
@@ -92,7 +92,13 @@ fn extract(shell: &Path, file: &Path) -> Result<()> {
     if file.file_stem().is_some_and(|name| name == SOURCE_LANGUAGE) {
         lupdate.arg("-pluralonly");
     }
-    run_command(lupdate.arg("-ts").arg(file))
+    // lupdate succeeds on a source it cannot parse, whose strings it drops.
+    let output = lupdate.arg("-ts").arg(file).output()?;
+    let messages = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() || !messages.is_empty() {
+        bail!("lupdate failed with {}:\n{messages}", output.status);
+    }
+    Ok(())
 }
 
 /// A tool of the Qt the shell is built with: `QMAKE`'s, or `qmake6`'s on

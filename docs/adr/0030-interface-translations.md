@@ -1,4 +1,4 @@
-# 0029: Interface translations with Qt Linguist, following the system locale
+# 0030: Interface translations with Qt Linguist, following the system locale
 
 Status: accepted (2026-12-22)
 
