@@ -1,6 +1,6 @@
 # 0024: "Original screen": the game host renders the screen each system was made for
 
-Status: accepted (2026-12-21). Amends [0016](0016-game-host-draws-around-the-picture.md): the setting "Sharpness" becomes "Picture", with a third value.
+Status: accepted (2026-12-21), amended (2026-12-22). Amends [0016](0016-game-host-draws-around-the-picture.md): the setting "Sharpness" becomes "Picture", with a third value.
 
 ## Context
 Games were drawn for the screens of their time. A home console's picture went through a cathode-ray television, usually by composite video, and its artists relied on it: scanlines round off pixels, the phosphor glow lights the dark, and the composite signal blends dithered patterns into transparency (waterfalls, shadows). A handheld's picture was a small LCD with its own colours, a visible pixel grid and slow pixels that blur what flickers. Shown as sharp squares on a modern panel, the same games look harsher than their authors intended.
@@ -99,3 +99,6 @@ Level 2 captures the game's output on the headless engine for each value and eac
 - Colour management in the compositor: HDR rendering of the television, in a new record.
 - A shader of the same quality at a lower cost, or a licence change upstream.
 - Level 3 or device captures showing the thresholds wrong: the numbers change, not the decision.
+
+## Amended (2026-12-22)
+- The slow pixels of a handheld move with the game's frames, not with the display's refreshes, so that flicker blurs alike at 60 and at 240 Hz. A paused game that is drawn again is drawn settled.
