@@ -831,6 +831,7 @@ impl Shell {
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
         };
+        self.idle.write_ended(self.now_ms);
         let refused = copying.found.contents.refused.len();
         let last_drive = self.import.drives().map(|drive| drive.id).max();
         let mut outcome = Outcome::new(&copying, report, last_drive.unwrap_or(copying.drive));

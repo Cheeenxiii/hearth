@@ -288,7 +288,7 @@ Heading "Button layout". Content: each button's [ButtonGlyph](design-system.md#c
 | L, R | "Previous and next tab" |
 | L2, R2 | "Jump by letter or by page in the library" |
 
-Unverified: this page restates [interaction.md](interaction.md#button-glyphs), and must change with open question 1 of [README.md](README.md#open-questions) (the glyph set for the controller family).
+Unverified: this page restates [interaction.md](interaction.md#button-glyphs), and must change with it.
 
 Hints: B Back.
 
@@ -300,7 +300,7 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 |---|---|---|
 | Games on the console `caret-right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first", or "<title> is closing" while it [closes](navigation.md#end-of-a-game) (A shows the line as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([opener gone](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `caret-right` ([Unavailable elements](navigation.md#within-a-screen)) |
 | Saves | size | read-only |
-| Saves without a game `caret-right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
+| Saves without a game `caret-right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, whichever profile it belongs to, the game's last known title and size; with two profiles or more, a second line in caption type, `textSecondary`, names the save's profile. A opens a T6 dialog "Delete the save of <title>?", with the profile's name as its subtitle under the same condition, "It can't be recovered.", Cancel (focused), Delete, which deletes that profile's save only. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |
 | Free space | size | read-only |
 | (usage bar) | "<used> used of <total>" and a [ProgressBar](design-system.md#components) without percentage for used space, under the last row, so the first row sits at the same y as the first navigation row | — |

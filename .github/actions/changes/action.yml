@@ -1,0 +1,44 @@
+name: Find what a pull request changes
+description: >-
+  Tells whether a pull request changes a related file. Anything but a pull request into
+  the default branch counts as such a change: the files of a stacked one leave out what
+  its base brings.
+
+inputs:
+  related:
+    description: Extended regular expressions, one per line, that match the paths of the related files; by default all
+    default: .
+  unrelated:
+    description: Extended regular expressions, one per line, that match the paths to leave out of them; by default none
+    default: ^$
+
+outputs:
+  related:
+    description: Whether a related file changes
+    value: ${{ steps.files.outputs.related }}
+
+runs:
+  using: composite
+  steps:
+    - id: files
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PULL_REQUEST: ${{ github.event.pull_request.number }}
+        BASE: ${{ github.base_ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        RELATED: ${{ inputs.related }}
+        UNRELATED: ${{ inputs.unrelated }}
+      run: |
+        related=true
+        if [ "$BASE" = "$DEFAULT_BRANCH" ]; then
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files?per_page=100" \
+            --jq '.[] | .filename, .previous_filename // empty')
+          # grep exits with 1 when no line matches, and with 2 on an error.
+          candidates=$(grep --invert-match --extended-regexp "$UNRELATED" <<< "$files" || test $? = 1)
+          matches=$(grep --extended-regexp "$RELATED" <<< "$candidates" || test $? = 1)
+          if [ -z "$matches" ]; then
+            related=false
+          fi
+        fi
+        echo "related=$related" | tee -a "$GITHUB_OUTPUT"

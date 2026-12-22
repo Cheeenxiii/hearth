@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use hearth_games::{Exit, InvalidGameId, Termination};
+use hearth_games::{Exit, InvalidGameId, SaveError, Termination};
 use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
 
 use super::*;
@@ -12,7 +12,7 @@ use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::Library;
 use crate::library::tests::{PLAYER, added, game, library, played};
-use crate::settings::UiScale;
+use crate::settings::{ScreenOff, SleepAfter, UiScale};
 
 const UNIT: &str = "hearth-game-1.service";
 const OTHER_UNIT: &str = "hearth-game-2.service";
@@ -32,16 +32,27 @@ struct Console {
     /// The milestones of the inputs so far, kept out of the effects that
     /// [`Console::input`] returns.
     milestones: Vec<Milestone>,
+    /// The changes of light of the inputs so far, kept out in the same way.
+    lights: Vec<(u32, Light)>,
+}
+
+/// The default settings, without the idle timers.
+fn attended() -> Settings {
+    let mut settings = Settings::default();
+    settings.preferences.screen_off = ScreenOff::Never;
+    settings.preferences.sleep_after = SleepAfter::Never;
+    settings
 }
 
 impl Console {
     fn new(len: usize) -> Result<Self, InvalidGameId> {
         let mut console = Self {
-            shell: Shell::new(library(len)?, Settings::default()),
+            shell: Shell::new(library(len)?, attended()),
             now: 0,
             shown: None,
             sessions: 0,
             milestones: Vec::new(),
+            lights: Vec::new(),
         };
         console.input(Input::LibraryColumns(COLUMNS));
         console.input(Input::Foreground(None));
@@ -58,6 +69,10 @@ impl Console {
         effects.retain(|effect| match effect {
             Effect::Milestone(milestone) => {
                 self.milestones.push(*milestone);
+                false
+            }
+            Effect::LightDisplay(change) => {
+                self.lights.push((change.display, change.light));
                 false
             }
             _ => true,
@@ -1239,6 +1254,110 @@ fn notices_last_six_seconds() -> TestResult {
     Ok(())
 }
 
+const NOT_SAVED: NoticeKind = NoticeKind::NotSaved(SaveError::NoSpace);
+
+#[test]
+fn failing_saves_are_told_at_most_every_five_minutes_of_play() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(3, UNIT);
+    console.input(Input::SaveError(None));
+    assert_eq!(console.notices(), []);
+    let failing = Input::SaveError(Some(SaveError::NoSpace));
+    console.input(failing.clone());
+    let told = console.now;
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+    assert_eq!(console.shell.save_error(), Some(SaveError::NoSpace));
+
+    console.wait(FAILURE_MS);
+    console.input(Input::SaveError(None));
+    assert_eq!(console.shell.save_error(), None);
+    console.input(failing);
+    assert_eq!(console.notices(), [], "it was told a moment ago");
+    console.wait(told + SAVE_ERROR_EVERY_MS - console.now - 1);
+    assert_eq!(console.notices(), []);
+    console.wait(1);
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+
+    console.wait(FAILURE_MS);
+    console.input(Input::SaveError(None));
+    console.wait(2 * SAVE_ERROR_EVERY_MS);
+    assert_eq!(console.notices(), [], "its saves reach the storage again");
+    Ok(())
+}
+
+#[test]
+fn a_save_that_fails_as_the_game_is_suspended_is_told_over_home_once() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(3, UNIT);
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+    console.wait(FAILURE_MS);
+    let shown = console.notices();
+    console.wait(SAVE_ERROR_EVERY_MS);
+    assert_eq!((shown, console.notices()), (vec![], vec![]));
+
+    console.press(Action::Accept);
+    console.input(Input::Foreground(Some(UNIT.into())));
+    assert_eq!(console.screen(), &Screen::Playing);
+    console.wait(SAVE_ERROR_EVERY_MS - 1);
+    assert_eq!(console.notices(), [], "it had no time to save again");
+    console.wait(1);
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+    Ok(())
+}
+
+#[test]
+fn a_game_closed_without_its_save_written_says_so() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(3, UNIT);
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    console.wait(FAILURE_MS);
+    console.focus_in_library(7);
+    console.press(Action::Guide);
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert!(console.press(Action::Accept).contains(&Effect::StopGame));
+    console.exit(Exit::SaveFailed, UNIT);
+    assert_eq!(console.notices(), [(NoticeKind::ClosedUnsaved, 3)]);
+    assert_eq!(console.shell.save_error(), None);
+
+    console.play(5, OTHER_UNIT);
+    assert_eq!(console.shell.save_error(), None);
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    assert!(console.notices().contains(&(NOT_SAVED, 5)));
+    Ok(())
+}
+
+#[test]
+fn a_crash_promises_the_last_save_only_if_it_was_written() -> TestResult {
+    let crash = Exit::Crashed(Termination::Signal(11));
+    for (error, told) in [
+        (None, NoticeKind::Crashed),
+        (Some(SaveError::Failed), NoticeKind::CrashedUnsaved),
+    ] {
+        let mut console = Console::new(20)?;
+        console.play(3, UNIT);
+        console.input(Input::SaveError(error));
+        console.exit(crash, UNIT);
+        assert_eq!(console.notices(), [(told, 3)]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_save_that_fails_before_a_recovered_game_is_adopted_is_told_then() -> TestResult {
+    let mut shell = Shell::new(library(10)?, Settings::default());
+    shell.handle(0, recovered(false));
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::SaveError(Some(SaveError::NoSpace)));
+    assert_eq!(shell.notices(), []);
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    let kinds: Vec<_> = shell.notices().iter().map(|notice| &notice.kind).collect();
+    assert_eq!(kinds, [&NOT_SAVED]);
+    Ok(())
+}
+
 #[test]
 fn a_game_that_disconnects_under_the_menu_leaves_the_menu_over_home() -> TestResult {
     let mut console = Console::new(20)?;
@@ -2021,6 +2140,24 @@ fn a_restarted_shell_maps_the_menu_over_a_paused_game_in_front() -> TestResult {
 }
 
 #[test]
+fn a_restarted_shell_tells_why_the_game_ended_without_it() -> TestResult {
+    for (exit, told) in [
+        (Exit::DisplayLost, Some(NoticeKind::DisplayLost)),
+        (
+            Exit::Crashed(Termination::Signal(11)),
+            Some(NoticeKind::CrashedUnwatched),
+        ),
+        (Exit::Normal, None),
+    ] {
+        let mut shell = Shell::new(library(10)?, Settings::default());
+        shell.handle(0, Input::EndedUnwatched { game: 4, exit });
+        let kinds = shell.notices().iter().map(|notice| notice.kind.clone());
+        assert_eq!(kinds.collect::<Vec<_>>(), Vec::from_iter(told));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_restarted_shell_keeps_a_game_suspended_behind_home() -> TestResult {
     for (paused, effects) in [
         (true, vec![Effect::GameShown]),
@@ -2474,11 +2611,12 @@ fn a_resume_cancelled_before_the_game_is_in_front_has_no_milestone() -> TestResu
 #[test]
 fn an_adopted_game_is_neither_launched_nor_resumed() -> TestResult {
     let mut console = Console {
-        shell: Shell::new(library(10)?, Settings::default()),
+        shell: Shell::new(library(10)?, attended()),
         now: 0,
         shown: None,
         sessions: 0,
         milestones: Vec::new(),
+        lights: Vec::new(),
     };
     console.input(Input::GameMapped(UNIT.into()));
     console.input(Input::Recovered(Some(RecoveredGame {
@@ -3454,7 +3592,7 @@ fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     assert_eq!(*console.screen(), Screen::Settings);
     assert_eq!(console.place(), place);
-    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Picture));
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::ScreenOff));
 
     console.press(Action::Guide);
     console.press(Action::Down);
@@ -3934,5 +4072,176 @@ fn a_drive_there_before_the_removal_leaves_what_it_says() -> ImportResult {
     console.import(Report::Finished(report_of(removed, 1)?));
     console.scanned(2, Some(&games));
     assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
+    Ok(())
+}
+
+const MINUTE_MS: u64 = 60_000;
+
+/// A handheld whose screen turns off after 2 min, and that sleeps after 10.
+fn left_alone() -> Result<Console, InvalidGameId> {
+    let mut console = handheld(20)?;
+    console.shell.preferences.screen_off = ScreenOff::TwoMinutes;
+    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(console)
+}
+
+impl Console {
+    /// The changes of light since the last call.
+    fn lights(&mut self) -> Vec<(u32, Light)> {
+        std::mem::take(&mut self.lights)
+    }
+}
+
+#[test]
+fn a_console_left_alone_dims_then_turns_its_screen_off_until_a_button() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS - DIM_LEAD_MS - 1);
+    assert_eq!(console.lights(), []);
+    console.wait(1);
+    assert_eq!(console.lights(), [(PANEL, Light::Dimmed)]);
+    assert_eq!(console.press(Action::Right), []);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert_eq!(
+        console.shell.home().recent_focus,
+        0,
+        "the press is swallowed"
+    );
+
+    console.wait(2 * MINUTE_MS);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    assert_eq!(console.press(Action::Guide), []);
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    console.press(Action::Right);
+    assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+#[test]
+fn a_button_held_until_the_picture_dims_only_lights_it() -> TestResult {
+    let mut console = left_alone()?;
+    console.input(Input::Pressed(Action::Guide));
+    console.wait(2 * MINUTE_MS);
+    assert_eq!(console.input(Input::Released(Action::Guide)), []);
+    assert_eq!(console.screen(), &home());
+
+    console.input(Input::Pressed(Action::Right));
+    console.wait(2 * MINUTE_MS);
+    console.input(Input::Released(Action::Right));
+    console.press(Action::Left);
+    let focus = console.shell.home().recent_focus;
+    console.wait(REPEAT_DELAY_MS);
+    assert_eq!(
+        console.shell.home().recent_focus,
+        focus,
+        "nothing is held any more"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_console_left_alone_asks_for_sleep_once() -> TestResult {
+    let mut console = left_alone()?;
+    let sleep = [Effect::Request(PowerRequest::Sleep)];
+    assert_eq!(console.wait(10 * MINUTE_MS), sleep);
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert_eq!(console.wait(60 * MINUTE_MS), [Effect::UnmapNotices]);
+    console.press(Action::Right);
+    assert_eq!(console.wait(10 * MINUTE_MS), sleep);
+    console.lights();
+    console.input(Input::GoingToSleep);
+    console.wait(60 * MINUTE_MS);
+    assert_eq!(console.lights(), [], "the screen stays off");
+    console.input(Input::Woke);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}
+
+#[test]
+fn a_console_left_alone_during_an_import_dims_but_sleeps_only_after_it() -> ImportResult {
+    let mut console = left_alone()?;
+    console.copy(&three_games()?);
+    assert_eq!(console.wait(60 * MINUTE_MS), []);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    assert_eq!(console.wait(10 * MINUTE_MS - 1), []);
+    assert_eq!(console.wait(1), [Effect::Request(PowerRequest::Sleep)]);
+    Ok(())
+}
+
+#[test]
+fn the_displays_are_off_from_the_start_of_a_sleep_to_its_end() -> TestResult {
+    let mut console = left_alone()?;
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.lights(), [(PANEL, Light::Off)]);
+    console.connect_television();
+    console.configured(0, &[PANEL, TELEVISION], PANEL);
+    assert_eq!(console.lights(), [(TELEVISION, Light::Off)]);
+    console.input(Input::Woke);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Lit), (TELEVISION, Light::Lit)]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_idle_timers_stop_during_play_and_start_again_from_the_pause() -> TestResult {
+    let mut console = left_alone()?;
+    console.play(1, UNIT);
+    assert_eq!(console.wait(60 * MINUTE_MS), []);
+    assert_eq!(console.lights(), []);
+    console.press(Action::Guide);
+    console.wait(2 * MINUTE_MS - DIM_LEAD_MS - 1);
+    assert_eq!(console.lights(), []);
+    console.wait(1);
+    assert_eq!(console.lights(), [(PANEL, Light::Dimmed)]);
+    Ok(())
+}
+
+#[test]
+fn the_power_key_does_not_light_the_screen_unless_it_opens_its_menu() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS);
+    console.lights();
+    let mut effects = console.input(Input::PowerKey { pressed: true });
+    effects.extend(console.input(Input::PowerKey { pressed: false }));
+    assert_eq!(effects, [Effect::Request(PowerRequest::Sleep)]);
+    assert_eq!(console.lights(), []);
+
+    console.input(Input::SleepAvailable(false));
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}
+
+#[test]
+fn a_display_that_turns_on_takes_the_light_of_the_console() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS);
+    console.lights();
+    console.dock();
+    assert_eq!(console.lights(), [(TELEVISION, Light::Off)]);
+    console.press(Action::Right);
+    assert_eq!(console.lights(), [(TELEVISION, Light::Lit)]);
+    Ok(())
+}
+
+#[test]
+fn a_shutdown_lights_the_screen() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS);
+    console.lights();
+    console.input(Input::ShuttingDown);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
     Ok(())
 }

@@ -1,6 +1,8 @@
-//! Scenarios that run each core Hearth ships in the real game host, with a
-//! game this test writes ([`games`]), on the real headless compositor
-//! ([ADR 0022](../../../../docs/adr/0022-libretro-cores.md), "Acceptance").
+//! The acceptance tests of each core Hearth ships
+//! ([ADR 0022](../../../../docs/adr/0022-libretro-cores.md), "Acceptance"),
+//! with games written here. The scenarios of this file run the core in the real
+//! game host on the real headless compositor, with the games of [`games`];
+//! [`controls`] and [`saves`] run it in this process, with games of their own.
 //!
 //! The cores are the ones `cargo xtask cores build` makes: the directory
 //! named by `HEARTH_CORES_DIR` holds `<core>_libretro.so` for each. This
@@ -8,6 +10,7 @@
 //! `cargo test -p hearth-emu --test cores`. A missing variable fails the
 //! tests, since a core that is not run is a core that is not accepted.
 
+mod controls;
 mod games;
 #[path = "../../src/video/layout.rs"]
 #[allow(
@@ -15,6 +18,28 @@ mod games;
     reason = "the host's layout code, of which the test uses `fit`"
 )]
 mod layout;
+#[path = "../../src/libretro/mod.rs"]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the host's libretro code, of which the controls tests run a core"
+)]
+mod libretro;
+mod machine;
+mod saves;
+// The paths below are relative to this file rather than to a directory `input`.
+#[path = "."]
+mod input {
+    //! The host's controller code, without the evdev devices.
+    #![allow(
+        dead_code,
+        reason = "the tests feed events and read buttons, not sticks"
+    )]
+    #[path = "../../src/input/layout.rs"]
+    pub mod layout;
+    #[path = "../../src/input/pad.rs"]
+    pub mod pad;
+}
 #[path = "../support/mod.rs"]
 #[allow(
     dead_code,
@@ -105,9 +130,9 @@ fn core_library(name: &str) -> anyhow::Result<PathBuf> {
     Ok(library)
 }
 
-/// The `--option` values of the core's engine manifest, `cores/<name>/engine.toml`:
-/// the ones the shell passes to the game host.
-fn manifest_options(name: &str) -> anyhow::Result<Vec<String>> {
+/// The values the core's engine manifest, `cores/<name>/engine.toml`, gives for
+/// `flag`: the ones the shell passes to the game host.
+fn manifest_values(name: &str, flag: &str) -> anyhow::Result<Vec<String>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../cores")
         .join(name)
@@ -116,7 +141,7 @@ fn manifest_options(name: &str) -> anyhow::Result<Vec<String>> {
         .with_context(|| format!("failed to read {}", path.display()))?;
     let engine = Engine::parse(name, &manifest).with_context(|| path.display().to_string())?;
     Ok(engine
-        .flag_values("--option")
+        .flag_values(flag)
         .into_iter()
         .map(str::to_owned)
         .collect())
@@ -189,7 +214,12 @@ impl Picture {
 fn run(core: &Core) -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let library = core_library(core.name)?;
-    let options = manifest_options(core.name)?;
+    let mut arguments = Vec::new();
+    for flag in ["--option", "--button", "--stick-moves-dpad"] {
+        for value in manifest_values(core.name, flag)? {
+            arguments.extend([flag.to_owned(), value]);
+        }
+    }
     let game = (core.game)();
     let picture = Picture::on_output(core.display_aspect());
     let session = Session::start()?;
@@ -199,10 +229,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
         system: core.system,
         file_name: game.file_name,
         content: &game.rom,
-        options: &options
-            .iter()
-            .flat_map(|option| ["--option", option.as_str()])
-            .collect::<Vec<_>>(),
+        options: &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
         cache: None,
     };
 

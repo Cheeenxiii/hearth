@@ -21,7 +21,7 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
-use hearth_games::{Picture, Surround, SystemId};
+use hearth_games::{Picture, SaveError, Surround, SystemId};
 use hearth_library::{Candidate, Game, NotImported, Play, Reason};
 use tracing::{debug, error, info};
 
@@ -36,9 +36,9 @@ use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Copying, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, HomeView, Identity, ImportStep, Input, MenuEntry, MenuOver,
-    Milestone, Mode, Notice, NoticeKind, Outcome, Page, Place, PowerRequest, Screen, Section,
-    SettingsRow, Shell, Subject, SystemButton,
+    DisplayEvent, DisplayName, Effect, HomeView, Identity, ImportStep, Input, Light, LightChange,
+    MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome, Page, Place, PowerRequest,
+    Screen, Section, SettingsRow, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -140,7 +140,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 44] = [
+        let changes: [(bool, Notify); 47] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -173,6 +173,10 @@ impl ShellController {
             (
                 before.session_game != after.session_game,
                 Self::session_game_changed,
+            ),
+            (
+                before.save_error != after.save_error,
+                Self::save_error_changed,
             ),
             (
                 before.spinner_game != after.spinner_game,
@@ -276,6 +280,14 @@ impl ShellController {
                 Self::interface_size_changed,
             ),
             (before.ui_scale != after.ui_scale, Self::ui_scale_changed),
+            (
+                before.screen_off_minutes != after.screen_off_minutes,
+                Self::screen_off_minutes_changed,
+            ),
+            (
+                before.sleep_minutes != after.sleep_minutes,
+                Self::sleep_minutes_changed,
+            ),
             (before.picture != after.picture, Self::picture_changed),
             (before.surround != after.surround, Self::surround_changed),
             (
@@ -334,6 +346,11 @@ impl ShellController {
                 enabled,
                 primary,
             } => return self.displays_requested(serial, &enabled.into(), primary),
+            Effect::LightDisplay(LightChange {
+                display,
+                light,
+                undimmed,
+            }) => return self.light_requested(display, ffi_light(light), undimmed),
             Effect::ShowHome => return self.home_requested(),
             Effect::ShowGame { instance } => {
                 return self.game_requested(&QString::from(instance.as_str()));
@@ -613,6 +630,10 @@ impl ShellController {
 
     pub(crate) fn session_game(&self) -> i32 {
         self.view.session_game
+    }
+
+    pub(crate) fn save_error(&self) -> ffi::SaveError {
+        self.view.save_error
     }
 
     pub(crate) fn spinner_game(&self) -> i32 {
@@ -953,6 +974,14 @@ impl ShellController {
         self.view.ui_scale
     }
 
+    pub(crate) fn screen_off_minutes(&self) -> i32 {
+        self.view.screen_off_minutes
+    }
+
+    pub(crate) fn sleep_minutes(&self) -> i32 {
+        self.view.sleep_minutes
+    }
+
     pub(crate) fn picture(&self) -> ffi::Picture {
         self.view.picture
     }
@@ -1041,6 +1070,7 @@ struct View {
     library_focus: i32,
     suspended_game: i32,
     session_game: i32,
+    save_error: ffi::SaveError,
     spinner_game: i32,
     home_dialog: ffi::Dialog,
     home_dialog_focus: i32,
@@ -1071,6 +1101,8 @@ struct View {
     settings_focus: i32,
     interface_size: ffi::InterfaceSize,
     ui_scale: f64,
+    screen_off_minutes: i32,
+    sleep_minutes: i32,
     picture: ffi::Picture,
     surround: ffi::Surround,
     fill_screen: bool,
@@ -1271,6 +1303,7 @@ impl View {
             library_focus: index(home.library_focus),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
+            save_error: save_error(shell.save_error()),
             spinner_game: optional_index(shell.spinner_game()),
             home_dialog: dialog_kind(home_dialog),
             home_dialog_focus: dialog_focus(home_dialog),
@@ -1322,6 +1355,8 @@ impl View {
             ),
             interface_size: interface_size(preferences.ui_scale),
             ui_scale: preferences.ui_scale.factor(),
+            screen_off_minutes: minutes(preferences.screen_off.minutes()),
+            sleep_minutes: minutes(preferences.sleep_after.minutes()),
             picture: picture(preferences.picture.picture),
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
@@ -1447,6 +1482,8 @@ fn settings_section(section: Section) -> ffi::SettingsSection {
 fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
     match row {
         SettingsRow::InterfaceSize => ffi::SettingsRow::InterfaceSizeRow,
+        SettingsRow::ScreenOff => ffi::SettingsRow::ScreenOffRow,
+        SettingsRow::SleepAfter => ffi::SettingsRow::SleepAfterRow,
         SettingsRow::Picture => ffi::SettingsRow::PictureRow,
         SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
@@ -1454,6 +1491,19 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
+    }
+}
+
+/// A delay as the view takes it: 0 for never.
+fn minutes(delay: Option<u8>) -> i32 {
+    delay.map_or(0, i32::from)
+}
+
+fn ffi_light(light: Light) -> ffi::DisplayLight {
+    match light {
+        Light::Lit => ffi::DisplayLight::Lit,
+        Light::Dimmed => ffi::DisplayLight::Dimmed,
+        Light::Off => ffi::DisplayLight::Off,
     }
 }
 
@@ -1480,11 +1530,24 @@ fn surround(surround: Surround) -> ffi::Surround {
     }
 }
 
+fn save_error(error: Option<SaveError>) -> ffi::SaveError {
+    match error {
+        None => ffi::SaveError::NoSaveError,
+        Some(SaveError::NoSpace) => ffi::SaveError::StorageFull,
+        Some(SaveError::Failed) => ffi::SaveError::OtherSaveError,
+    }
+}
+
 fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
         NoticeKind::DisplayLost => ffi::NoticeKind::DisplayLost,
         NoticeKind::SaveFailed => ffi::NoticeKind::SaveFailed,
+        NoticeKind::NotSaved(SaveError::NoSpace) => ffi::NoticeKind::NotSavedStorageFull,
+        NoticeKind::NotSaved(SaveError::Failed) => ffi::NoticeKind::NotSaved,
+        NoticeKind::ClosedUnsaved => ffi::NoticeKind::ClosedUnsaved,
+        NoticeKind::CrashedUnsaved => ffi::NoticeKind::CrashedUnsaved,
+        NoticeKind::CrashedUnwatched => ffi::NoticeKind::CrashedUnwatched,
         NoticeKind::ContentUnreadable => ffi::NoticeKind::ContentUnreadable,
         NoticeKind::DisplayFailed => ffi::NoticeKind::DisplayFailed,
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,
@@ -1604,6 +1667,7 @@ mod tests {
             sections.settings_rows
                 == [
                     ffi::SettingsRow::InterfaceSizeRow,
+                    ffi::SettingsRow::ScreenOffRow,
                     ffi::SettingsRow::PictureRow,
                     ffi::SettingsRow::SurroundRow,
                     ffi::SettingsRow::FillScreenRow,
@@ -1612,14 +1676,17 @@ mod tests {
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Left);
         press(&mut shell, Action::Down);
+        press(&mut shell, Action::Left);
+        press(&mut shell, Action::Down);
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Guide);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
         assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
-        assert_eq!(menu.settings_focus, 1);
+        assert_eq!(menu.settings_focus, 2);
         assert!(menu.interface_size == ffi::InterfaceSize::LargerSize);
         assert_eq!(menu.ui_scale, UiScale::Larger.factor());
+        assert_eq!((menu.screen_off_minutes, menu.sleep_minutes), (2, 30));
         assert!(menu.picture == ffi::Picture::SoftPicture);
         Ok(())
     }

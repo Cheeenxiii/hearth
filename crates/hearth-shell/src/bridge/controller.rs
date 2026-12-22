@@ -105,6 +105,8 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum SettingsRow {
         InterfaceSizeRow,
+        ScreenOffRow,
+        SleepAfterRow,
         PictureRow,
         SurroundRow,
         FillScreenRow,
@@ -112,6 +114,15 @@ pub mod ffi {
         VibrationRow,
         ReducedMotionRow,
         AboutRow,
+    }
+
+    /// How a display shows its picture (`lightRequested`).
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum DisplayLight {
+        Lit,
+        Dimmed,
+        Off,
     }
 
     #[qenum]
@@ -220,6 +231,15 @@ pub mod ffi {
         FailureNotice,
     }
 
+    /// Why the open game's last save failed.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SaveError {
+        NoSaveError,
+        StorageFull,
+        OtherSaveError,
+    }
+
     /// What a notice says about its subject.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -227,6 +247,13 @@ pub mod ffi {
         Crashed,
         DisplayLost,
         SaveFailed,
+        /// The game could not save, for lack of room.
+        NotSavedStorageFull,
+        /// It could not save, for any other cause.
+        NotSaved,
+        ClosedUnsaved,
+        CrashedUnsaved,
+        CrashedUnwatched,
         ContentUnreadable,
         DisplayFailed,
         StartFailed,
@@ -295,6 +322,7 @@ pub mod ffi {
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
+        #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
         #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
         #[qproperty(Dialog, home_dialog, READ = home_dialog, NOTIFY = home_dialog_changed)]
         #[qproperty(i32, home_dialog_focus, READ = home_dialog_focus, NOTIFY = home_dialog_focus_changed)]
@@ -349,6 +377,8 @@ pub mod ffi {
         #[qproperty(i32, import_first_line, READ = import_first_line, NOTIFY = import_changed)]
         #[qproperty(InterfaceSize, interface_size, READ = interface_size, NOTIFY = interface_size_changed)]
         #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
+        #[qproperty(i32, screen_off_minutes, READ = screen_off_minutes, NOTIFY = screen_off_minutes_changed)]
+        #[qproperty(i32, sleep_minutes, READ = sleep_minutes, NOTIFY = sleep_minutes_changed)]
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
@@ -379,6 +409,7 @@ pub mod ffi {
         fn suspended_game(self: &ShellController) -> i32;
         /// The game whose unit is alive, whatever it does; -1 for none.
         fn session_game(self: &ShellController) -> i32;
+        fn save_error(self: &ShellController) -> SaveError;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
         /// The dialog over home, kept under the HOME menu.
@@ -469,6 +500,10 @@ pub mod ffi {
         fn interface_size(self: &ShellController) -> InterfaceSize;
         /// Its factor, the `uiScale` of every window's `Metrics`.
         fn ui_scale(self: &ShellController) -> f64;
+        /// The "Screen off after" setting, in minutes; 0 for never.
+        fn screen_off_minutes(self: &ShellController) -> i32;
+        /// The "Sleep after" setting, in minutes; 0 for never.
+        fn sleep_minutes(self: &ShellController) -> i32;
         /// How games' pixels are drawn.
         fn picture(self: &ShellController) -> Picture;
         /// What fills the screen around a game's picture.
@@ -506,6 +541,8 @@ pub mod ffi {
         fn suspended_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn session_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn save_error_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn spinner_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -569,6 +606,10 @@ pub mod ffi {
         #[qsignal]
         fn ui_scale_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn screen_off_minutes_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn sleep_minutes_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn picture_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn surround_changed(self: Pin<&mut ShellController>);
@@ -601,6 +642,14 @@ pub mod ffi {
             serial: u32,
             enabled: &QList_u32,
             primary: u32,
+        );
+        /// `Effect::LightDisplay`.
+        #[qsignal]
+        fn light_requested(
+            self: Pin<&mut ShellController>,
+            display: u32,
+            light: DisplayLight,
+            undimmed: bool,
         );
         /// The next `Input::Tick` is due in `delay_ms`.
         #[qsignal]

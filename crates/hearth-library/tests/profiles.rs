@@ -530,6 +530,43 @@ fn a_new_profile_takes_the_first_free_number() -> TestResult {
 }
 
 #[test]
+fn a_save_that_cannot_be_moved_away_is_not_reported_deleted() -> TestResult {
+    let mut console = Console::new(&["a"])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    for profile in [ada, alan] {
+        console.save(&profile, "a", b"save")?;
+    }
+    fs::remove_dir(console.saves_dir().join(".removed"))?;
+
+    assert!(console.library.delete_save(&ada, &id_of("a")).is_err());
+    assert_eq!(console.saves()?.len(), 2);
+    assert!(console.library.remove_profile(&alan)?);
+    console.reopen()?;
+    assert_eq!(console.names()?, ["Ada"], "the removal is completed");
+    assert_eq!(console.saves()?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn files_named_like_ids_are_neither_profiles_nor_saves() -> TestResult {
+    let mut console = Console::new(&["a", "b"])?;
+    let ada = console.profile("Ada")?;
+    console.save(&ada, "a", b"save")?;
+    let files = [
+        console.saves_dir().join(ProfileId::generate().to_string()),
+        console.save_dir(&ada, "b"),
+    ];
+    for file in &files {
+        fs::write(file, b"x")?;
+    }
+    console.reopen()?;
+    assert_eq!(console.names()?, ["Ada"]);
+    assert_eq!(console.saves()?.len(), 1);
+    assert!(files.iter().all(|file| file.is_file()));
+    Ok(())
+}
+
+#[test]
 fn directories_that_are_not_saves_are_left_in_place() -> TestResult {
     let mut console = Console::new(&["a"])?;
     let ada = console.profile("Ada")?;

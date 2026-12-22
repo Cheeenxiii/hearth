@@ -360,14 +360,13 @@ fn examine(
     if !is_package_file && extension.as_deref() != Some(ZIP_EXTENSION) {
         return true;
     }
-    let unreadable_archive = |error: PackageError| {
-        warn!(path = %path.display(), %error, "cannot read a ZIP archive");
-        error != PackageError::Unreadable
-    };
     let mut archive = match package::open(path) {
         Ok(archive) => archive,
         Err(error) if is_package_file => return refuse(contents, error.into()),
-        Err(error) => return unreadable_archive(error),
+        Err(error) => {
+            warn!(path = %path.display(), %error, "cannot read a ZIP archive");
+            return error != PackageError::Unreadable;
+        }
     };
     // A package renamed to `.zip` is still a package.
     if is_package_file || package::is_package(&archive) {
@@ -390,10 +389,10 @@ fn examine(
         return true;
     }
     // The image beside an archive is the cover of the one game it holds.
-    let games = match package::games(&mut archive, systems) {
-        Ok(games) => games,
-        Err(error) => return unreadable_archive(error),
-    };
+    let (games, read) = package::games(&mut archive, systems);
+    if !read {
+        warn!(path = %path.display(), "cannot read all of a ZIP archive");
+    }
     let alone = games.len() == 1;
     for (entry, cover) in games {
         contents.games.push(Candidate {
@@ -407,5 +406,5 @@ fn examine(
             },
         });
     }
-    true
+    read
 }

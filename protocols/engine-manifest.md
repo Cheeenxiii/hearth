@@ -15,6 +15,7 @@ exec = [
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
+    "--stick-moves-dpad", "true",
     "{content}",
 ]
 ```
@@ -35,7 +36,7 @@ there, one per core, and the image installs each as
 |---|---|
 | `{content}` | Absolute path of the game file. |
 | `{system}` | System id, from the table below. |
-| `{save_dir}` | Absolute directory for the playing profile's saves of the game, created by the shell; its content belongs to the engine. |
+| `{save_dir}` | Absolute directory for the playing profile's saves of the game, created by the library; its content belongs to the engine. |
 | `{picture}` | The shell's setting "Picture": `sharp`, `soft` or `original`. |
 | `{surround}` | The shell's setting "Around the picture": `black` or `blurred`. |
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
@@ -79,6 +80,25 @@ the core asks for an option it has not declared, so a core must declare its
 options before its first frame: later declarations are checked, but a core
 that asked earlier has already received its default.
 
+So is the place of the game's buttons on the player's controller. A core puts
+them on libretro's RetroPad, and `hearth-emu` presses the RetroPad button of
+the same position unless the manifest says otherwise:
+
+- `"--button", "<position>=<RetroPad button>"`, any number of times, the last
+  one for a position winning. Positions: `south`, `east`, `west`, `north`,
+  `l1`, `r1`, `l2`, `r2`, `l3`, `r3`, `select`, `start`. RetroPad buttons, in
+  the same order: `b`, `a`, `y`, `x`, `l`, `r`, `l2`, `r2`, `l3`, `r3`,
+  `select`, `start`; or `none`, for a position the console has no button for and
+  the core uses for something else. BlastEm's manifest uses it: its A, B, C are the left,
+  bottom and right face buttons, and X, Y, Z the left shoulder, the top face
+  button and the right shoulder, as
+  [Genesis Plus GX](https://docs.libretro.com/library/genesis_plus_gx/) places
+  them.
+- `"--stick-moves-dpad", "true"` (default `false`) lets the left stick move the
+  D-pad too, in eight directions, for the consoles whose controller has no
+  stick. A direction held on the D-pad wins over the stick. The
+  stick's own position is still reported to a core that asks for it.
+
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
 and reads controllers as described in [engine input](engine-input.md).
@@ -111,14 +131,14 @@ resume_points = false
 
 | Key | Values | Meaning |
 |---|---|---|
-| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
+| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
 | `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
 
 Each profile has its own save directory for a game,
 `/var/lib/hearth/saves/<profile id>/<game id>/`
 ([ADR 0029](../docs/adr/0029-player-profiles.md)); an engine needs to know
 nothing of profiles, and keeps there everything a game keeps for a player.
-The directory's content belongs to the engine; the shell creates the
+The directory's content belongs to the engine; the library creates the
 directory and reads the sizes and dates of the files in it, never their
 contents. `hearth-emu` keeps there one container
 per game and a `core/` directory for files a core writes itself
