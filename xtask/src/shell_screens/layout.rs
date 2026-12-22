@@ -22,12 +22,12 @@ const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
 /// focused row inside its frame.
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
-/// `focusFill`, a focused system button.
-const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
+/// `focusFill`: a focused system button, the part of a date being edited.
+pub const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
 
 // Sizes in design units, from design-system.md, "Sizes", except where noted.
 /// `marginX`.
-const MARGIN_X: f64 = 64.0;
+pub const MARGIN_X: f64 = 64.0;
 /// `marginTop`.
 const MARGIN_TOP: f64 = 40.0;
 /// `marginBottom`.
@@ -101,6 +101,8 @@ const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
+/// `dialogWidth`.
+const DIALOG_WIDTH: f64 = 800.0;
 /// `stepDot`, also the gap between two, and `stepDotActive`.
 const STEP_DOT: f64 = 12.0;
 const STEP_DOT_ACTIVE: f64 = 36.0;
@@ -114,8 +116,11 @@ const CONTENT_TOP: f64 = 132.0;
 const DESCRIPTION_BOTTOM: f64 = 100.0;
 /// The line of body type, that of a description.
 const BODY_LINE: f64 = 42.0;
-/// The sections of Settings: Display, Controllers and System.
-pub const SETTINGS_SECTIONS: usize = 3;
+/// The sections of Settings: Display, Controllers, Language and region and
+/// System.
+pub const SETTINGS_SECTIONS: usize = 4;
+/// The place of Language and region among them.
+pub const REGION_SECTION: usize = 2;
 /// The rows of Display on a console without a second display: Interface
 /// size, Screen off after, Picture, Around the picture and Fill the screen.
 pub const DISPLAY_ROWS: usize = 5;
@@ -143,6 +148,9 @@ const CONTROLLERS: usize = 2;
 
 /// Pixels inside an edge where a sample no longer touches its antialiasing.
 const INSET: f64 = 3.0;
+/// Pixels over which an edge in a sharp cover may spread: it falls between
+/// two of the tile's pixels, themselves between two of the screen's.
+const COVER_EDGE: usize = 2;
 
 /// A colour under `scrim`.
 fn under_scrim(colour: [u8; 3]) -> [u8; 3] {
@@ -180,7 +188,7 @@ impl Frame {
 
     /// The colour of the pixel at `(x, y)`, rounded down; `None` outside the
     /// frame.
-    fn colour(&self, x: f64, y: f64) -> Option<[u8; 3]> {
+    pub fn colour(&self, x: f64, y: f64) -> Option<[u8; 3]> {
         if x < 0.0 || y < 0.0 || x >= f64::from(self.width) || y >= f64::from(self.height) {
             return None;
         }
@@ -260,7 +268,7 @@ impl Home {
         }
     }
 
-    fn px(&self, units: f64) -> f64 {
+    pub fn px(&self, units: f64) -> f64 {
         units * self.unit
     }
 
@@ -421,6 +429,54 @@ impl Home {
             failures.push("the Library tile shows no game count".to_owned());
         }
         failures
+    }
+
+    /// The cover of the tile `tile`, in two halves of one colour each, fills
+    /// the tile to its edges, cropped, and is sharp where they meet.
+    pub fn check_cover(&self, frame: &Frame, tile: usize, halves: [[u8; 3]; 2]) -> Vec<String> {
+        let left = self.tile_left(tile, 0) + INSET;
+        let right = left + self.px(HOME_TILE) - 2.0 * INSET;
+        let y = self.row_middle();
+        let mut failures = Vec::new();
+        for (x, half) in [left, right].into_iter().zip(halves) {
+            if frame.is(x, y, half) != Some(true) {
+                failures.push(format!("the cover of tile {tile} is not at x = {x:.0}"));
+            }
+        }
+        let blurred = (left as u32..right as u32)
+            .filter_map(|x| frame.colour(f64::from(x), y))
+            .filter(|colour| !halves.contains(colour))
+            .count();
+        if blurred > COVER_EDGE {
+            failures.push(format!(
+                "the cover of tile {tile} is blurred over {blurred} pixels"
+            ));
+        }
+        failures
+    }
+
+    /// Whether the tile `tile` is dimmed under the spinner of its launch,
+    /// `home` being the row before, scrolled as for its first tile.
+    pub fn shows_spinner(&self, frame: &Frame, home: &Frame, tile: usize) -> bool {
+        let (x, y) = (self.tile_left(tile, 0) + INSET, self.row_middle());
+        let brightness = |frame: &Frame| {
+            frame
+                .colour(x, y)
+                .map(|colour| colour.map(u32::from).iter().sum::<u32>())
+        };
+        brightness(frame) < brightness(home)
+    }
+
+    /// Whether a hint shows at the bottom right.
+    pub fn shows_hint(&self, frame: &Frame) -> bool {
+        let right = self.width - self.px(MARGIN_X);
+        let bottom = self.height - self.px(MARGIN_BOTTOM);
+        frame.draws_in(
+            right - self.px(LABEL_LINE),
+            bottom - self.px(LABEL_LINE),
+            right,
+            bottom,
+        )
     }
 
     /// The top and bottom of the line of the titles over the tiles, whose
@@ -689,6 +745,26 @@ impl Home {
             && !frame.draws_in(left, name, label - INSET, row + self.px(ROW_HEIGHT))
     }
 
+    /// Whether a page of Settings with a list under its name shows, its `row`th
+    /// row focused.
+    pub fn shows_settings_list(&self, frame: &Frame, row: usize) -> bool {
+        let (_, left) = self.settings_lefts();
+        let top = self.px(CONTENT_TOP + HEADING_LINE + SPACE4 + row as f64 * ROW_HEIGHT);
+        self.shows_settings(frame) && self.framed(frame, left, top) == Some(true)
+    }
+
+    /// Whether the first row of such a page is being edited: the part that
+    /// changes is filled, higher than its text.
+    pub fn edits_settings_list(&self, frame: &Frame) -> bool {
+        let (_, left) = self.settings_lefts();
+        let middle = CONTENT_TOP + HEADING_LINE + SPACE4 + ROW_HEIGHT / 2.0;
+        let over_the_text = self.px(middle - BODY_LINE / 2.0);
+        let right = self.width - self.px(MARGIN_X);
+        self.shows_settings_list(frame, 0)
+            && (left as usize + INSET as usize..(right - INSET) as usize)
+                .any(|x| frame.is(x as f64, over_the_text, FOCUS_FILL) == Some(true))
+    }
+
     /// The controllers stand at the bottom left: the controller icon, then
     /// one player dot for each stand-in controller, and no more. The left of
     /// the status bar is empty.
@@ -820,6 +896,43 @@ impl Home {
             && !frame.draws_in(left, top, label - INSET, row + self.px(ROW_HEIGHT))
             && frame.is_background(art + INSET, inside) == Some(true)
             && frame.is_background(art - INSET, inside) == Some(false)
+    }
+
+    /// Whether the page of the buttons of a game shows, focus on its layout.
+    pub fn shows_buttons(&self, frame: &Frame) -> bool {
+        self.shows_buttons_focused(frame, 0)
+    }
+
+    /// Whether the page of the buttons of a game shows with focus on `row`:
+    /// the layout, then the buttons, `space4` apart from it, each with its
+    /// drawing at the right.
+    pub fn shows_buttons_focused(&self, frame: &Frame, row: usize) -> bool {
+        let right = self.width / 2.0 - self.px(ROW_PADDING);
+        (0..=2).all(|at| {
+            let gap = if at > 0 { SPACE4 } else { 0.0 };
+            let top = self.px(CONTENT_TOP + at as f64 * ROW_HEIGHT + gap);
+            let bottom = top + self.px(ROW_HEIGHT);
+            let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
+            let fill = if at == row { BG_ELEVATED } else { BG_BASE };
+            let left = self.px(MARGIN_X + RADIUS_MEDIUM);
+            frame.is(left, (top + bottom) / 2.0, fill) == Some(true)
+                && frame.differs_in(
+                    right - self.px(ICON_ROW),
+                    top + inside,
+                    right,
+                    bottom - inside,
+                    fill,
+                )
+        })
+    }
+
+    /// Whether the choice of a button shows: its card over a page that its
+    /// scrim dims.
+    pub fn shows_button_choice(&self, frame: &Frame) -> bool {
+        let middle = self.height / 2.0;
+        let card = (self.width - self.px(DIALOG_WIDTH)) / 2.0;
+        frame.colour(self.px(MARGIN_X) / 2.0, middle) == Some(under_scrim(BG_BASE))
+            && frame.is(card + self.px(SPACE6) / 2.0, middle, BG_ELEVATED) == Some(true)
     }
 
     /// Whether the test core's game shows, its picture centred.
@@ -957,16 +1070,16 @@ impl Home {
     }
 
     /// The top of each entry of the options of a game whose title is on one
-    /// line, played before: Play and Game details, or, `paused`, Resume, Game
-    /// details and Close game, which stands apart.
+    /// line, played before: Play, Game details and Buttons, or, `paused`,
+    /// Resume, the same two and Close game, which stands apart.
     fn option_tops(&self, paused: bool) -> Vec<f64> {
         // Lines of text are whole pixels.
         let line = |units| self.px(units).round();
         let header = line(HEADING_LINE) + 2.0 * line(CAPTION_LINE);
         let first = self.px(PANEL_PADDING_Y) + header + self.px(SPACE5);
         let row = self.px(ROW_HEIGHT);
-        let mut tops = vec![first, first + row];
-        tops.extend(paused.then_some(first + 2.0 * row + self.px(SPACE4)));
+        let mut tops = vec![first, first + row, first + 2.0 * row];
+        tops.extend(paused.then_some(first + 3.0 * row + self.px(SPACE4)));
         tops
     }
 

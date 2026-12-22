@@ -1,6 +1,6 @@
 # Content and settings
 
-Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 unless it is zero ("1.4 GB", "2 GB", "384 KB"). Durations are written in hours and minutes with a space around the unit, the minutes after an hour in two digits: "12 h 40 min", "1 h 02 min", and "47 min" under an hour. This is the only duration format in the interface. In a string, ">" between names of a settings path ("Settings > Display") is drawn as an inline `caret-right` icon. Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one. Where a date stands on its own, as on the [companion](multi-screen.md#secondary-output-home-in-the-foreground), it is written in full with the weekday: "Monday 21 December".
+Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 unless it is zero ("1.4 GB", "2 GB", "384 KB"). Durations are written in hours and minutes with a space around the unit, the minutes after an hour in two digits: "12 h 40 min", "1 h 02 min", and "47 min" under an hour. This is the only duration format in the interface. In a string, ">" between names of a settings path ("Settings > Display") is written "›" between no-break spaces. Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one. Where a date stands on its own, as on the [companion](multi-screen.md#secondary-output-home-in-the-foreground), it is written in full with the weekday: "Monday 21 December".
 
 Shared rules:
 
@@ -19,13 +19,13 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 
 | Game state | Entries | Milestone |
 |---|---|---|
-| Suspended (paused) | Resume `play` · Favourite `star` · Game details `info` with `caret-right` · Close game `x`, after a `space4` gap | M1 (Resume, Close game); M3 (others) |
-| Not running, nothing suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Remove game `trash`, after a `space4` gap | M1 (Play); M3 (others) |
-| Not running, another game suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Remove game `trash`, after a `space4` gap | as above |
+| Suspended (paused) | Resume `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Close game `x`, after a `space4` gap | M1 (Resume, Close game); M3 (others) |
+| Not running, nothing suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Remove game `trash`, after a `space4` gap | M1 (Play); M3 (others) |
+| Not running, another game suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Remove game `trash`, after a `space4` gap | as above |
 
 - **Resume** and **Play** do what A does on the tile ([experience.md](experience.md#journeys)); Play on a game while another is suspended opens the switch dialog.
 - **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games or fewer, since the Favourites tab cannot show then. Stored in the library database. M3.
-- **Game details**, the only row with `caret-right`, opens [Game details](#game-details); B there returns to this panel with the row focused.
+- **Game details** and **Buttons**, the rows with `caret-right`, open [Game details](#game-details) and [Buttons of a game](#buttons-of-a-game); B there returns to this panel with the row focused. Buttons is [hidden](navigation.md#within-a-screen) for a game whose engine places no buttons.
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is [hidden](navigation.md#within-a-screen) while the game is suspended or closing: a running game is closed first.
 
@@ -75,6 +75,23 @@ Two columns. The left column runs from `marginX` to the horizontal centre and ho
 
 Hints: B Back; A Choose on a manage row. Back: B returns to game options with the row focused.
 
+## Buttons of a game
+
+T3 List without a navigation column. Status bar title: "Buttons". Opened from game options. M3. Where each button of the game's own console is on the player's controller ([ADR 0034](../adr/0034-button-layouts-of-games.md)).
+
+The rows are in the left half, `contentTop` down, and scroll by whole rows; the game's art is on the right, as in [Game details](#game-details), with the title on the tile of a game without art. The focused row's description stands at the bottom of the left half.
+
+| Row | Value | Control | Description |
+|---|---|---|---|
+| Button layout | Same as Settings (default) · Original layout · Matching labels · Custom, once the player has made one | Left and right | That of [Buttons in games](#settings) |
+| After a `space4` gap, one row for each button of the console, by the mark on it: "A", "Start", "Cross" | The [glyph](interaction.md#button-glyphs) of the button that presses it on the controller last used | A opens the question below | "Choose which button of your controller presses it in this game." |
+
+**The question**, a T6 dialog: "Press the button for A" and "If another one uses that button, the two trade places. Wait a moment to change nothing." The next button pressed takes the row's button, B included, and the button that was there goes where the row's was, so that every button of the console stays within reach. The layout becomes Custom, made from the places on screen, in place of the Custom layout made before, if any; a button already on the one pressed changes nothing. A direction plays the boundary feedback. After 5 s, or at HOME, the question closes and nothing changes. It has no hint, since every button answers it.
+
+The layout applies at once, to the paused game too, and is kept by game id in the settings file of the console. Custom is kept while another layout is chosen, and holds one place for each button, the same on every controller, while the others follow the marks of each. When the buttons an engine gives a console change, a Custom layout made before no longer fits and the game goes back to Same as Settings.
+
+Hints: B Back; Adjust on the layout, A Choose on a button. Back: B returns to game options with the row focused.
+
 ## Import
 
 T4 Stage for the steps, notice for drive events. Status bar: controllers (T4). M3. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
@@ -91,7 +108,7 @@ Entry points: Home > Import (system row), Settings > Games > Import games, and f
 | The drive of a running copy removed, Import off the stack | "USB drive removed · <n> of <total> games imported" | 6 s |
 | Copy finished, Import off the stack | "<n> games imported" (followed by "· <k> not imported" when some failed) | 6 s |
 
-All are Info notices with the `download-simple` icon ([feedback.md](feedback.md#notice-rules)). Outside Import, whatever is on screen, a drive opens nothing: it shows its notice, and the player goes to Home > Import or Settings. On Import's No drive, a drive that mounts replaces the state with Reading, or Several drives when more than one is mounted, without a notice. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
+All are Info notices with the `download-simple` icon ([feedback.md](feedback.md#notice-rules)). Outside Import, whatever is on screen, a drive opens nothing: it shows its notice, and the player goes to Home > Import or Settings; the last step of the [first boot](lifecycle.md#first-boot) shows a button in place of the notice of a drive with new games. On Import's No drive, a drive that mounts replaces the state with Reading, or Several drives when more than one is mounted, without a notice. A drive holding games and an update shows two notices. The scan starts when the drive is mounted, so the count is known when the notice shows; unreadable drives are [feedback.md](feedback.md#usb-drives)'s. During a game these follow the notice rules of feedback.md.
 
 ### States
 
@@ -228,9 +245,9 @@ See [Storage](#storage). M3.
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| Language `caret-right` | Page: one row per shipped translation, each written in itself, `check` on the right of the current one | English until first boot exists (M8), then the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
-| Time zone `caret-right` | Page: a list of regions, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
-| Date and time `caret-right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "Set here by hand, or by the network while the console is connected." | M3; the network's time M7 | systemd-timedated `SetTime`; systemd-timesyncd |
+| Language `caret-right` | The current language, in itself. Page: one row per shipped translation, each written in itself, `check` on the right of the current one | the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
+| Time zone `caret-right` | "<city> (UTC±hh:mm)". Page: a list of regions, with UTC, which has no place, as the last one, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | the first-boot choice; UTC if none was made | — | M3 | systemd-timedated `SetTimezone` |
+| Date and time `caret-right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "Set here by hand, or by the network while the console is connected." (M7, with the network's time) | M3; the network's time M7 | systemd-timedated `SetTime`; systemd-timesyncd |
 | Time format | 24-hour, 12-hour | from the language | — | M3 | shell |
 
 **Time from the network** (M7). While the console is connected and its clock follows the network's time (`network-time`), the rows "Date" and "Time" of the Date and time page keep their values and are [greyed](navigation.md#within-a-screen), with the description "The network sets the clock", which A shows as a notice. When the connection ends they can be edited again, at once. A field being edited when the network's time arrives closes and keeps nothing. There is no setting for it: Settings > Network decides whether the console has a network, and the time zone stays the player's choice. The clock changes without a notice.

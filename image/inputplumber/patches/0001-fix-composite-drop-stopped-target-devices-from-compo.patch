@@ -1,8 +1,4 @@
-From 6d62763d939bde3cebe7e3633447140b783d8c6f Mon Sep 17 00:00:00 2001
-From: Hearth contributors <noreply@anthropic.com>
-Date: Mon, 21 Dec 2026 14:56:33 +0000
-Subject: [PATCH 1/2] fix(composite): drop stopped target devices from
- composite routing maps
+fix(composite): drop stopped target devices from composite routing maps
 
 When a target device is stopped (e.g. via the StopTargetDevice DBus
 method) the manager removed it from its own maps only. The composite
@@ -12,14 +8,6 @@ resume this left the device without any target devices.
 
 Notify the composite device when a target stops, and also prune closed
 clients before suspending and before setting target devices.
----
- src/input/composite_device/client.rs  |  6 ++++++
- src/input/composite_device/command.rs |  1 +
- src/input/composite_device/mod.rs     |  3 +++
- src/input/composite_device/targets.rs | 29 +++++++++++++++++++++++++++
- src/input/manager.rs                  |  9 +++++++++
- src/input/target/client.rs            |  6 ++++++
- 6 files changed, 54 insertions(+)
 
 diff --git a/src/input/composite_device/client.rs b/src/input/composite_device/client.rs
 index ea1fb6a..904c882 100644

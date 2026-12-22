@@ -7,6 +7,13 @@ import Hearth.Shell
 QtObject {
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
+    readonly property string cancel: qsTr("Cancel")
+    readonly property string close: qsTr("Close")
+    readonly property string enterName: qsTr("Enter a name")
+    //: Beside the button that types: held on a letter, it shows its accented forms.
+    readonly property string holdForAccents: qsTr("Hold for accents")
+
+    readonly property string buttonLayouts: qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.")
 
     function gameCount(count) {
         return qsTr("%Ln games", "", count);
@@ -121,6 +128,90 @@ QtObject {
         }
     }
 
+    // The city and the offset of the time zone in use, on the Julian day
+    // `day`: "Paris (UTC+01:00)".
+    function timeZone(shell, day) {
+        if (shell.timeZone === "")
+            return "";
+        const city = shell.cityOf(shell.timeZone, day);
+        if (city.name === undefined)
+            return "";
+        //: A time zone: %1 is a city and %2 its offset, "Paris (UTC+01:00)".
+        return qsTr("%1 (%2)").arg(city.name).arg(offset(city.offset));
+    }
+
+    function hourCycle(twelveHour) {
+        return twelveHour ? qsTr("12-hour") : qsTr("24-hour");
+    }
+
+    // What the buttons do on the date and the time, at rest and edited.
+    function clockHints(editing) {
+        return editing ? [
+            {
+                button: HintBar.UpDown,
+                label: qsTr("Adjust")
+            },
+            {
+                button: HintBar.Back,
+                label: qsTr("Cancel")
+            },
+            {
+                button: HintBar.Accept,
+                //: Keeps the date or the time as edited.
+                label: qsTr("Keep")
+            }
+        ] : [
+            {
+                button: HintBar.Back,
+                label: qsTr("Back")
+            },
+            {
+                button: HintBar.Accept,
+                //: Starts changing the date or the time.
+                label: qsTr("Edit")
+            }
+        ];
+    }
+
+    // The offset of a time zone, in minutes from UTC: "UTC+01:00".
+    function offset(minutes) {
+        const twoDigits = number => String(number).padStart(2, "0");
+        const size = Math.abs(minutes);
+        return "UTC" + (minutes < 0 ? "\u2212" : "+") + twoDigits(Math.floor(size / 60)) + ":" + twoDigits(size % 60);
+    }
+
+    // Where the player looks for a time zone first.
+    function zoneRegion(region) {
+        switch (region) {
+        case Shell.Africa:
+            return qsTr("Africa");
+        case Shell.America:
+            return qsTr("America");
+        case Shell.Antarctica:
+            return qsTr("Antarctica");
+        case Shell.Asia:
+            return qsTr("Asia");
+        case Shell.Atlantic:
+            //: The islands of the Atlantic Ocean.
+            return qsTr("Atlantic");
+        case Shell.Australia:
+            return qsTr("Australia");
+        case Shell.Europe:
+            return qsTr("Europe");
+        case Shell.Indian:
+            //: The islands of the Indian Ocean.
+            return qsTr("Indian Ocean");
+        case Shell.Pacific:
+            //: The islands of the Pacific Ocean.
+            return qsTr("Pacific");
+        case Shell.UtcRegion:
+            //: Coordinated Universal Time, the time zone of no place.
+            return qsTr("UTC");
+        default:
+            return "";
+        }
+    }
+
     // Of a delay before the console acts by itself; 0 is never.
     function delay(minutes) {
         if (minutes === 0)
@@ -150,8 +241,127 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
+    function entryTitle(subject) {
+        if (subject === TextEntryView.Password)
+            return qsTr("Password");
+        //: The title of the screen where the player types a name.
+        return qsTr("Name");
+    }
+
+    // What a key of the on-screen keyboard reads when it is not a character.
+    // Empty for a key that shows an icon.
+    function keyWord(kind, label, symbols) {
+        switch (kind) {
+        case TextEntryView.ArrangementKey:
+            return label;
+        case TextEntryView.PageKey:
+            //: On the key of the on-screen keyboard that shows the letters again.
+            return symbols ? qsTr("abc") : "#+=";
+        case TextEntryView.SpaceKey:
+            //: On the space bar of the on-screen keyboard.
+            return qsTr("Space");
+        case TextEntryView.DoneKey:
+            //: On the key of the on-screen keyboard that accepts the text.
+            return qsTr("Done");
+        default:
+            return "";
+        }
+    }
+
+    // The spoken name of a key that is not a character.
+    function keyName(kind, label, shift, symbols, revealed) {
+        switch (kind) {
+        case TextEntryView.ArrangementKey:
+            //: The spoken name of the key that changes where the letters of the on-screen keyboard stand. %1 is where they stand: "AZERTY".
+            return qsTr("Keyboard layout: %1").arg(label);
+        case TextEntryView.BackspaceKey:
+            //: The spoken name of the key that erases the character before.
+            return qsTr("Backspace");
+        case TextEntryView.ShiftKey:
+            if (shift === TextEntryView.ShiftLock)
+                //: The spoken name of the Shift key while all letters are capitals.
+                return qsTr("Shift, locked");
+            if (shift === TextEntryView.ShiftOnce)
+                //: The spoken name of the Shift key while the next letter is a capital.
+                return qsTr("Shift, on");
+            return qsTr("Shift");
+        case TextEntryView.PageKey:
+            //: The spoken names of the key that changes the page of the keyboard.
+            return symbols ? qsTr("Letters") : qsTr("Symbols");
+        case TextEntryView.LeftKey:
+            //: The spoken name of the key that moves the caret in the text.
+            return qsTr("Caret left");
+        case TextEntryView.RightKey:
+            //: The spoken name of the key that moves the caret in the text.
+            return qsTr("Caret right");
+        case TextEntryView.RevealKey:
+            return revealed ? qsTr("Hide password") : qsTr("Show password");
+        default:
+            return keyWord(kind, label, symbols);
+        }
+    }
+
+    // Why a text that is too short cannot be given back.
+    function atLeast(count) {
+        return qsTr("At least %Ln characters", "", count);
+    }
+
     function buttonLayout(layout) {
         return layout === Shell.MatchingLabels ? qsTr("Matching labels") : qsTr("Original layout");
+    }
+
+    // A button of a game's own console, as printed on it.
+    function gameButton(mark) {
+        switch (mark) {
+        case Shell.MarkA:
+            return "A";
+        case Shell.MarkB:
+            return "B";
+        case Shell.MarkC:
+            return "C";
+        case Shell.MarkX:
+            return "X";
+        case Shell.MarkY:
+            return "Y";
+        case Shell.MarkZ:
+            return "Z";
+        case Shell.MarkL:
+            return "L";
+        case Shell.MarkR:
+            return "R";
+        case Shell.MarkL1:
+            return "L1";
+        case Shell.MarkR1:
+            return "R1";
+        case Shell.MarkL2:
+            return "L2";
+        case Shell.MarkR2:
+            return "R2";
+        case Shell.MarkL3:
+            return "L3";
+        case Shell.MarkR3:
+            return "R3";
+        case Shell.MarkMode:
+            return "Mode";
+        case Shell.MarkSelect:
+            return "Select";
+        case Shell.MarkStart:
+            return "Start";
+        case Shell.MarkCross:
+            //: The button of a PlayStation controller marked with a cross.
+            return qsTr("Cross");
+        case Shell.MarkCircle:
+            //: The button of a PlayStation controller marked with a circle.
+            return qsTr("Circle");
+        case Shell.MarkSquare:
+            //: The button of a PlayStation controller marked with a square.
+            return qsTr("Square");
+        case Shell.MarkTriangle:
+            //: The button of a PlayStation controller marked with a triangle.
+            return qsTr("Triangle");
+        default:
+            return "";
+        }
     }
 
     // What closing the open game loses.
@@ -241,6 +451,10 @@ QtObject {
             return qsTr("The console couldn't restart");
         case Shell.PowerOffFailed:
             return qsTr("The console couldn't power off");
+        case Shell.ClockFailed:
+            return qsTr("The console couldn't set its clock");
+        case Shell.LanguageFailed:
+            return qsTr("The console couldn't change its language");
         case Shell.NowOnThisScreen:
             return qsTr("Now showing on this screen");
         case Shell.NowOnExternalScreen:

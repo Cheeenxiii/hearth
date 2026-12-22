@@ -5,12 +5,13 @@
 //! Keyboards that InputPlumber does not manage reach the focused shell
 //! window as ordinary key events and navigate the same way.
 
+use crate::state::text_entry::{self, Edit};
 use crate::state::{Action, Input};
 
 pub use crate::bridge::input::{DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 
-/// The shell's action for a compositor action; `None` for actions the shell
-/// does not use yet, and for values the protocol does not define.
+/// The shell's action for a compositor action; `None` for values the protocol
+/// does not define.
 pub fn from_action(action: ShellAction) -> Option<Action> {
     match action {
         ShellAction::Accept => Some(Action::Accept),
@@ -21,14 +22,16 @@ pub fn from_action(action: ShellAction) -> Option<Action> {
         ShellAction::Right => Some(Action::Right),
         ShellAction::Guide => Some(Action::Guide),
         ShellAction::Quick => Some(Action::Quick),
+        ShellAction::Context => Some(Action::Context),
+        ShellAction::Action => Some(Action::Action),
         ShellAction::Option => Some(Action::Option),
-        ShellAction::Context
-        | ShellAction::Action
-        | ShellAction::Select
-        | ShellAction::L1
-        | ShellAction::R1
-        | ShellAction::L2
-        | ShellAction::R2 => None,
+        ShellAction::L1 => Some(Action::L1),
+        ShellAction::R1 => Some(Action::R1),
+        ShellAction::L2 => Some(Action::L2),
+        ShellAction::R2 => Some(Action::R2),
+        ShellAction::L3 => Some(Action::L3),
+        ShellAction::R3 => Some(Action::R3),
+        ShellAction::Select => Some(Action::Select),
         _ => None,
     }
 }
@@ -44,6 +47,28 @@ pub fn from_key(key: Key) -> Option<Action> {
         Key::Left => Some(Action::Left),
         Key::Right => Some(Action::Right),
         _ => None,
+    }
+}
+
+/// What a keyboard key does in text entry: `text` is what it types.
+pub fn typing_from_key(key: Key, text: &str, pressed: bool) -> Vec<text_entry::Input> {
+    let edit = |edit| vec![text_entry::Input::Edit { edit, pressed }];
+    match key {
+        Key::Backspace => edit(Edit::Backspace),
+        Key::Delete => edit(Edit::Delete),
+        Key::Left => edit(Edit::Left),
+        Key::Right => edit(Edit::Right),
+        Key::Home => edit(Edit::Home),
+        Key::End => edit(Edit::End),
+        _ if !pressed => Vec::new(),
+        Key::Return | Key::Enter => vec![text_entry::Input::Done],
+        Key::Escape => vec![text_entry::Input::Cancel],
+        // The other keys without a character give none, or a control one.
+        _ => text
+            .chars()
+            .filter(|c| !c.is_control())
+            .map(text_entry::Input::Typed)
+            .collect(),
     }
 }
 
@@ -126,6 +151,8 @@ mod tests {
             ("r2", ShellAction::R2),
             ("guide", ShellAction::Guide),
             ("quick", ShellAction::Quick),
+            ("l3", ShellAction::L3),
+            ("r3", ShellAction::R3),
         ];
         let actual = protocol_enum("action");
         assert_eq!(actual.len(), expected.len());
@@ -172,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn navigation_actions_map_and_others_are_ignored() {
+    fn every_action_maps() {
         assert_eq!(from_action(ShellAction::Accept), Some(Action::Accept));
         assert_eq!(from_action(ShellAction::Back), Some(Action::Back));
         assert_eq!(from_action(ShellAction::Up), Some(Action::Up));
@@ -181,18 +208,16 @@ mod tests {
         assert_eq!(from_action(ShellAction::Right), Some(Action::Right));
         assert_eq!(from_action(ShellAction::Guide), Some(Action::Guide));
         assert_eq!(from_action(ShellAction::Quick), Some(Action::Quick));
+        assert_eq!(from_action(ShellAction::Context), Some(Action::Context));
+        assert_eq!(from_action(ShellAction::Action), Some(Action::Action));
         assert_eq!(from_action(ShellAction::Option), Some(Action::Option));
-        for ignored in [
-            ShellAction::Context,
-            ShellAction::Action,
-            ShellAction::Select,
-            ShellAction::L1,
-            ShellAction::R1,
-            ShellAction::L2,
-            ShellAction::R2,
-        ] {
-            assert_eq!(from_action(ignored), None);
-        }
+        assert_eq!(from_action(ShellAction::L1), Some(Action::L1));
+        assert_eq!(from_action(ShellAction::R1), Some(Action::R1));
+        assert_eq!(from_action(ShellAction::L2), Some(Action::L2));
+        assert_eq!(from_action(ShellAction::R2), Some(Action::R2));
+        assert_eq!(from_action(ShellAction::L3), Some(Action::L3));
+        assert_eq!(from_action(ShellAction::R3), Some(Action::R3));
+        assert_eq!(from_action(ShellAction::Select), Some(Action::Select));
         assert_eq!(from_action(ShellAction { repr: 99 }), None);
     }
 
@@ -207,6 +232,30 @@ mod tests {
         assert_eq!(from_key(Key::Right), Some(Action::Right));
         // Qt::Key_A
         assert_eq!(from_key(Key { repr: 0x41 }), None);
+    }
+
+    #[test]
+    fn keyboard_keys_type_in_text_entry() {
+        use text_entry::Input as Typing;
+
+        let left = |pressed| Typing::Edit {
+            edit: Edit::Left,
+            pressed,
+        };
+        assert_eq!(typing_from_key(Key::Left, "", true), [left(true)]);
+        assert_eq!(typing_from_key(Key::Left, "", false), [left(false)]);
+        assert_eq!(typing_from_key(Key::Enter, "\r", true), [Typing::Done]);
+        assert_eq!(typing_from_key(Key::Enter, "\r", false), []);
+        assert_eq!(
+            typing_from_key(Key::Escape, "\u{1b}", true),
+            [Typing::Cancel]
+        );
+        assert_eq!(typing_from_key(Key::Up, "", true), []);
+        // Qt::Key_Tab and Qt::Key_E
+        assert_eq!(typing_from_key(Key { repr: 0x0100_0001 }, "\t", true), []);
+        let e = Key { repr: 0x45 };
+        assert_eq!(typing_from_key(e, "é", true), [Typing::Typed('é')]);
+        assert_eq!(typing_from_key(e, "é", false), []);
     }
 
     #[test]

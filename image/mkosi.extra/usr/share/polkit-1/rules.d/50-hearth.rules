@@ -1,7 +1,7 @@
 // What the player's session does without a prompt: the language, the clock and
 // the time zone from the shell's settings. Mounting USB drives needs no rule:
 // udisks2 allows it to the active local session, and mounts read-only
-// (/etc/udisks2/mount_options.conf).
+// (/usr/lib/hearth/mount_options.conf).
 polkit.addRule(function (action, subject) {
     var actions = [
         "org.freedesktop.locale1.set-locale",
@@ -36,6 +36,15 @@ polkit.addRule(function (action, subject) {
     if (action.id === "org.freedesktop.systemd1.manage-units" &&
         /^hearth-install@[a-z0-9]+\.service$/.test(action.lookup("unit")) &&
         action.lookup("verb") === "start" &&
+        subject.user === "hearth" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+
+// The shell joins, keeps and forgets networks (ADR 0036). NetworkManager's own
+// policy lets the active local session turn Wi-Fi on, search and connect.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.NetworkManager.settings.modify.system" &&
         subject.user === "hearth" && subject.local && subject.active) {
         return polkit.Result.YES;
     }

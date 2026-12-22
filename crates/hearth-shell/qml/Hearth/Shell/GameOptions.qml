@@ -21,6 +21,8 @@ Item {
         switch (entry) {
         case Shell.DetailsOption:
             return "info";
+        case Shell.ButtonsOption:
+            return "game-controller";
         case Shell.CloseOption:
             return "x";
         default:
@@ -32,6 +34,9 @@ Item {
         switch (entry) {
         case Shell.DetailsOption:
             return qsTr("Game details");
+        case Shell.ButtonsOption:
+            //: Where the buttons of a game are on the controller.
+            return qsTr("Buttons");
         case Shell.CloseOption:
             return qsTr("Close game");
         default:
@@ -122,7 +127,7 @@ Item {
                     metrics: root.metrics
                     text: root.label(modelData)
                     icon: root.icon(modelData)
-                    opensPage: modelData === Shell.DetailsOption
+                    opensPage: modelData === Shell.DetailsOption || modelData === Shell.ButtonsOption
                     focused: index === root.shell.optionFocus && root.showsFocus
                 }
             }
