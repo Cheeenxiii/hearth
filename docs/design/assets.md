@@ -1,23 +1,40 @@
 # Third-party assets
 
-Hearth draws no art of its own. Every typeface, icon, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged. The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). Game art comes from the player's games, never from Hearth.
+Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for the pictures of player profiles, which are cropped, scaled and set on a plain background ([Avatars](#avatars)). The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). Game art comes from the player's games, never from Hearth.
 
 | Asset | Use | Version | Source | Licence |
 |---|---|---|---|---|
 | Manrope | Interface typeface, weight 500 of the variable font | 4.505, the Google Fonts build; a fontTools check of the file shows `pnum` and `tnum`, no alternate zero and no U+202F | [google/fonts, ofl/manrope](https://github.com/google/fonts/tree/main/ofl/manrope) | OFL-1.1 |
 | Noto Sans, Noto Sans CJK, Noto Sans Arabic | Fallback for the scripts Manrope lacks, CJK and Arabic among them | As packaged by the image's distribution; Noto Sans CJK is not in the image yet | [notofonts](https://github.com/notofonts) | OFL-1.1 |
 | Phosphor | Icons, fill style, bold for line glyphs ([Icons](design-system.md#icons)) | 2.1.1 (npm `@phosphor-icons/core`) | [phosphor-icons/core](https://github.com/phosphor-icons/core) | MIT |
-| Kenney Input Prompts | Controller button glyphs, in one colour: the filled buttons, the outline style of the others | 1.5A | [kenney.nl/assets/input-prompts](https://kenney.nl/assets/input-prompts) | CC0-1.0 |
+| Pictures of player profiles | [Avatars](#avatars), seven collections | In the README of each | [Avatars](#avatars) | CC0-1.0, CC-BY-4.0, MIT and public domain, by collection |
+| Kenney Input Prompts | Controller button glyphs, in one colour: the filled buttons, the outline style of the others, the shoulder buttons with their letters | 1.5A | [kenney.nl/assets/input-prompts](https://kenney.nl/assets/input-prompts) | CC0-1.0 |
 | Kenney Interface Sounds | Interface sounds | 1.0 (WAV files from the 1.0.0 release of [Calinou/kenney-interface-sounds](https://github.com/Calinou/kenney-interface-sounds)) | [kenney.nl/assets/interface-sounds](https://kenney.nl/assets/interface-sounds) | CC0-1.0 |
+
+## Avatars
+
+The pictures a player chooses from are square JPEG files of 384 x 384 pixels, each made to fill a disc. They come in seven collections, one per tab, in this order:
+
+| Directory | Tab | Pictures | Work | Licence |
+|---|---|---|---|---|
+| `cubes` | Cubes | 40 | Models of [Cube Pets](https://kenney.nl/assets/cube-pets) 3.0 by Kenney, rendered | CC0-1.0 |
+| `people` | People | 40 | Avatar styles [Jonna](https://www.dicebear.com/styles/jonna/) and Jonna Kids by DiceBear | CC0-1.0 |
+| `cuddly` | Cuddly | 30 | Avatar styles [Bears](https://www.dicebear.com/styles/bears/), Cats and Dogs by DiceBear | CC0-1.0 |
+| `birds-and-cats` | Birds and cats | 30 | [Cat Avatar Generator](https://framagit.org/Deevad/cat-avatar-generator) by David Revoy | CC-BY-4.0 |
+| `round-animals` | Round animals | 30 | [Animal Pack Redux](https://kenney.nl/assets/animal-pack-redux) by Kenney | CC0-1.0 |
+| `emoji` | Emoji | 28 | [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft, 3D style | MIT |
+| `prints` | Prints | 24 | Details of prints and drawings by Ohara Koson, from the Rijksmuseum | Public domain (CC-PDM-1.0) |
+
+The README of each directory holds the exact sources, the credits and what was changed; every collection but Prints has a plain background behind the drawing. A profile stores `<directory>/<file name without .jpg>` (`cubes/fox`), unique across the collections. A picture that has shipped is never renamed or moved to another collection; one that a later version drops shows as an unknown one. The order in a tab is that of `crates/hearth-design/src/avatars.rs`.
 
 ## Where they live
 
-Fonts are installed by the image and found through fontconfig; the shell names the family and never bundles a font file. The Noto fallbacks come from the distribution's packages; Manrope, which the distribution does not package, is fetched by the image build from its source at a pinned commit and checked against a SHA-256 sum. Icons, glyphs and sounds are vendored into the design crate under `crates/hearth-design/assets/<asset>/`, which the shell and the recovery client share ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), each directory holding the files Hearth uses, a README naming their source and version, and the upstream licence file, which the image installs under `/usr/share/licenses/`. Only the files the shell refers to are vendored: the icon names in [design-system.md](design-system.md#icons), the sound files in [design-system.md](design-system.md#sound) and the glyphs of the supported controller families.
+Fonts are installed by the image and found through fontconfig; the shell names the family and never bundles a font file. The Noto fallbacks come from the distribution's packages; Manrope, which the distribution does not package, is fetched by the image build from its source at a pinned commit and checked against a SHA-256 sum. Icons, avatars, glyphs and sounds are vendored into the design crate under `crates/hearth-design/assets/<asset>/` (the avatars under `avatars/<collection>/`), which the shell and the recovery client share ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), each directory holding the files Hearth uses, a README naming their source and version, and the upstream licence file, which the image installs under `/usr/share/licenses/`. Icons, glyphs and sounds are compiled into the programs; the pictures of the profiles, 6.7 MB, are files that the image installs under `/usr/share/hearth/avatars/<collection>/` and the shell reads when it shows them. Only the files the shell refers to are vendored: the icon names in [design-system.md](design-system.md#icons), the [avatars](#avatars) above, the sound files in [design-system.md](design-system.md#sound) and the glyphs of the supported controller families.
 
 ## Licensing
 
-Each vendored directory gets its own annotation in `REUSE.toml`, which overrides the repository-wide GPL-3.0-or-later default for those paths, with the upstream copyright line and SPDX identifier, and `LICENSES/`, which already holds `MIT.txt` and `CC0-1.0.txt`, gains `OFL-1.1.txt` (the boot scene and the failure screens render the wordmark in Manrope). Settings > System > About > Open source licences lists every asset above with its licence text, read from the files the image installs.
+Each vendored directory gets its own annotation in `REUSE.toml`, which overrides the repository-wide GPL-3.0-or-later default for those paths, with the upstream copyright line and SPDX identifier, and `LICENSES/`, which holds `MIT.txt` and `CC0-1.0.txt`, `CC-BY-4.0.txt` for the pictures by David Revoy and `CC-PDM-1.0.txt` for the prints, gains `OFL-1.1.txt` (the boot scene and the failure screens render the wordmark in Manrope). Settings > System > About > Open source licences lists every asset above with its licence text, read from the files the image installs. CC-BY-4.0 asks for more than the text of the licence: the entry of Birds and cats names David Revoy, links to the source and to the licence and says that the drawings were changed, as the README of the directory does.
 
 ## Adding an asset
 
-An asset is added only when the interface needs it and an existing free work provides it. The pull request names the asset, its version, its source and its licence in the table above. A drawing, sound or typeface made for Hearth is not accepted, and neither is a modified copy of an existing one: when no existing work fits, the design changes instead.
+An asset is added only when the interface needs it and an existing free work provides it. The pull request names the asset, its version, its source and its licence in the table above. A drawing, sound or typeface made for Hearth is not accepted, and neither is a modified copy of an existing one, but for a picture of a profile, which may be cropped, scaled, rendered from a model or set on a plain background, as its licence allows: when no existing work fits, the design changes instead.
