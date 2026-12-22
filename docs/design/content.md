@@ -1,6 +1,6 @@
 # Content and settings
 
-Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 ("1.4 GB", "384 KB"). Durations are written in hours and minutes with a space around the unit, the minutes after an hour in two digits: "12 h 40 min", "1 h 02 min", and "47 min" under an hour. This is the only duration format in the interface. In a string, ">" between names of a settings path ("Settings > Display") is drawn as an inline `caret-right` icon. Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one. Where a date stands on its own, as on the [companion](multi-screen.md#secondary-output-home-in-the-foreground), it is written in full with the weekday: "Monday 21 December".
+Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 unless it is zero ("1.4 GB", "2 GB", "384 KB"). Durations are written in hours and minutes with a space around the unit, the minutes after an hour in two digits: "12 h 40 min", "1 h 02 min", and "47 min" under an hour. This is the only duration format in the interface. In a string, ">" between names of a settings path ("Settings > Display") is drawn as an inline `caret-right` icon. Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one. Where a date stands on its own, as on the [companion](multi-screen.md#secondary-output-home-in-the-foreground), it is written in full with the weekday: "Monday 21 December".
 
 Shared rules:
 
@@ -13,7 +13,7 @@ Shared rules:
 
 T5 Panel from the left (`overlayPanelWidth`), opened with ≡ on a game tile in the recent row or the library grid; not on the Library tile. The screen under it stays visible; its hint bar is hidden and the panel's hints show inside the panel, bottom left.
 
-Header: art (`panelArt`), title in heading type, then two caption lines (`captionLine` high, `textSecondary`), play time first: "Played <duration>" and "Last played <date>" ("Played 31 h 05 min", "Last played 28 November"), or the single line "Never played". No platform.
+Header: art (`panelArt`), title in heading type, then two caption lines (`captionLine` high, `textSecondary`), play time first: "Played <duration>" and "Last played: <date>" ("Played 31 h 05 min", "Last played: 28 November"), or the single line "Never played". No platform.
 
 Entries are navigation entries with icons from the [icon table](design-system.md#icons), top to bottom:
 
@@ -56,7 +56,7 @@ Hints: B Close, A Choose. Back: B closes the panel. HOME: the HOME menu over the
 
 T3 List without a navigation column. Status bar title: "Game details". Opened from game options. M3.
 
-Two columns. The left column runs from `marginX` to the horizontal centre and holds, top to bottom, a header block (the title in title type, laid out in its own direction, the text starting at the same x as the row text, `marginX` + `rowPadding`), the information rows (read-only, not focusable), then the manage rows. All rows are `rowHeight` high. On the right, the game's art is shown large in its own aspect ratio, radius `radiusLarge`, from x = W / 2 + `space5` to W − `marginX`, its top at `contentTop`; a game without art gets the flat key-colour tile of [GameTile](design-system.md#components) at the same size. There is no Play row: Play is in [game options](#game-options).
+Two columns. The left column runs from `marginX` to the horizontal centre and holds, top to bottom, a header block (the title in title type, laid out in its own direction, the text starting at the same x as the row text, `marginX` + `rowPadding`), the information rows (read-only, not focusable), then the manage rows. All rows are `rowHeight` high. On the right, the game's art is shown large in its own aspect ratio, radius `radiusLarge`, against the right margin, its top at `contentTop`, as large as fits from x = W / 2 + `space5` to W − `marginX` and down to `contentBottom`; a game without art gets the flat key-colour tile of [GameTile](design-system.md#components) at the same size. There is no Play row: Play is in [game options](#game-options).
 
 **Information** rows:
 
