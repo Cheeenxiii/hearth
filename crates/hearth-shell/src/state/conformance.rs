@@ -976,7 +976,7 @@ fn view(shell: &Shell) -> View {
             ..
         } => dialog(shown),
         Screen::Home { dialog: None } if let Some((_, focus)) = shell.who_plays() => {
-            let elements = profile_choices(shell);
+            let elements = profile_choices(shell, shell.profiles().next_index());
             View {
                 node: WHO_PLAYS,
                 focus: elements.get(focus).cloned(),
@@ -1059,12 +1059,12 @@ fn settings_view(shell: &Shell) -> View {
     }
 }
 
-fn profile_choices(shell: &Shell) -> Vec<Element> {
-    let profiles = shell.profiles();
-    let current = profiles.current();
-    profiles
+fn profile_choices(shell: &Shell, marked: usize) -> Vec<Element> {
+    shell
+        .profiles()
         .listed()
-        .map(|profile| Element::choice(profile.id, profile.id == current))
+        .enumerate()
+        .map(|(index, profile)| Element::choice(profile.id, index == marked))
         .collect()
 }
 
@@ -1077,7 +1077,7 @@ fn profiles_view(shell: &Shell) -> View {
     };
     let (node, elements, focus) = match profiles.place() {
         ProfilesPlace::Profiles => {
-            let mut elements = profile_choices(shell);
+            let mut elements = profile_choices(shell, profiles.current_index());
             if profiles.add_tile() {
                 elements.push(Element::named("tile", "Add a profile"));
             }

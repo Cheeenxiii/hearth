@@ -65,6 +65,7 @@ DialogTemplate {
                 metrics: root.metrics
                 available: root.width - 2 * root.metrics.marginX - 2 * root.metrics.space6
                 focusIndex: root.shell.whoPlaysFocus
+                markedIndex: root.shell.whoPlaysMarked
                 showsFocus: root.active
                 surface: Tokens.bgElevated
             }

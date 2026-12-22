@@ -417,6 +417,7 @@ pub mod ffi {
         #[qproperty(i32, profile_row_focus, READ = profile_row_focus, NOTIFY = profiles_changed)]
         #[qproperty(i32, avatar_focus, READ = avatar_focus, NOTIFY = profiles_changed)]
         #[qproperty(i32, who_plays_focus, READ = who_plays_focus, NOTIFY = profiles_changed)]
+        #[qproperty(i32, who_plays_marked, READ = who_plays_marked, NOTIFY = profiles_changed)]
         #[qproperty(InterfaceSize, interface_size, READ = interface_size, NOTIFY = interface_size_changed)]
         #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
         #[qproperty(i32, screen_off_minutes, READ = screen_off_minutes, NOTIFY = screen_off_minutes_changed)]
@@ -558,6 +559,9 @@ pub mod ffi {
         /// The profile focused in "Who's playing?", kept under the switch dialog
         /// and the HOME menu; -1 while it is closed.
         fn who_plays_focus(self: &ShellController) -> i32;
+        /// The profile marked there: the one chosen that waits to become the
+        /// current one, otherwise the current one.
+        fn who_plays_marked(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
         /// The section whose rows show.

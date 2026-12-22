@@ -844,6 +844,10 @@ impl ShellController {
         self.view.profiles.who_plays_focus
     }
 
+    pub(crate) fn who_plays_marked(&self) -> i32 {
+        self.view.profiles.who_plays_marked
+    }
+
     pub(crate) fn import_open(&self) -> bool {
         self.view.import.open
     }
@@ -1301,6 +1305,7 @@ struct ProfilesView {
     row_focus: i32,
     avatar_focus: i32,
     who_plays_focus: i32,
+    who_plays_marked: i32,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -1366,6 +1371,7 @@ impl ProfilesView {
                 .collect(),
             avatar_focus: index(profiles.picture()),
             who_plays_focus: optional_index(shell.who_plays().map(|(_, profile)| profile)),
+            who_plays_marked: index(profiles.next_index()),
         }
     }
 
@@ -1379,6 +1385,9 @@ impl ProfilesView {
         }
         if !self.open {
             self.spinner = before.spinner;
+        }
+        if self.who_plays_focus < 0 {
+            self.who_plays_marked = before.who_plays_marked;
         }
         self
     }

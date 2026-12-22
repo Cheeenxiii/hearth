@@ -65,6 +65,7 @@ Item {
         metrics: root.metrics
         available: root.width - 2 * root.metrics.marginX
         focusIndex: root.shell.profileFocus
+        markedIndex: root.shell.currentProfile
         showsFocus: root.showsFocus
         addTile: root.shell.addProfileTile
         spinnerIndex: root.shell.profileSpinner

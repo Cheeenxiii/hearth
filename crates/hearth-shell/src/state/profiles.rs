@@ -214,6 +214,16 @@ impl Profiles {
         self.chosen.map(|choice| choice.profile)
     }
 
+    /// Who plays the next game unless the player says otherwise: the profile
+    /// that waits to become the current one, if any.
+    pub fn next_index(&self) -> usize {
+        self.position(self.next()).unwrap_or(0)
+    }
+
+    fn next(&self) -> ProfileId {
+        self.waiting().unwrap_or_else(|| self.current())
+    }
+
     /// Chooses who plays from now on, in place of an earlier choice that
     /// waits.
     fn choose(&mut self, profile: ProfileId, now_ms: u64) {
@@ -383,7 +393,7 @@ impl Shell {
     pub(super) fn ask_who_plays(&mut self, game: usize) -> bool {
         self.who_plays = self.profiles.several().then(|| WhoPlays {
             game,
-            profile: self.profiles.current(),
+            profile: self.profiles.next(),
         });
         self.who_plays.is_some()
     }

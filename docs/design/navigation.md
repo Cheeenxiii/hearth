@@ -374,7 +374,7 @@ Focus rules. Values of `entry.fresh`:
 |---|---|
 | `first` | The first focusable element, or the first tile of the container the screen starts in |
 | `fixed:<element>` | Always that element, whatever the history; the element is written as an `on` value of [`[[node.action]]`](#schema). Where it depends on what is shown, several elements joined by `\|`, the first one shown takes focus (the HOME menu: `fixed:entry:Resume\|entry:Home\|row:Volume`). On a launch, `fixed:game` is the launched game's tile |
-| `current-value` | The row or option that holds the current value; in a flow state, the single-choice marker: `entry.return` is `current-value` exactly then |
+| `current-value` | The row or option that holds the current value (in "Who's playing?", the profile chosen while a change of profile waits, otherwise the current one); in a flow state, the single-choice marker: `entry.return` is `current-value` exactly then |
 | `safe-choice` | The choice that destroys nothing, does not power off and pairs or forgets no device ([Focus on entry](#focus-on-entry)): Cancel, Keep; Sleep in the critical battery dialog, or Close or Keep playing where Power off replaces Sleep |
 | `primary-action` | The step's primary button |
 | `none` | Nothing is focusable |

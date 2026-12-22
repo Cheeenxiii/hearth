@@ -4,8 +4,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The profiles in one row, oldest first, the current one marked. The tiles
-// are sized so that eight fit in `available`; a longer row scrolls by whole
+// The profiles in one row, oldest first, one of them marked. The tiles are
+// sized so that eight fit in `available`; a longer row scrolls by whole
 // tiles, and overflows on each side it can scroll to.
 Item {
     id: root
@@ -18,6 +18,8 @@ Item {
     required property int focusIndex
     // Whether the focused tile is drawn focused.
     required property bool showsFocus
+    // The position of the profile that has the mark.
+    required property int markedIndex
     // Whether the row ends with "Add a profile".
     property bool addTile: false
     // The position of the tile that shows the spinner; -1 for none.
@@ -71,7 +73,7 @@ Item {
                 metrics: root.metrics
                 name: modelData.name
                 avatar: modelData.avatar
-                marked: index === root.shell.currentProfile
+                marked: index === root.markedIndex
                 focused: root.showsFocus && index === root.focusIndex
                 spinner: index === root.spinnerIndex
                 surface: root.surface

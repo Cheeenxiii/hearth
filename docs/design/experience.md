@@ -95,7 +95,7 @@ Target: under 1 s from A to the game's first frame on a supported device, so the
 
 M5. Playing a game that is not suspended asks who plays when the console has two profiles or more; with one profile it never asks, and Resume never does, since an open game always belongs to the current profile.
 
-- **Dialog.** A T6 Dialog over the screen or the panel: heading "Who's playing?", the game's title as its subtitle, then the [ProfileTile](design-system.md#components)s of every profile in one row, in the order of [Profiles](content.md#profiles), the current one focused and marked. No art, no buttons and no "Add a profile". Left and right move, stopping at the ends. Hints: B Cancel, A Choose. HOME opens the HOME menu over the dialog.
+- **Dialog.** A T6 Dialog over the screen or the panel: heading "Who's playing?", the game's title as its subtitle, then the [ProfileTile](design-system.md#components)s of every profile in one row, in the order of [Profiles](content.md#profiles), the current one focused and marked, or the one chosen while a [change of profile](content.md#profiles) waits. No art, no buttons and no "Add a profile". Left and right move, stopping at the ends. Hints: B Cancel, A Choose. HOME opens the HOME menu over the dialog.
 - **A** starts the game as the focused profile ([Start a game](#start-a-game)): that profile becomes the current one, then the game starts with its saves. With another game suspended, A opens the [switch dialog](#switch-games) over this one instead, and nothing changes before "Close and play", which closes both layers. While a game's unit has not ended, the launch waits for it, and the profile changes only then ([Profiles](content.md#profiles)). Cancel or B there comes back here, the chosen profile focused.
 - **B** cancels: nothing starts, nothing closes, and the current profile stays.
 - **The launch** keeps the screen as it was, by the rule that nothing moves during one: the profile button shows the new profile as soon as it is the current one, and the order of the row or the grid, the Favourites tab and the play times follow when the launch ends. After a launch that is cancelled or fails, the profile chosen stays the current one, or becomes it once the game that was closing has ended, as a choice in [Profiles](content.md#profiles) does; a change dropped because that game could not be closed leaves the profile as it was. The launch over, focus is on the game's tile, or on what the screen's fresh rule names when that profile's row or tab does not show the game (a library tab that is gone gives way to "All").
@@ -191,7 +191,7 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | From | Event | To | Effects |
 |---|---|---|---|
 | Home Recent | A on a game, nothing suspended, one profile | Launching | start game |
-| Home Recent | A on a game that is not suspended, two profiles or more | Who's playing, the current profile focused | |
+| Home Recent | A on a game that is not suspended, two profiles or more | Who's playing, the current profile focused, or the one chosen while a change of profile waits | |
 | Home Recent | A on the suspended game | Playing | `show_game`; on `foreground`: thaw, `Resume()` |
 | Home Recent | A on another game, one suspended, one profile | Confirm (switch) | |
 | Home Recent | A on the profile button | Profiles, the current profile focused | |

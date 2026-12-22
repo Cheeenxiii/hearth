@@ -4519,6 +4519,26 @@ fn who_plays_comes_before_the_switch_of_games_and_waits_for_its_answer() -> Test
 }
 
 #[test]
+fn who_plays_opens_on_the_profile_that_waits() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.confirm();
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.shell.who_plays(), Some((0, 1)));
+    let profiles = console.shell.profiles();
+    assert_eq!((profiles.current_index(), profiles.next_index()), (0, 1));
+
+    console.input(Input::GameStopFailed);
+    let profiles = console.shell.profiles();
+    assert_eq!(profiles.next_index(), 0, "the change is dropped");
+    Ok(())
+}
+
+#[test]
 fn resuming_a_game_never_asks_who_plays() -> TestResult {
     let mut console = Console::with_a_game_suspended()?;
     console.settle();
