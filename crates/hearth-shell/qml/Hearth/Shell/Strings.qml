@@ -6,6 +6,8 @@ import Hearth.Shell
 // Interface strings built from state values.
 QtObject {
     readonly property string muted: qsTr("Muted")
+    readonly property string cancel: qsTr("Cancel")
+    readonly property string close: qsTr("Close")
 
     function gameCount(count) {
         return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
@@ -30,6 +32,46 @@ QtObject {
         default:
             return "";
         }
+    }
+
+    // What a key of the on-screen keyboard reads when it is not a character.
+    // Empty for a key that shows an icon.
+    function keyWord(kind, symbols) {
+        switch (kind) {
+        case Shell.PageKey:
+            return symbols ? qsTr("abc") : qsTr("#+=");
+        case Shell.SpaceKey:
+            return qsTr("Space");
+        case Shell.DoneKey:
+            return qsTr("Done");
+        default:
+            return "";
+        }
+    }
+
+    // The spoken name of a key that is not a character.
+    function keyName(kind, shift, symbols, revealed) {
+        switch (kind) {
+        case Shell.BackspaceKey:
+            return qsTr("Backspace");
+        case Shell.ShiftKey:
+            return shift === Shell.ShiftLock ? qsTr("Shift, locked") : shift === Shell.ShiftOnce ? qsTr("Shift, on") : qsTr("Shift");
+        case Shell.PageKey:
+            return symbols ? qsTr("Letters") : qsTr("Symbols");
+        case Shell.LeftKey:
+            return qsTr("Caret left");
+        case Shell.RightKey:
+            return qsTr("Caret right");
+        case Shell.RevealKey:
+            return revealed ? qsTr("Hide password") : qsTr("Show password");
+        default:
+            return keyWord(kind, symbols);
+        }
+    }
+
+    // Why a text that is too short cannot be given back.
+    function atLeast(count) {
+        return count === 1 ? qsTr("At least 1 character") : qsTr("At least %1 characters").arg(count);
     }
 
     // `name` is the game's title or the display's name.

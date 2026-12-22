@@ -101,19 +101,11 @@ A connected keyboard types into the field: characters, Backspace, Delete, left a
 
 ## Sizes
 
-In units of [design-system.md](design-system.md#units-and-scaling).
-
-| Name | Units | Use |
-|---|---|---|
-| `keyboardMaxWidth` | 1600 | The keyboard is as wide as the screen less `marginX` on both sides, and no wider than this; centred |
-| `keyboardMaxHeight` | 520 | Five rows, from `contentBottom` upward; less where the interface size leaves less room above `textFieldZone` |
-| `keyGap` | 8 | Between two keys, inside the share of each |
-| `textFieldHeight`, `textFieldWidth` | 96, 1040 | The field, centred over the keyboard |
-| `textFieldZone` | 220 | Kept from `contentTop` for the message, the field and the line under it |
+The sizes of the keyboard and the field are in [design-system.md](design-system.md#sizes), their look in its [components](design-system.md#components).
 
 On a 7-inch 1280x800 panel a key's share is 11.6 by 9.1 mm. A fingertip needs about 9 mm.
 
-`passwordReveal` is 1000 ms. These values join `Metrics` and `Tokens`, and the key and the field join the [components](design-system.md#components), with the code that uses them.
+`passwordReveal` is 1000 ms, a timer of the Rust state.
 
 ## Latency
 

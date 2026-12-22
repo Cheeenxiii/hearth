@@ -117,7 +117,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `overlayPanelWidth`, `dialogWidth` | 640, 800 | The one panel width (the HOME menu, game options, sort and filter) and dialogs |
 | `panelPaddingX`, `panelPaddingY`, `panelFade` | 32, 40, 48 | Panel padding; fade under the panel header while the list scrolls |
 | `settingsNavWidth`, `descriptionBottom` | 470, 100 | Section list of T3 List; distance of the focused entry's description from the bottom |
-| `contentTop`, `contentBottom`, `hintFade` | 132, 980, 40 | Vertical band of the content between the status bar and the hint bar (y from the top); fade above `contentBottom` where scrolling content meets the hint zone |
+| `contentTop`, `contentBottom`, `hintFade` | 132, 980, 40 | Vertical band of the content between the status bar and the hint bar (y from the top; `contentBottom` stays 100 above the bottom of the screen at every interface size); fade above `contentBottom` where scrolling content meets the hint zone |
 | `stageTextWidth`, `stageControlWidth`, `stageControlOffset` | 720, 720, 32 | T4 Stage: width of the text column; maximum width of the control column; its offset from the horizontal centre |
 | `statusBarHeight`, `clockSize` | 52, 40 | Status bar and the HOME menu's header row; type size of the time and the battery percentage |
 | `toggleWidth`, `toggleHeight` | 64, 36 | Toggle |
@@ -132,6 +132,11 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `playerDot` | 40 | Numbered player dot, beside the controllers icon and in a controller notice |
 | `readingWidth`, `bootMessageWidth` | 1040, 960 | Width of a paragraph (descriptions, body text, text pages); failure screen text block |
 | `dialogArt`, `panelArt`, `rowArt`, `jumpLetter` | 120, 96, 56, 160 | Art of dialogs; art of a panel header (HOME menu, game options); a game's cover at the start of a row (import); jump letter |
+| `keyboardMaxWidth` | 1600 | The [keyboard](keyboard.md) is as wide as the screen less `marginX` on both sides, and no wider than this; centred |
+| `keyboardMaxHeight` | 520 | Its five rows, from `contentBottom` upward; less where the interface size leaves less room above `textFieldZone` |
+| `keyGap` | 8 | Between two keys, inside the share of each |
+| `textFieldHeight`, `textFieldWidth` | 96, 960 | The field, centred over the keyboard; narrower where the Cancel button would not fit beside it, `space4` apart, whether or not the button shows |
+| `textFieldZone` | 220 | Kept from `contentTop` for the message, the field and the line under it |
 | `boundaryNudge`, `panelSlide` | 8, 24 | Edge feedback; distance a panel travels as it fades in |
 | `burnInShift` | 24 | Largest offset of static content on idle screens |
 | `wordmarkSize` | 72 | Wordmark |
@@ -154,6 +159,8 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 | **Level row** | A Row for Volume and Brightness: icon (`iconRow`), `iconGap`, a Slider track filling the remaining width, then the value, `sliderValueWidth` wide, right-aligned, tabular figures. The text label is not drawn and stays the row's accessible name. All tracks start at the same x. Focused as a Row; the slider keeps its colours. |
 | **ProgressBar** | Track `meterHeight` high in `strokeStrong`, fully rounded, fill `accent`, no knob; when it reports a share, the percentage beneath in label type, `textSecondary`, tabular figures (update, installation, import); the storage bar shows no percentage. |
 | **Button** | Height `buttonHeight`, pill, label type, label centred, horizontal padding `buttonPadding`, at least `buttonMinWidth` wide; buttons stacked with other buttons are all `buttonStackWidth` wide. A button's fill at rest is `stroke`, whatever it does. Focused: `focusFill` with `textOnFocus` text. |
+| **Key** | A share of the [keyboard](keyboard.md) less `keyGap`, radius `radiusMedium`. Characters and Space are `bgElevated`, the other keys `bgRaised`. A character is in heading type; "Space", "Done" and the name of the other page in label type; the rest are icons at `iconRow`. The button that presses the key stands before them, `space2` apart. Pressed: `focusFill` with `textOnFocus` at once, back in `durationFast`. Focused: the same fill with the FocusRing, which leaves while the key is held. Shift shows an outlined arrow when off and a filled one for one capital; locked, it stays drawn as pressed, its arrow underlined. The forms of a letter are keys on a `bgOverlay` strip, the keyboard under them dimmed as by `scrim`. |
+| **Text field** | `textFieldWidth` by `textFieldHeight`, radius `radiusMedium`, `bgRaised`, outline `strokeStrong`, padding `rowPadding`; the text on one line in heading type, scrolled to keep the caret in sight; a still caret `focusFrameWidth` wide in `accent`. The message, in `textPrimary`, and the line under it, in `textSecondary`, are in label type, `space3` from it. |
 | **Dialog** | Width `dialogWidth`, radius `radiusDialog`, padding `space6`, `bgElevated`, over `scrim`; art `dialogArt`, title, body in `textSecondary`, buttons from the body's x across the content width (two buttons: (content − `space3`) / 2 each; one button: the whole width), safe button focused. |
 | **Panel** | Full height, `overlayPanelWidth` from the left (the HOME menu: from the right), `bgOverlay`, padding `panelPaddingX` by `panelPaddingY`. Header: the game's art at `panelArt` when the panel is about a game, title in heading type (the game's title or the panel's name, as "Sort and filter"), then up to two meta lines (play time first, then the last session), each `captionLine` high in caption type, `textSecondary`. Under the header, while the list scrolls, a fade in `bgOverlay` is fully opaque at the header's bottom edge and transparent `panelFade` below it, so a row under the header is never hard-clipped. The list scrolls as in [navigation.md](navigation.md#within-a-screen); in the HOME menu the header (its game block included) and the bottom row are fixed and only the entries scroll between them. The focused row stays at least `panelFade` + `space4` above the panel's hints. The panel's hints sit inside it, bottom left, at `panelPaddingX` from the left and `marginBottom` from the bottom (the HOME menu: one bottom row, the display-mode icon at the left and the hints right-aligned); the screen's hint bar is hidden while a panel is open. No footer. The HOME menu's header is the status bar's right group, right-aligned at `marginX` from the panel's right edge, the status bar's own right inset, not at `panelPaddingX`, so that it sits exactly where the status bar's group sits. |
 | **Tabs** | Label type; pill with `tabPaddingX`, `tabPaddingY`; the active tab is a `bgElevated` pill with its label in `textPrimary` (the style of the selected Settings section), the others a `textSecondary` label with no pill; L and R glyphs at the ends. A tab never takes focus and never uses `focusFill`: only the focused element does. |
@@ -170,7 +177,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 
 ## Icons
 
-Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colour of the text beside them. The glyphs that are only lines have no useful fill and use the bold style: `arrow-clockwise`, `bluetooth`, `caret-left`, `caret-right`, `check`, `circle-notch`, `download-simple`, `globe`, `power`, `wifi-high` and `x`. Icons mark navigation entries (leading icon of a [Row](#components) at `iconRow`), device rows, the system row, Home's bottom left (controllers and display mode), the HOME menu's bottom row (display mode), the status bar and status in notices. They are never decorative: no icon on a heading, body text or a value row outside the HOME menu. The shell refers to an icon by its Phosphor name:
+Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colour of the text beside them. The glyphs that are only lines have no useful fill and use the bold style: `arrow-clockwise`, `bluetooth`, `caret-left`, `caret-right`, `check`, `circle-notch`, `download-simple`, `globe`, `power`, `wifi-high` and `x`. `arrow-fat-up` is used in both: `arrow-fat-up-bold` names its outline. Icons mark navigation entries (leading icon of a [Row](#components) at `iconRow`), device rows, the system row, Home's bottom left (controllers and display mode), the HOME menu's bottom row (display mode), the status bar and status in notices. They are never decorative: no icon on a heading, body text or a value row outside the HOME menu. The shell refers to an icon by its Phosphor name:
 
 | Use | Name |
 |---|---|
@@ -201,6 +208,9 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Spinner | `circle-notch` |
 | Row that opens a page; value that cycles | `caret-right`; `caret-left` and `caret-right` |
 | Chosen row of a single choice | `check` |
+| Keyboard: Backspace; caret left, right | `backspace`; `caret-left`, `caret-right` |
+| Keyboard: Shift off, one capital, locked | `arrow-fat-up-bold`, `arrow-fat-up`, `arrow-fat-line-up` |
+| Keyboard: show, hide the password | `eye`, `eye-slash` |
 
 Feature specifications name icons by these Phosphor names only.
 

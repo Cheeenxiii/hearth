@@ -6,11 +6,27 @@
 
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
-/// is only lines.
-const ICONS: [(&str, &str); 18] = [
+/// is only lines. The one icon in both styles, `arrow-fat-up`, names its bold.
+const ICONS: [(&str, &str); 24] = [
     (
         "arrow-clockwise",
         include_str!("../assets/phosphor/arrow-clockwise-bold.svg"),
+    ),
+    (
+        "arrow-fat-line-up",
+        include_str!("../assets/phosphor/arrow-fat-line-up-fill.svg"),
+    ),
+    (
+        "arrow-fat-up",
+        include_str!("../assets/phosphor/arrow-fat-up-fill.svg"),
+    ),
+    (
+        "arrow-fat-up-bold",
+        include_str!("../assets/phosphor/arrow-fat-up-bold.svg"),
+    ),
+    (
+        "backspace",
+        include_str!("../assets/phosphor/backspace-fill.svg"),
     ),
     (
         "caret-left",
@@ -31,6 +47,11 @@ const ICONS: [(&str, &str); 18] = [
     (
         "devices",
         include_str!("../assets/phosphor/devices-fill.svg"),
+    ),
+    ("eye", include_str!("../assets/phosphor/eye-fill.svg")),
+    (
+        "eye-slash",
+        include_str!("../assets/phosphor/eye-slash-fill.svg"),
     ),
     (
         "game-controller",

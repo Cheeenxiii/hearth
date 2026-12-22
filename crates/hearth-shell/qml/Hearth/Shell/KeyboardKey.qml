@@ -1,0 +1,92 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Hearth.Design
+import Hearth.Shell
+
+// A key of the on-screen keyboard. Lit (pressed or focused) it inverts at
+// once, and fades back.
+Rectangle {
+    id: root
+
+    required property Metrics metrics
+    required property int buttonLabels
+    property int kind: Shell.CharacterKey
+    // The character; the other kinds draw `icon` or `word`.
+    property string character: ""
+    property string icon: ""
+    property string word: ""
+    property bool lit: false
+    // Whether pressing the key does something now.
+    property bool ready: true
+    property bool showsGlyph: false
+    property color tint: ready ? Tokens.textPrimary : Tokens.textDisabled
+    property color glyphTint: ready ? Tokens.textSecondary : Tokens.textDisabled
+
+    radius: metrics.radiusMedium
+    color: kind === Shell.CharacterKey || kind === Shell.SpaceKey ? Tokens.bgElevated : Tokens.bgRaised
+
+    states: State {
+        name: "lit"
+        when: root.lit
+
+        PropertyChanges {
+            root.color: Tokens.focusFill
+            root.tint: Tokens.textOnFocus
+            root.glyphTint: Tokens.textOnFocus
+        }
+    }
+    transitions: Transition {
+        from: "lit"
+
+        ColorAnimation {
+            properties: "color,tint,glyphTint"
+            duration: Tokens.durationFast
+        }
+    }
+
+    UiText {
+        visible: root.kind === Shell.CharacterKey
+        anchors.centerIn: parent
+        metrics: root.metrics
+        textStyle: UiText.Heading
+        color: root.tint
+        text: root.character
+    }
+
+    Loader {
+        active: root.kind !== Shell.CharacterKey
+        visible: active
+        anchors.centerIn: parent
+
+        sourceComponent: Row {
+            spacing: root.metrics.space2
+
+            KeyGlyph {
+                visible: root.showsGlyph && text !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                metrics: root.metrics
+                kind: root.kind
+                buttonLabels: root.buttonLabels
+                color: root.glyphTint
+            }
+
+            Icon {
+                visible: root.icon !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                size: root.metrics.iconRow
+                name: root.icon
+                color: root.tint
+            }
+
+            UiText {
+                visible: root.word !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                metrics: root.metrics
+                textStyle: UiText.Label
+                color: root.tint
+                text: root.word
+            }
+        }
+    }
+}
