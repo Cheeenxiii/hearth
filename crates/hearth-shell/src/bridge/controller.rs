@@ -48,7 +48,7 @@ pub mod ffi {
     // signature; it only constructs the object.
     #[namespace = "hearth"]
     unsafe extern "C++" {
-        include!("hearth-shell/cpp/controller_factory.h");
+        include!("hearth-shell/controller_factory.h");
         #[rust_name = "new_shell_controller"]
         fn newShellController(setup: ShellSetup) -> UniquePtr<ShellController>;
     }
@@ -136,6 +136,7 @@ pub mod ffi {
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
+        ButtonsInGamesRow,
         VibrationRow,
         ReducedMotionRow,
         AboutRow,
@@ -168,6 +169,13 @@ pub mod ffi {
 
     #[qenum]
     #[namespace = "hearth::Shell"]
+    enum ButtonLayout {
+        OriginalLayout,
+        MatchingLabels,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
     enum Surround {
         BlackBars,
         BlurredPicture,
@@ -185,6 +193,30 @@ pub mod ffi {
         BrightnessRow,
         SleepEntry,
         PowerEntry,
+    }
+
+    /// The entries of a game's options panel.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum GameOption {
+        PlayOption,
+        DetailsOption,
+        CloseOption,
+    }
+
+    /// The platform a game was made for.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum System {
+        GameBoyAdvance,
+        FirstGameBoy,
+        GameBoyColor,
+        Nes,
+        SuperNes,
+        MegaDrive,
+        FirstPlayStation,
+        NintendoDs,
+        Nintendo3ds,
     }
 
     /// The rows of the power menu.
@@ -208,7 +240,7 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over the home window or over the HOME menu.
+    /// A confirm dialog, over the home window, its options panel or the HOME menu.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Dialog {
@@ -349,6 +381,7 @@ pub mod ffi {
         #[qproperty(i32, recent_focus, READ = recent_focus, NOTIFY = recent_focus_changed)]
         #[qproperty(i32, recent_slots, READ = recent_slots, NOTIFY = recent_slots_changed)]
         #[qproperty(bool, library_tile, READ = library_tile, NOTIFY = library_tile_changed)]
+        #[qproperty(i32, library_games, READ = library_games, NOTIFY = library_games_changed)]
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
@@ -359,6 +392,12 @@ pub mod ffi {
         #[qproperty(Dialog, menu_dialog, READ = menu_dialog, NOTIFY = menu_dialog_changed)]
         #[qproperty(i32, menu_dialog_focus, READ = menu_dialog_focus, NOTIFY = menu_dialog_focus_changed)]
         #[qproperty(i32, dialog_target, READ = dialog_target, NOTIFY = dialog_target_changed)]
+        #[qproperty(bool, options_open, READ = options_open, NOTIFY = options_open_changed)]
+        #[qproperty(bool, details_open, READ = details_open, NOTIFY = details_open_changed)]
+        #[qproperty(i32, options_game, READ = options_game, NOTIFY = options_game_changed)]
+        #[qproperty(QList_i32, option_entries, READ = option_entries, NOTIFY = option_entries_changed)]
+        #[qproperty(i32, option_focus, READ = option_focus, NOTIFY = option_focus_changed)]
+        #[qproperty(QMap_QString_QVariant, option_title, READ = option_title, NOTIFY = option_title_changed)]
         #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
@@ -426,6 +465,7 @@ pub mod ffi {
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
@@ -438,8 +478,7 @@ pub mod ffi {
         fn screen(self: &ShellController) -> Screen;
         /// Whether home shows the library grid rather than the recent row.
         fn library_open(self: &ShellController) -> bool;
-        /// The games of the recent row, as library rows; empty slots
-        /// follow them.
+        /// The games of the recent row; empty slots follow them.
         fn recent_games(self: &ShellController) -> QList_i32;
         /// A position in the recent row, of `recentSlots` elements.
         fn recent_focus(self: &ShellController) -> i32;
@@ -448,6 +487,7 @@ pub mod ffi {
         fn recent_slots(self: &ShellController) -> i32;
         /// Whether the recent row ends with the Library tile.
         fn library_tile(self: &ShellController) -> bool;
+        fn library_games(self: &ShellController) -> i32;
         fn library_focus(self: &ShellController) -> i32;
         /// The game A resumes; -1 for none.
         fn suspended_game(self: &ShellController) -> i32;
@@ -467,6 +507,22 @@ pub mod ffi {
         /// The game that a switch dialog or "Who's playing?" would start; it
         /// stands while they fade out, and is -1 before the first.
         fn dialog_target(self: &ShellController) -> i32;
+        /// Whether the options panel of a game is open over home, under the
+        /// HOME menu or not.
+        fn options_open(self: &ShellController) -> bool;
+        /// Whether the details page of that game is open over the panel.
+        fn details_open(self: &ShellController) -> bool;
+        /// The game of the panel; once it has closed, the last one.
+        fn options_game(self: &ShellController) -> i32;
+        /// The entries of the panel, as `GameOption` values.
+        fn option_entries(self: &ShellController) -> QList_i32;
+        /// The focused entry of `optionEntries`.
+        fn option_focus(self: &ShellController) -> i32;
+        /// What the panel and the details page tell of the game: `{ system:
+        /// System, size: int, added: int, playSeconds: int, lastPlayed: int }`,
+        /// sizes in bytes and moments in milliseconds since the Unix epoch,
+        /// without `lastPlayed` for a game never played.
+        fn option_title(self: &ShellController) -> QMap_QString_QVariant;
         /// Whether the HOME menu shows over the paused game.
         fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
@@ -532,8 +588,10 @@ pub mod ffi {
         fn import_already(self: &ShellController) -> i32;
         fn import_failures(self: &ShellController) -> i32;
         fn import_first_line(self: &ShellController) -> i32;
-        /// The profiles, oldest first, each `{ name: string, avatar: string }`:
-        /// `avatar` is a name of the `Avatars` set, empty while none is chosen.
+        /// The profiles, oldest first, each `{ number: int, name: string, avatar:
+        /// string }`: `number` is that of a default name, 0 for a `name` the
+        /// player chose; `avatar` is a name of the `Avatars` set, empty while
+        /// none is chosen.
         fn profiles(self: &ShellController) -> QList_QVariant;
         /// The current one's place in `profiles`.
         fn current_profile(self: &ShellController) -> i32;
@@ -589,6 +647,8 @@ pub mod ffi {
         fn surround(self: &ShellController) -> Surround;
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
+        /// Where a console's buttons are on the player's controller.
+        fn buttons_in_games(self: &ShellController) -> ButtonLayout;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
@@ -618,6 +678,8 @@ pub mod ffi {
         #[qsignal]
         fn library_tile_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn library_games_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn library_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn suspended_game_changed(self: Pin<&mut ShellController>);
@@ -637,6 +699,18 @@ pub mod ffi {
         fn menu_dialog_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn dialog_target_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn options_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn details_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn options_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn option_entries_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn option_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn option_title_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn menu_over_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -700,6 +774,8 @@ pub mod ffi {
         #[qsignal]
         fn fill_screen_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn buttons_in_games_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn reduced_motion_changed(self: Pin<&mut ShellController>);
@@ -734,6 +810,14 @@ pub mod ffi {
             display: u32,
             light: DisplayLight,
             undimmed: bool,
+        );
+        /// What games see for each button of the controllers with `labels`
+        /// changed: `GameButton` values, one per button.
+        #[qsignal]
+        fn game_buttons_requested(
+            self: Pin<&mut ShellController>,
+            labels: ButtonLabels,
+            buttons: &QList_u32,
         );
         /// The next `Input::Tick` is due in `delay_ms`.
         #[qsignal]

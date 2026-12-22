@@ -1,6 +1,6 @@
 # Screen templates
 
-Every screen of the shell is an instance of one of seven templates, and every transient element is one of four layers. A new screen picks a template; it does not invent a layout. A screen that fits no template is a design change: add or change a template here first, and every screen that uses it changes with it.
+Every screen of the shell is an instance of one of eight templates, and every transient element is one of four layers. A new screen picks a template; it does not invent a layout. A screen that fits no template is a design change: add or change a template here first, and every screen that uses it changes with it.
 
 Regions are given in design units (see [design-system.md](design-system.md#units-and-scaling)). `W` is the window width in units.
 
@@ -10,7 +10,7 @@ Shared by templates 1 to 4.
 
 | Region | Geometry | Content |
 |---|---|---|
-| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List); on T4 Stage, and on a T6 Dialog over it, the controllers; on T1 Shelf, the profile button ([experience.md](experience.md#home)). Right, left to right: Wi-Fi (only while connected, and only once a network feature exists, [ADR 0020](../adr/0020-offline-first-and-player-engines.md)), battery (hidden without one) and time. Nothing else; no date. |
+| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List); on T4 Stage, and on a T6 Dialog over it, the controllers; on T1 Shelf, the profile button ([experience.md](experience.md#home)). Right, left to right: Wi-Fi (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), battery (hidden without one) and time. Nothing else; no date. |
 | Content | between the status bar and the hint bar | The template's regions |
 | Hint bar | right-aligned at `marginX`, `marginBottom` from the bottom | At most three hints, primary action rightmost |
 
@@ -25,6 +25,7 @@ Shared by templates 1 to 4.
 | T5 | Panel | Full-height side panel (`overlayPanelWidth`, the only panel width) from the left over the current screen (the HOME menu: from the right, its header the status bar's right group, at the status bar's place and right inset): header block, list; no footer except the HOME menu's bottom row: the display-mode icon at the left (while `screen-choice` holds) and the hints of the focused entry, derived as everywhere, right-aligned. The HOME menu is always a toplevel of the `overlay` role, so the compositor dims every output under it lightly (`scrimLight`), game or not, and the shell draws no scrim for it; the panels the shell opens inside its own screen (game options, sort and filter) lie over `scrim`. The screen's hint bar is hidden; the panel's hints sit inside it, bottom left, except in the HOME menu, whose bottom row right-aligns them after the display-mode icon. | HOME menu, game options, sort and filter |
 | T6 | Dialog | Centred card (`dialogWidth`; "Who's playing?" as wide as its row of tiles, [ProfileTile](design-system.md#components)) over `scrim`: optional art or avatar, title, optional subtitle with its own small picture, body (text, a vertical list of Rows for the power menu, or one row of profile tiles for "Who's playing?"), buttons from the body's x across the content width (two buttons share it, (content − `space3`) / 2 each; one button takes all of it), the safe one focused (none when the body is a list or a row of tiles). | Every confirmation; power menu; "Who's playing?" |
 | T7 | Companion | Whole secondary output; no focus, no status bar, no hints. | Secondary outputs |
+| T8 | Text entry | Frame, the title being what is asked; the keyboard, centred, from `contentBottom` upward; over it, centred between `contentTop` and the keyboard, the message, the field and the line that says why Done is greyed. Sizes in [keyboard.md](keyboard.md#sizes). | Every line of text the player types |
 
 One full-screen moment sits outside the frame because nothing else is on screen: the boot scene, whose layout is fixed in [lifecycle.md](lifecycle.md#boot). Launching a game is not one: it stays on home ([experience.md](experience.md#start-a-game)).
 
@@ -42,7 +43,7 @@ One full-screen moment sits outside the frame because nothing else is on screen:
 - One template per screen; a screen never mixes two.
 - A template's regions are filled with the components of [design-system.md](design-system.md#components) only.
 - Centred elements are exactly the boot scene, the failure screen, the T1 system row, the row of tiles of Profiles and of "Who's playing?", the names under profile tiles and the jump letter; everything else is start-aligned (right-aligned in right-to-left languages). Dialogs sit at the centre of the area that an open panel does not cover: the centre of the output with no panel open, x = (`overlayPanelWidth` + W) / 2 over a left panel (game options, sort and filter), x = (W − `overlayPanelWidth`) / 2 over the HOME menu. Where the area beside a panel is narrower than the dialog's width + 2 × `space4`, the dialog is centred on the output, over the panel. Notices sit at the top right of the output. Both have start-aligned text.
-- A greyed row or button ([Unavailable elements](navigation.md#within-a-screen)) has its label in `textDisabled` and a line in label type, `textSecondary`, that says why: beneath a button, at the value's place in a row. A choice held by a pending power request has no such line ([Power requests](navigation.md#system-events)).
+- A greyed row or button ([Unavailable elements](navigation.md#within-a-screen)) has its label in `textDisabled` and a line in label type, `textSecondary`, that says why: beneath a button, at the value's place in a row. A greyed row whose value still matters (Date and Time while the network sets the clock) keeps it, in `textDisabled`, and its reason is the description. A choice held by a pending power request has no such line ([Power requests](navigation.md#system-events)).
 - Which layer shows focus is decided in [navigation.md](navigation.md#layers).
 - Lists, grids and shelves never wrap focus; edges are the template's edges.
-- The QML module implements each template as one component (`ShelfTemplate`, `GridTemplate`, `ListTemplate`, `StageTemplate`, `PanelTemplate`, `DialogTemplate`, `CompanionTemplate`) whose regions are properties the screen fills; templates hold geometry only, no logic.
+- The QML module implements each template as one component (`ShelfTemplate`, `GridTemplate`, `ListTemplate`, `StageTemplate`, `PanelTemplate`, `DialogTemplate`, `CompanionTemplate`, `TextEntryTemplate`) whose regions are properties the screen fills; templates hold geometry only, no logic.

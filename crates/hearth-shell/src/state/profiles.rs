@@ -639,15 +639,15 @@ impl Shell {
             effects.extend(self.continue_launch());
             return effects;
         }
-        // The game that "Who's playing?" is about keeps the focus.
-        if self.who_plays.is_none() {
+        // The game that a panel or "Who's playing?" is about keeps the focus.
+        if self.who_plays.is_none() && self.options().is_none() {
             self.home.focus_first();
         }
         if self.profiles_open() {
             self.home.show_recent(0);
             self.screen = match self.screen {
                 Screen::HomeMenu { .. } => Screen::HomeMenu {
-                    over: MenuOver::Home { dialog: None },
+                    over: MenuOver::HOME,
                     dialog: None,
                 },
                 _ => Screen::HOME,

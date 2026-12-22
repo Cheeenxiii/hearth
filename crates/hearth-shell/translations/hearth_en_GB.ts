@@ -50,6 +50,13 @@
             <numerusform>%Ln files checked</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>They are at the front of home. You can unplug the drive.</source>
+        <translation>
+            <numerusform>It is at the front of home. You can unplug the drive.</numerusform>
+            <numerusform>They are at the front of home. You can unplug the drive.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>Strings</name>

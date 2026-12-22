@@ -12,10 +12,11 @@ Item {
     // Whether the dialog is the topmost layer, which has the focus.
     required property bool active
     required property var hints
-    // Width of the panel on the right the dialog opens over, if any: the
-    // dialog centres on the part of the output beside it, or on the whole
-    // output when that part is too narrow.
+    // Width of the panel the dialog opens over, if any, on the right or on
+    // the left: the dialog centres on the part of the output beside it, or on
+    // the whole output when that part is too narrow.
     property real panelWidth: 0
+    property bool panelAtLeft: false
     property real cardWidth: metrics.dialogWidth
     // Between the parts of the content.
     property real spacing: metrics.space5
@@ -40,7 +41,13 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        anchors.horizontalCenterOffset: root.fitsBesidePanel ? -root.panelWidth / 2 : 0
+        // Kept while the dialog fades out after its panel has closed.
+        Binding on anchors.horizontalCenterOffset {
+            when: root.shown
+            value: root.fitsBesidePanel ? (root.panelAtLeft ? 1 : -1) * root.panelWidth / 2 : 0
+            restoreMode: Binding.RestoreNone
+        }
+
         width: root.cardWidth
         height: column.implicitHeight + 2 * root.metrics.space6
         radius: root.metrics.radiusDialog

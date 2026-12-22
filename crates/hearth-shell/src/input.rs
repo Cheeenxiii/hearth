@@ -7,7 +7,7 @@
 
 use crate::state::{Action, Input};
 
-pub use crate::bridge::input::{DisplayInfo, Key, ShellAction, SystemKey};
+pub use crate::bridge::input::{DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 
 /// The shell's action for a compositor action; `None` for actions the shell
 /// does not use yet, and for values the protocol does not define.
@@ -22,8 +22,8 @@ pub fn from_action(action: ShellAction) -> Option<Action> {
         ShellAction::Right => Some(Action::Right),
         ShellAction::Guide => Some(Action::Guide),
         ShellAction::Quick => Some(Action::Quick),
+        ShellAction::Option => Some(Action::Option),
         ShellAction::Context
-        | ShellAction::Option
         | ShellAction::Select
         | ShellAction::L1
         | ShellAction::R1
@@ -182,9 +182,9 @@ mod tests {
         assert_eq!(from_action(ShellAction::Right), Some(Action::Right));
         assert_eq!(from_action(ShellAction::Guide), Some(Action::Guide));
         assert_eq!(from_action(ShellAction::Quick), Some(Action::Quick));
+        assert_eq!(from_action(ShellAction::Option), Some(Action::Option));
         for ignored in [
             ShellAction::Context,
-            ShellAction::Option,
             ShellAction::Select,
             ShellAction::L1,
             ShellAction::R1,

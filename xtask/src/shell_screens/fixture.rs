@@ -131,11 +131,11 @@ pub fn check_player(data: &Path, catalog: &Path) -> Result<Vec<String>> {
     let player = profiles.get(PLAYER).context("a profile is missing")?;
     let mut failures = Vec::new();
     if library.current_profile()?.map(|current| current.id) != Some(player.id) {
-        failures.push(format!("{} is not the current profile", player.name));
+        failures.push(format!("{:?} is not the current profile", player.name));
     }
     let played = library.history(&player.id)?.len();
     if played != 1 {
-        failures.push(format!("{} has played {played} games", player.name));
+        failures.push(format!("{:?} has played {played} games", player.name));
     }
     Ok(failures)
 }

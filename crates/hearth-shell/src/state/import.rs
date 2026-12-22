@@ -568,7 +568,12 @@ impl Shell {
     /// open.
     fn leave_import(&mut self) {
         match &mut self.screen {
-            Screen::HomeMenu { over, .. } => *over = MenuOver::Home { dialog: None },
+            Screen::HomeMenu { over, .. } => {
+                *over = MenuOver::Home {
+                    options: None,
+                    dialog: None,
+                }
+            }
             screen => *screen = Screen::HOME,
         }
         self.import.close();

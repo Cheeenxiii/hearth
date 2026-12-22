@@ -54,11 +54,13 @@ CREATE TABLE IF NOT EXISTS sources (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS profiles (
     id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
+    name TEXT,
+    number INTEGER,
     avatar TEXT NOT NULL,
     created INTEGER NOT NULL,
     current INTEGER NOT NULL DEFAULT 0,
-    removed INTEGER NOT NULL DEFAULT 0
+    removed INTEGER NOT NULL DEFAULT 0,
+    CHECK ((name IS NULL) <> (number IS NULL))
 ) STRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS one_current_profile ON profiles (current) WHERE current = 1;
 CREATE TABLE IF NOT EXISTS plays (

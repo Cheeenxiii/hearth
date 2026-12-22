@@ -26,7 +26,9 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Controller connected, disconnected, low battery, player numbers | Notice | [feedback.md](feedback.md#controllers) | M1 |
 | No controller connected | No-controller layer over the current screen ([templates.md](templates.md#layers)) | [feedback.md](feedback.md#no-controller) | M1 |
 | Controller lost during a game | Notice, HOME menu and T6 Dialog | [feedback.md](feedback.md#controllers) | M1 |
+| First wireless controller, with no other input: found, paired, first press, failed | No-controller layer | [feedback.md](feedback.md#pairing-without-a-controller) | M7 |
 | Bluetooth pairing, forgetting a paired device | T3 List, T4 Stage, T6 Dialog | [feedback.md](feedback.md#bluetooth-pairing) | M7 |
+| Network lost, absent or joined by itself | None but the Wi-Fi icon | [feedback.md](feedback.md#network) | M7 |
 | Display connected or disconnected (mode applied with no dialog and no pause), display mode | Notice, HOME menu row | [feedback.md](feedback.md#displays) | M0, M6 |
 | USB drive inserted or removed | Notice | [feedback.md](feedback.md#usb-drives) | M3 |
 | Storage almost full, full | Notice, T4 Stage | [feedback.md](feedback.md#storage) | M3 |
@@ -44,8 +46,12 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Remove a game | T6 Dialog | [content.md](content.md#remove-a-game) | M3 |
 | Settings: every section and page | T3 List | [content.md](content.md#settings) | M1 to M8 |
 | Controller page, controller test, forget a device and button layout | T3 List, T6 Dialog | [content.md](content.md#controller-pages) | M1 |
+| Networks: Wi-Fi and wired connection, network list, a known network, forget | T3 List, T6 Dialog | [content.md](content.md#network) | M7 |
+| Joining a network: password or name, connecting, wrong password, failure | Text entry, T6 Dialog | [content.md](content.md#joining-a-network) | M7 |
+| Clock set by the network | None; the Date and Time rows greyed | [content.md](content.md#language-and-region) | M7 |
 | Change player order | T4 Stage | [content.md](content.md#change-player-order) | M3 |
 | Storage usage | T3 List | [content.md](content.md#storage) | M3 |
 | About and legal notices | T3 List | [content.md](content.md#about) | M1 |
+| Text entry: a name, a password | T8 | [keyboard.md](keyboard.md) | M5 |
 | Two-screen layouts and secondary outputs | T7, T5 | [multi-screen.md](multi-screen.md) | M6 |
 | Sound of each moment | — | [design-system.md](design-system.md#sound) | M1 |

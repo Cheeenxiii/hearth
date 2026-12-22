@@ -213,8 +213,9 @@ impl Session<'_> {
     /// system row and Settings, its picture dimmed and off when `left_alone`,
     /// the profile button and Profiles, the recent row scrolled to its end,
     /// then, past the row's slots, the library and the HOME menu over it, and
-    /// from `PLAYED_LIBRARY` "Who's playing?" and a game played, moved to the
-    /// display and back, and closed, or into
+    /// from `PLAYED_LIBRARY` "Who's playing?", from a tile and from the options
+    /// of a game, and a game played, moved to the display and back, and closed,
+    /// with its options before it is played and while it is paused, or into
     /// `IMPORT_LIBRARY` an import from a USB drive; returns what the checks
     /// found.
     fn capture_all(
@@ -676,11 +677,20 @@ impl Session<'_> {
             for _ in 1..tiles {
                 press(plumber, "ui_left")?;
             }
+            press(plumber, "ui_option")?;
+            let options = capture(
+                "options",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the options of a game",
+            )?;
+            failures.extend(layout.check_option_entries(&options, false, 0));
+            press(plumber, "ui_option")?;
             capture(
                 "home-english",
                 STILL,
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
-                "home back on its first game",
+                "home back on its first game, after its options",
             )?;
             self.localed.set_locale(FRENCH)?;
             wait_until(
@@ -697,6 +707,27 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home in French",
             )?;
+            press(plumber, "ui_option")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "options-who-plays",
+                STILL,
+                &|frame| {
+                    layout
+                        .check_who_plays_beside_options(frame, profiles, 0)
+                        .is_empty()
+                },
+                "Who's playing? over the options of a game",
+            )?;
+            press(plumber, "ui_back")?;
+            let options = capture(
+                "options-french",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the options of a game after Who's playing?",
+            )?;
+            failures.extend(layout.check_option_entries(&options, false, 0));
+            press(plumber, "ui_back")?;
             press(plumber, "ui_accept")?;
             capture(
                 "who-plays",
@@ -760,6 +791,34 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home with the game paused",
             )?;
+            press(plumber, "ui_option")?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "details",
+                STILL,
+                &|frame| layout.shows_details(frame),
+                "the details of the paused game",
+            )?;
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_down")?;
+            let options = capture(
+                "options-paused",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the options of the paused game",
+            )?;
+            failures.extend(layout.check_option_entries(&options, true, 2));
+            press(plumber, "ui_accept")?;
+            capture(
+                "options-close",
+                STILL,
+                &|frame| layout.shows_options_dialog(frame),
+                "the close dialog over the options",
+            )?;
+            for _ in ["the dialog", "the options"] {
+                press(plumber, "ui_back")?;
+            }
             press(plumber, "ui_up")?;
             press(plumber, "ui_accept")?;
             press(plumber, "ui_right")?;

@@ -42,7 +42,7 @@ cargo clippy -p hearth-emu --test cores --locked -- -D warnings   # `--all-targe
 HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   # CI only
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
-cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
+cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed
 cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
 python3 -B tools/navigation/check.py docs/design/navigation.toml

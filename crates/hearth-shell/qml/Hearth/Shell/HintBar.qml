@@ -14,15 +14,18 @@ Row {
         Accept,
         Back,
         LeftRight,
-        Action
+        Action,
+        Menu
     }
 
     required property Metrics metrics
     required property int buttonLabels
     property var hints: []
 
-    // Accept is the south face button, back the east one and action the north
-    // one, drawn as printed, or by their positions on an unknown controller.
+    // Accept is the south face button, back the east one, action the north one
+    // and menu the one on the right of the middle, drawn as printed. On an
+    // unknown controller, the face buttons are drawn by their positions and
+    // menu by its three lines.
     function glyph(button) {
         if (button === HintBar.LeftRight)
             return "xbox_dpad_horizontal_outline";
@@ -36,6 +39,16 @@ Row {
                 return "xbox_button_x";
             default:
                 return "switch_buttons_up_outline";
+            }
+        }
+        if (button === HintBar.Menu) {
+            switch (buttonLabels) {
+            case Shell.PlayStation:
+                return "playstation5_button_options";
+            case Shell.Nintendo:
+                return "switch_button_plus";
+            default:
+                return "xbox_button_menu";
             }
         }
         const accept = button === HintBar.Accept;

@@ -114,7 +114,7 @@ Item {
                     anchors.fill: parent
                     visible: slot.library
                     metrics: root.metrics
-                    count: root.shell.rowCount()
+                    count: root.shell.libraryGames
                     focused: slot.focused
                 }
 
@@ -150,6 +150,7 @@ Item {
             SystemButton {
                 metrics: root.metrics
                 icon: "download-simple"
+                //: A button of home: opens the import of games from a USB drive.
                 text: qsTr("Import")
                 focused: root.showsFocus && root.shell.systemFocus === Shell.ImportButton
             }

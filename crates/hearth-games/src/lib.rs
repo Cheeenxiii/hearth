@@ -7,6 +7,7 @@
 //!
 //! The API is async and executor-agnostic.
 
+mod buttons;
 mod control;
 mod games;
 mod id;
@@ -16,6 +17,9 @@ mod security_context;
 mod systemd;
 mod unit;
 
+pub use buttons::{
+    ButtonLayout, ButtonMarks, ButtonsError, ConsoleButtons, GameButton, Position, SeenButtons,
+};
 pub use control::SaveError;
 pub use games::{
     Error, Game, GameEvent, GameSettings, GameState, Games, Launch, PausedSave, Recovered, Result,

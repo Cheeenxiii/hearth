@@ -73,6 +73,8 @@ const SPACE5: f64 = 32.0;
 const SPACE6: f64 = 48.0;
 /// The line of label type: design-system.md, "Type".
 const LABEL_LINE: f64 = 38.0;
+/// The line of title type.
+const TITLE_LINE: f64 = 52.0;
 /// The line of heading type.
 const HEADING_LINE: f64 = 46.0;
 /// `iconSize`.
@@ -81,10 +83,12 @@ const ICON_SIZE: f64 = 48.0;
 const PLAYER_DOT: f64 = 40.0;
 /// `radiusLarge`, the corner of a tile.
 const RADIUS_LARGE: f64 = 22.0;
-/// `overlayPanelWidth`, the HOME menu's panel.
+/// `overlayPanelWidth`, the panel of the HOME menu and of the options of a
+/// game.
 const OVERLAY_PANEL_WIDTH: f64 = 640.0;
-/// `panelPaddingX`.
+/// `panelPaddingX`, `panelPaddingY`.
 const PANEL_PADDING_X: f64 = 32.0;
+const PANEL_PADDING_Y: f64 = 40.0;
 /// The lines of caption type under the game's title in the HOME menu.
 const CAPTION_LINE: f64 = 32.0;
 /// `companionArt`.
@@ -139,10 +143,9 @@ const GAME_QUARTERS: [[u8; 3]; 4] = [
 const PROFILE_TILE: f64 = 192.0;
 const PROFILE_TILE_GAP: f64 = 16.0;
 const PROFILES_IN_ROW: f64 = 8.0;
-/// `dialogWidth`, and the line of title type.
+/// `dialogWidth` and `dialogArt`.
 const DIALOG_WIDTH: f64 = 800.0;
 const DIALOG_ART: f64 = 120.0;
-const TITLE_LINE: f64 = 52.0;
 /// `profileAvatar`, on a profile's page.
 const PROFILE_AVATAR: f64 = 360.0;
 /// `avatarTile`, the least width of a picture to choose, and `avatarGap`.
@@ -154,6 +157,11 @@ const CONTROLLERS: usize = 2;
 
 /// Pixels inside an edge where a sample no longer touches its antialiasing.
 const INSET: f64 = 3.0;
+
+/// A colour under `scrim`.
+fn under_scrim(colour: [u8; 3]) -> [u8; 3] {
+    colour.map(|channel| (f64::from(channel) * 0.4).round() as u8)
+}
 
 /// A capture, 8-bit RGBA.
 #[derive(Clone, PartialEq, Eq)]
@@ -824,10 +832,35 @@ impl Home {
         self.check_profile_row(frame, (left, top), tile, tiles, focused, BG_BASE)
     }
 
-    /// "Who's playing?" over home, of `profiles`, focus on `focused`: a card
-    /// in the middle as wide as its row and its padding, three columns at
-    /// least, with the art, a title and the game's over the row.
+    /// "Who's playing?" over home, of `profiles`, focus on `focused`.
     pub fn check_who_plays(&self, frame: &Frame, profiles: usize, focused: usize) -> Vec<String> {
+        self.check_who_plays_at(self.width / 2.0, frame, profiles, focused)
+    }
+
+    /// As [`Home::check_who_plays`], beside the options of a game.
+    pub fn check_who_plays_beside_options(
+        &self,
+        frame: &Frame,
+        profiles: usize,
+        focused: usize,
+    ) -> Vec<String> {
+        let centre = (self.width + self.px(OVERLAY_PANEL_WIDTH)) / 2.0;
+        let mut failures = self.check_who_plays_at(centre, frame, profiles, focused);
+        if !self.shows_options_dialog(frame) {
+            failures.push("the options of the game are not under Who's playing?".to_owned());
+        }
+        failures
+    }
+
+    /// A card centred on `centre`, as wide as its row and its padding, three
+    /// columns at least, with the art, a title and the game's over the row.
+    fn check_who_plays_at(
+        &self,
+        centre: f64,
+        frame: &Frame,
+        profiles: usize,
+        focused: usize,
+    ) -> Vec<String> {
         let padding = self.px(SPACE6);
         let ring = self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
         let tile = self.profile_tile(self.width - 2.0 * self.px(MARGIN_X) - 2.0 * padding);
@@ -837,7 +870,7 @@ impl Home {
         let art = self.px(DIALOG_ART);
         let names = self.px(SPACE3) + self.line(LABEL_LINE);
         let height = 2.0 * padding + art + padding + tile - 2.0 * ring + names;
-        let (left, top) = ((self.width - card) / 2.0, (self.height - height) / 2.0);
+        let (left, top) = (centre - card / 2.0, (self.height - height) / 2.0);
         let mut failures = Vec::new();
         let middle = self.height / 2.0;
         for (x, inside) in [
@@ -850,7 +883,6 @@ impl Home {
                 failures.push(format!("the card of Who's playing? is not {card:.0} wide"));
             }
         }
-        let centre = self.width / 2.0;
         for (y, inside) in [
             (top - INSET, false),
             (top + INSET, true),
@@ -1005,8 +1037,42 @@ impl Home {
 
     /// Whether a dialog shows over the HOME menu: its scrim dims the panel.
     pub fn shows_menu_dialog(&self, frame: &Frame) -> bool {
-        self.panel_colour(frame)
-            == Some(BG_RAISED.map(|channel| (f64::from(channel) * 0.4).round() as u8))
+        self.panel_colour(frame) == Some(under_scrim(BG_RAISED))
+    }
+
+    /// The options panel above its header.
+    fn options_colour(&self, frame: &Frame) -> Option<[u8; 3]> {
+        frame.colour(
+            self.px(OVERLAY_PANEL_WIDTH / 2.0),
+            self.px(MARGIN_TOP) / 2.0,
+        )
+    }
+
+    /// Whether the options of a game show, with no dialog over them.
+    pub fn shows_options(&self, frame: &Frame) -> bool {
+        self.options_colour(frame) == Some(BG_RAISED)
+    }
+
+    /// Whether a dialog shows over the options of a game.
+    pub fn shows_options_dialog(&self, frame: &Frame) -> bool {
+        self.options_colour(frame) == Some(under_scrim(BG_RAISED))
+    }
+
+    /// Whether the details of a game show: its title and first row at the
+    /// left, its art against the right margin, and no focus.
+    pub fn shows_details(&self, frame: &Frame) -> bool {
+        let top = self.px(CONTENT_TOP);
+        let row = top + self.px(TITLE_LINE + SPACE4);
+        let left = self.px(MARGIN_X);
+        let label = left + self.px(ROW_PADDING);
+        let middle = self.width / 2.0;
+        let art = self.width - self.px(MARGIN_X);
+        let inside = top + self.px(RADIUS_LARGE);
+        frame.draws_in(label, top, middle, top + self.px(TITLE_LINE))
+            && frame.draws_in(label, row, middle, row + self.px(ROW_HEIGHT))
+            && !frame.draws_in(left, top, label - INSET, row + self.px(ROW_HEIGHT))
+            && frame.is_background(art + INSET, inside) == Some(true)
+            && frame.is_background(art - INSET, inside) == Some(false)
     }
 
     /// Whether the test core's game shows, its picture centred.
@@ -1137,14 +1203,46 @@ impl Home {
             .collect()
     }
 
-    /// The HOME menu over a game: each entry in its place with its icon,
-    /// only the entry `focused` filled and framed, and nothing drawn where
-    /// one more would be.
+    /// The entries of the HOME menu over a game.
     pub fn check_menu_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
-        let left = self.menu_left();
+        let tops = self.menu_tops();
+        self.check_entries(frame, "the HOME menu", self.menu_left(), &tops, focused)
+    }
+
+    /// The top of each entry of the options of a game whose title is on one
+    /// line, played before: Play and Game details, or, `paused`, Resume, Game
+    /// details and Close game, which stands apart.
+    fn option_tops(&self, paused: bool) -> Vec<f64> {
+        // Lines of text are whole pixels.
+        let line = |units| self.px(units).round();
+        let header = line(HEADING_LINE) + 2.0 * line(CAPTION_LINE);
+        let first = self.px(PANEL_PADDING_Y) + header + self.px(SPACE5);
+        let row = self.px(ROW_HEIGHT);
+        let mut tops = vec![first, first + row];
+        tops.extend(paused.then_some(first + 2.0 * row + self.px(SPACE4)));
+        tops
+    }
+
+    /// The entries of the options of a game, `paused` or not running.
+    pub fn check_option_entries(&self, frame: &Frame, paused: bool, focused: usize) -> Vec<String> {
+        let left = self.px(PANEL_PADDING_X);
+        let tops = self.option_tops(paused);
+        self.check_entries(frame, "the options panel", left, &tops, focused)
+    }
+
+    /// The entries of a panel, which start at `left`: each at its top with
+    /// its icon, only the entry `focused` filled and framed, and nothing
+    /// drawn where one more would be.
+    fn check_entries(
+        &self,
+        frame: &Frame,
+        panel: &str,
+        left: f64,
+        tops: &[f64],
+        focused: usize,
+    ) -> Vec<String> {
         let icon = left + self.px(ROW_PADDING);
         let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
-        let tops = self.menu_tops();
         let mut failures = Vec::new();
         for (entry, &top) in tops.iter().enumerate() {
             let bottom = top + self.px(ROW_HEIGHT);
@@ -1156,14 +1254,14 @@ impl Home {
             // Between the entry's edge, past its corner, and its icon.
             if frame.is(left + self.px(RADIUS_MEDIUM), (top + bottom) / 2.0, fill) != Some(true) {
                 failures.push(format!(
-                    "the HOME menu's entry {entry} is not as focus on {focused} fills it"
+                    "{panel}'s entry {entry} is not as focus on {focused} fills it"
                 ));
             }
             let edge = top + self.px(FOCUS_FRAME_WIDTH / 2.0);
             let framed = frame.is(icon, edge, FOCUS_RING) == Some(true);
             if framed != (entry == focused) {
                 failures.push(format!(
-                    "the HOME menu's entry {entry} has {} frame, focus on {focused}",
+                    "{panel}'s entry {entry} has {} frame, focus on {focused}",
                     if framed { "a" } else { "no" }
                 ));
             }
@@ -1174,7 +1272,7 @@ impl Home {
                 bottom - inside,
                 fill,
             ) {
-                failures.push(format!("the HOME menu has no entry {entry}"));
+                failures.push(format!("{panel} has no entry {entry}"));
             }
         }
         let end = tops.last().map_or(0.0, |top| top + self.px(ROW_HEIGHT));
@@ -1185,7 +1283,7 @@ impl Home {
             end + self.px(ROW_HEIGHT),
             BG_RAISED,
         ) {
-            failures.push("the HOME menu has one entry too many".to_owned());
+            failures.push(format!("{panel} has one entry too many"));
         }
         failures
     }

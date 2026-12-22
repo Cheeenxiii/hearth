@@ -25,7 +25,7 @@ Item {
             metrics: root.metrics
             textStyle: UiText.Title
             elide: Text.ElideRight
-            text: root.shell.chosenProfile.name
+            text: Strings.profileName(root.shell.chosenProfile)
         }
 
         Column {

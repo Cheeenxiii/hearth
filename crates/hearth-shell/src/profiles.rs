@@ -119,7 +119,7 @@ pub(crate) mod tests {
     use std::time::{Duration, SystemTime};
 
     use hearth_games::SystemId;
-    use hearth_library::{Interrupt, MAX_PROFILES};
+    use hearth_library::{Interrupt, MAX_PROFILES, ProfileName};
 
     use super::*;
     use crate::state::Profiles;
@@ -133,7 +133,7 @@ pub(crate) mod tests {
     pub(crate) fn profile(number: usize) -> Profile {
         Profile {
             id: IDS[number],
-            name: format!("Player {}", number + 1),
+            name: ProfileName::Default(u32::try_from(number + 1).unwrap_or(u32::MAX)),
             avatar: String::new(),
             created: SystemTime::UNIX_EPOCH,
         }

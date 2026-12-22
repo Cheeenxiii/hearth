@@ -2,8 +2,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Closing a game: to play another one (over home), to change profile, or from
-// the HOME menu. The safe button comes first and is focused when it opens.
+// Closing a game: to play another one, to change profile, or from its options
+// or the HOME menu. The safe button comes first and is focused when it opens.
 DialogTemplate {
     id: root
 
@@ -56,7 +56,7 @@ DialogTemplate {
                 return qsTr("To play %1").arg(root.target >= 0 ? root.shell.titleName(root.target) : "");
             case Shell.SwitchProfileDialog:
                 //: Why the open game must close: %1 is the name of the profile that plays from now on.
-                return qsTr("To switch to %1").arg(root.shell.chosenProfile.name);
+                return qsTr("To switch to %1").arg(Strings.profileName(root.shell.chosenProfile));
             default:
                 return "";
             }

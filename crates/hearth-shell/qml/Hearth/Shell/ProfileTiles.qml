@@ -77,7 +77,7 @@ Item {
 
                 width: root.tileWidth
                 metrics: root.metrics
-                name: modelData.name
+                name: Strings.profileName(modelData)
                 avatar: modelData.avatar
                 marked: index === root.markedIndex
                 focused: root.showsFocus && index === root.focusIndex

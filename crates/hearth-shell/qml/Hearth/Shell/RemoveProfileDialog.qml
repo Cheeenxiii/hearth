@@ -27,7 +27,7 @@ DialogTemplate {
         width: parent.width
         metrics: root.metrics
         //: %1 is the name of a profile.
-        title: qsTr("Remove %1?").arg(root.shell.chosenProfile.name)
+        title: qsTr("Remove %1?").arg(Strings.profileName(root.shell.chosenProfile))
 
         Avatar {
             width: root.metrics.dialogArt

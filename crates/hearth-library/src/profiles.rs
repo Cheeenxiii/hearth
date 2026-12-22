@@ -20,11 +20,19 @@ pub const MAX_PROFILES: usize = 8;
 /// Characters of a profile's name at most.
 pub const MAX_PROFILE_NAME: usize = 16;
 
+/// What a profile is called.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ProfileName {
+    /// The player chose none: the shell shows "Player <n>" in its language.
+    Default(u32),
+    Chosen(String),
+}
+
 /// A player of the console.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Profile {
     pub id: ProfileId,
-    pub name: String,
+    pub name: ProfileName,
     /// The name of a picture of the set Hearth ships. Empty for a profile recovered from
     /// its saves; a newer version may have stored one this version does not know.
     pub avatar: String,
@@ -37,7 +45,8 @@ impl Library {
         let db = self.db();
         // The clock can be set back between two creations; row ids only grow.
         let mut statement = db.prepare(
-            "SELECT id, name, avatar, created FROM profiles WHERE removed = 0 ORDER BY rowid",
+            "SELECT id, name, number, avatar, created FROM profiles
+             WHERE removed = 0 ORDER BY rowid",
         )?;
         let profiles = statement
             .query_map([], profile_of_row)?
@@ -50,7 +59,7 @@ impl Library {
         Ok(self
             .db()
             .query_row(
-                "SELECT id, name, avatar, created FROM profiles WHERE current = 1",
+                "SELECT id, name, number, avatar, created FROM profiles WHERE current = 1",
                 [],
                 profile_of_row,
             )
@@ -73,7 +82,7 @@ impl Library {
         Ok(true)
     }
 
-    /// Creates a profile named "Player <n>", with the first number no profile's name has.
+    /// Creates a profile named by default, with the first number no other default name has.
     /// The console's first profile becomes the current one.
     pub fn create_profile(&self, avatar: &str) -> Result<Profile> {
         let mut db = self.db();
@@ -103,7 +112,7 @@ impl Library {
     /// Renames a profile to `name`, trimmed. False when the console has no such profile.
     pub fn rename_profile(&self, id: &ProfileId, name: &str) -> Result<bool> {
         let changed = self.db().execute(
-            "UPDATE profiles SET name = ?2 WHERE id = ?1 AND removed = 0",
+            "UPDATE profiles SET name = ?2, number = NULL WHERE id = ?1 AND removed = 0",
             params![id.to_string(), valid_name(name)?],
         )?;
         Ok(changed == 1)
@@ -213,35 +222,32 @@ impl Library {
 
 /// Adds the row of a new profile named by default, current when no other is.
 fn insert_profile(db: &Connection, id: ProfileId, avatar: &str) -> Result<Profile> {
-    let names: Vec<String> = db
-        .prepare("SELECT name FROM profiles WHERE removed = 0")?
+    let taken: Vec<u32> = db
+        .prepare("SELECT number FROM profiles WHERE removed = 0 AND number IS NOT NULL")?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
-    let name = default_name(&names);
+    let number = first_free_number(&taken);
     let created = unix_seconds(SystemTime::now());
     db.execute(
-        "INSERT INTO profiles (id, name, avatar, created, current)
+        "INSERT INTO profiles (id, number, avatar, created, current)
          VALUES (?1, ?2, ?3, ?4, NOT EXISTS (SELECT 1 FROM profiles WHERE current = 1))",
-        params![id.to_string(), name, avatar, created],
+        params![id.to_string(), number, avatar, created],
     )?;
     Ok(Profile {
         id,
-        name,
+        name: ProfileName::Default(number),
         avatar: avatar.to_owned(),
         created: from_unix_seconds(created),
     })
 }
 
-/// The first of "Player 1", "Player 2" and so on that `taken` does not hold.
-fn default_name(taken: &[String]) -> String {
+/// The first number from 1 that `taken` does not hold.
+fn first_free_number(taken: &[u32]) -> u32 {
     let mut number = 1;
-    loop {
-        let name = format!("Player {number}");
-        if !taken.contains(&name) {
-            return name;
-        }
+    while taken.contains(&number) {
         number += 1;
     }
+    number
 }
 
 /// `name` trimmed, if a profile can have it.
@@ -259,7 +265,10 @@ fn valid_name(name: &str) -> Result<&str> {
 fn profile_of_row(row: &Row<'_>) -> rusqlite::Result<Profile> {
     Ok(Profile {
         id: profile_id(row)?,
-        name: row.get("name")?,
+        name: match row.get("name")? {
+            Some(name) => ProfileName::Chosen(name),
+            None => ProfileName::Default(row.get("number")?),
+        },
         avatar: row.get("avatar")?,
         created: from_unix_seconds(row.get("created")?),
     })

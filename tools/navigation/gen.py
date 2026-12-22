@@ -21,9 +21,12 @@ MENU_IF_PLAYING = "home-menu-if-playing"
 REQUEST_SLEEP = "request sleep from logind"
 WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
 CLOSING = "greyed: notice <title> is closing"
-CONNECTING = "greyed: notice Connecting…"
+CONNECTING = "greyed: notice Connecting…, or Wait for the other device on another row"
+NETWORK_SETS_CLOCK = "greyed: notice The network sets the clock"
+SWITCHED_OFF = "greyed: notice Turned off by a switch on this device"
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
-SECTIONS = ["Display", "Sound", "Controllers", "Games", "Storage", "Language and region", "System"]
+SECTIONS = ["Display", "Sound", "Controllers", "Network", "Games", "Storage", "Language and region",
+            "System"]
 PENDING = "request-pending"
 WHO = "Who's playing"
 
@@ -175,8 +178,8 @@ EVENTS = [
                        "a change of profile that waited for its end is dropped; notice"),
     GlobalEvent("profile-changed", [SHELL],
                 effect="the profile chosen becomes the current one, once no game's unit is left: outside a launch, the "
-                       "place stays and Home takes its fresh focus, except under Who's playing, where the focus stays on its "
-                       "game"),
+                       "place stays and Home takes its fresh focus, except under Who's playing, Game options and what opens "
+                       "from them, where the focus stays on their game"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
@@ -332,7 +335,10 @@ HOME = [
                           effect="the chosen profile becomes the current one, then the game starts; the spinner shows "
                                  "on the tile under the layers"),
                    accept("row:choice", "Choose", "Confirm (switch)", when=OTHER_GAME_SUSPENDED,
-                          effect="the choice waits for the answer: nothing has changed yet")]),
+                          effect="the choice waits for the answer: nothing has changed yet"),
+                   event("stop-failed", "pop", when="game-closing",
+                         effect="the game it asks about is suspended again: Resume never asks; "
+                                "notice")]),
     dialog("Confirm (switch)", "experience.md#switch-games",
            accept("button:Close and play", "Close and play", "Launching", closes_layers=True,
                   effect="stop the suspended game, make the profile chosen in Who's playing the current one once "
@@ -397,6 +403,7 @@ HOME = [
            actions=[event("input", "pop",
                           effect="show the screen that was there; the press is swallowed and reaches no button. The "
                                  "power key is not such an input: its global event acts"),
+                    event("gamepad-found", "pop", effect="the no-controller state shows again and pairs it"),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]
@@ -424,7 +431,7 @@ PROFILES = [
            actions=[accept("row:choice", "Choose", "pop", effect="the profile takes the picture")]),
     screen("Add a profile", "T2", "content.md#pictures",
            actions=[accept("row:choice", "Choose", "pop",
-                           effect="create the profile Player <n> with the picture; its tile is the stored focus of "
+                           effect="create a profile with the picture and a default name; its tile is the stored focus of "
                                   "Profiles (stable-id)")]),
     dialog("Remove profile", "content.md#remove-a-profile",
            accept("button:Remove", "Remove", "pop-to:Profiles",
@@ -440,6 +447,16 @@ SETTINGS_ROWS = [
     ("How to prepare a USB drive", "Import help"),
     ("Language", "Language page"), ("Time zone", "Time zone: regions"), ("Date and time", "Date and time page"),
     ("System update", "Update page"), ("About", "About"), ("Factory reset", "Factory reset (explain)"),
+]
+NETWORK_ROWS = [
+    accept("row:network", "Choose", when="wifi-on, not network-usable",
+           effect="greyed: notice that says why the console can't join it"),
+    accept("row:network", "Choose", "Network page", when="wifi-on, network-usable, network-known"),
+    accept("row:network", "Choose", "Text entry", when="wifi-on, network-usable, not network-known, network-secured",
+           effect="ask for the password"),
+    accept("row:network", "Choose", "Joining network",
+           when="wifi-on, network-usable, not network-known, not network-secured"),
+    accept("row:Other network", "Choose", "Text entry", when="wifi-on", effect="ask for the name of the network"),
 ]
 FORGET = accept("row:Forget this device", "Choose", "Forget device")
 
@@ -466,7 +483,9 @@ SETTINGS = [
                     accept("row:Saves without a game", "Choose", "Storage saves", when="orphan-saves"),
                     *import_entry("row:Import games", "Choose"),
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
-                    *toggle("Turn on", "Turn off", effect="switch the setting")]),
+                    *NETWORK_ROWS,
+                    *toggle("Turn on", "Turn off", when="not switch-blocked", effect="switch the setting"),
+                    *toggle("Turn on", "Turn off", when="switch-blocked", effect=SWITCHED_OFF)]),
     page("Controller page", "content.md#controller-page",
          accept("row:Test buttons", "Choose", "Controller test", when="not game-open, not game-closing"),
          accept("row:Test buttons", "Choose", when="not game-open, game-closing", effect=CLOSING),
@@ -479,6 +498,32 @@ SETTINGS = [
     dialog("Forget device", "content.md#forget-a-device",
            accept("button:Forget", "Forget", "pop-to:Settings",
                   effect="forget the device; the dialog and the device page close; stable focus")),
+    page("Network page", "content.md#network-page",
+         accept("row:Connect", "Choose", "Joining network", when="not network-connected"),
+         accept("row:Disconnect", "Choose", "pop", when="network-connected",
+                effect="disconnect; the console stays off this network until the player connects to it again"),
+         accept("row:Forget this network", "Choose", "Forget network"), OPENER_GONE),
+    dialog("Forget network", "content.md#network-page",
+           accept("button:Forget", "Forget", "pop-to:Settings",
+                  effect="forget the network and its password; the dialog and the network's page close; stable focus")),
+    dialog("Joining network", "content.md#joining-a-network",
+           event("network-joined", "pop-to:Settings",
+                 effect="the dialog and the network's page close; the network's row is the stored focus (stable-id)"),
+           event("password-needed", "Text entry", effect="the name typed is found and asks for a password"),
+           event("wrong-password", "Text entry", effect="the password again, with the text typed"),
+           event("join-failed", "Join failed"), OPENER_GONE),
+    layer("Join failed", "T6", "content.md#joining-a-network", back_hint="Close",
+          actions=[accept("button:Try again", "Try again", "Joining network", when="not network-name-missing",
+                          closes_layers=True),
+                   accept("button:Try again", "Try again", "Text entry", when="network-name-missing",
+                          closes_layers=True, effect="the name again, with the text typed"),
+                   accept("button:Close", "Close", "pop"), OPENER_GONE]),
+    layer("Text entry", None, "content.md#text-typed-to-join", back_hint="Cancel",
+          back_inner="B ends the entry with nothing; a join it belongs to is cancelled.",
+          actions=[press("A", "Type", effect="press the focused key"),
+                   event("text-entered", "Joining network", when="text-for-network",
+                         effect="the key that ends the entry: the join goes on with the text"),
+                   OPENER_GONE]),
     page("Button layout", "content.md#button-layout", fresh="none"),
     page("Change player order", "content.md#change-player-order",
          press("A", "Assign", effect="the controller that pressed A takes the next player number"),
@@ -515,13 +560,15 @@ SETTINGS = [
                   "apply the zone; the region list closes too and the Time zone row is focused", *letter_jump(),
                   target="pop-to:Settings|First boot: Date and time", phase=[SHELL, FIRST_BOOT]),
     page("Date and time page", "content.md#language-and-region",
-         accept("row:field", "Edit", "Editing (date/time field)")),
+         accept("row:field", "Edit", "Editing (date/time field)", when="not network-time"),
+         accept("row:field", "Edit", when="network-time", effect=NETWORK_SETS_CLOCK)),
     layer("Editing (date/time field)", None, "lifecycle.md#first-boot", ret="none", home="replace",
           phase=[SHELL, FIRST_BOOT], back_hint="Cancel", editing=True, ended_by_events=True,
           back_inner="B restores the value from before editing, then closes.",
           actions=[press("up-down", "Adjust", effect="change the edited field, with navigation repeat"),
                    press("left-right", "", effect="move to the previous or next field"),
-                   press("A", "Keep", "pop", effect="write the value through timedated")]),
+                   press("A", "Keep", "pop", effect="write the value through timedated"),
+                   event("network-time-set", "pop", effect="the previous value; the network sets the clock")]),
     page("Update page", "lifecycle.md#update",
          accept("row:Install version", "Choose", "Update (found)", when="not update-running, not update-ready"),
          accept("row:Install version", "Choose", "Update (applying)", when="update-running"),
@@ -573,7 +620,7 @@ IMPORT = [
                  accept("button:Import <k> games", "Import <k> games", "Import: Copy",
                         when="selection-fits, not nothing-selected"),
                  accept("button:Import <k> games", "Import <k> games", when="not selection-fits",
-                        effect="greyed: notice Not enough space for these games"),
+                        effect="greyed: notice Not enough space on the console"),
                  accept("button:Import <k> games", "Import <k> games", when="selection-fits, nothing-selected",
                         effect="greyed: notice Turn on a game to import it"),
                  accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN),
@@ -713,7 +760,13 @@ SYSTEM_LAYERS = [
           back_reason="It closes by itself when a controller or a keyboard connects.",
           home_reason="No input device exists to press HOME.",
           admits=["battery-critical", "idle", "prepare-for-sleep", "prepare-for-shutdown", "shell-start-limit"],
-          actions=[event("controller-connected", "pop", effect="the place under it shows, focus as it was")]),
+          actions=[event("controller-connected", "pop",
+                         effect="a wired controller, one already paired or a keyboard: the place under it shows, "
+                                "focus as it was"),
+                   event("gamepad-found", effect="pair it without a question; the text names it"),
+                   event("gamepad-answers", "pop",
+                         effect="the first press of a gamepad paired here, swallowed: as controller-connected"),
+                   event("pair-failed", effect="the text says so; the search goes on")]),
     overlay("Notice", "layer", "feedback.md#notice-rules", "notice", "notice-timeout", "the notice fades out", SETUP),
     overlay("Level indicator", "layer", "feedback.md#level-indicator", "level-key", "level-timeout",
             "fades out 1.5 s after the last change", SETUP),

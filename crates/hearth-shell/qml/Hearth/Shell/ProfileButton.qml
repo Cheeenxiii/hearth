@@ -39,7 +39,7 @@ Item {
         anchors.verticalCenter: disc.verticalCenter
         metrics: root.metrics
         textStyle: UiText.Label
-        text: root.profile.name
+        text: Strings.profileName(root.profile)
         opacity: disc.focused ? 1 : 0
 
         Behavior on opacity {

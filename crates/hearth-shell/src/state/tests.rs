@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use hearth_design::avatars;
-use hearth_games::{Exit, InvalidGameId, SaveError, Termination};
+use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{
     ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
 };
@@ -14,7 +14,7 @@ use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::Library;
-use crate::library::tests::{added, game, library, played};
+use crate::library::tests::{added, game, library, library_with_buttons, played};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
@@ -256,7 +256,10 @@ impl Console {
 }
 
 fn home() -> Screen {
-    Screen::Home { dialog: None }
+    Screen::Home {
+        options: None,
+        dialog: None,
+    }
 }
 
 fn menu_over_game() -> Screen {
@@ -268,7 +271,10 @@ fn menu_over_game() -> Screen {
 
 fn menu_over_home() -> Screen {
     Screen::HomeMenu {
-        over: MenuOver::Home { dialog: None },
+        over: MenuOver::Home {
+            options: None,
+            dialog: None,
+        },
         dialog: None,
     }
 }
@@ -460,7 +466,10 @@ fn home_and_quick_open_the_menu_over_home_and_closing_it_gives_focus_back() -> T
     assert_eq!(
         console.screen(),
         &Screen::HomeMenu {
-            over: MenuOver::Home { dialog: None },
+            over: MenuOver::Home {
+                options: None,
+                dialog: None
+            },
             dialog: None,
         }
     );
@@ -971,6 +980,7 @@ fn playing_another_game_asks_then_closes_the_suspended_one() -> TestResult {
     assert_eq!(
         console.screen(),
         &Screen::Home {
+            options: None,
             dialog: Some(Dialog {
                 confirm: Confirm::Switch { to: 4 },
                 focus: DialogButton::Cancel
@@ -1015,7 +1025,10 @@ fn home_over_the_switch_dialog_opens_the_menu_and_gives_the_dialog_back() -> Tes
     assert_eq!(
         console.screen(),
         &Screen::HomeMenu {
-            over: MenuOver::Home { dialog: switch },
+            over: MenuOver::Home {
+                options: None,
+                dialog: switch
+            },
             dialog: None,
         }
     );
@@ -1025,7 +1038,13 @@ fn home_over_the_switch_dialog_opens_the_menu_and_gives_the_dialog_back() -> Tes
         "the library hides the recent row"
     );
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
-    assert_eq!(console.screen(), &Screen::Home { dialog: switch });
+    assert_eq!(
+        console.screen(),
+        &Screen::Home {
+            options: None,
+            dialog: switch
+        }
+    );
     Ok(())
 }
 
@@ -1118,7 +1137,10 @@ fn a_game_that_ends_under_the_menu_over_home_leaves_it_open() -> TestResult {
     assert_eq!(
         console.screen(),
         &Screen::HomeMenu {
-            over: MenuOver::Home { dialog: None },
+            over: MenuOver::Home {
+                options: None,
+                dialog: None
+            },
             dialog: None,
         }
     );
@@ -1155,7 +1177,13 @@ fn the_switch_dialog_closes_without_acting_when_its_game_ends() -> TestResult {
     console.focus_in_library(6);
     console.press(Action::Accept);
     console.press(Action::Right);
-    assert!(matches!(console.screen(), Screen::Home { dialog: Some(_) }));
+    assert!(matches!(
+        console.screen(),
+        Screen::Home {
+            dialog: Some(_),
+            ..
+        }
+    ));
     assert_eq!(console.exit(Exit::Normal, UNIT), []);
     assert_eq!(console.screen(), &home());
     assert_eq!(
@@ -1210,7 +1238,10 @@ fn an_unrequested_end_during_play_returns_home_with_its_notice() -> TestResult {
     assert_eq!(
         console.screen(),
         &Screen::HomeMenu {
-            over: MenuOver::Home { dialog: None },
+            over: MenuOver::Home {
+                options: None,
+                dialog: None
+            },
             dialog: None
         },
         "the HOME menu stays, over home"
@@ -1521,7 +1552,10 @@ fn a_game_that_cannot_save_ends_instead_of_pausing() -> TestResult {
     assert_eq!(
         console.screen(),
         &Screen::HomeMenu {
-            over: MenuOver::Home { dialog: None },
+            over: MenuOver::Home {
+                options: None,
+                dialog: None
+            },
             dialog: None
         }
     );
@@ -1791,7 +1825,13 @@ fn sleep_closes_the_layers_over_home() -> TestResult {
     console.suspend(4, UNIT);
     console.press(Action::Right);
     console.press(Action::Accept);
-    assert!(matches!(console.screen(), Screen::Home { dialog: Some(_) }));
+    assert!(matches!(
+        console.screen(),
+        Screen::Home {
+            dialog: Some(_),
+            ..
+        }
+    ));
     console.press(Action::Guide);
     assert_eq!(
         console.input(Input::GoingToSleep),
@@ -1873,7 +1913,10 @@ fn a_launch_that_fails_under_the_menu_leaves_the_menu_over_its_screen() -> TestR
     assert_eq!(
         console.screen(),
         &Screen::HomeMenu {
-            over: MenuOver::Home { dialog: None },
+            over: MenuOver::Home {
+                options: None,
+                dialog: None
+            },
             dialog: None
         }
     );
@@ -2410,7 +2453,13 @@ fn a_suspended_game_whose_toplevel_goes_is_stopped_where_the_player_is() -> Test
     console.suspend(2, UNIT);
     console.focus_in_library(7);
     console.press(Action::Accept);
-    assert!(matches!(console.screen(), Screen::Home { dialog: Some(_) }));
+    assert!(matches!(
+        console.screen(),
+        Screen::Home {
+            dialog: Some(_),
+            ..
+        }
+    ));
     assert_eq!(console.input(Input::GameGone(UNIT.into())), []);
     assert_eq!(console.screen(), &home(), "the switch dialog closes");
     assert_eq!(
@@ -3650,6 +3699,187 @@ fn the_screen_setting_applies_once_it_rests() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn the_option_button_opens_the_options_of_a_focused_game_alone() -> TestResult {
+    let mut console = Console::new(20)?;
+    assert_eq!(console.press(Action::Option), []);
+    assert_eq!(console.shell.options(), Some(Options::new(0)));
+    assert_eq!(
+        console.shell.option_entries(),
+        [GameOption::Play, GameOption::Details]
+    );
+    console.press(Action::Option);
+    assert_eq!(console.screen(), &home(), "the button closes the panel too");
+
+    console.press(Action::Down);
+    console.press(Action::Option);
+    assert_eq!(console.screen(), &home(), "in the system row");
+    console.press(Action::Up);
+    console.presses(Action::Right, ROW_SLOTS);
+    console.press(Action::Option);
+    assert_eq!(console.screen(), &home(), "on the Library tile");
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Option);
+    assert_eq!(console.shell.options(), Some(Options::new(1)));
+
+    let mut empty = Console::new(0)?;
+    empty.press(Action::Option);
+    assert_eq!(empty.screen(), &home(), "on an empty slot");
+    Ok(())
+}
+
+#[test]
+fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.press(Action::Option);
+    console.press(Action::Down);
+    assert_eq!(console.press(Action::Accept), []);
+    let details = Some(Options {
+        game: 0,
+        focus: GameOption::Details,
+        details: true,
+    });
+    assert_eq!(console.shell.options(), details);
+    console.press(Action::Option);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.shell.options(),
+        details,
+        "nothing takes focus there"
+    );
+
+    console.press(Action::Guide);
+    assert_eq!(console.shell.options(), details, "under the HOME menu");
+    assert_eq!(console.game_entries(), [MenuEntry::Home]);
+    console.press(Action::Guide);
+    console.press(Action::Back);
+    assert_eq!(
+        console.screen(),
+        &Screen::home(Some(Options {
+            game: 0,
+            focus: GameOption::Details,
+            details: false
+        }))
+    );
+    console.press(Action::Back);
+    assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
+fn the_options_play_a_game_as_its_tile_does() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.press(Action::Option);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }]
+    );
+    assert_eq!(console.shell.options(), None, "the panel closes first");
+
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.focus_in_library(4);
+    console.press(Action::Option);
+    assert_eq!(console.press(Action::Accept), []);
+    let asks = Screen::Home {
+        options: Some(Options::new(4)),
+        dialog: Some(Dialog::new(Confirm::Switch { to: 4 })),
+    };
+    assert_eq!(console.screen(), &asks);
+    console.press(Action::Back);
+    assert_eq!(console.screen(), &Screen::home(Some(Options::new(4))));
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
+    assert_eq!(console.shell.options(), None);
+    Ok(())
+}
+
+#[test]
+fn the_options_close_the_suspended_game_once_confirmed() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.press(Action::Option);
+    assert_eq!(
+        console.shell.option_entries(),
+        [GameOption::Play, GameOption::Details, GameOption::Close]
+    );
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    let on_close = Options {
+        focus: GameOption::Close,
+        ..Options::new(0)
+    };
+    assert_eq!(
+        console.screen(),
+        &Screen::Home {
+            options: Some(on_close),
+            dialog: Some(Dialog::new(Confirm::Close)),
+        }
+    );
+    console.press(Action::Guide);
+    assert_eq!(
+        console.screen(),
+        &Screen::HomeMenu {
+            over: MenuOver::Home {
+                options: Some(on_close),
+                dialog: None
+            },
+            dialog: None
+        },
+        "the menu closes the game in its own way"
+    );
+    console.press(Action::Guide);
+    assert_eq!(console.screen(), &Screen::home(Some(on_close)));
+
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
+    assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
+fn the_options_stay_when_their_game_ends_by_itself() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.press(Action::Option);
+    console.presses(Action::Down, 2);
+    console.end(Exit::Normal);
+    assert_eq!(
+        console.shell.option_entries(),
+        [GameOption::Play, GameOption::Details]
+    );
+    assert_eq!(
+        console.shell.options().map(|options| options.focus),
+        Some(GameOption::Details)
+    );
+    console.press(Action::Accept);
+    assert_eq!(
+        console.shell.options().map(|options| options.details),
+        Some(false),
+        "a press meant for Close game does nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_stops_when_a_layer_opens_or_closes() -> TestResult {
+    let mut console = Console::new(40)?;
+    console.open_library();
+    console.input(Input::Pressed(Action::Down));
+    console.press(Action::Option);
+    assert_eq!(console.wait(2 * REPEAT_DELAY_MS), []);
+    assert_eq!(console.shell.options(), Some(Options::new(COLUMNS)));
+
+    console.input(Input::Pressed(Action::Down));
+    console.press(Action::Back);
+    assert_eq!(console.wait(2 * REPEAT_DELAY_MS), []);
+    assert_eq!(console.shell.home().library_focus, COLUMNS);
+    Ok(())
+}
+
 /// A drive as it is reported, plugged in while the shell runs.
 fn usb(id: u32) -> Drive {
     Drive {
@@ -4180,10 +4410,10 @@ impl Console {
         self.shell.profiles().current_index()
     }
 
-    /// The names of the profiles shown.
-    fn names(&self) -> Vec<&str> {
+    /// The profiles shown.
+    fn listed(&self) -> Vec<ProfileId> {
         let listed = self.shell.profiles().listed();
-        listed.map(|profile| profile.name.as_str()).collect()
+        listed.map(|profile| profile.id).collect()
     }
 
     fn profile_notices(&self) -> Vec<NoticeKind> {
@@ -4523,7 +4753,13 @@ fn who_plays_comes_before_the_switch_of_games_and_waits_for_its_answer() -> Test
     assert_eq!(console.shell.who_plays(), Some((0, 0)));
     assert_eq!(console.choose_after(1), []);
     let asks = Dialog::new(Confirm::Switch { to: 0 });
-    assert_eq!(*console.screen(), Screen::Home { dialog: Some(asks) });
+    assert_eq!(
+        *console.screen(),
+        Screen::Home {
+            options: None,
+            dialog: Some(asks)
+        }
+    );
     assert_eq!(console.shell.who_plays(), Some((0, 1)));
     console.press(Action::Accept);
     assert_eq!(*console.screen(), home());
@@ -4540,6 +4776,106 @@ fn who_plays_comes_before_the_switch_of_games_and_waits_for_its_answer() -> Test
         console.made_current(1, &[])?,
         [Effect::StartGame { game: 0 }]
     );
+    Ok(())
+}
+
+#[test]
+fn the_options_ask_who_plays_and_back_leads_to_them() -> TestResult {
+    let mut console = Console::with_profiles(20, 2)?;
+    console.press(Action::Option);
+    assert_eq!(console.press(Action::Accept), []);
+    let panel = Screen::home(Some(Options::new(0)));
+    assert_eq!(console.shell.who_plays(), Some((0, 0)));
+    assert_eq!(*console.screen(), panel, "the panel stays under it");
+    console.press(Action::Option);
+    assert_eq!(console.shell.who_plays(), Some((0, 0)), "≡ does nothing");
+    console.press(Action::Back);
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(*console.screen(), panel);
+
+    console.press(Action::Accept);
+    assert_eq!(console.choose_after(1), [make_current(1)]);
+    assert!(launching(0)(console.screen()), "the layers close");
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(
+        console.made_current(1, &[])?,
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failed_stop_closes_who_plays_about_that_game() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.press(Action::Option);
+    console.press(Action::Down);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
+    console.settle();
+    console.press(Action::Option);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.who_plays(), Some((1, 0)));
+
+    console.input(Input::GameStopFailed);
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(*console.screen(), Screen::home(Some(Options::new(1))));
+    assert_eq!(console.shell.suspended_game(), Some(1));
+    Ok(())
+}
+
+#[test]
+fn the_options_ask_who_plays_before_the_switch_of_games() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.press(Action::Right);
+    console.press(Action::Option);
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(console.shell.who_plays(), Some((0, 0)));
+    console.choose_after(1);
+    assert_eq!(
+        *console.screen(),
+        Screen::Home {
+            options: Some(Options::new(0)),
+            dialog: Some(Dialog::new(Confirm::Switch { to: 0 })),
+        }
+    );
+    console.press(Action::Back);
+    assert_eq!(console.shell.who_plays(), Some((0, 1)));
+    console.press(Action::Back);
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(*console.screen(), Screen::home(Some(Options::new(0))));
+
+    console.press(Action::Back);
+    console.press(Action::Left);
+    console.press(Action::Option);
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), Screen::Playing, "Resume never asks");
+    Ok(())
+}
+
+#[test]
+fn a_change_of_profile_under_the_options_leaves_the_focus_on_their_game() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.confirm();
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.presses(Action::Right, 3);
+    let game = console.recent()[3];
+    console.press(Action::Option);
+    assert_eq!(console.exit(Exit::Normal, UNIT), [make_current(1)]);
+    assert_eq!(
+        console.made_current(1, &[7, game])?,
+        [Effect::HistoryChanged]
+    );
+    assert_eq!(*console.screen(), Screen::home(Some(Options::new(game))));
+    assert_eq!(console.recent()[..2], [7, game]);
+    console.press(Action::Back);
+    assert_eq!(console.shell.home().recent_focus, 1);
     Ok(())
 }
 
@@ -4662,7 +4998,7 @@ fn a_new_profile_takes_the_focus_of_the_tile_that_adds_it() -> TestResult {
     );
     assert_eq!(console.shell.profiles().place(), ProfilesPlace::Profiles);
     console.profiles(ProfileReport::Added(profile(1)));
-    assert_eq!(console.names(), ["Player 1", "Player 2"]);
+    assert_eq!(console.listed(), [profile(0).id, profile(1).id]);
     assert_eq!(console.shell.profiles().focus(), 1);
     assert_eq!(console.current(), 0, "not the current one");
     console.settle();
@@ -4706,12 +5042,12 @@ fn a_console_has_eight_profiles_at_most() -> TestResult {
 fn a_recovered_library_with_more_profiles_shows_them_all_and_adds_none() -> TestResult {
     let mut console = Console::with_profiles(3, MAX_PROFILES + 1)?;
     console.open_profiles();
-    assert_eq!(console.names().len(), MAX_PROFILES + 1);
+    assert_eq!(console.listed().len(), MAX_PROFILES + 1);
     assert!(!console.shell.profiles().add_tile());
     for left in [MAX_PROFILES, MAX_PROFILES - 1] {
         console.open_page_after(1);
         console.remove();
-        assert_eq!(console.names().len(), left);
+        assert_eq!(console.listed().len(), left);
         assert_eq!(console.shell.profiles().add_tile(), left < MAX_PROFILES);
     }
     Ok(())
@@ -4775,21 +5111,21 @@ fn a_profile_removed_goes_at_once_and_its_neighbour_takes_the_focus() -> TestRes
     let asks = Dialog::new(Confirm::RemoveProfile);
     assert_eq!(*console.screen(), Screen::Profiles { dialog: Some(asks) });
     console.press(Action::Accept);
-    assert_eq!(console.names().len(), 3, "Cancel has the focus");
+    assert_eq!(console.listed().len(), 3, "Cancel has the focus");
 
     let removed = profile(1).id;
     assert_eq!(
         console.remove(),
         [Effect::Profile(ProfileRequest::Remove(removed))]
     );
-    assert_eq!(console.names(), ["Player 1", "Player 3"]);
+    assert_eq!(console.listed(), [profile(0).id, profile(2).id]);
     assert_eq!(console.shell.profiles().place(), ProfilesPlace::Profiles);
     assert_eq!(console.shell.profiles().focus(), 1, "the one after it");
     console.profiles(ProfileReport::Removed {
         profile: removed,
         player: None,
     });
-    assert_eq!(console.names(), ["Player 1", "Player 3"]);
+    assert_eq!(console.listed(), [profile(0).id, profile(2).id]);
 
     console.open_page_after(0);
     console.remove();
@@ -4814,7 +5150,7 @@ fn the_oldest_profile_left_plays_after_the_current_one_is_removed() -> TestResul
     console.open_page_after(0);
     console.remove();
     assert_eq!(console.current(), 0);
-    assert_eq!(console.names(), ["Player 2", "Player 3"]);
+    assert_eq!(console.listed(), [profile(1).id, profile(2).id]);
     console.press(Action::Back);
     console.press(Action::Down);
     console.press(Action::Accept);
@@ -4857,7 +5193,7 @@ fn what_the_library_could_not_do_shows_a_notice_and_changes_nothing() -> TestRes
     ] {
         console.profiles(ProfileReport::Failed(request));
         assert_eq!(console.profile_notices().last(), Some(&notice));
-        assert_eq!(console.names(), ["Player 1", "Player 2"]);
+        assert_eq!(console.listed(), [profile(0).id, profile(1).id]);
         assert_eq!(console.current(), 0);
     }
     Ok(())
@@ -5179,5 +5515,32 @@ fn a_game_closed_for_another_profile_tells_that_it_was_not_saved() -> TestResult
     assert_eq!(last, Some((&NoticeKind::ClosedUnsaved, Subject::Game(1))));
     console.made_current(1, &[])?;
     assert_eq!(console.shell.save_error(), None);
+    Ok(())
+}
+
+#[test]
+fn the_open_game_sees_the_buttons_of_the_chosen_layout() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = Console::new(0)?;
+    console.shell.library = library_with_buttons(2)?;
+    assert_eq!(console.shell.game_buttons(), None, "no game is open");
+    console.press(Action::Accept);
+    let in_place = ButtonMarks::ALL.map(|marks| (marks, SeenButtons::default()));
+    assert_eq!(console.shell.game_buttons(), Some(in_place));
+
+    console
+        .shell
+        .preferences
+        .change(SettingsRow::ButtonsInGames, true);
+    let [unknown, (_, xbox), playstation, nintendo] =
+        console.shell.game_buttons().ok_or("a game is open")?;
+    assert_eq!(
+        xbox.0[..2],
+        [Some(Position::East), Some(Position::South)],
+        "A is on the button marked A"
+    );
+    assert_eq!(
+        [unknown, playstation, nintendo],
+        [in_place[0], in_place[2], in_place[3]]
+    );
     Ok(())
 }
