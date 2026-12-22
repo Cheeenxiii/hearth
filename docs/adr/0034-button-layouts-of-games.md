@@ -27,11 +27,11 @@ What each part knows:
 **Positions have one meaning, set where the names enter.** InputPlumber's `North` is the X of an Xbox controller, the left button, and its `West` the Y, the top one, as in the kernel's xpad driver; the kernel's gamepad specification, and its drivers for Sony's and Nintendo's controllers, mean the positions these words say. So:
 - the compositor translates InputPlumber's names, in the profiles it writes and in the reports of the controller test;
 - the game host reads `BTN_NORTH` as the left button and `BTN_WEST` as the top one, except on a virtual gamepad of Sony's, which the kernel's own driver reads: SDL has the same rule;
-- a fourth patch gives the Pro Controller, the right Joy-Con, a pair of them and the Super Nintendo controller the map InputPlumber already has for the DualShock 4.
+- another patch gives the Pro Controller, the right Joy-Con, a pair of them and the Super Nintendo controller the map InputPlumber already has for the DualShock 4.
 
 One controller is known to be left out: InputPlumber names the X and Y of the Flydigi Vader 4 Pro the other way round, and nothing at hand says whether its driver or its map is wrong.
 
-InputPlumber reserves a target button for the source button that pressed it until that source releases it. A profile that changes while a button is held breaks the pair, and the target would stay reserved for ever. A third patch of the image's build frees every reservation when a profile is loaded.
+InputPlumber reserves a target button for the source button that pressed it until that source releases it. A profile that changes while a button is held breaks the pair, and the target would stay reserved for ever. A patch of the image's build frees every reservation when a profile is loaded.
 
 ## Alternatives rejected
 - **In the game host**: it does not know the labels of the controller behind each virtual gamepad, and PC games have no game host.
