@@ -1,6 +1,6 @@
 # 0004: Hardware profiles as data, selected by DMI
 
-Status: Superseded by [0009](0009-inputplumber-and-standard-hardware-knowledge.md) (2026-12-21). The format duplicated kernel quirks, udev hwdb and InputPlumber profiles, and its kernel-parameter field cannot work because the command line is fixed before the file is read. The sourced facts (DMI strings, panel orientation, reserved buttons, with kernel source citations) are carried over into the hardware twins of the M0 image work; the original files are in git history at commit ad612c7 (`data/hardware/`).
+Status: Superseded by [0009](0009-inputplumber-and-standard-hardware-knowledge.md) (2026-12-21). The format duplicated kernel quirks, udev hwdb and InputPlumber profiles, and its kernel-parameter field cannot work because the command line is fixed before the file is read. The sourced facts (DMI strings, panel orientation, reserved buttons, with kernel source citations) are carried over into the hardware twins of the M0 image work.
 
 ## Context
 The Steam Deck is unavailable; the target is any x86_64 PC. The earlier project spread Deck knowledge across scripts, modules and constants.

@@ -43,7 +43,7 @@ there, one per core, and the image installs each as
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
 | `{vibration}` | The shell's setting "Vibration": `true` or `false`. |
 
-The last three are the picture settings
+`{picture}`, `{surround}` and `{fill_screen}` are the picture settings
 ([ADR 0016](../docs/adr/0016-game-host-draws-around-the-picture.md)): their
 values at launch, so that the engine's first frame already has them. An
 engine that does not take them omits the placeholders. `hearth-emu` takes
@@ -55,10 +55,11 @@ of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 With `original` the engine draws the screen the game's system was made for
 ([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
 systems `nes`, `snes`, `md`, `ps1` (a television), `gb`, `gbc` and `gba` (an
-LCD), and draws `soft` for the others. It settles that rendering once, from the output the
+LCD), and draws `soft` for the others. It settles that rendering from the output the
 compositor says the game is on and from a short measurement of the GPU,
 before it reports ready if the launch value is `original`, and at the first
-write of `original` otherwise; it keeps it until the game ends. The levels
+write of `original` otherwise. It settles it again when what it depends on
+changes, such as the output the game is on. The levels
 of the television are in the log line `original screen settled`.
 
 `{vibration}` is the setting "Vibration" (default on): whether the game may
@@ -227,8 +228,7 @@ writes is durable once the core closes it. Both are durable before
 ## Game ids
 
 A game id is the SHA-256 of the content file, in lowercase hexadecimal. The
-library (M3) keys games by it; in M1 the shell computes it when it lists a
-folder.
+library keys games by it and computes it while it copies the file.
 
 ## Exit statuses
 
