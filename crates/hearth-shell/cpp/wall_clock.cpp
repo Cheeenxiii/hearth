@@ -1,4 +1,4 @@
-#include "hearth-shell/cpp/wall_clock.h"
+#include "hearth-shell/wall_clock.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QLocale>
