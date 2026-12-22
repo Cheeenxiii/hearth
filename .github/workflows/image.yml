@@ -43,7 +43,7 @@ jobs:
       - id: shell
         uses: ./.github/actions/changes
         with:
-          unrelated: ^(docs|tools)/|\.md$|^\.github/workflows/ci\.yml$
+          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/ci\.yml$
       # The displays of a real machine are only driven in a VM.
       - id: image
         uses: ./.github/actions/changes

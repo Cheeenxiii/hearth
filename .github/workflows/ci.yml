@@ -36,7 +36,7 @@ jobs:
       - id: changes
         uses: ./.github/actions/changes
         with:
-          unrelated: \.md$|^tools/navigation/
+          unrelated: ^(docs/images|tools/navigation|LICENSES)/|\.md$|^REUSE\.toml$
 
   reuse:
     name: REUSE compliance and session links
