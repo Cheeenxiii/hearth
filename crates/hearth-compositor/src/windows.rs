@@ -11,15 +11,15 @@ use std::time::Instant;
 
 use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
-use smithay::desktop::Window;
 use smithay::desktop::utils::output_update;
+use smithay::desktop::{PopupManager, Window};
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Rectangle, Size};
-use smithay::wayland::compositor::{TraversalAction, get_parent, with_surface_tree_downward};
+use smithay::utils::{Logical, Point, Rectangle, Size};
+use smithay::wayland::compositor::{TraversalAction, with_surface_tree_downward};
 use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
@@ -564,21 +564,35 @@ impl Hearth {
         let Some(root) = toplevel.surface() else {
             return;
         };
-        let surfaces = surface_tree(root);
+        let geometry = toplevel.window.geometry();
+        // The trees of the toplevel and its popups, each with where its root
+        // is on the root of the toplevel.
+        let trees: Vec<(WlSurface, Point<i32, Logical>)> = PopupManager::popups_for_surface(root)
+            .map(|(popup, at)| {
+                let origin = geometry.loc + at - popup.geometry().loc;
+                (popup.wl_surface().clone(), origin)
+            })
+            .chain([(root.clone(), Point::default())])
+            .collect();
+        let surfaces = trees
+            .iter()
+            .flat_map(|(root, _)| surface_tree(root))
+            .collect();
         self.leave_all_outputs(&toplevel.surfaces);
         let shown = toplevel.placement.filter(|_| {
             toplevel.mapped && (toplevel.kind != ClientKind::Shell || self.shell_bound())
         });
         for (position, output) in self.layout_outputs().enumerate() {
             if shown.is_none_or(|p| p.output != position) {
-                output_update(output, None, root);
+                for (root, _) in &trees {
+                    output_update(output, None, root);
+                }
             }
         }
         if let Some(placement) = shown
             && let Some(output) = self.layout_outputs().nth(placement.output)
         {
-            // The output, in the coordinates of the root surface.
-            let geometry = toplevel.window.geometry();
+            // The output, in the coordinates of the root of the toplevel.
             let fit = self.fit(index, placement.rect);
             let to_surface = 1.0 / fit.scale;
             let region = Rectangle::new(
@@ -588,7 +602,13 @@ impl Hearth {
                     .upscale(to_surface)
                     .to_i32_round(),
             );
-            output_update(output, Some(region), root);
+            for (root, origin) in &trees {
+                output_update(
+                    output,
+                    Some(Rectangle::new(region.loc - *origin, region.size)),
+                    root,
+                );
+            }
         }
         self.toplevels[index].surfaces = surfaces;
     }
@@ -601,10 +621,12 @@ impl Hearth {
         }
     }
 
-    /// Whether `surface` is in the tree of some toplevel.
+    /// Whether `surface` is in the tree of some toplevel or of its popups.
     fn is_in_a_toplevel(&self, surface: &WlSurface) -> bool {
-        let root = root_surface(surface);
-        self.toplevels.iter().any(|t| t.surface() == Some(&root))
+        let toplevel = self.toplevel_surface(surface);
+        self.toplevels
+            .iter()
+            .any(|t| t.surface() == Some(&toplevel))
     }
 
     /// Drops the surfaces that are gone from the outputs' record of the
@@ -876,15 +898,6 @@ impl Hearth {
             }
         }
     }
-}
-
-/// The surface at the root of the tree `surface` is in.
-pub fn root_surface(surface: &WlSurface) -> WlSurface {
-    let mut root = surface.clone();
-    while let Some(parent) = get_parent(&root) {
-        root = parent;
-    }
-    root
 }
 
 /// The surfaces of the tree of `root`, itself included.

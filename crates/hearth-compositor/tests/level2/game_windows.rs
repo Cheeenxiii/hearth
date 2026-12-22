@@ -228,3 +228,76 @@ fn a_game_window_that_becomes_fullscreen_gets_the_size_of_the_output() -> anyhow
             !t.is_fullscreen() && t.size == (0, 0)
         })
 }
+
+#[test]
+fn a_popup_is_shown_where_its_game_puts_it_and_at_its_scale() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_outputs()?;
+    let window = game
+        .client
+        .show(WindowSpec::opaque(GAME_A).windowed(960, 540))?;
+    foreground_game(&mut shell, "game-a")?;
+
+    let popup = game
+        .client
+        .show_popup(&window, (100, 50, 200, 100), GAME_B)?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(400, 200) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 200..600, 100..300)],
+    )?;
+    ensure!(!game.client.popup(&popup).dismissed);
+    game.client
+        .wait_for("the popup to enter the output", |state| {
+            state.surface_outputs(&popup.surface) == [OUTPUT]
+        })?;
+
+    game.client.move_popup(&popup, (500, 300, 200, 100))?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(1200, 700) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 1000..1400, 600..800)],
+    )?;
+
+    let surface = popup.surface.clone();
+    game.client.close_popup(popup)?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(1200, 700) == opaque(GAME_A))?;
+    check_boxes(&frame, &[(GAME_A, 0..1920, 0..1080)])?;
+    game.client
+        .wait_for("the popup to leave the output", |state| {
+            state.surface_outputs(&surface).is_empty()
+        })
+}
+
+#[test]
+fn a_popup_of_a_dialog_is_above_it_and_follows_its_place() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game
+        .client
+        .show(WindowSpec::opaque(GAME_A).windowed(960, 540))?;
+    let dialog = game
+        .client
+        .show_dialog(&window, WindowSpec::opaque(GAME_B).windowed(200, 100))?;
+    game.client
+        .show_popup(&dialog, (150, 50, 100, 100), GAME_A)?;
+    foreground_game(&mut shell, "game-a")?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(800, 460) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[
+            (GAME_A, 0..1920, 0..1080),
+            (GAME_B, 760..1160, 440..640),
+            (GAME_A, 1060..1260, 540..740),
+        ],
+    )
+}

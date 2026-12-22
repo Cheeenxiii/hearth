@@ -6,6 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use smithay::desktop::PopupManager;
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
 use smithay::reexports::calloop::channel::{self, Sender};
@@ -82,6 +83,7 @@ pub struct Hearth {
     pub clock: Clock<Monotonic>,
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
+    pub popups: PopupManager,
     pub shm_state: ShmState,
     pub dmabuf_state: DmabufState,
     pub seat_state: SeatState<State>,
@@ -260,6 +262,7 @@ impl Hearth {
             clock: Clock::new(),
             compositor_state,
             xdg_shell_state,
+            popups: PopupManager::default(),
             shm_state,
             dmabuf_state: DmabufState::new(),
             seat_state,

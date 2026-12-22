@@ -31,7 +31,9 @@ use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
 };
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{
+    xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
+};
 
 use crate::harness::{SOCKET_NAME, TIMEOUT};
 use crate::protocols::hearth_game::hearth_game_v1;
@@ -114,6 +116,17 @@ pub enum InputEvent {
     Ended,
 }
 
+/// What a client has learned about one popup.
+#[derive(Debug, Default, Clone)]
+pub struct PopupInfo {
+    /// The initial configure has arrived.
+    pub configured: bool,
+    /// Where the compositor put it (x, y, width, height), relative to its
+    /// parent.
+    pub rect: (i32, i32, i32, i32),
+    pub dismissed: bool,
+}
+
 /// What a client has learned about one toplevel.
 #[derive(Debug, Default, Clone)]
 pub struct ToplevelInfo {
@@ -179,6 +192,7 @@ pub struct ClientState {
     pub outputs: Vec<OutputInfo>,
     /// Toplevels created with `Client::create_window`, in creation order.
     pub toplevels: Vec<ToplevelInfo>,
+    popups: Vec<PopupInfo>,
     pub shell_events: Vec<ShellEvent>,
     /// The displays the shell was given, in the order it was.
     pub displays: Vec<DisplayInfo>,
@@ -292,6 +306,18 @@ pub struct Subsurface {
     pub surface: wl_surface::WlSurface,
     subsurface: wl_subsurface::WlSubsurface,
 }
+
+/// A popup of a toplevel.
+pub struct Popup {
+    pub surface: wl_surface::WlSurface,
+    xdg_surface: xdg_surface::XdgSurface,
+    popup: xdg_popup::XdgPopup,
+    index: PopupIndex,
+}
+
+/// Names a popup in the events of its objects.
+#[derive(Clone, Copy)]
+struct PopupIndex(usize);
 
 /// A security context the shell created: games connect to its socket, and
 /// the compositor stops listening on it when it is dropped.
@@ -826,6 +852,78 @@ impl Client {
             .create_surface(&self.queue.handle(), ())
     }
 
+    /// Shows an opaque popup of `rgb` over `parent`, at `rect` (x, y, width,
+    /// height) relative to it.
+    pub fn show_popup(
+        &mut self,
+        parent: &Window,
+        rect: (i32, i32, i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<Popup> {
+        let qh = self.queue.handle();
+        let index = PopupIndex(self.state.popups.len());
+        self.state.popups.push(PopupInfo::default());
+        let surface = self.create_surface();
+        let xdg_surface = self.globals.wm_base.get_xdg_surface(&surface, &qh, index);
+        let positioner = self.positioner(rect);
+        let popup = xdg_surface.get_popup(Some(&parent.xdg_surface), &positioner, &qh, index);
+        positioner.destroy();
+        surface.commit();
+        self.wait_for("the configure of the popup", |state| {
+            state.popups[index.0].configured
+        })?;
+        let (_, _, width, height) = rect;
+        let buffer = self.buffer(width, height, Fill::Opaque(rgb))?;
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, width, height);
+        surface.commit();
+        self.roundtrip()?;
+        Ok(Popup {
+            surface,
+            xdg_surface,
+            popup,
+            index,
+        })
+    }
+
+    /// Asks for the popup to be at `rect`, of the same size.
+    pub fn move_popup(&mut self, popup: &Popup, rect: (i32, i32, i32, i32)) -> anyhow::Result<()> {
+        let positioner = self.positioner(rect);
+        popup.popup.reposition(&positioner, 0);
+        positioner.destroy();
+        self.wait_for("the popup to be told its place", |state| {
+            state.popups[popup.index.0].rect == rect
+        })?;
+        popup.surface.commit();
+        self.roundtrip()
+    }
+
+    pub fn close_popup(&mut self, popup: Popup) -> anyhow::Result<()> {
+        popup.popup.destroy();
+        popup.xdg_surface.destroy();
+        self.roundtrip()
+    }
+
+    pub fn popup(&self, popup: &Popup) -> &PopupInfo {
+        &self.state.popups[popup.index.0]
+    }
+
+    fn positioner(
+        &self,
+        (x, y, width, height): (i32, i32, i32, i32),
+    ) -> xdg_positioner::XdgPositioner {
+        let positioner = self
+            .globals
+            .wm_base
+            .create_positioner(&self.queue.handle(), ());
+        positioner.set_size(width, height);
+        positioner.set_anchor_rect(0, 0, 1, 1);
+        positioner.set_anchor(xdg_positioner::Anchor::TopLeft);
+        positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+        positioner.set_offset(x, y);
+        positioner
+    }
+
     /// Adds an opaque subsurface of `rgb` to `parent`, at `rect` (x, y,
     /// width, height) relative to it, and commits the parent to apply it.
     pub fn add_subsurface(
@@ -1338,6 +1436,44 @@ impl Dispatch<xdg_surface::XdgSurface, usize> for ClientState {
     }
 }
 
+impl Dispatch<xdg_surface::XdgSurface, PopupIndex> for ClientState {
+    fn event(
+        state: &mut Self,
+        xdg_surface: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        &PopupIndex(index): &PopupIndex,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            xdg_surface.ack_configure(serial);
+            state.popups[index].configured = true;
+        }
+    }
+}
+
+impl Dispatch<xdg_popup::XdgPopup, PopupIndex> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &xdg_popup::XdgPopup,
+        event: xdg_popup::Event,
+        &PopupIndex(index): &PopupIndex,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            xdg_popup::Event::Configure {
+                x,
+                y,
+                width,
+                height,
+            } => state.popups[index].rect = (x, y, width, height),
+            xdg_popup::Event::PopupDone => state.popups[index].dismissed = true,
+            _ => {}
+        }
+    }
+}
+
 impl Dispatch<xdg_toplevel::XdgToplevel, usize> for ClientState {
     fn event(
         state: &mut Self,
@@ -1611,5 +1747,6 @@ ignore_events!(
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
     wp_viewporter::WpViewporter,
     wp_viewport::WpViewport,
+    xdg_positioner::XdgPositioner,
     wp_security_context_v1::WpSecurityContextV1,
 );
