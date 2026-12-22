@@ -1124,6 +1124,49 @@ fn a_scan_that_cannot_read_a_drive_reported_removed_returns_nothing() -> TestRes
 }
 
 #[test]
+fn files_that_fail_in_a_row_wait_for_a_removal_once() -> TestResult {
+    let console = Console::new()?;
+    let games = ["a.gba", "b.gba", "c.gba", "d.gba"];
+    for name in games {
+        console.put(name, name.as_bytes())?;
+    }
+    let candidates = console.scan()?.games;
+    for name in games {
+        fs::remove_file(console.drive.join(name))?;
+        fs::create_dir(console.drive.join(name))?;
+    }
+    let start = std::time::Instant::now();
+    let report = console.import(&candidates);
+    assert_eq!(report.not_imported.len(), games.len());
+    assert!(start.elapsed() < Duration::from_secs(4), "one wait of 2 s");
+    Ok(())
+}
+
+#[test]
+fn a_scan_that_loses_an_archive_to_a_removal_returns_nothing() -> TestResult {
+    let console = Console::new()?;
+    let archive = zip(&[("game.gba", b"game")])?;
+    let paths = [
+        console.put("a.zip", &archive)?,
+        console.put("b.zip", &archive)?,
+    ];
+    let interrupt = Interrupt::new();
+    let drive = std::slice::from_ref(&console.drive);
+    let contents = removed_late(&interrupt, || {
+        console.library.scan(drive, SYSTEMS, &interrupt, |files| {
+            // The other one is listed, and not read yet.
+            if files == 1 {
+                for path in &paths {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        })
+    })?;
+    assert_eq!(contents, None);
+    Ok(())
+}
+
+#[test]
 fn a_cover_over_the_limit_is_damaged() -> TestResult {
     let console = Console::new()?;
     let mut cover = PNG.to_vec();

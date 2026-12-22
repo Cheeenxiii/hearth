@@ -214,13 +214,13 @@ impl Library {
         let mut files = 0;
         let mut pending: Vec<_> = mounts.iter().map(|mount| (mount.clone(), 0)).collect();
         let mut unread_mounts = 0;
-        let mut unread_folders = false;
+        let mut unread = false;
         while let Some((dir, depth)) = pending.pop() {
             let entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,
                 Err(error) => {
                     warn!(dir = %dir.display(), %error, "cannot read a folder of the drive");
-                    unread_folders = true;
+                    unread = true;
                     if depth == 0 {
                         unread_mounts += 1;
                         if unread_mounts == mounts.len() {
@@ -245,7 +245,7 @@ impl Library {
                     Ok(entry) => entry,
                     Err(error) => {
                         warn!(dir = %dir.display(), %error, "cannot read a folder entry");
-                        unread_folders = true;
+                        unread = true;
                         continue;
                     }
                 };
@@ -253,8 +253,13 @@ impl Library {
                 if format::is_system_entry(&name) {
                     continue;
                 }
-                let Ok(kind) = entry.file_type() else {
-                    continue;
+                let kind = match entry.file_type() {
+                    Ok(kind) => kind,
+                    Err(error) => {
+                        warn!(path = %entry.path().display(), %error, "cannot read a file's type");
+                        unread = true;
+                        continue;
+                    }
                 };
                 if kind.is_dir() && depth < MAX_DEPTH {
                     pending.push((entry.path(), depth + 1));
@@ -270,17 +275,12 @@ impl Library {
                     return Ok(None);
                 }
                 files += 1;
-                examine(&path, systems, &images, &mut contents);
+                unread |= !examine(&path, systems, &images, &mut contents);
                 checked(files);
             }
         }
 
         // What could not be read may be the start of a removal.
-        let unread = unread_folders
-            || contents
-                .refused
-                .iter()
-                .any(|refused| refused.reason == Reason::Unreadable);
         if unread && interrupt.wait(REMOVAL_REPORTED_WITHIN).is_some() {
             return Ok(None);
         }
@@ -310,13 +310,14 @@ fn may_hold_games(name: &str) -> bool {
         )
 }
 
-/// Adds what the file at `path` holds to `contents`. `images` are those of its folder.
+/// Adds what the file at `path` holds to `contents`; false when the drive failed a read.
+/// `images` are those of its folder.
 fn examine(
     path: &Path,
     systems: &[SystemId],
     images: &Images<PathBuf>,
     contents: &mut DriveContents,
-) {
+) -> bool {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -331,62 +332,68 @@ fn examine(
             file: FileName::of(path),
             reason,
         });
+        reason != Reason::Unreadable
     };
 
     if let Some(format) = format::game_format(&name) {
         if !systems.contains(&format.system) {
-            return;
+            return true;
         }
-        match fs::metadata(path) {
-            Ok(metadata) => contents.games.push(Candidate {
-                title: title::clean(format::stem(&name)),
-                size: metadata.len(),
-                already_on_console: false,
-                source: Source::File {
-                    path: path.to_owned(),
-                    format,
-                },
-                cover: beside,
-            }),
-            Err(_) => refuse(contents, Reason::Unreadable),
-        }
-        return;
+        let Ok(metadata) = fs::metadata(path) else {
+            return refuse(contents, Reason::Unreadable);
+        };
+        contents.games.push(Candidate {
+            title: title::clean(format::stem(&name)),
+            size: metadata.len(),
+            already_on_console: false,
+            source: Source::File {
+                path: path.to_owned(),
+                format,
+            },
+            cover: beside,
+        });
+        return true;
     }
 
     let extension = format::extension_of(&name);
     let is_package_file = extension.as_deref() == Some(PACKAGE_EXTENSION);
     if !is_package_file && extension.as_deref() != Some(ZIP_EXTENSION) {
-        return;
+        return true;
     }
+    let unreadable_archive = |error: PackageError| {
+        warn!(path = %path.display(), %error, "cannot read a ZIP archive");
+        error != PackageError::Unreadable
+    };
     let mut archive = match package::open(path) {
         Ok(archive) => archive,
         Err(error) if is_package_file => return refuse(contents, error.into()),
-        Err(error) => {
-            warn!(path = %path.display(), %error, "cannot read a ZIP archive");
-            return;
-        }
+        Err(error) => return unreadable_archive(error),
     };
     // A package renamed to `.zip` is still a package.
     if is_package_file || package::is_package(&archive) {
         let file_size = fs::metadata(path).map_or(0, |metadata| metadata.len());
-        match package::read_package(&mut archive, systems) {
-            Ok(package) => contents.games.push(Candidate {
-                title: package.title.clone(),
-                size: package.game.size,
-                already_on_console: false,
-                cover: package.cover.clone().or(beside),
-                source: Source::Package {
-                    path: path.to_owned(),
-                    file_size,
-                    package,
-                },
-            }),
-            Err(error) => refuse(contents, error.into()),
-        }
-        return;
+        let package = match package::read_package(&mut archive, systems) {
+            Ok(package) => package,
+            Err(error) => return refuse(contents, error.into()),
+        };
+        contents.games.push(Candidate {
+            title: package.title.clone(),
+            size: package.game.size,
+            already_on_console: false,
+            cover: package.cover.clone().or(beside),
+            source: Source::Package {
+                path: path.to_owned(),
+                file_size,
+                package,
+            },
+        });
+        return true;
     }
     // The image beside an archive is the cover of the one game it holds.
-    let games = package::games(&mut archive, systems);
+    let games = match package::games(&mut archive, systems) {
+        Ok(games) => games,
+        Err(error) => return unreadable_archive(error),
+    };
     let alone = games.len() == 1;
     for (entry, cover) in games {
         contents.games.push(Candidate {
@@ -400,4 +407,5 @@ fn examine(
             },
         });
     }
+    true
 }

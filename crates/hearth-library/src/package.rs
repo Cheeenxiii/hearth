@@ -173,12 +173,17 @@ pub(crate) fn read_package(
 /// The game files of a ZIP archive that is not a package, for `systems`, each with the
 /// image beside it in the archive, if any. Entries under a system folder (`__MACOSX/`,
 /// hidden folders) or with a system name are skipped, as on the drive itself.
-pub(crate) fn games(archive: &mut Archive, systems: &[SystemId]) -> Vec<(Entry, Option<Cover>)> {
+pub(crate) fn games(
+    archive: &mut Archive,
+    systems: &[SystemId],
+) -> Result<Vec<(Entry, Option<Cover>)>, PackageError> {
     let mut images = Images::default();
     let mut games = Vec::new();
     for index in 0..archive.len() {
-        let Ok(file) = archive.by_index_raw(index) else {
-            continue;
+        let file = match archive.by_index_raw(index).map_err(from_zip) {
+            Ok(file) => file,
+            Err(PackageError::Unreadable) => return Err(PackageError::Unreadable),
+            Err(_) => continue,
         };
         let Ok(name) = file.name().map(|name| name.into_owned()) else {
             continue;
@@ -199,7 +204,7 @@ pub(crate) fn games(archive: &mut Archive, systems: &[SystemId]) -> Vec<(Entry, 
             None => images.add(&name, index),
         }
     }
-    games
+    let games = games
         .into_iter()
         .map(|entry| {
             let cover = images.beside(&entry.name).map(|(&index, art)| Cover {
@@ -209,7 +214,8 @@ pub(crate) fn games(archive: &mut Archive, systems: &[SystemId]) -> Vec<(Entry, 
             });
             (entry, cover)
         })
-        .collect()
+        .collect();
+    Ok(games)
 }
 
 /// Whether the archive holds a package manifest.
@@ -384,4 +390,20 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 
 fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_operating_system_fails_a_read_of_the_drive() {
+        let kinds = |code| from_io(io::Error::from_raw_os_error(code));
+        assert_eq!(kinds(5), PackageError::Unreadable, "EIO");
+        assert_eq!(kinds(22), PackageError::Damaged, "a seek out of the file");
+        let checksum = io::Error::new(io::ErrorKind::InvalidData, "checksum");
+        assert_eq!(from_io(checksum), PackageError::Damaged);
+        let stream = io::Error::other("corrupt stream");
+        assert_eq!(from_io(stream), PackageError::Damaged);
+    }
 }

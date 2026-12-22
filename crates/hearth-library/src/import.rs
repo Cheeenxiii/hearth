@@ -117,6 +117,8 @@ impl Library {
             already_on_console: 0,
             not_imported: Vec::new(),
         };
+        // Since a read last succeeded.
+        let mut waited_for_removal = false;
         for (index, candidate) in candidates.iter().enumerate() {
             if let Some(interruption) = interrupt.get() {
                 report.end = ImportEnd::Interrupted(interruption);
@@ -133,6 +135,17 @@ impl Library {
                 file: candidate.file_name(),
                 reason,
             };
+            // A read error does not tell a damaged file from a drive that went: the shell
+            // has the time to report the removal, once for files that fail in a row.
+            let unreadable = matches!(outcome, Err(Failure::Skip(Reason::Unreadable)));
+            if unreadable
+                && !waited_for_removal
+                && let Some(interruption) = interrupt.wait(REMOVAL_REPORTED_WITHIN)
+            {
+                report.end = ImportEnd::Interrupted(interruption);
+                break;
+            }
+            waited_for_removal = unreadable;
             match outcome {
                 Ok(Some(game)) => {
                     on_event(ImportEvent::Imported(&game));
@@ -186,7 +199,7 @@ impl Library {
         let source = candidate.path();
         let staging = Staging::create(&self.incoming_dir())?;
         let game_file = staging.path.join(format!("game.{}", format.extension));
-        let fail = |failure: CopyFailure| failure.at(source, interrupt);
+        let fail = |failure: CopyFailure| failure.at(source);
 
         let (copied, cover) = match &candidate.source {
             Source::File { .. } => {
@@ -314,25 +327,15 @@ impl From<PackageError> for CopyFailure {
 }
 
 impl CopyFailure {
-    /// The failure of copying from `source`. A read error does not tell a damaged file
-    /// from a drive that went: it waits for the shell to report the removal, unless the
-    /// file is gone already.
-    fn at(self, source: &Path, interrupt: &Interrupt) -> Failure {
+    /// The failure of copying from `source`. A file that is gone went with its drive.
+    fn at(self, source: &Path) -> Failure {
         match self {
             Self::Interrupted(interruption) => {
                 Failure::End(ImportEnd::Interrupted(interruption), None)
             }
-            Self::Read(error) => Self::Package(package::from_io(error)).at(source, interrupt),
-            Self::Package(PackageError::Unreadable) => {
-                let interruption = if source.exists() {
-                    interrupt.wait(REMOVAL_REPORTED_WITHIN)
-                } else {
-                    Some(Interruption::DriveRemoved)
-                };
-                match interruption {
-                    Some(interruption) => Failure::End(ImportEnd::Interrupted(interruption), None),
-                    None => Failure::Skip(PackageError::Unreadable.into()),
-                }
+            Self::Read(error) => Self::Package(package::from_io(error)).at(source),
+            Self::Package(PackageError::Unreadable) if matches!(source.try_exists(), Ok(false)) => {
+                Failure::End(ImportEnd::Interrupted(Interruption::DriveRemoved), None)
             }
             Self::Package(error) => Failure::Skip(error.into()),
             Self::Damaged => Failure::Skip(Reason::Damaged),
@@ -445,7 +448,7 @@ mod tests {
             return Err(io::Error::other("/dev/full took a write"));
         };
         assert!(matches!(
-            CopyFailure::Write(error).at(Path::new("game.gba"), &Interrupt::new()),
+            CopyFailure::Write(error).at(Path::new("game.gba")),
             Failure::End(ImportEnd::StorageFull, Some(Reason::NotEnoughSpace))
         ));
         Ok(())

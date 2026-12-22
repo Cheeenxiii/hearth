@@ -3532,10 +3532,10 @@ impl Console {
         self.input(Input::Import(report))
     }
 
-    /// The scan of `drive` under way; one that never was, without any.
+    /// The scan of `drive` under way.
     fn scan_of(&self, drive: u32) -> ScanId {
         let scan = self.shell.import().running_scan(DriveId(drive));
-        scan.unwrap_or_default()
+        scan.unwrap_or_else(|| panic!("no scan of drive {drive} runs"))
     }
 
     /// The scan of `drive` ends; A acts again on what it shows.
