@@ -49,6 +49,20 @@ QtObject {
         }
     }
 
+    // Why an update stopped; empty for one that did not.
+    function updateEnd(end) {
+        switch (end) {
+        case Shell.UpdateDriveRemoved:
+            return qsTr("The USB drive was removed. This console is unchanged.");
+        case Shell.UpdateFilesDamaged:
+            return qsTr("The update on this USB drive is damaged. This console is unchanged.");
+        case Shell.UpdateNotWritten:
+            return qsTr("The update couldn't be written. This console is unchanged.");
+        default:
+            return "";
+        }
+    }
+
     // Which screens are on beside an external display.
     function displayMode(mode) {
         switch (mode) {
@@ -89,7 +103,7 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
-    // `name` is the game's title or the display's name; `count` and `others`
+    // `name` is the game's title, the display's name or a version; `count` and `others`
     // are games.
     function notice(kind, name, count, others) {
         switch (kind) {
@@ -114,6 +128,20 @@ QtObject {
             return qsTr("Turn on a game to import it");
         case Shell.WaitForImport:
             return qsTr("Wait until the import finishes");
+        case Shell.WaitForUpdate:
+            return qsTr("Wait until the update finishes");
+        case Shell.UpdateFound:
+            return qsTr("Version %1 is on the USB drive, ready to install from Settings > System").arg(name);
+        case Shell.UpdateDamaged:
+            return qsTr("The update on this USB drive is damaged");
+        case Shell.UpdateReady:
+            return qsTr("The system update is ready: restart to finish");
+        case Shell.UpdateStopped:
+            return qsTr("The system update stopped, and this console is unchanged");
+        case Shell.Updated:
+            return qsTr("Updated to version %1").arg(name);
+        case Shell.RolledBack:
+            return qsTr("The update to version %1 didn't start, so this console is back on the version before it").arg(name);
         case Shell.Crashed:
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
         case Shell.DisplayLost:

@@ -468,7 +468,7 @@ SETTINGS = [
                    press("left-right", "", effect="move to the previous or next field"),
                    press("A", "Keep", "pop", effect="write the value through timedated")]),
     page("Update page", "lifecycle.md#update",
-         accept("row:Install version", "Choose", "Update (found)", when="not update-running, not update-ready"),
+         accept("row:Install version", "Choose", "Update (found)", when="update-found, not update-running, not update-ready"),
          accept("row:Install version", "Choose", "Update (applying)", when="update-running"),
          accept("row:Restart", "Choose", "Update (ready)", when="update-ready")),
     page("About", "content.md#about",

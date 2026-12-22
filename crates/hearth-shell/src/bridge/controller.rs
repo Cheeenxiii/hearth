@@ -90,6 +90,8 @@ pub mod ffi {
     enum SettingsPlace {
         AtSections,
         AtRows,
+        AtUpdate,
+        AtUpdateStage,
         AtAbout,
         AtFactoryReset,
     }
@@ -112,6 +114,7 @@ pub mod ffi {
         DisplayModeRow,
         VibrationRow,
         ReducedMotionRow,
+        SystemUpdateRow,
         AboutRow,
         FactoryResetRow,
     }
@@ -255,6 +258,44 @@ pub mod ffi {
         NotEnoughSpace,
         NothingSelected,
         WaitForImport,
+        WaitForUpdate,
+        UpdateFound,
+        UpdateDamaged,
+        UpdateReady,
+        UpdateStopped,
+        Updated,
+        RolledBack,
+    }
+
+    /// The row of the System update page.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum UpdateRow {
+        NoUpdateRow,
+        InstallRow,
+        RestartRow,
+    }
+
+    /// What the stage of the update shows.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum UpdateStep {
+        NoUpdateStep,
+        UpdateStageFound,
+        UpdateStageApplying,
+        UpdateStageReady,
+        UpdateStageStopped,
+    }
+
+    /// How the last update ended.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum UpdateEnd {
+        NoEnd,
+        ReadyToRestart,
+        UpdateDriveRemoved,
+        UpdateFilesDamaged,
+        UpdateNotWritten,
     }
 
     /// `hearth_shell_v1.button_labels`: the labels printed on the face
@@ -324,7 +365,13 @@ pub mod ffi {
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
-        #[qproperty(i32, reset_focus, READ = reset_focus, NOTIFY = reset_focus_changed)]
+        #[qproperty(i32, stage_focus, READ = stage_focus, NOTIFY = stage_focus_changed)]
+        #[qproperty(bool, writing, READ = writing, NOTIFY = writing_changed)]
+        #[qproperty(UpdateRow, update_row, READ = update_row, NOTIFY = update_changed)]
+        #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
+        #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
+        #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
+        #[qproperty(UpdateEnd, update_end, READ = update_end, NOTIFY = update_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
         #[qproperty(i32, settings_focus, READ = settings_focus, NOTIFY = settings_focus_changed)]
@@ -463,9 +510,17 @@ pub mod ffi {
         fn import_first_line(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
-        /// The focused button of the factory reset's stage: 0 for Back, 1 for
-        /// the other, -1 elsewhere.
-        fn reset_focus(self: &ShellController) -> i32;
+        /// The focused button of a stage of Settings, from 0; -1 elsewhere.
+        fn stage_focus(self: &ShellController) -> i32;
+        /// Whether an import copies or an update is applied.
+        fn writing(self: &ShellController) -> bool;
+        fn update_row(self: &ShellController) -> UpdateRow;
+        fn update_step(self: &ShellController) -> UpdateStep;
+        /// The version offered, being applied or ready.
+        fn update_version(self: &ShellController) -> QString;
+        /// How far the update is; -1 unless it is being applied.
+        fn update_percent(self: &ShellController) -> i32;
+        fn update_end(self: &ShellController) -> UpdateEnd;
         /// The section whose rows show.
         fn settings_section(self: &ShellController) -> SettingsSection;
         /// The rows of that section, as `SettingsRow` values.
@@ -567,7 +622,11 @@ pub mod ffi {
         #[qsignal]
         fn settings_place_changed(self: Pin<&mut ShellController>);
         #[qsignal]
-        fn reset_focus_changed(self: Pin<&mut ShellController>);
+        fn stage_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn writing_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn update_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_section_changed(self: Pin<&mut ShellController>);
         #[qsignal]

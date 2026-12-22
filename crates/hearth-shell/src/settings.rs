@@ -1,16 +1,16 @@
 //! The console-wide settings: those the shell applies to games, and those
 //! of its own interface; and the file that keeps them.
 
-use std::fs::{self, File};
-use std::io::{self, Write as _};
+use std::fs;
+use std::io;
 use std::path::Path;
 
 use hearth_games::{Picture, PictureSettings, Surround};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 use tracing::warn;
 
+use crate::files;
 use crate::state::{Key, Memory, Mode};
 
 /// Everything the console keeps for the player beside games and saves.
@@ -136,8 +136,7 @@ impl Settings {
         }
     }
 
-    /// Replaces `file` in one step, so that a power cut leaves the settings
-    /// from before or after.
+    /// Replaces `file`.
     pub fn store(&self, file: &Path) -> io::Result<()> {
         let Preferences {
             ui_scale,
@@ -161,13 +160,7 @@ impl Settings {
                 })
                 .collect(),
         };
-        let text = toml::to_string(&stored).map_err(io::Error::other)?;
-        let dir = file.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        let mut new = NamedTempFile::new_in(dir)?;
-        new.write_all(text.as_bytes())?;
-        new.as_file().sync_all()?;
-        new.persist(file)?;
-        File::open(dir)?.sync_all()
+        files::replace(file, &stored)
     }
 }
 

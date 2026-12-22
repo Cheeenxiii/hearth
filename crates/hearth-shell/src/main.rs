@@ -24,7 +24,7 @@ use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, drives, logind};
+use hearth_shell::{audio, backlight, drives, logind, updates};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -97,6 +97,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (brightness, brightnesses) = async_channel::unbounded();
     let (power, power_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
+    let (updates, update_commands) = async_channel::unbounded();
     let systems: Vec<_> = SystemId::ALL
         .into_iter()
         .filter(|&system| engines.for_system(system).is_some())
@@ -104,6 +105,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let finds = Finds::default();
     let (ready, opened) = mpsc::sync_channel(1);
     let supervised = settings.clone();
+    let update_files = updates::Files {
+        source: updates::SOURCE.into(),
+        record: paths.update.clone(),
+    };
     let (imported_systems, importer_finds) = (systems.clone(), finds.clone());
     let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
     let supervisor = thread::Builder::new()
@@ -138,6 +143,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     audio::follow(volumes, move |volume| volume_report(Input::Volume(volume)));
                 if let Err(error) = audio {
                     error!(%error, "cannot follow the volume");
+                }
+                let update_report = report.clone();
+                if let Err(error) = updates::start(update_files, update_commands, move |update| {
+                    update_report(Input::Update(update));
+                }) {
+                    error!(%error, "cannot update the system");
                 }
                 let importer = Importer::new(
                     Arc::clone(&store),
@@ -183,6 +194,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         volume,
         brightness,
         importer,
+        updates,
     };
     let controller = ShellController::create(shell, services, systems);
     let mut host = Host::bind(controller, finds)?;

@@ -1,0 +1,356 @@
+//! Updating the system from a USB drive: the updates that the drives hold,
+//! the one being applied, which goes on while its screens are closed, and
+//! those screens, in Settings (`docs/design/lifecycle.md`, "Update").
+
+use std::path::PathBuf;
+
+use super::{Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, Shell, Subject};
+use crate::drives::{Drive, DriveId};
+use crate::updates::{Failure, Report, Update};
+
+/// The row of the System update page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UpdateRow {
+    /// Leads to the update found, or to the one being applied.
+    Install,
+    /// Leads to the restart that ends the update.
+    Restart,
+}
+
+/// What the stage of the update shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UpdateStep {
+    Found,
+    Applying,
+    Ready,
+    Stopped,
+}
+
+/// The buttons of the stage, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UpdateButton {
+    /// Goes on with the step; closes the stage of an update that stopped.
+    Main,
+    Later,
+}
+
+impl UpdateStep {
+    pub fn buttons(self) -> &'static [UpdateButton] {
+        match self {
+            Self::Found | Self::Ready => &[UpdateButton::Main, UpdateButton::Later],
+            Self::Applying => &[],
+            Self::Stopped => &[UpdateButton::Main],
+        }
+    }
+}
+
+/// Why an update stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Stop {
+    DriveRemoved,
+    Failed(Failure),
+}
+
+/// How far the update is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub enum Progress {
+    #[default]
+    None,
+    Applying {
+        version: String,
+        percent: u8,
+        /// None when a shell before this one started it.
+        drive: Option<DriveId>,
+    },
+    /// The version starts at the next boot.
+    Ready {
+        version: String,
+    },
+    Stopped(Stop),
+}
+
+/// A connected drive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Source {
+    drive: DriveId,
+    mounts: Vec<PathBuf>,
+    /// Whether what it holds is announced.
+    announce: bool,
+    update: Option<Update>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SystemUpdate {
+    /// In the order they were connected.
+    sources: Vec<Source>,
+    progress: Progress,
+}
+
+impl SystemUpdate {
+    pub fn progress(&self) -> &Progress {
+        &self.progress
+    }
+
+    /// The update offered: that of the drive connected last.
+    pub fn offer(&self) -> Option<&Update> {
+        self.sources
+            .iter()
+            .rev()
+            .find_map(|source| source.update.as_ref())
+    }
+
+    /// The version offered, being applied or ready.
+    pub fn version(&self) -> Option<&str> {
+        match &self.progress {
+            Progress::Applying { version, .. } | Progress::Ready { version } => Some(version),
+            Progress::None | Progress::Stopped(_) => {
+                self.offer().map(|update| update.version.as_str())
+            }
+        }
+    }
+
+    pub fn row(&self) -> Option<UpdateRow> {
+        match self.progress {
+            Progress::Ready { .. } => Some(UpdateRow::Restart),
+            _ => self.version().map(|_| UpdateRow::Install),
+        }
+    }
+
+    pub(super) fn applying(&self) -> bool {
+        matches!(self.progress, Progress::Applying { .. })
+    }
+
+    fn source_mut(&mut self, drive: DriveId) -> Option<&mut Source> {
+        self.sources.iter_mut().find(|source| source.drive == drive)
+    }
+}
+
+impl Shell {
+    pub fn system_update(&self) -> &SystemUpdate {
+        &self.update
+    }
+
+    /// The step the stage shows, under the HOME menu or not.
+    fn update_step(&self) -> Option<UpdateStep> {
+        match self.settings_screen.place() {
+            Place::UpdateStage { step, .. } if self.settings_open() => Some(step),
+            _ => None,
+        }
+    }
+
+    fn show_update_step(&mut self, step: UpdateStep) {
+        self.settings_screen.place = Place::UpdateStage {
+            step,
+            focus: UpdateButton::Main,
+        };
+    }
+
+    /// Looks for an update on each of `drives` that is new. The stage closes
+    /// when the drive of the update it offers went.
+    pub(super) fn follow_update_drives(&mut self, drives: &[Drive]) -> Vec<Effect> {
+        let offered = self.update.offer().map(|update| update.drive);
+        let mut effects = Vec::new();
+        let mut before = std::mem::take(&mut self.update.sources);
+        for drive in drives {
+            let known = before
+                .iter()
+                .position(|source| source.drive == drive.id && source.mounts == drive.mounts)
+                .map(|index| before.remove(index));
+            let source = known.unwrap_or_else(|| {
+                if !drive.mounts.is_empty() {
+                    effects.push(Effect::LookForUpdate {
+                        drive: drive.id,
+                        mounts: drive.mounts.clone(),
+                    });
+                }
+                Source {
+                    drive: drive.id,
+                    mounts: drive.mounts.clone(),
+                    announce: drive.plugged_in,
+                    update: None,
+                }
+            });
+            self.update.sources.push(source);
+        }
+        if let Some(gone) = offered
+            && self.update.source_mut(gone).is_none()
+        {
+            self.notices.remove(Subject::Update);
+            if self.update_step() == Some(UpdateStep::Found) {
+                self.settings_screen.place = Place::Update;
+                self.tell_update(NoticeKind::DriveRemoved);
+            }
+        }
+        effects
+    }
+
+    pub(super) fn update_reported(&mut self, report: Report) {
+        match report {
+            Report::Found(update) => {
+                let kind = NoticeKind::UpdateFound(update.version.clone());
+                if let Some(source) = self.update.source_mut(update.drive) {
+                    source.update = Some(update);
+                    if std::mem::take(&mut source.announce) {
+                        self.announce_update(kind);
+                    }
+                }
+            }
+            Report::Untrusted(drive) => {
+                if let Some(source) = self.update.source_mut(drive)
+                    && std::mem::take(&mut source.announce)
+                {
+                    self.announce_update(NoticeKind::UpdateDamaged);
+                }
+            }
+            Report::Applying {
+                version,
+                progress: percent,
+            } => {
+                let drive = match self.update.progress {
+                    Progress::Applying { drive, .. } => drive,
+                    _ => None,
+                };
+                self.update.progress = Progress::Applying {
+                    version,
+                    percent,
+                    drive,
+                };
+            }
+            Report::Ready { version } => {
+                self.update_ended(
+                    Progress::Ready { version },
+                    UpdateStep::Ready,
+                    NoticeKind::UpdateReady,
+                );
+            }
+            Report::Stopped(failure) => {
+                let from = match self.update.progress {
+                    Progress::Applying { drive, .. } => drive,
+                    _ => None,
+                };
+                let stop = if from.is_some_and(|drive| self.update.source_mut(drive).is_none()) {
+                    Stop::DriveRemoved
+                } else {
+                    Stop::Failed(failure)
+                };
+                self.update_ended(
+                    Progress::Stopped(stop),
+                    UpdateStep::Stopped,
+                    NoticeKind::UpdateStopped,
+                );
+            }
+            Report::Updated { version } => self.tell_update(NoticeKind::Updated(version)),
+            Report::RolledBack { version } => self.tell_update(NoticeKind::RolledBack(version)),
+        }
+    }
+
+    /// Tells of an update found, unless the screens of the update show it, or
+    /// one that waits for the restart takes its place.
+    fn announce_update(&mut self, kind: NoticeKind) {
+        let shown = self.settings_open()
+            && matches!(
+                self.settings_screen.place(),
+                Place::Update | Place::UpdateStage { .. }
+            );
+        if !shown && matches!(self.update.progress, Progress::None | Progress::Stopped(_)) {
+            self.tell_update(kind);
+        }
+    }
+
+    fn tell_update(&mut self, kind: NoticeKind) {
+        self.notices.push(kind, Subject::Update, self.now_ms);
+    }
+
+    /// The end shows in place of the progress, or in a notice when its stage
+    /// is closed.
+    fn update_ended(&mut self, progress: Progress, step: UpdateStep, notice: NoticeKind) {
+        self.update.progress = progress;
+        if self.update_step() == Some(UpdateStep::Applying) {
+            self.show_update_step(step);
+        } else {
+            self.tell_update(notice);
+        }
+    }
+
+    pub(super) fn act_update_page(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match action {
+            Act::Back => {
+                self.settings_screen.place = Place::Rows;
+                Vec::new()
+            }
+            Act::Accept => {
+                match self.update.row() {
+                    Some(UpdateRow::Restart) => self.show_update_step(UpdateStep::Ready),
+                    Some(UpdateRow::Install) if self.update.applying() => {
+                        self.show_update_step(UpdateStep::Applying);
+                    }
+                    Some(UpdateRow::Install) => self.show_update_step(UpdateStep::Found),
+                    None => {}
+                }
+                Vec::new()
+            }
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Home => Vec::new(),
+        }
+    }
+
+    pub(super) fn act_update_stage(
+        &mut self,
+        step: UpdateStep,
+        focus: UpdateButton,
+        action: Act,
+        repeat: bool,
+    ) -> Vec<Effect> {
+        match action {
+            Act::Accept if focus == UpdateButton::Main && step != UpdateStep::Stopped => {
+                self.go_on_with_update(step)
+            }
+            Act::Accept | Act::Back => {
+                self.settings_screen.place = Place::Update;
+                Vec::new()
+            }
+            Act::Move(direction @ (Direction::Up | Direction::Down)) => {
+                match super::step_in(step.buttons(), Some(focus), direction) {
+                    Some(focus) => {
+                        self.settings_screen.place = Place::UpdateStage { step, focus };
+                        Vec::new()
+                    }
+                    None => self.boundary(Some(direction), repeat),
+                }
+            }
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Home => Vec::new(),
+        }
+    }
+
+    fn go_on_with_update(&mut self, step: UpdateStep) -> Vec<Effect> {
+        match step {
+            UpdateStep::Found => {
+                let Some(update) = self.update.offer().cloned() else {
+                    return Vec::new();
+                };
+                self.update.progress = Progress::Applying {
+                    version: update.version.clone(),
+                    percent: 0,
+                    drive: Some(update.drive),
+                };
+                self.show_update_step(UpdateStep::Applying);
+                vec![Effect::ApplyUpdate(update)]
+            }
+            UpdateStep::Ready if self.writing() => {
+                self.ask_to_wait();
+                Vec::new()
+            }
+            UpdateStep::Ready => self.request(PowerRequest::Restart),
+            UpdateStep::Applying | UpdateStep::Stopped => Vec::new(),
+        }
+    }
+
+    pub(super) fn update_accepts(&self, step: UpdateStep, focus: UpdateButton) -> Accepts {
+        if step.buttons().contains(&focus) {
+            Accepts::Update(step, focus)
+        } else {
+            Accepts::Nothing
+        }
+    }
+}

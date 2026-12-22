@@ -552,12 +552,6 @@ impl Shell {
         self.import.copying()?.remaining_seconds(self.now_ms)
     }
 
-    /// Whether an import writes to the console's storage: until it ends, the
-    /// console offers neither sleep nor power off.
-    pub(super) fn writing(&self) -> bool {
-        self.import.copying.is_some()
-    }
-
     pub(super) fn open_import(&mut self) -> Vec<Effect> {
         self.import.step = Some(self.import.opening());
         self.screen = Screen::Import { dialog: None };

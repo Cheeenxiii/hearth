@@ -22,6 +22,8 @@ pub struct Paths {
     pub saves: PathBuf,
     /// The console-wide settings the player changed.
     pub settings: PathBuf,
+    /// The update of the system applied last.
+    pub update: PathBuf,
 }
 
 impl Paths {
@@ -35,6 +37,7 @@ impl Paths {
             catalog,
             saves: data.join("saves"),
             settings: data.join("settings.toml"),
+            update: data.join("update.toml"),
         }
     }
 

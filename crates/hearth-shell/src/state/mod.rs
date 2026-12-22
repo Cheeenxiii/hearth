@@ -28,6 +28,7 @@ mod notices;
 mod settings;
 #[cfg(test)]
 mod tests;
+mod update;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -39,6 +40,7 @@ use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
 use crate::library::Library;
 use crate::settings::{Preferences, Settings};
+use crate::updates::{self, Update};
 use displays::{DisplayEffect, Displays};
 use import::ImportAccept;
 
@@ -51,6 +53,7 @@ pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_M
 pub use levels::Volume;
 pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
 pub use settings::{Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
+pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateRow, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -225,6 +228,8 @@ pub enum Input {
     /// The number of lines the view shows at once of the list of what was
     /// not imported.
     ImportLines(usize),
+    /// What an update of the system comes to.
+    Update(updates::Report),
 }
 
 impl Input {
@@ -315,6 +320,13 @@ pub enum Effect {
     StopImport,
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
+    /// Looks for an update of the system on a USB drive; `Input::Update`
+    /// answers it if there is one.
+    LookForUpdate {
+        drive: DriveId,
+        mounts: Vec<PathBuf>,
+    },
+    ApplyUpdate(Update),
     /// Maps the HOME menu, an `overlay` toplevel.
     MapMenu,
     /// The HOME menu leaves once its panel has slid out.
@@ -616,6 +628,8 @@ enum Accepts {
     Row(SettingsRow),
     Import(ImportAccept),
     Reset(ResetButton),
+    Update(UpdateStep, UpdateButton),
+    UpdateRow(UpdateRow),
     Entry(MenuEntry),
     Button(Dialog),
     Power(PowerRequest),
@@ -663,6 +677,7 @@ pub struct Shell {
     home: Home,
     settings_screen: SettingsScreen,
     import: Import,
+    update: SystemUpdate,
     /// The settings but for the memory of the displays, which `displays`
     /// keeps.
     preferences: Preferences,
@@ -724,6 +739,7 @@ impl Shell {
             home: Home::default(),
             settings_screen: SettingsScreen::default(),
             import: Import::default(),
+            update: SystemUpdate::default(),
             preferences: settings.preferences,
             screen: Screen::HOME,
             menu_entry: None,
@@ -827,7 +843,7 @@ impl Shell {
     /// The entries of the HOME menu; none while it is closed. A game's
     /// entries show while one is open, and Home where it leads elsewhere: not
     /// over home's recent row, nor over a launch. Screen shows while there is
-    /// a choice of screens. Sleep and Power hide while an import copies.
+    /// a choice of screens. Sleep and Power hide while something is written.
     pub fn menu_entries(&self) -> Vec<MenuEntry> {
         let Screen::HomeMenu { over, .. } = self.screen else {
             return Vec::new();
@@ -1047,6 +1063,7 @@ impl Shell {
                     | Input::SleepAvailable(_)
                     | Input::Drives(_)
                     | Input::Import(_)
+                    | Input::Update(_)
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
@@ -1203,10 +1220,18 @@ impl Shell {
                 Vec::new()
             }
             Input::Display(event) => self.display_changed(event),
-            Input::Drives(drives) => self.drives_changed(drives),
+            Input::Drives(drives) => {
+                let mut effects = self.follow_update_drives(&drives);
+                effects.extend(self.drives_changed(drives));
+                effects
+            }
             Input::Import(report) => self.import_reported(report),
             Input::ImportLines(lines) => {
                 self.import.set_visible_lines(lines);
+                Vec::new()
+            }
+            Input::Update(report) => {
+                self.update_reported(report);
                 Vec::new()
             }
         }
@@ -1381,6 +1406,11 @@ impl Shell {
                     .settings_row()
                     .filter(|row| row.kind() != RowKind::Value)
                     .map_or(Accepts::Nothing, Accepts::Row),
+                Place::Update => self
+                    .update
+                    .row()
+                    .map_or(Accepts::Nothing, Accepts::UpdateRow),
+                Place::UpdateStage { step, focus } => self.update_accepts(step, focus),
                 Place::About => Accepts::Nothing,
                 Place::FactoryReset(button) => Accepts::Reset(button),
             },
@@ -1407,8 +1437,8 @@ impl Shell {
     /// A short press asks for sleep, or opens the power menu where the
     /// console cannot sleep. A long press is logind's: it powers
     /// off before the key is released, and the sleep asked for then is
-    /// refused as already under way. While an import copies, a notice asks to
-    /// wait.
+    /// refused as already under way. While an import copies or an update is
+    /// applied, a notice asks to wait.
     fn power_key(&mut self, pressed: bool) -> Vec<Effect> {
         if self.swallowed() {
             return Vec::new();
@@ -1422,14 +1452,28 @@ impl Shell {
         {
             Vec::new()
         } else if self.writing() {
-            self.notices
-                .push(NoticeKind::WaitForImport, Subject::Import, self.now_ms);
+            self.ask_to_wait();
             Vec::new()
         } else if self.sleep_available {
             vec![Effect::Request(PowerRequest::Sleep)]
         } else {
             self.power_key_menu()
         }
+    }
+
+    /// Whether something is written that sleep or a restart would break: an
+    /// import that copies, or an update.
+    pub fn writing(&self) -> bool {
+        self.import.copying().is_some() || self.update.applying()
+    }
+
+    fn ask_to_wait(&mut self) {
+        let (kind, subject) = if self.update.applying() {
+            (NoticeKind::WaitForUpdate, Subject::Update)
+        } else {
+            (NoticeKind::WaitForImport, Subject::Import)
+        };
+        self.notices.push(kind, subject, self.now_ms);
     }
 
     /// The power menu over whatever shows; a game in front pauses under the
@@ -1842,6 +1886,9 @@ impl Shell {
     /// B goes up one place: from a page to the row that opened it, from the
     /// rows to the sections, and from there to home.
     fn act_settings(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.request_pending() {
+            return Vec::new();
+        }
         match (self.settings_screen.place(), action) {
             (_, Act::Home) => self.open_menu(),
             (Place::Sections, Act::Back) => {
@@ -1861,6 +1908,10 @@ impl Shell {
                 Vec::new()
             }
             (Place::Rows, _) => self.act_settings_row(action, repeat),
+            (Place::Update, _) => self.act_update_page(action, repeat),
+            (Place::UpdateStage { step, focus }, _) => {
+                self.act_update_stage(step, focus, action, repeat)
+            }
             (Place::About | Place::FactoryReset(_), Act::Back)
             | (Place::FactoryReset(ResetButton::Back), Act::Accept) => {
                 self.settings_screen.place = Place::Rows;
@@ -2082,6 +2133,10 @@ impl Shell {
             (Confirm::Close, Screen::HomeMenu { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => Vec::new(),
             (Confirm::StopImport, _) => self.stop_import(),
+            (Confirm::Erase, _) if self.writing() => {
+                self.ask_to_wait();
+                Vec::new()
+            }
             (Confirm::Erase, _) => {
                 self.pending = Some(Pending {
                     asked: Asked::Reset,

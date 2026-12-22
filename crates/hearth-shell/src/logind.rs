@@ -54,19 +54,29 @@ async fn manager(bus: &Connection) -> zbus::Result<zbus::Proxy<'static>> {
 /// Takes a delay inhibitor for sleep and shutdown; either waits for it, up
 /// to logind's `InhibitDelayMaxSec`, until the descriptor is closed.
 pub async fn inhibit() -> zbus::Result<OwnedFd> {
-    let bus = system().await?;
+    let why = "Save the game before the console stops";
+    take_inhibitor(&system().await?, "sleep:shutdown", why, "delay").await
+}
+
+/// Keeps the console from sleeping while an update is written, until the
+/// descriptor is closed.
+pub(crate) async fn stay_awake(bus: &Connection) -> zbus::Result<OwnedFd> {
+    take_inhibitor(bus, "sleep", "Write the update", "block").await
+}
+
+async fn take_inhibitor(
+    bus: &Connection,
+    what: &str,
+    why: &str,
+    mode: &str,
+) -> zbus::Result<OwnedFd> {
     let reply = bus
         .call_method(
             Some(DESTINATION),
             PATH,
             Some(MANAGER),
             "Inhibit",
-            &(
-                "sleep:shutdown",
-                "Hearth",
-                "Save the game before the console stops",
-                "delay",
-            ),
+            &(what, "Hearth", why, mode),
         )
         .await?;
     reply.body().deserialize()

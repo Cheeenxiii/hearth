@@ -141,7 +141,7 @@ Item {
             required property int others
 
             readonly property bool aboutScreens: [Shell.NowOnThisScreen, Shell.NowOnExternalScreen, Shell.NowOnDisplay, Shell.SwitchFailed].includes(kind)
-            readonly property bool aboutImport: [Shell.GamesToImport, Shell.NoGamesFound, Shell.DriveRemoved, Shell.RemovedDuringImport, Shell.ImportFinished, Shell.NotEnoughSpace, Shell.NothingSelected, Shell.WaitForImport].includes(kind)
+            readonly property bool aboutDrive: [Shell.GamesToImport, Shell.NoGamesFound, Shell.DriveRemoved, Shell.RemovedDuringImport, Shell.ImportFinished, Shell.NotEnoughSpace, Shell.NothingSelected, Shell.WaitForImport, Shell.WaitForUpdate, Shell.UpdateFound, Shell.UpdateReady].includes(kind)
 
             readonly property real natural: Math.min(metrics.noticeMaxWidth, list.rightEdge - metrics.marginX, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
 
@@ -168,8 +168,8 @@ Item {
 
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
-                        name: slot.aboutScreens ? "monitor" : slot.aboutImport ? "download-simple" : slot.noticeClass === Shell.WarningNotice ? "warning" : "warning-circle"
-                        color: slot.noticeClass === Shell.FailureNotice ? Tokens.danger : slot.noticeClass === Shell.WarningNotice ? Tokens.warning : Tokens.textPrimary
+                        name: slot.kind === Shell.Updated ? "check" : slot.aboutScreens ? "monitor" : slot.aboutDrive ? "download-simple" : slot.noticeClass === Shell.WarningNotice ? "warning" : "warning-circle"
+                        color: slot.kind === Shell.Updated ? Tokens.success : slot.noticeClass === Shell.FailureNotice ? Tokens.danger : slot.noticeClass === Shell.WarningNotice ? Tokens.warning : Tokens.textPrimary
                     }
 
                     UiText {

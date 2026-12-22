@@ -18,6 +18,7 @@ Item {
 
     readonly property bool inSections: shell.settingsPlace === Shell.AtSections
     readonly property bool inRows: shell.settingsPlace === Shell.AtRows
+    readonly property bool onUpdatePage: shell.settingsPlace === Shell.AtUpdate
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
     readonly property real contentX: divider.x + metrics.space5
@@ -26,7 +27,7 @@ Item {
             button: HintBar.Back,
             label: qsTr("Back")
         };
-        if (inSections || opensPage(focusedRow))
+        if (inSections || opensPage(focusedRow) || onUpdatePage && shell.updateRow !== Shell.NoUpdateRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -88,6 +89,8 @@ Item {
             return qsTr("Vibration");
         case Shell.ReducedMotionRow:
             return qsTr("Reduced motion");
+        case Shell.SystemUpdateRow:
+            return qsTr("System update");
         case Shell.AboutRow:
             return qsTr("About");
         case Shell.FactoryResetRow:
@@ -113,6 +116,8 @@ Item {
             return qsTr("Lets games make controllers vibrate.");
         case Shell.ReducedMotionRow:
             return qsTr("Replaces slides with short fades.");
+        case Shell.SystemUpdateRow:
+            return qsTr("Update from a USB drive.");
         case Shell.FactoryResetRow:
             return qsTr("Deletes games, saves and settings.");
         default:
@@ -129,7 +134,7 @@ Item {
             return qsTr("Screens");
         case Shell.ReducedMotionRow:
             return qsTr("Accessibility");
-        case Shell.AboutRow:
+        case Shell.SystemUpdateRow:
             return qsTr("Software");
         case Shell.FactoryResetRow:
             return qsTr("Reset");
@@ -171,7 +176,7 @@ Item {
     }
 
     function opensPage(row) {
-        return row === Shell.AboutRow || row === Shell.FactoryResetRow;
+        return [Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
     }
 
     Column {
@@ -305,6 +310,18 @@ Item {
                 visible: root.showsFocus
                 text: root.description(root.focusedRow)
             }
+        }
+
+        UpdatePage {
+            y: root.metrics.contentTop
+            width: parent.width
+            shell: root.shell
+            metrics: root.metrics
+            showsFocus: root.showsFocus && root.onUpdatePage
+            opacity: root.onUpdatePage ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
         }
 
         AboutPage {
