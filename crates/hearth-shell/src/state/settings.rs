@@ -68,6 +68,7 @@ pub enum SettingsRow {
     TimeFormat,
     ReducedMotion,
     About,
+    FactoryReset,
 }
 
 /// What the buttons do on a row.
@@ -91,10 +92,12 @@ pub enum Page {
     /// The date and the time, edited there.
     DateAndTime,
     About,
+    /// The stage of the factory reset, on its safe choice.
+    FactoryReset,
 }
 
 impl SettingsRow {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::InterfaceSize,
         Self::ScreenOff,
         Self::SleepAfter,
@@ -110,6 +113,7 @@ impl SettingsRow {
         Self::TimeFormat,
         Self::ReducedMotion,
         Self::About,
+        Self::FactoryReset,
     ];
 
     fn section(self) -> Section {
@@ -125,7 +129,7 @@ impl SettingsRow {
             Self::Language | Self::TimeZone | Self::DateAndTime | Self::TimeFormat => {
                 Section::Region
             }
-            Self::ReducedMotion | Self::About => Section::System,
+            Self::ReducedMotion | Self::About | Self::FactoryReset => Section::System,
         }
     }
 
@@ -144,6 +148,7 @@ impl SettingsRow {
             Self::TimeZone => RowKind::TimeZones,
             Self::DateAndTime => RowKind::Page(Page::DateAndTime),
             Self::About => RowKind::Page(Page::About),
+            Self::FactoryReset => RowKind::Page(Page::FactoryReset),
         }
     }
 }
@@ -180,7 +185,8 @@ impl Preferences {
             | SettingsRow::TimeZone
             | SettingsRow::DateAndTime
             | SettingsRow::TimeFormat
-            | SettingsRow::About => {}
+            | SettingsRow::About
+            | SettingsRow::FactoryReset => {}
         }
     }
 }
@@ -202,7 +208,23 @@ pub enum Place {
     Language(Language),
     /// On the page of the date and the time, on one of them.
     DateAndTime(Edited),
+    /// On the page, which takes no focus.
     About,
+    /// On the stage, in place of the whole screen, which explains the reset.
+    FactoryReset(ResetButton),
+}
+
+/// The buttons of the factory reset's stage, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResetButton {
+    /// The safe choice, focused when the stage opens.
+    Back,
+    /// Asks to confirm.
+    Erase,
+}
+
+impl ResetButton {
+    pub(super) const ALL: [Self; 2] = [Self::Back, Self::Erase];
 }
 
 /// The Settings screen, from its opening until it is left.
@@ -229,6 +251,7 @@ impl SettingsScreen {
             Page::Language => Place::Language(language),
             Page::DateAndTime => Place::DateAndTime(CLOCK_ROWS[0]),
             Page::About => Place::About,
+            Page::FactoryReset => Place::FactoryReset(ResetButton::Back),
         };
     }
 
@@ -244,6 +267,9 @@ impl SettingsScreen {
             }
             Place::DateAndTime(row) => {
                 step_in(&CLOCK_ROWS, Some(row), direction).map(Place::DateAndTime)
+            }
+            Place::FactoryReset(button) => {
+                step_in(&ResetButton::ALL, Some(button), direction).map(Place::FactoryReset)
             }
             Place::Sections | Place::Rows | Place::About => None,
         };
