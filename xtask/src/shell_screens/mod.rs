@@ -85,6 +85,9 @@ pub(crate) const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
 /// in front (ADR 0023): every gamepad event reaches the shell.
 pub(crate) const SHELL_MODE: u32 = 3;
+/// The shell ignores A this soon after an event changed what it does, as the
+/// end of an import (`ACCEPT_SWALLOW_MS`).
+const ACCEPT_SWALLOW: Duration = Duration::from_millis(500);
 /// Time between a press and its release.
 pub(crate) const PRESS: Duration = Duration::from_millis(60);
 
@@ -805,6 +808,7 @@ impl Session<'_> {
             press(plumber, "ui_accept")?;
             capture("import-copy", MOVING, &step(1), "the copy")?;
             capture("import-done", STILL, &step(2), "the end of the import")?;
+            thread::sleep(ACCEPT_SWALLOW);
             udisks.unplug("sda")?;
             press(plumber, "ui_accept")?;
             capture(
