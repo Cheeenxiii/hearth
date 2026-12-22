@@ -611,6 +611,11 @@
         <extracomment>The picture that stands for a player.</extracomment>
         <translation>Image</translation>
     </message>
+    <message>
+        <source>Name</source>
+        <extracomment>What a player is called.</extracomment>
+        <translation>Nom</translation>
+    </message>
 </context>
 <context>
     <name>ProfileTiles</name>

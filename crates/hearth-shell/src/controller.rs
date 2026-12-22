@@ -599,6 +599,10 @@ impl ShellController {
         self.handle_now(Input::AvatarColumns(columns));
     }
 
+    pub(crate) fn set_default_name(self: Pin<&mut Self>, wording: &QString) {
+        self.handle_now(Input::DefaultName(wording.to_string()));
+    }
+
     pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
         if let Some(action) = input::from_action(action) {
             self.press(action, pressed, time);
@@ -1582,6 +1586,7 @@ impl ProfilesView {
             rows: rows
                 .into_iter()
                 .map(|row| match row {
+                    ProfileRow::Name => ffi::ProfileRow::ProfileNameRow,
                     ProfileRow::Picture => ffi::ProfileRow::ProfilePictureRow,
                     ProfileRow::Remove => ffi::ProfileRow::RemoveProfileRow,
                 })
@@ -1593,7 +1598,7 @@ impl ProfilesView {
                     .focused()
                     .map(|profile| profile.avatar.clone())
                     .unwrap_or_default(),
-                _ => String::new(),
+                _ => profiles.adding().unwrap_or_default().to_owned(),
             },
             who_plays_focus: optional_index(shell.who_plays().map(|(_, profile)| profile)),
             who_plays_marked: index(profiles.next_index()),
@@ -2434,12 +2439,13 @@ mod tests {
 
         press(&mut shell, Action::Action);
         press(&mut shell, Action::Down);
+        press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
         let page = as_shown(&shell, &row);
         assert!(page.profiles.place == ffi::ProfilesPlace::AtProfilePage);
         assert!(page.home_dialog == ffi::Dialog::RemoveProfileDialog);
         assert_eq!(page.profiles.chosen.number, 2);
-        assert_eq!((page.profiles.rows.len(), page.profiles.row_focus), (2, 1));
+        assert_eq!((page.profiles.rows.len(), page.profiles.row_focus), (3, 2));
 
         press(&mut shell, Action::Back);
         press(&mut shell, Action::Up);
@@ -2462,7 +2468,7 @@ mod tests {
         assert_eq!(removed.profiles.listed.len(), 2);
         assert_eq!(removed.profiles.focus, 1);
         assert_eq!(removed.profiles.chosen.number, 2);
-        assert_eq!(removed.profiles.row_focus, 1);
+        assert_eq!(removed.profiles.row_focus, 2);
 
         press(&mut shell, Action::Accept);
         shell.handle(2_000, Input::Tick);

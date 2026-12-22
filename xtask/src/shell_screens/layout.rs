@@ -156,6 +156,10 @@ const AVATAR_GAP: f64 = 32.0;
 const TAB_BAR_TOP: f64 = 122.0;
 const TAB_PADDING_Y: f64 = 8.0;
 const TABBED_CONTENT_TOP: f64 = 224.0;
+/// `keyboardMaxHeight`, `textFieldWidth` and `textFieldZone`: text entry.
+const KEYBOARD_MAX_HEIGHT: f64 = 520.0;
+const TEXT_FIELD_WIDTH: f64 = 960.0;
+const TEXT_FIELD_ZONE: f64 = 220.0;
 
 /// The stand-in controllers, each a player dot at the bottom left.
 const CONTROLLERS: usize = 2;
@@ -930,6 +934,23 @@ impl Home {
             .all(|(away, inside)| {
                 frame.is(self.width / 2.0 + away, middle, BG_ELEVATED) == Some(inside)
             })
+    }
+
+    /// Text entry: the field alone in the middle of its line, with the
+    /// keyboard as wide as the margins allow under it.
+    pub fn shows_text_entry(&self, frame: &Frame) -> bool {
+        let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
+        let top = self.px(CONTENT_TOP);
+        let keyboard = self
+            .px(KEYBOARD_MAX_HEIGHT)
+            .min(bottom - top - self.px(TEXT_FIELD_ZONE));
+        let field = (top + bottom - keyboard) / 2.0;
+        let half = self.px(TEXT_FIELD_WIDTH / 2.0);
+        let middle = self.width / 2.0;
+        let key = bottom - keyboard / 10.0;
+        frame.is(middle - half + self.px(ROW_PADDING / 2.0), field, BG_RAISED) == Some(true)
+            && frame.is_background(self.px(MARGIN_X) + INSET, field) == Some(true)
+            && frame.is_background(middle, key) == Some(false)
     }
 
     /// The page of a profile, its first row focused: the row's frame, and the

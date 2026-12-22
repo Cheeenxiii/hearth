@@ -114,6 +114,7 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum ProfileRow {
+        ProfileNameRow,
         ProfilePictureRow,
         RemoveProfileRow,
     }
@@ -641,7 +642,8 @@ pub mod ffi {
         fn avatar_tab(self: &ShellController) -> i32;
         /// The focused picture: a place in the pictures of `avatarTab`.
         fn avatar_focus(self: &ShellController) -> i32;
-        /// The name of the picture that has the mark; empty for none.
+        /// The name of the picture that has the mark, the one the profile has or
+        /// the one chosen for a new profile; empty for none.
         fn avatar_marked(self: &ShellController) -> QString;
         /// The profile focused in "Who's playing?", kept under the switch dialog
         /// and the HOME menu; -1 while it is closed.
@@ -876,6 +878,10 @@ pub mod ffi {
         /// The number of columns the view lays out in the grid of pictures.
         #[qinvokable]
         fn set_avatar_columns(self: Pin<&mut ShellController>, columns: i32);
+        /// How the view words the name of a player who chose none, `%1` its
+        /// number.
+        #[qinvokable]
+        fn set_default_name(self: Pin<&mut ShellController>, wording: &QString);
         /// The index of the game at a library row; -1 without one.
         #[qinvokable]
         fn game_at_row(self: &ShellController, row: i32) -> i32;

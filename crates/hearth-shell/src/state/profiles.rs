@@ -11,12 +11,13 @@ use std::collections::{BTreeSet, HashMap};
 
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_games::{GameId, ProfileId};
-use hearth_library::{MAX_PROFILES, Play, Profile};
+use hearth_library::{MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, ProfileName};
 
 use super::home::step_in_grid;
+use super::text_entry::{self, Charset, Kind, Limit};
 use super::{
     Accepts, Act, AfterStop, Confirm, Dialog, Direction, Effect, MenuOver, NoticeKind,
-    SPINNER_AFTER_MS, SPINNER_MINIMUM_MS, Screen, Shell, Subject, step_in,
+    SPINNER_AFTER_MS, SPINNER_MINIMUM_MS, Screen, Shell, Subject, TextSubject, step_in,
 };
 use crate::profiles::{Player, Report, Request};
 
@@ -36,6 +37,7 @@ pub enum ProfilesPlace {
 /// A row of a profile's page, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProfileRow {
+    Name,
     Picture,
     Remove,
 }
@@ -100,8 +102,11 @@ pub struct Profiles {
     changing: bool,
     /// The profiles that the library is removing: they show no more.
     removing: BTreeSet<ProfileId>,
-    /// How many profiles the library is adding.
-    adding: usize,
+    /// The picture of the profile that the library is adding.
+    adding: Option<&'static str>,
+    /// How the view words the name of a player who chose none, `%1` its
+    /// number.
+    default_name: String,
     /// The history of the current profile, while home keeps still for a
     /// launch.
     next_history: Option<HashMap<GameId, Play>>,
@@ -126,11 +131,12 @@ impl Profiles {
             spinner: None,
             changing: false,
             removing: BTreeSet::new(),
-            adding: 0,
+            adding: None,
+            default_name: String::new(),
             next_history: None,
             place: ProfilesPlace::Profiles,
             tile: Tile::Profile(current),
-            row: ProfileRow::Picture,
+            row: ProfileRow::Name,
             collection: 0,
             picture: 0,
             picture_columns: 1,
@@ -201,6 +207,23 @@ impl Profiles {
     /// The profile whose tile is focused, or whose page shows.
     pub fn focused(&self) -> Option<&Profile> {
         self.listed().nth(self.focus())
+    }
+
+    pub(super) fn set_default_name(&mut self, wording: String) {
+        self.default_name = wording;
+    }
+
+    /// The name that the view shows for the focused profile.
+    pub(super) fn focused_name(&self) -> Option<String> {
+        self.focused().map(|profile| match &profile.name {
+            ProfileName::Default(number) => self.default_name.replace("%1", &number.to_string()),
+            ProfileName::Chosen(name) => name.clone(),
+        })
+    }
+
+    /// The picture of the profile that the library is adding.
+    pub fn adding(&self) -> Option<&'static str> {
+        self.adding
     }
 
     /// The tab of the pictures that shows, by its place in [`COLLECTIONS`].
@@ -382,7 +405,7 @@ impl Shell {
         let focused = self.profiles.focused().map(|profile| profile.id);
         let in_game =
             focused == Some(self.profiles.current()) && (self.session.is_some() || self.recovering);
-        let mut rows = vec![ProfileRow::Picture];
+        let mut rows = vec![ProfileRow::Name, ProfileRow::Picture];
         if self.profiles.several() && !in_game {
             rows.push(ProfileRow::Remove);
         }
@@ -395,7 +418,7 @@ impl Shell {
         if self.profile_rows().contains(&row) {
             row
         } else {
-            ProfileRow::Picture
+            ProfileRow::Name
         }
     }
 
@@ -493,7 +516,7 @@ impl Shell {
             }
             (Act::Back, ProfilesPlace::Picture) => self.profiles.place = ProfilesPlace::Page,
             (Act::Edit, ProfilesPlace::Profiles) if self.profiles.focused().is_some() => {
-                self.profiles.row = ProfileRow::Picture;
+                self.profiles.row = ProfileRow::Name;
                 self.profiles.place = ProfilesPlace::Page;
             }
             (Act::Edit, _) => {}
@@ -559,11 +582,14 @@ impl Shell {
             }
             ProfilesAccept::Add => {
                 // The library may be adding the last one already.
-                if self.profiles.listed().count() + self.profiles.adding >= MAX_PROFILES {
+                if self.profiles.listed().count() + self.profiles.adding.iter().count()
+                    >= MAX_PROFILES
+                {
                     return self.boundary(None, false);
                 }
                 self.profiles.open_pictures(ProfilesPlace::New);
             }
+            ProfilesAccept::Row(ProfileRow::Name) => self.ask_name(),
             ProfilesAccept::Row(ProfileRow::Picture) => {
                 self.profiles.open_pictures(ProfilesPlace::Picture);
             }
@@ -579,11 +605,13 @@ impl Shell {
     }
 
     /// The picture is that of a new profile, or of the one whose page shows
-    /// again.
+    /// again. The pictures stay until the library has added the new one.
     fn choose_picture(&mut self, avatar: &'static str) -> Vec<Effect> {
         let request = if self.profiles.place == ProfilesPlace::New {
-            self.profiles.place = ProfilesPlace::Profiles;
-            self.profiles.adding += 1;
+            if self.profiles.adding.is_some() {
+                return self.boundary(None, false);
+            }
+            self.profiles.adding = Some(avatar);
             Request::Add { avatar }
         } else {
             self.profiles.place = ProfilesPlace::Page;
@@ -593,6 +621,31 @@ impl Shell {
             Request::SetAvatar { profile, avatar }
         };
         vec![Effect::Profile(request)]
+    }
+
+    /// Asks for the name of the focused profile, from the one that shows.
+    fn ask_name(&mut self) {
+        let request = text_entry::Request {
+            text: self.profiles.focused_name().unwrap_or_default(),
+            kind: Kind::Name,
+            min_chars: 1,
+            max: Limit::Chars(MAX_PROFILE_NAME),
+            charset: Charset::Any,
+        };
+        self.ask_text(TextSubject::Name, request, Self::name_profile);
+    }
+
+    /// Text entry gave back a name for the focused profile. The name that
+    /// shows stays as it is: a default one goes on following the language.
+    fn name_profile(&mut self, name: Option<String>) -> Vec<Effect> {
+        let Some(name) = name.filter(|name| Some(name) != self.profiles.focused_name().as_ref())
+        else {
+            return Vec::new();
+        };
+        let Some(profile) = self.profiles.focused().map(|profile| profile.id) else {
+            return Vec::new();
+        };
+        vec![Effect::Profile(Request::Rename { profile, name })]
     }
 
     /// The player confirmed that the open game closes for `profile` to become
@@ -644,12 +697,26 @@ impl Shell {
     pub(super) fn profile_reported(&mut self, report: Report) -> Vec<Effect> {
         match report {
             Report::Added(profile) => {
-                self.profiles.adding = self.profiles.adding.saturating_sub(1);
-                if self.profiles.tile == Tile::Add && self.profiles.place == ProfilesPlace::Profiles
-                {
-                    self.profiles.tile = Tile::Profile(profile.id);
-                }
+                self.profiles.adding = None;
+                let added = Tile::Profile(profile.id);
                 self.profiles.list.push(profile);
+                if self.profiles_open() && self.profiles.place == ProfilesPlace::New {
+                    self.profiles.place = ProfilesPlace::Profiles;
+                    self.profiles.tile = added;
+                    self.ask_name();
+                } else if self.profiles.tile == Tile::Add
+                    && self.profiles.place == ProfilesPlace::Profiles
+                {
+                    self.profiles.tile = added;
+                }
+                Vec::new()
+            }
+            Report::Renamed { profile, name } => {
+                for listed in &mut self.profiles.list {
+                    if listed.id == profile {
+                        listed.name = ProfileName::Chosen(name.clone());
+                    }
+                }
                 Vec::new()
             }
             Report::AvatarSet { profile, avatar } => {
@@ -711,10 +778,10 @@ impl Shell {
         let profiles = &mut self.profiles;
         let kind = match request {
             Request::Add { .. } => {
-                profiles.adding = profiles.adding.saturating_sub(1);
+                profiles.adding = None;
                 NoticeKind::ProfileNotAdded
             }
-            Request::SetAvatar { .. } => NoticeKind::ProfileNotChanged,
+            Request::SetAvatar { .. } | Request::Rename { .. } => NoticeKind::ProfileNotChanged,
             Request::Remove(profile) => {
                 profiles.removing.remove(&profile);
                 NoticeKind::ProfileNotRemoved

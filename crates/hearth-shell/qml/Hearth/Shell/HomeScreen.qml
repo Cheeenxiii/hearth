@@ -118,7 +118,7 @@ Rectangle {
         active: root.takesFocus && root.shell.profilesOpen
         showsFocus: root.showsFocus
         opacity: root.shell.profilesOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {

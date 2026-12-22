@@ -67,6 +67,7 @@ impl Console {
             lights: Vec::new(),
         };
         console.input(Input::LibraryColumns(COLUMNS));
+        console.input(Input::DefaultName("Player %1".into()));
         console.input(Input::Foreground(None));
         console.input(Input::Recovered(None));
         console.input(Input::SleepAvailable(true));
@@ -4379,9 +4380,16 @@ impl Console {
         assert_eq!(self.shell.profiles().place(), ProfilesPlace::Page);
     }
 
+    /// Opens the pictures from the page of a profile.
+    fn open_pictures(&mut self) {
+        self.press(Action::Down);
+        assert_eq!(self.press(Action::Accept), []);
+        assert_eq!(self.shell.profiles().place(), ProfilesPlace::Picture);
+    }
+
     /// Removes the profile whose page shows.
     fn remove(&mut self) -> Vec<Effect> {
-        self.press(Action::Down);
+        self.presses(Action::Down, 2);
         assert_eq!(self.shell.profile_row(), ProfileRow::Remove);
         self.press(Action::Accept);
         self.confirm()
@@ -4998,23 +5006,135 @@ fn a_new_profile_takes_the_focus_of_the_tile_that_adds_it() -> TestResult {
         console.press(Action::Accept),
         [Effect::Profile(ProfileRequest::Add { avatar })]
     );
-    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Profiles);
+    assert_eq!(console.shell.profiles().adding(), Some(avatar));
+    assert_eq!(console.press(Action::Accept), [Effect::Boundary(None)]);
     console.profiles(ProfileReport::Added(profile(1)));
     assert_eq!(console.listed(), [profile(0).id, profile(1).id]);
-    assert_eq!(console.shell.profiles().focus(), 1);
     assert_eq!(console.current(), 0, "not the current one");
-    console.settle();
 
-    console.press(Action::Right);
+    assert_eq!(console.text().as_deref(), Some("Player 2"));
+    assert_eq!(console.press(Action::Accept), [], "a press come too late");
+    assert_eq!(console.text().as_deref(), Some("Player 2"));
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(console.text(), None);
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Profiles);
+    assert_eq!(console.shell.profiles().focus(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_profile_added_once_the_player_has_left_the_pictures_asks_for_no_name() -> TestResult {
+    let mut console = Console::with_profiles(3, 1)?;
+    console.open_profiles();
+    console.choose_after(1);
     console.press(Action::Accept);
+    console.press(Action::Back);
+    console.profiles(ProfileReport::Added(profile(1)));
+    assert_eq!(console.text(), None);
+    assert_eq!(console.shell.profiles().focus(), 1);
+
+    console.choose_after(1);
     console.press(Action::Accept);
+    console.press(Action::Back);
     console.press(Action::Left);
     console.profiles(ProfileReport::Added(profile(2)));
+    assert_eq!(console.shell.profiles().focus(), 1, "where the player went");
+
+    console.presses(Action::Right, 2);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), home());
+    console.profiles(ProfileReport::Added(profile(3)));
+    assert_eq!(console.text(), None);
+    Ok(())
+}
+
+#[test]
+fn a_profile_that_could_not_be_added_leaves_its_picture_to_choose_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.choose_after(1);
+    let avatar = COLLECTIONS[0].pictures[0];
+    let add = ProfileRequest::Add { avatar };
+    let asks = [Effect::Profile(add.clone())];
+    assert_eq!(console.press(Action::Accept), asks);
+    console.profiles(ProfileReport::Failed(add));
+    assert_eq!(console.profile_notices(), [NoticeKind::ProfileNotAdded]);
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::New);
+    assert_eq!(console.press(Action::Accept), asks);
+    Ok(())
+}
+
+#[test]
+fn the_name_row_renames_the_profile_whose_page_shows() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.open_profiles();
+    console.open_page_after(1);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.text().as_deref(), Some("Player 2"));
+    console.presses(Action::Context, 9);
     assert_eq!(
-        console.shell.profiles().focus(),
-        1,
-        "the player moved it meanwhile"
+        console.press(Action::Option),
+        [Effect::Boundary(None)],
+        "no name is empty"
     );
+    console.press(Action::Action);
+    assert_eq!(
+        console.press(Action::Option),
+        [Effect::Boundary(None)],
+        "nor made of spaces"
+    );
+    for c in "Zoë ".chars() {
+        console.typing(text_entry::Input::Typed(c));
+    }
+    let (profile, name) = (profile(1).id, "Zoë".to_owned());
+    assert_eq!(
+        console.press(Action::Option),
+        [Effect::Profile(ProfileRequest::Rename {
+            profile,
+            name: name.clone()
+        })]
+    );
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Page);
+    assert_eq!(console.shell.profile_row(), ProfileRow::Name);
+    console.profiles(ProfileReport::Renamed { profile, name });
+
+    console.press(Action::Accept);
+    assert_eq!(console.text().as_deref(), Some("Zoë"));
+    assert_eq!(console.press(Action::Option), [], "the same name");
+    Ok(())
+}
+
+#[test]
+fn a_default_name_left_as_it_is_goes_on_following_the_language() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.open_page_after(0);
+    for (wording, shown) in [("Player %1", "Player 1"), ("Joueur %1", "Joueur 1")] {
+        console.input(Input::DefaultName(wording.into()));
+        console.press(Action::Accept);
+        assert_eq!(console.text().as_deref(), Some(shown));
+        assert_eq!(console.press(Action::Option), []);
+    }
+    Ok(())
+}
+
+#[test]
+fn leaving_the_name_of_a_profile_from_the_home_menu_keeps_the_one_it_has() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.open_page_after(0);
+    console.press(Action::Accept);
+    console.typing(text_entry::Input::Typed('x'));
+    console.press(Action::Guide);
+    console.press(Action::Back);
+    assert_eq!(console.text().as_deref(), Some("Player 1x"));
+    console.press(Action::Guide);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Home));
+    assert_eq!(console.press(Action::Accept), [Effect::UnmapMenu]);
+    assert_eq!((console.screen(), console.text()), (&home(), None));
     Ok(())
 }
 
@@ -5033,6 +5153,7 @@ fn a_console_has_eight_profiles_at_most() -> TestResult {
     console.profiles(ProfileReport::Added(profile(MAX_PROFILES - 1)));
     assert!(!console.shell.profiles().add_tile());
     assert_eq!(console.shell.profiles().focus(), MAX_PROFILES - 1);
+    console.press(Action::Back);
     assert_eq!(
         console.press(Action::Right),
         [Effect::Boundary(Some(Direction::Right))]
@@ -5060,9 +5181,11 @@ fn a_picture_opens_on_the_one_in_effect_and_changes_it() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_profiles();
     console.open_page_after(0);
-    assert_eq!(console.shell.profile_rows(), [ProfileRow::Picture]);
-    console.press(Action::Accept);
-    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Picture);
+    assert_eq!(
+        console.shell.profile_rows(),
+        [ProfileRow::Name, ProfileRow::Picture]
+    );
+    console.open_pictures();
     assert_eq!(console.shell.profiles().picture(), 0, "none chosen yet");
     console.input(Input::AvatarColumns(0));
     console.press(Action::Down);
@@ -5097,7 +5220,7 @@ fn l1_and_r1_change_the_tab_of_the_pictures() -> TestResult {
     console.open_profiles();
     assert_eq!(console.press(Action::R1), [], "no tab there");
     console.open_page_after(0);
-    console.press(Action::Accept);
+    console.open_pictures();
     console.input(Input::AvatarColumns(10));
     assert_eq!(shown(&console), (0, 0));
     assert_eq!(
@@ -5126,7 +5249,7 @@ fn a_held_direction_stops_with_the_tab() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_profiles();
     console.open_page_after(0);
-    console.press(Action::Accept);
+    console.open_pictures();
     console.input(Input::AvatarColumns(10));
     console.input(Input::Pressed(Action::Right));
     assert_eq!(console.shell.profiles().picture(), 1);
@@ -5151,7 +5274,7 @@ fn the_pictures_open_on_the_tab_of_the_one_in_effect() -> TestResult {
         });
         console.open_profiles();
         console.open_page_after(0);
-        console.press(Action::Accept);
+        console.open_pictures();
         let profiles = console.shell.profiles();
         assert_eq!(
             (profiles.collection(), profiles.picture()),
@@ -5177,13 +5300,16 @@ fn the_pictures_open_on_the_tab_of_the_one_in_effect() -> TestResult {
 fn a_profile_whose_game_is_not_over_cannot_be_removed() -> TestResult {
     let mut console = Console::with_a_game_suspended()?;
     console.open_profiles();
-    let both = [ProfileRow::Picture, ProfileRow::Remove];
+    let both = [ProfileRow::Name, ProfileRow::Picture, ProfileRow::Remove];
     console.open_page_after(1);
     assert_eq!(console.shell.profile_rows(), both);
     console.press(Action::Back);
     console.press(Action::Left);
     console.open_page_after(0);
-    assert_eq!(console.shell.profile_rows(), [ProfileRow::Picture]);
+    assert_eq!(
+        console.shell.profile_rows(),
+        [ProfileRow::Name, ProfileRow::Picture]
+    );
     console.exit(Exit::Normal, UNIT);
     assert_eq!(console.shell.profile_rows(), both);
     Ok(())
@@ -5194,7 +5320,7 @@ fn a_profile_removed_goes_at_once_and_its_neighbour_takes_the_focus() -> TestRes
     let mut console = Console::with_profiles(3, 3)?;
     console.open_profiles();
     console.open_page_after(1);
-    console.press(Action::Down);
+    console.presses(Action::Down, 2);
     console.press(Action::Accept);
     let asks = Dialog::new(Confirm::RemoveProfile);
     assert_eq!(*console.screen(), Screen::Profiles { dialog: Some(asks) });
@@ -5225,7 +5351,7 @@ fn a_profile_removed_goes_at_once_and_its_neighbour_takes_the_focus() -> TestRes
     console.open_page_after(0);
     assert_eq!(
         console.shell.profile_rows(),
-        [ProfileRow::Picture],
+        [ProfileRow::Name, ProfileRow::Picture],
         "the last profile stays"
     );
     Ok(())
@@ -5274,6 +5400,13 @@ fn what_the_library_could_not_do_shows_a_notice_and_changes_nothing() -> TestRes
             ProfileRequest::SetAvatar {
                 profile: profile(0).id,
                 avatar,
+            },
+            NoticeKind::ProfileNotChanged,
+        ),
+        (
+            ProfileRequest::Rename {
+                profile: profile(0).id,
+                name: "Ada".into(),
             },
             NoticeKind::ProfileNotChanged,
         ),

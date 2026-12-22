@@ -220,7 +220,8 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | Any other place but a launch | the change of profile takes effect | the same place; Home takes its fresh focus, except under Who's playing, Game options and what opens from them, where focus stays on the game; the panel and the details show the new profile's play time and last play | swallow an A within 500 ms when it changes what A does |
 | Confirm (switch profile) | Cancel or B | Profiles, the profile focused | |
 | Profiles | Y on a profile | Profile page | |
-| Profiles | A on "Add a profile", then on a picture | Profiles, the new profile focused | create the profile |
+| Profiles | A on "Add a profile", then on a picture | Text entry on the new profile's name | create the profile |
+| Text entry on a profile's name | Done, or B | Profiles after adding, its page otherwise; the same element focused | Done stores the name |
 | Remove profile | Remove | Profiles, stable focus among the profiles | delete the profile, its saves and its history |
 | Profiles | B | Home Recent, the profile button focused | |
 | Confirm (switch) | Close and play | Launching | stop suspended game; once it has ended, make the profile chosen in Who's playing current, then start |

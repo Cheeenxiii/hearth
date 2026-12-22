@@ -130,7 +130,7 @@ The same holds for a controller's press. `cargo xtask text-entry` types by touch
 | 1920x1080 | 27.9 ms | 48.7 ms | 25.9 ms | 46.7 ms |
 | 2560x1080 | 30.0 ms | 53.7 ms | 39.9 ms | 62.7 ms |
 
-Two choices serve it. The keyboard draws its three faces (small letters, capitals, symbols) once for a kind of text, when text entry opens, and only shows another when Shift or Symbols is pressed: laying out the characters again took 40 ms. A change of arrangement replaces only the characters that move. The screens of Home, Settings and the options panel are not drawn while text entry covers them.
+Two choices serve it. The keyboard draws its three faces (small letters, capitals, symbols) once for a kind of text, when text entry opens, and only shows another when Shift or Symbols is pressed: laying out the characters again took 40 ms. A change of arrangement replaces only the characters that move. The screens of Home, Profiles, Settings and the options panel are not drawn while text entry covers them.
 
 What a real touch panel, controller and display add is [unproven](../../ARCHITECTURE.md#unproven-until-real-hardware).
 

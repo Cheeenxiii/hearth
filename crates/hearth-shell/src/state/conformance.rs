@@ -37,6 +37,7 @@ use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, MAX_PROFILES, STORAGE_RESERVE,
 };
 
+use super::text_entry::{Key, Placed};
 use super::*;
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
@@ -51,7 +52,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 35] = [
+const IMPLEMENTED: [&str; 36] = [
     ABOUT,
     ADD_PROFILE,
     "Asleep",
@@ -86,6 +87,7 @@ const IMPLEMENTED: [&str; 35] = [
     SETTINGS,
     SHUTTING_DOWN,
     STOP_IMPORTING,
+    TEXT_ENTRY,
     WHO_PLAYS,
 ];
 /// Elements of the implemented nodes that the shell does not show yet: a
@@ -697,6 +699,7 @@ const PROFILE_PICTURE: &str = "Profile picture";
 const ADD_PROFILE: &str = "Add a profile";
 const REMOVE_PROFILE: &str = "Remove profile";
 const CONFIRM_SWITCH_PROFILE: &str = "Confirm (switch profile)";
+const TEXT_ENTRY: &str = "Text entry";
 const WHO_PLAYS: &str = "Who's playing";
 
 type Error = Box<dyn std::error::Error>;
@@ -1093,6 +1096,9 @@ fn view(shell: &Shell) -> View {
             focus: shell.power_menu().map(row),
         };
     }
+    if let Some((_, entry)) = shell.text_entry().filter(|_| shell.is_typing()) {
+        return text_entry_view(entry);
+    }
     match &shell.screen {
         Screen::ShuttingDown => View {
             node: SHUTTING_DOWN,
@@ -1172,6 +1178,25 @@ fn view(shell: &Shell) -> View {
                 focus: shell.menu_entry().map(entry),
             }
         }
+    }
+}
+
+/// Text entry, whose keys are its elements. The graph names the one the focus
+/// starts on.
+fn text_entry_view(entry: &TextEntry) -> View {
+    let key = |(index, placed): (usize, &Placed)| Element {
+        kind: "key",
+        name: None,
+        class: (placed.key == Key::Char('g')).then_some("G"),
+        inner: false,
+        current: false,
+        id: format!("key:{index}"),
+    };
+    let elements: Vec<_> = entry.keys().iter().enumerate().map(key).collect();
+    View {
+        node: TEXT_ENTRY,
+        focus: entry.focus().and_then(|focus| elements.get(focus).cloned()),
+        elements,
     }
 }
 
@@ -1259,6 +1284,7 @@ fn profiles_view(shell: &Shell) -> View {
             let rows = shell.profile_rows();
             let focus = rows.iter().position(|&row| row == shell.profile_row());
             let elements = rows.into_iter().map(|row| match row {
+                ProfileRow::Name => Element::named("row", "Name"),
                 ProfileRow::Picture => Element::named("row", "Picture"),
                 ProfileRow::Remove => Element::named("row", "Remove profile"),
             });
@@ -1506,6 +1532,8 @@ impl Expect<'_> {
         Ok(match name {
             // The shell has no such phase yet.
             "first-boot" | "installer" => false,
+            // Nor a section for the network.
+            "text-for-network" => false,
             "several-profiles" => self.profiles > 1,
             "profiles-full" => self.profiles == MAX_PROFILES,
             "profile-current" => self.focus.is_some_and(|focus| focus.current),
@@ -2370,8 +2398,7 @@ impl State {
             library,
             home,
             screen,
-            // No screen of the walk asks for text.
-            asked_text: _,
+            asked_text,
             settings_screen,
             import,
             profiles,
@@ -2445,6 +2472,18 @@ impl State {
             (place, picture, self.shell.profile_row()).hash(&mut hasher);
         }
         who_plays.hash(&mut hasher);
+        // Whichever key has the focus and whatever is typed, the text leads to
+        // the same places: it counts by whether it is a name to give, and a
+        // new one.
+        let typed = asked_text.as_ref().map(|asked| {
+            let name = asked.entry.text();
+            (asked.entry.ready(), profiles.focused_name() != Some(name))
+        });
+        typed.hash(&mut hasher);
+        let mut stack = self.stack.clone();
+        for entry in &mut stack {
+            entry.focus.take_if(|_| entry.node == TEXT_ENTRY);
+        }
         let mut screen = *screen;
         if let Screen::Launching {
             spinner: Spinner::Waiting { at },
@@ -2490,13 +2529,7 @@ impl State {
         }
         displays.next_deadline_ms().is_some().hash(&mut hasher);
         displays.memory().hash(&mut hasher);
-        (
-            self.world_key(),
-            &self.stack,
-            self.home_pending,
-            &self.asleep,
-        )
-            .hash(&mut hasher);
+        (self.world_key(), &stack, self.home_pending, &self.asleep).hash(&mut hasher);
         hasher.finish()
     }
 
@@ -2625,6 +2658,7 @@ impl State {
             ProfileRequest::SetAvatar { profile, avatar } => {
                 ProfileReport::AvatarSet { profile, avatar }
             }
+            ProfileRequest::Rename { profile, name } => ProfileReport::Renamed { profile, name },
             ProfileRequest::Remove(removed) => {
                 self.histories.remove(&removed);
                 let oldest = self.shell.profiles().listed().next();
@@ -2832,6 +2866,12 @@ impl State {
             Symbol::B => self.press(Action::Back),
             Symbol::Y => self.press(Action::Action),
             Symbol::Home => self.press(Action::Guide),
+            Symbol::Options if node == TEXT_ENTRY => {
+                self.press(Action::Option);
+                if self.shell.text_entry().is_none() {
+                    return Some(Happening::Event(&["text-entered"]));
+                }
+            }
             Symbol::Options if !self.world.options => return None,
             Symbol::Options => self.press(Action::Option),
             Symbol::L1 => self.press(Action::L1),
@@ -3135,6 +3175,7 @@ fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidG
     // Each tab of the pictures in one row.
     let pictures = COLLECTIONS.map(|collection| collection.pictures.len());
     shell.handle(0, Input::AvatarColumns(pictures.into_iter().sum()));
+    shell.handle(0, Input::DefaultName("Player %1".into()));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
     shell.handle(0, Input::SleepAvailable(plan.can_sleep));
@@ -3322,6 +3363,9 @@ fn step(
         && next.shell.screen != Screen::ShuttingDown
     {
         later.push(Happening::Event(&["profile-changed"]));
+    }
+    if let Some(ProfileChange::Added(_)) = change {
+        later.push(Happening::Event(&["profile-added"]));
     }
     for happening in later {
         let later = Expect {

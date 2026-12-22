@@ -416,12 +416,13 @@ impl<R: Fn(Input)> Supervisor<R> {
 
     async fn change_profiles(&self, request: profiles::Request) {
         let library = Arc::clone(&self.library);
-        let report = blocking::unblock(move || request.carry_out(&library))
-            .await
-            .unwrap_or_else(|error| {
+        let report = blocking::unblock(move || {
+            request.carry_out(&library).unwrap_or_else(|error| {
                 error!(?request, %error, "cannot change the profiles");
                 profiles::Report::Failed(request)
-            });
+            })
+        })
+        .await;
         (self.report)(Input::Profile(report));
     }
 
@@ -678,9 +679,9 @@ mod tests {
         let removed = profiles::Request::Remove(ProfileId::generate());
         for command in [
             Command::TakeInhibitor,
-            Command::Profile(added),
+            Command::Profile(added.clone()),
             Command::Shown,
-            Command::Profile(removed),
+            Command::Profile(removed.clone()),
             Command::Stop,
             Command::ReleaseInhibitor,
         ] {
@@ -695,7 +696,7 @@ mod tests {
                 Command::Profile(first),
                 Command::Shown,
                 Command::Profile(second),
-            ] if (*first, *second) == (added, removed)
+            ] if (&*first, &*second) == (&added, &removed)
         ));
         assert!(matches!(commands.try_recv(), Ok(Command::ReleaseInhibitor)));
 

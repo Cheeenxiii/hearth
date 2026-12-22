@@ -19,11 +19,12 @@ RowFrame {
     // Whether the toggle is on.
     property bool on: false
     property bool opensPage: false
-    readonly property real chevronsWidth: 2 * (metrics.chevronSize + choice.spacing) - metrics.chevronOffset
+    readonly property int chevrons: cycles ? 2 : opensPage ? 1 : 0
+    readonly property real chevronsWidth: chevrons > 0 ? chevrons * (metrics.chevronSize + choice.spacing) - metrics.chevronOffset : 0
     readonly property real toggleRoom: toggles ? metrics.toggleWidth + choice.spacing : 0
     // What the label and the value share, the chevrons counted focused or
     // not, so that focus moves nothing.
-    readonly property real room: width - contentX - metrics.rowPadding - (cycles ? chevronsWidth : 0) - toggleRoom
+    readonly property real room: width - contentX - metrics.rowPadding - chevronsWidth - toggleRoom
     readonly property bool stacked: value !== "" && label.implicitWidth + metrics.rowPadding + Math.min(valueSize.advanceWidth, valueMaxWidth) > room
 
     TextMetrics {

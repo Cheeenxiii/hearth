@@ -192,6 +192,8 @@ pub enum Input {
     LibraryColumns(usize),
     /// The number of columns the view gives the pictures of profiles.
     AvatarColumns(usize),
+    /// How the view words the name of a player who chose none, `%1` its number.
+    DefaultName(String),
     /// The answer to an [`Effect::Profile`].
     Profile(ProfileReport),
     /// `hearth_shell_v1.foreground`; `None` is home.
@@ -534,6 +536,7 @@ enum Asker {
     /// The details page of a game.
     Details,
     Settings,
+    Profiles,
 }
 
 /// The line of text a screen asks for.
@@ -943,7 +946,7 @@ impl Shell {
         &self.screen
     }
 
-    /// Opens text entry over home or Settings, which asks for one text at a
+    /// Opens text entry over home, Settings or Profiles, which asks for one text at a
     /// time; `answer` gets the text, or none when the player cancels or
     /// leaves that screen. The letters stand as the player last chose.
     pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
@@ -978,7 +981,9 @@ impl Shell {
             && self.power_menu.is_none()
             && matches!(
                 self.screen,
-                Screen::Home { dialog: None, .. } | Screen::Settings
+                Screen::Home { dialog: None, .. }
+                    | Screen::Settings
+                    | Screen::Profiles { dialog: None }
             )
     }
 
@@ -1017,10 +1022,14 @@ impl Shell {
                 over: MenuOver::Settings,
                 ..
             } => Some(Asker::Settings),
+            Screen::Profiles { .. }
+            | Screen::HomeMenu {
+                over: MenuOver::Profiles { .. },
+                ..
+            } => Some(Asker::Profiles),
             Screen::Launching { .. }
             | Screen::Playing
             | Screen::Import { .. }
-            | Screen::Profiles { .. }
             | Screen::HomeMenu { .. }
             | Screen::ShuttingDown => None,
         }
@@ -1612,6 +1621,10 @@ impl Shell {
                 self.profiles.set_picture_columns(columns);
                 Vec::new()
             }
+            Input::DefaultName(wording) => {
+                self.profiles.set_default_name(wording);
+                Vec::new()
+            }
             Input::Profile(report) => self.profile_reported(report),
             Input::Foreground(foreground) => self.foreground_changed(foreground),
             Input::GameMapped(instance) => self.game_mapped(instance),
@@ -1882,7 +1895,11 @@ impl Shell {
                 dialog: Some(dialog),
                 ..
             } => Accepts::Button(dialog),
-            Screen::Home { dialog: None, .. } | Screen::Settings if self.asked_text.is_some() => {
+            Screen::Home { dialog: None, .. }
+            | Screen::Settings
+            | Screen::Profiles { dialog: None }
+                if self.asked_text.is_some() =>
+            {
                 Accepts::Nothing
             }
             Screen::Home { dialog: None, .. } if self.who_plays.is_some() => {

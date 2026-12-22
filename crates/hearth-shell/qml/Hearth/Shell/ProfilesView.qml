@@ -16,6 +16,8 @@ Item {
     // Whether the screen has the focus, and its edges answer.
     property bool active: false
 
+    // Text entry starts with it for a player who chose none.
+    readonly property string defaultName: Strings.defaultName
     readonly property bool inPictures: shell.profilesPlace === Shell.AtProfilePicture || shell.profilesPlace === Shell.AtNewProfile
     readonly property string title: {
         if (shell.profilesPlace === Shell.AtProfilePage) {
@@ -55,6 +57,9 @@ Item {
             },
             choose];
     }
+
+    onDefaultNameChanged: shell.setDefaultName(defaultName)
+    Component.onCompleted: shell.setDefaultName(defaultName)
 
     transform: Nudge {
         id: nudge

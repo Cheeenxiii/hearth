@@ -12,6 +12,7 @@ Item {
     required property Metrics metrics
     // Whether the focused row is drawn focused.
     required property bool showsFocus
+    readonly property string name: Strings.profileName(shell.chosenProfile)
 
     Column {
         x: root.metrics.marginX
@@ -25,7 +26,7 @@ Item {
             metrics: root.metrics
             textStyle: UiText.Title
             elide: Text.ElideRight
-            text: Strings.profileName(root.shell.chosenProfile)
+            text: root.name
         }
 
         Column {
@@ -39,18 +40,34 @@ Item {
                 delegate: MenuRow {
                     required property int index
                     required property int modelData
-                    readonly property bool removes: modelData === Shell.RemoveProfileRow
 
                     width: rows.width
                     metrics: root.metrics
                     text: {
-                        if (removes)
+                        switch (modelData) {
+                        case Shell.ProfileNameRow:
+                            //: What a player is called.
+                            return qsTr("Name");
+                        case Shell.ProfilePictureRow:
+                            //: The picture that stands for a player.
+                            return qsTr("Picture");
+                        default:
                             return qsTr("Remove profile");
-                        //: The picture that stands for a player.
-                        return qsTr("Picture");
+                        }
                     }
-                    icon: removes ? "trash" : "user"
-                    opensPage: !removes
+                    icon: {
+                        switch (modelData) {
+                        case Shell.ProfileNameRow:
+                            return "pencil-simple";
+                        case Shell.ProfilePictureRow:
+                            return "user";
+                        default:
+                            return "trash";
+                        }
+                    }
+                    value: modelData === Shell.ProfileNameRow ? root.name : ""
+                    cycles: false
+                    opensPage: modelData !== Shell.RemoveProfileRow
                     focused: root.showsFocus && index === root.shell.profileRowFocus
                 }
             }

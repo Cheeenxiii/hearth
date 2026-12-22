@@ -17,7 +17,7 @@ pub struct Player {
 }
 
 /// `avatar` names a picture of `hearth_design::avatars`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Request {
     Add {
         avatar: &'static str,
@@ -25,6 +25,11 @@ pub enum Request {
     SetAvatar {
         profile: ProfileId,
         avatar: &'static str,
+    },
+    /// `name` is one that the library takes.
+    Rename {
+        profile: ProfileId,
+        name: String,
     },
     /// Never the profile of a game whose unit is alive.
     Remove(ProfileId),
@@ -39,6 +44,10 @@ pub enum Report {
     AvatarSet {
         profile: ProfileId,
         avatar: &'static str,
+    },
+    Renamed {
+        profile: ProfileId,
+        name: String,
     },
     /// `player` is the profile that became current, when the one removed was.
     Removed {
@@ -78,7 +87,7 @@ fn player(library: &Library, profile: ProfileId) -> Result<Player, hearth_librar
 impl Request {
     /// What the report hands over is read first, so that nothing has changed
     /// when it fails.
-    pub fn carry_out(self, library: &Library) -> Result<Report, Error> {
+    pub fn carry_out(&self, library: &Library) -> Result<Report, Error> {
         let known = |profile, found: bool| {
             if found {
                 Ok(())
@@ -86,11 +95,18 @@ impl Request {
                 Err(Error::NoProfile(profile))
             }
         };
-        match self {
+        match *self {
             Self::Add { avatar } => Ok(Report::Added(library.create_profile(avatar)?)),
             Self::SetAvatar { profile, avatar } => {
                 known(profile, library.set_avatar(&profile, avatar)?)?;
                 Ok(Report::AvatarSet { profile, avatar })
+            }
+            Self::Rename { profile, ref name } => {
+                known(profile, library.rename_profile(&profile, name)?)?;
+                Ok(Report::Renamed {
+                    profile,
+                    name: name.clone(),
+                })
             }
             Self::Remove(profile) => {
                 let current = library.current_profile()?.map(|current| current.id);
@@ -120,10 +136,12 @@ pub(crate) mod tests {
     use std::time::{Duration, SystemTime};
 
     use hearth_games::SystemId;
-    use hearth_library::{Interrupt, MAX_PROFILES, ProfileName};
+    use hearth_library::{Interrupt, MAX_PROFILE_NAME, MAX_PROFILES, ProfileName};
 
     use super::*;
-    use crate::state::Profiles;
+    use crate::settings::Settings;
+    use crate::state::text_entry;
+    use crate::state::{Action, Effect, Input, Profiles, Shell};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -236,6 +254,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_library_takes_every_name_that_text_entry_gives_back() -> TestResult {
+        let data = tempfile::tempdir()?;
+        let library = open_at(&data)?;
+        let (listed, player) = open(&library)?;
+        let games = crate::library::tests::library(1)?;
+        let profiles = Profiles::new(listed, player.profile);
+        let mut shell = Shell::new(games, profiles, Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        for action in [Action::Up, Action::Accept, Action::Action] {
+            shell.handle(0, Input::Pressed(action));
+            shell.handle(0, Input::Released(action));
+        }
+        let odd = "\0\t\n\u{7f}\u{85}\u{a0}\u{61c}\u{200b}\u{200e}\u{2003}\u{2028}\u{202e}\u{2066}\u{3000}\u{feff}";
+        for c in odd.chars().chain(['a', 'é', 'ゼ', '😀']) {
+            for typed in [vec![c], vec![c, 'a', c], vec![c; 40]] {
+                shell.handle(0, Input::Pressed(Action::Accept));
+                assert!(shell.is_typing(), "{typed:?}");
+                for c in typed.clone() {
+                    shell.handle(0, Input::Typing(text_entry::Input::Typed(c)));
+                }
+                for effect in shell.handle(0, Input::Typing(text_entry::Input::Done)) {
+                    if let Effect::Profile(request) = effect {
+                        request.carry_out(&library)?;
+                    }
+                }
+                shell.handle(0, Input::Pressed(Action::Back));
+                shell.handle(0, Input::Pressed(Action::Action));
+            }
+        }
+        let last = ProfileName::Chosen("😀".repeat(MAX_PROFILE_NAME));
+        assert_eq!(library.profiles()?[0].name, last);
+        Ok(())
+    }
+
+    #[test]
     fn what_the_library_refuses_changes_nothing() -> TestResult {
         let data = tempfile::tempdir()?;
         let library = open_at(&data)?;
@@ -247,6 +300,14 @@ pub(crate) mod tests {
             Request::SetAvatar {
                 profile: unknown,
                 avatar: "cubes/fox",
+            },
+            Request::Rename {
+                profile: unknown,
+                name: "Ada".into(),
+            },
+            Request::Rename {
+                profile: before.1.profile,
+                name: " ".into(),
             },
         ] {
             assert!(request.carry_out(&library).is_err(), "{request:?}");

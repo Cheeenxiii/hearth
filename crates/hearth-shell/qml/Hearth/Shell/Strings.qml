@@ -9,6 +9,8 @@ QtObject {
     readonly property string muted: qsTr("Muted")
     readonly property string cancel: qsTr("Cancel")
     readonly property string close: qsTr("Close")
+    //: The name of a player who chose none: %1 is a number, from 1.
+    readonly property string defaultName: qsTr("Player %1")
     readonly property string enterName: qsTr("Enter a name")
     //: Beside the button that types: held on a letter, it shows its accented forms.
     readonly property string holdForAccents: qsTr("Hold for accents")
@@ -19,8 +21,7 @@ QtObject {
 
     // The name the player chose for a profile, or the one it has by default.
     function profileName(profile) {
-        //: The name of a player who chose none: %1 is a number, from 1.
-        return profile.number > 0 ? qsTr("Player %1").arg(profile.number) : profile.name;
+        return profile.number > 0 ? defaultName.arg(profile.number) : profile.name;
     }
 
     // Hours and minutes: "12 h 40 min", "1 h 02 min", "47 min".

@@ -7,7 +7,7 @@
 `device-tablet-fill.svg`, `devices-fill.svg`, `download-simple-bold.svg`,
 `eye-fill.svg`, `eye-slash-fill.svg`, `game-controller-fill.svg`,
 `gear-six-fill.svg`, `hard-drive-fill.svg`, `house-fill.svg`, `info-fill.svg`,
-`monitor-fill.svg`, `moon-fill.svg`, `play-fill.svg`, `plus-bold.svg`,
+`monitor-fill.svg`, `moon-fill.svg`, `play-fill.svg`, `pencil-simple-fill.svg`, `plus-bold.svg`,
 `power-bold.svg`, `speaker-high-fill.svg`, `speaker-x-fill.svg`,
 `squares-four-fill.svg`, `sun-fill.svg`, `trash-fill.svg`, `user-fill.svg`,
 `warning-circle-fill.svg`, `warning-fill.svg` and `x-bold.svg`: Phosphor, fill

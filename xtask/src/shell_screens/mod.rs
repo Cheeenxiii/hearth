@@ -226,7 +226,9 @@ impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
     /// system row and Settings, its picture dimmed and off when `left_alone`,
-    /// the profile button and Profiles with the pictures, the recent row scrolled to its end,
+    /// the profile button and Profiles with a name to type and the pictures, one
+    /// of them for a profile added to a console without games, the recent row
+    /// scrolled to its end,
     /// then, past the row's slots, the library and the HOME menu over it, and
     /// from `PLAYED_LIBRARY` "Who's playing?", from a tile and from the options
     /// of a game, and a game played, moved to the display and back, and closed,
@@ -575,8 +577,18 @@ impl Session<'_> {
             &|frame| layout.check_profile_page(frame).is_empty(),
             "the profile's page",
         )?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "profile-name",
+            STILL,
+            &|frame| layout.shows_text_entry(frame),
+            "the name of the profile, to type over",
+        )?;
+        press(plumber, "ui_back")?;
         if profiles > 1 {
-            press(plumber, "ui_down")?;
+            for _ in ["Picture", "Remove profile"] {
+                press(plumber, "ui_down")?;
+            }
             press(plumber, "ui_accept")?;
             capture(
                 "profile-remove",
@@ -614,9 +626,29 @@ impl Session<'_> {
                 "another tab of the pictures",
             )?;
         }
-        for _ in ["the profiles", "home"] {
+        if games == 0 {
+            press(plumber, "ui_accept")?;
+            capture(
+                "profile-added-name",
+                STILL,
+                &|frame| layout.shows_text_entry(frame),
+                "the name of the profile added",
+            )?;
+            press(plumber, "ui_option")?;
+            capture(
+                "profiles-added",
+                STILL,
+                &|frame| {
+                    layout
+                        .check_profiles(frame, profiles + 1, profiles)
+                        .is_empty()
+                },
+                "the profile added, focused",
+            )?;
+        } else {
             press(plumber, "ui_back")?;
         }
+        press(plumber, "ui_back")?;
         press(plumber, "ui_down")?;
         capture(
             "home-from-profiles",
