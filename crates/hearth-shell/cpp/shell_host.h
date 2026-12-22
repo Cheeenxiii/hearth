@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hearth-shell/cpp/home_window.h"
+#include "hearth-shell/home_window.h"
 
 #include <QtCore/QObject>
 #include <QtCore/QStringList>

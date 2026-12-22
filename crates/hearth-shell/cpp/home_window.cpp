@@ -1,4 +1,4 @@
-#include "hearth-shell/cpp/home_window.h"
+#include "hearth-shell/home_window.h"
 
 #include <QtQuick/QQuickItem>
 
