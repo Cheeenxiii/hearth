@@ -61,16 +61,6 @@ Item {
         metrics: root.metrics
         shell: root.shell
         focusIndex: root.shell.buttonsFocus + 1
-        // The buttons stand apart from the layout.
-        places: Array.from({
-            length: root.buttons.length + 1
-        }, (_, i) => {
-            const y = i * metrics.rowHeight + (i > 0 ? metrics.space4 : 0);
-            return {
-                top: y,
-                stop: y
-            };
-        })
 
         MenuRow {
             width: rows.width
@@ -89,6 +79,8 @@ Item {
                 required property int index
                 required property var modelData
 
+                // The buttons stand apart from the layout.
+                gapAbove: index === 0 ? root.metrics.space4 : 0
                 y: rows.places[index + 1]?.top ?? 0
                 width: rows.width
                 metrics: root.metrics
