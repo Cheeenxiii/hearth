@@ -132,7 +132,10 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
     match scenario {
         Scenario::Games => &[GAMES_CHECK_BINARY],
         Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
         Scenario::Boot
@@ -237,6 +240,9 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
             format!("round-trips /run/payload/{PLAY_RECORDING} --count {ROUND_TRIPS}")
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
+        Scenario::InputPlumberKilled => {
+            format!("kill-input-plumber /run/payload/{PLAY_RECORDING}")
+        }
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
     };
     format!(
@@ -628,7 +634,10 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => credentials.extend([
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{LIBRARY_SERVICE}"),
@@ -709,7 +718,10 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Controller => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={LIBRARY_SERVICE} systemd.wants={SAVES_SERVICE} \
