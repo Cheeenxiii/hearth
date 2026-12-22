@@ -27,6 +27,7 @@ png = "0.18"
 wayland-backend = "0.3"
 wayland-scanner = "0.31"
 wayland-server = "0.31"
+yaml_serde = "0.10"
 
 [dependencies.smithay]
 version = "0.7.1"

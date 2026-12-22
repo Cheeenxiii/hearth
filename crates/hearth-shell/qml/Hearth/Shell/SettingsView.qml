@@ -88,6 +88,8 @@ Item {
             return qsTr("Fill the screen");
         case Shell.DisplayModeRow:
             return qsTr("Screen");
+        case Shell.ButtonsInGamesRow:
+            return qsTr("Buttons in games");
         case Shell.VibrationRow:
             return qsTr("Vibration");
         case Shell.ReducedMotionRow:
@@ -115,6 +117,8 @@ Item {
             return qsTr("Stretches the picture to the whole screen.");
         case Shell.DisplayModeRow:
             return qsTr("Chooses which screens are on while an external display is connected.");
+        case Shell.ButtonsInGamesRow:
+            return qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.");
         case Shell.VibrationRow:
             return qsTr("Lets games make controllers vibrate.");
         case Shell.ReducedMotionRow:
@@ -154,6 +158,8 @@ Item {
             return Strings.surround(shell.surround);
         case Shell.DisplayModeRow:
             return Strings.displayMode(shell.screenChoice);
+        case Shell.ButtonsInGamesRow:
+            return Strings.buttonLayout(shell.buttonsInGames);
         default:
             return "";
         }

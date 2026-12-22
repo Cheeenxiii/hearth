@@ -65,6 +65,10 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
+    function buttonLayout(layout) {
+        return layout === Shell.MatchingLabels ? qsTr("Matching labels") : qsTr("Original layout");
+    }
+
     // `name` is the game's title or the display's name.
     function notice(kind, name) {
         switch (kind) {

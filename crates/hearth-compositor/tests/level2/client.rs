@@ -502,6 +502,19 @@ impl Client {
         Ok(())
     }
 
+    /// Chooses what games see for each button of the controllers with
+    /// `labels`, as `game_button` values.
+    pub fn set_game_buttons(
+        &mut self,
+        labels: ButtonLabels,
+        buttons: &[u32],
+    ) -> anyhow::Result<()> {
+        let bytes = buttons.iter().flat_map(|id| id.to_ne_bytes()).collect();
+        self.shell()?.set_game_buttons(labels, bytes);
+        self.connection.flush()?;
+        Ok(())
+    }
+
     /// The object of the controller `id`.
     fn controller(&self, id: u32) -> anyhow::Result<&hearth_controller_v1::HearthControllerV1> {
         self.state

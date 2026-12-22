@@ -32,7 +32,7 @@ mod tests;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use hearth_games::Exit;
+use hearth_games::{ButtonMarks, Exit, SeenButtons};
 
 use crate::library::Library;
 use crate::settings::{Preferences, Settings};
@@ -610,6 +610,9 @@ fn step_in<T: Copy + PartialEq>(list: &[T], focused: Option<T>, direction: Direc
     list.get(next).copied()
 }
 
+/// What a game sees for each button of the controllers with some marks.
+pub type GameButtons = [(ButtonMarks, SeenButtons); ButtonMarks::ALL.len()];
+
 #[derive(Debug, Clone)]
 pub struct Shell {
     library: Library,
@@ -921,6 +924,17 @@ impl Shell {
     /// The game whose unit is alive, whatever it is doing.
     pub fn session_game(&self) -> Option<usize> {
         self.session.as_ref().map(|session| session.game)
+    }
+
+    /// What the open game sees for each button of a controller, by the marks
+    /// on it: the game is told nothing, its controllers are.
+    pub fn game_buttons(&self) -> Option<GameButtons> {
+        let console = self.library.buttons(self.session_game()?);
+        let layout = self.preferences.buttons_in_games;
+        Some(ButtonMarks::ALL.map(|marks| {
+            let seen = console.map(|console| console.seen(layout, marks));
+            (marks, seen.unwrap_or_default())
+        }))
     }
 
     /// The game that runs or is paused, has a toplevel to show and is not
