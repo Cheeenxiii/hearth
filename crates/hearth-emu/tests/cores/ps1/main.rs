@@ -291,6 +291,26 @@ fn run(visible: &Visible) -> anyhow::Result<()> {
     check_arguments(&second)
 }
 
+/// The disc of a `.chd` file plays as the one of a sheet does.
+#[test]
+fn swanstation_runs_a_disc_in_one_file() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.start_game(&Launch {
+        core: &core_library()?,
+        system: "ps1",
+        file_name: "game.chd",
+        content: &game::disc(Television::Ntsc)?.chd(),
+        options: &manifest_arguments()?
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        cache: None,
+    })?;
+    game.connect()?;
+    NTSC.wait_for(&session, game::FIRST, &game)
+}
+
 #[test]
 fn swanstation_runs_an_american_disc() -> anyhow::Result<()> {
     run(&NTSC)

@@ -68,6 +68,9 @@ done
 install -D --mode=0644 "$BUILDDIR/fonts/Manrope.ttf" "$DESTDIR/usr/share/fonts/manrope/Manrope.ttf"
 install -D --mode=0644 "$BUILDDIR/fonts/OFL.txt" "$DESTDIR/usr/share/licenses/manrope/OFL.txt"
 
+# The notices of the crates and of the shaders in Hearth's programs.
+"$BUILDDIR/target/debug/xtask" licenses hearth --destdir "$DESTDIR"
+
 # The pictures of the player profiles, with their credits and licences.
 avatars=crates/hearth-design/assets/avatars
 for file in "$avatars"/*.md "$avatars"/*/*; do

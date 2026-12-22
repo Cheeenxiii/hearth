@@ -57,7 +57,7 @@ jobs:
             ^image/
             ^rust-toolchain\.toml$
             ^tests/
-            ^xtask/src/(cores|vm)/
+            ^xtask/src/(cores|licenses|vm)/
             ^xtask/src/[^/]+\.rs$
           unrelated: \.md$
 
@@ -172,7 +172,7 @@ jobs:
             out/mkosi/packages
             out/mkosi/databases
             out/mkosi/build
-          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs') }}
+          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
           restore-keys: mkosi-${{ env.snapshot }}-
 
       # Cargo rebuilds what is newer than its output. A cache that main saved
