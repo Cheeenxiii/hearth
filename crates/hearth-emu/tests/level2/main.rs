@@ -26,7 +26,7 @@ use inotify::{EventMask, Inotify, WatchMask};
 use rustix::process::Signal;
 
 use crate::support::game_client::GameClient;
-use crate::support::harness::{self, Frame, Session, wait_until};
+use crate::support::harness::{self, EXTERNAL, Frame, Session, wait_until};
 use crate::test_core::TestGames as _;
 use hearth_test_pipewire::{dominant_frequency, rms};
 
@@ -291,6 +291,25 @@ fn sigterm_writes_the_save_and_exits_normally() -> anyhow::Result<()> {
     ensure!(
         saved >= shown,
         "the save is from frame {saved}, before {shown}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_turns_the_console_off_ends_as_a_closed_one() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let mut game = session.launch_with(test_core::OFF_CONTENT)?;
+    game.connect()?;
+    game.wait_notification("STOPPING=1")?;
+    ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
+    // The save is complete from frame 124 on and the deadline has not passed:
+    // it was written on the way out, and no frame ran after the last.
+    let saved = saved_frame(&session.save_dir()?);
+    ensure!(
+        saved == Some(test_core::OFF_FRAME),
+        "the save is from frame {saved:?}; log:\n{}",
+        game.log()
     );
     Ok(())
 }
@@ -1157,8 +1176,6 @@ fn a_television_stays_as_it_is_when_the_game_doubles_its_pixels() -> anyhow::Res
 // Display switching: the game follows the primary output the shell chooses,
 // from the built-in panel to an external display and back, and is settled
 // again on each, without being paused.
-const EXTERNAL: &str = "HDMI-A-1";
-const EXTERNAL_SPEC: &str = "HDMI-A-1:1920x960";
 /// The 240x160 picture on the external output: 6x, centred.
 const EXTERNAL_LEFT: u32 = 240;
 const EXTERNAL_SCALE: u32 = 6;
@@ -1225,7 +1242,7 @@ fn a_running_game_follows_the_display_it_is_moved_to_and_settles_again() -> anyh
     let client = game.connect()?;
     let first = wait_one_more_settled(&game, 0, true)?;
 
-    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+    session.connect_external()?;
     game.move_to(EXTERNAL)?;
     let moved = wait_one_more_settled(&game, 1, false)?;
     ensure!(moved[0] == first[0], "{moved:?}");
@@ -1248,7 +1265,7 @@ fn a_game_whose_display_is_unplugged_keeps_running_and_settles_on_the_next() -> 
     let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
     let client = game.connect()?;
     let first = wait_one_more_settled(&game, 0, true)?;
-    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+    session.connect_external()?;
     game.move_to(EXTERNAL)?;
     wait_one_more_settled(&game, 1, false)?;
 
