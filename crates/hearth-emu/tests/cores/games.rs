@@ -12,6 +12,15 @@ pub type Rgb = [u8; 3];
 
 pub const BLACK: Rgb = [0, 0, 0];
 
+/// Where a game was sold, which sets the speed of the console it expects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Region {
+    /// NTSC, about 60 frames per second.
+    America,
+    /// PAL, about 50 frames per second.
+    Europe,
+}
+
 /// A test game and what it looks like to the test.
 pub struct Game {
     /// Name of the game file; its extension tells the core the system.
@@ -34,6 +43,36 @@ impl Game {
             .enumerate()
             .all(|(i, &byte)| save_ram.get((self.signature_at)(i)) == Some(&byte))
     }
+}
+
+/// An iNES file, mapper 0, whose program is at $C000, with battery-backed RAM
+/// at $6000.
+pub fn nes_rom(program: &[u8], region: Region) -> Vec<u8> {
+    let mut program_bank = vec![0; 0x4000];
+    program_bank[..program.len()].copy_from_slice(program);
+    // Interrupt vectors: NMI, reset and IRQ all start the program.
+    let [entry_lo, entry_hi] = 0xC000u16.to_le_bytes();
+    program_bank[0x3FFA..]
+        .copy_from_slice(&[entry_lo, entry_hi, entry_lo, entry_hi, entry_lo, entry_hi]);
+
+    let mut rom = Vec::from(*b"NES\x1A");
+    rom.extend_from_slice(&[
+        1,    // 16 KiB of program
+        1,    // 8 KiB of tiles, all blank: the picture is the backdrop
+        0x02, // battery-backed RAM
+        0,
+        0,
+        u8::from(region == Region::Europe), // television system
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ]);
+    rom.extend_from_slice(&program_bank);
+    rom.extend_from_slice(&[0; 0x2000]);
+    rom
 }
 
 /// A NES game: iNES file, mapper 0 with one 16 KiB program bank at $C000,
@@ -93,29 +132,43 @@ pub fn nes() -> Game {
     ]
     .concat();
 
-    let mut program_bank = vec![0; 0x4000];
-    program_bank[..program.len()].copy_from_slice(&program);
-    // Interrupt vectors: NMI, reset and IRQ all start the program.
-    let [entry_lo, entry_hi] = 0xC000u16.to_le_bytes();
-    program_bank[0x3FFA..]
-        .copy_from_slice(&[entry_lo, entry_hi, entry_lo, entry_hi, entry_lo, entry_hi]);
-
-    let mut rom = Vec::from(*b"NES\x1A");
-    rom.extend_from_slice(&[
-        1,    // 16 KiB of program
-        1,    // 8 KiB of tiles, all blank: the picture is the backdrop
-        0x02, // battery-backed RAM
-        0, 0, 0, 0, 0, 0, 0, 0, 0,
-    ]);
-    rom.extend_from_slice(&program_bank);
-    rom.extend_from_slice(&[0; 0x2000]);
     Game {
         file_name: "game.nes",
-        rom,
+        rom: nes_rom(&program, Region::America),
         first: [0xB5, 0x31, 0x20],
         again: [0x0C, 0x93, 0x00],
         signature_at: |i| i,
     }
+}
+
+/// A LoROM file whose program is at $8000 of bank $00, with 2 KiB of
+/// battery-backed RAM at $70:0000.
+pub fn snes_rom(program: &[u8], region: Region) -> Vec<u8> {
+    let mut rom = vec![0; 0x8000];
+    rom[..program.len()].copy_from_slice(program);
+    // Internal header at $ffc0 (file offset $7fc0).
+    let header = &mut rom[0x7FC0..0x8000];
+    header[..21].copy_from_slice(b"HEARTH TEST          ");
+    header[0x15] = 0x20; // LoROM, slow
+    header[0x16] = 0x02; // ROM, RAM and battery
+    header[0x17] = 0x05; // 32 KiB of ROM
+    header[0x18] = 0x01; // 2 KiB of RAM
+    header[0x19] = match region {
+        Region::America => 0x01,
+        Region::Europe => 0x02,
+    };
+    // Every vector, native and emulation (reset included), starts the
+    // program, which never enables interrupts.
+    for vector in [0x24, 0x26, 0x28, 0x2A, 0x2E, 0x34, 0x38, 0x3A, 0x3C, 0x3E] {
+        header[vector..vector + 2].copy_from_slice(&0x8000u16.to_le_bytes());
+    }
+    // The checksum covers the file with its own field counted as $ff,$ff,$00,$00.
+    header[0x1C..0x20].copy_from_slice(&[0xFF, 0xFF, 0x00, 0x00]);
+    let checksum = rom.iter().map(|&b| u32::from(b)).sum::<u32>() as u16;
+    let header = &mut rom[0x7FC0..0x8000];
+    header[0x1C..0x1E].copy_from_slice(&(!checksum).to_le_bytes());
+    header[0x1E..0x20].copy_from_slice(&checksum.to_le_bytes());
+    rom
 }
 
 /// A Super NES game: LoROM, 32 KiB, 2 KiB of battery-backed SRAM at $70:0000.
@@ -168,34 +221,33 @@ pub fn snes() -> Game {
     ]
     .concat();
 
-    let mut rom = vec![0; 0x8000];
-    rom[..program.len()].copy_from_slice(&program);
-    // Internal header at $ffc0 (file offset $7fc0).
-    let header = &mut rom[0x7FC0..0x8000];
-    header[..21].copy_from_slice(b"HEARTH TEST          ");
-    header[0x15] = 0x20; // LoROM, slow
-    header[0x16] = 0x02; // ROM, RAM and battery
-    header[0x17] = 0x05; // 32 KiB of ROM
-    header[0x18] = 0x01; // 2 KiB of RAM
-    header[0x19] = 0x01; // North America: NTSC
-    // Every vector, native and emulation (reset included), starts the
-    // program, which never enables interrupts.
-    for vector in [0x24, 0x26, 0x28, 0x2A, 0x2E, 0x34, 0x38, 0x3A, 0x3C, 0x3E] {
-        header[vector..vector + 2].copy_from_slice(&0x8000u16.to_le_bytes());
-    }
-    // The checksum covers the file with its own field counted as $ff,$ff,$00,$00.
-    header[0x1C..0x20].copy_from_slice(&[0xFF, 0xFF, 0x00, 0x00]);
-    let checksum = rom.iter().map(|&b| u32::from(b)).sum::<u32>() as u16;
-    let header = &mut rom[0x7FC0..0x8000];
-    header[0x1C..0x1E].copy_from_slice(&(!checksum).to_le_bytes());
-    header[0x1E..0x20].copy_from_slice(&checksum.to_le_bytes());
     Game {
         file_name: "game.sfc",
-        rom,
+        rom: snes_rom(&program, Region::America),
         first: [0xFF, 0x00, 0x00],
         again: [0x00, 0x00, 0xFF],
         signature_at: |i| i,
     }
+}
+
+/// A cartridge whose program is at $080000c0.
+pub fn gba_rom(program: &[u32]) -> Vec<u8> {
+    let mut rom = vec![0; 0x200];
+    // 0x00: b 0xc0
+    rom[..4].copy_from_slice(&0xEA00_002Eu32.to_le_bytes());
+    rom[0xA0..0xAC].copy_from_slice(b"HEARTH TEST\0");
+    rom[0xAC..0xB0].copy_from_slice(b"AHTE"); // game code
+    rom[0xB0..0xB2].copy_from_slice(b"00"); // maker code
+    rom[0xB2] = 0x96; // fixed value
+    // Complement check of the header bytes $a0..$bc.
+    let sum = rom[0xA0..0xBD]
+        .iter()
+        .fold(0u8, |sum, &b| sum.wrapping_add(b));
+    rom[0xBD] = 0u8.wrapping_sub(0x19).wrapping_sub(sum);
+    for (word, bytes) in program.iter().zip(rom[0xC0..].chunks_exact_mut(4)) {
+        bytes.copy_from_slice(&word.to_le_bytes());
+    }
+    rom
 }
 
 /// A Game Boy Advance game: a cartridge header and ARM code at $08000000.
@@ -237,28 +289,55 @@ pub fn gba() -> Game {
         0xEAFF_FFFE, // 120 spin: b spin
     ];
 
-    let mut rom = vec![0; 0x200];
-    // 0x00: b 0xc0
-    rom[..4].copy_from_slice(&0xEA00_002Eu32.to_le_bytes());
-    rom[0xA0..0xAC].copy_from_slice(b"HEARTH TEST\0");
-    rom[0xAC..0xB0].copy_from_slice(b"AHTE"); // game code
-    rom[0xB0..0xB2].copy_from_slice(b"00"); // maker code
-    rom[0xB2] = 0x96; // fixed value
-    // Complement check of the header bytes $a0..$bc.
-    let sum = rom[0xA0..0xBD]
-        .iter()
-        .fold(0u8, |sum, &b| sum.wrapping_add(b));
-    rom[0xBD] = 0u8.wrapping_sub(0x19).wrapping_sub(sum);
-    for (word, bytes) in program.iter().zip(rom[0xC0..].chunks_exact_mut(4)) {
-        bytes.copy_from_slice(&word.to_le_bytes());
-    }
     Game {
         file_name: "game.gba",
-        rom,
+        rom: gba_rom(&program),
         first: [0xFF, 0x00, 0x00],
         again: [0x00, 0x00, 0xFF],
         signature_at: |i| i,
     }
+}
+
+/// A 1 KiB cartridge whose program is at $200, with 8 KiB of battery-backed RAM
+/// on the odd bytes from $200001.
+pub fn md_rom(program: &[u8], region: Region) -> Vec<u8> {
+    const SIZE: usize = 0x400;
+    let mut rom = vec![0; SIZE];
+    // Vectors: the stack pointer, then every exception starts the program.
+    rom[..4].copy_from_slice(&0x00FF_FE00u32.to_be_bytes());
+    for vector in rom[4..0x100].chunks_exact_mut(4) {
+        vector.copy_from_slice(&0x200u32.to_be_bytes());
+    }
+    let text = |rom: &mut [u8], at: usize, len: usize, text: &[u8]| {
+        rom[at..at + len].fill(b' ');
+        rom[at..at + text.len()].copy_from_slice(text);
+    };
+    text(&mut rom, 0x100, 16, b"SEGA MEGA DRIVE");
+    text(&mut rom, 0x110, 16, b"(C)HRTH 2026.DEC");
+    text(&mut rom, 0x120, 48, b"HEARTH TEST");
+    text(&mut rom, 0x150, 48, b"HEARTH TEST");
+    text(&mut rom, 0x180, 14, b"GM 00000000-00");
+    text(&mut rom, 0x190, 16, b"J");
+    rom[0x1A4..0x1A8].copy_from_slice(&(SIZE as u32 - 1).to_be_bytes()); // ROM end
+    rom[0x1A8..0x1AC].copy_from_slice(&0x00FF_0000u32.to_be_bytes()); // work RAM
+    rom[0x1AC..0x1B0].copy_from_slice(&0x00FF_FFFFu32.to_be_bytes());
+    // Backup RAM: "RA", battery-backed, on odd addresses.
+    rom[0x1B0..0x1B4].copy_from_slice(&[b'R', b'A', 0xF8, 0x20]);
+    rom[0x1B4..0x1B8].copy_from_slice(&0x0020_0001u32.to_be_bytes());
+    rom[0x1B8..0x1BC].copy_from_slice(&0x0020_3FFFu32.to_be_bytes());
+    text(&mut rom, 0x1BC, 12, b"");
+    text(&mut rom, 0x1C8, 40, b"");
+    let sold_in: &[u8] = match region {
+        Region::America => b"U",
+        Region::Europe => b"E",
+    };
+    text(&mut rom, 0x1F0, 16, sold_in);
+    rom[0x200..0x200 + program.len()].copy_from_slice(program);
+    let checksum = rom[0x200..].chunks_exact(2).fold(0u16, |sum, word| {
+        sum.wrapping_add(u16::from_be_bytes([word[0], word[1]]))
+    });
+    rom[0x18E..0x190].copy_from_slice(&checksum.to_be_bytes());
+    rom
 }
 
 /// A Mega Drive game: a 1 KiB cartridge with the "SEGA" header, the "RA"
@@ -309,41 +388,9 @@ pub fn md() -> Game {
     ]
     .concat();
 
-    const SIZE: usize = 0x400;
-    let mut rom = vec![0; SIZE];
-    // Vectors: the stack pointer, then every exception starts the program.
-    rom[..4].copy_from_slice(&0x00FF_FE00u32.to_be_bytes());
-    for vector in rom[4..0x100].chunks_exact_mut(4) {
-        vector.copy_from_slice(&0x200u32.to_be_bytes());
-    }
-    let text = |rom: &mut [u8], at: usize, len: usize, text: &[u8]| {
-        rom[at..at + len].fill(b' ');
-        rom[at..at + text.len()].copy_from_slice(text);
-    };
-    text(&mut rom, 0x100, 16, b"SEGA MEGA DRIVE");
-    text(&mut rom, 0x110, 16, b"(C)HRTH 2026.DEC");
-    text(&mut rom, 0x120, 48, b"HEARTH TEST");
-    text(&mut rom, 0x150, 48, b"HEARTH TEST");
-    text(&mut rom, 0x180, 14, b"GM 00000000-00");
-    text(&mut rom, 0x190, 16, b"J");
-    rom[0x1A4..0x1A8].copy_from_slice(&(SIZE as u32 - 1).to_be_bytes()); // ROM end
-    rom[0x1A8..0x1AC].copy_from_slice(&0x00FF_0000u32.to_be_bytes()); // work RAM
-    rom[0x1AC..0x1B0].copy_from_slice(&0x00FF_FFFFu32.to_be_bytes());
-    // Backup RAM: "RA", battery-backed, on odd addresses.
-    rom[0x1B0..0x1B4].copy_from_slice(&[b'R', b'A', 0xF8, 0x20]);
-    rom[0x1B4..0x1B8].copy_from_slice(&0x0020_0001u32.to_be_bytes());
-    rom[0x1B8..0x1BC].copy_from_slice(&0x0020_3FFFu32.to_be_bytes());
-    text(&mut rom, 0x1BC, 12, b"");
-    text(&mut rom, 0x1C8, 40, b"");
-    text(&mut rom, 0x1F0, 16, b"U"); // North America: NTSC
-    rom[0x200..0x200 + program.len()].copy_from_slice(&program);
-    let checksum = rom[0x200..].chunks_exact(2).fold(0u16, |sum, word| {
-        sum.wrapping_add(u16::from_be_bytes([word[0], word[1]]))
-    });
-    rom[0x18E..0x190].copy_from_slice(&checksum.to_be_bytes());
     Game {
         file_name: "game.md",
-        rom,
+        rom: md_rom(&program, Region::America),
         first: [0xFF, 0x00, 0x00],
         again: [0x00, 0xFF, 0x00],
         // Only odd addresses are backed, so the save memory is 16 KiB with

@@ -1,4 +1,7 @@
 systems = ["md"]
+# BlastEm puts A, B, C on the RetroPad's B, A, R and X, Y, Z on its Y, X, L.
+# Here A, B, C are the left, bottom and right face buttons, and X, Y, Z the left
+# shoulder, the top face button and the right shoulder.
 exec = [
     "/usr/bin/hearth-emu",
     "--core", "/usr/lib/libretro/blastem_libretro.so",
@@ -8,6 +11,12 @@ exec = [
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
+    "--stick-moves-dpad", "true",
+    "--button", "west=b",
+    "--button", "south=a",
+    "--button", "east=r",
+    "--button", "l1=y",
+    "--button", "r1=l",
     "{content}",
 ]
 

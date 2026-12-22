@@ -107,6 +107,29 @@ fn an_overlay_dims_the_foreground_game() -> anyhow::Result<()> {
 }
 
 #[test]
+fn the_topmost_overlay_sets_the_dimming_and_may_change_it() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let shows = |dim: f32| {
+        capture_centre(&compositor, OUTPUT, dimmed(HOME, dim), BLEND_TOLERANCE).map(drop)
+    };
+
+    let menu = show_overlay(&mut shell)?;
+    shows(OVERLAY_DIM)?;
+    shell.shell()?.set_overlay_dim(&menu.surface, 0.25);
+    shell.roundtrip()?;
+    shows(0.25)?;
+
+    let above = show_overlay(&mut shell)?;
+    shows(OVERLAY_DIM)?;
+    shell.unmap(&above)?;
+    shows(0.25)?;
+    shell.unmap(&menu)?;
+    shows(0.0)
+}
+
+#[test]
 fn a_game_that_goes_gives_the_screen_back_to_home() -> anyhow::Result<()> {
     let compositor = start()?;
     let mut shell = start_shell(&compositor)?;

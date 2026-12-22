@@ -13,6 +13,8 @@ Item {
     // Set by the host when it maps the window, and cleared when the menu
     // must go; the panel then slides out and `dismissed` follows.
     property bool mapped: false
+    // How dark the compositor makes the outputs under the window.
+    readonly property real dim: Tokens.scrimLight.a
     // Whether no layer is over the menu, so that it shows its focus.
     readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.powerFocus < 0
     readonly property bool takesFocus: shell.screen === Shell.HomeMenu && showsFocus
