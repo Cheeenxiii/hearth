@@ -14,7 +14,7 @@ After the shell's client disconnects, the compositor keeps showing, on each outp
 
 ### Output power and dimming
 
-A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims an output without a backlight it controls to `idleDimLevel`; for internal panels it lowers the backlight itself ([lifecycle.md](lifecycle.md#idle), [Backlight](#backlight)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
+A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims every output to `idleDimLevel` ([lifecycle.md](lifecycle.md#idle)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
 
 ### Overlay dim level
 
@@ -110,7 +110,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### Backlight
 
-The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness), [lifecycle.md](lifecycle.md#idle)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, implemented in the shell. The shell takes the backlight of sysfs the kernel ranks first (firmware, then platform, then raw) for that of the built-in panel; the match on a machine with several backlights, and the curve on real panels, are unverified.
+The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, implemented in the shell. The shell takes the backlight of sysfs the kernel ranks first (firmware, then platform, then raw) for that of the built-in panel; the match on a machine with several backlights, and the curve on real panels, are unverified.
 
 ### Audio levels and output kinds
 
