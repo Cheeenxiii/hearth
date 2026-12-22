@@ -297,6 +297,13 @@ impl<'a> Copy<'a> {
                 import::copy(&mut source, &mut destination, size, interrupt, progress)
             }
             (At::Entry(_), None) => Err(CopyFailure::Damaged),
+            (At::Written(text), _) => import::copy(
+                &mut text.as_bytes(),
+                &mut destination,
+                size,
+                interrupt,
+                progress,
+            ),
         }
     }
 

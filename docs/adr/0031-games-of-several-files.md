@@ -24,6 +24,12 @@ Measured in a cloud container on ext4, with files of 16 KiB: 5,000 files took 1.
 ### Finding the files
 A reader per format turns an entry file into the list of files the game needs, each with its path on the console and whether it is data, and the names it could not find. It sees a folder through one interface, whether on the drive or inside a ZIP archive, so an archive and a package hold games of several files with no change to package format 1: `game` names the entry. A game with a missing file is "Damaged file". A sheet names at most 99 files, the tracks of a disc, and the games of one archive list 10,000 at most, since its sheets may all name the same ones. The scan reads the side files only and still hashes nothing; a candidate's size is that of all its files.
 
+### Discs
+- **A disc** is a `.cue` with its tracks, or an image in one file, `.chd` or `.pbp`. A `.sbi` of the same name beside the sheet or the image, whatever its case, is copied with it, under that name and the lowercase extension, where the engine looks for it. It is a side file, and an image with one is a game of several files. A disc already on the console does not gain a `.sbi` by a new import: the game has to be removed first, which keeps its saves.
+- **A `.m3u`** lists the discs of a set, one per line, in order; empty lines and those starting with `#` are left out. The discs may be in folders below its own, and a track is relative to its sheet. What it names is not listed as a game, even when the list itself is refused, since a disc imported alone by mistake would start a second save. A list that names no disc, such as one of music, is ignored; one that names a disc and something else is "Not a recognised game".
+- **A set without a `.m3u`** is two discs or more, in one folder of the drive or of an archive, with the same extension and the same name but for "(Disc 1)", "(Disc 2)", whatever the case. A missing number does not divide it: the discs there make the game, and the whole set completes it later. Two discs with one number have no order, and stay separate games, as do discs in separate folders or archives. When a disc is refused, so is the set, under the name of that disc.
+- **The import writes the list** the engine opens, from the names alone: under the name of the `.m3u`, or `game.m3u` without one. The engine so never meets a byte order mark or a comment that it reads otherwise.
+
 ### Copying and resuming
 - One game is staged at a time in `incoming/`, hashed while copied, then moved into `games/` in one rename, as for one file. A directory under `games/` is still always a whole game.
 - **Checkpoints.** Once 64 MiB are copied since the last one, at the end of a file, and when the copy ends, the file system is synced once (`syncfs`), then the files finished since are recorded in the database with their digests, under a key made of the paths and sizes of all the game's files, and of the modification time of each, or its CRC-32 in an archive. A file changed on the drive with the same size and time would go unnoticed, as with any copy tool that does not read both sides. A sync per file would dominate the copy of a game of many small files.
@@ -47,7 +53,7 @@ The size of a game is the sum of its files, everywhere: import list, details, st
 - **Resuming by itself when the drive returns**: a copy of an hour the player did not ask for again.
 
 ## Consequences
-- The first reader is that of a `.cue` sheet, one disc. Sets of discs, `.sbi` files, PC game folders and installers bring their own with the engine that plays them; until a PlayStation engine is in the image, no player sees a game of several files.
+- The first readers are those of discs. PC game folders and installers bring their own with the engine that plays them; until a PlayStation engine is in the image, no player sees a game of several files.
 - `hearth-games` binds a directory or a file, and the [engine manifest](../../protocols/engine-manifest.md#game-ids) states the new id rule.
 - The same disc as a `.chd` and as a `.cue` has two ids, so two saves.
 - A portable PC game that wrote settings or logs in its own folder on a computer has another id than a clean copy.

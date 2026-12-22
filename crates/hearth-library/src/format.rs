@@ -13,6 +13,9 @@ const EXTENSIONS: &[(&str, SystemId, Layout)] = &[
     ("md", SystemId::Md, Layout::OneFile),
     ("gen", SystemId::Md, Layout::OneFile),
     ("cue", SystemId::Ps1, Layout::Cue),
+    ("chd", SystemId::Ps1, Layout::Image),
+    ("pbp", SystemId::Ps1, Layout::Image),
+    ("m3u", SystemId::Ps1, Layout::Discs),
 ];
 
 /// How the files of a game are found from the one recognised.
@@ -22,6 +25,17 @@ pub(crate) enum Layout {
     OneFile,
     /// It is a sheet that names the tracks of a disc.
     Cue,
+    /// It is the image of a whole disc.
+    Image,
+    /// It is a list of the discs of a set.
+    Discs,
+}
+
+impl Layout {
+    /// Whether the file recognised is one disc.
+    pub(crate) fn is_disc(self) -> bool {
+        matches!(self, Self::Cue | Self::Image)
+    }
 }
 
 /// Extension of Hearth game packages.
@@ -36,6 +50,17 @@ pub(crate) struct GameFormat {
     pub system: SystemId,
     pub extension: &'static str,
     pub layout: Layout,
+}
+
+impl GameFormat {
+    /// The format of a set of discs of this one.
+    pub(crate) fn of_set(self) -> Self {
+        Self {
+            extension: "m3u",
+            layout: Layout::Discs,
+            ..self
+        }
+    }
 }
 
 /// The format of a game file from its name (a file name, or a ZIP entry name with `/` or
@@ -157,6 +182,6 @@ mod tests {
             extensions(&[SystemId::Md, SystemId::Snes]),
             ["sfc", "smc", "md", "gen"]
         );
-        assert_eq!(extensions(&[SystemId::Ps1]), ["cue"]);
+        assert_eq!(extensions(&[SystemId::Ps1]), ["cue", "chd", "pbp", "m3u"]);
     }
 }

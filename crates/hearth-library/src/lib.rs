@@ -14,6 +14,7 @@
 mod catalog;
 mod cover;
 mod cue;
+mod discs;
 mod files;
 mod format;
 mod import;

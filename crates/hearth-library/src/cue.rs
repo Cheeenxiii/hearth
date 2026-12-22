@@ -2,6 +2,7 @@
 //! tracks of the disc, relative to itself.
 
 use crate::files::{self, Folder, GameFile};
+use crate::format;
 use crate::package::PackageError;
 
 /// Largest sheet read, in bytes.
@@ -10,9 +11,9 @@ const SHEET_LIMIT: u64 = 64 * 1024;
 /// Most tracks a disc has, and so most files a sheet names.
 const TRACK_LIMIT: usize = 99;
 
-/// The sheet `name` and the files it names, in its order.
-pub(crate) fn files(name: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>, PackageError> {
-    let sheet = files::locate(folder, name)?;
+/// The sheet at `path` in `folder` and the files it names, in its order.
+pub(crate) fn files(path: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>, PackageError> {
+    let sheet = files::locate(folder, path)?;
     if sheet.size > SHEET_LIMIT {
         return Err(PackageError::NotRecognised);
     }
@@ -25,15 +26,17 @@ pub(crate) fn files(name: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>
     if tracks.len() > TRACK_LIMIT {
         return Err(PackageError::NotRecognised);
     }
+    let beside = &path[..path.len() - format::base_name(path).len()];
     let mut files = vec![GameFile {
-        path: name.to_owned(),
+        path: path.to_owned(),
         found: sheet,
         data: false,
     }];
     for track in tracks {
+        let path = format!("{beside}{track}");
         files.push(GameFile {
-            path: track.to_owned(),
-            found: files::locate(folder, track)?,
+            found: files::locate(folder, &path)?,
+            path,
             data: true,
         });
     }

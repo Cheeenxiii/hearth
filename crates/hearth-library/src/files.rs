@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::cue;
+use crate::discs;
 use crate::format::{GameFormat, Layout};
 use crate::package::{self, Archive, PackageError};
 
@@ -16,12 +16,14 @@ use crate::package::{self, Archive, PackageError};
 const PATH_LIMIT: usize = 1024;
 
 /// Where a file is.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum At {
     /// On the drive.
     File(PathBuf),
     /// An entry of the archive its candidate comes from.
     Entry(usize),
+    /// Nowhere yet: the import writes it, with this text.
+    Written(String),
 }
 
 impl At {
@@ -43,6 +45,7 @@ impl At {
                 };
                 read_limited(archive.by_index(*index).map_err(package::from_zip)?, limit)
             }
+            Self::Written(text) => read_limited(text.as_bytes(), limit),
         }
     }
 }
@@ -94,8 +97,22 @@ pub(crate) fn of_game(
 ) -> Result<Vec<GameFile>, PackageError> {
     let files = match format.layout {
         Layout::OneFile => return Ok(Vec::new()),
-        Layout::Cue => cue::files(name, folder)?,
+        Layout::Cue => discs::of_disc(name, folder)?,
+        Layout::Image => {
+            let files = discs::of_disc(name, folder)?;
+            if files.len() == 1 {
+                return Ok(Vec::new());
+            }
+            files
+        }
+        Layout::Discs => discs::of_list(name, folder)?,
     };
+    check_paths(&files)?;
+    Ok(files)
+}
+
+/// Refuses files whose paths the console cannot tell apart, or keep together.
+pub(crate) fn check_paths(files: &[GameFile]) -> Result<(), PackageError> {
     // Paths that differ by case alone would be one file to some games.
     let mut paths = HashSet::new();
     let distinct = files
@@ -108,7 +125,7 @@ pub(crate) fn of_game(
     if !distinct || paths.iter().any(in_a_file) {
         return Err(PackageError::NotRecognised);
     }
-    Ok(files)
+    Ok(())
 }
 
 /// The file that a game names `path`. A game that lacks one is damaged; one with a path the

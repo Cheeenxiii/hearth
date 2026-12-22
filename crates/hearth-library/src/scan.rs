@@ -15,7 +15,8 @@ use hearth_games::SystemId;
 use tracing::{debug, warn};
 
 use crate::cover::{Cover, Images};
-use crate::files::{self, ArchiveFolder, At, DriveFolder, GameFile, Names};
+use crate::discs::{self, Set};
+use crate::files::{self, ArchiveFolder, At, DriveFolder, Folder, GameFile, Names};
 use crate::format::{self, GameFormat, Layout, PACKAGE_EXTENSION, ZIP_EXTENSION};
 use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, Result};
@@ -42,6 +43,8 @@ pub struct Candidate {
     pub(crate) cover: Option<Cover>,
 }
 
+/// Where a game is. That of a set without a list is where its first disc is, with the
+/// format of the list the import writes.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Source {
     File {
@@ -237,6 +240,8 @@ impl Library {
         let mut pending: Vec<_> = mounts.iter().map(|mount| (mount.clone(), 0)).collect();
         let mut unread_mounts = 0;
         let mut unread = false;
+        // The discs that a list names, which may be in folders not yet read.
+        let mut claimed = HashSet::new();
         while let Some((dir, depth)) = pending.pop() {
             let entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,
@@ -289,17 +294,26 @@ impl Library {
                 } else if kind.is_file() {
                     images.add(&name, entry.path());
                     if may_hold_games(&name) {
-                        found.push(entry.path());
+                        found.push((name, entry.path()));
                     }
                 }
             }
-            for path in found {
+            found.retain(|(name, _)| {
+                let list = format::game_format(name)
+                    .filter(|format| format.layout == Layout::Discs)
+                    .is_some_and(|format| systems.contains(&format.system));
+                !list || discs::claim(name, &mut folder, &mut claimed)
+            });
+            found.retain(|(_, path)| !claimed.contains(&At::File(path.clone())));
+            let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
+            for (index, set) in discs::join(&names) {
                 if interrupt.get().is_some() {
                     return Ok(None);
                 }
                 files += 1;
                 unread |= !examine(
-                    &path,
+                    &found[index].1,
+                    set.as_ref(),
                     systems,
                     &mut folder,
                     &images,
@@ -344,10 +358,44 @@ fn may_hold_games(name: &str) -> bool {
         )
 }
 
-/// Adds what the file at `path` holds to `contents`; false when the drive failed a read.
-/// `images` are those of its `folder`. Ends early once `interrupt` is set.
+/// The image that shares the name of the set, if any, or else of the game file `name`.
+fn image_of<T: Clone>(
+    images: &Images<T>,
+    name: &str,
+    set: Option<&Set>,
+    at: impl Fn(T) -> At,
+) -> Option<Cover> {
+    set.and_then(|set| images.beside(&set.name))
+        .or_else(|| images.beside(name))
+        .map(|(image, art)| Cover {
+            at: at(image.clone()),
+            art,
+            declared: false,
+        })
+}
+
+/// The format and the files of the game whose entry file, of format `format`, is `name` in
+/// `folder`, or which is `set`. An error comes with the name of the file at fault.
+fn game_files(
+    format: GameFormat,
+    name: &str,
+    set: Option<&Set>,
+    folder: &mut dyn Folder,
+) -> Result<(GameFormat, Vec<GameFile>), (String, PackageError)> {
+    match set {
+        Some(set) => Ok((format.of_set(), discs::of_set(set, folder)?)),
+        None => files::of_game(format, name, folder)
+            .map(|files| (format, files))
+            .map_err(|error| (name.to_owned(), error)),
+    }
+}
+
+/// Adds what the file at `path` holds to `contents`, or the `set` whose first disc it is;
+/// false when the drive failed a read. `images` are those of its `folder`. Ends early once
+/// `interrupt` is set.
 fn examine(
     path: &Path,
+    set: Option<&Set>,
     systems: &[SystemId],
     folder: &mut DriveFolder,
     images: &Images<PathBuf>,
@@ -358,11 +406,7 @@ fn examine(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let beside = images.beside(&name).map(|(path, art)| Cover {
-        at: At::File(path.clone()),
-        art,
-        declared: false,
-    });
+    let beside = image_of(images, &name, set, At::File);
     let refuse = |contents: &mut DriveContents, reason: Reason| {
         contents.refused.push(NotImported {
             file: FileName::of(path),
@@ -378,9 +422,15 @@ fn examine(
         let Ok(metadata) = fs::metadata(path) else {
             return refuse(contents, Reason::Unreadable);
         };
-        let files = match files::of_game(format, &name, folder) {
-            Ok(files) => files,
-            Err(error) => return refuse(contents, error.into()),
+        let (format, files) = match game_files(format, &name, set, folder) {
+            Ok(game) => game,
+            Err((file, error)) => {
+                contents.refused.push(NotImported {
+                    file: FileName { file, entry: None },
+                    reason: error.into(),
+                });
+                return error != PackageError::Unreadable;
+            }
         };
         contents.games.push(Candidate {
             title: title::clean(format::stem(&name)),
@@ -416,8 +466,17 @@ fn examine(
             Ok(package) => package,
             Err(error) => return refuse(contents, error.into()),
         };
-        let mut names = None;
-        let files = match entry_files(path, &mut archive, &package.game, &mut names) {
+        let game = &package.game;
+        let files = if game.format.layout == Layout::OneFile {
+            Ok(Vec::new())
+        } else {
+            package::names(&mut archive).and_then(|names| {
+                let name = game.name.replace('\\', "/");
+                let (mut folder, name) = folder_of(path, &mut archive, &names, &name);
+                files::of_game(game.format, name, &mut folder)
+            })
+        };
+        let files = match files {
             Ok(files) => files,
             Err(error) => return refuse(contents, error.into()),
         };
@@ -435,29 +494,55 @@ fn examine(
         });
         return true;
     }
-    // The image beside an archive is the cover of the one game it holds.
-    let (games, mut read) = package::games(&mut archive, systems);
+    let (mut games, images, mut read) = package::games(&mut archive, systems);
     if !read {
         warn!(path = %path.display(), "cannot read all of a ZIP archive");
     }
-    let alone = games.len() == 1;
-    let mut names = None;
+    for game in &mut games {
+        game.name = game.name.replace('\\', "/");
+    }
+    let names = if games
+        .iter()
+        .all(|game| game.format.layout == Layout::OneFile)
+    {
+        Names::new([])
+    } else {
+        match package::names(&mut archive) {
+            Ok(names) => names,
+            Err(error) => return refuse(contents, error.into()),
+        }
+    };
+    let mut claimed = HashSet::new();
+    games.retain(|game| {
+        let (mut folder, name) = folder_of(path, &mut archive, &names, &game.name);
+        game.format.layout != Layout::Discs || discs::claim(name, &mut folder, &mut claimed)
+    });
+    games.retain(|game| !claimed.contains(&At::Entry(game.index)));
+    let game_names: Vec<_> = games.iter().map(|game| game.name.as_str()).collect();
+    let joined = discs::join(&game_names);
+    // The image beside an archive is the cover of the one game it holds.
+    let alone = joined.len() == 1;
     let mut listed = 0;
     let mut too_many = false;
-    for (entry, cover) in games {
+    for (index, set) in joined {
         if interrupt.get().is_some() {
             break;
         }
-        let files = match entry_files(path, &mut archive, &entry, &mut names) {
-            Ok(files) if listed + files.len() > ARCHIVE_FILES_LIMIT => {
+        let game = &games[index];
+        let (mut folder, name) = folder_of(path, &mut archive, &names, &game.name);
+        let (format, files) = match game_files(game.format, name, set.as_ref(), &mut folder) {
+            Ok((_, files)) if listed + files.len() > ARCHIVE_FILES_LIMIT => {
                 too_many = true;
                 continue;
             }
-            Ok(files) => files,
-            Err(error) => {
+            Ok(game) => game,
+            Err((file, error)) => {
                 read &= error != PackageError::Unreadable;
                 contents.refused.push(NotImported {
-                    file: FileName::of_entry(path, &entry),
+                    file: FileName {
+                        entry: Some(format::base_name(&file).to_owned()),
+                        ..FileName::of(path)
+                    },
                     reason: error.into(),
                 });
                 continue;
@@ -465,14 +550,18 @@ fn examine(
         };
         listed += files.len();
         contents.games.push(Candidate {
-            title: title::clean(format::stem(&entry.name)),
-            size: size_of(entry.size, &files),
+            title: title::clean(format::stem(&game.name)),
+            size: size_of(game.size, &files),
             already_on_console: false,
             files,
-            cover: cover.or_else(|| beside.clone().filter(|_| alone)),
+            cover: image_of(&images, &game.name, set.as_ref(), At::Entry)
+                .or_else(|| beside.clone().filter(|_| alone)),
             source: Source::ZipEntry {
                 path: path.to_owned(),
-                entry,
+                entry: Entry {
+                    format,
+                    ..game.clone()
+                },
             },
         });
     }
@@ -482,30 +571,22 @@ fn examine(
     read
 }
 
-/// The files of the game whose entry file is `game` in the archive at `path`, none for a
-/// game of one file. `names` keeps the names of the archive from one game to the next.
-fn entry_files(
-    path: &Path,
-    archive: &mut Archive,
-    game: &Entry,
-    names: &mut Option<Names<usize>>,
-) -> Result<Vec<GameFile>, PackageError> {
-    if game.format.layout == Layout::OneFile {
-        return Ok(Vec::new());
-    }
-    let names = match names {
-        Some(names) => names,
-        None => names.insert(package::names(archive)?),
-    };
-    let name = game.name.replace('\\', "/");
-    let base = format::base_name(&name);
-    let mut folder = ArchiveFolder {
+/// The folder of the archive at `path` that holds the entry `name`, written with `/`, and
+/// the entry's name in it.
+fn folder_of<'a>(
+    path: &'a Path,
+    archive: &'a mut Archive,
+    names: &'a Names<usize>,
+    name: &'a str,
+) -> (ArchiveFolder<'a>, &'a str) {
+    let base = format::base_name(name);
+    let folder = ArchiveFolder {
         source: path,
         archive,
         names,
         folder: &name[..name.len() - base.len()],
     };
-    files::of_game(game.format, base, &mut folder)
+    (folder, base)
 }
 
 /// The size of a game: of its one file, or of all its files.
