@@ -46,3 +46,4 @@ flate2.opt-level = 3
 miniz_oxide.opt-level = 3
 png.opt-level = 3
 simd-adler32.opt-level = 3
+zlib-rs.opt-level = 3
