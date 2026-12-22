@@ -202,7 +202,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: target/cores/usr/lib/libretro
-          key: cores-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.image }}-${{ hashFiles('cores/*/recipe.toml', 'xtask/src/**', 'xtask/Cargo.toml', 'Cargo.lock') }}
+          key: cores-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.image }}-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/**', 'xtask/Cargo.toml', 'Cargo.lock') }}
       - name: Build the cores
         if: steps.cores.outputs.cache-hit != 'true'
         run: cargo xtask cores build --destdir target/cores
