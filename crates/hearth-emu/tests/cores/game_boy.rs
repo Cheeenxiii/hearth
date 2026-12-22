@@ -76,35 +76,71 @@ fn the_clock_of_a_cartridge_runs_while_the_console_is_off() -> anyhow::Result<()
     Ok(())
 }
 
-/// The clock of a HuC3 counts minutes and days, and has an alarm.
-#[test]
-fn the_clock_of_a_huc3_cartridge_runs_while_the_console_is_off() -> anyhow::Result<()> {
-    let clock_at = |saved_at: u64, minutes: u16, days: u16| {
-        let mut clock = saved_at.to_le_bytes().to_vec();
-        for value in [minutes, days, 0, 0] {
-            clock.extend(value.to_le_bytes());
-        }
-        clock.push(0);
-        clock
-    };
-    // A whole number of minutes ago, since the clock counts no seconds.
-    let start = now()?;
-    let (ram, clock) = run_with_clock(huc3_game(), &clock_at(start - DAY - HOUR, 100, 5))?;
+/// The clock of a HuC3 cartridge as SameBoy saves it: the time of the save, the
+/// minutes and days, and an alarm that is off.
+fn huc3_clock(days: u16, minutes: u16, saved_at: u64) -> Vec<u8> {
+    let mut clock = saved_at.to_le_bytes().to_vec();
+    for value in [minutes, days, 0, 0] {
+        clock.extend(value.to_le_bytes());
+    }
+    clock.push(0);
+    clock
+}
+
+/// The days and minutes that the HuC3 game read, one digit in a byte.
+fn huc3_time(ram: &[u8]) -> (u16, u16) {
     let read = |digits: &[u8]| {
         digits
             .iter()
             .rev()
             .fold(0, |value, &digit| value << 4 | u16::from(digit))
     };
-    let (minutes, days) = (read(&ram[0..3]), read(&ram[3..7]));
+    (read(&ram[3..7]), read(&ram[0..3]))
+}
+
+#[test]
+fn the_clock_of_a_huc3_cartridge_runs_while_the_console_is_off() -> anyhow::Result<()> {
+    let (ram, clock) = run_with_clock(huc3_game(), &huc3_clock(5, 100, now()? - DAY - HOUR))?;
+    let (days, minutes) = huc3_time(&ram);
     // A minute may end during the test.
     ensure!(
-        (160..=161).contains(&minutes) && days == 6,
+        days == 6 && (160..=161).contains(&minutes),
         "the game reads {days} days and {minutes} minutes, not 6 and 160"
     );
     ensure!(
-        clock[8..] == clock_at(0, minutes, days)[8..],
+        clock[8..] == huc3_clock(days, minutes, 0)[8..],
         "the clock to save is {clock:?}"
+    );
+    Ok(())
+}
+
+/// The player sets the console's clock by hand, and may set it back.
+#[test]
+fn the_clock_of_a_cartridge_outlives_a_console_set_back() -> anyhow::Result<()> {
+    let saved_at = now()? + DAY;
+
+    let (ram, clock) = run_with_clock(mbc3_game(), &mbc3_clock([1, 2, 3, 4], saved_at))?;
+    ensure!(
+        ram[1..4] == [3, 2, 1],
+        "the MBC3 game reads {:?}",
+        &ram[..4]
+    );
+    ensure!(
+        clock[16] == 0,
+        "the MBC3 clock is marked {:#04x}",
+        clock[16]
+    );
+
+    let (ram, clock) = run_with_clock(huc3_game(), &huc3_clock(5, 100, saved_at))?;
+    let (days, minutes) = huc3_time(&ram);
+    ensure!(
+        days == 5 && (100..=101).contains(&minutes),
+        "the HuC3 game reads {days} days and {minutes} minutes"
+    );
+    let saved_at = u64::from_le_bytes(clock[..8].try_into()?);
+    ensure!(
+        now()?.abs_diff(saved_at) < 2 * MINUTE,
+        "saved at {saved_at}"
     );
     Ok(())
 }
