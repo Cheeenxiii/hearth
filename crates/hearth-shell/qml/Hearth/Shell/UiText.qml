@@ -17,7 +17,7 @@ Text {
     required property Metrics metrics
     property int textStyle: UiText.Body
 
-    // Names come from devices, networks and files: none is markup.
+    // Titles and names come from drives, displays and devices nearby.
     textFormat: Text.PlainText
     color: Tokens.textPrimary
     font.family: Tokens.fontFamily

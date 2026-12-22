@@ -238,7 +238,7 @@ Rectangle {
     HintBar {
         id: hintBar
 
-        visible: root.takesFocus || details.active || gameButtons.active
+        visible: root.takesFocus || details.active || gameButtons.active || root.shell.launchCancellable
         anchors.right: parent.right
         anchors.rightMargin: metrics.marginX
         metrics: metrics
@@ -263,6 +263,13 @@ Rectangle {
                 return [back];
             if (root.shell.buttonsOpen)
                 return gameButtons.hints;
+            if (root.shell.launchCancellable)
+                return [
+                    {
+                        button: HintBar.Back,
+                        label: qsTr("Cancel")
+                    }
+                ];
             if (root.shell.settingsOpen)
                 return settings.hints;
             if (root.shell.importOpen)
