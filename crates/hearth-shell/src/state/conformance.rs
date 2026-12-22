@@ -3103,12 +3103,11 @@ fn step(
         };
     }
     match change {
-        // Home takes its fresh focus, but for a launch.
+        // Home takes its fresh focus, but for a launch or "Who's playing?".
         Some(ProfileChange::MadeCurrent)
-            if !outcome
-                .stack
-                .iter()
-                .any(|entry| [LAUNCHING, LAUNCHING_SPINNER].contains(&entry.node.as_str())) =>
+            if !outcome.stack.iter().any(|entry| {
+                [LAUNCHING, LAUNCHING_SPINNER, WHO_PLAYS].contains(&entry.node.as_str())
+            }) =>
         {
             if let Some(root) = outcome.stack.first_mut() {
                 root.cleared = true;

@@ -4359,6 +4359,31 @@ fn a_change_of_profile_leaves_the_player_where_they_went_meanwhile() -> TestResu
 }
 
 #[test]
+fn a_change_of_profile_under_who_plays_leaves_the_focus_on_its_game() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.confirm();
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.presses(Action::Right, 2);
+    let game = console.recent()[2];
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.exit(Exit::Normal, UNIT).last(),
+        Some(&make_current(1))
+    );
+    console.made_current(1, &[])?;
+    assert_eq!(console.shell.who_plays(), Some((game, 1)));
+    let focused = |console: &Console| console.recent()[console.shell.home().recent_focus];
+    assert_eq!(focused(&console), game);
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::StartGame { game }]);
+    assert_eq!(focused(&console), game);
+    Ok(())
+}
+
+#[test]
 fn a_profile_chosen_while_a_game_closes_waits_for_its_end() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(1, UNIT);

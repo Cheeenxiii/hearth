@@ -639,7 +639,10 @@ impl Shell {
             effects.extend(self.continue_launch());
             return effects;
         }
-        self.home.focus_first();
+        // The game that "Who's playing?" is about keeps the focus.
+        if self.who_plays.is_none() {
+            self.home.focus_first();
+        }
         if self.profiles_open() {
             self.home.show_recent(0);
             self.screen = match self.screen {

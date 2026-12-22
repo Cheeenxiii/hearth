@@ -175,7 +175,8 @@ EVENTS = [
                        "a change of profile that waited for its end is dropped; notice"),
     GlobalEvent("profile-changed", [SHELL],
                 effect="the profile chosen becomes the current one, once no game's unit is left: outside a launch, the "
-                       "place stays and Home takes its fresh focus"),
+                       "place stays and Home takes its fresh focus, except under Who's playing, where the focus stays on its "
+                       "game"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "

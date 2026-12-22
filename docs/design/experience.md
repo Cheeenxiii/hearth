@@ -213,7 +213,7 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | Profiles | A on another profile, a game open | Confirm (switch profile) | |
 | Confirm (switch profile) | Close and switch | Profiles, the profile focused, its spinner after 1 s | stop suspended game; once it has ended, make the profile current |
 | Profiles, and pages, dialogs and the HOME menu over it | the change of profile takes effect | Home Recent, the stack cleared, its first slot focused; an open HOME menu stays over it | swallow an A within 500 ms |
-| Any other place but a launch | the change of profile takes effect | the same place; Home takes its fresh focus | swallow an A within 500 ms when it changes what A does |
+| Any other place but a launch | the change of profile takes effect | the same place; Home takes its fresh focus, except under Who's playing, where focus stays on the game | swallow an A within 500 ms when it changes what A does |
 | Confirm (switch profile) | Cancel or B | Profiles, the profile focused | |
 | Profiles | Y on a profile | Profile page | |
 | Profiles | A on "Add a profile", then on a picture | Profiles, the new profile focused | create the profile |
