@@ -33,9 +33,9 @@ use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone,
-    Mode, Notice, NoticeKind, Place, PowerRequest, ResetButton, Screen, Section, SettingsRow,
-    Shell, Subject, SystemButton,
+    DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, Light, LightChange, MenuEntry,
+    MenuOver, Milestone, Mode, Notice, NoticeKind, Place, PowerRequest, ResetButton, Screen,
+    Section, SettingsRow, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -120,7 +120,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 44] = [
+        let changes: [(bool, Notify); 46] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -259,6 +259,14 @@ impl ShellController {
                 Self::interface_size_changed,
             ),
             (before.ui_scale != after.ui_scale, Self::ui_scale_changed),
+            (
+                before.screen_off_minutes != after.screen_off_minutes,
+                Self::screen_off_minutes_changed,
+            ),
+            (
+                before.sleep_minutes != after.sleep_minutes,
+                Self::sleep_minutes_changed,
+            ),
             (before.picture != after.picture, Self::picture_changed),
             (before.surround != after.surround, Self::surround_changed),
             (
@@ -315,6 +323,11 @@ impl ShellController {
                 enabled,
                 primary,
             } => return self.displays_requested(serial, &enabled.into(), primary),
+            Effect::LightDisplay(LightChange {
+                display,
+                light,
+                undimmed,
+            }) => return self.light_requested(display, ffi_light(light), undimmed),
             Effect::ShowHome => return self.home_requested(),
             Effect::ShowGame { instance } => {
                 return self.game_requested(&QString::from(instance.as_str()));
@@ -696,6 +709,14 @@ impl ShellController {
         self.view.ui_scale
     }
 
+    pub(crate) fn screen_off_minutes(&self) -> i32 {
+        self.view.screen_off_minutes
+    }
+
+    pub(crate) fn sleep_minutes(&self) -> i32 {
+        self.view.sleep_minutes
+    }
+
     pub(crate) fn picture(&self) -> ffi::Picture {
         self.view.picture
     }
@@ -811,6 +832,8 @@ struct View {
     settings_focus: i32,
     interface_size: ffi::InterfaceSize,
     ui_scale: f64,
+    screen_off_minutes: i32,
+    sleep_minutes: i32,
     picture: ffi::Picture,
     surround: ffi::Surround,
     fill_screen: bool,
@@ -948,6 +971,8 @@ impl View {
             ),
             interface_size: interface_size(preferences.ui_scale),
             ui_scale: preferences.ui_scale.factor(),
+            screen_off_minutes: minutes(preferences.screen_off.minutes()),
+            sleep_minutes: minutes(preferences.sleep_after.minutes()),
             picture: picture(preferences.picture.picture),
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
@@ -1074,6 +1099,8 @@ fn settings_section(section: Section) -> ffi::SettingsSection {
 fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
     match row {
         SettingsRow::InterfaceSize => ffi::SettingsRow::InterfaceSizeRow,
+        SettingsRow::ScreenOff => ffi::SettingsRow::ScreenOffRow,
+        SettingsRow::SleepAfter => ffi::SettingsRow::SleepAfterRow,
         SettingsRow::Picture => ffi::SettingsRow::PictureRow,
         SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
@@ -1082,6 +1109,19 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
         SettingsRow::FactoryReset => ffi::SettingsRow::FactoryResetRow,
+    }
+}
+
+/// A delay as the view takes it: 0 for never.
+fn minutes(delay: Option<u8>) -> i32 {
+    delay.map_or(0, i32::from)
+}
+
+fn ffi_light(light: Light) -> ffi::DisplayLight {
+    match light {
+        Light::Lit => ffi::DisplayLight::Lit,
+        Light::Dimmed => ffi::DisplayLight::Dimmed,
+        Light::Off => ffi::DisplayLight::Off,
     }
 }
 
@@ -1190,6 +1230,7 @@ mod tests {
             sections.settings_rows
                 == [
                     ffi::SettingsRow::InterfaceSizeRow,
+                    ffi::SettingsRow::ScreenOffRow,
                     ffi::SettingsRow::PictureRow,
                     ffi::SettingsRow::SurroundRow,
                     ffi::SettingsRow::FillScreenRow,
@@ -1198,14 +1239,17 @@ mod tests {
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Left);
         press(&mut shell, Action::Down);
+        press(&mut shell, Action::Left);
+        press(&mut shell, Action::Down);
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Guide);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
         assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
-        assert_eq!(menu.settings_focus, 1);
+        assert_eq!(menu.settings_focus, 2);
         assert!(menu.interface_size == ffi::InterfaceSize::LargerSize);
         assert_eq!(menu.ui_scale, UiScale::Larger.factor());
+        assert_eq!((menu.screen_off_minutes, menu.sleep_minutes), (2, 30));
         assert!(menu.picture == ffi::Picture::SoftPicture);
         Ok(())
     }

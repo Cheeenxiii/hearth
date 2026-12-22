@@ -115,6 +115,11 @@ pub const ROUND_TRIPS: u32 = 50;
 /// cannot take a controller's input away from games.
 const CONTROLLER_CONNECTED: &str = "controller connected";
 const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
+/// What the compositor logs when it learns a controller's button labels, the journal field
+/// that holds them, and the labels of the virtual gamepad, an Xbox 360 controller.
+const CONTROLLER_LABELS: &str = "controller labels";
+const LABELS_FIELD: &str = "F_LABELS";
+const GAMEPAD_LABELS: &str = "Xbox";
 
 /// System unit that installs the system on the internal disk, as the guest names it.
 pub const INSTALLER_UNIT: &str = "hearth-install@vda.service";
@@ -315,6 +320,8 @@ pub struct Observations {
     pub games: GameChecks,
     /// Controllers the compositor saw connected.
     pub controllers_connected: u32,
+    /// The compositor learnt that a controller has the virtual gamepad's button labels.
+    pub gamepad_labels: bool,
     /// Times the compositor could not set a controller's intercept mode.
     pub intercept_mode_refusals: u32,
     pub gamepad: GamepadReplay,
@@ -619,6 +626,8 @@ impl Observations {
                 self.controllers_connected += 1;
             } else if message == INTERCEPT_MODE_REFUSED {
                 self.intercept_mode_refusals += 1;
+            } else if message == CONTROLLER_LABELS {
+                self.gamepad_labels |= entry.text(LABELS_FIELD) == Some(GAMEPAD_LABELS);
             }
         } else if let Some(event) = gamepad_event(entry) {
             match event {
@@ -729,7 +738,8 @@ pub enum Verdict {
 ///   player's data, and the second boot passes as Boot does. It fails if the gamepad's drive
 ///   does.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
-///   the compositor saw a controller connected; it fails if the replay fails or the
+///   the compositor saw a controller connected and one with the gamepad's button labels,
+///   which the image's udev hwdb gives it; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
 /// - Services passes once Boot passes and its unit finished; it fails if the unit failed.
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
@@ -772,7 +782,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
             match evaluate(Scenario::Boot, machine, observations) {
                 Verdict::Passed
-                    if observations.gamepad.done && observations.controllers_connected > 0 =>
+                    if observations.gamepad.done
+                        && observations.controllers_connected > 0
+                        && observations.gamepad_labels =>
                 {
                     Verdict::Passed
                 }
@@ -1986,10 +1998,31 @@ mod tests {
             entries
         };
         let connected = || compositor(P1, CONTROLLER_CONNECTED);
+        let labels = |labels| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", COMPOSITOR_UNIT),
+                ("SYSLOG_IDENTIFIER", COMPOSITOR_IDENTIFIER),
+                ("_PID", P1),
+                ("MESSAGE", CONTROLLER_LABELS),
+                (LABELS_FIELD, labels),
+            ])
+        };
         assert_eq!(controller(&booted(vec![])), Verdict::Pending);
         assert_eq!(controller(&booted(vec![gamepad_done()])), Verdict::Pending);
         assert_eq!(
             controller(&booted(vec![connected(), gamepad_done()])),
+            Verdict::Pending
+        );
+        assert_eq!(
+            controller(&booted(vec![
+                connected(),
+                labels("Nintendo"),
+                gamepad_done()
+            ])),
+            Verdict::Pending
+        );
+        assert_eq!(
+            controller(&booted(vec![connected(), labels("Xbox"), gamepad_done()])),
             Verdict::Passed
         );
         assert!(matches!(
