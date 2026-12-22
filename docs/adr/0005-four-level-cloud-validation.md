@@ -44,3 +44,5 @@ GitHub's merge queue would run the second stage on the exact result of the merge
 - **Dropped:** the plain boots of the Steam Deck and of the 1080p TV, which other scenarios on the same twins decide as their first step, and that of a 720p TV, which only differed by a smaller 16:9 mode.
 
 A regression that only the stage on main sees can reach main, but not a published image: publishing needs every scenario.
+
+The scenarios that a merge waits for run in the job that built the image. Three parallel jobs were a few minutes faster when runners were free, and could be run again without building the image, but they queued again after the build, and the free plan's 20 concurrent jobs are often all taken.
