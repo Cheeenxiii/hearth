@@ -10,6 +10,7 @@ use serde_json::json;
 use super::ResultsDir;
 use super::guest::{Credential, PAYLOAD_MOUNT_TAG, RESULTS_MOUNT_TAG};
 use super::output::Output;
+use super::sound;
 use super::twin::Dmi;
 
 pub const QEMU: &str = "qemu-system-x86_64";
@@ -169,6 +170,20 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     push("-display", "none".to_owned());
     push("-nic", "none".to_owned());
     push(
+        "-audiodev",
+        format!(
+            "wav,id=audio0,path={},out.frequency={},out.channels={}",
+            escape(&results.sound().display().to_string()),
+            sound::SAMPLE_RATE,
+            sound::CHANNELS
+        ),
+    );
+    // On QEMU's PCI sound cards PipeWire needs a margin that it adds in virtual machines only.
+    // A twin does not look like one, and a third of the sound was silent; USB cards play
+    // without gaps.
+    push("-device", "qemu-xhci,id=usb".to_owned());
+    push("-device", "usb-audio,bus=usb.0,audiodev=audio0".to_owned());
+    push(
         "-device",
         format!("vhost-vsock-pci,guest-cid={}", config.guest_cid),
     );
@@ -205,7 +220,6 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         );
     }
     if let Some(drive) = config.usb_drive {
-        push("-device", "qemu-xhci,id=usb".to_owned());
         push(
             "-drive",
             format!(
@@ -356,12 +370,18 @@ mod tests {
             option_values(&args, "-device"),
             [
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":2,"outputs":[{"name":"hearth-1","xres":800,"yres":1280},{"name":"hearth-2","xres":1920,"yres":1080}]}"#,
+                "qemu-xhci,id=usb",
+                "usb-audio,bus=usb.0,audiodev=audio0",
                 "vhost-vsock-pci,guest-cid=1234",
             ]
         );
         assert_eq!(option_values(&args, "-vga"), ["none"]);
         assert_eq!(option_values(&args, "-display"), ["none"]);
         assert_eq!(option_values(&args, "-nic"), ["none"]);
+        assert_eq!(
+            option_values(&args, "-audiodev"),
+            ["wav,id=audio0,path=/out/vm/boot/sound.wav,out.frequency=48000,out.channels=1"]
+        );
         assert_eq!(
             option_values(&args, "-chardev"),
             ["file,id=serial0,path=/out/vm/boot/serial.log"]
@@ -421,6 +441,8 @@ mod tests {
             option_values(&args, "-device"),
             [
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":1,"outputs":[{"name":"hearth-1","xres":1280,"yres":800}]}"#,
+                "qemu-xhci,id=usb",
+                "usb-audio,bus=usb.0,audiodev=audio0",
                 "vhost-vsock-pci,guest-cid=3",
             ]
         );

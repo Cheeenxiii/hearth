@@ -198,6 +198,7 @@ jobs:
           path: |
             out/vm/*/summary.json
             out/vm/*/*.png
+            out/vm/*/*.wav
             out/vm/*/*.log
             out/vm/*/journal.*
             out/vm/*/guest/

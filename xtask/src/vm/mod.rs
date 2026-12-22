@@ -10,6 +10,7 @@ mod random;
 mod receiver;
 mod save;
 mod scenario;
+mod sound;
 mod twin;
 
 use std::fs::{self, File};
@@ -30,6 +31,7 @@ use self::qemu::{Accel, Firmware, QEMU};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
 use self::scenario::{Boot, CompositorRun, CoreDump, Machine, Observations, Scenario, Verdict};
+use self::sound::Sound;
 use self::twin::{TWINS_DIR, Twin};
 use crate::{recreate_dir, repo_root, run_command, spawn_error};
 
@@ -191,6 +193,11 @@ impl ResultsDir {
         self.guest().join("saves")
     }
 
+    /// What the sound card played.
+    fn sound(&self) -> PathBuf {
+        self.0.join("sound.wav")
+    }
+
     /// Removable USB drive of the scenarios that plug one in.
     fn usb_drive(&self) -> PathBuf {
         self.0.join("usb-drive.img")
@@ -290,6 +297,9 @@ struct Summary<'a> {
     /// What the shell, the game host and logind reported of play, in scenarios that play.
     #[serde(skip_serializing_if = "Option::is_none")]
     play: Option<&'a scenario::Play>,
+    /// What was heard of the game, in scenarios that play.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sound: Option<&'a Sound>,
     passed: bool,
     failure: Option<String>,
 }
@@ -540,17 +550,16 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         Verdict::Passed => scenario::evaluate(args.scenario, machine, &observations),
         decided => decided,
     };
+    let sound = args.scenario.plays().then(|| Sound::read(&results.sound()));
     let failure = match verdict {
         Verdict::Passed if args.scenario.ends_before_session() => None,
         Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
         Verdict::Passed => check_screenshots(results, &outputs)
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
-                if !args.scenario.plays() {
-                    return None;
-                }
+                let sound = sound.as_ref()?;
                 observations.play.check_power_off().or_else(|| {
-                    save::check(args.scenario, &results.guest_saves())
+                    check_played(args.scenario, results, &observations.play, sound)
                         .err()
                         .map(|err| format!("{err:#}"))
                 })
@@ -573,6 +582,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         power_cuts: &power_cuts,
         controllers_connected: observations.controllers_connected,
         play: args.scenario.plays().then_some(&observations.play),
+        sound: sound.as_ref().and_then(|sound| sound.as_ref().ok()),
         passed: failure.is_none(),
         failure,
     };
@@ -724,6 +734,20 @@ fn shut_down(vm: &mut Vm, qmp: Option<&mut Qmp>, timeout: Duration) -> bool {
     eprintln!("warning: killing QEMU");
     vm.kill();
     false
+}
+
+/// Checks that the game ran, saved and was heard.
+fn check_played(
+    scenario: Scenario,
+    results: &ResultsDir,
+    play: &scenario::Play,
+    sound: &Result<Sound>,
+) -> Result<()> {
+    let ran = save::check(scenario, &results.guest_saves())?;
+    match sound {
+        Ok(sound) => sound.check(ran, play.games_resumed),
+        Err(err) => bail!("no sound was recorded: {err:#}"),
+    }
 }
 
 /// Checks that every output's screenshot exists and has the output's mode as its size.
