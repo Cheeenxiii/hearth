@@ -16,6 +16,9 @@ commit = "f394adbacb5722ee97c1b37c8064da9a25818310"
 # The core does not build without its networking code; a game unit has no
 # network, and the engine manifest switches the feature off. The build fetches
 # its dependencies itself, each at the commit given here.
+#
+# CMake asks for dependency files, which the notices need, from the C and C++
+# compilers only: `-MMD` asks the assembler's for its own.
 license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND BSD-1-Clause AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND Unlicense AND Zlib AND LicenseRef-public-domain"
 build = [
     [
@@ -31,7 +34,7 @@ build = [
         "-DSPAN_LITE_REPOSITORY_TAG=f63fe2974943b5f555b928b10d910e457fbb93d4",
         "-DDATE_REPOSITORY_TAG=179a6b921ccd6179b5b04dce812a89f71a51b4df",
         "-DZLIB_REPOSITORY_TAG=da607da739fa6047df13e66a2af6b8bec7c2a498",
-        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_ASM_FLAGS=-MMD",
     ],
     ["cmake", "--build", "build", "--target", "melondsds_libretro", "--parallel", "{jobs}"],
 ]
