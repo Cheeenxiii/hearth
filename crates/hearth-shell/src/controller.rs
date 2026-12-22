@@ -22,7 +22,7 @@ use cxx_qt_lib::{
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
 use hearth_games::{Picture, Surround, SystemId};
-use hearth_library::{Candidate, Game, NotImported, Reason};
+use hearth_library::{Candidate, Game, NotImported, Play, Reason};
 use tracing::{debug, error, info};
 
 use crate::about::About;
@@ -298,7 +298,10 @@ impl ShellController {
     fn run(self: Pin<&mut Self>, effect: Effect) {
         let command = match effect {
             Effect::StartGame { game } => match self.shell.library().get(game) {
-                Some(title) => Command::Start(title.clone()),
+                Some(title) => Command::Start {
+                    profile: self.shell.library().profile(),
+                    game: title.clone(),
+                },
                 None => {
                     error!(game, "no such title to start");
                     return;
@@ -449,6 +452,12 @@ impl ShellController {
         usize::try_from(game)
             .ok()
             .and_then(|game| self.shell.library().get(game))
+    }
+
+    fn play(&self, game: i32) -> Play {
+        usize::try_from(game)
+            .map(|game| self.shell.library().play(game))
+            .unwrap_or_default()
     }
 
     pub(crate) fn game_at_row(&self, row: i32) -> i32 {
@@ -1001,8 +1010,9 @@ impl ShellController {
             1 => QVariant::from(&QString::from(title.title.as_str())),
             2 => QVariant::from(&i32::from(key_hue(&title.id))),
             3 => QVariant::from(&cover_url(title)),
-            4 => QVariant::from(&title.play_time.as_secs()),
-            5 => title
+            4 => QVariant::from(&self.play(game).play_time.as_secs()),
+            5 => self
+                .play(game)
                 .last_played
                 .map(|played| QVariant::from(&unix_ms(played)))
                 .unwrap_or_default(),

@@ -21,8 +21,10 @@ use zbus::{Connection, OwnedObjectPath};
 use crate::control::{Game1Proxy, SaveError};
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
-use crate::unit::{ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan, is_apart};
-use crate::{Engine, Exit, GameId, PictureSettings, SystemId};
+use crate::unit::{
+    ENV_ENGINE, ENV_GAME, ENV_PROFILE, PATTERN, RuntimePaths, UnitName, UnitPlan, is_apart,
+};
+use crate::{Engine, Exit, GameId, PictureSettings, ProfileId, SystemId};
 
 /// Time a cooperative engine has to answer the shell.
 const COOPERATION_BUDGET: Duration = Duration::from_secs(2);
@@ -66,7 +68,7 @@ pub enum Error {
     StartFailed(Exit),
     #[error("the game ended: {0:?}")]
     Ended(Exit),
-    #[error("game unit {0} lacks {ENV_GAME} or {ENV_ENGINE}")]
+    #[error("game unit {0} lacks {ENV_GAME}, {ENV_PROFILE} or {ENV_ENGINE}")]
     ForeignUnit(UnitName),
     #[error("the engine of {0} did not accept a control connection within {COOPERATION_BUDGET:?}")]
     ControlTimeout(UnitName),
@@ -80,9 +82,11 @@ pub struct Launch<'a> {
     pub engine: &'a Engine,
     pub system: SystemId,
     pub game: GameId,
+    /// The profile that plays, which the unit belongs to.
+    pub profile: ProfileId,
     /// Absolute path of the content file.
     pub content: &'a Path,
-    /// Absolute directory for the game's cartridge saves, which must exist.
+    /// Absolute directory for the profile's saves of the game, which must exist.
     pub save_dir: &'a Path,
     /// The shell's picture settings, which the engine starts with.
     pub picture: PictureSettings,
@@ -101,6 +105,7 @@ pub enum Recovered {
     /// The unit ended while no shell watched it.
     Exited {
         game: GameId,
+        profile: ProfileId,
         engine: String,
         exit: Exit,
     },
@@ -162,6 +167,7 @@ impl Games {
             engine,
             system,
             game,
+            profile,
             content,
             save_dir,
             picture,
@@ -201,6 +207,7 @@ impl Games {
             program: engine.program(),
             command: engine.command(system, content, save_dir, picture, vibration),
             game,
+            profile,
             engine: engine.id(),
             content,
             save_dir,
@@ -235,13 +242,20 @@ impl Games {
             let handle =
                 UnitHandle::open(manager, unit.clone(), path, Some(security_context)).await?;
             match handle.settle().await? {
-                Settled::Active => Game::attach(handle, game, engine.id().to_owned(), paths).await,
+                Settled::Active => {
+                    let identity = Identity {
+                        game,
+                        profile,
+                        engine: engine.id().to_owned(),
+                    };
+                    Game::attach(handle, identity, paths).await
+                }
                 Settled::Exited(exit) => Err(Error::StartFailed(exit)),
             }
         }
         .await;
         match &started {
-            Ok(_) => tracing::info!(%unit, %game, engine = engine.id(), "game started"),
+            Ok(_) => tracing::info!(%unit, %game, %profile, engine = engine.id(), "game started"),
             Err(Error::StartFailed(_)) => {}
             Err(error) => {
                 tracing::error!(%unit, "game start failed, stopping its unit: {error}");
@@ -300,17 +314,17 @@ impl Games {
             handle.release().await?;
             return Ok(None);
         }
-        let (game, engine) = handle.identity().await?;
+        let identity = handle.identity().await?;
         let paths = &self.0.paths;
         Ok(Some(match handle.settle().await? {
-            Settled::Exited(exit) => Recovered::Exited { game, engine, exit },
+            Settled::Exited(exit) => identity.exited(exit),
             Settled::Active => {
                 // A frozen engine cannot accept the control connection.
                 let frozen = handle.frozen().await?;
                 if frozen {
                     manager.thaw_unit(handle.name.as_str()).await?;
                 }
-                let game = Game::attach(handle, game, engine, paths).await?;
+                let game = Game::attach(handle, identity, paths).await?;
                 // A shell that ended between `Pause` and the freeze left the engine paused
                 // in a thawed unit: that game is paused too, as is one whose engine does
                 // not say, which `pause` then freezes whatever the engine does.
@@ -320,11 +334,7 @@ impl Games {
                 }
                 match game.pause().await {
                     Ok(save) => Recovered::Paused(game, save),
-                    Err(Error::Ended(exit)) => Recovered::Exited {
-                        game: game.id(),
-                        engine: game.engine().to_owned(),
-                        exit,
-                    },
+                    Err(Error::Ended(exit)) => game.0.identity.clone().exited(exit),
                     Err(error) => return Err(error),
                 }
             }
@@ -437,6 +447,25 @@ enum Settled {
     Exited(Exit),
 }
 
+/// What a unit was started with, which its environment records.
+#[derive(Clone, Debug)]
+struct Identity {
+    game: GameId,
+    profile: ProfileId,
+    engine: String,
+}
+
+impl Identity {
+    fn exited(self, exit: Exit) -> Recovered {
+        Recovered::Exited {
+            game: self.game,
+            profile: self.profile,
+            engine: self.engine,
+            exit,
+        }
+    }
+}
+
 /// A loaded game unit, kept loaded by a reference of this client until its exit is read.
 #[derive(Debug)]
 struct UnitHandle {
@@ -488,8 +517,7 @@ impl UnitHandle {
         })
     }
 
-    /// The game and engine ids the unit was started with.
-    async fn identity(&self) -> Result<(GameId, String)> {
+    async fn identity(&self) -> Result<Identity> {
         let environment = self.service.environment().await?;
         let value = |key: &str| {
             environment
@@ -497,9 +525,14 @@ impl UnitHandle {
                 .find_map(|entry| entry.strip_prefix(key)?.strip_prefix('='))
         };
         let game = value(ENV_GAME).and_then(|game| game.parse().ok());
+        let profile = value(ENV_PROFILE).and_then(|profile| profile.parse().ok());
         let engine = value(ENV_ENGINE);
-        match (game, engine) {
-            (Some(game), Some(engine)) => Ok((game, engine.to_owned())),
+        match (game, profile, engine) {
+            (Some(game), Some(profile), Some(engine)) => Ok(Identity {
+                game,
+                profile,
+                engine: engine.to_owned(),
+            }),
             _ => Err(Error::ForeignUnit(self.name.clone())),
         }
     }
@@ -707,8 +740,7 @@ pub struct Game(Arc<GameInner>);
 #[derive(Debug)]
 struct GameInner {
     unit: UnitHandle,
-    game: GameId,
-    engine: String,
+    identity: Identity,
     /// Cached: its property streams feed [`Game::events`].
     watch: Game1Proxy<'static>,
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
@@ -720,12 +752,7 @@ struct GameInner {
 
 impl Game {
     /// Connects to the engine of a running, thawed unit, within the cooperation budget.
-    async fn attach(
-        unit: UnitHandle,
-        game: GameId,
-        engine: String,
-        paths: &RuntimePaths,
-    ) -> Result<Self> {
+    async fn attach(unit: UnitHandle, identity: Identity, paths: &RuntimePaths) -> Result<Self> {
         let socket = paths.control_socket(&unit.name);
         let connect = async {
             let stream = blocking::unblock(move || UnixStream::connect(socket)).await?;
@@ -747,8 +774,7 @@ impl Game {
         };
         Ok(Self(Arc::new(GameInner {
             unit,
-            game,
-            engine,
+            identity,
             watch,
             control,
             operation: async_lock::Mutex::new(()),
@@ -761,11 +787,16 @@ impl Game {
     }
 
     pub fn id(&self) -> GameId {
-        self.0.game
+        self.0.identity.game
+    }
+
+    /// The profile that started the game.
+    pub fn profile(&self) -> ProfileId {
+        self.0.identity.profile
     }
 
     pub fn engine(&self) -> &str {
-        &self.0.engine
+        &self.0.identity.engine
     }
 
     /// Whether the engine reports itself paused, read within the cooperation budget; `None`
