@@ -5,6 +5,11 @@
 # sysusers.d), unit enablement, which lives in /usr (ADR 0019), and caches built
 # for this tree.
 set -eu
+
+# mkosi compiles the hardware database before it copies in the files of the
+# build and of mkosi.extra, so without the entries of Hearth and InputPlumber.
+systemd-hwdb --usr --strict update
+
 factory=/usr/share/factory/etc
 mkdir -p "$factory"
 cp --archive /etc/. "$factory/"

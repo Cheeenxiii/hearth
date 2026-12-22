@@ -1,5 +1,5 @@
-//! Builds the `Hearth.Design` QML module, with the `Icons` bridge, and
-//! exports it to the crates that depend on this one.
+//! Builds the `Hearth.Design` QML module, with the `Icons` and `Glyphs`
+//! bridge, and exports it to the crates that depend on this one.
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
 
@@ -11,7 +11,9 @@ fn main() {
         .depend("QtQuick.Shapes")
         .qml_file(QmlFile::from("qml/Tokens.qml").singleton(true))
         .qml_file("qml/Metrics.qml")
+        .qml_file("qml/PathShape.qml")
         .qml_file("qml/Icon.qml")
+        .qml_file("qml/ButtonGlyph.qml")
         .qml_file("qml/Wordmark.qml");
     CxxQtBuilder::new_qml_module(module)
         .qt_module("Quick")

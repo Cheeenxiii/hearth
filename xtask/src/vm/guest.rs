@@ -337,12 +337,13 @@ ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --sour
 }
 
 /// User unit of the update scenarios: applies, as the shell will, the update on the USB
-/// drive, then restarts. It does so once, or, when the power is cut, in every boot until
-/// the new version starts.
+/// drive, then restarts. It does so once in rollback, and otherwise in every boot until the
+/// new version starts.
 fn update_unit(scenario: Scenario) -> String {
     let (after, done) = match scenario {
         Scenario::PowerCuts => (DATA_UNIT, ON_TRIAL),
-        _ => ("", UPDATE_APPLIED),
+        Scenario::Rollback => ("", UPDATE_APPLIED),
+        _ => ("", ON_TRIAL),
     };
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
     let mount_update = mount_update();
@@ -426,6 +427,34 @@ ExecStart=/usr/bin/sh -c '. /usr/lib/os-release; echo $$IMAGE_VERSION'
 "
     )
 }
+
+/// System unit of the update scenario: empties the kernel image of the first update as the
+/// guest restarts, which is what a power cut right after the update leaves: systemd-sysupdate
+/// renames the file last, and Linux writes the size of a renamed file later on this file
+/// system.
+const LOSE_UPDATE_SERVICE: &str = "hearth-vm-lose-update.service";
+
+fn lose_update_unit() -> String {
+    format!(
+        "\
+[Unit]
+Description=Lose the first update (VM update scenario)
+ConditionPathExists=!/etc/initrd-release
+ConditionPathExists=!{UPDATE_LOST}
+# Not RequiresMountsFor=: the automount expires, and would stop this unit with it.
+After=boot.automount boot.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/bin/sh -c 'for kernel in /boot/EFI/Linux/hearth_*+3*.efi; do [ -s \"$$kernel\" ] && truncate --size=0 \"$$kernel\" && touch {UPDATE_LOST}; done'
+"
+    )
+}
+
+/// File that tells that the first update was lost.
+const UPDATE_LOST: &str = "/var/lib/hearth/.vm-update-lost";
 
 /// System unit of the rollback scenario: makes the shell fail to start while the version is
 /// on trial.
@@ -538,12 +567,17 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                     session_unit_tmpfiles(UPDATE_UNIT, &update_unit(scenario)),
                 ),
             ]);
-            if scenario == Scenario::Rollback {
-                credentials.push(Credential::new(
+            credentials.push(if scenario == Scenario::Rollback {
+                Credential::new(
                     format!("systemd.extra-unit.{BREAK_SHELL_SERVICE}"),
                     break_shell_unit(),
-                ));
-            }
+                )
+            } else {
+                Credential::new(
+                    format!("systemd.extra-unit.{LOSE_UPDATE_SERVICE}"),
+                    lose_update_unit(),
+                )
+            });
         }
         Scenario::PowerCuts => credentials.extend([
             Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
@@ -641,7 +675,13 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::SystemFailure => {
             let _ = write!(cmdline, " systemd.wants={FAILURE_UNIT}");
         }
-        Scenario::Update | Scenario::PowerCuts | Scenario::FactoryReset => {
+        Scenario::Update => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={VERSION_UNIT} systemd.wants={LOSE_UPDATE_SERVICE}"
+            );
+        }
+        Scenario::PowerCuts | Scenario::FactoryReset => {
             let _ = write!(cmdline, " systemd.wants={VERSION_UNIT}");
         }
         Scenario::Rollback => {
