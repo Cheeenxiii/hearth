@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds InputPlumber (GPL-3.0-or-later) from a pinned upstream commit with
 # Hearth's patches applied, and installs it into the image. Called by
-# mkosi.build.chroot.
+# third-party.sh.
 #
 # Patches, each to be dropped once an upstream release includes it:
 # - 0001: a target device stopped over D-Bus stays in its composite device, so

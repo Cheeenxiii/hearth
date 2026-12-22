@@ -1540,15 +1540,14 @@ struct World {
     let_go_running: bool,
 }
 
-/// A drive of the walk. It returns under the same id, which keeps the states
-/// few.
+/// A drive of the walk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct WalkedDrive {
     id: DriveId,
     /// What the last scan of it gave; none until it ends.
     scanned: Option<Scanned>,
-    /// Whether a scan of it ended since it was connected.
-    announced: bool,
+    /// Whether it was connected after the removal that the screen tells of.
+    returned: bool,
 }
 
 /// What a scan gives.
@@ -1781,9 +1780,32 @@ struct State {
     asleep: Vec<Happening>,
     /// What the scan of a drive with games finds.
     found: Arc<Found>,
+    /// Drives connected so far.
+    connections: u32,
 }
 
 impl State {
+    /// The world without what does not tell states apart: a drive counts by
+    /// its place among those connected.
+    fn world_key(&self) -> World {
+        let mut world = self.world.clone();
+        world.copying = world.copying.and_then(|drive| self.place(drive));
+        let removed = self.on_stack(IMPORT_DRIVE_REMOVED);
+        for (id, drive) in (0..).map(DriveId).zip(world.drives.iter_mut().flatten()) {
+            drive.id = id;
+            drive.returned &= removed;
+        }
+        world
+    }
+
+    fn place(&self, drive: DriveId) -> Option<DriveId> {
+        let places = (0..).map(DriveId).zip(self.world.drives.iter().flatten());
+        places
+            .filter(|(_, connected)| connected.id == drive)
+            .map(|(place, _)| place)
+            .next()
+    }
+
     /// A key that tells states apart, without the clock: every input of the
     /// walk but `Tick` happens at the same time, and `Tick` passes the
     /// deadlines in turn. Notices, which the graph does not follow, are left
@@ -1873,14 +1895,21 @@ impl State {
         (pending.map(|pending| pending.request), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         // The world tells the rest of the import.
-        (import.step(), import.drive().map(|drive| drive.id)).hash(&mut hasher);
+        let read = self.read_drive().and_then(|drive| self.place(drive));
+        (import.step(), read).hash(&mut hasher);
         (import.focused_drive(), import.focused_game()).hash(&mut hasher);
         for game in 0..self.found.contents.games.len() {
             import.is_included(game).hash(&mut hasher);
         }
         displays.next_deadline_ms().is_some().hash(&mut hasher);
         displays.memory().hash(&mut hasher);
-        (&self.world, &self.stack, self.home_pending, &self.asleep).hash(&mut hasher);
+        (
+            self.world_key(),
+            &self.stack,
+            self.home_pending,
+            &self.asleep,
+        )
+            .hash(&mut hasher);
         hasher.finish()
     }
 
@@ -1994,10 +2023,10 @@ impl State {
         let drive = drives.iter_mut().find(|drive| drive.scanned.is_none())?;
         drive.scanned = Some(scanned);
         let id = drive.id;
-        let announces = !std::mem::replace(&mut drive.announced, true);
+        let returned = drive.returned;
         let happening = if self.on_stack(IMPORT_READING) && self.read_drive() == Some(id) {
             Happening::Event(scanned.event())
-        } else if announces && scanned == Scanned::Games && self.on_stack(IMPORT_DRIVE_REMOVED) {
+        } else if returned && scanned == Scanned::Games && self.on_stack(IMPORT_DRIVE_REMOVED) {
             Happening::Event(&["drive-present"])
         } else {
             Happening::Unseen
@@ -2227,16 +2256,17 @@ impl State {
                 return None;
             }
             Symbol::Plug => {
+                let returned = self.on_stack(IMPORT_DRIVE_REMOVED);
                 let drives = self.world.drives.as_mut()?;
-                let id = (0..)
-                    .map(DriveId)
-                    .take(DRIVES)
-                    .find(|&id| drives.iter().all(|drive| drive.id != id))?;
+                if drives.len() == DRIVES {
+                    return None;
+                }
                 let first = drives.is_empty();
+                self.connections += 1;
                 drives.push(WalkedDrive {
-                    id,
+                    id: DriveId(self.connections),
                     scanned: None,
-                    announced: false,
+                    returned,
                 });
                 self.report_drives();
                 return Some(if first && self.on_stack("Import: No drive") {
@@ -2247,7 +2277,14 @@ impl State {
             }
             Symbol::Unplug => {
                 let gone = self.first_drive()?;
-                self.world.drives.as_mut()?.remove(0);
+                let read = self.read_drive() == Some(gone);
+                let drives = self.world.drives.as_mut()?;
+                drives.remove(0);
+                if read {
+                    for drive in drives {
+                        drive.returned = false;
+                    }
+                }
                 self.report_drives();
                 let copied = self.world.copying == Some(gone);
                 if copied {
@@ -2431,6 +2468,7 @@ fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidG
         home_pending: false,
         asleep: Vec::new(),
         found: Arc::clone(found),
+        connections: 0,
     };
     let first = view(&home.shell);
     let mut result = Walk {

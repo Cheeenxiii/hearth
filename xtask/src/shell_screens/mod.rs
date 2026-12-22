@@ -87,6 +87,18 @@ pub struct Args {
     /// sandbox replaces.
     #[arg(long)]
     games_dir: PathBuf,
+    /// Output size to capture, one of those the design targets; repeat for more
+    /// [default: all of them].
+    #[arg(long = "size", value_name = "WIDTHxHEIGHT", value_parser = parse_size)]
+    sizes: Vec<(u32, u32)>,
+}
+
+fn parse_size(text: &str) -> Result<(u32, u32), String> {
+    let known = SIZES.map(|(width, height)| format!("{width}x{height}"));
+    match known.iter().position(|name| name == text) {
+        Some(index) => Ok(SIZES[index]),
+        None => Err(format!("the sizes are {}", known.join(", "))),
+    }
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -118,12 +130,17 @@ pub fn run(args: &Args) -> Result<()> {
     plumber.add_device()?;
     let udisks = FakeUdisks::start(bus.address())?;
 
+    let sizes = if args.sizes.is_empty() {
+        &SIZES[..]
+    } else {
+        &args.sizes
+    };
     let mut failures = Vec::new();
     for games in LIBRARIES {
         let library = format!("{games}-games");
         let catalog = games_dir.path().join(&library).join("catalog");
         fs::create_dir_all(out.join(&library))?;
-        for (width, height) in SIZES {
+        for (width, height) in sizes {
             let size = format!("{width}x{height}");
             let data = games_dir.path().join(&library).join(&size).join("data");
             fixture::create(&data, &catalog, games)?;
