@@ -3214,6 +3214,10 @@ impl State {
                     return None;
                 }
                 let gamepad = gamepad();
+                // Only its first try lights the screen.
+                if idle && !self.shell.no_controller.is_new(&gamepad.id) {
+                    return None;
+                }
                 let id = gamepad.id.clone();
                 self.handle(Input::Bluetooth(bluetooth::Event::Found(vec![gamepad])));
                 self.handle(Input::Bluetooth(bluetooth::Event::PairingStarted(id)));
@@ -3369,6 +3373,7 @@ fn gamepad() -> bluetooth::Device {
         address: "00:00:00:00:00:01".into(),
         kind: bluetooth::Kind::Gamepad,
         connected: false,
+        trusted: false,
     }
 }
 

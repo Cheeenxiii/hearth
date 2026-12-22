@@ -233,15 +233,16 @@ impl Bluez {
         }
     }
 
-    /// Pairs, trusts and connects `device`, or leaves it unpaired. It tries to connect until
+    /// Pairs and connects `device`, trusted if `trust` says so, or leaves it unpaired. It tries to connect until
     /// closing `cancelled` gives up.
     pub async fn pair(
         &self,
         device: &ObjectPath<'_>,
+        trust: bool,
         cancelled: Receiver<Infallible>,
     ) -> Result<(), Failure> {
         let progress = Cell::new(Progress::Asked);
-        let work = pin!(self.pair_and_connect(device, &progress));
+        let work = pin!(self.pair_and_connect(device, trust, &progress));
         let failure = match future::select(work, pin!(cancelled.recv())).await {
             Either::Left((Ok(()), _)) => return Ok(()),
             Either::Left((Err(failure), _)) => failure,
@@ -268,6 +269,7 @@ impl Bluez {
     async fn pair_and_connect(
         &self,
         device: &ObjectPath<'_>,
+        trust: bool,
         progress: &Cell<Progress>,
     ) -> Result<(), Failure> {
         match self.wait(device, DEVICE, "Pair", &()).await {
@@ -281,7 +283,9 @@ impl Bluez {
             _ => progress.set(Progress::Paired),
         }
         let connected = async {
-            self.set(device, DEVICE, "Trusted", true).await?;
+            if trust {
+                self.set(device, DEVICE, "Trusted", true).await?;
+            }
             self.connect(device).await
         };
         connected.await.map_err(|error| {
@@ -315,6 +319,14 @@ impl Bluez {
         let reply = self.call(device, PROPERTIES, "Get", &property).await?;
         let body = reply.body();
         body.deserialize::<Variant<'_>>()?.try_into()
+    }
+
+    pub async fn trust(&self, device: &ObjectPath<'_>) -> Result<(), Failure> {
+        let set = self.set(device, DEVICE, "Trusted", true).await;
+        set.map_err(|error| {
+            warn!(%error, device = short(device), "cannot keep the gamepad");
+            failure(&error)
+        })
     }
 
     /// Removes `device` with its pairing. BlueZ does it only on an adapter that is on.

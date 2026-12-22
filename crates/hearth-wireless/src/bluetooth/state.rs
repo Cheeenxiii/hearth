@@ -34,8 +34,12 @@ pub enum Effect {
     Pair {
         serial: u64,
         device: OwnedObjectPath,
+        trust: bool,
     },
     CancelPairing,
+    Trust {
+        device: OwnedObjectPath,
+    },
     Remove {
         device: OwnedObjectPath,
         removal: Removal,
@@ -50,12 +54,31 @@ pub enum Removal {
     Repair(u64),
     /// Its pairing was given up just as it succeeded.
     GivenUp,
+    /// It was paired automatically, and nobody uses it.
+    Unused(OwnedObjectPath),
 }
 
 /// The `Pairable` property of an adapter, on its way to what the search and the pairing call
 /// for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pairable {
+    Asked,
+    /// BlueZ refused; it is asked again then.
+    Again(Instant),
+}
+
+/// Whether a gamepad that automatic pairing paired is of use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Claim {
+    /// Until it is kept or forgotten.
+    Open,
+    /// It lasts once BlueZ trusts it.
+    Kept,
+}
+
+/// The trust or the removal of a gamepad paired automatically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Settlement {
     Asked,
     /// BlueZ refused; it is asked again then.
     Again(Instant),
@@ -169,6 +192,10 @@ pub struct State {
     failed: HashSet<DeviceId>,
     pairing: Option<Pairing>,
     attempts: HashMap<DeviceId, Attempts>,
+    /// The gamepads that automatic pairing pairs or paired. One that BlueZ knows paired but not
+    /// trusted, and that is not here, is of no use to anybody.
+    claims: HashMap<DeviceId, Claim>,
+    settlements: HashMap<OwnedObjectPath, Settlement>,
     /// How often automatic pairing chose another gamepad while one waited. BlueZ may drop it
     /// meanwhile: it keeps its turn for when it is found again.
     passed_over: HashMap<DeviceId, u32>,
@@ -198,6 +225,8 @@ impl State {
             failed: HashSet::new(),
             pairing: None,
             attempts: HashMap::new(),
+            claims: HashMap::new(),
+            settlements: HashMap::new(),
             passed_over: HashMap::new(),
             compared_at: None,
             serial: 0,
@@ -230,6 +259,7 @@ impl State {
     /// BlueZ is away, and all that was asked of it.
     pub fn detach(&mut self, now: Instant) {
         self.objects = None;
+        self.settlements.clear();
         self.settle(now);
     }
 
@@ -275,6 +305,17 @@ impl State {
                     self.give_up(Failure::Cancelled, now);
                 }
             }
+            Command::Keep(id) => {
+                if let Some(claim) = self.claims.get_mut(&id) {
+                    *claim = Claim::Kept;
+                }
+            }
+            Command::Forget(id) if self.claims.remove(&id).is_some() => {
+                if self.is_being_paired(&id) {
+                    self.give_up(Failure::Cancelled, now);
+                }
+                self.note_attempt(id, now + self.delays.release);
+            }
             Command::Forget(id) => self.forget(id, now),
         }
         self.settle(now);
@@ -303,6 +344,11 @@ impl State {
         self.serial += 1;
         info!(device = short(&id.0), ?kind, automatic, "pairing");
         self.report(Event::PairingStarted(id.clone()));
+        if automatic {
+            self.claims.insert(id.clone(), Claim::Open);
+        } else {
+            self.claims.remove(&id);
+        }
         // Paired, but seen in pairing mode: it has lost its side of the pairing.
         if let Some(path) = self.device_path(&id)
             && self.device(&path).is_some_and(|device| device.paired)
@@ -372,7 +418,9 @@ impl State {
         match result {
             Ok(()) => {
                 self.search = Search::On;
-                self.search_failure = None;
+                if self.search_failure.take().is_some() {
+                    self.report(Event::SearchRecovered);
+                }
                 self.failures
                     .retain(|path, _| Some(path) != self.adapter.as_ref());
             }
@@ -450,17 +498,20 @@ impl State {
         if result.is_ok()
             && let Some(device) = self.device_path(&id)
         {
-            if given_up.is_some() {
+            if given_up.is_some() && !automatic {
                 self.effects.push(Effect::Remove {
                     device,
                     removal: Removal::GivenUp,
                 });
-            } else if let Some(objects) = &mut self.objects {
+            } else if given_up.is_none()
+                && let Some(objects) = &mut self.objects
+            {
                 objects.forget_sighting(&device);
             }
         }
         let result = given_up.map_or(result, Err);
         if automatic && result.is_err() {
+            self.claims.remove(&id);
             self.note_attempt(id, now + self.delays.attempt);
         }
         self.end_pairing(result);
@@ -471,8 +522,29 @@ impl State {
             (Removal::Forget(device), Err(failure)) => {
                 self.report(Event::ForgetFailed { device, failure });
             }
+            (Removal::Unused(path), result) => {
+                self.settled(path, result, now);
+                self.settle(now);
+            }
             (Removal::Repair(serial), Err(_)) => self.paired(serial, result, now),
             (Removal::GivenUp, Err(_)) | (_, Ok(())) => {}
+        }
+    }
+
+    pub fn trusted(&mut self, device: &OwnedObjectPath, result: Result<(), Failure>, now: Instant) {
+        if let (Ok(()), Some(objects)) = (result, &mut self.objects) {
+            objects.set_trusted(device);
+            info!(device = short(device), "gamepad kept");
+        }
+        self.settled(device.clone(), result, now);
+        self.settle(now);
+    }
+
+    fn settled(&mut self, device: OwnedObjectPath, result: Result<(), Failure>, now: Instant) {
+        self.settlements.remove(&device);
+        if result.is_err() {
+            let again = Settlement::Again(now + self.delays.settlement);
+            self.settlements.insert(device, again);
         }
     }
 
@@ -505,7 +577,10 @@ impl State {
             })
         });
         let (Some(device), Some(pairing), true) = (device, &mut self.pairing, pairing_here) else {
-            let trusted = question == Question::Service && device.is_some_and(|d| d.trusted);
+            let trusted = question == Question::Service
+                && device.is_some_and(|device| {
+                    device.trusted || self.claims.contains_key(&DeviceId::of(path))
+                });
             info!(
                 device = short(path),
                 trusted, "a device that is not being paired asks"
@@ -514,7 +589,7 @@ impl State {
             return;
         };
         let (code, reply) = match question {
-            Question::Service => return answer(&reply, device.trusted),
+            Question::Service => return answer(&reply, device.trusted || pairing.automatic),
             Question::PinCode | Question::Pairing => return answer(&reply, true),
             // A question never stands between a player and a controller.
             Question::Confirm(_) if pairing.kind == Kind::Gamepad => return answer(&reply, true),
@@ -618,6 +693,7 @@ impl State {
         self.follow_wishes(now);
         self.advance_search(now);
         self.follow_pairable(now);
+        self.follow_claims(now);
         self.report_devices();
     }
 
@@ -698,8 +774,8 @@ impl State {
             .is_some_and(|pairing| matches!(pairing.phase, Phase::Finding { .. }));
         let wanted =
             self.adapter.is_some() && (self.search_asked || self.automatic_asked || finding);
-        if !wanted {
-            self.search_failure = None;
+        if !wanted && self.search_failure.take().is_some() {
+            self.report(Event::SearchRecovered);
         }
         if wanted == self.searching {
             return;
@@ -740,6 +816,48 @@ impl State {
         }
     }
 
+    /// Has BlueZ trust the gamepads kept, and remove those paired for nobody: forgotten, or left
+    /// by a client that ended before it was told.
+    fn follow_claims(&mut self, now: Instant) {
+        let Some(objects) = &self.objects else {
+            return;
+        };
+        self.settlements
+            .retain(|path, _| objects.device(path).is_some());
+        let mut unsettled = Vec::new();
+        for (path, id, kind, device) in objects.paired() {
+            if kind != Kind::Gamepad {
+                continue;
+            }
+            match self.claims.get(&id) {
+                Some(Claim::Kept) if device.trusted => {
+                    self.claims.remove(&id);
+                }
+                Some(Claim::Kept) => unsettled.push((path.clone(), true)),
+                None if !device.trusted && !self.is_being_paired(&id) => {
+                    unsettled.push((path.clone(), false));
+                }
+                Some(Claim::Open) | None => {}
+            }
+        }
+        for (device, keep) in unsettled {
+            match self.settlements.get(&device).copied() {
+                Some(Settlement::Asked) => continue,
+                Some(Settlement::Again(at)) if !self.due(at, now) => continue,
+                Some(Settlement::Again(_)) | None => {}
+            }
+            self.settlements.insert(device.clone(), Settlement::Asked);
+            self.effects.push(if keep {
+                Effect::Trust { device }
+            } else {
+                Effect::Remove {
+                    removal: Removal::Unused(device.clone()),
+                    device,
+                }
+            });
+        }
+    }
+
     /// Pairs a device as soon as BlueZ knows it unpaired, and gives up a pairing that takes
     /// too long.
     fn advance_pairing(&mut self, now: Instant) {
@@ -773,6 +891,7 @@ impl State {
             self.effects.push(Effect::Pair {
                 serial: pairing.serial,
                 device,
+                trust: !pairing.automatic,
             });
             self.due(limit, now);
         } else if self.due(until, now) {
@@ -1096,6 +1215,73 @@ mod tests {
             state.paired(state.serial, Ok(()), now);
             assert_eq!(started(&state.take_effects()), [second]);
         }
+        Ok(())
+    }
+
+    /// The gamepads whose removal is asked, as of no use to anybody.
+    fn unused(state: &mut State) -> Vec<Removal> {
+        let effects = state.take_effects();
+        effects
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Remove { removal, .. } => Some(removal),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_pairing_left_unused_is_removed_until_that_succeeds() -> TestResult {
+        let now = Instant::now();
+        let path = OwnedObjectPath::try_from(format!("/org/bluez/hci0/{PAD}"))?;
+        let removal = Removal::Unused(path);
+        let device = format!("/org/bluez/hci0/{PAD}");
+        let on = [("Powered", Variant::from(true))];
+        let pad = pad(true, 0b10);
+        let left = || listing(&[("/org/bluez/hci0", ADAPTER, &on), (&device, DEVICE, &pad)]);
+        let mut state = State::new(DELAYS);
+        state.attach(left()?, now);
+        assert_eq!(unused(&mut state), std::slice::from_ref(&removal));
+        state.tick(now);
+        assert_eq!(unused(&mut state), []);
+
+        state.removed(removal.clone(), Err(Failure::Other), now);
+        assert_eq!(unused(&mut state), []);
+        let now = now + DELAYS.settlement;
+        assert_eq!(state.wake(), Some(now));
+        state.tick(now);
+        assert_eq!(unused(&mut state), std::slice::from_ref(&removal));
+
+        // What was asked of a BlueZ that went is asked of the next one.
+        state.detach(now);
+        state.attach(left()?, now);
+        assert_eq!(unused(&mut state), [removal]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_gamepad_kept_while_it_is_being_paired_is_trusted() -> TestResult {
+        let mut now = Instant::now();
+        let mut state = searching(&pad(false, 0b10), now)?;
+        now += DELAYS.gather;
+        state.tick(now);
+        state.command(Command::Keep(DeviceId(PAD.to_owned())), now);
+        state.take_effects();
+        let on = [("Powered", Variant::from(true))];
+        let device = format!("/org/bluez/hci0/{PAD}");
+        let paired = pad(true, 0b10);
+        state.objects = Some(Objects::new(
+            listing(&[
+                ("/org/bluez/hci0", ADAPTER, &on),
+                (&device, DEVICE, &paired),
+            ])?,
+            DELAYS.repair,
+        ));
+        state.tick(now);
+        let trust = Effect::Trust {
+            device: OwnedObjectPath::try_from(device)?,
+        };
+        assert!(state.take_effects().contains(&trust));
         Ok(())
     }
 

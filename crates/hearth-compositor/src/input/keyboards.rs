@@ -4,12 +4,6 @@
 use crate::input::sources;
 use crate::state::State;
 
-/// The udev property of a device that has the keys to type with, and not
-/// only a few, as a power button.
-const KEYBOARD_PROPERTY: &str = "ID_INPUT_KEYBOARD";
-/// Where the kernel puts the input devices that programs create.
-const CREATED_BY_PROGRAMS: &str = "/sys/devices/virtual/input";
-
 /// A connected keyboard.
 #[derive(Debug)]
 pub struct Keyboard {
@@ -54,11 +48,7 @@ impl Keyboards {
 /// keyboard a player can type on.
 pub fn driver_of_keyboard(name: &str) -> Option<String> {
     let device = sources::udev_device(name)?;
-    let is_keyboard = device
-        .property_value(KEYBOARD_PROPERTY)
-        .is_some_and(|value| value == "1");
-    let created = device.syspath().starts_with(CREATED_BY_PROGRAMS);
-    (is_keyboard && !created).then(|| sources::driver_of(device))
+    sources::is_keyboard(&device).then(|| sources::driver_of(device))
 }
 
 impl State {

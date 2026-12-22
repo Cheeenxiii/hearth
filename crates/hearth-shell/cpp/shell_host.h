@@ -97,7 +97,7 @@ private:
     bool m_hasOutput = false;
     bool m_loaded = false;
     // As last requested; the windows stay until the panel is out, and the
-    // text and the last notice have faded.
+    // card and the last notice have faded.
     bool m_menuMapped = false;
     bool m_noControllerMapped = false;
     bool m_noticesMapped = false;

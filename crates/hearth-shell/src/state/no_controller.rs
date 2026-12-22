@@ -95,12 +95,13 @@ pub(super) struct NoController {
     /// Whether automatic pairing was asked for.
     listening: bool,
     open: bool,
-    can_search: bool,
+    has_adapter: bool,
+    search_fails: bool,
     found: Vec<Device>,
     paired: Vec<Device>,
     claims: Vec<Claim>,
-    /// Gamepads whose pairing is being removed.
-    rejected: BTreeSet<DeviceId>,
+    /// The gamepads found since pairing started.
+    seen: BTreeSet<DeviceId>,
     failed: Option<Failed>,
 }
 
@@ -147,37 +148,42 @@ impl NoController {
             return Vec::new();
         }
         if listening {
+            self.seen.clear();
             return vec![Command::StartAutomaticPairing];
         }
         self.failed = None;
         let mut commands = vec![Command::StopAutomaticPairing];
-        commands.extend(self.reject_claims());
+        commands.extend(self.forget_claims());
         commands
     }
 
-    fn reject_claims(&mut self) -> Vec<Command> {
+    fn forget_claims(&mut self) -> impl Iterator<Item = Command> + use<> {
         let claims = std::mem::take(&mut self.claims);
-        claims.into_iter().map(|claim| self.reject(claim)).collect()
-    }
-
-    fn reject(&mut self, claim: Claim) -> Command {
-        self.rejected.insert(claim.device.clone());
-        match claim.phase {
-            Phase::Pairing => Command::CancelPairing(claim.device),
-            Phase::Paired { .. } | Phase::Waiting { .. } => Command::Forget(claim.device),
-        }
+        claims
+            .into_iter()
+            .map(|claim| Command::Forget(claim.device))
     }
 
     /// Whether a device that comes drives the interface at once: over
-    /// Bluetooth, only one the player paired before.
+    /// Bluetooth, only one the player paired before. One that BlueZ does not
+    /// name can only be that while no other pairing is there.
     fn is_known(&self, connection: Connection, address: Option<&str>) -> bool {
         connection != Connection::Bluetooth
-            || self.claims.is_empty() && self.rejected.is_empty()
-            || self.paired.iter().any(|device| {
-                Some(device.address.as_str()) == address
-                    && !self.rejected.contains(&device.id)
-                    && !self.claims.iter().any(|claim| claim.device == device.id)
-            })
+            || match self.paired_at(address) {
+                Some(device) => device.trusted,
+                None => self.claims.is_empty() && self.paired.iter().all(|device| device.trusted),
+            }
+    }
+
+    fn paired_at(&self, address: Option<&str>) -> Option<&Device> {
+        let address = address?;
+        self.paired.iter().find(|device| device.address == address)
+    }
+
+    /// Whether `controller` must be pressed while nothing else drives the
+    /// interface before it does.
+    pub(super) fn is_stranger(&self, controller: &Controller) -> bool {
+        self.strangers.contains(&controller.id)
     }
 
     /// The connected controllers changed.
@@ -210,48 +216,43 @@ impl NoController {
         changes
     }
 
-    /// The gamepads just paired that the compositor reports as controllers
-    /// wait for their first press.
+    /// The gamepads just paired wait for their first press while the
+    /// compositor reports them as controllers.
     pub(super) fn await_presses(&mut self, connected: &[Controller], now_ms: u64) {
         for claim in &mut self.claims {
-            let reported = connected.iter().any(|controller| {
-                self.strangers.contains(&controller.id)
-                    && controller
-                        .address
-                        .as_ref()
-                        .is_none_or(|address| *address == claim.address)
-            });
-            if reported && matches!(claim.phase, Phase::Paired { .. }) {
-                claim.phase = Phase::Waiting {
+            let reported = connected
+                .iter()
+                .any(|controller| controller.address.as_ref() == Some(&claim.address));
+            claim.phase = match claim.phase {
+                Phase::Paired { .. } if reported => Phase::Waiting {
                     until_ms: now_ms + PRESS_MS,
-                };
-            }
+                },
+                Phase::Waiting { until_ms } if !reported => Phase::Paired { until_ms },
+                phase => phase,
+            };
         }
     }
 
     /// `controller` was pressed while nothing drove the interface: it does
-    /// now, and the other gamepads paired here lose their pairing.
-    pub(super) fn adopt(&mut self, controller: &Controller) -> Vec<Command> {
-        self.strangers.remove(&controller.id);
-        self.drivers.insert(controller.id, controller.number);
+    /// from now on, its pairing lasts, and the other gamepads paired here lose
+    /// theirs. The press does nothing if the pairing is being removed, or if
+    /// which one it is cannot be told yet.
+    pub(super) fn adopt(&mut self, controller: &Controller) -> Option<Vec<Command>> {
+        let address = controller.address.as_deref();
         let own = self
             .claims
             .iter()
-            .position(|claim| Some(&claim.address) == controller.address.as_ref())
-            // Pairing may give a gamepad another address than the search saw.
-            .or_else(|| {
-                self.claims
-                    .iter()
-                    .position(|claim| claim.phase == Phase::Pairing)
-            });
-        match own {
-            Some(own) => {
-                self.claims.remove(own);
-            }
-            // Which one it is cannot be told: none is removed.
-            None => self.claims.clear(),
+            .position(|claim| Some(claim.address.as_str()) == address);
+        let is_removed = self
+            .paired_at(address)
+            .is_some_and(|device| !device.trusted);
+        if own.is_none() && (is_removed || !self.claims.is_empty()) {
+            return None;
         }
-        self.reject_claims()
+        self.strangers.remove(&controller.id);
+        self.drivers.insert(controller.id, controller.number);
+        let own = own.map(|index| Command::Keep(self.claims.remove(index).device));
+        Some(own.into_iter().chain(self.forget_claims()).collect())
     }
 
     pub(super) fn keyboard(&mut self, event: KeyboardEvent) {
@@ -270,40 +271,38 @@ impl NoController {
         }
     }
 
-    /// Whether `event` is a gamepad found while nothing drives the
-    /// interface.
-    pub(super) fn finds_gamepad(&self, event: &Event) -> bool {
-        self.listening && matches!(event, Event::PairingStarted(_))
+    /// Whether `event` is the first try to pair a gamepad while nothing drives
+    /// the interface.
+    pub(super) fn finds_gamepad(&mut self, event: &Event) -> bool {
+        match event {
+            Event::PairingStarted(device) if self.listening => self.seen.insert(device.clone()),
+            _ => false,
+        }
     }
 
-    pub(super) fn bluetooth(&mut self, event: Event, now_ms: u64) -> Vec<Command> {
+    /// Whether no pairing of `device` was tried since pairing started.
+    #[cfg(test)]
+    pub(super) fn is_new(&self, device: &DeviceId) -> bool {
+        !self.seen.contains(device)
+    }
+
+    pub(super) fn bluetooth(&mut self, event: Event, now_ms: u64) -> Option<Command> {
         match event {
-            Event::Adapter(adapter) => {
-                self.can_search = adapter != Adapter::Absent;
-                // Those that could not be removed while Bluetooth was away.
-                if adapter == Adapter::On {
-                    let rejected = self.rejected.iter().cloned();
-                    return rejected.map(Command::Forget).collect();
-                }
-            }
-            Event::SearchFailed(_) => self.can_search = false,
-            Event::Found(found) => {
-                self.can_search |= !found.is_empty();
-                self.found = found;
-            }
+            Event::Adapter(adapter) => self.has_adapter = adapter != Adapter::Absent,
+            Event::SearchFailed(_) => self.search_fails = true,
+            Event::SearchRecovered => self.search_fails = false,
+            Event::Found(found) => self.found = found,
             Event::Paired(paired) => {
                 for claim in &mut self.claims {
                     if let Some(device) = paired.iter().find(|device| device.id == claim.device) {
                         claim.address.clone_from(&device.address);
                     }
                 }
-                self.rejected
-                    .retain(|id| paired.iter().any(|device| device.id == *id));
                 self.paired = paired;
             }
             Event::PairingStarted(device) => return self.pairing_started(device, now_ms),
             Event::PairingEnded { device, result } => {
-                return self.pairing_ended(device, result.is_ok(), now_ms);
+                self.pairing_ended(&device, result.is_ok(), now_ms);
             }
             // Gamepads pair without a code.
             Event::Confirm { .. }
@@ -311,40 +310,30 @@ impl NoController {
             | Event::CodeWithdrawn
             | Event::ForgetFailed { .. } => {}
         }
-        Vec::new()
+        None
     }
 
-    fn pairing_started(&mut self, device: DeviceId, now_ms: u64) -> Vec<Command> {
+    fn pairing_started(&mut self, device: DeviceId, now_ms: u64) -> Option<Command> {
+        if !self.listening {
+            // It began before the client heard that nobody waits for it.
+            return Some(Command::Forget(device));
+        }
         self.failed = None;
-        self.can_search = true;
-        self.rejected.remove(&device);
         self.claims.retain(|claim| claim.device != device);
         let found = self.found.iter().find(|found| found.id == device);
-        let claim = Claim {
+        self.claims.push(Claim {
             name: found.map(|found| found.name.clone()).unwrap_or_default(),
             address: found.map(|found| found.address.clone()).unwrap_or_default(),
             device,
             found_ms: now_ms,
             phase: Phase::Pairing,
-        };
-        if self.listening {
-            self.claims.push(claim);
-            Vec::new()
-        } else {
-            vec![self.reject(claim)]
-        }
+        });
+        None
     }
 
-    fn pairing_ended(&mut self, device: DeviceId, paired: bool, now_ms: u64) -> Vec<Command> {
-        // It was paired before it could be cancelled.
-        if self.rejected.contains(&device) {
-            if paired {
-                return vec![Command::Forget(device)];
-            }
-            self.rejected.remove(&device);
-        }
-        let Some(index) = self.claims.iter().position(|claim| claim.device == device) else {
-            return Vec::new();
+    fn pairing_ended(&mut self, device: &DeviceId, paired: bool, now_ms: u64) {
+        let Some(index) = self.claims.iter().position(|claim| claim.device == *device) else {
+            return;
         };
         if paired {
             let claim = &mut self.claims[index];
@@ -355,7 +344,6 @@ impl NoController {
             let claim = self.claims.remove(index);
             self.fail(claim.name, now_ms);
         }
-        Vec::new()
     }
 
     fn fail(&mut self, name: String, now_ms: u64) {
@@ -378,7 +366,7 @@ impl NoController {
                 if matches!(claim.phase, Phase::Paired { .. }) {
                     self.fail(claim.name.clone(), now_ms);
                 }
-                self.reject(claim)
+                Command::Forget(claim.device)
             })
             .collect()
     }
@@ -404,7 +392,7 @@ impl NoController {
             Prompt::Connecting(claim.name.clone())
         } else if let Some(failed) = &self.failed {
             Prompt::Failed(failed.name.clone())
-        } else if self.can_search {
+        } else if self.has_adapter && !self.search_fails {
             Prompt::Searching
         } else {
             Prompt::Cable

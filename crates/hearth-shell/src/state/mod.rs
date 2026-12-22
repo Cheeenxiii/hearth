@@ -1697,9 +1697,11 @@ impl Shell {
         let open = listening && (self.no_controller.is_open() || !self.idle.is_idle());
         let changed = self.no_controller.set_open(open);
         if open {
-            // A game does not go on, nor start in front, without a player.
             match &mut self.screen {
+                // A game does not go on without a player.
                 Screen::Playing => effects.extend(self.pause_to_menu()),
+                // The pause of a game that starts under the layer opens the
+                // HOME menu, asked for or not.
                 Screen::Launching { home_pressed, .. } => *home_pressed = false,
                 _ => {}
             }
@@ -1715,7 +1717,7 @@ impl Shell {
     }
 
     /// Announces the controllers that came and went, but for those that come
-    /// back after the start or the wake, and one lost by a game.
+    /// back after the start or the wake.
     fn controllers_changed(&mut self) {
         let changes = self
             .no_controller
@@ -1723,10 +1725,8 @@ impl Shell {
         if self.no_controller.in_grace() || self.sleep == Sleep::Asleep {
             return;
         }
-        if self.screen != Screen::Playing {
-            for number in changes.disconnected {
-                self.controller_notice(NoticeKind::ControllerDisconnected, number);
-            }
+        for number in changes.disconnected {
+            self.controller_notice(NoticeKind::ControllerDisconnected, number);
         }
         for number in changes.connected {
             self.controller_notice(NoticeKind::ControllerConnected, number);
@@ -1738,21 +1738,25 @@ impl Shell {
             .push(kind, Subject::Controller(number), self.now_ms);
     }
 
+    /// The controller that the press handled now comes from; none for a key.
+    fn active_controller(&self) -> Option<&Controller> {
+        let active = self.controllers.active()?;
+        let mut connected = self.controllers.as_slice().iter();
+        connected.find(|controller| controller.id == active)
+    }
+
     /// A press while nothing drives the interface: the controller drives it
     /// from now on, and the press does nothing else.
     fn first_press(&mut self) -> Vec<Effect> {
-        self.idle.activity(self.now_ms);
-        let active = self.controllers.active();
-        let pressed = self
-            .controllers
-            .as_slice()
-            .iter()
-            .find(|controller| Some(controller.id) == active);
-        let Some(pressed) = pressed else {
+        let Some(pressed) = self.active_controller() else {
             return Vec::new();
         };
         let number = pressed.number;
-        let commands = self.no_controller.adopt(pressed);
+        let pressed = pressed.clone();
+        let Some(commands) = self.no_controller.adopt(&pressed) else {
+            return Vec::new();
+        };
+        self.idle.activity(self.now_ms);
         self.controller_notice(NoticeKind::ControllerConnected, number);
         bluetooth_effects(commands)
     }
@@ -1965,10 +1969,10 @@ impl Shell {
                 if self.no_controller.finds_gamepad(&event) {
                     self.idle.activity(self.now_ms);
                 }
-                let commands = self.no_controller.bluetooth(event, self.now_ms);
+                let command = self.no_controller.bluetooth(event, self.now_ms);
                 self.no_controller
                     .await_presses(self.controllers.as_slice(), self.now_ms);
-                bluetooth_effects(commands)
+                command.map(Effect::Bluetooth).into_iter().collect()
             }
             Input::Display(event) => self.display_changed(event),
             Input::Drives(drives) => self.drives_changed(drives),
@@ -2061,6 +2065,12 @@ impl Shell {
         }
         if self.no_controller.is_listening() {
             return self.first_press();
+        }
+        if self
+            .active_controller()
+            .is_some_and(|controller| self.no_controller.is_stranger(controller))
+        {
+            return Vec::new();
         }
         if self.idle.activity(self.now_ms) {
             return Vec::new();

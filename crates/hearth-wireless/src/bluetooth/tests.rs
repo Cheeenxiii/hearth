@@ -36,6 +36,7 @@ const SHORT: Delays = Delays {
     code: TIMEOUT,
     pairable: Duration::from_millis(30),
     connect: Duration::from_millis(10),
+    settlement: Duration::from_millis(30),
 };
 
 /// For the pairings that fail when their time is up.
@@ -235,6 +236,7 @@ fn a_gamepad_is_paired_trusted_and_connected_without_a_question() -> TestResult 
             address: "aa:00:00:00:00:01".to_owned(),
             kind: Kind::Gamepad,
             connected: true,
+            trusted: true,
         };
         // The device being paired stays among those found until it is of use.
         let expected = [
@@ -423,6 +425,25 @@ fn a_gamepad_that_nobody_presses_is_forgotten_and_paired_again() -> TestResult {
 }
 
 #[test]
+fn a_gamepad_paired_automatically_lasts_only_once_it_is_kept() -> TestResult {
+    let (console, bluez) = Console::with_bluez()?;
+    bluez.bring(PAD, "Pad", "input-gaming", &[])?;
+    console.send(Command::StartAutomaticPairing)?;
+    let paired = console.wait_paired(&["Pad"])?;
+    assert!(!paired[0].trusted);
+    assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
+    assert_eq!(bluez.count("Trusted", PAD), 0);
+    console.send(Command::StopAutomaticPairing)?;
+    console.send(Command::Keep(id(PAD)))?;
+    let paired = console.wait_paired(&["Pad"])?;
+    assert!(paired[0].trusted);
+    thread::sleep(QUIET);
+    assert_eq!(bluez.count("Trusted", PAD), 1);
+    assert_eq!(bluez.count("RemoveDevice", PAD), 0);
+    Ok(())
+}
+
+#[test]
 fn the_adapter_is_pairable_only_for_a_search_or_a_pairing() -> TestResult {
     let (console, bluez) = Console::with_bluez()?;
     bluez.wait_pairable(None)?;
@@ -570,11 +591,12 @@ fn adapters_that_do_not_work_take_turns_and_say_so_once() -> TestResult {
     bluez.set_works(ADAPTER, true);
     loop {
         match console.events.recv_timeout(TIMEOUT)? {
-            Event::Found(found) if names(&found) == ["Pad"] => return Ok(()),
+            Event::Found(found) if names(&found) == ["Pad"] => break,
             Event::Adapter(Adapter::On) => {}
             event => return Err(format!("{event:?}").into()),
         }
     }
+    console.wait_for(&Event::SearchRecovered)
 }
 
 #[test]

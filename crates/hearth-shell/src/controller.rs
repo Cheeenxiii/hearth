@@ -556,10 +556,7 @@ impl ShellController {
                 info!("no controller");
                 return self.no_controller_requested(true);
             }
-            Effect::UnmapNoController => {
-                info!("controller or keyboard found");
-                return self.no_controller_requested(false);
-            }
+            Effect::UnmapNoController => return self.no_controller_requested(false),
             Effect::MapMenu => return self.menu_requested(true),
             Effect::UnmapMenu => return self.menu_requested(false),
             Effect::MapNotices => return self.notices_requested(true),
@@ -1857,8 +1854,8 @@ impl View {
     }
 
     /// This view as it follows `before`: what a menu, an options panel, the
-    /// Import screen or the no-controller layer that closes shows stands until the next one opens, since
-    /// it is still fading out.
+    /// Import screen or the no-controller layer that closes shows stands until
+    /// the next one opens, since it is still fading out.
     fn after(mut self, before: &Self) -> Self {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);

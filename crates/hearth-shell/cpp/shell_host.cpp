@@ -472,7 +472,7 @@ bool ShellHost::load()
         return false;
     }
     // The menu window leaves once its panel has slid out, the no-controller
-    // window once its text has faded out, and the notice window once its last
+    // window once its card has faded out, and the notice window once its last
     // notice has.
     connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
     connect(m_noController.rootObject(), SIGNAL(dismissed()), this, SLOT(hideNoController()));
@@ -630,13 +630,10 @@ void ShellHost::lightScreens()
 void ShellHost::showMenu(bool mapped)
 {
     m_menuMapped = mapped;
-    if (mapped) {
+    // The compositor puts the overlay shown last on top: the menu waits for the
+    // no-controller state to go.
+    if (mapped && !m_noControllerMapped) {
         m_menu.show();
-        // The compositor puts the overlay shown last on top.
-        if (m_noController.isVisible()) {
-            m_noController.hide();
-            m_noController.show();
-        }
     }
     m_menu.rootObject()->setProperty("mapped", mapped);
 }
@@ -653,6 +650,8 @@ void ShellHost::showNoController(bool mapped)
     m_noControllerMapped = mapped;
     if (mapped) {
         m_noController.show();
+    } else if (m_menuMapped) {
+        m_menu.show();
     }
     m_noController.rootObject()->setProperty("mapped", mapped);
 }
