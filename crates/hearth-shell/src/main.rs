@@ -26,7 +26,7 @@ use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, drives, logind};
+use hearth_shell::{audio, backlight, clock, drives, first_boot, logind};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -89,6 +89,7 @@ fn init_logging() {
 fn run(cli: Cli) -> anyhow::Result<i32> {
     let paths = Paths::new(cli.engines, cli.catalog, &cli.data_dir);
     let settings = Settings::load(&paths.settings);
+    let first_step = first_boot::first_step(&paths.first_boot);
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
 
@@ -98,6 +99,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (volume, volumes) = audio::channel();
     let (brightness, brightnesses) = async_channel::unbounded();
     let (power, power_commands) = async_channel::unbounded();
+    let (language_choice, languages) = async_channel::unbounded();
+    let (clock, clock_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
     let systems: Vec<_> = SystemId::ALL
         .into_iter()
@@ -159,13 +162,27 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     },
                 );
                 let language_report = report.clone();
-                let follow_system = future::join(
-                    future::join5(
+                let language_answer = report.clone();
+                let clock_answer = report.clone();
+                let zone_report = report.clone();
+                let follow_system = future::join5(
+                    future::join3(
                         logind::serve(power_commands, report.clone()),
                         logind::watch_power(report.clone()),
                         logind::watch_lid(report.clone()),
-                        backlight::serve(brightnesses, report.clone()),
+                    ),
+                    backlight::serve(brightnesses, report.clone()),
+                    future::join(
+                        language::serve(languages, move |language, taken| {
+                            language_answer(Input::LanguageAnswered { language, taken });
+                        }),
                         language::watch(move |language| language_report(Input::Language(language))),
+                    ),
+                    future::join(
+                        clock::serve(clock_commands, move |command, taken| {
+                            clock_answer(Input::ClockAnswered { command, taken });
+                        }),
+                        clock::watch(move |zone| zone_report(Input::TimeZone(zone))),
                     ),
                     future::join(importer.serve(imports), drives::follow(report.clone())),
                 );
@@ -193,11 +210,16 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let mut app = QGuiApplication::new();
     let mut shell = Shell::new(library, settings);
     shell.set_language(language);
+    if let Some(step) = first_step {
+        shell.begin_first_boot(step);
+    }
     let services = Services {
         supervisor: commands,
         power,
         volume,
         brightness,
+        language: language_choice,
+        clock,
         importer,
     };
     let controller = ShellController::create(shell, services, systems);

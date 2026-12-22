@@ -8,19 +8,44 @@ use crate::svg::attribute;
 
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
-/// is only lines.
-const ICONS: [(&str, &str); 23] = [
+/// is only lines. An icon in both styles names its other one.
+const ICONS: [(&str, &str); 33] = [
     (
         "arrow-clockwise",
         include_str!("../assets/phosphor/arrow-clockwise-bold.svg"),
+    ),
+    (
+        "arrow-fat-line-up",
+        include_str!("../assets/phosphor/arrow-fat-line-up-fill.svg"),
+    ),
+    (
+        "arrow-fat-up",
+        include_str!("../assets/phosphor/arrow-fat-up-fill.svg"),
+    ),
+    (
+        "arrow-fat-up-bold",
+        include_str!("../assets/phosphor/arrow-fat-up-bold.svg"),
+    ),
+    (
+        "backspace",
+        include_str!("../assets/phosphor/backspace-fill.svg"),
     ),
     (
         "caret-left",
         include_str!("../assets/phosphor/caret-left-bold.svg"),
     ),
     (
+        "caret-left-fill",
+        include_str!("../assets/phosphor/caret-left-fill.svg"),
+    ),
+    (
         "caret-right",
         include_str!("../assets/phosphor/caret-right-bold.svg"),
+    ),
+    ("check", include_str!("../assets/phosphor/check-bold.svg")),
+    (
+        "caret-right-fill",
+        include_str!("../assets/phosphor/caret-right-fill.svg"),
     ),
     (
         "circle-notch",
@@ -38,6 +63,11 @@ const ICONS: [(&str, &str); 23] = [
         "download-simple",
         include_str!("../assets/phosphor/download-simple-bold.svg"),
     ),
+    ("eye", include_str!("../assets/phosphor/eye-fill.svg")),
+    (
+        "eye-slash",
+        include_str!("../assets/phosphor/eye-slash-fill.svg"),
+    ),
     (
         "game-controller",
         include_str!("../assets/phosphor/game-controller-fill.svg"),
@@ -46,6 +76,7 @@ const ICONS: [(&str, &str); 23] = [
         "gear-six",
         include_str!("../assets/phosphor/gear-six-fill.svg"),
     ),
+    ("globe", include_str!("../assets/phosphor/globe-bold.svg")),
     (
         "hard-drive",
         include_str!("../assets/phosphor/hard-drive-fill.svg"),

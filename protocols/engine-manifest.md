@@ -318,7 +318,8 @@ exits with status 6.
 
 A game unit reaches only what it needs: it cannot open the compositor's main
 socket, the session or system bus, the network, another process's files
-through `/proc`, or any user file but its content and saves. The
+through `/proc`, or any user file but its content and saves, and it cannot
+write to any cgroup file but its own `memory.pressure`. The
 `hearth-games` systemd checks verify this in CI, against a stock systemd user
 manager and, in the VM `games` scenario, on Hearth's image against its
 compositor. A missing GPU, input directory or sound server
@@ -335,11 +336,14 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/tmp`, `/var/tmp` | private (`PrivateTmp=yes`) |
 | System V IPC, POSIX message queues | private (`PrivateIPC=yes`) |
 | `/run` | empty (`TemporaryFileSystem=`), which hides the session and system buses and every system socket; only the entries listed under `$XDG_RUNTIME_DIR` and, if present, `/run/systemd/journal/socket` are bound back in. Through the journal socket the engine logs structured entries. A game can write entries there with any field, but journald itself sets the fields that start with `_`, so `_SYSTEMD_USER_UNIT` still tells which unit wrote an entry |
+| `/sys/fs/cgroup` | read-only (`ProtectControlGroups=yes`): a game cannot freeze, kill or thaw a unit, nor leave its own cgroup. systemd leaves one file writable, the unit's own `memory.pressure` (`MemoryPressureWatch=`), through which a process only asks to be told of memory pressure |
+| New namespaces | all but the cgroup namespace (`RestrictNamespaces=~cgroup`), in which a game could mount its cgroup again, writable. The others are allowed for the container tools of player engines, such as Proton's |
+| `/var` | empty (`TemporaryFileSystem=`) but for a private `/var/tmp` and the entries of this table that lie in it: the journal and the core dumps, which the player's user can read, are hidden |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
-| `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/dri` and `/dev/input` (`BindPaths=` and `DeviceAllow=char-drm rw`, `char-input rw`; GPU and controller access from the sandbox unverified until level 3) |
+| `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |
 | Home directory | none (`ProtectHome=tmpfs`) |
 | Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file and `{save_dir}` are bound back in ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |

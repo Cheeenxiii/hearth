@@ -20,6 +20,7 @@
    | Interface size, screen off, sleep after, game picture, screen arrangement | Settings > Display |
    | Language, time zone, date and time, time format | Settings > Language and region |
    | Controllers: pairing, player order, test, button layout, vibration | Settings > Controllers |
+   | Arrangement of the on-screen keyboard | Its key on the keyboard |
    | Wi-Fi, known networks, wired connection | Settings > Network |
    | Power actions (sleep, restart, power off) | HOME menu (Sleep, and Power, whose menu lists Sleep, Restart and Power off), and the power key; dialogs that ask for one in context (critical battery, installer, end of an update or reset) keep their own buttons |
    | Layout of an open two-screen game | HOME menu (Layout) |
@@ -46,7 +47,7 @@ Interface strings quoted here are the English source text; translations live wit
 | Playing | The game, nothing else | `Playing` |
 | HOME menu | The one menu of the console, opened with HOME or `quick` over any screen | `HomeMenu { entry }`: a T5 Panel over any screen; over a game it pauses the game |
 | Settings | Everything that persists | `Settings` |
-| First boot | Language, controller, date and time, first games | `FirstBoot { step }` (M8) |
+| First boot | Language, controller, date and time, interface size, first games | `FirstBoot` |
 
 Notices (errors, controllers, battery) never take focus; see [Notices](#notices).
 
@@ -174,7 +175,7 @@ A short press of the power key puts the console to sleep, or opens the power men
 
 ## States and transitions
 
-This table is the target that the state machine in `hearth-shell` implements; the current shell predates the new home and does not match it yet. "Notice" means the notice above is shown on arrival.
+This table is the target of the state machine in `hearth-shell`, which implements it in part: the shell's tests list the nodes of the [navigation graph](navigation.md#navigation-graph) it has (`IMPLEMENTED`) and what those still lack (`GAPS`), and hold them to the graph (`crates/hearth-shell/src/state/conformance.rs`). "Notice" means the notice above is shown on arrival.
 
 | From | Event | To | Effects |
 |---|---|---|---|

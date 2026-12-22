@@ -44,13 +44,16 @@ pub enum UiAction {
     R1,
     L2,
     R2,
+    L3,
+    R3,
     Guide,
     Quick,
 }
 
 impl UiAction {
-    /// Whether the action reaches the shell whatever has focus: Guide and
-    /// the quick button, which InputPlumber intercepts in pass mode too.
+    /// Whether the action reaches the shell whatever has focus: Guide, which
+    /// InputPlumber intercepts in pass mode too, and the quick button, which
+    /// it reports in every mode (ADR 0012).
     pub fn reaches_shell_in_every_state(self) -> bool {
         matches!(self, UiAction::Guide | UiAction::Quick)
     }
@@ -68,7 +71,9 @@ impl UiAction {
             | UiAction::L1
             | UiAction::R1
             | UiAction::L2
-            | UiAction::R2 => true,
+            | UiAction::R2
+            | UiAction::L3
+            | UiAction::R3 => true,
             UiAction::Up
             | UiAction::Down
             | UiAction::Left

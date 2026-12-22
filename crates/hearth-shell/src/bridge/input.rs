@@ -22,6 +22,8 @@ pub mod ffi {
         R2 = 13,
         Guide = 14,
         Quick = 15,
+        L3 = 16,
+        R3 = 17,
     }
 
     /// `hearth_shell_v1.system_key`, asserted like [`ShellAction`].
@@ -63,6 +65,14 @@ pub mod ffi {
         Return = 0x0100_0004,
         #[cxx_name = "Key_Enter"]
         Enter = 0x0100_0005,
+        #[cxx_name = "Key_Backspace"]
+        Backspace = 0x0100_0003,
+        #[cxx_name = "Key_Delete"]
+        Delete = 0x0100_0007,
+        #[cxx_name = "Key_Home"]
+        Home = 0x0100_0010,
+        #[cxx_name = "Key_End"]
+        End = 0x0100_0011,
         #[cxx_name = "Key_Left"]
         Left = 0x0100_0012,
         #[cxx_name = "Key_Up"]

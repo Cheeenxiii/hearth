@@ -3,7 +3,8 @@
 //! The shell gives, for each family of labels, the button games see for each
 //! button of a controller. InputPlumber applies it: while a game has focus,
 //! the controller's device profile holds one mapping per button that moves,
-//! on top of the mappings of the profile InputPlumber gave it.
+//! on top of the mappings of the profile InputPlumber gave it, one of which
+//! sends the quick button to the shell (ADR 0012).
 
 use serde::{Deserialize, Serialize};
 use yaml_serde::{Mapping, Value};
@@ -222,6 +223,12 @@ mapping:
   target_events:
   - gamepad:
       button: LeftPaddle1
+- name: QuickAccess
+  source_event:
+    gamepad:
+      button: QuickAccess
+  target_events:
+  - dbus: ui_quick
 ";
 
     /// `game_button.none`.

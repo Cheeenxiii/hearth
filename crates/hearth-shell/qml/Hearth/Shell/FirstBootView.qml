@@ -1,0 +1,322 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Hearth.Design
+import Hearth.Shell
+
+// The first boot: one step per screen, and over the date and time the lists
+// of the time zones.
+Item {
+    id: root
+
+    required property ShellController shell
+    required property Metrics metrics
+    // Whether the focused element is drawn focused.
+    required property bool showsFocus
+    // The name of the confirm button's glyph.
+    required property string confirmGlyph
+    // Whether the screen has the focus, and its edges answer.
+    property bool active: false
+
+    readonly property bool zonesOpen: shell.zoneRegion >= 0
+    readonly property int clockRow: shell.firstBootStep === Shell.DateAndTimeStep && !zonesOpen ? shell.firstBootFocus : -1
+    // The buttons of the last step, each with its hint.
+    readonly property var gamesButtons: {
+        const prepare = {
+            text: qsTr("How to prepare the drive"),
+            hint: qsTr("Open")
+        };
+        const go = label => ({
+                    text: label,
+                    hint: label
+                });
+        const home = go(qsTr("Go to home"));
+        return shell.firstBootGames > 0 ? [prepare, go(qsTr("Import %Ln games", "", shell.firstBootGames)), home] : [prepare, home];
+    }
+    readonly property real bandHeight: metrics.contentBottom - metrics.contentTop
+    readonly property var hints: {
+        const back = {
+            button: HintBar.Back,
+            label: qsTr("Back")
+        };
+        const choose = {
+            button: HintBar.Accept,
+            label: qsTr("Choose")
+        };
+        if (shell.editedField !== Shell.NoField)
+            return Strings.clockHints(true);
+        if (shell.firstBootHelp)
+            return [back];
+        switch (clockRow) {
+        case Shell.DateRow:
+        case Shell.TimeRow:
+            return Strings.clockHints(false);
+        case Shell.TimeFormatRow:
+            return [back,
+                {
+                    button: HintBar.LeftRight,
+                    label: qsTr("Adjust")
+                }
+            ];
+        case Shell.NextRow:
+            return [back,
+                {
+                    button: HintBar.Accept,
+                    //: Goes on to the next step.
+                    label: qsTr("Next")
+                }
+            ];
+        }
+        switch (shell.firstBootStep) {
+        case Shell.LanguageStep:
+            return [choose];
+        case Shell.ControllerStep:
+            {
+                const focused = shell.controllers[shell.firstBootFocus];
+                if (focused === undefined || focused.responds)
+                    return [back, choose];
+                return [back,
+                    {
+                        button: HintBar.Accept,
+                        //: Checks that a controller responds.
+                        label: qsTr("Check")
+                    }
+                ];
+            }
+        case Shell.GamesStep:
+            return [back,
+                {
+                    button: HintBar.Accept,
+                    label: gamesButtons[shell.firstBootFocus]?.hint ?? ""
+                }
+            ];
+        default:
+            return [back, choose];
+        }
+    }
+
+    function connectionName(connection) {
+        switch (connection) {
+        case Shell.BuiltIn:
+            //: How a controller is connected: it is part of the console.
+            return qsTr("Built in");
+        case Shell.Usb:
+            return qsTr("USB");
+        case Shell.Bluetooth:
+            return qsTr("Bluetooth");
+        default:
+            return "";
+        }
+    }
+
+    component Stage: StageTemplate {
+        required property int stage
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: root.metrics
+        opacity: root.shell.firstBootStep === stage && !root.zonesOpen && !root.shell.firstBootHelp ? 1 : 0
+        visible: opacity > 0
+
+        CrossFade on opacity {}
+    }
+
+    Item {
+        anchors.fill: parent
+        transform: Nudge {
+            id: nudge
+
+            metrics: root.metrics
+        }
+
+        Stage {
+            stage: Shell.LanguageStep
+            title: qsTr("Language")
+            body: qsTr("Choose the language of the console. You can change it later in Settings.")
+
+            ChoiceList {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                maxHeight: root.bandHeight
+                shell: root.shell
+                metrics: root.metrics
+                showsFocus: root.showsFocus
+                focusIndex: root.shell.firstBootStep === Shell.LanguageStep ? root.shell.firstBootFocus : -1
+                rows: root.shell.languages.map(name => ({
+                            text: name
+                        }))
+            }
+        }
+
+        Stage {
+            stage: Shell.ControllerStep
+            title: qsTr("Your controller")
+            //: A picture of the button shows under the text.
+            body: qsTr("Press this button to check that it responds.")
+            glyph: root.confirmGlyph
+
+            ChoiceList {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                maxHeight: root.bandHeight
+                shell: root.shell
+                metrics: root.metrics
+                showsFocus: root.showsFocus
+                focusIndex: root.shell.firstBootStep === Shell.ControllerStep ? root.shell.firstBootFocus : -1
+                checkColor: Tokens.success
+                rows: root.shell.controllers.map(controller => ({
+                            player: controller.player,
+                            //: %1 is the number of a player, from 1.
+                            text: qsTr("Controller %L1").arg(controller.player),
+                            detail: [controller.name, root.connectionName(controller.connection)].filter(part => part !== "").join(" · "),
+                            //: The controller works: its button was pressed.
+                            value: controller.responds ? qsTr("Responds") : "",
+                            checked: controller.responds
+                        }))
+            }
+        }
+
+        Stage {
+            stage: Shell.DateAndTimeStep
+            title: qsTr("Date and time")
+            body: qsTr("Set the clock of the console. You can change it later in Settings.")
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+
+                MenuRow {
+                    width: parent.width
+                    metrics: root.metrics
+                    text: qsTr("Time zone")
+                    value: Strings.timeZone(root.shell, WallClock.today)
+                    opensPage: true
+                    focused: root.clockRow === Shell.TimeZoneRow && root.showsFocus
+                }
+
+                DateRow {
+                    width: parent.width
+                    shell: root.shell
+                    metrics: root.metrics
+                    focused: root.clockRow === Shell.DateRow && root.showsFocus
+                }
+
+                TimeRow {
+                    width: parent.width
+                    shell: root.shell
+                    metrics: root.metrics
+                    focused: root.clockRow === Shell.TimeRow && root.showsFocus
+                }
+
+                MenuRow {
+                    width: parent.width
+                    metrics: root.metrics
+                    text: qsTr("Time format")
+                    value: Strings.hourCycle(root.shell.twelveHour)
+                    focused: root.clockRow === Shell.TimeFormatRow && root.showsFocus
+                }
+
+                Item {
+                    width: 1
+                    height: root.metrics.space5
+                }
+
+                PillButton {
+                    width: root.metrics.buttonStackWidth
+                    metrics: root.metrics
+                    //: Goes on to the next step.
+                    text: qsTr("Next")
+                    focused: root.clockRow === Shell.NextRow && root.showsFocus
+                }
+            }
+        }
+
+        Stage {
+            stage: Shell.InterfaceSizeStep
+            title: qsTr("Interface size")
+            body: qsTr("You can change it later in Settings\u00a0›\u00a0Display.")
+
+            ChoiceList {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                maxHeight: root.bandHeight
+                shell: root.shell
+                metrics: root.metrics
+                showsFocus: root.showsFocus
+                focusIndex: root.shell.firstBootStep === Shell.InterfaceSizeStep ? root.shell.firstBootFocus : -1
+                rows: root.shell.interfaceSizes.map(size => ({
+                            text: Strings.interfaceSize(size),
+                            checked: size === root.shell.interfaceSize
+                        }))
+            }
+        }
+
+        Stage {
+            stage: Shell.GamesStep
+            title: qsTr("Your games")
+            body: qsTr("Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.")
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: root.metrics.space3
+
+                Repeater {
+                    model: root.gamesButtons
+
+                    delegate: PillButton {
+                        required property int index
+                        required property var modelData
+
+                        width: root.metrics.buttonStackWidth
+                        metrics: root.metrics
+                        text: modelData.text
+                        focused: root.shell.firstBootStep === Shell.GamesStep && root.shell.firstBootFocus === index && root.showsFocus
+                    }
+                }
+            }
+        }
+
+        ImportHelp {
+            anchors.fill: parent
+            shell: root.shell
+            metrics: root.metrics
+            opacity: root.shell.firstBootHelp ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
+        }
+
+        Loader {
+            x: root.metrics.marginX - root.metrics.rowPadding
+            y: root.metrics.contentTop
+            width: parent.width - root.metrics.marginX - x
+            height: root.metrics.contentBottom - y
+            // Only the screen that shows builds the lists.
+            active: root.visible
+
+            sourceComponent: TimeZonePages {
+                shell: root.shell
+                metrics: root.metrics
+                showsFocus: root.showsFocus
+            }
+        }
+    }
+
+    StepDots {
+        x: root.metrics.marginX
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: root.metrics.marginBottom + (root.metrics.labelLine - height) / 2
+        metrics: root.metrics
+        steps: root.shell.firstBootSteps
+        step: root.shell.firstBootStep + 1
+    }
+
+    Connections {
+        target: root.shell
+        enabled: root.active
+
+        function onBoundaryReached(direction) {
+            nudge.play(direction);
+        }
+    }
+}
