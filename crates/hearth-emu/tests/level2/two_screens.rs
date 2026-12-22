@@ -162,3 +162,82 @@ fn a_core_whose_picture_is_not_the_screens_is_refused() -> anyhow::Result<()> {
     ensure!(game.exit_code()? == 1, "log:\n{}", game.log());
     Ok(())
 }
+
+const MAGENTA: [u8; 3] = [255, 0, 255];
+
+/// The command that puts a finger, or moves it, on the pixel (x, y) of screen
+/// 1 as `place` shows it on an output of `size`.
+fn finger(action: &str, output: &str, size: (u32, u32), place: Place, at: (u32, u32)) -> String {
+    let (x, y) = place.pixel(at.0, at.1);
+    let part = |position: u32, length: u32| f64::from(position) / f64::from(length);
+    format!(
+        "touch {output} {action} 0 {} {}",
+        part(x, size.0),
+        part(y, size.1)
+    )
+}
+
+/// Whether the game draws its mark around the pixel (x, y) of screen 1, and
+/// not 16 pixels beside it.
+fn touched_at(frame: &Frame, place: Place, (x, y): (u32, u32)) -> bool {
+    place.color(frame, x, y) == MAGENTA
+        && place.color(frame, x - 7, y - 7) == MAGENTA
+        && place.color(frame, x - 9, y) != MAGENTA
+        && place.color(frame, x, y - 9) != MAGENTA
+}
+
+fn untouched(frame: &Frame, place: Place) -> bool {
+    (0..15).all(|x| (0..9).all(|y| place.color(frame, 16 * x + 8, 16 * y + 8) != MAGENTA))
+}
+
+/// Touches screen 1 where `place` shows it, and beside it.
+fn touch(session: &Session, output: &str, size: (u32, u32), place: Place) -> anyhow::Result<()> {
+    let (first, second) = ((60, 40), (200, 120));
+    session.control(&finger("down", output, size, place, first))?;
+    session.capture_output_until(output, |frame| touched_at(frame, place, first))?;
+    session.control(&finger("motion", output, size, place, second))?;
+    session.capture_output_until(output, |frame| touched_at(frame, place, second))?;
+    session.control(&format!("touch {output} up 0"))?;
+    session.capture_output_until(output, |frame| {
+        place.shows_screen_1(frame) && untouched(frame, place)
+    })?;
+    Ok(())
+}
+
+#[test]
+fn a_finger_touches_screen_1_where_it_is_shown() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    session.control(&format!("touchscreen {}", harness::OUTPUT))?;
+    let game = launch(&session, "sharp")?;
+    let client = game.connect()?;
+    session.capture_until(side_by_side)?;
+    touch(&session, harness::OUTPUT, harness::OUTPUT_SIZE, RIGHT_HALF)?;
+
+    // Screen 0 is no touch screen, and beside the picture is no screen.
+    let upper = finger(
+        "down",
+        harness::OUTPUT,
+        harness::OUTPUT_SIZE,
+        LEFT_HALF,
+        (60, 40),
+    );
+    let beside = format!("touch {} down 0 0.75 0.1", harness::OUTPUT);
+    for command in [upper, beside] {
+        session.control(&command)?;
+        wait_running(&session, harness::OUTPUT, RIGHT_HALF)?;
+        let frame = session.capture()?;
+        ensure!(untouched(&frame, RIGHT_HALF) && untouched(&frame, LEFT_HALF));
+        session.control(&format!("touch {} up 0", harness::OUTPUT))?;
+    }
+
+    // A touch screen that comes while the game runs, on another output.
+    session.control(&format!("no-touchscreen {}", harness::OUTPUT))?;
+    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+    session.control(&format!("touchscreen {EXTERNAL}"))?;
+    game.spread_over(harness::OUTPUT, EXTERNAL)?;
+    wait_running(&session, EXTERNAL, WHOLE_EXTERNAL)?;
+    touch(&session, EXTERNAL, (1920, 960), WHOLE_EXTERNAL)?;
+    ensure!(client.state()? == "running", "log:\n{}", game.log());
+    Ok(())
+}
