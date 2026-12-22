@@ -71,22 +71,8 @@ struct WallClock::Formats
 
 WallClock::WallClock(QObject *parent)
     : QObject(parent)
-    , m_formats(std::make_unique<Formats>())
 {
-    UErrorCode status = U_ZERO_ERROR;
-    const QByteArray tag = QLocale().bcp47Name().toLatin1();
-    const icu::Locale locale = icu::Locale::forLanguageTag(tag.constData(), status);
-    std::unique_ptr<icu::DateTimePatternGenerator> generator(
-        icu::DateTimePatternGenerator::createInstance(locale, status));
-    if (U_FAILURE(status)) {
-        qCCritical(lcClock) << "no date patterns for" << tag << u_errorName(status);
-    } else {
-        m_formats->time = formatFor(*generator, locale, timeSkeleton);
-        m_formats->date = formatFor(*generator, locale, dateSkeleton);
-        m_formats->weekday = formatFor(*generator, locale, weekdaySkeleton);
-        m_formats->dayMonth = formatFor(*generator, locale, dayMonthSkeleton);
-        m_formats->dayMonthYear = formatFor(*generator, locale, dayMonthYearSkeleton);
-    }
+    loadFormats();
 
     m_timer = timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC | TFD_NONBLOCK);
     if (m_timer < 0) {
@@ -103,6 +89,31 @@ WallClock::~WallClock()
 {
     if (m_timer >= 0) {
         close(m_timer);
+    }
+}
+
+void WallClock::followLocale()
+{
+    loadFormats();
+    read();
+}
+
+void WallClock::loadFormats()
+{
+    m_formats = std::make_unique<Formats>();
+    UErrorCode status = U_ZERO_ERROR;
+    const QByteArray tag = QLocale().bcp47Name().toLatin1();
+    const icu::Locale locale = icu::Locale::forLanguageTag(tag.constData(), status);
+    std::unique_ptr<icu::DateTimePatternGenerator> generator(
+        icu::DateTimePatternGenerator::createInstance(locale, status));
+    if (U_FAILURE(status)) {
+        qCCritical(lcClock) << "no date patterns for" << tag << u_errorName(status);
+    } else {
+        m_formats->time = formatFor(*generator, locale, timeSkeleton);
+        m_formats->date = formatFor(*generator, locale, dateSkeleton);
+        m_formats->weekday = formatFor(*generator, locale, weekdaySkeleton);
+        m_formats->dayMonth = formatFor(*generator, locale, dayMonthSkeleton);
+        m_formats->dayMonthYear = formatFor(*generator, locale, dayMonthYearSkeleton);
     }
 }
 

@@ -2,6 +2,7 @@
 
 #include <QtCore/QObject>
 #include <QtCore/QTimer>
+#include <QtCore/QTranslator>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickView>
 
@@ -21,10 +22,11 @@ enum class DisplayLight : std::int32_t;
 }
 
 // The Qt side of the shell: the hearth_shell_v1 connection, the home,
-// companion, HOME menu and notice windows, keyboard input, the tick timer
-// and the watchdog timer. It holds no application state; it forwards events
-// to the controller and carries out the display effects the controller
-// signals, once the controller has returned from the input that caused them.
+// companion, HOME menu and notice windows, the translation in use, keyboard
+// input, the tick timer and the watchdog timer. It holds no application
+// state; it forwards events to the controller and carries out the display
+// effects the controller signals, once the controller has returned from the
+// input that caused them.
 class ShellHost : public QObject
 {
     Q_OBJECT
@@ -54,6 +56,7 @@ private:
     friend class ShellProtocol;
 
     bool prepare(QQuickView &view, const char *component, std::uint32_t role);
+    void applyLanguage();
     void showHome();
     void setSecondaryOutputs(const QStringList &connectors);
     void placeCompanions();
@@ -64,6 +67,7 @@ private:
 
     ShellController &m_controller;
     std::unique_ptr<ShellProtocol> m_protocol;
+    QTranslator m_translator;
     QQmlEngine m_engine;
     QQuickView m_home;
     // An overlay toplevel.

@@ -20,7 +20,7 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
-use hearth_games::{Picture, Surround, SystemId};
+use hearth_games::{Picture, SaveError, Surround, SystemId};
 use hearth_library::Game;
 use tracing::{debug, error, info};
 
@@ -28,6 +28,7 @@ use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
+use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::settings::UiScale;
@@ -120,8 +121,9 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 51] = [
+        let changes: [(bool, Notify); 53] = [
             (before.screen != after.screen, Self::screen_changed),
+            (before.language != after.language, Self::language_changed),
             (
                 before.library_open != after.library_open,
                 Self::library_open_changed,
@@ -153,6 +155,10 @@ impl ShellController {
             (
                 before.session_game != after.session_game,
                 Self::session_game_changed,
+            ),
+            (
+                before.save_error != after.save_error,
+                Self::save_error_changed,
             ),
             (
                 before.spinner_game != after.spinner_game,
@@ -540,6 +546,14 @@ impl ShellController {
         self.view.screen
     }
 
+    pub(crate) fn locale(&self) -> QString {
+        QString::from(self.view.language.locale())
+    }
+
+    pub(crate) fn translation(&self) -> &[u8] {
+        self.view.language.translation()
+    }
+
     pub(crate) fn library_open(&self) -> bool {
         self.view.library_open
     }
@@ -574,6 +588,10 @@ impl ShellController {
 
     pub(crate) fn session_game(&self) -> i32 {
         self.view.session_game
+    }
+
+    pub(crate) fn save_error(&self) -> ffi::SaveError {
+        self.view.save_error
     }
 
     pub(crate) fn spinner_game(&self) -> i32 {
@@ -850,6 +868,7 @@ impl ShellController {
 #[derive(Clone, PartialEq)]
 struct View {
     screen: ffi::Screen,
+    language: Language,
     library_open: bool,
     recent_games: Vec<i32>,
     recent_focus: i32,
@@ -858,6 +877,7 @@ struct View {
     library_focus: i32,
     suspended_game: i32,
     session_game: i32,
+    save_error: ffi::SaveError,
     spinner_game: i32,
     home_dialog: ffi::Dialog,
     home_dialog_focus: i32,
@@ -993,6 +1013,7 @@ impl View {
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
                 Screen::ShuttingDown => ffi::Screen::ShuttingDown,
             },
+            language: shell.language(),
             library_open: home.view == HomeView::Library,
             menu_over_game: matches!(
                 screen,
@@ -1008,6 +1029,7 @@ impl View {
             library_focus: index(home.library_focus),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
+            save_error: save_error(shell.save_error()),
             spinner_game: optional_index(shell.spinner_game()),
             home_dialog: dialog_kind(home_dialog),
             home_dialog_focus: dialog_focus(home_dialog),
@@ -1159,6 +1181,8 @@ fn game_option(entry: GameOption) -> ffi::GameOption {
 fn system(system: SystemId) -> ffi::System {
     match system {
         SystemId::Gba => ffi::System::GameBoyAdvance,
+        SystemId::Gb => ffi::System::FirstGameBoy,
+        SystemId::Gbc => ffi::System::GameBoyColor,
         SystemId::Nes => ffi::System::Nes,
         SystemId::Snes => ffi::System::SuperNes,
         SystemId::Md => ffi::System::MegaDrive,
@@ -1263,11 +1287,24 @@ fn surround(surround: Surround) -> ffi::Surround {
     }
 }
 
+fn save_error(error: Option<SaveError>) -> ffi::SaveError {
+    match error {
+        None => ffi::SaveError::NoSaveError,
+        Some(SaveError::NoSpace) => ffi::SaveError::StorageFull,
+        Some(SaveError::Failed) => ffi::SaveError::OtherSaveError,
+    }
+}
+
 fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
         NoticeKind::DisplayLost => ffi::NoticeKind::DisplayLost,
         NoticeKind::SaveFailed => ffi::NoticeKind::SaveFailed,
+        NoticeKind::NotSaved(SaveError::NoSpace) => ffi::NoticeKind::NotSavedStorageFull,
+        NoticeKind::NotSaved(SaveError::Failed) => ffi::NoticeKind::NotSaved,
+        NoticeKind::ClosedUnsaved => ffi::NoticeKind::ClosedUnsaved,
+        NoticeKind::CrashedUnsaved => ffi::NoticeKind::CrashedUnsaved,
+        NoticeKind::CrashedUnwatched => ffi::NoticeKind::CrashedUnwatched,
         NoticeKind::ContentUnreadable => ffi::NoticeKind::ContentUnreadable,
         NoticeKind::DisplayFailed => ffi::NoticeKind::DisplayFailed,
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,

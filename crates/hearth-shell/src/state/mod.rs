@@ -33,8 +33,9 @@ mod tests;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use hearth_games::Exit;
+use hearth_games::{Exit, SaveError};
 
+use crate::language::Language;
 use crate::library::Library;
 use crate::settings::{Preferences, Settings};
 use displays::{DisplayEffect, Displays};
@@ -48,7 +49,10 @@ pub use displays::{
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use levels::Volume;
-pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
+pub use notices::{
+    Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
+    Subject,
+};
 pub use options::{GameOption, Options};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
 
@@ -164,6 +168,11 @@ pub enum Input {
     /// Arrives before or after the first `Foreground`; until it does, and
     /// until the game it names is adopted, no game is started.
     Recovered(Option<RecoveredGame>),
+    /// On startup, before `Recovered`: a game that ended while no shell ran.
+    EndedUnwatched {
+        game: usize,
+        exit: Exit,
+    },
     /// The library's record of a game after a pause or the end of a session of
     /// it recorded its play time; arrives before the end is reported.
     Played(hearth_library::Game),
@@ -179,6 +188,9 @@ pub enum Input {
         /// What the library's record does not count yet.
         unrecorded: Duration,
     },
+    /// Why the open game's last save failed, or none while its saves reach
+    /// the storage.
+    SaveError(Option<SaveError>),
     /// A `StartGame` failed; the exit status when the unit ran.
     GameStartFailed(Option<Exit>),
     /// A `PauseGame`, a `ResumeGame` or the settings of a `StoreSettings`
@@ -212,6 +224,8 @@ pub enum Input {
     /// The brightness of the console's panel changed, in percent; none
     /// without a backlight.
     Brightness(Option<u8>),
+    /// The language of the system changed.
+    Language(Language),
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
     /// The compositor reported a change of the displays, or logind one of
@@ -230,6 +244,7 @@ impl Input {
                 | Self::GameGone(_)
                 | Self::Played(_)
                 | Self::GameStarted { .. }
+                | Self::SaveError(_)
                 | Self::GameStartFailed(_)
                 | Self::GameEffectFailed
                 | Self::GameStopFailed
@@ -538,6 +553,26 @@ impl Session {
     }
 }
 
+/// What became of the open game's saves; also of a recovered game that is
+/// still to be adopted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Saves {
+    /// Why the last one failed, or none while they reach the storage.
+    error: Option<SaveError>,
+    /// When the player was last told that one failed, or resumed the game
+    /// since.
+    told_ms: Option<u64>,
+}
+
+impl Saves {
+    /// When the player is next told that saves fail; none while they reach
+    /// the storage.
+    fn due_ms(&self) -> Option<u64> {
+        self.error?;
+        Some(self.told_ms.map_or(0, |told| told + SAVE_ERROR_EVERY_MS))
+    }
+}
+
 /// A request that a menu waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Pending {
@@ -659,6 +694,7 @@ pub struct Shell {
     sleep_available: bool,
     volume: Option<Volume>,
     brightness: Option<u8>,
+    language: Language,
     session: Option<Session>,
     /// Instance ids of the games that have mapped a toplevel.
     mapped: BTreeSet<String>,
@@ -680,6 +716,7 @@ pub struct Shell {
     /// The spinner on a launching tile, once shown.
     spinner_shown: Option<SpinnerShown>,
     notices: Notices,
+    saves: Saves,
     controllers: Controllers,
     displays: Displays,
     held: Option<Held>,
@@ -711,6 +748,7 @@ impl Shell {
             sleep_available: false,
             volume: None,
             brightness: None,
+            language: Language::default(),
             session: None,
             mapped: BTreeSet::new(),
             foreground: None,
@@ -722,6 +760,7 @@ impl Shell {
             notices_mapped: false,
             spinner_shown: None,
             notices: Notices::default(),
+            saves: Saves::default(),
             controllers: Controllers::default(),
             displays: Displays::new(settings.displays),
             held: None,
@@ -1018,6 +1057,12 @@ impl Shell {
             .map(|session| session.game)
     }
 
+    /// Why the open game's last save failed, or none while its saves reach
+    /// the storage.
+    pub fn save_error(&self) -> Option<SaveError> {
+        self.saves.error
+    }
+
     /// The time played since the open game started, up to its last pause.
     pub fn session_length(&self) -> Duration {
         self.session
@@ -1073,6 +1118,9 @@ impl Shell {
             spinner,
             self.displays.next_deadline_ms(),
             self.notices.next_expiry_ms(),
+            self.saves
+                .due_ms()
+                .filter(|_| self.screen == Screen::Playing && self.sleep != Sleep::Asleep),
             self.idle
                 .next_deadline_ms(&self.preferences, self.sleep_available)
                 .filter(|_| self.sleep != Sleep::Asleep),
@@ -1194,6 +1242,14 @@ impl Shell {
         ]
     }
 
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
+    pub fn set_language(&mut self, language: Language) {
+        self.language = language;
+    }
+
     /// Whether the idle timers run: not while a game is in front or starting,
     /// nor once the console shuts down.
     fn can_idle(&self) -> bool {
@@ -1235,6 +1291,17 @@ impl Shell {
                 self.recovered = recovered;
                 self.recovered()
             }
+            Input::EndedUnwatched { game, exit } => {
+                // Whether its last save was written is not known.
+                let kind = match NoticeKind::of(exit) {
+                    Some(NoticeKind::Crashed) => Some(NoticeKind::CrashedUnwatched),
+                    kind => kind,
+                };
+                if let Some(kind) = kind {
+                    self.notices.push(kind, Subject::Game(game), self.now_ms);
+                }
+                Vec::new()
+            }
             Input::Played(game) => {
                 let Some(game) = self.library.update(game) else {
                     return Vec::new();
@@ -1250,6 +1317,11 @@ impl Shell {
                     session.length = length;
                     session.unrecorded = unrecorded;
                 }
+                Vec::new()
+            }
+            Input::SaveError(error) => {
+                self.saves.error = error;
+                self.tell_save_error();
                 Vec::new()
             }
             Input::GameStartFailed(exit) => self.start_failed(exit),
@@ -1278,6 +1350,10 @@ impl Shell {
             }
             Input::ShuttingDown => self.shutting_down(),
             Input::ShutdownCancelled => self.shutdown_cancelled(),
+            Input::Language(language) => {
+                self.set_language(language);
+                Vec::new()
+            }
             Input::Volume(volume) => {
                 self.volume = volume;
                 Vec::new()
@@ -1710,6 +1786,9 @@ impl Shell {
         if self.spinner_game().is_none() {
             self.spinner_shown = None;
         }
+        if self.screen == Screen::Playing && self.sleep != Sleep::Asleep {
+            self.tell_save_error();
+        }
         let mut effects = self.closing_deadlines();
         let applied = self.displays.tick(self.now_ms);
         effects.extend(self.display_effects(applied));
@@ -2106,8 +2185,13 @@ impl Shell {
         self.show_game(instance, then)
     }
 
-    /// The milestone of the open game resuming in front.
-    fn resumed(&self) -> Option<Effect> {
+    /// The open game resumes in front: its milestone. The wait before the
+    /// player is told again of failing saves starts anew, since none was
+    /// tried meanwhile.
+    fn resumed(&mut self) -> Option<Effect> {
+        if let Some(told) = &mut self.saves.told_ms {
+            *told = self.now_ms;
+        }
         self.session_game()
             .map(|game| Effect::Milestone(Milestone::GameResumed { game }))
     }
@@ -2730,6 +2814,7 @@ impl Shell {
         let mapped = self.mapped.contains(&instance);
         let in_front = self.foreground.as_ref() == Some(&Some(instance.clone()));
         self.session = Some(Session::new(game, Some(instance)));
+        self.tell_save_error();
         if self.screen == Screen::ShuttingDown {
             return self.adopt_to_stop(mapped, paused);
         }
@@ -2822,6 +2907,7 @@ impl Shell {
     /// for, or of its exit when it ended by itself.
     fn ended(&mut self, exit: Option<Exit>) -> Vec<Effect> {
         let focused = self.recent().slot(self.home.recent_focus);
+        let saves = std::mem::take(&mut self.saves);
         let Some(session) = self.session.take() else {
             // The game a previous shell left can end before the first
             // `Foreground` lets it be adopted: there is nothing to adopt.
@@ -2840,10 +2926,21 @@ impl Shell {
         {
             self.home.recent_focus = position;
         }
+        // Every other exit follows a last save that was written.
+        let unsaved = match exit {
+            Some(Exit::SaveFailed) => true,
+            Some(Exit::Crashed(_)) | None => saves.error.is_some(),
+            Some(_) => false,
+        };
         let notice = match (session.stopping, session.failed) {
-            (Some(_), failed) if session.stop_at.is_none() => failed,
+            (Some(_), failed) if session.stop_at.is_none() => {
+                failed.or(unsaved.then_some(NoticeKind::ClosedUnsaved))
+            }
             (None, _) if launching => Some(NoticeKind::of_start(exit)),
-            _ => exit.map_or(Some(NoticeKind::Crashed), NoticeKind::of),
+            _ => match exit.map_or(Some(NoticeKind::Crashed), NoticeKind::of) {
+                Some(NoticeKind::Crashed) if unsaved => Some(NoticeKind::CrashedUnsaved),
+                notice => notice,
+            },
         };
         if let Some(kind) = notice {
             self.notices
@@ -2853,6 +2950,22 @@ impl Shell {
         match session.stopping {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
             Some(AfterStop::Home) | None => Vec::new(),
+        }
+    }
+
+    /// Tells the player that the open game could not save, unless they were
+    /// told less than [`SAVE_ERROR_EVERY_MS`] ago.
+    fn tell_save_error(&mut self) {
+        if let Some(session) = &self.session
+            && let Some(error) = self.saves.error
+            && self.saves.due_ms().is_some_and(|due| due <= self.now_ms)
+        {
+            self.saves.told_ms = Some(self.now_ms);
+            self.notices.push(
+                NoticeKind::NotSaved(error),
+                Subject::Game(session.game),
+                self.now_ms,
+            );
         }
     }
 

@@ -51,14 +51,18 @@ Item {
         case Shell.Resume:
             return qsTr("Resume");
         case Shell.ReturnHome:
+            //: The console's first screen.
             return qsTr("Home");
         case Shell.CloseGame:
             return qsTr("Close game");
         case Shell.ScreenRow:
+            //: Which screens are on.
             return qsTr("Screen");
         case Shell.SleepEntry:
+            //: Puts the console to sleep.
             return qsTr("Sleep");
         case Shell.PowerEntry:
+            //: Opens the menu to restart or power off.
             return qsTr("Power");
         default:
             return "";
@@ -92,6 +96,7 @@ Item {
     function hints() {
         const adjust = {
             button: HintBar.LeftRight,
+            //: What left and right do on the volume.
             label: qsTr("Adjust")
         };
         const adjusts = isLevel(focusedEntry) && level(focusedEntry) >= 0;
@@ -99,6 +104,7 @@ Item {
             return adjusts ? [adjust] : [];
         const close = {
             button: HintBar.Back,
+            //: What a button does: closes the menu.
             label: qsTr("Close")
         };
         if (adjusts || focusedEntry === Shell.ScreenRow)
@@ -273,7 +279,12 @@ Item {
                 shell: root.shell
                 metrics: metrics
                 game: root.game
-                captions: [qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds)), qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))]
+                captions: [
+                    //: %1 is the total time a game has been played, such as "12 h 40 min".
+                    qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds)),
+                    //: %1 is how long a game has been played since it started, such as "47 min".
+                    qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))
+                ]
             }
         }
 

@@ -170,6 +170,7 @@ Rectangle {
             };
             const options = {
                 button: HintBar.Menu,
+                //: What a button does: opens the options of the focused game.
                 label: qsTr("Options")
             };
             if (root.shell.detailsOpen)

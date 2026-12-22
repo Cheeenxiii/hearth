@@ -3,23 +3,19 @@
 //! controllers it reads into its battery RAM. The controller is a sequence of
 //! evdev events through the host's own mapping, so the tests need no device.
 
-use std::ffi::c_uint;
-use std::path::Path;
-
 use anyhow::{Context as _, ensure};
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode};
 
-use crate::games::{self, Region};
+use crate::games::{self, GameBoy, GameBoyBoard, Region};
 use crate::input::layout::{Button, Layout};
 use crate::input::pad::Mapper;
-use crate::libretro::{
-    Core as Machine, CoreLibrary, DEVICE_ID_JOYPAD_MASK, DEVICE_JOYPAD, Environment, Frame,
-    Frontend, Geometry, Memory, OptionOverride, RumbleEffect, Timing,
-};
-use crate::{BLASTEM, Core, MESEN, MESEN_S, MGBA, SERIAL, core_library, manifest_values};
+use crate::libretro::Memory;
+use crate::machine::Machine;
+use crate::{BLASTEM, Core, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL, manifest_values};
 
-/// Frames for the game to start, its sound included.
-const START_FRAMES: usize = 60;
+/// Frames for the game to start, its sound included. A Game Boy first shows the
+/// logo of the cartridge for about two seconds.
+const START_FRAMES: usize = 180;
 /// Frames for a change of the controller to reach the game's battery RAM.
 const REACTION_FRAMES: usize = 6;
 /// The end of a stick's travel, which reports -32768 to 32767.
@@ -186,6 +182,45 @@ const GBA: Console = Console {
     ],
 };
 
+/// The two halves of the `P1` register, inverted: A, B, Select, Start from bit
+/// 0, then right, left, up, down.
+const GAME_BOY: Console = Console {
+    core: &SAMEBOY,
+    file_name: "game.gb",
+    rom: |_| game_boy(GameBoy::Original),
+    buttons: |ram, _| ram[0].into(),
+    players: 1,
+    controls: &[
+        (EAST, 0x01),
+        (SOUTH, 0x02),
+        (SELECT, 0x04),
+        (START, 0x08),
+        (RIGHT, 0x10),
+        (LEFT, 0x20),
+        (UP, 0x40),
+        (DOWN, 0x80),
+        (WEST, 0),
+        (NORTH, 0),
+        (L1, 0),
+        (R1, 0),
+        (L2, 0),
+        (R2, 0),
+        (L3, 0),
+        (R3, 0),
+        (STICK_RIGHT, 0x10),
+        (STICK_LEFT, 0x20),
+        (STICK_UP, 0x40),
+        (STICK_DOWN, 0x80),
+    ],
+};
+
+const GAME_BOY_COLOR: Console = Console {
+    core: &SAMEBOY_COLOR,
+    file_name: "game.gbc",
+    rom: |_| game_boy(GameBoy::Color),
+    ..GAME_BOY
+};
+
 /// The three reads of a six-button controller, inverted, one per byte: C, B,
 /// right, left, down, up from bit 5; Start, A in bits 5 and 4; Mode, X, Y, Z
 /// from bit 3.
@@ -222,93 +257,26 @@ const MD: Console = Console {
     ],
 };
 
-/// The players' controllers and what the core plays.
-struct Player {
-    pads: Vec<Mapper>,
-    sound: Vec<i16>,
-}
-
-impl Frontend for Player {
-    fn video_frame(&mut self, _: Option<Frame<'_>>) {}
-
-    fn audio(&mut self, samples: &[i16]) {
-        self.sound.extend_from_slice(samples);
-    }
-
-    fn poll_input(&mut self) {}
-
-    fn input(&self, port: c_uint, device: c_uint, _: c_uint, id: c_uint) -> i16 {
-        let buttons = match self.pads.get(port as usize) {
-            Some(mapper) if device == DEVICE_JOYPAD => mapper.pad().buttons,
-            _ => return 0,
-        };
-        if id == DEVICE_ID_JOYPAD_MASK {
-            buttons.cast_signed()
-        } else {
-            (buttons >> id & 1).cast_signed()
-        }
-    }
-
-    fn geometry_changed(&mut self, _: Geometry) {}
-
-    fn timing_changed(&mut self, _: Timing) {}
-
-    fn set_rumble(&mut self, _: c_uint, _: RumbleEffect, _: u16) -> bool {
-        false
-    }
-}
-
 /// The console running its game.
 struct Running {
     console: &'static Console,
     machine: Machine,
-    player: Player,
-    // Holds the directories the core was given.
-    _directory: tempfile::TempDir,
 }
 
 impl Running {
     fn start(console: &'static Console, region: Region) -> anyhow::Result<Running> {
-        let name = console.core.name;
-        let directory = tempfile::tempdir()?;
-        let c_path = |path: &Path| std::ffi::CString::new(path.as_os_str().as_encoded_bytes());
-        let options = manifest_values(name, "--option")?
-            .iter()
-            .map(|option| option.parse::<OptionOverride>())
-            .collect::<Result<_, _>>()
-            .map_err(anyhow::Error::msg)?;
-        let environment = Environment::new(
-            c_path(directory.path())?,
-            c_path(directory.path())?,
-            options,
-        );
-        let library = CoreLibrary::open(&core_library(name)?, environment)?;
-        let file = directory.path().join(console.file_name);
-        let rom = (console.rom)(region);
-        std::fs::write(&file, &rom)?;
-        let mut running = Running {
-            console,
-            machine: library.load(&file, Some(rom))?,
-            player: Player {
-                pads: vec![controller(name)?; console.players],
-                sound: Vec::new(),
-            },
-            _directory: directory,
-        };
-        running.run(START_FRAMES);
-        Ok(running)
-    }
-
-    fn run(&mut self, frames: usize) {
-        for _ in 0..frames {
-            self.machine.run(&mut self.player);
-        }
+        let pads = vec![controller(console.core.name)?; console.players];
+        let mut machine =
+            Machine::load(console.core, console.file_name, (console.rom)(region), pads)?;
+        machine.run(START_FRAMES);
+        Ok(Running { console, machine })
     }
 
     /// The buttons the game sees held by each player.
     fn buttons(&self) -> anyhow::Result<Vec<u32>> {
         let ram = self
             .machine
+            .core
             .memory(Memory::SaveRam)
             .context("the game has no battery RAM")?;
         Ok((0..self.console.players)
@@ -349,8 +317,8 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
     );
     for port in 0..console.players {
         for &(control, pressed) in console.controls {
-            game.player.pads[port].apply(control.event(true));
-            game.run(REACTION_FRAMES);
+            game.machine.player.pads[port].apply(control.event(true));
+            game.machine.run(REACTION_FRAMES);
             let mut expected = released.clone();
             expected[port] = pressed;
             let seen = game.buttons()?;
@@ -359,8 +327,8 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
                 "{control:?} of player {}: the game sees {seen:x?}, not {expected:x?}",
                 port + 1
             );
-            game.player.pads[port].apply(control.event(false));
-            game.run(REACTION_FRAMES);
+            game.machine.player.pads[port].apply(control.event(false));
+            game.machine.run(REACTION_FRAMES);
             ensure!(game.buttons()? == released, "{control:?} is stuck");
         }
     }
@@ -377,15 +345,15 @@ fn check_speed_and_sound(
     const FRAMES: usize = 120;
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut game = Running::start(console, region)?;
-    let (_, timing) = game.machine.av_info();
+    let (_, timing) = game.machine.core.av_info();
     ensure!(
         (timing.fps - frames_per_second).abs() < 0.5,
         "{region:?}: {} frames per second",
         timing.fps
     );
-    game.player.sound.clear();
-    game.run(FRAMES);
-    let sound = &game.player.sound;
+    game.machine.player.sound.clear();
+    game.machine.run(FRAMES);
+    let sound = &game.machine.player.sound;
     let expected = timing.sample_rate * FRAMES as f64 / timing.fps;
     let played = (sound.len() / 2) as f64;
     ensure!(
@@ -425,6 +393,16 @@ fn gba_controls() -> anyhow::Result<()> {
 }
 
 #[test]
+fn game_boy_controls() -> anyhow::Result<()> {
+    check_controls(&GAME_BOY)
+}
+
+#[test]
+fn game_boy_color_controls() -> anyhow::Result<()> {
+    check_controls(&GAME_BOY_COLOR)
+}
+
+#[test]
 fn mega_drive_controls() -> anyhow::Result<()> {
     check_controls(&MD)
 }
@@ -445,6 +423,13 @@ fn snes_speed_and_sound() -> anyhow::Result<()> {
 #[test]
 fn gba_speed_and_sound() -> anyhow::Result<()> {
     check_speed_and_sound(&GBA, Region::America, 59.7)
+}
+
+/// The Game Boy has one speed everywhere.
+#[test]
+fn game_boy_speed_and_sound() -> anyhow::Result<()> {
+    check_speed_and_sound(&GAME_BOY, Region::America, 59.7)?;
+    check_speed_and_sound(&GAME_BOY_COLOR, Region::America, 59.7)
 }
 
 #[test]
@@ -647,6 +632,44 @@ fn gba() -> Vec<u8> {
         0xE5C2_1001, // strb r1, [r2, #1]
         0xEAFF_FFF9, // b    loop
     ])
+}
+
+/// Sound channel 1 plays 440 Hz; the first byte of the battery RAM is the
+/// inverted `P1` register, the buttons in its low half and the D-pad in its
+/// high one.
+fn game_boy(console: GameBoy) -> Vec<u8> {
+    let set = |register: u8, value: u8| [0x3E, value, 0xE0, register]; // ld a, value; ldh [register], a
+    #[rustfmt::skip]
+    let program = [
+        &[0xF3][..],         // di
+        &[0x3E, 0x0A],       // ld a, $0a
+        &[0xEA, 0x00, 0x00], // ld [$0000], a  ; the battery RAM on
+        &set(0x26, 0x80),    // NR52: sound on
+        &set(0x25, 0x11),    // NR51: channel 1, both sides
+        &set(0x24, 0x77),    // NR50: full volume
+        &set(0x10, 0x00),    // NR10: no sweep
+        &set(0x11, 0x80),    // NR11: square
+        &set(0x12, 0xF0),    // NR12: volume 15
+        &set(0x13, 0xD6),    // NR13
+        &set(0x14, 0x86),    // NR14: 440 Hz, start
+        &set(0x00, 0x20),    // loop: P1: the D-pad
+        &[0xF0, 0x00],       // ldh a, [$ff00]
+        &[0xF0, 0x00],       // ldh a, [$ff00] ; the lines have settled
+        &[0x2F],             // cpl
+        &[0xE6, 0x0F],       // and $0f
+        &[0xCB, 0x37],       // swap a
+        &[0x47],             // ld b, a
+        &set(0x00, 0x10),    // P1: the buttons
+        &[0xF0, 0x00],       // ldh a, [$ff00]
+        &[0xF0, 0x00],       // ldh a, [$ff00]
+        &[0x2F],             // cpl
+        &[0xE6, 0x0F],       // and $0f
+        &[0xB0],             // or b
+        &[0xEA, 0x00, 0xA0], // ld [$a000], a
+        &[0x18, 0xE0],       // jr loop
+    ]
+    .concat();
+    games::game_boy_rom(&program, console, GameBoyBoard::Mbc5)
 }
 
 /// The PSG plays 440 Hz; bytes `3 * port` to `3 * port + 2` of the battery RAM

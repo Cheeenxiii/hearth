@@ -1,5 +1,5 @@
-//! `cargo xtask cores build`: fetches each core at its commit, builds it and
-//! installs it as the image does.
+//! `cargo xtask cores build`: fetches each core at its commit, applies its
+//! patches, builds it and installs it as the image does.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -36,6 +36,7 @@ pub fn run(args: &Args, cores: &[Core]) -> Result<()> {
         println!("== {}", core.name);
         let source = build_dir.join(&core.name);
         fetch(&core.recipe, &source)?;
+        apply(&core.patches, &source)?;
         check_files(&core.recipe, &source)?;
         build(&core.recipe, &source, jobs)?;
         install(core, &source, &args.destdir)?;
@@ -71,6 +72,21 @@ fn fetch(recipe: &Recipe, source: &Path) -> Result<()> {
     git(&["fetch", "--quiet", "--depth", "1", "origin", &recipe.commit])
         .with_context(|| format!("failed to fetch {} from {}", recipe.commit, recipe.source))?;
     git(&["checkout", "--quiet", "--detach", &recipe.commit])
+}
+
+/// Applies `patches` in order to the fetched source.
+fn apply(patches: &[PathBuf], source: &Path) -> Result<()> {
+    for patch in patches {
+        run_command(
+            Command::new("git")
+                .arg("-C")
+                .arg(source)
+                .arg("apply")
+                .arg(patch),
+        )
+        .with_context(|| format!("failed to apply {}", patch.display()))?;
+    }
+    Ok(())
 }
 
 /// Checks that the files the recipe names exist in the fetched source.
@@ -255,6 +271,29 @@ mod tests {
         fs::create_dir(source.path().join("src"))?;
         fs::write(source.path().join("src/font.c"), "")?;
         check_files(&recipe, source.path())
+    }
+
+    #[test]
+    fn patches_apply_in_order_and_one_that_does_not_match_is_refused() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let source = directory.path().join("source");
+        fs::create_dir(&source)?;
+        run_command(Command::new("git").args(["init", "--quiet"]).arg(&source))?;
+        fs::write(source.join("a.c"), "one\n")?;
+        let patch = |name: &str, from: &str, to: &str| -> Result<PathBuf> {
+            let path = directory.path().join(name);
+            let text = format!("--- a/a.c\n+++ b/a.c\n@@ -1 +1 @@\n-{from}\n+{to}\n");
+            fs::write(&path, text)?;
+            Ok(path)
+        };
+        let first = patch("0001.patch", "one", "two")?;
+        let second = patch("0002.patch", "two", "three")?;
+
+        assert!(apply(std::slice::from_ref(&second), &source).is_err());
+        assert_eq!(fs::read_to_string(source.join("a.c"))?, "one\n");
+        apply(&[first, second], &source)?;
+        assert_eq!(fs::read_to_string(source.join("a.c"))?, "three\n");
+        Ok(())
     }
 
     #[test]

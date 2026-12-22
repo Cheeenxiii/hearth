@@ -2,7 +2,7 @@
 //! ([ADR 0022](../../../../docs/adr/0022-libretro-cores.md), "Acceptance"),
 //! with games written here. The scenarios of this file run the core in the real
 //! game host on the real headless compositor, with the games of [`games`];
-//! [`controls`] runs it in this process, with games of its own.
+//! [`controls`] and [`saves`] run it in this process, with games of their own.
 //!
 //! The cores are the ones `cargo xtask cores build` makes: the directory
 //! named by `HEARTH_CORES_DIR` holds `<core>_libretro.so` for each. This
@@ -11,6 +11,7 @@
 //! tests, since a core that is not run is a core that is not accepted.
 
 mod controls;
+mod game_boy;
 mod games;
 #[path = "../../src/video/layout.rs"]
 #[allow(
@@ -25,6 +26,8 @@ mod layout;
     reason = "the host's libretro code, of which the controls tests run a core"
 )]
 mod libretro;
+mod machine;
+mod saves;
 // The paths below are relative to this file rather than to a directory `input`.
 #[path = "."]
 mod input {
@@ -118,6 +121,20 @@ const BLASTEM: Core = Core {
     game: games::md,
     visible: (320, 224),
     pixel_aspect: (32, 35),
+};
+
+const SAMEBOY: Core = Core {
+    name: "sameboy",
+    system: "gb",
+    game: games::game_boy,
+    visible: (160, 144),
+    pixel_aspect: (1, 1),
+};
+
+const SAMEBOY_COLOR: Core = Core {
+    system: "gbc",
+    game: games::game_boy_color,
+    ..SAMEBOY
 };
 
 fn core_library(name: &str) -> anyhow::Result<PathBuf> {
@@ -350,6 +367,16 @@ fn mgba_runs_a_gba_game() -> anyhow::Result<()> {
 #[test]
 fn blastem_runs_a_mega_drive_game() -> anyhow::Result<()> {
     run(&BLASTEM)
+}
+
+#[test]
+fn sameboy_runs_a_game_boy_game() -> anyhow::Result<()> {
+    run(&SAMEBOY)
+}
+
+#[test]
+fn sameboy_runs_a_game_boy_color_game() -> anyhow::Result<()> {
+    run(&SAMEBOY_COLOR)
 }
 
 #[test]
