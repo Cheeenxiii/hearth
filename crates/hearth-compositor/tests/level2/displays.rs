@@ -5,10 +5,10 @@ use anyhow::ensure;
 
 use crate::client::{Client, Fill, GlobalEvent, Role, ShellEvent, Window, WindowSpec};
 use crate::expected::{BG_BASE, opaque};
-use crate::harness::{Compositor, Frame};
+use crate::harness::Compositor;
 use crate::scenario::{
-    GAME_A, GAME_B, Game, HOME, capture_centre, connect_game, foreground_game, show_home,
-    start_shell,
+    GAME_A, GAME_B, Game, HOME, capture_centre, check_boxes, connect_game, foreground_game,
+    show_home, start_shell,
 };
 
 const PANEL: &str = "eDP-1";
@@ -97,32 +97,6 @@ fn play(shell: &mut Client) -> anyhow::Result<(Game, Window)> {
     Ok((game, screen))
 }
 
-/// How far from the edge of a scaled picture a pixel may show a blend with
-/// what is around it: Pixman filters past the picture's edge.
-const EDGE: u32 = 2;
-
-/// Checks that `frame` shows `rgb` in `columns` and `rows`, and black around
-/// them.
-fn check_boxed(
-    frame: &Frame,
-    rgb: [u8; 3],
-    columns: std::ops::Range<u32>,
-    rows: std::ops::Range<u32>,
-) -> anyhow::Result<()> {
-    let near = |at: u32, range: &std::ops::Range<u32>| {
-        at.abs_diff(range.start) <= EDGE || at.abs_diff(range.end) <= EDGE
-    };
-    frame.check(|x, y| {
-        if near(x, &columns) || near(y, &rows) {
-            frame.pixel(x, y)
-        } else if columns.contains(&x) && rows.contains(&y) {
-            opaque(rgb)
-        } else {
-            BLACK
-        }
-    })
-}
-
 #[test]
 fn without_a_policy_the_picture_goes_to_the_external_display_and_back() -> anyhow::Result<()> {
     let compositor = start_handheld()?;
@@ -158,7 +132,7 @@ fn the_last_frame_of_a_game_is_scaled_to_fit_until_it_draws_at_the_new_size() ->
     compositor.wait_first_frame(TV)?;
     // 1280x800 on 1920x1080: 1728 pixels wide.
     let frame = capture_centre(&compositor, TV, opaque(GAME_A), 0)?;
-    check_boxed(&frame, GAME_A, 96..1824, 0..1080)?;
+    check_boxes(&frame, &[(GAME_A, 96..1824, 0..1080)])?;
 
     game.client
         .wait_toplevel(&screen, "the size of the display", |t| t.size == TV_SIZE)?;
@@ -170,7 +144,7 @@ fn the_last_frame_of_a_game_is_scaled_to_fit_until_it_draws_at_the_new_size() ->
     let frame = compositor.capture_until(PANEL, |frame| {
         frame.centre_pixel() == Some(opaque(GAME_B)) && frame.pixel(0, 0) == BLACK
     })?;
-    check_boxed(&frame, GAME_B, 40..760, 0..1280)
+    check_boxes(&frame, &[(GAME_B, 40..760, 0..1280)])
 }
 
 #[test]

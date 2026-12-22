@@ -95,8 +95,8 @@ pub struct Fit {
 }
 
 /// Fits a picture of `size` in `place`. One of another size, the last frame
-/// a client drew before its place changed, is scaled to the largest size
-/// that keeps its shape, and centred.
+/// a client drew before its place changed or a game window that chose its own
+/// size, is scaled to the largest size that keeps its shape, and centred.
 pub fn fit(size: Size<i32, Logical>, place: Rectangle<i32, Logical>) -> Fit {
     if size == place.size || size.is_empty() {
         return Fit {
@@ -108,6 +108,28 @@ pub fn fit(size: Size<i32, Logical>, place: Rectangle<i32, Logical>) -> Fit {
         f64::from(place.size.w) / f64::from(size.w),
         f64::from(place.size.h) / f64::from(size.h),
     );
+    centre(size, scale, place)
+}
+
+/// Fits a dialog of `size` over its main window, of size `main` in the same
+/// `place`: at the scale of that window, so that both read as one picture,
+/// or smaller if it would not fit.
+pub fn fit_dialog(
+    size: Size<i32, Logical>,
+    main: Size<i32, Logical>,
+    place: Rectangle<i32, Logical>,
+) -> Fit {
+    let main = fit(main, place);
+    let alone = fit(size, place);
+    if alone.scale < main.scale {
+        alone
+    } else {
+        centre(size, main.scale, place)
+    }
+}
+
+/// A picture of `size` at `scale` in the middle of `place`.
+fn centre(size: Size<i32, Logical>, scale: f64, place: Rectangle<i32, Logical>) -> Fit {
     let shown: Size<i32, Logical> = size.to_f64().upscale(scale).to_i32_round();
     let margin = place.size - shown;
     Fit {
@@ -403,6 +425,37 @@ mod tests {
             Fit {
                 origin: (960, 270).into(),
                 scale: 0.5
+            }
+        );
+    }
+
+    #[test]
+    fn a_dialog_is_centred_at_the_scale_of_its_main_window() {
+        let place = rect(0, 0, 1920, 1080);
+        assert_eq!(
+            fit_dialog(size(200, 100), size(960, 540), place),
+            Fit {
+                origin: (760, 440).into(),
+                scale: 2.0
+            }
+        );
+        assert_eq!(
+            fit_dialog(size(200, 100), size(1920, 1080), place),
+            Fit {
+                origin: (860, 490).into(),
+                scale: 1.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_dialog_too_large_for_its_place_is_reduced_to_fit() {
+        let place = rect(0, 0, 1920, 1080);
+        assert_eq!(
+            fit_dialog(size(1920, 1080), size(960, 540), place),
+            Fit {
+                origin: (0, 0).into(),
+                scale: 1.0
             }
         );
     }

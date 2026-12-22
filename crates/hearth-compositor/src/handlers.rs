@@ -1,8 +1,8 @@
 //! Wayland protocol handlers.
 //!
-//! The standard globals are the minimum a fullscreen client needs: surfaces,
-//! shared memory and dmabuf buffers, outputs, `xdg_shell` toplevels and a
-//! seat with a keyboard. The seat never has a pointer, so no client can show
+//! The standard globals are the minimum a game needs: surfaces and their
+//! viewports, shared memory and dmabuf buffers, outputs, `xdg_shell`
+//! toplevels and their decoration, and a seat with a keyboard. The seat never has a pointer, so no client can show
 //! a cursor. The shell also sees `wp_security_context_manager_v1`, through
 //! which it connects games.
 
@@ -10,6 +10,7 @@ use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::Output;
+use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
@@ -23,13 +24,15 @@ use smithay::wayland::output::OutputHandler;
 use smithay::wayland::security_context::{
     SecurityContext, SecurityContextHandler, SecurityContextListenerSource,
 };
+use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
     delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat,
-    delegate_security_context, delegate_shm, delegate_xdg_shell,
+    delegate_security_context, delegate_shm, delegate_viewporter, delegate_xdg_decoration,
+    delegate_xdg_shell,
 };
 
 use crate::accept::Resilient;
@@ -110,11 +113,15 @@ impl XdgShellHandler for State {
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
         let output = output.as_ref().and_then(Output::from_resource);
-        self.hearth.request_fullscreen_output(&surface, output);
+        self.hearth.request_fullscreen(&surface, true, output);
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        self.hearth.request_fullscreen_output(&surface, None);
+        self.hearth.request_fullscreen(&surface, false, None);
+    }
+
+    fn parent_changed(&mut self, _surface: ToplevelSurface) {
+        self.hearth.arrange();
     }
 
     /// Popups are dismissed.
@@ -130,6 +137,27 @@ impl XdgShellHandler for State {
         _positioner: PositionerState,
         _token: u32,
     ) {
+    }
+}
+
+/// Every toplevel is told that the compositor decorates it, and Hearth draws
+/// no decoration: a window shows its content only.
+impl XdgDecorationHandler for State {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        toplevel.with_pending_state(|state| {
+            state.decoration_mode = Some(DecorationMode::ServerSide);
+        });
+        if toplevel.is_initial_configure_sent() {
+            toplevel.send_configure();
+        }
+    }
+
+    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
+        self.new_decoration(toplevel);
+    }
+
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        self.new_decoration(toplevel);
     }
 }
 
@@ -172,6 +200,8 @@ delegate_compositor!(State);
 delegate_shm!(State);
 delegate_dmabuf!(State);
 delegate_xdg_shell!(State);
+delegate_xdg_decoration!(State);
+delegate_viewporter!(State);
 delegate_seat!(State);
 delegate_output!(State);
 delegate_security_context!(State);
