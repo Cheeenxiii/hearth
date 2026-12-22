@@ -1,0 +1,17 @@
+# Throwaway: does a summary job run when a job it needs times out?
+name: probe
+on: push
+permissions: {}
+jobs:
+  slow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: sleep 120
+  summary:
+    if: ${{ !cancelled() }}
+    needs: slow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.slow.result }}" = success
