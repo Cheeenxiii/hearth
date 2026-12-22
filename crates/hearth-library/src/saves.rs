@@ -9,17 +9,17 @@
 //! the engine ([engine manifest](../../../protocols/engine-manifest.md#saves)): only sizes
 //! and dates are read there.
 
-use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::time::SystemTime;
 
 use hearth_games::{GameId, ProfileId};
 use rusqlite::OptionalExtension;
 use tracing::{error, warn};
 
-use crate::library::{Library, Result, lock, sync_dir};
+use crate::library::{Library, Result, decoded, lock, sync_dir};
 
 /// Directory of the saves being deleted, under the saves; no profile id has this form.
 const REMOVED: &str = ".removed";
@@ -29,7 +29,8 @@ const REMOVED: &str = ".removed";
 pub struct Save {
     pub profile: ProfileId,
     pub game: GameId,
-    /// The game's last known title; `None` when the library has no record of the game.
+    /// The game's last known title; `None` when the library has no readable record of the
+    /// game.
     pub title: Option<String>,
     /// Whether the game is on the console.
     pub installed: bool,
@@ -66,31 +67,41 @@ impl Library {
     }
 
     /// The saves of every profile, in no particular order. A game that was started but
-    /// never wrote a file has no save.
+    /// never wrote a file has no save, and one that cannot be read is logged and left out.
     pub fn saves(&self) -> Result<Vec<Save>> {
         let _saves = lock(&self.saves_lock);
         let mut saves = Vec::new();
         for profile in self.profiles()? {
-            for entry in entries(&self.profile_saves_dir(&profile.id))? {
+            let dir = self.profile_saves_dir(&profile.id);
+            let games = entries(&dir).unwrap_or_else(|error| {
+                error!(path = %dir.display(), %error, "cannot list the saves of a profile");
+                Vec::new()
+            });
+            for entry in games {
                 let Some(game) = game_of(&entry) else {
                     continue;
                 };
-                let Some((size, written)) = measure(&entry.path())? else {
-                    continue;
+                let (size, written) = match measure(&entry.path()) {
+                    Ok(Some(measured)) => measured,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        error!(path = %entry.path().display(), %error, "cannot measure a save");
+                        continue;
+                    }
                 };
-                let record: Option<(String, bool)> = self
+                let record: Option<(Option<String>, bool)> = self
                     .db()
                     .query_row(
                         "SELECT title, installed FROM games WHERE id = ?1",
                         [game.to_string()],
-                        |row| Ok((row.get(0)?, row.get(1)?)),
+                        |row| Ok((decoded(row.get(0))?, row.get(1)?)),
                     )
                     .optional()?;
                 let installed = record.as_ref().is_some_and(|(_, installed)| *installed);
                 saves.push(Save {
                     profile: profile.id,
                     game,
-                    title: record.map(|(title, _)| title),
+                    title: record.and_then(|(title, _)| title),
                     installed,
                     size,
                     written,
@@ -136,10 +147,10 @@ impl Library {
         let removed_dir = self.saves_dir().join(REMOVED);
         let removed = removed_dir.join(removed_name);
         delete_dir(&removed)?;
-        match fs::rename(&dir, &removed) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            result => result?,
+        if !dir.try_exists()? {
+            return Ok(None);
         }
+        fs::rename(&dir, &removed)?;
         if let Err(error) = sync_dir(&removed_dir).and_then(|()| sync_dir(parent)) {
             fs::rename(&removed, &dir)?;
             return Err(error);
@@ -161,31 +172,29 @@ impl Library {
         Ok(())
     }
 
-    /// Recovers the profiles whose saves are there without their record (a lost
-    /// database), and logs what is not a save, which is left in place.
-    pub(crate) fn reconcile_saves(&self) -> Result<()> {
-        let recorded: HashSet<String> = {
-            let db = self.db();
-            let mut statement = db.prepare("SELECT id FROM profiles")?;
-            statement
-                .query_map([], |row| row.get(0))?
-                .collect::<Result<_, _>>()?
-        };
+    /// The profiles that have saves, their directories in the order they were created.
+    pub(crate) fn profiles_with_saves(&self) -> Result<Vec<ProfileId>> {
+        let mut profiles = Vec::new();
+        for entry in entries(self.saves_dir())? {
+            if let Some(id) = directory_name::<ProfileId>(&entry) {
+                let created = entry.metadata().and_then(|metadata| metadata.created());
+                profiles.push((created.ok(), id));
+            }
+        }
+        profiles.sort_by_key(|&(created, id)| (created, id.to_string()));
+        Ok(profiles.into_iter().map(|(_, id)| id).collect())
+    }
+
+    /// Logs what is not a save among the saves. It is left in place.
+    pub(crate) fn report_unknown_saves(&self) -> Result<()> {
         for profile in entries(self.saves_dir())? {
             let name = profile.file_name();
             if name == REMOVED {
                 continue;
             }
-            let Some(id) = name
-                .to_str()
-                .and_then(|name| name.parse::<ProfileId>().ok())
-            else {
+            if directory_name::<ProfileId>(&profile).is_none() {
                 warn!(?name, "not the saves of a profile; left in place");
                 continue;
-            };
-            if !recorded.contains(&id.to_string()) {
-                warn!(profile = %id, "recovering a profile from its saves");
-                self.recover_profile(id)?;
             }
             match entries(&profile.path()) {
                 Ok(saves) => {
@@ -204,8 +213,16 @@ impl Library {
     }
 }
 
-/// The game whose save directory `entry` is, by its name.
+/// The game whose save directory `entry` is.
 fn game_of(entry: &fs::DirEntry) -> Option<GameId> {
+    directory_name(entry)
+}
+
+/// The id that names `entry`, if it is a directory.
+fn directory_name<Id: FromStr>(entry: &fs::DirEntry) -> Option<Id> {
+    if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+        return None;
+    }
     entry.file_name().to_str()?.parse().ok()
 }
 

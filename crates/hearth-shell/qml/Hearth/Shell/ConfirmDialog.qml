@@ -2,8 +2,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Closing a game: to play another one (over home) or from the HOME menu. The
-// safe button comes first and is focused when it opens.
+// Closing a game: to play another one, or from its options or the HOME menu.
+// The safe button comes first and is focused when it opens.
 DialogTemplate {
     id: root
 
@@ -14,6 +14,7 @@ DialogTemplate {
     required property int focusIndex
     readonly property int game: shell.sessionGame
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
+    //: A button: closes the open game, to play another.
     readonly property string confirmation: kind === Shell.SwitchDialog ? qsTr("Close and play") : qsTr("Close")
 
     shown: dialog === kind
@@ -57,6 +58,7 @@ DialogTemplate {
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
+                //: %1 is the title of the open game.
                 text: qsTr("Close %1?").arg(root.gameName)
             }
 
@@ -67,6 +69,7 @@ DialogTemplate {
                 textStyle: UiText.Label
                 color: Tokens.textSecondary
                 elide: Text.ElideRight
+                //: Why the open game must close: %1 is the title of the other game.
                 text: root.shell.dialogTarget >= 0 ? qsTr("To play %1").arg(root.shell.titleName(root.shell.dialogTarget)) : ""
             }
         }
@@ -78,7 +81,7 @@ DialogTemplate {
         textStyle: UiText.Body
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        text: qsTr("Progress since the game's last save will be lost.")
+        text: Strings.lostByClosing(root.shell.saveError, root.gameName)
     }
 
     // From the body's x across the content width, shared by the two buttons

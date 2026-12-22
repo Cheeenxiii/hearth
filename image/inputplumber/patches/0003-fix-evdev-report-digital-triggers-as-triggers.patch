@@ -1,0 +1,217 @@
+fix(evdev): report digital triggers as triggers
+
+Controllers with digital triggers, such as the Switch Pro Controller, only
+have BTN_TL2 and BTN_TR2. The Xbox gamepad targets only have the ABS_Z and
+ABS_RZ axes and never declare those buttons, so the kernel dropped the
+presses and the triggers did nothing in games. Report the button as the
+trigger it stands for, fully pressed or released, when the device has
+neither that axis nor another one that its capability map names for it.
+
+diff --git a/src/input/source/evdev/gamepad.rs b/src/input/source/evdev/gamepad.rs
+index ecb8c79..b3252fb 100644
+--- a/src/input/source/evdev/gamepad.rs
++++ b/src/input/source/evdev/gamepad.rs
+@@ -4,7 +4,7 @@ use std::{collections::HashMap, error::Error};
+ 
+ use evdev::{
+     AbsInfo, AbsoluteAxisCode, Device, EventType, FFEffect, FFEffectData, FFEffectKind, FFReplay,
+-    FFTrigger, InputEvent,
++    FFTrigger, InputEvent, KeyCode,
+ };
+ use nix::fcntl::{FcntlArg, OFlag};
+ use packed_struct::types::SizedInteger;
+@@ -20,8 +20,8 @@ use crate::input::output_capability::{Haptic, OutputCapability, LED};
+ use crate::{
+     drivers::dualsense::hid_report::SetStatePackedOutputData,
+     input::{
+-        capability::{Capability, Gamepad, GamepadAxis, GamepadButton},
+-        event::{evdev::EvdevEvent, native::NativeEvent},
++        capability::{Capability, Gamepad, GamepadAxis, GamepadButton, GamepadTrigger},
++        event::{evdev::EvdevEvent, native::NativeEvent, value::InputValue},
+         output_event::OutputEvent,
+         source::{
+             haptic_duration, haptic_gain, InputError, OutputError, SourceInputDevice,
+@@ -36,6 +36,8 @@ pub struct GamepadEventDevice {
+     device: Device,
+     axes_info: HashMap<AbsoluteAxisCode, AbsInfo>,
+     translator: Option<EventTranslator>,
++    /// Trigger that each trigger button stands for, see [digital_triggers].
++    digital_triggers: HashMap<KeyCode, Capability>,
+     ff_effects: HashMap<i16, FFEffect>,
+     ff_effects_dualsense: Option<i16>,
+     ff_effects_deck: Option<i16>,
+@@ -68,6 +70,8 @@ impl GamepadEventDevice {
+             axes_info.insert(axis, info);
+         }
+ 
++        let digital_triggers = digital_triggers(&axes_info, capability_map.as_ref());
++
+         // Create an event translator if a capability map was given
+         let translator = capability_map.map(|map| EventTranslator::new(&map, axes_info.clone()));
+ 
+@@ -75,6 +79,7 @@ impl GamepadEventDevice {
+             device,
+             axes_info,
+             translator,
++            digital_triggers,
+             ff_effects: HashMap::new(),
+             ff_effects_dualsense: None,
+             ff_effects_deck: None,
+@@ -93,6 +98,10 @@ impl GamepadEventDevice {
+             return None;
+         }
+ 
++        if let Some(trigger_event) = translate_digital_trigger(&self.digital_triggers, &event) {
++            return Some(trigger_event);
++        }
++
+         // If this is an ABS event, get the min/max info for this type of
+         // event so we can normalize the value.
+         let abs_info = if event.event_type() == EventType::ABSOLUTE {
+@@ -489,6 +498,57 @@ impl GamepadEventDevice {
+     }
+ }
+ 
++/// Returns the trigger buttons of a device without a matching trigger axis that
++/// InputPlumber reads (ABS_Z or ABS_RZ, or one named by the capability map),
++/// with the trigger each one stands for. Controllers with digital triggers,
++/// such as the Switch Pro Controller, only have the buttons, while target
++/// devices such as the Xbox gamepads only have the axes. When a device has
++/// both, the button is left alone, as it may be pressed before the end of the
++/// axis.
++fn digital_triggers(
++    axes_info: &HashMap<AbsoluteAxisCode, AbsInfo>,
++    capability_map: Option<&CapabilityMapConfigV2>,
++) -> HashMap<KeyCode, Capability> {
++    [
++        (
++            KeyCode::BTN_TL2,
++            AbsoluteAxisCode::ABS_Z,
++            GamepadTrigger::LeftTrigger,
++        ),
++        (
++            KeyCode::BTN_TR2,
++            AbsoluteAxisCode::ABS_RZ,
++            GamepadTrigger::RightTrigger,
++        ),
++    ]
++    .into_iter()
++    .map(|(button, axis, trigger)| (button, axis, Capability::Gamepad(Gamepad::Trigger(trigger))))
++    .filter(|(_, axis, trigger)| {
++        let mapped = capability_map.is_some_and(|map| {
++            map.mapping
++                .iter()
++                .any(|mapping| Capability::from(mapping.target_event.clone()) == *trigger)
++        });
++        !axes_info.contains_key(axis) && !mapped
++    })
++    .map(|(button, _, trigger)| (button, trigger))
++    .collect()
++}
++
++/// Translates the press or release of a digital trigger into a trigger fully
++/// pressed or released.
++fn translate_digital_trigger(
++    digital_triggers: &HashMap<KeyCode, Capability>,
++    event: &InputEvent,
++) -> Option<NativeEvent> {
++    if event.event_type() != EventType::KEY {
++        return None;
++    }
++    let trigger = digital_triggers.get(&KeyCode(event.code()))?;
++    let value = if event.value() == 0 { 0.0 } else { 1.0 };
++    Some(NativeEvent::new(trigger.clone(), InputValue::Float(value)))
++}
++
+ impl SourceInputDevice for GamepadEventDevice {
+     /// Poll the given input device for input events
+     fn poll(&mut self) -> Result<Vec<NativeEvent>, InputError> {
+@@ -573,6 +633,10 @@ impl SourceInputDevice for GamepadEventDevice {
+                         continue;
+                     };
+                     for key in keys.iter() {
++                        if let Some(trigger) = self.digital_triggers.get(&key) {
++                            capabilities.push(trigger.clone());
++                            continue;
++                        }
+                         let input_event = InputEvent::new(event.0, key.0, 0);
+                         let evdev_event = EvdevEvent::from(input_event);
+                         let cap = evdev_event.as_capability();
+@@ -818,3 +882,77 @@ impl Debug for GamepadEventDevice {
+ fn normalize_unsigned_value(raw_value: f64, max: f64) -> f64 {
+     raw_value / max
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const LEFT: Capability = Capability::Gamepad(Gamepad::Trigger(GamepadTrigger::LeftTrigger));
++    const RIGHT: Capability = Capability::Gamepad(Gamepad::Trigger(GamepadTrigger::RightTrigger));
++
++    fn axes(codes: &[AbsoluteAxisCode]) -> HashMap<AbsoluteAxisCode, AbsInfo> {
++        codes
++            .iter()
++            .map(|code| (*code, AbsInfo::new(0, 0, 255, 0, 0, 0)))
++            .collect()
++    }
++
++    #[test]
++    fn trigger_buttons_stand_for_missing_trigger_axes() {
++        let sticks = axes(&[AbsoluteAxisCode::ABS_X, AbsoluteAxisCode::ABS_RX]);
++        assert_eq!(
++            digital_triggers(&sticks, None),
++            HashMap::from([(KeyCode::BTN_TL2, LEFT), (KeyCode::BTN_TR2, RIGHT)])
++        );
++    }
++
++    #[test]
++    fn trigger_buttons_next_to_their_axis_are_left_alone() {
++        let left_axis = axes(&[AbsoluteAxisCode::ABS_Z]);
++        assert_eq!(
++            digital_triggers(&left_axis, None),
++            HashMap::from([(KeyCode::BTN_TR2, RIGHT)])
++        );
++        let both_axes = axes(&[AbsoluteAxisCode::ABS_Z, AbsoluteAxisCode::ABS_RZ]);
++        assert!(digital_triggers(&both_axes, None).is_empty());
++    }
++
++    #[test]
++    fn trigger_buttons_next_to_a_mapped_axis_are_left_alone() {
++        let map: CapabilityMapConfigV2 = serde_yaml::from_str(include_str!(
++            "../../../../rootfs/usr/share/inputplumber/capability_maps/retroid_type2.yaml"
++        ))
++        .expect("the capability map should parse");
++        let hat_triggers = axes(&[AbsoluteAxisCode::ABS_HAT2X, AbsoluteAxisCode::ABS_HAT2Y]);
++        assert!(digital_triggers(&hat_triggers, Some(&map)).is_empty());
++    }
++
++    #[test]
++    fn digital_triggers_move_the_axes_of_the_target() {
++        let triggers = digital_triggers(&HashMap::new(), None);
++        let target_axes = axes(&[AbsoluteAxisCode::ABS_Z, AbsoluteAxisCode::ABS_RZ]);
++        for (button, axis) in [
++            (KeyCode::BTN_TL2, AbsoluteAxisCode::ABS_Z),
++            (KeyCode::BTN_TR2, AbsoluteAxisCode::ABS_RZ),
++        ] {
++            for (pressed, position) in [(1, 255), (0, 0)] {
++                let event = InputEvent::new(EventType::KEY.0, button.0, pressed);
++                let native = translate_digital_trigger(&triggers, &event)
++                    .expect("the button should be a trigger");
++                let written: Vec<_> = EvdevEvent::from_native_event(native, target_axes.clone())
++                    .iter()
++                    .map(|event| event.as_input_event())
++                    .map(|event| (event.event_type(), event.code(), event.value()))
++                    .collect();
++                assert_eq!(written, [(EventType::ABSOLUTE, axis.0, position)]);
++            }
++        }
++    }
++
++    #[test]
++    fn other_buttons_are_not_triggers() {
++        let triggers = digital_triggers(&HashMap::new(), None);
++        let event = InputEvent::new(EventType::KEY.0, KeyCode::BTN_TL.0, 1);
++        assert!(translate_digital_trigger(&triggers, &event).is_none());
++    }
++}

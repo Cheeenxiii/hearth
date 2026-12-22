@@ -11,14 +11,13 @@
 use std::time::Duration;
 
 use async_io::Timer;
-use futures_util::future;
-use futures_util::{StreamExt, stream};
+use futures_util::{StreamExt, future, stream};
 use tracing::{debug, error, info, warn};
 use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
 
-use crate::bus::{self, CALL_TIMEOUT, RECONNECT_AFTER, within};
+use crate::bus::{RECONNECT_AFTER, system, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
 
 const DESTINATION: &str = "org.freedesktop.login1";
@@ -33,10 +32,6 @@ const OPERATION_IN_PROGRESS: &str = "org.freedesktop.login1.OperationInProgress"
 /// The longest wait for the answer to a request, connection included: past it,
 /// the request is not sent any more.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-
-async fn system() -> zbus::Result<Connection> {
-    bus::system(CALL_TIMEOUT).await
-}
 
 /// logind's manager, its properties read anew each time: it tells of no
 /// change to some.

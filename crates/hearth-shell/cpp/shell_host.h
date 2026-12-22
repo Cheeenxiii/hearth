@@ -2,6 +2,7 @@
 
 #include <QtCore/QObject>
 #include <QtCore/QTimer>
+#include <QtCore/QTranslator>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickView>
 
@@ -19,11 +20,16 @@ class ShellController;
 class ShellProtocol;
 struct Finds;
 
+namespace Shell {
+enum class DisplayLight : std::int32_t;
+}
+
 // The Qt side of the shell: the hearth_shell_v1 connection, the home,
-// companion, HOME menu and notice windows, keyboard input, the tick timer
-// and the watchdog timer. It holds no application state; it forwards events
-// to the controller and carries out the display effects the controller
-// signals, once the controller has returned from the input that caused them.
+// companion, HOME menu and notice windows, the translation in use, keyboard
+// input, the tick timer and the watchdog timer. It holds no application
+// state; it forwards events to the controller and carries out the display
+// effects the controller signals, once the controller has returned from the
+// input that caused them.
 class ShellHost : public QObject
 {
     Q_OBJECT
@@ -53,14 +59,18 @@ private:
     friend class ShellProtocol;
 
     bool prepare(QQuickView &view, const char *component, std::uint32_t role);
+    void applyLanguage();
     void showHome();
     void setSecondaryOutputs(const QStringList &connectors);
     void placeCompanions();
+    void lightDisplay(std::uint32_t display, Shell::DisplayLight light, bool undimmed);
+    void lightScreens();
     void showMenu(bool mapped);
     void showNotices(bool mapped);
 
     ShellController &m_controller;
     std::unique_ptr<ShellProtocol> m_protocol;
+    QTranslator m_translator;
     QQmlEngine m_engine;
     QQuickView m_home;
     // An overlay toplevel.
@@ -70,6 +80,14 @@ private:
     std::map<QScreen *, std::unique_ptr<QQuickView>> m_companions;
     // The connectors of those outputs.
     QStringList m_secondaryOutputs;
+    // The light asked of a display, by its connector, until Qt has its
+    // screen: an output is announced as enabled before Qt has bound it.
+    struct Light
+    {
+        Shell::DisplayLight light;
+        bool undimmed;
+    };
+    std::map<QString, Light> m_lights;
     QTimer m_tick;
     QTimer m_watchdog;
     bool m_hasOutput = false;

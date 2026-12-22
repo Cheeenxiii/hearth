@@ -5,12 +5,13 @@ use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use hearth_games::{Picture, PictureSettings, Surround};
+use hearth_games::{ButtonLayout, Picture, PictureSettings, Surround};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use tracing::warn;
 
+use crate::state::text_entry::Arrangement;
 use crate::state::{Key, Memory, Mode};
 
 /// Everything the console keeps for the player beside games and saves.
@@ -28,20 +29,30 @@ pub struct Settings {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Preferences {
     pub ui_scale: UiScale,
+    pub screen_off: ScreenOff,
+    pub sleep_after: SleepAfter,
     pub picture: PictureSettings,
+    pub buttons_in_games: ButtonLayout,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
     /// Whether the interface fades where it would move.
     pub reduced_motion: bool,
+    /// Where the player put the letters of the on-screen keyboard; none
+    /// follows the language.
+    pub keyboard: Option<Arrangement>,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             ui_scale: UiScale::Standard,
+            screen_off: ScreenOff::FiveMinutes,
+            sleep_after: SleepAfter::ThirtyMinutes,
             picture: PictureSettings::default(),
+            buttons_in_games: ButtonLayout::default(),
             vibration: true,
             reduced_motion: false,
+            keyboard: None,
         }
     }
 }
@@ -51,11 +62,16 @@ impl Default for Preferences {
 #[serde(rename_all = "kebab-case")]
 struct Stored {
     interface_size: UiScale,
+    screen_off_after: ScreenOff,
+    sleep_after: SleepAfter,
     picture: Picture,
     around_the_picture: Surround,
     fill_the_screen: bool,
+    buttons_in_games: ButtonLayout,
     vibration: bool,
     reduced_motion: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keyboard: Option<Arrangement>,
     displays: Vec<StoredDisplay>,
 }
 
@@ -116,13 +132,17 @@ impl Settings {
         let default = Preferences::default();
         let preferences = Preferences {
             ui_scale: reader.take("interface-size", default.ui_scale),
+            screen_off: reader.take("screen-off-after", default.screen_off),
+            sleep_after: reader.take("sleep-after", default.sleep_after),
             picture: PictureSettings {
                 picture: reader.take("picture", default.picture.picture),
                 surround: reader.take("around-the-picture", default.picture.surround),
                 fill_screen: reader.take("fill-the-screen", default.picture.fill_screen),
             },
+            buttons_in_games: reader.take("buttons-in-games", default.buttons_in_games),
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
+            keyboard: reader.take("keyboard", default.keyboard),
         };
         let displays = reader
             .take::<Vec<toml::Value>>("displays", Vec::new())
@@ -141,17 +161,25 @@ impl Settings {
     pub fn store(&self, file: &Path) -> io::Result<()> {
         let Preferences {
             ui_scale,
+            screen_off,
+            sleep_after,
             picture,
+            buttons_in_games,
             vibration,
             reduced_motion,
+            keyboard,
         } = self.preferences;
         let stored = Stored {
             interface_size: ui_scale,
+            screen_off_after: screen_off,
+            sleep_after,
             picture: picture.picture,
             around_the_picture: picture.surround,
             fill_the_screen: picture.fill_screen,
+            buttons_in_games,
             vibration,
             reduced_motion,
+            keyboard,
             displays: self
                 .displays
                 .iter()
@@ -191,6 +219,70 @@ impl UiScale {
     }
 }
 
+/// The values of "Screen off after".
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScreenOff {
+    OneMinute,
+    TwoMinutes,
+    FiveMinutes,
+    TenMinutes,
+    ThirtyMinutes,
+    Never,
+}
+
+impl ScreenOff {
+    pub const ALL: [Self; 6] = [
+        Self::OneMinute,
+        Self::TwoMinutes,
+        Self::FiveMinutes,
+        Self::TenMinutes,
+        Self::ThirtyMinutes,
+        Self::Never,
+    ];
+
+    /// In minutes; none for never.
+    pub fn minutes(self) -> Option<u8> {
+        match self {
+            Self::OneMinute => Some(1),
+            Self::TwoMinutes => Some(2),
+            Self::FiveMinutes => Some(5),
+            Self::TenMinutes => Some(10),
+            Self::ThirtyMinutes => Some(30),
+            Self::Never => None,
+        }
+    }
+}
+
+/// The values of "Sleep after".
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SleepAfter {
+    TenMinutes,
+    ThirtyMinutes,
+    OneHour,
+    Never,
+}
+
+impl SleepAfter {
+    pub const ALL: [Self; 4] = [
+        Self::TenMinutes,
+        Self::ThirtyMinutes,
+        Self::OneHour,
+        Self::Never,
+    ];
+
+    /// In minutes; none for never.
+    pub fn minutes(self) -> Option<u8> {
+        match self {
+            Self::TenMinutes => Some(10),
+            Self::ThirtyMinutes => Some(30),
+            Self::OneHour => Some(60),
+            Self::Never => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,13 +299,17 @@ mod tests {
 
         settings.preferences = Preferences {
             ui_scale: UiScale::Larger,
+            screen_off: ScreenOff::Never,
+            sleep_after: SleepAfter::OneHour,
             picture: PictureSettings {
                 picture: Picture::Original,
                 surround: Surround::Blurred,
                 fill_screen: true,
             },
+            buttons_in_games: ButtonLayout::Matching,
             vibration: false,
             reduced_motion: true,
+            keyboard: Some(Arrangement::Qwertz),
         };
         settings.displays = vec![
             (
@@ -245,11 +341,15 @@ mod tests {
             r#"
 later = "a setting of a newer version"
 interface-size = "large"
+screen-off-after = "two-minutes"
+sleep-after = "never"
 picture = "a picture of a newer version"
 around-the-picture = "blurred"
 fill-the-screen = true
+buttons-in-games = "matching"
 vibration = false
 reduced-motion = true
+keyboard = "azerty"
 
 [[displays]]
 mode = "external"
@@ -269,13 +369,17 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
             settings.preferences,
             Preferences {
                 ui_scale: UiScale::Large,
+                screen_off: ScreenOff::TwoMinutes,
+                sleep_after: SleepAfter::Never,
                 picture: PictureSettings {
                     picture: Picture::Sharp,
                     surround: Surround::Blurred,
                     fill_screen: true,
                 },
+                buttons_in_games: ButtonLayout::Matching,
                 vibration: false,
                 reduced_motion: true,
+                keyboard: Some(Arrangement::Azerty),
             }
         );
         assert_eq!(

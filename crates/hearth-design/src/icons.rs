@@ -4,21 +4,47 @@
 //! files are embedded at build time; the view draws the path itself, in the
 //! colour of the text beside it, so no image is decoded and tinted.
 
+use crate::svg::attribute;
+
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
-/// is only lines.
-const ICONS: [(&str, &str); 21] = [
+/// is only lines. An icon in both styles names its other one.
+const ICONS: [(&str, &str); 31] = [
     (
         "arrow-clockwise",
         include_str!("../assets/phosphor/arrow-clockwise-bold.svg"),
+    ),
+    (
+        "arrow-fat-line-up",
+        include_str!("../assets/phosphor/arrow-fat-line-up-fill.svg"),
+    ),
+    (
+        "arrow-fat-up",
+        include_str!("../assets/phosphor/arrow-fat-up-fill.svg"),
+    ),
+    (
+        "arrow-fat-up-bold",
+        include_str!("../assets/phosphor/arrow-fat-up-bold.svg"),
+    ),
+    (
+        "backspace",
+        include_str!("../assets/phosphor/backspace-fill.svg"),
     ),
     (
         "caret-left",
         include_str!("../assets/phosphor/caret-left-bold.svg"),
     ),
     (
+        "caret-left-fill",
+        include_str!("../assets/phosphor/caret-left-fill.svg"),
+    ),
+    (
         "caret-right",
         include_str!("../assets/phosphor/caret-right-bold.svg"),
+    ),
+    (
+        "caret-right-fill",
+        include_str!("../assets/phosphor/caret-right-fill.svg"),
     ),
     (
         "circle-notch",
@@ -36,6 +62,11 @@ const ICONS: [(&str, &str); 21] = [
         "download-simple",
         include_str!("../assets/phosphor/download-simple-bold.svg"),
     ),
+    ("eye", include_str!("../assets/phosphor/eye-fill.svg")),
+    (
+        "eye-slash",
+        include_str!("../assets/phosphor/eye-slash-fill.svg"),
+    ),
     (
         "game-controller",
         include_str!("../assets/phosphor/game-controller-fill.svg"),
@@ -44,7 +75,12 @@ const ICONS: [(&str, &str); 21] = [
         "gear-six",
         include_str!("../assets/phosphor/gear-six-fill.svg"),
     ),
+    (
+        "hard-drive",
+        include_str!("../assets/phosphor/hard-drive-fill.svg"),
+    ),
     ("house", include_str!("../assets/phosphor/house-fill.svg")),
+    ("info", include_str!("../assets/phosphor/info-fill.svg")),
     (
         "monitor",
         include_str!("../assets/phosphor/monitor-fill.svg"),
@@ -83,14 +119,6 @@ pub const VIEW_BOX_SIZE: i32 = 256;
 pub fn path(name: &str) -> Option<&'static str> {
     let (_, svg) = ICONS.iter().find(|(icon, _)| *icon == name)?;
     attribute(svg, "d")
-}
-
-/// The value of the first attribute called `name` in an SVG document.
-fn attribute<'a>(svg: &'a str, name: &str) -> Option<&'a str> {
-    let marker = format!(" {name}=\"");
-    let start = svg.find(&marker)? + marker.len();
-    let end = start + svg[start..].find('"')?;
-    Some(&svg[start..end])
 }
 
 #[cfg(test)]

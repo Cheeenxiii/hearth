@@ -3,11 +3,13 @@
 //! Each virtual output stands for a connector with a panel: a mode, a panel
 //! orientation reported as the kernel would, and a framebuffer. Frames are
 //! rendered with Pixman, so captures are exact and identical on every
-//! machine. A control socket plugs and unplugs displays and captures the
-//! framebuffers of those that are enabled. A virtual output that is off
-//! renders no frame, so its captures show the last frame it rendered: black,
-//! since outputs are turned off at the end of a fade to level 0.
+//! machine. A control socket plugs and unplugs displays, touches their touch
+//! screens and captures the framebuffers of those that are enabled. A virtual
+//! output that is off renders no frame, so its captures show the last frame it
+//! rendered: black, since outputs are turned off at the end of a fade to level
+//! 0.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
@@ -86,10 +88,22 @@ impl FromStr for VirtualOutputSpec {
     }
 }
 
+/// A display plugged into a virtual connector.
+struct VirtualDisplay {
+    spec: VirtualOutputSpec,
+    touch_screen: Option<VirtualTouchScreen>,
+}
+
+/// The touch screen of a virtual display: the ids of the fingers down.
+#[derive(Default)]
+struct VirtualTouchScreen {
+    fingers: BTreeSet<u16>,
+}
+
 pub struct Headless {
     renderer: PixmanRenderer,
     /// The displays plugged in, enabled or not.
-    connected: Vec<VirtualOutputSpec>,
+    connected: Vec<VirtualDisplay>,
     outputs: Vec<VirtualOutput>,
     snapshots: Snapshots<PixmanRenderer>,
 }
@@ -120,7 +134,7 @@ impl Headless {
         spec: VirtualOutputSpec,
         identity: Option<Identity>,
     ) -> anyhow::Result<()> {
-        if self.connected.iter().any(|c| c.name == spec.name) {
+        if self.connected.iter().any(|c| c.spec.name == spec.name) {
             anyhow::bail!("output {} is already connected", spec.name);
         }
         let description = self.plug(spec, identity);
@@ -143,7 +157,8 @@ impl Headless {
         Ok(())
     }
 
-    /// Unplugs a virtual display.
+    /// Unplugs a virtual display. Its touch screen, if it has one, goes with
+    /// it, as it does when `replace` swaps the display.
     pub fn disconnect(&mut self, hearth: &mut Hearth, name: &str) -> anyhow::Result<()> {
         self.unplug(name)?;
         hearth.displays_changed(self, &[name.to_owned()], Vec::new());
@@ -156,7 +171,10 @@ impl Headless {
             built_in: is_panel_connector(&spec.name),
             identity,
         };
-        self.connected.push(spec);
+        self.connected.push(VirtualDisplay {
+            spec,
+            touch_screen: None,
+        });
         description
     }
 
@@ -164,10 +182,76 @@ impl Headless {
         let index = self
             .connected
             .iter()
-            .position(|c| c.name == name)
+            .position(|c| c.spec.name == name)
             .with_context(|| format!("no output named {name}"))?;
         self.connected.remove(index);
         Ok(())
+    }
+
+    fn display_mut(&mut self, name: &str) -> anyhow::Result<&mut VirtualDisplay> {
+        self.connected
+            .iter_mut()
+            .find(|c| c.spec.name == name)
+            .with_context(|| format!("no output named {name}"))
+    }
+
+    fn touch_screen_mut(&mut self, name: &str) -> anyhow::Result<&mut VirtualTouchScreen> {
+        self.display_mut(name)?
+            .touch_screen
+            .as_mut()
+            .with_context(|| format!("output {name} has no touch screen"))
+    }
+
+    /// Gives the display `name` a touch screen.
+    pub fn attach_touch_screen(&mut self, name: &str) -> anyhow::Result<()> {
+        let display = self.display_mut(name)?;
+        anyhow::ensure!(
+            display.touch_screen.is_none(),
+            "output {name} already has a touch screen"
+        );
+        display.touch_screen = Some(VirtualTouchScreen::default());
+        Ok(())
+    }
+
+    /// Takes the touch screen of the display `name` away.
+    pub fn detach_touch_screen(&mut self, name: &str) -> anyhow::Result<()> {
+        self.touch_screen_mut(name)?;
+        self.display_mut(name)?.touch_screen = None;
+        Ok(())
+    }
+
+    /// Puts the finger `id` down on the touch screen of `name`. An id names
+    /// one finger among those down on every touch screen.
+    pub fn finger_down(&mut self, name: &str, id: u16) -> anyhow::Result<()> {
+        let is_down = self
+            .connected
+            .iter()
+            .filter_map(|c| c.touch_screen.as_ref())
+            .any(|s| s.fingers.contains(&id));
+        let screen = self.touch_screen_mut(name)?;
+        anyhow::ensure!(!is_down, "finger {id} is already down");
+        screen.fingers.insert(id);
+        Ok(())
+    }
+
+    /// Checks that the finger `id` is down on the touch screen of `name`.
+    pub fn finger_moved(&mut self, name: &str, id: u16) -> anyhow::Result<()> {
+        let is_down = self.touch_screen_mut(name)?.fingers.contains(&id);
+        anyhow::ensure!(is_down, "finger {id} is not down on {name}");
+        Ok(())
+    }
+
+    /// Lifts the finger `id` from the touch screen of `name`.
+    pub fn finger_up(&mut self, name: &str, id: u16) -> anyhow::Result<()> {
+        let was_down = self.touch_screen_mut(name)?.fingers.remove(&id);
+        anyhow::ensure!(was_down, "finger {id} is not down on {name}");
+        Ok(())
+    }
+
+    /// Takes back the touches of `name`, and returns the ids they had.
+    pub fn fingers_cancelled(&mut self, name: &str) -> anyhow::Result<BTreeSet<u16>> {
+        let screen = self.touch_screen_mut(name)?;
+        Ok(std::mem::take(&mut screen.fingers))
     }
 
     pub fn render(
@@ -278,7 +362,8 @@ impl DisplayDriver for Headless {
         let spec = self
             .connected
             .iter()
-            .find(|c| c.name == display.connector)
+            .map(|c| &c.spec)
+            .find(|spec| spec.name == display.connector)
             .with_context(|| format!("no display on {}", display.connector))?;
         let framebuffer = Image::new(
             FormatCode::X8R8G8B8,

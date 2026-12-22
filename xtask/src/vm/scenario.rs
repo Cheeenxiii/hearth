@@ -6,6 +6,7 @@
 //! its replacement.
 
 use std::ffi::OsStr;
+use std::fmt;
 use std::path::Path;
 
 use clap::ValueEnum;
@@ -99,6 +100,11 @@ const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
 /// `SYSLOG_IDENTIFIER`s of the shell and of the game host, and what they log as a game
 /// starts, comes back to the front, and as the game host writes its save on its way out.
 const SHELL_IDENTIFIER: &str = "hearth-shell";
+/// The shell's `MESSAGE` when it reads the system locale, with the interface's language
+/// in `LANGUAGE`.
+const SYSTEM_LOCALE: &str = "system locale";
+/// The language the services scenario chooses.
+const CHOSEN_LANGUAGE: &str = "fr_FR";
 const ENGINE_IDENTIFIER: &str = "hearth-emu";
 const GAME_LAUNCHED: &str = "game launched";
 const GAME_RESUMED: &str = "game resumed";
@@ -114,10 +120,23 @@ const POWER_KEY_LONG_PRESS_MESSAGE_ID: &str = "3e0117101eb243c1b9a50db3494ab10b"
 /// Trips from the game to home and back in the round trips scenario.
 pub const ROUND_TRIPS: u32 = 50;
 
+/// Names of the pictures the virtual gamepad asks for in the round trips scenario: the game
+/// first, then the HOME menu over it, then home.
+pub const GAME_PICTURE: &str = "game";
+const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "home-menu", "home"];
+/// Names of pictures it asks for in the import scenario: the games to choose from, then home.
+/// The picture of what became of them differs from the first by a few words only.
+const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
+
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
 const CONTROLLER_CONNECTED: &str = "controller connected";
 const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
+/// What the compositor logs when it learns a controller's button labels, the journal field
+/// that holds them, and the labels of the virtual gamepad, an Xbox 360 controller.
+const CONTROLLER_LABELS: &str = "controller labels";
+const LABELS_FIELD: &str = "F_LABELS";
+const GAMEPAD_LABELS: &str = "Xbox";
 
 /// System unit that installs the system on the internal disk, as the guest names it.
 pub const INSTALLER_UNIT: &str = "hearth-install@vda.service";
@@ -135,7 +154,7 @@ pub const GAMES_CHECK_UNIT: &str = "hearth-vm-games.service";
 pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Scenario {
     /// Every output shows a first frame at the expected size and the shell is ready.
     Boot,
@@ -158,11 +177,14 @@ pub enum Scenario {
     /// dm-verity can tell; every boot enters emergency mode and restarts the machine,
     /// without a session.
     DamagedSystem,
-    /// The player's session applies the update on a USB drive and restarts; the new version
-    /// shows the first screen, which ends its trial.
+    /// The player's session applies the update on a USB drive and restarts. The boot loader
+    /// finds an unusable kernel image, as after a power cut right after the update: the
+    /// installed version is back and applies the update again. The new version then shows the
+    /// first screen, which ends its trial.
     Update,
-    /// As `update`, but the shell cannot start in a version on trial; after three attempts
-    /// the previous version is back, with its session.
+    /// The player's session applies the update on a USB drive and restarts, but the shell
+    /// cannot start in a version on trial; after three attempts the previous version is back,
+    /// with its session.
     Rollback,
     /// As `update`, but the power is cut at a random instant of the update, again and again;
     /// the installed version is back each time with the player's data and starts the update
@@ -181,7 +203,8 @@ pub enum Scenario {
     /// events reach a reader is left to the scenarios that run a game or the shell.
     Controller,
     /// The compositor boots as in `boot`, and the player's session sets the time zone and
-    /// mounts a USB drive without a prompt, read-only, after a writable mount is refused.
+    /// the language, which the shell follows, and mounts a USB drive without a prompt,
+    /// read-only, after a writable mount is refused.
     Services,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
@@ -199,40 +222,38 @@ pub enum Scenario {
     /// From home on a console without games, with a gamepad alone, the games of a USB drive
     /// are imported; then the first one starts, is played and writes its save as in `play`.
     Import,
+    /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
+    /// comes back with the gamepad, and the player plays on and goes to home and back.
+    InputPlumberKilled,
+}
+
+impl fmt::Display for Scenario {
+    /// Writes the name it has in the evidence, which is also the one the command line takes.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(f)
+    }
 }
 
 impl Scenario {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Boot => "boot",
-            Self::Crash => "crash",
-            Self::EarlyCrash => "early-crash",
-            Self::Hang => "hang",
-            Self::InitrdFailure => "initrd-failure",
-            Self::SystemFailure => "system-failure",
-            Self::Rescue => "rescue",
-            Self::DamagedSystem => "damaged-system",
-            Self::Update => "update",
-            Self::Rollback => "rollback",
-            Self::PowerCuts => "power-cuts",
-            Self::Install => "install",
-            Self::FactoryReset => "factory-reset",
-            Self::Controller => "controller",
-            Self::Services => "services",
-            Self::Games => "games",
-            Self::Play => "play",
-            Self::RoundTrips => "round-trips",
-            Self::ShellKilled => "shell-killed",
-            Self::Import => "import",
-        }
-    }
-
     /// Whether the scenario plays a game until the console powers off.
     pub fn plays(self) -> bool {
         matches!(
             self,
-            Self::Play | Self::RoundTrips | Self::ShellKilled | Self::Import
+            Self::Play
+                | Self::RoundTrips
+                | Self::ShellKilled
+                | Self::Import
+                | Self::InputPlumberKilled
         )
+    }
+
+    /// Names of the pictures taken during the scenario that show each another screen.
+    pub fn pictures(self) -> &'static [&'static str] {
+        match self {
+            Self::RoundTrips => &ROUND_TRIP_PICTURES,
+            Self::Import => &IMPORT_PICTURES,
+            _ => &[],
+        }
     }
 
     /// Whether the scenario starts an update, and then restarts the guest.
@@ -322,12 +343,18 @@ pub struct Observations {
     pub games: GameChecks,
     /// Controllers the compositor saw connected.
     pub controllers_connected: u32,
+    /// The compositor learnt that a controller has the virtual gamepad's button labels.
+    pub gamepad_labels: bool,
     /// Times the compositor could not set a controller's intercept mode.
     pub intercept_mode_refusals: u32,
     pub gamepad: GamepadReplay,
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
+    /// The language the shell last took from the system locale.
+    pub language: Option<String>,
+    /// The shell changed to the language the services scenario chose.
+    pub language_followed: bool,
     /// The same for the install scenario's unit of each system.
     pub install: Option<bool>,
     pub installed: Option<bool>,
@@ -628,6 +655,8 @@ impl Observations {
                 self.controllers_connected += 1;
             } else if message == INTERCEPT_MODE_REFUSED {
                 self.intercept_mode_refusals += 1;
+            } else if message == CONTROLLER_LABELS {
+                self.gamepad_labels |= entry.text(LABELS_FIELD) == Some(GAMEPAD_LABELS);
             }
         } else if let Some(event) = gamepad_event(entry) {
             match event {
@@ -636,6 +665,10 @@ impl Observations {
             }
         } else if let Some(finished) = unit_end(SERVICES_UNIT, entry) {
             self.services.get_or_insert(finished);
+        } else if let Some(language) = shell_language(entry) {
+            let before = self.language.replace(language.to_owned());
+            self.language_followed |=
+                language == CHOSEN_LANGUAGE && before.is_some_and(|before| before != language);
         } else if let Some(finished) = unit_end(INSTALL_UNIT, entry) {
             self.install.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
@@ -740,16 +773,19 @@ pub enum Verdict {
 ///   player's data, and the second boot passes as Boot does. It fails if the reset cannot be
 ///   requested.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
-///   the compositor saw a controller connected; it fails if the replay fails or the
+///   the compositor saw a controller connected and one with the gamepad's button labels,
+///   which the image's udev hwdb gives it; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
-/// - Services passes once Boot passes and its unit finished; it fails if the unit failed.
+/// - Services passes once Boot passes, its unit finished and the shell took the language it
+///   chose; it fails if the unit failed.
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
-/// - Play, round trips, shell killed and import pass once the session is up, one game was launched
-///   in one game host process, the gamepad's drive is done and the game was resumed as
-///   often as the scenario goes home; the shell starts twice in shell killed. They fail if
-///   the drive or a game unit fails, or the game host exits during play.
+/// - Play, round trips, shell killed, import and InputPlumber killed pass once the session is
+///   up, one game was launched in one game host process, the gamepad's drive is done and the
+///   game was resumed as often as the scenario goes home; the shell starts twice in shell
+///   killed. They fail if the drive or a game unit fails, or the game host exits during
+///   play.
 ///
 /// All fail on a first frame on an output the VM does not have or at the wrong size, and
 /// if the session as a whole restarts.
@@ -783,7 +819,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
             match evaluate(Scenario::Boot, machine, observations) {
                 Verdict::Passed
-                    if observations.gamepad.done && observations.controllers_connected > 0 =>
+                    if observations.gamepad.done
+                        && observations.controllers_connected > 0
+                        && observations.gamepad_labels =>
                 {
                     Verdict::Passed
                 }
@@ -819,8 +857,10 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         }
         Scenario::Services => match observations.services {
             Some(false) => Verdict::Failed(format!("{SERVICES_UNIT} failed")),
-            Some(true) => evaluate(Scenario::Boot, machine, observations),
-            None => match evaluate(Scenario::Boot, machine, observations) {
+            Some(true) if observations.language_followed => {
+                evaluate(Scenario::Boot, machine, observations)
+            }
+            _ => match evaluate(Scenario::Boot, machine, observations) {
                 failed @ Verdict::Failed(_) => failed,
                 _ => Verdict::Pending,
             },
@@ -848,7 +888,11 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 other => other,
             }
         }
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled | Scenario::Import => {
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::Import
+        | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
@@ -868,7 +912,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 Verdict::Passed => {
                     let resumed = match scenario {
                         Scenario::RoundTrips => ROUND_TRIPS,
-                        Scenario::ShellKilled => 1,
+                        Scenario::ShellKilled | Scenario::InputPlumberKilled => 1,
                         _ => 0,
                     };
                     if observations.gamepad.done
@@ -958,25 +1002,31 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
     }
 }
 
-/// Decides the boots of the update scenarios: the installed version, then the new one, once
-/// with its trial ended or, in rollback, as often as its trial allows, before the installed
-/// version is back.
+/// Decides the boots of the update scenarios. In update: the installed version twice, as the
+/// first update is lost, then the new one with its trial ended. In rollback: the installed
+/// version, then the new one as often as its trial allows, before the installed one is back.
 fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
     let versions: Vec<&str> = boots
         .iter()
         .filter_map(|boot| boot.version.as_deref())
         .collect();
-    let (Some(&installed), Some(&new)) = (versions.first(), versions.get(1)) else {
+    let Some(&installed) = versions.first() else {
         return Verdict::Pending;
     };
-    let mut expected = vec![installed];
-    if scenario == Scenario::Rollback {
-        expected.extend([new; TRIAL_BOOTS]);
-        expected.push(installed);
+    let lost = if scenario == Scenario::Rollback { 0 } else { 1 };
+    let Some(&new) = versions.iter().find(|&&version| version != installed) else {
+        return if versions.len() > lost + 1 {
+            Verdict::Failed("the update never starts".to_owned())
+        } else {
+            Verdict::Pending
+        };
+    };
+    let expected = if scenario == Scenario::Rollback {
+        [&[installed][..], &[new; TRIAL_BOOTS], &[installed]].concat()
     } else {
-        expected.push(new);
-    }
-    if installed == new || !expected.starts_with(&versions) {
+        vec![installed, installed, new]
+    };
+    if !expected.starts_with(&versions) {
         return Verdict::Failed(format!("the guest booted the versions {versions:?}"));
     }
     let confirmed = boots.iter().any(|boot| boot.confirmed);
@@ -1347,6 +1397,17 @@ fn unit_end(unit: &str, entry: &Entry) -> Option<bool> {
     }
 }
 
+/// The language an entry reports that the shell took from the system locale.
+fn shell_language(entry: &Entry) -> Option<&str> {
+    if entry.text("_SYSTEMD_USER_UNIT")? != SHELL_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != SHELL_IDENTIFIER
+        || entry.text("MESSAGE")? != SYSTEM_LOCALE
+    {
+        return None;
+    }
+    entry.text("LANGUAGE")
+}
+
 /// The message of an entry logged by the game unit checks.
 fn games_check_message(entry: &Entry) -> Option<&str> {
     if entry.text("_SYSTEMD_USER_UNIT")? != GAMES_CHECK_UNIT
@@ -1368,6 +1429,7 @@ mod tests {
     use super::*;
     use crate::vm::journal::entry;
     use crate::vm::output::parse;
+    use clap::builder::PossibleValue;
 
     const P1: &str = "812";
     const P2: &str = "990";
@@ -1897,6 +1959,18 @@ mod tests {
     }
 
     #[test]
+    fn scenarios_have_one_name() {
+        for scenario in Scenario::value_variants() {
+            let option = scenario.to_possible_value();
+            assert_eq!(
+                option.as_ref().map(PossibleValue::get_name),
+                Some(scenario.to_string().as_str())
+            );
+        }
+        assert_eq!(Scenario::EarlyCrash.to_string(), "early-crash");
+    }
+
+    #[test]
     fn early_crash_expects_the_shell_to_start_once() {
         let crashed = |extra: Vec<Entry>| {
             let mut entries = vec![
@@ -1990,10 +2064,31 @@ mod tests {
             entries
         };
         let connected = || compositor(P1, CONTROLLER_CONNECTED);
+        let labels = |labels| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", COMPOSITOR_UNIT),
+                ("SYSLOG_IDENTIFIER", COMPOSITOR_IDENTIFIER),
+                ("_PID", P1),
+                ("MESSAGE", CONTROLLER_LABELS),
+                (LABELS_FIELD, labels),
+            ])
+        };
         assert_eq!(controller(&booted(vec![])), Verdict::Pending);
         assert_eq!(controller(&booted(vec![gamepad_done()])), Verdict::Pending);
         assert_eq!(
             controller(&booted(vec![connected(), gamepad_done()])),
+            Verdict::Pending
+        );
+        assert_eq!(
+            controller(&booted(vec![
+                connected(),
+                labels("Nintendo"),
+                gamepad_done()
+            ])),
+            Verdict::Pending
+        );
+        assert_eq!(
+            controller(&booted(vec![connected(), labels("Xbox"), gamepad_done()])),
             Verdict::Passed
         );
         assert!(matches!(
@@ -2040,6 +2135,61 @@ mod tests {
             ("MESSAGE_ID", message_id),
             ("JOB_RESULT", job_result),
         ])
+    }
+
+    #[test]
+    fn services_passes_once_boot_passes_its_unit_finished_and_the_language_changed() {
+        let services = |entries: &[Entry]| {
+            evaluate(Scenario::Services, machine(&outputs()), &observe(entries))
+        };
+        let finished = || services_unit(UNIT_STARTED_MESSAGE_ID, "done");
+        let speaks = |language| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", SHELL_UNIT),
+                ("SYSLOG_IDENTIFIER", SHELL_IDENTIFIER),
+                ("MESSAGE", SYSTEM_LOCALE),
+                ("LANGUAGE", language),
+            ])
+        };
+        assert_eq!(services(&[finished()]), Verdict::Pending);
+        assert_eq!(
+            services(&[frame_1(P1), frame_2(P1), started()]),
+            Verdict::Pending
+        );
+        for language in ["en_GB", CHOSEN_LANGUAGE] {
+            assert_eq!(
+                services(&[
+                    frame_1(P1),
+                    frame_2(P1),
+                    started(),
+                    shell_started(),
+                    speaks(language),
+                    finished()
+                ]),
+                Verdict::Pending
+            );
+        }
+        assert_eq!(
+            services(&[
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                shell_started(),
+                speaks("en_GB"),
+                finished(),
+                speaks(CHOSEN_LANGUAGE)
+            ]),
+            Verdict::Passed
+        );
+        for failure in [
+            services_unit(UNIT_STARTED_MESSAGE_ID, "failed"),
+            services_unit(UNIT_FAILED_MESSAGE_ID, ""),
+        ] {
+            assert!(matches!(
+                services(&[frame_1(P1), frame_2(P1), started(), failure]),
+                Verdict::Failed(reason) if reason.contains(SERVICES_UNIT)
+            ));
+        }
     }
 
     #[test]
@@ -2119,38 +2269,6 @@ mod tests {
             vec![medium(), disk(), vec![boot_entry("c")]],
         ] {
             assert!(matches!(install(boots), Verdict::Failed(_)));
-        }
-    }
-
-    #[test]
-    fn services_passes_once_boot_passes_and_its_unit_finished() {
-        let services = |entries: &[Entry]| {
-            evaluate(Scenario::Services, machine(&outputs()), &observe(entries))
-        };
-        let finished = || services_unit(UNIT_STARTED_MESSAGE_ID, "done");
-        assert_eq!(services(&[finished()]), Verdict::Pending);
-        assert_eq!(
-            services(&[frame_1(P1), frame_2(P1), started()]),
-            Verdict::Pending
-        );
-        assert_eq!(
-            services(&[
-                frame_1(P1),
-                frame_2(P1),
-                started(),
-                shell_started(),
-                finished()
-            ]),
-            Verdict::Passed
-        );
-        for failure in [
-            services_unit(UNIT_STARTED_MESSAGE_ID, "failed"),
-            services_unit(UNIT_FAILED_MESSAGE_ID, ""),
-        ] {
-            assert!(matches!(
-                services(&[frame_1(P1), frame_2(P1), started(), failure]),
-                Verdict::Failed(reason) if reason.contains(SERVICES_UNIT)
-            ));
         }
     }
 
@@ -2284,22 +2402,32 @@ mod tests {
         let installed = [vec![version("a", "1")], up()].concat();
         let new = |boot_id: &str| vec![version(boot_id, "2")];
 
-        let update = |last: Vec<Entry>| decide(Scenario::Update, vec![installed.clone(), last]);
+        let update = |last: Vec<Entry>| {
+            let again = [vec![version("b", "1")], up()].concat();
+            decide(Scenario::Update, vec![installed.clone(), again, last])
+        };
         assert_eq!(update(vec![]), Verdict::Pending);
-        assert_eq!(update([new("b"), up()].concat()), Verdict::Pending);
+        assert_eq!(update([new("c"), up()].concat()), Verdict::Pending);
         assert_eq!(
-            update([new("b"), vec![confirmed("b")]].concat()),
+            update([new("c"), vec![confirmed("c")]].concat()),
             Verdict::Pending,
-            "the first boot's session does not count for the second"
+            "the sessions of other boots do not count for the last"
         );
         assert_eq!(
-            update([new("b"), up(), vec![confirmed("b")]].concat()),
+            update([new("c"), up(), vec![confirmed("c")]].concat()),
             Verdict::Passed
         );
         assert!(matches!(
-            update(vec![version("b", "1")]),
-            Verdict::Failed(reason) if reason.contains("booted the versions")
+            update(vec![version("c", "1")]),
+            Verdict::Failed(reason) if reason.contains("never starts")
         ));
+        assert!(
+            matches!(
+                decide(Scenario::Update, vec![installed.clone(), new("b")]),
+                Verdict::Failed(reason) if reason.contains("booted the versions")
+            ),
+            "the first update was not lost"
+        );
 
         let refused = |boot_id: &str| {
             [
@@ -2322,7 +2450,14 @@ mod tests {
         let back = [vec![version("e", "1")], up()].concat();
         assert_eq!(rollback(&["b", "c", "d"], vec![]), Verdict::Pending);
         assert_eq!(rollback(&["b", "c", "d"], back.clone()), Verdict::Passed);
-        assert!(matches!(rollback(&["b", "c"], back), Verdict::Failed(_)));
+        assert!(matches!(
+            rollback(&["b", "c"], back.clone()),
+            Verdict::Failed(_)
+        ));
+        assert!(matches!(
+            rollback(&[], back),
+            Verdict::Failed(reason) if reason.contains("never starts")
+        ));
         assert!(matches!(
             rollback(&["b"], vec![confirmed("b")]),
             Verdict::Failed(reason) if reason.contains("without a shell")
@@ -2573,6 +2708,20 @@ mod tests {
             verdict(Scenario::RoundTrips, &trips(ROUND_TRIPS)),
             Verdict::Passed
         );
+    }
+
+    #[test]
+    fn input_plumber_killed_needs_the_trip_home_and_the_same_shell() {
+        let killed = |mut entries: Vec<Entry>| {
+            entries.push(gamepad_done());
+            verdict(Scenario::InputPlumberKilled, &played(entries))
+        };
+        assert_eq!(killed(vec![]), Verdict::Pending);
+        assert_eq!(killed(vec![resumed()]), Verdict::Passed);
+        assert!(matches!(
+            killed(vec![resumed(), shell_failed()]),
+            Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
+        ));
     }
 
     #[test]

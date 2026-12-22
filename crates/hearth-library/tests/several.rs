@@ -10,6 +10,7 @@ use hearth_library::{
     DriveContents, Game, ImportEnd, ImportEvent, ImportReport, Interrupt, Interruption, Library,
     Reason,
 };
+use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -127,7 +128,15 @@ impl Console {
         Ok((report, most))
     }
 
-    fn reopen(self) -> Result<Self, hearth_library::Error> {
+    fn reopen(self) -> Result<Self, Box<dyn std::error::Error>> {
+        self.reopen_after(|_| Ok(()))
+    }
+
+    /// Closes the library, calls `change` on its database, and opens it again.
+    fn reopen_after(
+        self,
+        change: impl FnOnce(&Path) -> TestResult,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let Self {
             _dir,
             drive,
@@ -136,6 +145,7 @@ impl Console {
             library,
         } = self;
         drop(library);
+        change(&data.join("library/library.sqlite"))?;
         let library = Library::open(&data, &catalog)?;
         Ok(Self {
             _dir,
@@ -517,6 +527,49 @@ fn a_copy_cut_short_by_a_crash_goes_on_from_the_last_checkpoint() -> TestResult 
     let (report, kept) = console.resume()?;
     assert_eq!(kept, LARGE + SHEET.len() as u64);
     assert_eq!(report.imported.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_copy_whose_record_is_damaged_reads_that_file_again() -> TestResult {
+    let console = Console::with_disc()?;
+    console.cut_short(SHEET.len() + ONE.len(), Interruption::DriveRemoved)?;
+    let console = console.reopen_after(|database| {
+        Connection::open(database)?.execute(
+            "UPDATE kept_files SET sha1 = x'00' WHERE path LIKE '%Track 1%'",
+            [],
+        )?;
+        Ok(())
+    })?;
+    console.library.clear_leftovers()?;
+    let (report, kept) = console.resume()?;
+    assert_eq!(report.imported, [disc_id()]);
+    assert_eq!(kept, SHEET.len() as u64);
+    Ok(())
+}
+
+#[test]
+fn a_disc_outlives_a_damaged_database() -> TestResult {
+    let console = Console::with_disc()?;
+    console.import()?;
+    let disc = console.only_game()?;
+    // A column that is not the library's sets the database aside; its rows are read.
+    let console = console.reopen_after(|database| {
+        Ok(Connection::open(database)?
+            .execute_batch("ALTER TABLE plays RENAME COLUMN favourite TO favourit")?)
+    })?;
+    let aside = fs::read_dir(console.data.join("library"))?
+        .filter_map(Result::ok)
+        .any(|entry| entry.file_name().to_string_lossy().contains("damaged"));
+    assert!(aside);
+    assert_eq!(console.only_game()?, disc);
+
+    // Without its row, it waits in place to be imported again.
+    let console = console.reopen_after(|database| Ok(fs::remove_file(database)?))?;
+    assert!(console.library.games()?.is_empty());
+    assert!(disc.content.exists());
+    assert_eq!(console.import()?.imported, [disc_id()]);
+    assert_eq!(console.only_game()?.content, disc.content);
     Ok(())
 }
 

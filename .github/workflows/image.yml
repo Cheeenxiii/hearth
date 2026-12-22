@@ -1,24 +1,14 @@
+# The shell and the image, assembled and run. Main runs all of it, on everything
+# merged since its last run. A PR waits for the shell captures, and for the image
+# only if it changes how the image is built, started, installed, updated or
+# tested, or how real displays are driven. A draft waits for nothing here.
 name: image
 
 on:
   push:
     branches: [main]
   pull_request:
-    paths:
-      - "image/**"
-      - "xtask/**"
-      - "crates/**"
-      - "cores/**"
-      - "protocols/**"
-      - "rust-toolchain.toml"
-      - "tests/twins/**"
-      - "tests/gamepad/**"
-      - "tests/library/**"
-      - "tests/roms/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/actions/**"
-      - ".github/workflows/image.yml"
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       cuts:
@@ -37,10 +27,109 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Build image, update and test payload
+  scope:
+    name: What does it change?
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      shell: ${{ steps.shell.outputs.related }}
+      image: ${{ steps.image.outputs.related }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: shell
+        uses: ./.github/actions/changes
+        with:
+          unrelated: ^(docs|tools)/|\.md$|^\.github/workflows/ci\.yml$
+      # The displays of a real machine are only driven in a VM.
+      - id: image
+        uses: ./.github/actions/changes
+        with:
+          related: |-
+            ^\.github/actions/(arch-snapshot|changes)/
+            ^\.github/workflows/image\.yml$
+            ^Cargo\.toml$
+            ^cores/
+            ^crates/hearth-compositor/src/backend/drm/
+            ^image/
+            ^rust-toolchain\.toml$
+            ^tests/
+            ^xtask/src/(cores|vm)/
+            ^xtask/src/[^/]+\.rs$
+          unrelated: \.md$
+
+  shell-screens:
+    name: Shell captures (${{ matrix.outputs }})
+    needs: scope
+    if: ${{ needs.scope.outputs.shell == 'true' }}
+    # Its game unit has PrivatePIDs=, which needs systemd 257 or later.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - outputs: handheld and TV
+            artifact: shell-screens-handheld-tv
+            sizes: --size 1280x800 --size 1920x1080
+          - outputs: ultrawide and 4:3
+            artifact: shell-screens-ultrawide-4-3
+            sizes: --size 2560x1080 --size 1024x768
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/workspace
+        with:
+          packages: libwayland-egl1 dbus-user-session fontconfig
+      - name: Install the interface typeface
+        run: |
+          image/fetch-typeface.sh ~/.local/share/fonts
+          fc-cache --force
+      # The shell starts a game on the systemd user manager, as in the image.
+      - name: Start a user service manager
+        run: |
+          # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          sudo loginctl enable-linger "$USER"
+          timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          systemctl --user daemon-reload
+          systemctl --user start pipewire.service wireplumber.service
+          # Game units see /home, /tmp, /var and /run replaced.
+          sudo install -d --owner="$USER" /srv/hearth-shell-screens
+      - name: Capture the shell
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          cargo xtask shell-screens --out target/shell-screens --games-dir /srv/hearth-shell-screens ${{ matrix.sizes }}
+      - name: Type on the on-screen keyboard
+        run: cargo xtask text-entry --out target/shell-screens/text-entry ${{ matrix.sizes }}
+      - name: Show the journal of the game units
+        if: failure()
+        run: |
+          systemctl --version
+          journalctl --user --no-pager --since=-30min --unit='hearth-game-*'
+      - name: Upload the captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/shell-screens
+          if-no-files-found: error
+
+  build:
+    # One job, so that the scenarios do not wait for a runner again.
+    name: Build the image and run what a player does
+    needs: scope
+    if: ${{ needs.scope.outputs.image == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      vm-inputs: ${{ steps.vm-inputs.outputs.artifact-id }}
     container: &arch
       # Bootstraps pacman only; every tool then comes from the image's snapshot.
       image: archlinux:base-20261213.0.638843
@@ -54,7 +143,8 @@ jobs:
         with:
           packages: >-
             rustup gcc arm-none-eabi-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
-            qemu-img
+            qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
+            qemu-img edk2-ovmf
 
       # Caches are saved on main only, where every branch finds them: those of
       # the branches would evict them.
@@ -64,9 +154,15 @@ jobs:
         with:
           path: &mkosi-caches |
             out/mkosi/packages
+            out/mkosi/databases
             out/mkosi/build
-          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/third-party.sh', 'image/inputplumber/**', 'cores/**', 'xtask/src/cores/**') }}
+          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs') }}
           restore-keys: mkosi-${{ env.snapshot }}-
+
+      # Cargo rebuilds what is newer than its output. A cache that main saved
+      # after this job's checkout would pass for a build of these sources.
+      - name: Date the sources after the restored build
+        run: find . \( -path ./.git -o -path ./out \) -prune -o -type f -exec touch {} +
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
@@ -106,6 +202,7 @@ jobs:
           install -D --mode=0644 tests/gamepad/recordings/every-control.rec out/payload/every-control.rec
 
       - name: Build the payload of the scenarios that play
+        id: payload
         # Built against the image's Arch snapshot, so it runs on the image's libraries.
         run: |
           cargo build --package hearth-test-library --release --locked
@@ -115,54 +212,62 @@ jobs:
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
 
       - name: Pack the inputs of the VM jobs
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
           tar --create --sparse --file=out/vm-inputs.tar.zst --use-compress-program='zstd -T0' \
             out/image/prod/hearth.raw out/update out/payload target/debug/xtask
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload the inputs of the VM jobs
+        id: vm-inputs
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@v4
         with:
           name: vm-inputs
           path: out/vm-inputs.tar.zst
           compression-level: 0
           retention-days: 1
 
-  core:
-    name: "VM: displays, recovery and drives"
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container: *arch
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
       - name: Steam Deck docked to a 1080p TV
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-docked
 
       - name: Hung compositor and recovery
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario hang --label hang
 
       - name: The session sets the time zone and mounts a USB drive read-only
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario services --label services
 
       - name: Games are imported from a USB drive with a gamepad, then played
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario import --label import --payload out/payload --timeout 600
 
       - name: The shell is killed during play and the game carries on
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario shell-killed --label shell-killed --payload out/payload --timeout 600
 
+      - name: InputPlumber is killed during play and the gamepad comes back
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario input-plumber-killed --label input-plumber-killed --payload out/payload --timeout 600
+
+      - name: Fifty trips from the game to home and back
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario round-trips --label round-trips --payload out/payload --timeout 900
+
+      - name: Installation from a USB drive to the internal disk
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --timeout 300
+
+      - name: Update from a USB drive
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --timeout 300
+
       - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: vm-results-core
+          name: vm-results-player
           path: &results |
             out/vm/*/summary.json
             out/vm/*/*.png
@@ -172,62 +277,32 @@ jobs:
             out/vm/*/guest/
           retention-days: 14
 
-  round-trips:
-    name: "VM: from the game to home and back"
-    needs: build
+  ready:
+    # A draft's result has another name, so that it never stands for a passed run.
+    # Runs by hand report too: GitHub reads a required check from the latest run.
+    name: ${{ github.event.pull_request.draft && 'Not run on a draft' || 'Ready to merge' }}
+    # A cancelled run fails the check too, without waiting for a runner to say so.
+    if: ${{ !cancelled() }}
+    needs: [scope, shell-screens, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container: *arch
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - name: Everything the change needs passed
+        if: ${{ !github.event.pull_request.draft }}
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          SHELL_SKIPPED: ${{ needs.scope.outputs.shell != 'false' && needs.shell-screens.result == 'skipped' }}
+          IMAGE_SKIPPED: ${{ needs.scope.outputs.image != 'false' && needs.build.result == 'skipped' }}
+        run: |
+          test "$FAILED" = false
+          test "$SHELL_SKIPPED" = false
+          test "$IMAGE_SKIPPED" = false
 
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
-      - name: Fifty trips from the game to home and back
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario round-trips --label round-trips --payload out/payload --timeout 900
-
-      - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: vm-results-round-trips
-          path: *results
-          retention-days: 14
-
-  install-update:
-    name: "VM: installation and update"
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container: *arch
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
-      - name: Installation from a USB drive to the internal disk
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --timeout 300
-
-      - name: Update from a USB drive
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --timeout 300
-
-      - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: vm-results-install-update
-          path: *results
-          retention-days: 14
-
-  # What a PR does not wait for runs after the merge, and by hand on a branch.
+  # What a PR does not wait for runs after the merge, and by hand on a branch,
+  # whatever the scenarios of the build job say.
   faults:
     name: "VM: faults, controllers and game units"
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -281,7 +356,7 @@ jobs:
 
   update-faults:
     name: "VM: interrupted and refused updates, factory reset"
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 180 || 45 }}
@@ -316,7 +391,7 @@ jobs:
 
   play:
     name: "VM: ten minutes of play"
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -341,8 +416,8 @@ jobs:
 
   publish:
     name: Publish the tested image
-    if: ${{ github.event_name != 'pull_request' }}
-    needs: [core, round-trips, install-update, faults, update-faults, play]
+    if: ${{ github.ref == 'refs/heads/main' }}
+    needs: [shell-screens, build, faults, update-faults, play]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -365,7 +440,7 @@ jobs:
   report:
     name: Report the state of main
     if: ${{ !cancelled() && github.event_name == 'push' }}
-    needs: [core, round-trips, install-update, faults, update-faults, play, publish]
+    needs: [shell-screens, build, faults, update-faults, play, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -385,17 +460,18 @@ jobs:
       - name: Open an issue, or add to the open one
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'skipped') || contains(needs.*.result, 'cancelled') }}
         run: |
-          body="$RUN fails at $GITHUB_SHA. The cause is a change merged since the last run that passed: fix it or revert it before merging anything else."
+          body="$RUN fails at $GITHUB_SHA. Before merging anything else, find out why. If a change merged since the last run that passed is the cause, fix it or revert it. If the run itself broke, run it again."
           if [ -n "$ISSUE" ]; then
             gh issue comment "$ISSUE" --body "$body"
           else
             gh issue create --title "$TITLE" --body "$body"
           fi
 
-      # A run of an older commit, run again, says nothing of what main is now.
+      # Runs of main take turns, so this one is of the newest commit tested,
+      # unless it is run again after main has moved on.
       - name: Close the issue
         if: ${{ env.ISSUE != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') && !contains(needs.*.result, 'cancelled') }}
         run: |
-          if [ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA" ]; then
+          if [ "$GITHUB_RUN_ATTEMPT" = 1 ] || [ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA" ]; then
             gh issue close "$ISSUE" --comment "$RUN passes at $GITHUB_SHA."
           fi

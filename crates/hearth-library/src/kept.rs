@@ -13,14 +13,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use hearth_games::GameId;
-use rusqlite::params;
+use rusqlite::{Row, params};
 use sha2::{Digest, Sha256};
 use tracing::{info, warn};
 
 use crate::files::{At, GameFile};
 use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, STORAGE_RESERVE, Staged};
 use crate::interrupt::{Interrupt, Interruption};
-use crate::library::{CONTENT_DIR, Library, Result, lock, sql_size};
+use crate::library::{CONTENT_DIR, Library, Result, decoded, lock, sql_size};
 use crate::package::{self, Archive};
 use crate::scan::{Candidate, Reason};
 
@@ -104,14 +104,17 @@ impl Library {
         let db = self.db();
         let mut statement =
             db.prepare("SELECT path, sha256, sha1 FROM kept_files WHERE copy = ?1")?;
-        let rows = statement.query_map([key], |row| {
+        let file = |row: &Row<'_>| {
             let copied = Copied {
                 sha256: row.get(1)?,
                 sha1: row.get(2)?,
             };
             Ok((row.get(0)?, copied))
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        };
+        let rows = statement.query_map([key], |row| decoded(file(row)))?;
+        Ok(rows
+            .filter_map(Result::transpose)
+            .collect::<Result<_, _>>()?)
     }
 
     /// Deletes, from the staging directory of a copy kept, what no checkpoint recorded: the
@@ -120,8 +123,9 @@ impl Library {
         let recorded: HashSet<PathBuf> = {
             let db = self.db();
             let mut statement = db.prepare("SELECT path FROM kept_files")?;
-            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
-            rows.map(|path| Ok(Path::new(CONTENT_DIR).join(path?)))
+            let rows = statement.query_map([], |row| decoded(row.get::<_, String>(0)))?;
+            rows.filter_map(Result::transpose)
+                .map(|path| Ok(Path::new(CONTENT_DIR).join(path?)))
                 .collect::<Result<_>>()?
         };
         let staging = self.several_dir();

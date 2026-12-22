@@ -21,7 +21,7 @@ exec = [
 ```
 
 This is the manifest of mGBA, `cores/mgba/engine.toml` in the repository
-without its `[saves]` table; the manifests of the cores Hearth ships are
+without its `[saves]` and `[buttons]` tables; the manifests of the cores Hearth ships are
 there, one per core, and the image installs each as
 `/usr/share/hearth/engines/<core>.toml`
 ([ADR 0022](../docs/adr/0022-libretro-cores.md)).
@@ -31,18 +31,19 @@ there, one per core, and the image installs each as
 | `systems` | array of system ids | Systems the engine runs. Two manifests claiming the same system are an error: the shell refuses both. |
 | `exec` | array of strings | Command line. An argument that is exactly a placeholder is replaced; any other argument is passed unchanged. |
 | `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
+| `buttons` | table of tables | Where each system's buttons are; see [Buttons](#buttons). |
 
 | Placeholder | Value |
 |---|---|
 | `{content}` | Absolute path of the game file; for a game of several files, of the one to open, in the directory that holds them all. |
 | `{system}` | System id, from the table below. |
-| `{save_dir}` | Absolute directory for the playing profile's saves of the game, created by the shell; its content belongs to the engine. |
+| `{save_dir}` | Absolute directory for the playing profile's saves of the game, created by the library; its content belongs to the engine. |
 | `{picture}` | The shell's setting "Picture": `sharp`, `soft` or `original`. |
 | `{surround}` | The shell's setting "Around the picture": `black` or `blurred`. |
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
 | `{vibration}` | The shell's setting "Vibration": `true` or `false`. |
 
-The last three are the picture settings
+`{picture}`, `{surround}` and `{fill_screen}` are the picture settings
 ([ADR 0016](../docs/adr/0016-game-host-draws-around-the-picture.md)): their
 values at launch, so that the engine's first frame already has them. An
 engine that does not take them omits the placeholders. `hearth-emu` takes
@@ -53,11 +54,12 @@ of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 
 With `original` the engine draws the screen the game's system was made for
 ([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
-systems `nes`, `snes`, `md` (a television) and `gba` (an LCD), and draws
-`soft` for the others. It settles that rendering once, from the output the
+systems `nes`, `snes`, `md`, `ps1` (a television), `gb`, `gbc` and `gba` (an
+LCD), and draws `soft` for the others. It settles that rendering from the output the
 compositor says the game is on and from a short measurement of the GPU,
 before it reports ready if the launch value is `original`, and at the first
-write of `original` otherwise; it keeps it until the game ends. The levels
+write of `original` otherwise. It settles it again when what it depends on
+changes, such as the output the game is on. The levels
 of the television are in the log line `original screen settled`.
 
 `{vibration}` is the setting "Vibration" (default on): whether the game may
@@ -99,6 +101,74 @@ the same position unless the manifest says otherwise:
   stick. A direction held on the D-pad wins over the stick. The
   stick's own position is still reported to a core that asks for it.
 
+And so are the controllers of the emulated console:
+
+- `"--controller", "<player>=<device>"`, any number of times, the last one for
+  a player winning, connects a controller other than the core's default. The
+  first player is 1; `<device>` is the number libretro gives the controller,
+  the core's own when it has several (`256 * (n + 1) + <base device>` for its
+  variant `n`). `hearth-emu` connects them once the game is loaded and before
+  its first frame. A controller the core does not declare for the player
+  (`SET_CONTROLLER_INFO`) is not connected, and logged as a warning that names
+  it, as an option is.
+
+SwanStation's manifest uses it for two DualShocks (device 261). A DualShock
+starts in digital mode, where it answers as the first PlayStation controller
+does, and a game that knows it switches it to analog mode. So a game for the
+first controller, which may ignore one in analog mode, works, and so does a
+game that switches the mode itself. In digital mode the core lets the left
+stick move the D-pad. A game that reads the sticks but expects the player to
+press the controller's Analog button is played with the D-pad: Hearth has no
+such button, and analog mode from the start would leave the older games without
+a controller.
+
+For more than two players, `"--multitaps", "<path>"` names the file of the games
+made for an adapter that connects more than two controllers,
+`/usr/share/hearth/multitaps/<core>.toml` for the cores Hearth ships
+(`cores/<core>/multitaps.toml` in the repository):
+
+```toml
+[[multitap]]
+devices = [257, 513] # the libretro device of each port, from the first
+
+[multitap.games]     # SHA-1 of the whole game file, and its title
+5670308f143087f1ca6e19978e3fe1e776cdf249 = "Bakukyuu Renpatsu!! Super B-Daman (Japan)"
+```
+
+`hearth-emu` connects these devices when it starts one of the games, in place of
+those of `--controller`, and leaves the ports of any other game as they are. The
+player is told nothing: each controller is a player, in the order the
+controllers were connected. A file that cannot be read is logged, and the game
+starts without an adapter.
+
+A core draws the two screens of a console as one picture, one above the other.
+The manifest says where each is in it, and `hearth-emu` shows each in a
+toplevel of its own, which the compositor places
+([`hearth-game-v1`](wayland/hearth-game-v1.xml)):
+
+- `"--screen", "<x>,<y>,<width>x<height>"`, given twice: screen 0, then screen
+  1, which is the touch screen. The unit is the console's own pixel, so the
+  picture must be as large as the rectangle that the two screens span, or a
+  whole number of times larger. An engine whose core declares another size ends
+  at launch with status 1; a later frame of another size is logged and not
+  shown. Without `--screen` the whole picture is one screen.
+  The Nintendo DS's are
+  `"--screen", "0,0,256x192", "--screen", "0,192,256x192"`; those of the
+  Nintendo 3DS, whose lower screen is narrower and centred, are
+  `"--screen", "0,0,400x240", "--screen", "40,240,320x240"`.
+- `"--stylus", "<position>"`, a position as for `--button`, lets the first
+  player use the touch screen without touching: the right stick moves a stylus
+  that `hearth-emu` draws, and the button at that position touches with it. The
+  button presses nothing else, and the game sees the right stick centred.
+- `"--stylus-shares-stick", "true"` (default `false`) is for a console with a
+  stick of its own at the right, such as the C-stick of a New Nintendo 3DS. The
+  game has the stick until the button of `--stylus` takes the stylus out, and
+  has it again once the stylus is away.
+
+[Engine input](engine-input.md#touch) says how touch behaves. The core's own
+cursor, layouts and touch shortcuts must be off, with `--option` and
+`--button <position>=none`.
+
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
 and reads controllers as described in [engine input](engine-input.md).
@@ -108,12 +178,53 @@ and reads controllers as described in [engine input](engine-input.md).
 | Id | System | Screens | Milestone |
 |---|---|---|---|
 | `gba` | Game Boy Advance | 1 | M1 |
+| `gb` | Game Boy | 1 | M6 |
+| `gbc` | Game Boy Color | 1 | M6 |
 | `nes` | NES | 1 | M3 |
 | `snes` | Super NES | 1 | M3 |
 | `md` | Mega Drive / Genesis | 1 | M3 |
 | `ps1` | PlayStation | 1 | M6 |
 | `nds` | Nintendo DS | 2 | M6 |
 | `3ds` | Nintendo 3DS | 2 | M6 |
+
+## Buttons
+
+Where the buttons of each system's own controller are on the player's, for the
+shell: what the setting "Buttons in games" moves
+([ADR 0034](../docs/adr/0034-button-layouts-of-games.md)). The engine always
+reads the original layout, and never learns of another: the compositor has
+InputPlumber present the buttons moved. A table per system id the engine runs;
+the games of a system without one keep their buttons where they are. A table
+for a system the engine does not list is an error.
+
+```toml
+[buttons.md.original]
+a = "west"
+b = "south"
+c = "east"
+x = "l1"
+y = "north"
+z = "r1"
+mode = "select"
+start = "start"
+
+[buttons.md.matching]
+c = "r1"
+z = "l1"
+```
+
+| Key | Meaning |
+|---|---|
+| `original` | The position at which the engine reads each button, as `exec` places it. |
+| `matching` | Optional. Where the matching layout has the buttons whose mark no controller has, when it is not their original position. Those that controllers mark go to the button with the same mark and are not listed. |
+
+Buttons: `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `cross`, `circle`,
+`square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`, `select`, `start`.
+Positions are those of `--button`. Two buttons at one position, in the original
+layout or in the matching one of a family of controllers, are an error. The
+D-pad and the sticks are not listed: they never move. `cargo xtask cores check`
+asks for the table of every system of the cores Hearth ships, and the cores'
+controls test compares it with what a game reads.
 
 ## Saves
 
@@ -131,14 +242,14 @@ resume_points = false
 
 | Key | Values | Meaning |
 |---|---|---|
-| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
+| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
 | `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
 
 Each profile has its own save directory for a game,
 `/var/lib/hearth/saves/<profile id>/<game id>/`
 ([ADR 0029](../docs/adr/0029-player-profiles.md)); an engine needs to know
 nothing of profiles, and keeps there everything a game keeps for a player.
-The directory's content belongs to the engine; the shell creates the
+The directory's content belongs to the engine; the library creates the
 directory and reads the sizes and dates of the files in it, never their
 contents. `hearth-emu` keeps there one container
 per game and a `core/` directory for files a core writes itself
@@ -168,7 +279,7 @@ the profile that started it until its unit ends.
 | 2 | Content unreadable or not recognized. |
 | 4 | GPU or EGL failed. |
 | 6 | Wayland connection lost; save written. |
-| 7 | The game ended and its save could not be written. |
+| 7 | The game ended and its save could not be written, or it did not start because its save could not be read or kept safe. |
 
 Any other status, or a signal, is a crash.
 
@@ -221,7 +332,8 @@ exits with status 6.
 
 A game unit reaches only what it needs: it cannot open the compositor's main
 socket, the session or system bus, the network, another process's files
-through `/proc`, or any user file but its content and saves. The
+through `/proc`, or any user file but its content and saves, and it cannot
+write to any cgroup file but its own `memory.pressure`. The
 `hearth-games` systemd checks verify this in CI, against a stock systemd user
 manager and, in the VM `games` scenario, on Hearth's image against its
 compositor. A missing GPU, input directory or sound server
@@ -238,11 +350,14 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/tmp`, `/var/tmp` | private (`PrivateTmp=yes`) |
 | System V IPC, POSIX message queues | private (`PrivateIPC=yes`) |
 | `/run` | empty (`TemporaryFileSystem=`), which hides the session and system buses and every system socket; only the entries listed under `$XDG_RUNTIME_DIR` and, if present, `/run/systemd/journal/socket` are bound back in. Through the journal socket the engine logs structured entries. A game can write entries there with any field, but journald itself sets the fields that start with `_`, so `_SYSTEMD_USER_UNIT` still tells which unit wrote an entry |
+| `/sys/fs/cgroup` | read-only (`ProtectControlGroups=yes`): a game cannot freeze, kill or thaw a unit, nor leave its own cgroup. systemd leaves one file writable, the unit's own `memory.pressure` (`MemoryPressureWatch=`), through which a process only asks to be told of memory pressure |
+| New namespaces | all but the cgroup namespace (`RestrictNamespaces=~cgroup`), in which a game could mount its cgroup again, writable. The others are allowed for the container tools of player engines, such as Proton's |
+| `/var` | empty (`TemporaryFileSystem=`) but for a private `/var/tmp` and the entries of this table that lie in it: the journal and the core dumps, which the player's user can read, are hidden |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
-| `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/dri` and `/dev/input` (`BindPaths=` and `DeviceAllow=char-drm rw`, `char-input rw`; GPU and controller access from the sandbox unverified until level 3) |
+| `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |
 | Home directory | none (`ProtectHome=tmpfs`) |
 | Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file, or the directory of a game of several files, and `{save_dir}` are bound back in; the content is read-only ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |

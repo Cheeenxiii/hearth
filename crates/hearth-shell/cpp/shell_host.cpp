@@ -1,11 +1,13 @@
-#include "hearth-shell/cpp/shell_host.h"
+#include "hearth-shell/shell_host.h"
 
-#include "hearth-shell/cpp/controller_factory.h"
-#include "hearth-shell/cpp/drive_covers.h"
+#include "hearth-shell/controller_factory.h"
+#include "hearth-shell/drive_covers.h"
+#include "hearth-shell/wall_clock.h"
 #include "hearth-shell/src/bridge/controller.cxxqt.h"
 #include "hearth-shell/src/bridge/host.cxx.h"
 #include "hearth-shell/src/bridge/input.cxx.h"
 
+#include <QtCore/QLocale>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QPointer>
 #include <QtGui/QGuiApplication>
@@ -58,6 +60,19 @@ static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Position) == Proto
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Xbox) == Protocol::button_labels_xbox);
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::PlayStation) == Protocol::button_labels_playstation);
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Nintendo) == Protocol::button_labels_nintendo);
+static_assert(static_cast<std::uint32_t>(GameButton::South) == Protocol::game_button_south);
+static_assert(static_cast<std::uint32_t>(GameButton::East) == Protocol::game_button_east);
+static_assert(static_cast<std::uint32_t>(GameButton::North) == Protocol::game_button_north);
+static_assert(static_cast<std::uint32_t>(GameButton::West) == Protocol::game_button_west);
+static_assert(static_cast<std::uint32_t>(GameButton::L1) == Protocol::game_button_l1);
+static_assert(static_cast<std::uint32_t>(GameButton::R1) == Protocol::game_button_r1);
+static_assert(static_cast<std::uint32_t>(GameButton::L2) == Protocol::game_button_l2);
+static_assert(static_cast<std::uint32_t>(GameButton::R2) == Protocol::game_button_r2);
+static_assert(static_cast<std::uint32_t>(GameButton::L3) == Protocol::game_button_l3);
+static_assert(static_cast<std::uint32_t>(GameButton::R3) == Protocol::game_button_r3);
+static_assert(static_cast<std::uint32_t>(GameButton::Select) == Protocol::game_button_select);
+static_assert(static_cast<std::uint32_t>(GameButton::Start) == Protocol::game_button_start);
+static_assert(static_cast<std::uint32_t>(GameButton::Nothing) == Protocol::game_button_none);
 
 } // namespace
 
@@ -133,6 +148,13 @@ private:
     DisplayInfo m_info;
 };
 
+// A protocol array of 32-bit integers.
+QByteArray words(const QList<std::uint32_t> &values)
+{
+    return QByteArray(reinterpret_cast<const char *>(values.constData()),
+                      values.size() * qsizetype(sizeof(std::uint32_t)));
+}
+
 // The hearth_shell_v1 object. Its events go to the controller, except the
 // output events, which are the host's.
 class ShellProtocol : public QWaylandClientExtensionTemplate<ShellProtocol, &Protocol::destroy>,
@@ -161,10 +183,20 @@ public:
     void configureOutputs(std::uint32_t serial, const QList<std::uint32_t> &enabled,
                           std::uint32_t primary)
     {
-        configure_outputs(serial,
-                          QByteArray(reinterpret_cast<const char *>(enabled.constData()),
-                                     enabled.size() * qsizetype(sizeof(std::uint32_t))),
-                          primary);
+        configure_outputs(serial, words(enabled), primary);
+    }
+
+    void setGameButtons(Shell::ButtonLabels labels, const QList<std::uint32_t> &buttons)
+    {
+        set_game_buttons(static_cast<std::uint32_t>(labels), words(buttons));
+    }
+
+    // The connector of a display, by which Qt names its screen; empty once it
+    // is gone.
+    QString connector(std::uint32_t display) const
+    {
+        const auto found = m_displays.find(display);
+        return found == m_displays.end() ? QString() : found->second->info().connector;
     }
 
 protected:
@@ -179,8 +211,7 @@ protected:
         m_host.showHome();
     }
 
-    // The boot scene and output power, which act on these, are not built
-    // yet: they are only logged.
+    // Nothing waits for these two yet: they are only logged.
     void hearth_shell_v1_output_level(::wl_output *output, wl_fixed_t level) override
     {
         qCInfo(lcHost) << "output" << outputName(output) << "is at level" << wl_fixed_to_double(level);
@@ -374,11 +405,23 @@ bool ShellHost::bind()
                 m_protocol->configureOutputs(serial, enabled, primary);
             },
             Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::gameButtonsRequested, this,
+            [this](Shell::ButtonLabels labels, const QList<std::uint32_t> &buttons) {
+                m_protocol->setGameButtons(labels, buttons);
+            },
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::languageChanged, this, &ShellHost::applyLanguage,
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::lightRequested, this, &ShellHost::lightDisplay,
+            Qt::QueuedConnection);
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, &ShellHost::lightScreens);
     return true;
 }
 
 bool ShellHost::load()
 {
+    QCoreApplication::installTranslator(&m_translator);
+    applyLanguage();
     if (!prepare(m_home, "HomeScreen", Protocol::role_home)
         || !prepare(m_menu, "HomeMenu", Protocol::role_overlay)
         || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
@@ -442,6 +485,24 @@ bool ShellHost::prepare(QQuickView &view, const char *component, std::uint32_t r
     return true;
 }
 
+// Every string on screen changes at once: the clock's, then those of the
+// views, which are evaluated again.
+void ShellHost::applyLanguage()
+{
+    const QString locale = m_controller.locale();
+    QLocale::setDefault(QLocale(locale));
+    const auto translation = m_controller.translation();
+    if (!m_translator.load(translation.data(), static_cast<int>(translation.size()))) {
+        qCCritical(lcHost) << "the translation for" << locale << "cannot be read";
+    }
+    if (auto *clock = m_engine.singletonInstance<WallClock *>("Hearth.Shell", "WallClock")) {
+        clock->followLocale();
+    } else {
+        qCCritical(lcHost) << "the wall clock is not available";
+    }
+    m_engine.retranslate();
+}
+
 void ShellHost::showHome()
 {
     if (m_loaded && m_hasOutput) {
@@ -487,6 +548,34 @@ void ShellHost::placeCompanions()
     }
 }
 
+void ShellHost::lightDisplay(std::uint32_t display, Shell::DisplayLight light, bool undimmed)
+{
+    const QString connector = m_protocol->connector(display);
+    if (!connector.isEmpty()) {
+        m_lights.insert_or_assign(connector, Light{ light, undimmed });
+        lightScreens();
+    }
+}
+
+void ShellHost::lightScreens()
+{
+    const QObject *tokens = m_engine.singletonInstance<QObject *>("Hearth.Design", "Tokens");
+    for (const QScreen *screen : QGuiApplication::screens()) {
+        const auto found = m_lights.find(screen->name());
+        if (found == m_lights.end()) {
+            continue;
+        }
+        const auto [light, undimmed] = found->second;
+        m_lights.erase(found);
+        const double level = light == Shell::DisplayLight::Lit ? 1
+            : light == Shell::DisplayLight::Off                ? 0
+                                                               : tokens->property("idleDimLevel").toDouble();
+        const int duration = tokens->property(undimmed ? "durationFast" : "durationSlow").toInt();
+        const auto *output = static_cast<const QtWaylandClient::QWaylandScreen *>(screen->handle());
+        m_protocol->set_output_level(output->output(), wl_fixed_from_double(level), duration);
+    }
+}
+
 void ShellHost::showMenu(bool mapped)
 {
     m_menuMapped = mapped;
@@ -523,10 +612,11 @@ bool ShellHost::eventFilter(QObject *watched, QEvent *event)
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) {
         return QObject::eventFilter(watched, event);
     }
-    // The state machine repeats held directions itself.
+    // The state machine repeats held directions and editing keys itself.
     const auto *key = static_cast<QKeyEvent *>(event);
     if (!key->isAutoRepeat()) {
-        m_controller.key(static_cast<Qt::Key>(key->key()), event->type() == QEvent::KeyPress,
+        m_controller.key(static_cast<Qt::Key>(key->key()), key->text(),
+                         event->type() == QEvent::KeyPress,
                          static_cast<std::uint32_t>(key->timestamp()));
     }
     return true;

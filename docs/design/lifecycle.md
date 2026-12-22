@@ -57,14 +57,14 @@ The record is then cleared. The notice appears on whatever screen is first (home
 |---|---|---|---|---|
 | 1 | "Language" | "Choose the language of the console. You can change it later in Settings." | List of languages, each written in itself. Focus starts on the language matching the firmware's or the keyboard's locale if known, otherwise English. Focus moves apply nothing | A on a language: applied at once, next step |
 | 2 | "Your controller" | "Press [A glyph] to check that it responds" ([ButtonGlyph](design-system.md#components) of the confirm button, never a letter) | One row per connected controller: "Controller <n>" with a second line in caption type, `textSecondary`, the device name and its connection ("Xbox Wireless Controller · USB"), and the value "Responds" with a `check` icon in `success` once that controller's confirm button was pressed | A from the controller whose focused row shows the value |
-| 3 | "Date and time" | "This console works offline, so set its clock here." | Rows: "Time zone" `caret-right`, "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
+| 3 | "Date and time" | "Set the clock of the console. You can change it later in Settings." | Rows: "Time zone" `caret-right`, "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
 | 4 | "Interface size" | "You can change it later in Settings > Display." (the ">" drawn as `caret-right`, [content.md](content.md)) | Rows "Standard", "Large", "Larger", the current one with a `check` icon and focused | A on a size: applied at once, next step |
 | 5 | "Your games" | "Copy your games to a USB drive, then plug it into the console. Hearth offers to import them." | Buttons "How to prepare the drive" and "Go to home" (focused). When a drive holding games is connected, "Import <n> games" (n is the sum of the new games over the connected drives) is added before "Go to home" and is focused instead | A on Go to home: home, with the step-5 record written. A on Import <n> games: the same, then Import opens over home ([content.md](content.md#import)) |
 
 Details:
 
 - **Step 2, checking.** A from any controller marks that controller's row "Responds" and moves focus to it; A again from the controller whose row is focused and responds goes to the next step. The hint follows the focused row: "Check" until it shows "Responds", then "Choose".
-- **Step 2, no controller.** If no gamepad and no keyboard is connected, the [no-controller state](feedback.md#no-controller) shows over the step, with its text "Connect a controller with a cable, or put a wireless one in pairing mode." While it shows, the first wireless controller found in pairing mode is paired without a further question ([feedback.md](feedback.md#bluetooth-pairing); unverified). A keyboard's Enter counts as the confirm button. When a controller or a keyboard connects, the state closes and the step shows its rows.
+- **Step 2, no controller.** If no gamepad and no keyboard is connected, the [no-controller state](feedback.md#no-controller) shows over the step, with its text. While it shows, a wireless controller in pairing mode is paired without a question, and its first press closes the state ([feedback.md](feedback.md#pairing-without-a-controller); unverified). A keyboard's Enter counts as the confirm button. When a controller or a keyboard connects, the state closes and the step shows its rows.
 - **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)". A on it opens the list of regions over Date and time, then A on a region the region's cities, each focused on the current value: the same two pages as in [Settings](content.md#language-and-region), shown without the Settings navigation column, with the same letter jump in the cities. A on a city applies it and closes both lists, Date and time showing with the Time zone row focused. B from the cities returns to the regions with the region focused; B from the regions returns to Date and time with the Time zone row focused, without change.
 - **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn with a `focusFill` fill and `textOnFocus` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing ([hints](navigation.md#button-grammar)). The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
 - **Steps 1 and 4 are list steps** and behave alike: focus starts on the current value, A applies the choice and goes to the next step, and coming back with B restores the current value. A step left by a row or a button focuses that element when returned to: Date and time focuses Next when B comes back from step 4, and the Time zone row when the time zone lists close.
@@ -116,7 +116,7 @@ Details:
 
 ## Idle
 
-**What counts as activity.** Any action or key the shell receives. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly and no idle timer runs: the console never dims or sleeps during play.
+**What counts as activity.** Any action or key the shell receives, and any touch on text entry's keyboard, field or Cancel button. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly, and while one launches the player waits for it: no idle timer runs, and the console never dims or sleeps then.
 
 **Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are both in Settings > Display, with their values and defaults ([content.md](content.md#display)).
 
@@ -125,11 +125,11 @@ Details:
 | State | Enters when | On screen | Leaves on |
 |---|---|---|---|
 | Active | any input | normal | — |
-| Dimmed | 30 s before screen off | External outputs: the compositor dims the picture to `idleDimLevel`. Internal panels: the shell lowers the backlight to `idleDimLevel` of the current brightness through logind `SetBrightness`, and the compositor does not dim the picture. An output is never dimmed both ways. Nothing moves underneath | any input: restored in `durationFast`; the input is swallowed |
-| Screen off | the "Screen off after" delay | Outputs off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
+| Dimmed | 30 s before screen off | The compositor dims the picture of every output to `idleDimLevel` in `durationSlow`. The backlight stays as the player set it. Nothing moves underneath | any input: restored in `durationFast`; the input is swallowed |
+| Screen off | the "Screen off after" delay | Outputs fade to black in `durationSlow` and turn off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
 | Asleep | the "Sleep after" delay, counted from the last input | as [Sleep and wake](#sleep-and-wake) | wake |
 
-A notice that appears while dimmed or off does not wake the screen; a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not.
+A notice that appears while dimmed or off does not wake the screen; a gamepad found by the no-controller state does ([feedback.md](feedback.md#pairing-without-a-controller)); a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not; "Sleep after" then counts from the end of the write, if later than the last input, so that its result can be seen.
 
 **Two screens.** One idle state for the console: all outputs dim and turn off together. A display change while the screen is dimmed or off follows this state and does not wake it ([multi-screen.md](multi-screen.md#hotplug)). The shell brings every output that becomes enabled to the current state, Active included ([multi-screen.md](multi-screen.md#compositor-contract)). Blanking a secondary output during play is a separate question ([README.md open question 5](README.md#open-questions)).
 
@@ -143,7 +143,7 @@ A notice that appears while dimmed or off does not wake the screen; a system eve
 |---|---|
 | Title | "Power" |
 | Rows | "Sleep" (`moon`, focused), "Restart" (`arrow-clockwise`), "Power off" (`power`). Without sleep: "Restart" (focused), "Power off" |
-| Warning, a game open (paused or suspended) | A line in label type, `textSecondary`, under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
+| Warning, a game open (paused or suspended) | A line in label type, `textSecondary`, under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." (its last sentence changes while a save has failed, [feedback.md](feedback.md#storage)) |
 
 Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot, the installer, devices that cannot sleep), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
@@ -178,7 +178,7 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 ## Update
 
-System update from a USB drive (M2). The console is offline: an update reaches it only on a drive the player prepared. systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
+System update from a USB drive (M2), the reference path, which never needs a network ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): the update is on a drive the player prepared. Updates over the network join it in M7 and are not specified yet. systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
 
 **Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The page shows "Version <current>". When a USB drive mounted by udisks2 holds an update newer than the running version, it also shows the row "Install version <new>", which opens the stage: Found, or Applying while that update is being applied. Once the update is ready, the row is replaced by "Restart", which opens Ready. Inserting the drive never opens the stage: it shows only a notice ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
 
@@ -209,7 +209,7 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row, which opens Ready again (with its warning about an open game) and never restarts directly |
 | Stopped | Close, B | the screen that opened the update | |
 
-A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again.
+A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again. A power cut in the half minute or so after Ready can lose the update as well: the running version starts again and the drive offers the update again.
 
 **Rollback.** Automatic, at boot ([Boot](#boot)): no screen, the notice only. The shell's settings and library formats under `/var/lib/hearth/` stay readable by the previous version, because a rollback boots it on data the newer version wrote. A version that failed to start is offered again if the drive is inserted again; there is no manual rollback in v1.
 
@@ -227,7 +227,7 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 | Step | Template | Text |
 |---|---|---|
-| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." When an update waits for the restart, the last sentence is "The update to version <new> is kept." Control group: button "Back" (focused), then below it button "Erase everything" |
+| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version <current>." When an update waits for the restart, the last sentence is "The update to version <new> is kept." Control group: button "Back" (focused), then below it button "Erase everything" |
 | Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
 | Restart | Boot scene | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
 | After | T4 Stage | [First boot](#first-boot), step 1 |

@@ -10,16 +10,18 @@ use std::time::Instant;
 
 use anyhow::Context;
 use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::element::render_elements;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
-use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+use smithay::backend::renderer::element::surface::{
+    WaylandSurfaceRenderElement, render_elements_from_surface_tree,
+};
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
-use smithay::backend::renderer::element::{AsRenderElements, render_elements};
 use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::{Color32F, ImportAll, ImportMem, Renderer};
 use smithay::output::Output;
 use smithay::utils::{Logical, Size};
 
-use crate::layout::{self, Layer};
+use crate::layout::Layer;
 use crate::retained::{RetainedElement, Snapshots};
 use crate::state::Hearth;
 use crate::windows::ClientKind;
@@ -27,8 +29,8 @@ use crate::windows::ClientKind;
 /// Colour of the dimming layer; its opacity comes from the layout.
 const DIM: Color32F = Color32F::new(0.0, 0.0, 0.0, 1.0);
 
-/// The design system's `bgBase` (`#14110f`): the compositor's image.
-pub const BG_BASE: Color32F = Color32F::new(20.0 / 255.0, 17.0 / 255.0, 15.0 / 255.0, 1.0);
+/// The design system's `bgBase` (`#101113`): the compositor's image.
+pub const BG_BASE: Color32F = Color32F::new(16.0 / 255.0, 17.0 / 255.0, 19.0 / 255.0, 1.0);
 
 render_elements! {
     pub OutputRenderElements<R> where R: ImportAll + ImportMem;
@@ -84,7 +86,8 @@ impl CompositorImage {
 ///
 /// Outputs are never scaled: one logical pixel is one physical pixel. A
 /// toplevel is scaled only while its last frame is not of the size of its
-/// place, as after a change of output; that of a game is then on black.
+/// place, as after a change of output or for a game window that chose its own
+/// size. A game is on black wherever it does not cover its place.
 pub fn output_elements<R>(
     renderer: &mut R,
     hearth: &Hearth,
@@ -116,21 +119,29 @@ where
                     continue;
                 };
                 let geometry = toplevel.window.geometry();
-                let fit = layout::fit(geometry.size, *rect);
+                let fit = hearth.fit(*window, *rect);
                 let origin = fit.origin.to_physical(1);
-                elements.extend(
-                    AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
-                        &toplevel.window,
-                        renderer,
-                        origin - geometry.loc.to_physical(1),
-                        1.0.into(),
-                        *alpha,
-                    )
-                    .into_iter()
-                    .map(|element| RescaleRenderElement::from_element(element, origin, fit.scale))
-                    .map(OutputRenderElements::Window),
-                );
-                if matches!(toplevel.kind, ClientKind::Game(_)) && geometry.size != rect.size {
+                for (tree, at) in toplevel.trees() {
+                    elements.extend(
+                        render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
+                            renderer,
+                            &tree,
+                            origin + (at - geometry.loc).to_physical(1),
+                            1.0,
+                            *alpha,
+                            Kind::Unspecified,
+                        )
+                        .into_iter()
+                        .map(|element| {
+                            RescaleRenderElement::from_element(element, origin, fit.scale)
+                        })
+                        .map(OutputRenderElements::Window),
+                    );
+                }
+                if matches!(toplevel.kind, ClientKind::Game(_))
+                    && hearth.dialog_of(*window).is_none()
+                    && !(geometry.size == rect.size && toplevel.is_opaque())
+                {
                     elements.push(OutputRenderElements::Solid(SolidColorRenderElement::new(
                         toplevel.backdrop.clone(),
                         rect.to_physical(1),
@@ -160,16 +171,21 @@ where
 mod tests {
     use super::*;
 
+    /// The design tokens the shell draws with.
+    const TOKENS: &str = include_str!("../../hearth-design/qml/Tokens.qml");
+
     #[test]
-    fn the_compositor_image_is_bg_base() {
+    fn the_compositor_image_is_the_design_systems_bg_base() {
         let channel = |value: f32| (value * 255.0).round() as u8;
-        assert_eq!(
-            [
-                channel(BG_BASE.r()),
-                channel(BG_BASE.g()),
-                channel(BG_BASE.b())
-            ],
-            [0x14, 0x11, 0x0f]
+        let token = format!(
+            "readonly property color bgBase: \"#{:02x}{:02x}{:02x}\"",
+            channel(BG_BASE.r()),
+            channel(BG_BASE.g()),
+            channel(BG_BASE.b())
+        );
+        assert!(
+            TOKENS.lines().any(|line| line.trim() == token),
+            "Tokens.qml has no line `{token}`"
         );
         assert_eq!(BG_BASE.a(), 1.0);
     }

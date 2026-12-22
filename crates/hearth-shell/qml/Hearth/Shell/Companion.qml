@@ -105,14 +105,16 @@ Rectangle {
             textStyle: UiText.Heading
             color: Tokens.textTertiary
             elide: Text.ElideRight
+            //: %1 is the title of a game.
             text: qsTr("Now playing: %1").arg(title)
         }
 
-        // Until the button glyphs are vendored, a button is named in text.
+        // In text: Kenney Input Prompts has a HOME glyph for single brands only.
         UiText {
             metrics: metrics
             textStyle: UiText.Label
             color: Tokens.textTertiary
+            //: HOME is the name printed on the button; it stays in capitals.
             text: qsTr("HOME opens the menu")
         }
     }

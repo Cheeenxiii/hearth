@@ -1,13 +1,13 @@
 //! Profiles, their play history and their saves, against real files.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
-    Error, Interrupt, Library, MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, Save,
+    Error, Interrupt, Library, MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, ProfileName, Save,
 };
 use tempfile::TempDir;
 
@@ -55,7 +55,7 @@ impl Console {
         Ok(id)
     }
 
-    fn names(&self) -> Result<Vec<String>, Error> {
+    fn names(&self) -> Result<Vec<ProfileName>, Error> {
         let profiles = self.library.profiles()?;
         Ok(profiles.into_iter().map(|profile| profile.name).collect())
     }
@@ -97,31 +97,52 @@ impl Console {
         Ok(saves)
     }
 
-    fn database(&self) -> rusqlite::Result<rusqlite::Connection> {
-        rusqlite::Connection::open(self.dir.path().join("library/library.sqlite"))
-    }
-
-    fn rows(&self, table: &str) -> rusqlite::Result<i64> {
-        self.database()?
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
-    }
-
-    fn reopen(&mut self) -> Result<(), Error> {
-        self.library = open(self.dir.path())?;
-        Ok(())
-    }
-
-    fn lose_database(&mut self) -> TestResult {
-        for name in ["library.sqlite", "library.sqlite-wal", "library.sqlite-shm"] {
-            let path = self.dir.path().join("library").join(name);
-            if path.exists() {
-                fs::remove_file(path)?;
-            }
+    /// The rows of a table, in a copy: the library has its database to itself.
+    fn rows(&self, table: &str) -> Result<i64, Box<dyn std::error::Error>> {
+        let copy = tempfile::tempdir()?;
+        for name in ["library.sqlite", "library.sqlite-wal"] {
+            fs::copy(
+                self.dir.path().join("library").join(name),
+                copy.path().join(name),
+            )?;
         }
-        self.reopen()?;
-        Ok(())
+        let database = rusqlite::Connection::open(copy.path().join("library.sqlite"))?;
+        Ok(
+            database.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })?,
+        )
+    }
+
+    fn reopen(self) -> Result<Self, Box<dyn std::error::Error>> {
+        self.reopen_after(|_| Ok(()))
+    }
+
+    /// Closes the library, calls `change` with the path of its database, and opens it
+    /// again.
+    fn reopen_after(
+        self,
+        change: impl FnOnce(&Path) -> TestResult,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let Self { dir, library } = self;
+        drop(library);
+        change(&dir.path().join("library/library.sqlite"))?;
+        let library = open(dir.path())?;
+        Ok(Self { dir, library })
+    }
+
+    /// Changes the row of a profile while the library is closed.
+    fn change_row(
+        self,
+        update: &str,
+        profile: &ProfileId,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        self.reopen_after(|database| {
+            let changed =
+                rusqlite::Connection::open(database)?.execute(update, [profile.to_string()])?;
+            assert_eq!(changed, 1);
+            Ok(())
+        })
     }
 
     fn removed_is_empty(&self) -> std::io::Result<bool> {
@@ -140,6 +161,10 @@ fn id_of(content: &str) -> GameId {
     GameId::from_digest(sha2::Sha256::digest(content.as_bytes()).into())
 }
 
+fn chosen(name: &str) -> ProfileName {
+    ProfileName::Chosen(name.to_owned())
+}
+
 fn at(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
 }
@@ -152,21 +177,17 @@ fn the_first_profile_created_is_current_and_profiles_keep_their_order() -> TestR
 
     let ada = console.library.create_profile("cat")?;
     assert_eq!(
-        (ada.name.as_str(), ada.avatar.as_str()),
-        ("Player 1", "cat")
+        (&ada.name, ada.avatar.as_str()),
+        (&ProfileName::Default(1), "cat")
     );
     let grace = console.library.create_profile("dog")?;
     let alan = console.library.create_profile("owl")?;
     // A console whose clock was set back meanwhile.
-    console.database()?.execute(
-        "UPDATE profiles SET created = 0 WHERE id = ?1",
-        [alan.id.to_string()],
-    )?;
+    console = console.change_row("UPDATE profiles SET created = 0 WHERE id = ?1", &alan.id)?;
     let alan = Profile {
         created: at(0),
         ..alan
     };
-    console.reopen()?;
     assert_eq!(
         console.library.profiles()?,
         [ada.clone(), grace.clone(), alan]
@@ -216,8 +237,8 @@ fn a_profile_changes_name_and_avatar() -> TestResult {
     }
     let profile = console.library.current_profile()?.ok_or("no profile")?;
     assert_eq!(
-        (profile.name.as_str(), profile.avatar.as_str()),
-        ("Ada", "owl")
+        (profile.name, profile.avatar.as_str()),
+        (chosen("Ada"), "owl")
     );
     assert!(console.library.rename_profile(&id, &longest)?);
 
@@ -337,7 +358,7 @@ fn a_removed_game_keeps_the_saves_and_history_of_every_profile() -> TestResult {
         console.library.set_favourite(&profile, &id_of("a"), true)?;
     }
     assert!(console.library.remove(&id_of("a"))?);
-    console.reopen()?;
+    console = console.reopen()?;
     let saves = console.saves()?;
     assert_eq!(saves.len(), 2);
     for save in saves {
@@ -393,7 +414,7 @@ fn opening_completes_the_deletion_of_a_save() -> TestResult {
     assert!(console.removed_is_empty()?);
 
     fs::create_dir_all(removed.join("core"))?;
-    console.reopen()?;
+    console = console.reopen()?;
     assert!(console.removed_is_empty()?);
     assert!(console.saves()?.is_empty());
     Ok(())
@@ -425,7 +446,7 @@ fn removing_a_profile_deletes_its_saves_and_history_only() -> TestResult {
         Err(Error::LastProfile)
     ));
     assert_eq!(console.current()?, Some(grace), "it is still there");
-    assert_eq!(console.names()?, ["Grace"]);
+    assert_eq!(console.names()?, [chosen("Grace")]);
     assert_eq!(console.saves()?.len(), 1);
     assert_eq!((console.rows("profiles")?, console.rows("plays")?), (1, 1));
     Ok(())
@@ -452,19 +473,16 @@ fn opening_completes_the_removal_of_a_profile_from_every_step() -> TestResult {
                     .set_favourite(&profile, &id_of(game), true)?;
             }
         }
-        console.database()?.execute(
-            "UPDATE profiles SET removed = 1 WHERE id = ?1",
-            [alan.to_string()],
-        )?;
-        done(&console.saves_dir().join(alan.to_string()))?;
-        assert_eq!(console.names()?, ["Ada"], "hidden once {step}");
-
-        console.reopen()?;
-        assert_eq!(console.names()?, ["Ada"], "{step}");
-        assert!(
-            !console.saves_dir().join(alan.to_string()).exists(),
-            "{step}"
-        );
+        let saves = console.saves_dir().join(alan.to_string());
+        console = console.reopen_after(|database| {
+            rusqlite::Connection::open(database)?.execute(
+                "UPDATE profiles SET removed = 1 WHERE id = ?1",
+                [alan.to_string()],
+            )?;
+            Ok(done(&saves)?)
+        })?;
+        assert_eq!(console.names()?, [chosen("Ada")], "{step}");
+        assert!(!saves.exists(), "{step}");
         assert!(console.removed_is_empty()?, "{step}");
         assert_eq!(console.saves()?.len(), 2, "{step}");
         assert_eq!(
@@ -486,13 +504,13 @@ fn a_removal_that_cannot_move_the_saves_is_completed_later() -> TestResult {
     fs::write(&in_the_way, b"")?;
 
     assert!(console.library.remove_profile(&alan)?);
-    assert_eq!(console.names()?, ["Ada"]);
-    console.reopen()?;
-    assert_eq!(console.names()?, ["Ada"]);
+    assert_eq!(console.names()?, [chosen("Ada")]);
+    console = console.reopen()?;
+    assert_eq!(console.names()?, [chosen("Ada")]);
     assert_eq!(console.rows("profiles")?, 2, "still marked");
 
     fs::remove_file(&in_the_way)?;
-    console.reopen()?;
+    console = console.reopen()?;
     assert_eq!(console.rows("profiles")?, 1);
     Ok(())
 }
@@ -503,17 +521,22 @@ fn a_lost_database_gives_every_save_a_profile_again() -> TestResult {
     let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
     for profile in [ada, alan] {
         console.save(&profile, "a", b"save")?;
+        // Longer than a tick of the kernel's clock, the resolution of file times.
+        std::thread::sleep(Duration::from_millis(20));
     }
-    console.lose_database()?;
+    console = console.reopen_after(|database| Ok(fs::remove_file(database)?))?;
 
     let profiles = console.library.profiles()?;
-    let ids: HashSet<_> = profiles.iter().map(|profile| profile.id).collect();
-    assert_eq!(ids, HashSet::from([ada, alan]));
-    assert_eq!(console.names()?, ["Player 1", "Player 2"]);
+    let ids: Vec<_> = profiles.iter().map(|profile| profile.id).collect();
+    assert_eq!(ids, [ada, alan], "in the order of their first saves");
+    assert_eq!(
+        console.names()?,
+        [ProfileName::Default(1), ProfileName::Default(2)]
+    );
     assert_eq!(console.current()?, Some(profiles[0].id));
     assert_eq!(console.saves()?.len(), 2);
 
-    console.reopen()?;
+    console = console.reopen()?;
     assert_eq!(console.library.profiles()?, profiles, "recovered once");
     Ok(())
 }
@@ -525,7 +548,51 @@ fn a_new_profile_takes_the_first_free_number() -> TestResult {
     console.library.create_profile("cat")?;
     assert!(console.library.remove_profile(&first.id)?);
     console.library.create_profile("cat")?;
-    assert_eq!(console.names()?, ["Player 2", "Player 1"]);
+    assert_eq!(
+        console.names()?,
+        [ProfileName::Default(2), ProfileName::Default(1)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_save_that_cannot_be_moved_away_is_not_reported_deleted() -> TestResult {
+    let mut console = Console::new(&["a"])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    for profile in [ada, alan] {
+        console.save(&profile, "a", b"save")?;
+    }
+    fs::remove_dir(console.saves_dir().join(".removed"))?;
+
+    assert!(console.library.delete_save(&ada, &id_of("a")).is_err());
+    assert_eq!(console.saves()?.len(), 2);
+    assert!(console.library.remove_profile(&alan)?);
+    console = console.reopen()?;
+    assert_eq!(
+        console.names()?,
+        [chosen("Ada")],
+        "the removal is completed"
+    );
+    assert_eq!(console.saves()?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn files_named_like_ids_are_neither_profiles_nor_saves() -> TestResult {
+    let mut console = Console::new(&["a", "b"])?;
+    let ada = console.profile("Ada")?;
+    console.save(&ada, "a", b"save")?;
+    let files = [
+        console.saves_dir().join(ProfileId::generate().to_string()),
+        console.save_dir(&ada, "b"),
+    ];
+    for file in &files {
+        fs::write(file, b"x")?;
+    }
+    console = console.reopen()?;
+    assert_eq!(console.names()?, [chosen("Ada")]);
+    assert_eq!(console.saves()?.len(), 1);
+    assert!(files.iter().all(|file| file.is_file()));
     Ok(())
 }
 
@@ -542,7 +609,7 @@ fn directories_that_are_not_saves_are_left_in_place() -> TestResult {
         fs::create_dir(dir)?;
         fs::write(dir.join("file"), b"x")?;
     }
-    console.reopen()?;
+    console = console.reopen()?;
     assert_eq!(console.saves()?.len(), 1);
     for dir in &unknown {
         assert!(dir.join("file").exists());
@@ -555,5 +622,96 @@ fn directories_that_are_not_saves_are_left_in_place() -> TestResult {
         (saves[0].title.as_deref(), saves[0].installed),
         (None, false)
     );
+    Ok(())
+}
+
+#[test]
+fn a_profile_outlives_damage_to_its_row() -> TestResult {
+    let mut console = Console::new(&["a"])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    for profile in [ada, alan] {
+        console.save(&profile, "a", b"save")?;
+    }
+    assert!(console.library.set_current_profile(&alan)?);
+    console = console.change_row(
+        "UPDATE profiles SET name = CAST(x'41ff61' AS TEXT), avatar = CAST(x'ff' AS TEXT)
+         WHERE id = ?1",
+        &ada,
+    )?;
+    let damaged = &console.library.profiles()?[0];
+    assert_eq!(damaged.id, ada);
+    assert_eq!(damaged.name, chosen("A\u{fffd}a"));
+    assert_eq!(damaged.avatar, "");
+
+    console = console.change_row(
+        "UPDATE profiles SET id = CAST(x'ff' AS TEXT) WHERE id = ?1",
+        &alan,
+    )?;
+    let ids: Vec<_> = console
+        .library
+        .profiles()?
+        .iter()
+        .map(|profile| profile.id)
+        .collect();
+    assert_eq!(ids, [ada, alan], "recovered from its save");
+    assert_eq!(console.current()?, Some(ada));
+    assert_eq!(console.saves()?.len(), 2);
+    Ok(())
+}
+
+/// Flips one bit of the record header of a profile, which turns a stored 0 into 1:
+/// SQLite tells them apart by their types, 8 and 9. Both flags of the profile are 0;
+/// `column` counts from the last.
+fn flip_flag(database: &Path, profile: &ProfileId, column: usize) -> TestResult {
+    // Without the freed copies of the records.
+    rusqlite::Connection::open(database)?.execute_batch("VACUUM")?;
+    let mut bytes = fs::read(database)?;
+    let id = profile.to_string();
+    let positions: Vec<_> = bytes
+        .windows(id.len())
+        .enumerate()
+        .filter(|(at, window)| *window == id.as_bytes() && bytes[..*at].ends_with(&[8, 8]))
+        .map(|(at, _)| at - 1 - column)
+        .collect();
+    let [flag] = positions[..] else {
+        return Err(format!("{} records", positions.len()).into());
+    };
+    bytes[flag] = 9;
+    Ok(fs::write(database, bytes)?)
+}
+
+#[test]
+fn a_flag_that_damage_sets_costs_no_profile() -> TestResult {
+    for (column, flag) in ["removed", "current"].iter().enumerate() {
+        let mut console = Console::new(&["a"])?;
+        let (ada, grace) = (console.profile("Ada")?, console.profile("Grace")?);
+        assert!(console.library.set_current_profile(&ada)?);
+        console.save(&grace, "a", b"save")?;
+        console
+            .library
+            .set_favourite(&grace, &id_of("a"), true)?
+            .ok_or("no such profile")?;
+        console = console.reopen_after(|database| flip_flag(database, &grace, column))?;
+        assert_eq!(console.names()?, [chosen("Ada"), chosen("Grace")], "{flag}");
+        assert_eq!(console.current()?, Some(ada), "{flag}");
+        assert!(console.is_favourite(&grace, "a")?, "{flag}");
+        assert_eq!(console.saves()?.len(), 1, "{flag}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_history_outlives_the_rows_of_its_profile_and_game() -> TestResult {
+    let mut console = Console::new(&["a"])?;
+    let ada = console.profile("Ada")?;
+    console.library.set_favourite(&ada, &id_of("a"), true)?;
+    console = console.reopen_after(|database| {
+        rusqlite::Connection::open(database)?
+            .execute_batch("DELETE FROM sources; DELETE FROM games; DELETE FROM profiles;")?;
+        Ok(())
+    })?;
+    assert_eq!(console.current()?, Some(ada));
+    console.import(&["a"])?;
+    assert!(console.is_favourite(&ada, "a")?);
     Ok(())
 }

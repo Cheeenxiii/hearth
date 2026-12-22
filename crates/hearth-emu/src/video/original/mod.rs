@@ -9,7 +9,6 @@
 
 mod cache;
 mod handheld;
-mod pass;
 mod settle;
 mod television;
 mod timing;
@@ -20,17 +19,16 @@ use anyhow::Context as _;
 
 pub use self::cache::Cache;
 use self::handheld::Lcd;
-pub use self::pass::Image;
-use self::pass::{Filter, Format, Pass, Target, Wrap};
 pub use self::settle::{Probe, Settled, settle};
 use self::television::Television;
+use super::pass::{Filter, Format, Image, Pass, Target, Wrap};
 use super::renderer::texel_function;
-use super::rendering::{Level, Rendering};
+use super::rendering::{self, Handheld, Level, Rendering};
 use crate::libretro::PixelFormat;
 
 /// What the passes of a chain are given.
 struct Scene<'a> {
-    /// The game's frame as colours.
+    /// The game's frame as colours, a row for each line of the screen.
     rgb: Image,
     /// Where the picture goes.
     picture: &'a Target,
@@ -44,7 +42,6 @@ enum Chain {
 }
 
 struct Targets {
-    frame: (u32, u32),
     rgb: Target,
     picture: Target,
 }
@@ -99,10 +96,30 @@ impl Original {
         Original::new(gl, format, Chain::Television(Box::new(television)))
     }
 
-    fn lcd(gl: &Rc<glow::Context>, format: PixelFormat) -> anyhow::Result<Original> {
+    fn lcd(
+        gl: &Rc<glow::Context>,
+        format: PixelFormat,
+        handheld: Handheld,
+    ) -> anyhow::Result<Original> {
         // SAFETY: the context is current on this thread.
-        let lcd = unsafe { Lcd::new(gl)? };
+        let lcd = unsafe { Lcd::new(gl, handheld)? };
         Original::new(gl, format, Chain::Lcd(Box::new(lcd)))
+    }
+
+    /// The game drew a frame, or kept the one it had for another.
+    pub fn frame_passed(&mut self) {
+        match &mut self.chain {
+            Chain::Lcd(lcd) => lcd.frame_passed(),
+            Chain::Television(_) => {}
+        }
+    }
+
+    /// The game is paused on its latest frame.
+    pub fn frame_stays(&mut self) {
+        match &mut self.chain {
+            Chain::Lcd(lcd) => lcd.frame_stays(),
+            Chain::Television(_) => {}
+        }
     }
 
     /// Draws the picture of `frame`, the core's texture, as the screen
@@ -117,19 +134,23 @@ impl Original {
         rendering: Rendering,
     ) -> anyhow::Result<Image> {
         let gl = &self.gl;
+        let lines = match self.chain {
+            Chain::Television(_) => rendering::scanlines(frame.size.1),
+            Chain::Lcd(_) => frame.size.1,
+        };
+        let size = (frame.size.0, lines);
         // SAFETY: the context is current on this thread, the objects are its
         // own, and the caller bound the vertex array.
         unsafe {
             if self
                 .targets
                 .as_ref()
-                .is_none_or(|t| t.frame != frame.size || t.picture.image.size != picture.size)
+                .is_none_or(|t| t.rgb.image.size != size || t.picture.image.size != picture.size)
             {
                 // The old targets go before the new are made.
                 self.targets = None;
                 self.targets = Some(Targets {
-                    frame: frame.size,
-                    rgb: Target::new(gl, frame.size, Format::Rgba8, Filter::Linear, Wrap::Clamp)?,
+                    rgb: Target::new(gl, size, Format::Rgba8, Filter::Linear, Wrap::Clamp)?,
                     picture: Target::new(
                         gl,
                         picture.size,
@@ -141,7 +162,7 @@ impl Original {
             }
             let targets = self.targets.as_ref().context("no targets")?;
             self.decode
-                .draw(&targets.rgb, frame.size, &[("frame", frame)], &[]);
+                .draw(&targets.rgb, size, &[("frame", frame)], &[]);
             let scene = Scene {
                 rgb: targets.rgb.image,
                 picture: &targets.picture,

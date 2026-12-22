@@ -12,6 +12,8 @@ const EXTENSIONS: &[(&str, SystemId, Layout)] = &[
     ("smc", SystemId::Snes, Layout::OneFile),
     ("md", SystemId::Md, Layout::OneFile),
     ("gen", SystemId::Md, Layout::OneFile),
+    ("gb", SystemId::Gb, Layout::OneFile),
+    ("gbc", SystemId::Gbc, Layout::OneFile),
     ("cue", SystemId::Ps1, Layout::Cue),
 ];
 

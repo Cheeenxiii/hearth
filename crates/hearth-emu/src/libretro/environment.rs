@@ -9,8 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 use std::str::FromStr;
 
+use super::controllers::Ports;
 use super::core::{c_str, set_rumble_state};
-use super::{Frontend, Geometry, PixelFormat, Timing, ffi};
+use super::{Frontend, Geometry, PixelFormat, TARGET_SAMPLE_RATE, Timing, ffi};
 
 /// A value for one of the core's options, in place of the core's default:
 /// `--option <key>=<value>`.
@@ -39,6 +40,8 @@ impl FromStr for OptionOverride {
 /// The host's side of the environment, alive as long as the core.
 pub struct Environment {
     pub pixel_format: PixelFormat,
+    /// What the core last declared with `SET_CONTROLLER_INFO`.
+    pub(super) ports: Ports,
     save_directory: CString,
     system_directory: CString,
     /// What the manifest sets: option key to value.
@@ -59,6 +62,7 @@ impl Environment {
     ) -> Environment {
         Environment {
             pixel_format: PixelFormat::Xrgb1555,
+            ports: Ports::default(),
             save_directory,
             system_directory,
             overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
@@ -160,6 +164,11 @@ impl Environment {
                 unsafe { write(data.cast::<c_uint>(), 1) };
                 true
             }
+            ffi::ENVIRONMENT_GET_TARGET_SAMPLE_RATE => {
+                // SAFETY: the command takes `unsigned *`.
+                unsafe { write(data.cast::<c_uint>(), TARGET_SAMPLE_RATE) };
+                true
+            }
             ffi::ENVIRONMENT_SET_GEOMETRY => {
                 // SAFETY: the command takes `const struct retro_game_geometry *`.
                 let Some(geometry) = (unsafe { read(data.cast::<ffi::GameGeometry>()) }) else {
@@ -181,11 +190,16 @@ impl Environment {
                 }
                 true
             }
+            ffi::ENVIRONMENT_SET_CONTROLLER_INFO => {
+                // SAFETY: the command takes an array of
+                // `retro_controller_info` ended by a null list.
+                self.ports = unsafe { ports(data.cast::<ffi::ControllerInfo>()) };
+                true
+            }
             // Accepted and not needed: the host maps controllers by
             // position, and keeps no performance or memory-map policy.
             ffi::ENVIRONMENT_SET_PERFORMANCE_LEVEL
             | ffi::ENVIRONMENT_SET_INPUT_DESCRIPTORS
-            | ffi::ENVIRONMENT_SET_CONTROLLER_INFO
             | ffi::ENVIRONMENT_SET_MEMORY_MAPS
             | ffi::ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY => true,
             // Version 0: cores declare their options with SET_VARIABLES.
@@ -282,6 +296,26 @@ impl Environment {
             None => false,
         }
     }
+}
+
+/// The devices of each port the core declares.
+///
+/// # Safety
+/// `list` is null or an array of `retro_controller_info` ended by one whose
+/// `types` is null; each `types` is an array of `num_types` descriptions.
+unsafe fn ports(mut list: *const ffi::ControllerInfo) -> Ports {
+    let mut ports = Vec::new();
+    // SAFETY: guaranteed by the caller; the array ends with a null list.
+    while let Some(port) = unsafe { list.as_ref() }.filter(|port| !port.types.is_null()) {
+        // SAFETY: guaranteed by the caller.
+        let types = unsafe { std::slice::from_raw_parts(port.types, port.num_types as usize) };
+        // Some cores count the null description that ends their array.
+        let devices = types.iter().filter(|device| !device.desc.is_null());
+        ports.push(devices.map(|device| device.id).collect());
+        // SAFETY: the entry is not the terminator, so the next one exists.
+        list = unsafe { list.add(1) };
+    }
+    Ports(ports)
 }
 
 /// The values of a legacy option, `"Description; default|other|..."`, the
@@ -442,6 +476,44 @@ mod tests {
         assert!("mode=".parse::<OptionOverride>().is_ok());
         assert!("mode".parse::<OptionOverride>().is_err());
         assert!("=b".parse::<OptionOverride>().is_err());
+    }
+
+    #[test]
+    fn the_controllers_of_each_port_are_those_the_core_declares() {
+        let description = |desc: Option<&CStr>, id| ffi::ControllerDescription {
+            desc: desc.map_or(std::ptr::null(), CStr::as_ptr),
+            id,
+        };
+        let first = [
+            description(Some(c"Pad"), 1),
+            description(Some(c"Sticks"), 261),
+            description(None, 0),
+        ];
+        let second = [description(Some(c"Pad"), 1)];
+        let info = |types: &[ffi::ControllerDescription]| ffi::ControllerInfo {
+            types: types.as_ptr(),
+            num_types: types.len() as c_uint,
+        };
+        let end = ffi::ControllerInfo {
+            types: std::ptr::null(),
+            num_types: 0,
+        };
+        let mut list = [info(&first), info(&second), end];
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        // SAFETY: the command takes an array of `retro_controller_info` ended
+        // by a null list.
+        let answered = unsafe {
+            environment.handle(
+                ffi::ENVIRONMENT_SET_CONTROLLER_INFO,
+                list.as_mut_ptr().cast(),
+                None,
+            )
+        };
+        assert!(answered);
+        assert_eq!(
+            environment.ports.0,
+            [HashSet::from([1, 261]), HashSet::from([1])]
+        );
     }
 
     #[test]

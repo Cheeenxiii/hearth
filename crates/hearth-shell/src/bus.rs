@@ -14,8 +14,13 @@ pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// Between two attempts to follow a service.
 pub(crate) const RECONNECT_AFTER: Duration = Duration::from_secs(1);
 
+/// A connection whose calls wait at most [`CALL_TIMEOUT`] for their answer.
+pub(crate) async fn system() -> zbus::Result<Connection> {
+    system_waiting(CALL_TIMEOUT).await
+}
+
 /// A connection whose calls wait at most `method_timeout` for their answer.
-pub(crate) async fn system(method_timeout: Duration) -> zbus::Result<Connection> {
+pub(crate) async fn system_waiting(method_timeout: Duration) -> zbus::Result<Connection> {
     within(
         CALL_TIMEOUT,
         Builder::system().method_timeout(method_timeout).build(),

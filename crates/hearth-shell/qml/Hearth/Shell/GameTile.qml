@@ -20,6 +20,8 @@ Rectangle {
     property bool paused: false
     property bool spinner: false
     property bool showsTitle: true
+    // Width over height of the cover; 1 without one.
+    readonly property real coverRatio: art.status === Image.Ready ? art.implicitWidth / Math.max(1, art.implicitHeight) : 1
     property int titleStyle: UiText.Heading
 
     radius: metrics.radiusLarge
@@ -34,9 +36,8 @@ Rectangle {
         mipmap: true
     }
 
-    // The cover fills the tile's rounded rectangle. A fill item is stretched
-    // over the shape; the transform scales it back to its aspect ratio,
-    // enlarged to cover the tile, and centres it.
+    // The cover fills the tile's rounded rectangle. A fill item is drawn at its
+    // own size; the transform scales it to cover the tile, and centres it.
     Shape {
         anchors.fill: parent
         visible: art.status === Image.Ready
@@ -44,12 +45,10 @@ Rectangle {
 
         ShapePath {
             readonly property real fill: Math.max(root.width / Math.max(1, art.implicitWidth), root.height / Math.max(1, art.implicitHeight))
-            readonly property real scaleX: art.implicitWidth * fill / Math.max(1, root.width)
-            readonly property real scaleY: art.implicitHeight * fill / Math.max(1, root.height)
 
             strokeWidth: -1
             fillItem: art
-            fillTransform: PlanarTransform.fromAffineMatrix(scaleX, 0, 0, scaleY, root.width * (1 - scaleX) / 2, root.height * (1 - scaleY) / 2)
+            fillTransform: PlanarTransform.fromAffineMatrix(fill, 0, 0, fill, (root.width - art.implicitWidth * fill) / 2, (root.height - art.implicitHeight * fill) / 2)
 
             PathRectangle {
                 width: root.width

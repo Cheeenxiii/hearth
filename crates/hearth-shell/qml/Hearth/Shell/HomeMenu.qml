@@ -20,7 +20,6 @@ Item {
     readonly property bool takesFocus: shell.screen === Shell.HomeMenu && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
-    readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
 
     signal dismissed
 
@@ -52,14 +51,18 @@ Item {
         case Shell.Resume:
             return qsTr("Resume");
         case Shell.ReturnHome:
+            //: The console's first screen.
             return qsTr("Home");
         case Shell.CloseGame:
             return qsTr("Close game");
         case Shell.ScreenRow:
+            //: Which screens are on.
             return qsTr("Screen");
         case Shell.SleepEntry:
+            //: Puts the console to sleep.
             return qsTr("Sleep");
         case Shell.PowerEntry:
+            //: Opens the menu to restart or power off.
             return qsTr("Power");
         default:
             return "";
@@ -93,6 +96,7 @@ Item {
     function hints() {
         const adjust = {
             button: HintBar.LeftRight,
+            //: What left and right do on the volume.
             label: qsTr("Adjust")
         };
         const adjusts = isLevel(focusedEntry) && level(focusedEntry) >= 0;
@@ -100,6 +104,7 @@ Item {
             return adjusts ? [adjust] : [];
         const close = {
             button: HintBar.Back,
+            //: What a button does: closes the menu.
             label: qsTr("Close")
         };
         if (adjusts || focusedEntry === Shell.ScreenRow)
@@ -268,58 +273,18 @@ Item {
                 }
             }
 
-            Row {
+            PanelGameHeader {
                 visible: root.game >= 0
-                spacing: metrics.space4
-
-                GameTile {
-                    width: metrics.panelArt
-                    height: metrics.panelArt
-                    metrics: metrics
-                    name: root.gameName
-                    hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-                    cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
-                    showsTitle: false
-                }
-
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: header.width - metrics.panelArt - parent.spacing
-
-                    Item {
-                        width: parent.width
-                        height: title.lineCount * metrics.headingLine
-
-                        UiText {
-                            id: title
-
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width
-                            metrics: metrics
-                            textStyle: UiText.Heading
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                            text: root.gameName
-                        }
-                    }
-
-                    UiText {
-                        height: metrics.captionLine
-                        metrics: metrics
-                        textStyle: UiText.Caption
-                        color: Tokens.textSecondary
-                        text: qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds))
-                    }
-
-                    UiText {
-                        height: metrics.captionLine
-                        metrics: metrics
-                        textStyle: UiText.Caption
-                        color: Tokens.textSecondary
-                        text: qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))
-                    }
-                }
+                width: parent.width
+                shell: root.shell
+                metrics: metrics
+                game: root.game
+                captions: [
+                    //: %1 is the total time a game has been played, such as "12 h 40 min".
+                    qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds)),
+                    //: %1 is how long a game has been played since it started, such as "47 min".
+                    qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))
+                ]
             }
         }
 
@@ -330,7 +295,7 @@ Item {
             anchors.leftMargin: metrics.panelPaddingX
             anchors.bottom: parent.bottom
             anchors.bottomMargin: metrics.marginBottom
-            height: metrics.labelLine
+            height: metrics.glyphSize
 
             DisplayModeIcon {
                 anchors.verticalCenter: parent.verticalCenter

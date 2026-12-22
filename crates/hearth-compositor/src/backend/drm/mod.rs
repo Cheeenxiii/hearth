@@ -4,9 +4,9 @@
 //! The seat is taken through libseat (logind), so the compositor runs
 //! unprivileged in the user's session. Every display enabled at startup is
 //! configured, panel orientation included, before `Drm::new` returns,
-//! which is before the Wayland socket exists. Keyboards are read through
-//! libinput; pointers and touch screens are ignored, since Hearth never
-//! shows a cursor. System keys (volume, mute, brightness, power) and Super
+//! which is before the Wayland socket exists. Keyboards and touch screens are
+//! read through libinput; pointers are ignored, since Hearth never shows a
+//! cursor. System keys (volume, mute, brightness, power) and Super
 //! are taken from the keyboard stream and sent to the shell.
 
 mod connector;
@@ -20,35 +20,39 @@ use std::time::Instant;
 use anyhow::Context;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::drm::compositor::FrameFlags;
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
-use smithay::backend::input::{Event, InputEvent, KeyState, KeyboardKeyEvent};
+use smithay::backend::input::{
+    AbsolutePositionEvent, Event, InputEvent, KeyState, KeyboardKeyEvent, TouchSlot,
+};
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
-use smithay::backend::renderer::{Color32F, ImportDma};
-use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::backend::session::libseat::LibSeatSession;
-use smithay::backend::session::{Event as SessionEvent, Session};
-use smithay::backend::udev::{self, UdevBackend, UdevEvent};
-use smithay::input::keyboard::FilterResult;
-use smithay::output::{Mode, Output, PhysicalProperties, Scale};
-use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags, connector as kms, crtc};
-use smithay::reexports::input::Libinput;
-use smithay::reexports::rustix::fs::OFlags;
-use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{DeviceFd, Logical, Point, SERIAL_COUNTER};
-use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::renderer::element::utils::select_dmabuf_feedback;
 use smithay::backend::renderer::element::{
     RenderElementStates, default_primary_scanout_output_compare,
 };
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::{Color32F, ImportDma};
+use smithay::backend::session::libseat::LibSeatSession;
+use smithay::backend::session::{Event as SessionEvent, Session};
+use smithay::backend::udev::{self, UdevBackend, UdevEvent};
 use smithay::desktop::utils::{
     surface_primary_scanout_output, update_surface_primary_scanout_output,
 };
-use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
+use smithay::input::keyboard::FilterResult;
+use smithay::output::{Mode, Output, PhysicalProperties, Scale};
+use smithay::reexports::calloop::RegistrationToken;
+use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags};
+use smithay::reexports::drm::control::{connector as kms, crtc};
+use smithay::reexports::input::event::touch::TouchEventSlot;
+use smithay::reexports::input::{DeviceCapability, Libinput};
+use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server as linux_dmabuf;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{DeviceFd, Logical, Point, Raw, SERIAL_COUNTER};
 use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal};
 
 use crate::backend::{Backend, RenderOutcome};
@@ -194,6 +198,9 @@ impl Drm {
             .map_err(|e| e.error)?;
         loop_handle
             .insert_source(session_notifier, |event, _, state| {
+                if matches!(event, SessionEvent::PauseSession) {
+                    state.cancel_touches();
+                }
                 let State { hearth, backend } = state;
                 if let Backend::Drm(drm) = backend {
                     drm.session_event(hearth, event);
@@ -202,9 +209,7 @@ impl Drm {
             .map_err(|e| e.error)?;
         loop_handle
             .insert_source(LibinputInputBackend::new(libinput), |event, _, state| {
-                if let InputEvent::Keyboard { event } = event {
-                    keyboard_key(state, &event);
-                }
+                input_event(state, event);
             })
             .map_err(|e| e.error)?;
 
@@ -342,7 +347,7 @@ impl Drm {
             SessionEvent::ActivateSession => {
                 tracing::info!("session resumed");
                 if self.libinput.resume().is_err() {
-                    tracing::error!("libinput cannot resume: keyboards stay unavailable");
+                    tracing::error!("libinput cannot resume: input devices stay unavailable");
                 }
                 let Some(gpu) = &mut self.gpu else {
                     return;
@@ -585,7 +590,11 @@ impl Gpu {
             .build()
             .context("cannot describe the render formats")?;
         let scanout = builder
-            .add_preference_tranche(scanout_device, Some(TrancheFlags::Scanout), plane_formats)
+            .add_preference_tranche(
+                scanout_device,
+                Some(linux_dmabuf::zwp_linux_dmabuf_feedback_v1::TrancheFlags::Scanout),
+                plane_formats,
+            )
             .build()
             .context("cannot describe the scan-out formats")?;
         Ok(SurfaceFeedback { render, scanout })
@@ -764,7 +773,7 @@ fn send_feedback(
     states: &RenderElementStates,
     feedback: &SurfaceFeedback,
 ) {
-    for window in hearth.visible_windows(layers) {
+    for window in hearth.visible_toplevels(layers).map(|t| &t.window) {
         window.with_surfaces(|surface, data| {
             update_surface_primary_scanout_output(
                 surface,
@@ -778,6 +787,45 @@ fn send_feedback(
             select_dmabuf_feedback(surface, states, &feedback.render, &feedback.scanout)
         });
     }
+}
+
+fn input_event(state: &mut State, event: InputEvent<LibinputInputBackend>) {
+    match event {
+        InputEvent::DeviceAdded { device } => {
+            if device.has_capability(DeviceCapability::Touch) {
+                state.touch_screen_added(device.sysname(), device.output_name());
+            }
+        }
+        InputEvent::DeviceRemoved { device } => state.touch_screen_removed(device.sysname()),
+        InputEvent::Keyboard { event } => keyboard_key(state, &event),
+        InputEvent::TouchDown { event } => {
+            let device = Event::device(&event);
+            let point = panel_point(&event);
+            let time_ms = Event::time_msec(&event);
+            state.touch_down(device.sysname(), seat_slot(&event), point, time_ms);
+        }
+        InputEvent::TouchMotion { event } => {
+            let time_ms = Event::time_msec(&event);
+            state.touch_motion(seat_slot(&event), panel_point(&event), time_ms);
+        }
+        InputEvent::TouchUp { event } => {
+            state.touch_up(seat_slot(&event), Event::time_msec(&event));
+        }
+        InputEvent::TouchCancel { event } => state.touch_cancel(seat_slot(&event)),
+        InputEvent::TouchFrame { .. } => state.touch_frame(),
+        _ => {}
+    }
+}
+
+/// The slot of a finger among those of every touch screen; the slot smithay
+/// gives is only unique on one of them.
+fn seat_slot(event: &impl TouchEventSlot) -> TouchSlot {
+    Some(event.seat_slot()).into()
+}
+
+/// Where a touch is, from 0 to 1 across the touch screen.
+fn panel_point(event: &impl AbsolutePositionEvent<LibinputInputBackend>) -> Point<f64, Raw> {
+    Point::from((event.x_transformed(1), event.y_transformed(1)))
 }
 
 /// Super goes to the shell as Guide and system keys go to the shell; other

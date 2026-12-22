@@ -1,0 +1,57 @@
+name: Set up the workspace
+description: Installs the libraries, Qt and the toolchain that the crates build with on an Ubuntu runner.
+
+inputs:
+  packages:
+    description: Packages to install besides the workspace's own
+    default: ""
+  qt:
+    description: Whether to install Qt, for the crates that show the shell
+    default: "true"
+  cache-key:
+    description: Tells apart the caches of a job's matrix entries that build different crates
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install system libraries
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        sudo apt-get update
+        sudo apt-get install --no-install-recommends -y \
+          pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
+          libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
+          libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev \
+          libegl-mesa0 libgl1-mesa-dri \
+          pipewire pipewire-bin wireplumber dbus dbus-daemon $PACKAGES
+
+    # Qt 6.8 LTS for hearth-shell (ADR 0010). The Linux desktop base
+    # package carries QtWaylandClient, its private headers and
+    # qtwaylandscanner.
+    - name: Install Qt
+      if: ${{ inputs.qt == 'true' }}
+      uses: jurplel/install-qt-action@v4
+      with:
+        version: "6.8.3"
+        host: linux
+        target: desktop
+        arch: linux_gcc_64
+        cache: true
+
+    - name: Point the build at Qt
+      if: ${{ inputs.qt == 'true' }}
+      shell: bash
+      run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
+
+    - name: Install the toolchain pinned in rust-toolchain.toml
+      uses: ./.github/actions/toolchain
+
+    # Saved on main only, where every branch finds it: those of the branches
+    # would evict it.
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ inputs.cache-key }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}

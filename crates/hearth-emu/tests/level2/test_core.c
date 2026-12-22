@@ -4,7 +4,7 @@
  * cartridge memory over several frames, so captures and recordings tell
  * exactly what the host did with it.
  *
- * Picture, 240x160 RGB565 (240x320 when the game's content ends with
+ * Picture, 240x160 RGB565 (240x280 when the game's content ends with
  * TALL_SUFFIX, so that its lines are less than three screen pixels tall on
  * the 1280x800 output): four quadrants (red top-left, green top-right,
  * blue bottom-left, white bottom-right); a 16x16 marker at (8, 8), green
@@ -13,7 +13,12 @@
  * count in binary, least significant bit first, white for 1; and a 16x16
  * marker at (28, 8), yellow when the frontend answered the request for the
  * rumble interface and refused to vibrate a controller that is not there,
- * else black.
+ * else black. A pointer that presses draws a 16x16 magenta square around the
+ * pixel it points at, for as long as it presses.
+ *
+ * When the content ends with DOUBLED_SUFFIX, the core changes its video mode
+ * at frame DOUBLED_FRAME, as Super NES games do in play: each pixel is sent
+ * twice in both directions, and the top-right quadrant turns blue.
  *
  * Save: SAVE_SIZE bytes. The body, all but the last STAMP_SIZE bytes, is
  * written as save_byte(i) from frame SAVE_FRAME on, one quarter per frame.
@@ -23,7 +28,8 @@
  * tells which frame it was taken after.
  *
  * At frame SAVE_FRAME the core also writes CORE_FILE in the save directory
- * the frontend gives it, as cores that keep their own files do.
+ * the frontend gives it, as cores that keep their own files do, and
+ * UNLOAD_FILE, with the same bytes, as it unloads the game.
  */
 
 #include <math.h>
@@ -37,14 +43,22 @@
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
 #define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
+#define RETRO_ENVIRONMENT_SET_CONTROLLER_INFO 35
+#define RETRO_ENVIRONMENT_SET_GEOMETRY 37
 #define RETRO_PIXEL_FORMAT_RGB565 2
 #define RETRO_MEMORY_SAVE_RAM 0
 #define RETRO_RUMBLE_STRONG 0
+#define RETRO_DEVICE_POINTER 6
+#define RETRO_DEVICE_ID_POINTER_X 0
+#define RETRO_DEVICE_ID_POINTER_Y 1
+#define RETRO_DEVICE_ID_POINTER_PRESSED 2
 
 #define WIDTH 240
 #define HEIGHT 160
-#define TALL_HEIGHT 320
+#define TALL_HEIGHT 280
 #define TALL_SUFFIX "TALL"
+#define DOUBLED_SUFFIX "DOUBLED"
+#define DOUBLED_FRAME 120
 #define FPS 60.0
 #define SAMPLE_RATE 32768.0
 #define TONE_HZ 1000.0
@@ -53,9 +67,11 @@
 #define BODY_SIZE (SAVE_SIZE - STAMP_SIZE)
 #define SAVE_FRAME 120
 #define CORE_FILE "core.sav"
+#define UNLOAD_FILE "unload.sav"
 #define COUNTER_BITS 24
 #define CELL_WIDTH 10
 #define CELL_HEIGHT 8
+#define POINTER_SIZE 16
 
 struct retro_system_info {
     const char *library_name;
@@ -86,6 +102,16 @@ struct retro_game_info {
     const char *meta;
 };
 
+struct retro_controller_description {
+    const char *desc;
+    unsigned id;
+};
+
+struct retro_controller_info {
+    const struct retro_controller_description *types;
+    unsigned num_types;
+};
+
 struct retro_rumble_interface {
     bool (*set_rumble_state)(unsigned port, unsigned effect, uint16_t strength);
 };
@@ -103,9 +129,12 @@ static retro_environment_t environment;
 static retro_video_refresh_t video_refresh;
 static retro_audio_sample_batch_t audio_batch;
 static retro_input_poll_t input_poll;
+static retro_input_state_t input_state;
 
 static uint16_t picture[WIDTH * TALL_HEIGHT];
+static uint16_t doubled_picture[2 * WIDTH * 2 * HEIGHT];
 static unsigned height = HEIGHT;
+static bool doubles;
 static uint8_t save[SAVE_SIZE];
 static int16_t audio[2 * 1024];
 static uint32_t frames;
@@ -115,6 +144,7 @@ static bool loaded_save;
 static struct retro_rumble_interface rumble;
 static bool rumble_refused;
 static char core_file[4096];
+static char unload_file[4096];
 
 static uint8_t save_byte(size_t i) { return (uint8_t)(i * 7 + 1); }
 
@@ -126,6 +156,15 @@ static bool save_complete(void)
     return true;
 }
 
+static void write_body(const char *path)
+{
+    FILE *file = fopen(path, "wb");
+    if (file) {
+        fwrite(save, 1, BODY_SIZE, file);
+        fclose(file);
+    }
+}
+
 static void fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t color)
 {
     for (unsigned row = y; row < y + h; row++)
@@ -133,13 +172,59 @@ static void fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t color)
             picture[row * WIDTH + col] = color;
 }
 
-void retro_set_environment(retro_environment_t cb) { environment = cb; }
+static bool ends_with(const struct retro_game_info *game, const char *suffix)
+{
+    size_t length = strlen(suffix);
+    return game->size >= length &&
+           memcmp((const char *)game->data + game->size - length, suffix, length) == 0;
+}
+
+static struct retro_game_geometry geometry(unsigned scale)
+{
+    return (struct retro_game_geometry){
+        .base_width = scale * WIDTH,
+        .base_height = scale * height,
+        .max_width = doubles ? 2 * WIDTH : WIDTH,
+        .max_height = doubles ? 2 * HEIGHT : TALL_HEIGHT,
+        .aspect_ratio = 1.5f,
+    };
+}
+
+static bool is_doubled(void) { return doubles && frames >= DOUBLED_FRAME; }
+
+static void send_picture(void)
+{
+    if (!is_doubled()) {
+        video_refresh(picture, WIDTH, height, WIDTH * sizeof(uint16_t));
+        return;
+    }
+    if (frames == DOUBLED_FRAME) {
+        struct retro_game_geometry doubled = geometry(2);
+        environment(RETRO_ENVIRONMENT_SET_GEOMETRY, &doubled);
+    }
+    for (unsigned y = 0; y < 2 * HEIGHT; y++)
+        for (unsigned x = 0; x < 2 * WIDTH; x++)
+            doubled_picture[y * 2 * WIDTH + x] = picture[y / 2 * WIDTH + x / 2];
+    video_refresh(doubled_picture, 2 * WIDTH, 2 * HEIGHT, 2 * WIDTH * sizeof(uint16_t));
+}
+
+void retro_set_environment(retro_environment_t cb)
+{
+    static const struct retro_controller_description port_1[] = {{"Controller", 1}};
+    static const struct retro_controller_description port_2[] = {{"Controller", 1}, {"Multitap", 513}};
+    static const struct retro_controller_info ports[] = {{port_1, 1}, {port_2, 2}, {NULL, 0}};
+    environment = cb;
+    environment(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void *)ports);
+}
 void retro_set_video_refresh(retro_video_refresh_t cb) { video_refresh = cb; }
 void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch = cb; }
 void retro_set_input_poll(retro_input_poll_t cb) { input_poll = cb; }
-void retro_set_input_state(retro_input_state_t cb) { (void)cb; }
-void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
+void retro_set_input_state(retro_input_state_t cb) { input_state = cb; }
+void retro_set_controller_port_device(unsigned port, unsigned device)
+{
+    fprintf(stderr, "port %u has device %u\n", port + 1, device);
+}
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 void retro_init(void) {}
@@ -155,7 +240,7 @@ void retro_get_system_info(struct retro_system_info *info)
 
 void retro_get_system_av_info(struct retro_system_av_info *info)
 {
-    info->geometry = (struct retro_game_geometry){WIDTH, height, WIDTH, TALL_HEIGHT, 1.5f};
+    info->geometry = geometry(1);
     info->timing = (struct retro_system_timing){FPS, SAMPLE_RATE};
 }
 
@@ -167,10 +252,9 @@ bool retro_load_game(const struct retro_game_info *game)
         memcmp(game->data, magic, sizeof(magic) - 1) != 0)
         return false;
     const char *save_directory = NULL;
-    size_t suffix = sizeof(TALL_SUFFIX) - 1;
-    if (game->size >= suffix && memcmp((const char *)game->data + game->size - suffix,
-                                       TALL_SUFFIX, suffix) == 0)
+    if (ends_with(game, TALL_SUFFIX))
         height = TALL_HEIGHT;
+    doubles = ends_with(game, DOUBLED_SUFFIX);
     if (!environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
         return false;
     if (!environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_directory) || !save_directory)
@@ -178,14 +262,37 @@ bool retro_load_game(const struct retro_game_info *game)
     if (!environment(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble))
         rumble.set_rumble_state = NULL;
     snprintf(core_file, sizeof(core_file), "%s/%s", save_directory, CORE_FILE);
-    fill(0, 0, WIDTH / 2, height / 2, 0xF800);
-    fill(WIDTH / 2, 0, WIDTH / 2, height / 2, 0x07E0);
-    fill(0, height / 2, WIDTH / 2, height / 2, 0x001F);
-    fill(WIDTH / 2, height / 2, WIDTH / 2, height / 2, 0xFFFF);
+    snprintf(unload_file, sizeof(unload_file), "%s/%s", save_directory, UNLOAD_FILE);
     return true;
 }
 
-void retro_unload_game(void) {}
+static void draw_quadrants(void)
+{
+    fill(0, 0, WIDTH / 2, height / 2, 0xF800);
+    fill(WIDTH / 2, 0, WIDTH / 2, height / 2, is_doubled() ? 0x001F : 0x07E0);
+    fill(0, height / 2, WIDTH / 2, height / 2, 0x001F);
+    fill(WIDTH / 2, height / 2, WIDTH / 2, height / 2, 0xFFFF);
+}
+
+/* The first pixel, along an axis of `length` pixels, of the square around the
+ * one a pointer coordinate, from -0x7fff to 0x7fff, is on; the square is kept
+ * within the picture. */
+static unsigned pointed(unsigned id, unsigned length)
+{
+    int position = input_state(0, RETRO_DEVICE_POINTER, 0, id) + 0x7fff;
+    unsigned pixel = (unsigned)position * length / 0xfffe;
+    unsigned half = POINTER_SIZE / 2;
+    return pixel < half ? 0 : pixel > length - half ? length - POINTER_SIZE : pixel - half;
+}
+
+static void draw_pointer(void)
+{
+    if (input_state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED))
+        fill(pointed(RETRO_DEVICE_ID_POINTER_X, WIDTH),
+             pointed(RETRO_DEVICE_ID_POINTER_Y, height), POINTER_SIZE, POINTER_SIZE, 0xF81F);
+}
+
+void retro_unload_game(void) { write_body(unload_file); }
 
 void retro_run(void)
 {
@@ -195,6 +302,8 @@ void retro_run(void)
         rumble_refused = rumble.set_rumble_state &&
                          !rumble.set_rumble_state(0, RETRO_RUMBLE_STRONG, 0xFFFF);
     }
+    draw_quadrants();
+    draw_pointer();
     fill(8, 8, 16, 16, loaded_save ? 0x07E0 : 0x0000);
     fill(28, 8, 16, 16, rumble_refused ? 0xFFE0 : 0x0000);
 
@@ -206,18 +315,13 @@ void retro_run(void)
     if (frames >= SAVE_FRAME)
         for (size_t i = 0; i < STAMP_SIZE; i++)
             save[BODY_SIZE + i] = (uint8_t)(frames >> (8 * i));
-    if (frames == SAVE_FRAME) {
-        FILE *file = fopen(core_file, "wb");
-        if (file) {
-            fwrite(save, 1, BODY_SIZE, file);
-            fclose(file);
-        }
-    }
+    if (frames == SAVE_FRAME)
+        write_body(core_file);
 
     for (unsigned bit = 0; bit < COUNTER_BITS; bit++)
         fill(bit * CELL_WIDTH, height - CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT,
              (frames >> bit) & 1 ? 0xFFFF : 0x0000);
-    video_refresh(picture, WIDTH, height, WIDTH * sizeof(uint16_t));
+    send_picture();
 
     samples_owed += SAMPLE_RATE / FPS;
     size_t count = (size_t)samples_owed;

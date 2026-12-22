@@ -1,4 +1,4 @@
-#include "hearth-shell/cpp/wall_clock.h"
+#include "hearth-shell/wall_clock.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QLocale>
@@ -71,22 +71,8 @@ struct WallClock::Formats
 
 WallClock::WallClock(QObject *parent)
     : QObject(parent)
-    , m_formats(std::make_unique<Formats>())
 {
-    UErrorCode status = U_ZERO_ERROR;
-    const QByteArray tag = QLocale().bcp47Name().toLatin1();
-    const icu::Locale locale = icu::Locale::forLanguageTag(tag.constData(), status);
-    std::unique_ptr<icu::DateTimePatternGenerator> generator(
-        icu::DateTimePatternGenerator::createInstance(locale, status));
-    if (U_FAILURE(status)) {
-        qCCritical(lcClock) << "no date patterns for" << tag << u_errorName(status);
-    } else {
-        m_formats->time = formatFor(*generator, locale, timeSkeleton);
-        m_formats->date = formatFor(*generator, locale, dateSkeleton);
-        m_formats->weekday = formatFor(*generator, locale, weekdaySkeleton);
-        m_formats->dayMonth = formatFor(*generator, locale, dayMonthSkeleton);
-        m_formats->dayMonthYear = formatFor(*generator, locale, dayMonthYearSkeleton);
-    }
+    loadFormats();
 
     m_timer = timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC | TFD_NONBLOCK);
     if (m_timer < 0) {
@@ -106,6 +92,31 @@ WallClock::~WallClock()
     }
 }
 
+void WallClock::followLocale()
+{
+    loadFormats();
+    read();
+}
+
+void WallClock::loadFormats()
+{
+    m_formats = std::make_unique<Formats>();
+    UErrorCode status = U_ZERO_ERROR;
+    const QByteArray tag = QLocale().bcp47Name().toLatin1();
+    const icu::Locale locale = icu::Locale::forLanguageTag(tag.constData(), status);
+    std::unique_ptr<icu::DateTimePatternGenerator> generator(
+        icu::DateTimePatternGenerator::createInstance(locale, status));
+    if (U_FAILURE(status)) {
+        qCCritical(lcClock) << "no date patterns for" << tag << u_errorName(status);
+    } else {
+        m_formats->time = formatFor(*generator, locale, timeSkeleton);
+        m_formats->date = formatFor(*generator, locale, dateSkeleton);
+        m_formats->weekday = formatFor(*generator, locale, weekdaySkeleton);
+        m_formats->dayMonth = formatFor(*generator, locale, dayMonthSkeleton);
+        m_formats->dayMonthYear = formatFor(*generator, locale, dayMonthYearSkeleton);
+    }
+}
+
 QString WallClock::day(qint64 moment, qint64 today) const
 {
     const QDate date = QDateTime::fromMSecsSinceEpoch(moment).date();
@@ -122,6 +133,11 @@ QString WallClock::day(qint64 moment, qint64 today) const
     }
     const bool thisYear = date.year() == QDate::fromJulianDay(today).year();
     return formatted((thisYear ? m_formats->dayMonth : m_formats->dayMonthYear).get(), at);
+}
+
+QString WallClock::timeOf(qint64 moment) const
+{
+    return formatted(m_formats->time.get(), static_cast<UDate>(moment));
 }
 
 void WallClock::read()

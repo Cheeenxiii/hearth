@@ -1,6 +1,6 @@
 # 0021: Game visuals: the package's cover, then an image beside the game, then the key-colour tile
 
-Status: accepted (2026-12-21)
+Status: accepted (2026-12-21), amended (2026-12-22)
 
 ## Context
 A game shows its cover in the library, on home and in game options ([experience.md](../design/experience.md#home), [content.md](../design/content.md#game-options)). The owner of the project asked for covers during the import too, in its Choose step, before anything is copied ([content.md](../design/content.md#import)). Hearth ships no art ([assets.md](../design/assets.md)), so every cover comes from the player. [ADR 0018](0018-game-library.md) made `.hearth` packages the only way to bring one, which leaves most games, raw files and ZIP archives that players already own, without a cover unless the player builds a package on a computer.
@@ -36,3 +36,6 @@ Players who keep covers keep them beside their games: frontends on other systems
 
 ## What would change it
 A licence-compatible source of box art keyed by hash; an online cover source (its own record, under [ADR 0020](0020-offline-first-and-player-engines.md)); a system whose game files carry an icon (M4); a decoder in the shell that reads WebP everywhere Hearth runs.
+
+## Amended (2026-12-22)
+The size and side limits do not bound the decode of a JPEG: each scan costs the decoder a pass over the whole image and can take a few bytes, so 8 MiB can hold minutes of work. A JPEG with more than 100 start-of-scan markers is therefore refused like any cover that fails its checks; encoders write about ten scans. The markers are counted over the whole file, whatever their place, so that no decoder can find more scans than the check did.

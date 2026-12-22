@@ -1,5 +1,5 @@
-//! The unlit LCD of a Game Boy Advance: its colours, the slow response of its
-//! pixels and, when the picture is large enough, the gaps between them.
+//! The unlit LCD of a handheld: its colours, the slow response of its pixels
+//! and, when the picture is large enough, the gaps between them.
 #![allow(unsafe_code)]
 
 use std::rc::Rc;
@@ -7,8 +7,8 @@ use std::rc::Rc;
 use anyhow::Context as _;
 
 use super::Scene;
-use super::pass::{Filter, Format, Pass, Target, Value, Wrap};
-use crate::video::rendering::Lcd as Look;
+use crate::video::pass::{Filter, Format, Pass, Target, Value, Wrap};
+use crate::video::rendering::{Handheld, Lcd as Look};
 
 /// The frames kept: the current one and the three before it, which hold
 /// nearly all of the response of the pixels.
@@ -20,6 +20,9 @@ struct Targets {
     frames: [Target; FRAMES],
     /// Where the current frame is in `frames`.
     current: usize,
+    /// Frames of the game that passed since `frames` was last drawn into, up
+    /// to [`FRAMES`].
+    passed: usize,
     response: Target,
 }
 
@@ -34,24 +37,48 @@ pub struct Lcd {
 impl Lcd {
     /// # Safety
     /// The context is current.
-    pub unsafe fn new(gl: &Rc<glow::Context>) -> anyhow::Result<Lcd> {
+    pub unsafe fn new(gl: &Rc<glow::Context>, handheld: Handheld) -> anyhow::Result<Lcd> {
+        let (colors, grid) = match handheld {
+            // SameBoy corrects the colours itself, and its greys for the
+            // games of the Game Boy need no correction.
+            Handheld::GameBoyColor => (
+                include_str!("../../../shaders/handheld/copy.frag"),
+                include_str!("../../../shaders/handheld/authentic-gbc.frag"),
+            ),
+            Handheld::GameBoyAdvance => (
+                include_str!("../../../shaders/handheld/gba-color.frag"),
+                include_str!("../../../shaders/handheld/lcd3x.frag"),
+            ),
+        };
         // SAFETY: guaranteed by the caller.
         unsafe {
             Ok(Lcd {
                 gl: Rc::clone(gl),
-                colors: Pass::new(
-                    gl,
-                    &[include_str!("../../../shaders/handheld/gba-color.frag")],
-                )?,
+                colors: Pass::new(gl, &[colors])?,
                 response: Pass::new(
                     gl,
                     &[include_str!(
                         "../../../shaders/motionblur/response-time.frag"
                     )],
                 )?,
-                grid: Pass::new(gl, &[include_str!("../../../shaders/handheld/lcd3x.frag")])?,
+                grid: Pass::new(gl, &[grid])?,
                 targets: None,
             })
+        }
+    }
+
+    /// The pixels move on by one frame of the game.
+    pub fn frame_passed(&mut self) {
+        if let Some(targets) = &mut self.targets {
+            targets.passed = (targets.passed + 1).min(FRAMES);
+        }
+    }
+
+    /// The pixels take the colours of the latest frame, as after a while
+    /// without another.
+    pub fn frame_stays(&mut self) {
+        if let Some(targets) = &mut self.targets {
+            targets.passed = FRAMES;
         }
     }
 
@@ -71,6 +98,7 @@ impl Lcd {
                     size,
                     frames: [new()?, new()?, new()?, new()?],
                     current: 0,
+                    passed: 0,
                     response: new()?,
                 };
                 // The pixels start out as they are, not black.
@@ -80,15 +108,15 @@ impl Lcd {
                 self.targets = Some(targets);
             }
             let targets = self.targets.as_mut().context("no targets")?;
-            // Every present moves the pixels on, a repeated frame included:
-            // a paused picture settles as an LCD's does.
-            targets.current = (targets.current + 1) % FRAMES;
-            self.colors.draw(
-                &targets.frames[targets.current],
-                size,
-                &[("Source", scene.rgb)],
-                &[],
-            );
+            for _ in 0..std::mem::take(&mut targets.passed) {
+                targets.current = (targets.current + 1) % FRAMES;
+                self.colors.draw(
+                    &targets.frames[targets.current],
+                    size,
+                    &[("Source", scene.rgb)],
+                    &[],
+                );
+            }
             let before = |n: usize| targets.frames[(targets.current + FRAMES - n) % FRAMES].image;
             self.response.draw(
                 &targets.response,

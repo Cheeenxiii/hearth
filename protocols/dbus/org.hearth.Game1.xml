@@ -75,11 +75,11 @@
       the storage, or the quota used up); "failed" when it failed for any
       other cause, or when a file the game's core wrote may not have reached
       the storage. The game keeps running when a save fails: the engine
-      retries at its next write, and the value goes back to "" once a write
-      succeeds. A file the core wrote that could not be synced keeps the
-      value at "failed" until the game ends: syncing it again can succeed
-      without its data. Changes are announced with PropertiesChanged, also
-      during play.
+      retries at its next write and every few seconds, and the value goes
+      back to "" once a write succeeds. A file the core wrote that could not
+      be synced keeps the value at "failed" until the game ends: syncing it
+      again can succeed without its data. Changes are announced with
+      PropertiesChanged, also during play.
     -->
     <property name="SaveError" type="s" access="read"/>
 
@@ -94,7 +94,8 @@
       new value, running or paused. It does not wait for that frame to be
       shown or for a frame callback, since a hidden toplevel gets none.
       Any other value is refused with InvalidArgs and changes nothing;
-      writing the current value returns at once and announces nothing. A
+      writing the value in force commits no frame and announces nothing. The
+      engine obeys writes in the order it receives them. A
       change is announced with PropertiesChanged on every connection, in
       order with the other announcements, before the call that made it
       returns.
@@ -120,7 +121,7 @@
       every controller at once and keeps it silent; writing true lets the
       game's requests reach the controllers again, starting with the ones it
       made meanwhile. The engine also silences them while it is paused.
-      Writing the current value returns at once and announces nothing. The
+      Writing the value in force changes and announces nothing. The
       write returns once the engine applied it: when it turned vibration
       off, the engine no longer forwards the game's rumble and has asked
       every controller to stop. A controller stops when it answers, which

@@ -21,8 +21,8 @@
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of the HOME menu, home's system row with the Settings screen it
-//! opens, and the USB drives with the Import screen, each have a walk of
-//! their own.
+//! opens, the USB drives with the Import screen, the options of a game, and
+//! the idle timers each have a walk of their own.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -40,17 +40,20 @@ use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::tests::library;
+use crate::settings::{ScreenOff, SleepAfter};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 /// A walk that reaches more states than this has lost its bounds.
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 25] = [
+const IMPLEMENTED: [&str; 28] = [
     ABOUT,
     "Asleep",
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
+    GAME_DETAILS,
+    GAME_OPTIONS,
     "HOME menu",
     HOME_LIBRARY,
     HOME_RECENT,
@@ -65,6 +68,7 @@ const IMPLEMENTED: [&str; 25] = [
     IMPORT_STORAGE_FULL,
     "Import: Unreadable",
     IMPORT_HELP,
+    IDLE,
     LAUNCHING,
     LAUNCHING_SPINNER,
     "Playing",
@@ -76,7 +80,10 @@ const IMPLEMENTED: [&str; 25] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 21] = [
+const GAPS: [(&str, &str); 26] = [
+    (GAME_DETAILS, "row:Remove game"),
+    (GAME_OPTIONS, "entry:Remove game"),
+    (GAME_OPTIONS, "row:toggle"),
     ("HOME menu", "row:Layout"),
     (SETTINGS, "row:controller"),
     (SETTINGS, "row:Button layout"),
@@ -94,6 +101,8 @@ const GAPS: [(&str, &str); 21] = [
     (SETTINGS, "row:Games on the console"),
     (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
+    (SETTINGS, "row:network"),
+    (SETTINGS, "row:Other network"),
     (ABOUT, "row:Legal notices"),
     (ABOUT, "row:Open-source licences"),
     (IMPORT_CHOOSE, "row:Manage storage"),
@@ -127,11 +136,15 @@ struct Plan {
     system_row: bool,
     /// Whether USB drives come and go.
     drives: bool,
+    /// Whether the walk presses ≡.
+    options: bool,
+    /// The values of the idle timers.
+    timers: (ScreenOff, SleepAfter),
 }
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 6] = [
+const PLANS: [Plan; 10] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
@@ -140,6 +153,8 @@ const PLANS: [Plan; 6] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        options: false,
+        timers: ATTENDED,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -166,6 +181,8 @@ const PLANS: [Plan; 6] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        options: false,
+        timers: ATTENDED,
     },
     Plan {
         games: 1,
@@ -182,6 +199,8 @@ const PLANS: [Plan; 6] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        options: false,
+        timers: ATTENDED,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -199,6 +218,8 @@ const PLANS: [Plan; 6] = [
         can_sleep: false,
         system_row: false,
         drives: false,
+        options: false,
+        timers: ATTENDED,
     },
     Plan {
         games: 1,
@@ -219,6 +240,8 @@ const PLANS: [Plan; 6] = [
         can_sleep: true,
         system_row: true,
         drives: false,
+        options: false,
+        timers: ATTENDED,
     },
     Plan {
         games: 1,
@@ -244,6 +267,88 @@ const PLANS: [Plan; 6] = [
         can_sleep: true,
         system_row: true,
         drives: true,
+        options: false,
+        timers: ATTENDED,
+    },
+    Plan {
+        games: ROW_SLOTS + 1,
+        starts: &[
+            Start {
+                path: &OPTIONS,
+                node: GAME_OPTIONS,
+                game_open: false,
+            },
+            Start {
+                path: &OPTIONS_SUSPENDED,
+                node: GAME_OPTIONS,
+                game_open: true,
+            },
+            Start {
+                path: &OPTIONS_OTHER_SUSPENDED,
+                node: GAME_OPTIONS,
+                game_open: true,
+            },
+            Start {
+                path: &LIBRARY_OPTIONS_SUSPENDED,
+                node: GAME_OPTIONS,
+                game_open: true,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: true,
+        timers: ATTENDED,
+    },
+    // The console left alone, where it can sleep and where it cannot.
+    Plan {
+        games: 1,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: false,
+        options: false,
+        timers: DEFAULT_TIMERS,
+    },
+    Plan {
+        games: 1,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: false,
+        system_row: true,
+        drives: false,
+        options: false,
+        timers: DEFAULT_TIMERS,
+    },
+    // Asleep before its screen turns off.
+    Plan {
+        games: 1,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: false,
+        timers: (ScreenOff::Never, SleepAfter::TenMinutes),
+    },
+];
+
+/// The timers never fire.
+const ATTENDED: (ScreenOff, SleepAfter) = (ScreenOff::Never, SleepAfter::Never);
+const DEFAULT_TIMERS: (ScreenOff, SleepAfter) = (ScreenOff::FiveMinutes, SleepAfter::ThirtyMinutes);
+
+const IDLE_STARTS: [Start; 2] = [
+    AT_HOME,
+    Start {
+        path: &SUSPENDED,
+        node: HOME_RECENT,
+        game_open: true,
     },
 ];
 
@@ -329,6 +434,14 @@ const COPY: [Symbol; 6] = [
 /// The most drives connected at once.
 const DRIVES: usize = 3;
 
+/// The options of the first game of the row, then of the second.
+const OPTIONS: [Symbol; 1] = [Symbol::Options];
+const OPTIONS_SUSPENDED: [Symbol; SUSPENDED.len() + 1] = then(SUSPENDED, OPTIONS);
+const OPTIONS_OTHER_SUSPENDED: [Symbol; SUSPENDED.len() + 2] =
+    then(SUSPENDED, [Symbol::Move(Direction::Right), Symbol::Options]);
+const LIBRARY_OPTIONS_SUSPENDED: [Symbol; LIBRARY_SUSPENDED.len() + 1] =
+    then(LIBRARY_SUSPENDED, OPTIONS);
+
 /// The path `second` after the path `first`; `LENGTH` is that of both.
 const fn then<const FIRST: usize, const SECOND: usize, const LENGTH: usize>(
     first: [Symbol; FIRST],
@@ -362,6 +475,9 @@ const CONFIRM_CLOSE: &str = "Confirm (close)";
 const POWER_MENU: &str = "Power menu";
 const SHUTTING_DOWN: &str = "Shutting down";
 const SETTINGS: &str = "Settings";
+const GAME_OPTIONS: &str = "Game options";
+const GAME_DETAILS: &str = "Game details";
+const IDLE: &str = "Idle";
 const ABOUT: &str = "About";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
@@ -394,6 +510,7 @@ struct Node {
     home: String,
     home_else: Option<String>,
     ends_with_game: bool,
+    ended_by_events: bool,
     fresh: String,
     back_to: String,
     actions: Vec<Edge>,
@@ -523,6 +640,7 @@ impl Graph {
                     home: string(node, "home").unwrap_or_default(),
                     home_else: string(node, "home_else"),
                     ends_with_game: flag(node, "ends_with_game"),
+                    ended_by_events: flag(node, "ended_by_events"),
                     fresh: required(entry, "fresh")?,
                     back_to: required(entry, "return")?,
                     actions,
@@ -659,10 +777,13 @@ impl Element {
                 "row",
                 match row {
                     SettingsRow::InterfaceSize => "Interface size",
+                    SettingsRow::ScreenOff => "Screen off after",
+                    SettingsRow::SleepAfter => "Sleep after",
                     SettingsRow::Picture => "Picture",
                     SettingsRow::Surround => "Around the picture",
                     SettingsRow::FillScreen => "Fill the screen",
                     SettingsRow::Screen => "Screen",
+                    SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::Vibration => "Vibration",
                     SettingsRow::ReducedMotion => "Reduced motion",
                     SettingsRow::About => "About",
@@ -694,6 +815,13 @@ fn view(shell: &Shell) -> View {
     if shell.sleep == Sleep::Asleep {
         return View {
             node: "Asleep",
+            elements: Vec::new(),
+            focus: None,
+        };
+    }
+    if shell.idle.is_idle() {
+        return View {
+            node: IDLE,
             elements: Vec::new(),
             focus: None,
         };
@@ -735,6 +863,7 @@ fn view(shell: &Shell) -> View {
         },
         Screen::Home {
             dialog: Some(shown),
+            ..
         }
         | Screen::Import {
             dialog: Some(shown),
@@ -743,7 +872,14 @@ fn view(shell: &Shell) -> View {
             dialog: Some(shown),
             ..
         } => dialog(shown),
-        Screen::Home { dialog: None } => {
+        Screen::Home {
+            options: Some(options),
+            dialog: None,
+        } => options_view(shell, options),
+        Screen::Home {
+            options: None,
+            dialog: None,
+        } => {
             let (node, elements, focus) = home_elements(shell);
             View {
                 node,
@@ -789,6 +925,31 @@ fn view(shell: &Shell) -> View {
     }
 }
 
+/// The options panel, or the details page over it.
+fn options_view(shell: &Shell, options: &Options) -> View {
+    if options.details {
+        return View {
+            node: GAME_DETAILS,
+            elements: Vec::new(),
+            focus: None,
+        };
+    }
+    let entry = |entry| {
+        let name = match entry {
+            GameOption::Play if shell.suspended_game() == Some(options.game) => "Resume",
+            GameOption::Play => "Play",
+            GameOption::Details => "Game details",
+            GameOption::Close => "Close game",
+        };
+        Element::named("entry", name)
+    };
+    View {
+        node: GAME_OPTIONS,
+        elements: shell.option_entries().into_iter().map(entry).collect(),
+        focus: Some(entry(options.focus)),
+    }
+}
+
 /// The Settings screen, with the rows of every section: the screen shows
 /// those of one at a time.
 fn settings_view(shell: &Shell) -> View {
@@ -806,7 +967,7 @@ fn settings_view(shell: &Shell) -> View {
     };
     let rows = Section::ALL
         .into_iter()
-        .flat_map(|section| section.rows(shell.displays.mode().is_some()));
+        .flat_map(|section| section.rows(shell.conditions()));
     View {
         node: SETTINGS,
         elements: Section::ALL
@@ -964,8 +1125,12 @@ struct Expect<'a> {
     home_pending: bool,
     /// The focused element.
     focus: Option<&'a Element>,
+    /// The game of the options panel or of the focused tile.
+    game: Option<usize>,
     /// The game open, playing or suspended.
     open: Option<usize>,
+    /// Whether the unit of `game` runs and is closing.
+    closing: bool,
     /// The games of the library.
     games: usize,
     /// Whether an external display is connected beside the console's panel.
@@ -1029,10 +1194,6 @@ impl Expect<'_> {
     }
 
     fn condition(&self, name: &str) -> Result<bool, String> {
-        let focused = |game: usize| {
-            self.focus
-                .is_some_and(|focus| focus.id == Element::game(game).id)
-        };
         Ok(match name {
             // The shell has no such phase yet.
             "first-boot" | "installer" => false,
@@ -1063,11 +1224,14 @@ impl Expect<'_> {
                     && self.on_stack(&self.graph.playing)
                     && self.top() != self.graph.playing
             }
-            "game-suspended" => self.open.is_some_and(focused),
-            "other-game-suspended" => self.open.is_some_and(|open| !focused(open)),
+            "game-suspended" => self.open.is_some() && self.open == self.game,
+            "other-game-suspended" => self.open.is_some() && self.open != self.game,
+            "game-closing" => self.closing,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "toggled-on" => self.toggled,
+            // The shell has no toggle of a radio.
+            "switch-blocked" => false,
             // Settings shows no section without one.
             "section-has-focusable-row" => true,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
@@ -1173,9 +1337,14 @@ impl Expect<'_> {
     /// A on the focused element: the A action that accepts it leads to its
     /// target, or into the section; with none, nothing changes.
     fn accept(&self) -> Result<Outcome, String> {
+        self.press("A")
+    }
+
+    /// A button that acts on the focused element, or on the whole node.
+    fn press(&self, button: &str) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
         let edges = node.actions.iter().filter(|edge| {
-            edge.button == "A"
+            edge.button == button
                 && match &edge.on {
                     None => true,
                     Some(on) => self.focus.is_some_and(|focus| focus.accepted_by(on)),
@@ -1310,6 +1479,14 @@ impl Expect<'_> {
             return self.same();
         };
         let mut stack = self.stack.to_vec();
+        if self
+            .graph
+            .nodes
+            .get(self.top())
+            .is_some_and(|node| node.ended_by_events)
+        {
+            stack.pop();
+        }
         if global.over_menu_if_playing && self.top() == self.graph.playing {
             stack.push(Entry::new(&self.graph.home_menu));
         }
@@ -1329,6 +1506,7 @@ impl Expect<'_> {
             (Happening::Press, Symbol::A) => self.accept(),
             (Happening::Press, Symbol::B) => self.back(),
             (Happening::Press, Symbol::Home) => self.home(),
+            (Happening::Press, Symbol::Options) => self.press("option"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
@@ -1533,6 +1711,8 @@ struct World {
     drives: Option<Vec<WalkedDrive>>,
     /// The drive an import copies from.
     copying: Option<DriveId>,
+    /// Whether the walk presses ≡.
+    options: bool,
     /// What the shell asked of logind last, until it answers.
     request: Option<PowerRequest>,
     /// Whether the shell let the system go on while a game ran that it had
@@ -1682,6 +1862,8 @@ enum Symbol {
     A,
     B,
     Home,
+    /// ≡.
+    Options,
     Move(Direction),
     Tick,
     Started,
@@ -1717,10 +1899,11 @@ enum Symbol {
     StorageFull,
 }
 
-const SYMBOLS: [Symbol; 31] = [
+const SYMBOLS: [Symbol; 32] = [
     Symbol::A,
     Symbol::B,
     Symbol::Home,
+    Symbol::Options,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Left),
@@ -1815,9 +1998,12 @@ impl State {
             library,
             home,
             screen,
+            // No screen of the walk asks for text.
+            asked_text: _,
             settings_screen,
             import,
-            // Where the buttons lead does not depend on their values.
+            // They tell when the idle timers fire, not where anything leads: a
+            // state is walked on with the first values that reach it.
             preferences: _,
             menu_entry,
             power_menu,
@@ -1827,6 +2013,7 @@ impl State {
             sleep_available: _,
             volume: _,
             brightness: _,
+            language: _,
             session,
             mapped,
             foreground,
@@ -1838,6 +2025,7 @@ impl State {
             notices_mapped: _,
             spinner_shown,
             notices: _,
+            saves: _,
             controllers,
             displays,
             held,
@@ -1846,6 +2034,7 @@ impl State {
             guide_pressed,
             power_pressed,
             sleep,
+            idle,
             // Follow from the world and from `State::asleep`.
             asleep_reports: _,
             now_ms: _,
@@ -1891,6 +2080,7 @@ impl State {
         (foreground, recovering, recovered, awaited).hash(&mut hasher);
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
+        (idle.light, idle.sleep_requested).hash(&mut hasher);
         (guide_pressed, power_pressed, power_menu).hash(&mut hasher);
         (pending.map(|pending| pending.request), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
@@ -1920,12 +2110,22 @@ impl State {
     /// What the graph allows from here, `view` being what the shell shows.
     fn expect<'a>(&'a self, graph: &'a Graph, view: &'a View) -> Expect<'a> {
         let import = self.shell.import();
+        let game = match self.shell.options() {
+            Some(options) => Some(options.game),
+            None => self.shell.focused_game(),
+        };
         Expect {
             graph,
             stack: &self.stack,
             home_pending: self.home_pending,
             focus: view.focus.as_ref(),
+            game,
             open: self.world.open(),
+            closing: self
+                .world
+                .unit
+                .as_ref()
+                .is_some_and(|unit| unit.closing() && Some(unit.game) == game),
             games: self.shell.library.len(),
             external: self.world.external == Some(true),
             panel: self.world.panel,
@@ -2152,6 +2352,7 @@ impl State {
 
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
+        let idle = !asleep && self.shell.idle.is_idle();
         match symbol {
             Symbol::Move(Direction::Down)
                 if !self.world.system_row && view(&self.shell).node == HOME_RECENT =>
@@ -2161,6 +2362,8 @@ impl State {
             Symbol::A => self.press(Action::Accept),
             Symbol::B => self.press(Action::Back),
             Symbol::Home => self.press(Action::Guide),
+            Symbol::Options if !self.world.options => return None,
+            Symbol::Options => self.press(Action::Option),
             Symbol::Move(direction) => self.press(match direction {
                 Direction::Up => Action::Up,
                 Direction::Down => Action::Down,
@@ -2184,7 +2387,15 @@ impl State {
                     matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
                 });
                 self.handle(Input::Tick);
-                return Some(if unanswered {
+                let requested = self.world.request;
+                if !self.shell.request_pending() {
+                    self.world.request = None;
+                }
+                return Some(if !asleep && !idle && self.shell.idle.is_idle() {
+                    Happening::Event(&["idle"])
+                } else if !unanswered && requested.is_some() && self.world.request.is_none() {
+                    Happening::Event(&["sleep-timer"])
+                } else if unanswered {
                     self.world.request = None;
                     Happening::Event(&["request-refused"])
                 } else if spinner_due {
@@ -2333,7 +2544,11 @@ impl State {
                 });
             }
         }
-        Some(Happening::Press)
+        Some(if idle {
+            Happening::Event(&["input"])
+        } else {
+            Happening::Press
+        })
     }
 
     /// As [`State::take`], for what happens to the game unit.
@@ -2438,7 +2653,12 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
 /// Walks every state reachable as `plan` says; a drive with games holds
 /// `found`.
 fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidGameId> {
-    let mut shell = Shell::new(library(plan.games)?, Settings::default());
+    let mut settings = Settings::default();
+    (
+        settings.preferences.screen_off,
+        settings.preferences.sleep_after,
+    ) = plan.timers;
+    let mut shell = Shell::new(library(plan.games)?, settings);
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
@@ -2466,6 +2686,7 @@ fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidG
             can_sleep: plan.can_sleep,
             system_row: plan.system_row,
             drives: plan.drives.then(Vec::new),
+            options: plan.options,
             ..World::default()
         },
         home_pending: false,

@@ -47,10 +47,11 @@ The size of a game is the sum of its files, everywhere: import list, details, st
 - **Resuming by itself when the drive returns**: a copy of an hour the player did not ask for again.
 
 ## Consequences
-- The first reader is that of a `.cue` sheet, one disc. Sets of discs, `.sbi` files, PC game folders and installers bring their own with the engine that plays them; until a PlayStation engine is in the image, no player sees a game of several files.
+- The first reader is that of a `.cue` sheet, one disc. Sets of discs, `.sbi` files, PC game folders and installers bring their own with the engine that plays them.
 - `hearth-games` binds a directory or a file, and the [engine manifest](../../protocols/engine-manifest.md#game-ids) states the new id rule.
 - The same disc as a `.chd` and as a `.cue` has two ids, so two saves.
 - A portable PC game that wrote settings or logs in its own folder on a computer has another id than a clean copy.
+- A game of several files whose row a damaged database lost stays in place, not listed, until it is imported again, as [ADR 0018](0018-game-library.md) states of a game the catalog does not know. A row of `kept_files` that does not decode counts as a file not copied yet.
 - A version rolled back to sees a game of several files as removed and leaves its directory; the next version finds it again.
 
 ## What would change it
