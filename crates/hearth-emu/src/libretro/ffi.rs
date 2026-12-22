@@ -48,13 +48,9 @@ pub const LANGUAGE_ENGLISH: c_uint = 0;
 pub const RUMBLE_STRONG: c_uint = 0;
 pub const RUMBLE_WEAK: c_uint = 1;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PixelFormat {
-    Xrgb1555 = 0,
-    Xrgb8888 = 1,
-    Rgb565 = 2,
-}
+pub const PIXEL_FORMAT_0RGB1555: c_uint = 0;
+pub const PIXEL_FORMAT_XRGB8888: c_uint = 1;
+pub const PIXEL_FORMAT_RGB565: c_uint = 2;
 
 #[repr(C)]
 pub struct SystemInfo {
@@ -101,6 +97,20 @@ pub struct GameInfo {
 pub struct Variable {
     pub key: *const c_char,
     pub value: *const c_char,
+}
+
+/// `struct retro_controller_description`.
+#[repr(C)]
+pub struct ControllerDescription {
+    pub desc: *const c_char,
+    pub id: c_uint,
+}
+
+/// `struct retro_controller_info`: the controllers of one port.
+#[repr(C)]
+pub struct ControllerInfo {
+    pub types: *const ControllerDescription,
+    pub num_types: c_uint,
 }
 
 pub type EnvironmentFn = unsafe extern "C" fn(cmd: c_uint, data: *mut c_void) -> bool;

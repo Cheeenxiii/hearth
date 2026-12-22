@@ -4,6 +4,7 @@ mod egl;
 mod fill;
 pub mod layout;
 mod original;
+mod pass;
 mod renderer;
 mod rendering;
 mod screen;
@@ -100,7 +101,7 @@ impl Window {
         configured.xdg_surface.ack_configure(configured.serial);
         let gpu =
             Gpu::new(connection, &configured.surface, width, height).map_err(WindowError::Gpu)?;
-        let renderer = Renderer::new(gpu.gl(), format).map_err(WindowError::Gpu)?;
+        let renderer = Renderer::new(gpu.shared_gl(), format).map_err(WindowError::Gpu)?;
         Ok(Window {
             renderer,
             gpu,
@@ -241,6 +242,19 @@ impl Window {
     /// Takes a frame from the core into the GPU.
     pub fn upload(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
         self.renderer.upload(self.gpu.gl(), frame)
+    }
+
+    /// Tells that one frame of the game passed, whether the core drew one or
+    /// not: the slow pixels of a handheld move with the game, at any refresh
+    /// rate of the display.
+    pub fn frame_passed(&mut self) {
+        self.renderer.frame_passed();
+    }
+
+    /// Tells that the game is paused on its latest frame: slow pixels have
+    /// settled on it in the next picture drawn.
+    pub fn frame_stays(&mut self) {
+        self.renderer.frame_stays();
     }
 
     /// Draws the latest frame and commits it. With `paced`, asks for the

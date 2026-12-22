@@ -20,7 +20,7 @@ use hearth_games::{GameId, ProfileId};
 use rusqlite::OptionalExtension;
 use tracing::{error, warn};
 
-use crate::library::{Library, Result, lock, sync_dir};
+use crate::library::{Library, Result, decoded, lock, sync_dir};
 
 /// Directory of the saves being deleted, under the saves; no profile id has this form.
 const REMOVED: &str = ".removed";
@@ -30,7 +30,8 @@ const REMOVED: &str = ".removed";
 pub struct Save {
     pub profile: ProfileId,
     pub game: GameId,
-    /// The game's last known title; `None` when the library has no record of the game.
+    /// The game's last known title; `None` when the library has no readable record of the
+    /// game.
     pub title: Option<String>,
     /// Whether the game is on the console.
     pub installed: bool,
@@ -89,19 +90,19 @@ impl Library {
                         continue;
                     }
                 };
-                let record: Option<(String, bool)> = self
+                let record: Option<(Option<String>, bool)> = self
                     .db()
                     .query_row(
                         "SELECT title, installed FROM games WHERE id = ?1",
                         [game.to_string()],
-                        |row| Ok((row.get(0)?, row.get(1)?)),
+                        |row| Ok((decoded(row.get(0))?, row.get(1)?)),
                     )
                     .optional()?;
                 let installed = record.as_ref().is_some_and(|(_, installed)| *installed);
                 saves.push(Save {
                     profile: profile.id,
                     game,
-                    title: record.map(|(title, _)| title),
+                    title: record.and_then(|(title, _)| title),
                     installed,
                     size,
                     written,
@@ -179,7 +180,8 @@ impl Library {
             let db = self.db();
             let mut statement = db.prepare("SELECT id FROM profiles")?;
             statement
-                .query_map([], |row| row.get(0))?
+                .query_map([], |row| decoded(row.get(0)))?
+                .filter_map(Result::transpose)
                 .collect::<Result<_, _>>()?
         };
         for profile in entries(self.saves_dir())? {
@@ -193,7 +195,9 @@ impl Library {
             };
             if !recorded.contains(&id.to_string()) {
                 warn!(profile = %id, "recovering a profile from its saves");
-                self.recover_profile(id)?;
+                if let Err(error) = self.recover_profile(id) {
+                    error!(profile = %id, %error, "cannot recover a profile");
+                }
             }
             match entries(&profile.path()) {
                 Ok(saves) => {

@@ -6,6 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use smithay::desktop::utils::send_frames_surface_tree;
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
 use smithay::reexports::calloop::channel::{self, Sender};
@@ -558,8 +559,8 @@ impl Hearth {
     fn send_frame_callbacks(&self, output: &Output, layers: &[Layer]) {
         let time = self.clock.now();
         let throttle = Some(refresh_interval(output));
-        for window in self.visible_windows(layers) {
-            window.send_frame(output, time, throttle, |_, _| Some(output.clone()));
+        for (tree, _) in self.visible_toplevels(layers).flat_map(Toplevel::trees) {
+            send_frames_surface_tree(&tree, output, time, throttle, |_, _| Some(output.clone()));
         }
     }
 
