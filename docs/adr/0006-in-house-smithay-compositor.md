@@ -25,7 +25,7 @@ It has two engines: DRM/KMS with libseat and libinput, and a headless engine wit
 ## Consequences
 - The compositor is the most critical component and is code to maintain. Hearth needs a fraction of a desktop compositor: no floating windows, decorations or X11; three surface roles and two outputs. Smithay supplies DRM/KMS, libinput, libseat and the Wayland protocols, and underlies COSMIC and niri.
 - The headless engine is the level-2 test bench ([0005](0005-four-level-cloud-validation.md)).
-- Unverified: direct scan-out and synchronization on virtio-gpu and then on a real GPU (main project risk); session takeover through libseat from a user unit.
+- Unverified: direct scan-out and synchronization on virtio-gpu and then on a real GPU (main project risk). Session takeover through libseat from a user unit works in the VM.
 
 ## What would change it
 A Smithay blocker on target hardware (DRM planes, synchronization) that COSMIC and niri have not already solved.

@@ -25,7 +25,7 @@ Adding a machine means contributing a hwdb entry or an InputPlumber profile, plu
 
 ## Consequences
 - A third-party root daemon on the input path, and one more hop to measure.
-- Unverified: support for generic external controllers; added latency; operation in a VM with uhid.
+- Unverified: support for generic external controllers; added latency. In a VM it takes a USB gamepad presented by a gadget.
 
 ## What would change it
 Measurable latency added by the virtual gamepad, or a blocking InputPlumber defect. The fallback is an in-house broker in the compositor, with the same interface as seen from games.

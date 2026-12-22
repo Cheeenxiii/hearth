@@ -31,7 +31,7 @@ The rule is unchanged: the judge is the assembled product. What each level runs 
 
 The harness acts from outside, by signals and systemd. Product binaries carry no test hooks.
 
-Still unproven in the cloud: absolute performance, real GPU drivers, hardware suspend, speakers, Bluetooth. Unverified: hid-steam binding to a uhid device; software OpenGL without `/dev/dri` in an agent container for the headless engine.
+Still unproven in the cloud: absolute performance, real GPU drivers, hardware suspend, speakers, Bluetooth. Software OpenGL without `/dev/dri` serves the headless engine and the shell; the Steam Deck's own controller is not emulated.
 
 ## Amended (2026-12-22)
 Level 3 had grown to 22 scenarios in a row, 38 to 65 minutes on every PR. It becomes a two-stage pipeline, as [continuous integration practice](https://martinfowler.com/articles/continuousIntegration.html) recommends: a first stage that a merge waits for, with ten minutes as the target, and a longer one after it.

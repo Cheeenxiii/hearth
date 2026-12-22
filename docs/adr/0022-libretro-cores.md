@@ -1,6 +1,6 @@
 # 0022: One libretro core per system, built by Hearth from pinned sources
 
-Status: accepted (2026-12-21)
+Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md)
 
 ## Context
 `hearth-emu` loads one libretro core into its own process ([ARCHITECTURE.md](../../ARCHITECTURE.md)). A core loaded this way forms one program with the host, so what Hearth distributes is `hearth-emu` and the core together, under the terms of both licences. Hearth is GPL-3.0-or-later. Running cores in a separate process does not change this: a core that exchanges frames, sound and memory with the host continuously is still part of one program as the FSF reads the GPL.
