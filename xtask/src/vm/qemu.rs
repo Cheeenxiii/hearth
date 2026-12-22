@@ -94,6 +94,8 @@ impl Firmware {
 /// Everything that varies between VM runs.
 pub struct Config<'a> {
     pub accel: Accel,
+    /// CPU model and properties of the machine; by default the host's, or all QEMU emulates.
+    pub cpu_model: Option<&'a str>,
     pub memory_mib: u32,
     pub cpus: u32,
     pub firmware_code: &'a Path,
@@ -114,9 +116,10 @@ pub struct Config<'a> {
 /// Arguments for [`QEMU`], without the program name.
 pub fn args(config: &Config<'_>) -> Vec<String> {
     let results = config.results;
-    let cpu = match config.accel {
-        Accel::Kvm => "host",
-        Accel::Tcg => "max",
+    let cpu = match (config.cpu_model, config.accel) {
+        (Some(model), _) => model,
+        (None, Accel::Kvm) => "host",
+        (None, Accel::Tcg) => "max",
     };
     let mut args: Vec<String> = [
         "-machine",
@@ -323,6 +326,7 @@ mod tests {
         }];
         let args = args(&Config {
             accel: Accel::Kvm,
+            cpu_model: None,
             memory_mib: 2048,
             cpus: 2,
             firmware_code: Path::new("/fw/OVMF_CODE.fd"),
@@ -411,6 +415,7 @@ mod tests {
         let results = ResultsDir::new("/r".into());
         let args = args(&Config {
             accel: Accel::Tcg,
+            cpu_model: None,
             memory_mib: 1024,
             cpus: 1,
             firmware_code: Path::new("/fw"),

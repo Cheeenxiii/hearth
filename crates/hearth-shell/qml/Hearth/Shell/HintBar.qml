@@ -51,7 +51,7 @@ Row {
             UiText {
                 metrics: root.metrics
                 textStyle: UiText.Label
-                bold: true
+                color: Tokens.textSecondary
                 text: root.buttonName(hint.modelData.button)
             }
 

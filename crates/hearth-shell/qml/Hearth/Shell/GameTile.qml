@@ -17,6 +17,7 @@ Rectangle {
     property bool paused: false
     property bool spinner: false
     property bool showsTitle: true
+    property int titleStyle: UiText.Heading
 
     radius: metrics.radiusLarge
     color: Qt.hsla(hue / 360, Tokens.keySaturation, Tokens.keyLightness, 1)
@@ -62,7 +63,7 @@ Rectangle {
         anchors.margins: root.metrics.space4
         visible: root.showsTitle && root.cover.toString() === ""
         metrics: root.metrics
-        textStyle: UiText.Heading
+        textStyle: root.titleStyle
         text: root.name
         wrapMode: Text.Wrap
         maximumLineCount: 3
@@ -84,7 +85,6 @@ Rectangle {
             anchors.centerIn: parent
             metrics: root.metrics
             textStyle: UiText.Caption
-            bold: true
             color: Tokens.textOnAccent
             text: qsTr("Paused")
         }

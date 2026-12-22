@@ -1,13 +1,22 @@
 # Hardware twins
 
 A twin describes everything the guest software sees of one machine: its
-identity (DMI) and its screens. Game controllers will be added later as USB gadgets
-on the guest's dummy host controller, replaying recordings. Twins are test data, not product code: `cargo xtask vm --twin <name>`
+identity (DMI, CPU), its screens and how many controllers it has of its own.
+Twins are test data, not product code: `cargo xtask vm --twin <name>`
 boots the image in QEMU as that machine.
 
 Each `<name>.toml` file holds:
 
 - `description`: the machine, in plain words.
+- `cpu` (optional): the QEMU CPU model of the same vendor and core as the
+  machine's. InputPlumber selects some machines by CPU vendor, and CI runs on
+  hosts of either. The Steam Deck's Zen 2 cores are `EPYC-Rome`. The vendor is
+  given too, because QEMU gives a KVM guest the host's vendor whatever the
+  model. Without `cpu` the guest sees the host's CPU.
+- `controllers` (optional): how many controllers are built into the machine.
+  Every scenario that reaches the session waits for the compositor to report
+  them. The Steam Deck's gamepad is not emulated: InputPlumber creates the
+  controller from the other device its definition names, the keyboard.
 - `[dmi]` (optional): `sys_vendor`, `product_name`, `product_version`,
   `board_vendor` and `board_name`, exposed as SMBIOS system and baseboard
   information. DMI identifies the machine to userspace

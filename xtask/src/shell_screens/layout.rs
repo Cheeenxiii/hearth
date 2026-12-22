@@ -18,18 +18,20 @@ const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
 const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
 /// `focusRing`.
 const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
-/// `focusFill`, the focused entry of the HOME menu.
-const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
+/// `bgElevated`, the focused entry of the HOME menu inside its frame.
+const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
 // Sizes in design units, from design-system.md, "Sizes", except where noted.
 /// `marginX`.
 const MARGIN_X: f64 = 64.0;
 /// `marginTop`.
 const MARGIN_TOP: f64 = 40.0;
+/// `marginBottom`.
+const MARGIN_BOTTOM: f64 = 36.0;
 /// `statusBarHeight`.
-const STATUS_BAR_HEIGHT: f64 = 48.0;
+const STATUS_BAR_HEIGHT: f64 = 52.0;
 /// `homeTile`.
-const HOME_TILE: f64 = 304.0;
+const HOME_TILE: f64 = 360.0;
 /// `homeTileGap`.
 const HOME_TILE_GAP: f64 = 28.0;
 /// `homeRowGap`.
@@ -37,19 +39,27 @@ const HOME_ROW_GAP: f64 = 74.0;
 /// `systemRowBottom`.
 const SYSTEM_ROW_BOTTOM: f64 = 146.0;
 /// `systemButton`.
-const SYSTEM_BUTTON: f64 = 88.0;
+const SYSTEM_BUTTON: f64 = 96.0;
 /// `systemButtonGap`.
 const SYSTEM_BUTTON_GAP: f64 = 40.0;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
+/// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
+const FOCUS_FRAME_WIDTH: f64 = 4.0;
+/// `libraryTile`, the least width of a tile of the library, and
+/// `libraryGapX`.
+const LIBRARY_TILE: f64 = 228.0;
+const LIBRARY_GAP_X: f64 = 32.0;
 /// Slots of the recent row: experience.md, "Home".
 pub const ROW_SLOTS: usize = 12;
-/// `space2`: the gaps of the controllers in the status bar, which the
-/// design leaves to `ControllerStatus.qml`.
+/// `space2`: the gaps between the controllers icon and the player dots, which
+/// the design leaves to `ControllerStatus.qml`.
 const SPACE2: f64 = 8.0;
-/// `space4`: from a system button to the label under it (design-system.md,
-/// "Components", SystemButton).
+/// `space3`: from the title of the focused tile to its focus ring.
+const SPACE3: f64 = 16.0;
+/// `space4`: from a system button to the label under it, and from the edges
+/// of the Library tile to its icon (design-system.md, "Components").
 const SPACE4: f64 = 24.0;
 /// `space5`: from the header of the HOME menu to its entries.
 const SPACE5: f64 = 32.0;
@@ -57,15 +67,17 @@ const SPACE5: f64 = 32.0;
 /// gap until the T2 header of templates.md, "Templates", is built.
 const SPACE6: f64 = 48.0;
 /// The line of label type: design-system.md, "Type".
-const LABEL_LINE: f64 = 28.0;
+const LABEL_LINE: f64 = 38.0;
+/// The line of heading type.
+const HEADING_LINE: f64 = 46.0;
 /// `iconSize`.
-const ICON_SIZE: f64 = 34.0;
+const ICON_SIZE: f64 = 48.0;
 /// `playerDot`.
-const PLAYER_DOT: f64 = 32.0;
+const PLAYER_DOT: f64 = 40.0;
 /// `radiusLarge`, the corner of a tile.
 const RADIUS_LARGE: f64 = 22.0;
 /// `overlayPanelWidth`, the HOME menu's panel.
-const OVERLAY_PANEL_WIDTH: f64 = 480.0;
+const OVERLAY_PANEL_WIDTH: f64 = 640.0;
 /// `panelPaddingX`.
 const PANEL_PADDING_X: f64 = 32.0;
 /// `panelPaddingY`.
@@ -76,7 +88,7 @@ const PANEL_ART: f64 = 96.0;
 /// HOME menu.
 const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
-const ICON_ROW: f64 = 32.0;
+const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 
 /// The entries of the HOME menu over a game: Resume, Home and Close game.
@@ -90,7 +102,7 @@ const GAME_QUARTERS: [[u8; 3]; 4] = [
     [0xff, 0xff, 0xff],
 ];
 
-/// The stand-in controllers, each a player dot in the status bar.
+/// The stand-in controllers, each a player dot at the bottom left.
 const CONTROLLERS: usize = 2;
 
 /// Pixels inside an edge where a sample no longer touches its antialiasing.
@@ -125,16 +137,21 @@ impl Frame {
         })
     }
 
-    /// Whether the pixel at `(x, y)`, rounded down, is `colour`; `None`
-    /// outside the frame.
-    fn is(&self, x: f64, y: f64, colour: [u8; 3]) -> Option<bool> {
+    /// The colour of the pixel at `(x, y)`, rounded down; `None` outside the
+    /// frame.
+    fn colour(&self, x: f64, y: f64) -> Option<[u8; 3]> {
         if x < 0.0 || y < 0.0 || x >= f64::from(self.width) || y >= f64::from(self.height) {
             return None;
         }
         let index = (y as usize * self.width as usize + x as usize) * 4;
         self.pixels
             .get(index..index + 3)
-            .map(|pixel| pixel == colour)
+            .and_then(|pixel| pixel.try_into().ok())
+    }
+
+    /// Whether the pixel at `(x, y)` is `colour`; `None` outside the frame.
+    fn is(&self, x: f64, y: f64, colour: [u8; 3]) -> Option<bool> {
+        self.colour(x, y).map(|pixel| pixel == colour)
     }
 
     /// Whether the pixel at `(x, y)` is `bgBase`; `None` outside the frame.
@@ -275,7 +292,7 @@ impl Home {
 
     /// The tiles from `from` on, with focus on `focus` of `tiles`: empty
     /// slots, flat `bgRaised` with nothing drawn in them, then the Library
-    /// tile when `library_tile`, which shows its name and the game count.
+    /// tile when `library_tile`, which shows its icon and the game count.
     pub fn check_slots(
         &self,
         frame: &Frame,
@@ -296,15 +313,112 @@ impl Home {
             if inner_left < 0.0 || inner_right > f64::from(frame.width) {
                 continue;
             }
-            let drawn =
-                frame.differs_in(inner_left, inner_top, inner_right, inner_bottom, BG_RAISED);
             if library_tile && tile + 1 == tiles {
-                if !drawn {
-                    failures.push(format!("the Library tile {tile} shows no text"));
-                }
-            } else if drawn || frame.is(inner_left, inner_top, BG_RAISED) != Some(true) {
+                failures.extend(self.check_library_tile(frame, left, top));
+            } else if frame.differs_in(inner_left, inner_top, inner_right, inner_bottom, BG_RAISED)
+                || frame.is(inner_left, inner_top, BG_RAISED) != Some(true)
+            {
                 failures.push(format!("the empty slot {tile} is not flat bgRaised"));
             }
+        }
+        failures
+    }
+
+    /// The Library tile that starts at `(left, top)`: its icon at the top
+    /// left, one square in each quarter, and the game count on one line at
+    /// the bottom.
+    fn check_library_tile(&self, frame: &Frame, left: f64, top: f64) -> Vec<String> {
+        let half = self.px(ICON_SIZE / 2.0);
+        let (icon_left, icon_top) = (left + self.px(SPACE4), top + self.px(SPACE4));
+        let mut failures = Vec::new();
+        for (quarter, (column, row)) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let x = icon_left + column * half;
+            let y = icon_top + row * half;
+            if !frame.differs_in(
+                x + INSET,
+                y + INSET,
+                x + half - INSET,
+                y + half - INSET,
+                BG_RAISED,
+            ) {
+                failures.push(format!(
+                    "the Library tile's icon lacks its quarter {quarter}"
+                ));
+            }
+        }
+        let count_bottom = top + self.px(HOME_TILE - SPACE4);
+        if !frame.differs_in(
+            icon_left,
+            count_bottom - self.px(HEADING_LINE),
+            left + self.px(HOME_TILE - SPACE4),
+            count_bottom,
+            BG_RAISED,
+        ) {
+            failures.push("the Library tile shows no game count".to_owned());
+        }
+        failures
+    }
+
+    /// The top and bottom of the line of the titles over the tiles, whose
+    /// bottom is `space3` above the focus ring.
+    fn title_line(&self) -> (f64, f64) {
+        let ring = self.row_middle() - self.px(HOME_TILE / 2.0 + FOCUS_GAP + FOCUS_RING_WIDTH);
+        let bottom = ring - self.px(SPACE3);
+        (bottom - self.px(LABEL_LINE), bottom)
+    }
+
+    /// The titles over the tiles: one over the focused tile when `titled`,
+    /// with nothing right above its line, nor between it and the focus ring,
+    /// and none over the others.
+    pub fn check_title(
+        &self,
+        frame: &Frame,
+        focus: usize,
+        tiles: usize,
+        titled: bool,
+    ) -> Vec<String> {
+        let first = self.first(focus, tiles);
+        let (top, bottom) = self.title_line();
+        let mut failures = Vec::new();
+        for tile in 0..tiles {
+            let left = self.tile_left(tile, first);
+            let right = left + self.px(HOME_TILE);
+            let drawn = frame.draws_in(left, top, right, bottom);
+            if drawn != (titled && tile == focus) {
+                failures.push(format!(
+                    "{} title over tile {tile}, focus on {focus}",
+                    if drawn { "a" } else { "no" }
+                ));
+            }
+            let gap = self.px(SPACE3) - INSET;
+            if frame.draws_in(left, top - gap, right, top - INSET)
+                || frame.draws_in(left, bottom + INSET, right, bottom + gap)
+            {
+                failures.push(format!("the title of tile {tile} is not on its line"));
+            }
+        }
+        failures
+    }
+
+    /// Home under a layer that dims it evenly: the tile `focus` has neither
+    /// focus ring nor title, so the space around it is one flat colour.
+    pub fn check_unfocused(&self, frame: &Frame, focus: usize, tiles: usize) -> Vec<String> {
+        let left = self.tile_left(focus, self.first(focus, tiles));
+        let y = self.row_middle();
+        let gap = left - self.px(HOME_TILE_GAP) / 2.0;
+        let Some(background) = frame.colour(gap, y) else {
+            return vec![format!("no gap before tile {focus}")];
+        };
+        let mut failures = Vec::new();
+        if frame.differs_in(gap, y, left - self.px(FOCUS_GAP), y + 1.0, background) {
+            failures.push(format!("tile {focus} has a focus ring under a layer"));
+        }
+        let (top, bottom) = self.title_line();
+        if frame.differs_in(left, top, left + self.px(HOME_TILE), bottom, background) {
+            failures.push(format!("tile {focus} has a title under a layer"));
         }
         failures
     }
@@ -323,21 +437,27 @@ impl Home {
         }
     }
 
-    /// The controllers stand at the left of the status bar: the controller
-    /// icon, then one player dot for each stand-in controller, and no more.
+    /// The controllers stand at the bottom left: the controller icon, then
+    /// one player dot for each stand-in controller, and no more. The left of
+    /// the status bar is empty.
     pub fn check_controllers(&self, frame: &Frame) -> Vec<String> {
-        let top = self.px(MARGIN_TOP);
         let left = self.px(MARGIN_X);
+        let bottom = self.height - self.px(MARGIN_BOTTOM);
+        let top = bottom - self.px(ICON_SIZE);
         let mut failures = Vec::new();
-        if !frame.draws_in(
-            left,
-            top,
-            left + self.px(ICON_SIZE),
-            top + self.px(STATUS_BAR_HEIGHT),
-        ) {
-            failures.push("no controller icon at the left of the status bar".to_owned());
+        if !frame.draws_in(left, top, left + self.px(ICON_SIZE), bottom) {
+            failures.push("no controller icon at the bottom left".to_owned());
         }
-        let middle = top + self.px(STATUS_BAR_HEIGHT) / 2.0;
+        let bar = self.px(MARGIN_TOP);
+        if frame.draws_in(
+            left,
+            bar,
+            self.width / 2.0,
+            bar + self.px(STATUS_BAR_HEIGHT),
+        ) {
+            failures.push("the left of the status bar draws something".to_owned());
+        }
+        let middle = (top + bottom) / 2.0;
         for dot in 0..=CONTROLLERS {
             let dot_left = left + self.px(ICON_SIZE + SPACE2 + dot as f64 * (PLAYER_DOT + SPACE2));
             // Left of the number, inside the dot.
@@ -359,6 +479,44 @@ impl Home {
         frame.is_background(self.px(MARGIN_X + RADIUS_LARGE), top) == Some(false)
     }
 
+    /// The columns of the library.
+    pub fn library_columns(&self) -> usize {
+        let room = self.width / self.unit - 2.0 * MARGIN_X + LIBRARY_GAP_X;
+        (room / (LIBRARY_TILE + LIBRARY_GAP_X)).floor().max(1.0) as usize
+    }
+
+    /// The left edge of the last tile of the library's first row, and the
+    /// middle of that row.
+    fn library_row_end(&self) -> (f64, f64) {
+        let gap = self.px(LIBRARY_GAP_X);
+        let columns = self.library_columns() as f64;
+        let right = self.width - self.px(MARGIN_X);
+        let tile = (right - self.px(MARGIN_X) - (columns - 1.0) * gap) / columns;
+        let top = self.px(MARGIN_TOP + STATUS_BAR_HEIGHT + SPACE6);
+        (right - tile, top + tile / 2.0)
+    }
+
+    /// Whether the last tile of the library's first row has the focus ring.
+    pub fn library_row_end_ringed(&self, frame: &Frame) -> bool {
+        let (left, y) = self.library_row_end();
+        self.ringed(frame, left, y) == Some(true)
+    }
+
+    /// The library under a layer that dims it evenly: the last tile of its
+    /// first row, focused before, has no focus ring.
+    pub fn check_library_unfocused(&self, frame: &Frame) -> Vec<String> {
+        let (left, y) = self.library_row_end();
+        let gap = left - self.px(LIBRARY_GAP_X) / 2.0;
+        match frame.colour(gap, y) {
+            Some(background)
+                if !frame.differs_in(gap, y, left - self.px(FOCUS_GAP), y + 1.0, background) =>
+            {
+                Vec::new()
+            }
+            _ => vec!["the library has a focus ring under a layer".to_owned()],
+        }
+    }
+
     /// Whether the HOME menu shows: its panel's padding, right of its
     /// content, is not the screen background.
     pub fn shows_menu(&self, frame: &Frame) -> bool {
@@ -377,8 +535,8 @@ impl Home {
     }
 
     /// The HOME menu over a game: its entries follow the header, each with
-    /// its icon, only the entry `focused` filled, and nothing follows the
-    /// last one.
+    /// its icon, only the entry `focused` filled and framed, and nothing
+    /// follows the last one.
     pub fn check_menu_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
         let left = self.px(PANEL_PADDING_X);
         let icon = left + self.px(ROW_PADDING);
@@ -387,7 +545,7 @@ impl Home {
             let top = self.px(PANEL_PADDING_Y + PANEL_ART + SPACE5 + entry as f64 * ROW_HEIGHT);
             let bottom = top + self.px(ROW_HEIGHT);
             let fill = if entry == focused {
-                FOCUS_FILL
+                BG_ELEVATED
             } else {
                 BG_RAISED
             };
@@ -397,17 +555,48 @@ impl Home {
                     "the HOME menu's entry {entry} is not as focus on {focused} fills it"
                 ));
             }
+            let edge = top + self.px(FOCUS_FRAME_WIDTH / 2.0);
+            let framed = frame.is(icon, edge, FOCUS_RING) == Some(true);
+            if framed != (entry == focused) {
+                failures.push(format!(
+                    "the HOME menu's entry {entry} has {} frame, focus on {focused}",
+                    if framed { "a" } else { "no" }
+                ));
+            }
+            let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
             let drawn = frame.differs_in(
                 icon,
-                top + INSET,
+                top + inside,
                 icon + self.px(ICON_ROW),
-                bottom - INSET,
+                bottom - inside,
                 fill,
             );
             if drawn != (entry < MENU_ENTRIES) {
                 failures.push(format!(
                     "the HOME menu has {} entry {entry}",
                     if drawn { "an" } else { "no" }
+                ));
+            }
+        }
+        failures
+    }
+
+    /// The HOME menu under a dialog, whose scrim dims it evenly: no entry is
+    /// filled or framed.
+    pub fn check_menu_unfocused(&self, frame: &Frame) -> Vec<String> {
+        let left = self.px(PANEL_PADDING_X);
+        // In the panel's padding, beside the entries.
+        let panel = frame.colour(left / 2.0, self.height / 2.0);
+        let mut failures = Vec::new();
+        for entry in 0..MENU_ENTRIES {
+            let top = self.px(PANEL_PADDING_Y + PANEL_ART + SPACE5 + entry as f64 * ROW_HEIGHT);
+            let edge = top + self.px(FOCUS_FRAME_WIDTH / 2.0);
+            let middle = top + self.px(ROW_HEIGHT / 2.0);
+            let fill = frame.colour(left + self.px(RADIUS_MEDIUM), middle);
+            let frame_edge = frame.colour(left + self.px(ROW_PADDING), edge);
+            if fill != panel || frame_edge != panel {
+                failures.push(format!(
+                    "the HOME menu's entry {entry} shows focus under a dialog"
                 ));
             }
         }

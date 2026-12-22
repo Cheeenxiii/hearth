@@ -112,14 +112,9 @@ jobs:
           cache: true
       - name: Point the build at Qt
         run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
-      # The interface typeface, which the image installs from its packages
-      # (docs/design/assets.md): the Google Fonts build, pinned.
-      - name: Install Atkinson Hyperlegible Next
+      - name: Install the interface typeface
         run: |
-          mkdir -p ~/.local/share/fonts
-          curl --fail --location --output ~/.local/share/fonts/AtkinsonHyperlegibleNext.ttf \
-            "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext%5Bwght%5D.ttf"
-          echo "5a455d1cfa099b601ab70751bb9673e8fe1854dc4500c80e1a220d0d75e31745  $HOME/.local/share/fonts/AtkinsonHyperlegibleNext.ttf" | sha256sum --check
+          image/fetch-typeface.sh ~/.local/share/fonts
           fc-cache --force
       # The shell starts a game on the systemd user manager, as in the image.
       - name: Start a user service manager

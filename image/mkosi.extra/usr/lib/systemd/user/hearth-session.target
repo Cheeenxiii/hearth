@@ -1,5 +1,5 @@
 [Unit]
 Description=Hearth session
-BindsTo=graphical-session.target hearth-compositor.service
-Wants=graphical-session-pre.target
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target hearth-compositor.service
 After=graphical-session-pre.target hearth-compositor.service

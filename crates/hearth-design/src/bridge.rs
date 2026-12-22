@@ -23,11 +23,10 @@ pub mod ffi {
         #[qproperty(i32, view_box_size, READ = view_box_size, CONSTANT)]
         type Icons = super::IconsRust;
 
-        /// The width and height of every icon's view box, whose top is at
-        /// minus this value.
+        /// The width and height of every icon's view box.
         fn view_box_size(self: &Icons) -> i32;
 
-        /// The SVG path data of a Material Symbols icon; empty for an icon
+        /// The SVG path data of a Phosphor icon; empty for an icon
         /// that is not vendored.
         #[qinvokable]
         fn path(self: &Icons, name: &QString) -> QString;
@@ -43,7 +42,7 @@ pub struct IconsRust;
 
 impl ffi::Icons {
     fn view_box_size(&self) -> i32 {
-        icons::VIEW_BOX[2]
+        icons::VIEW_BOX_SIZE
     }
 
     fn path(&self, name: &QString) -> QString {

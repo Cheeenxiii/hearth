@@ -117,6 +117,14 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario crash --label crash
 
+      - name: "VM: compositor crash while the shell starts"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario early-crash --label early-crash
+
+      - name: "VM: hung compositor and recovery"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin tv-1080p --scenario hang --label hang
+
       - name: "VM: initrd failure restarts the machine"
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario initrd-failure --label initrd-failure

@@ -1,4 +1,6 @@
 description = "Steam Deck LCD (Jupiter)"
+cpu = "EPYC-Rome,vendor=AuthenticAMD"
+controllers = 1
 
 [dmi]
 sys_vendor = "Valve"
