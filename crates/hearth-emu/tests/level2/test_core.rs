@@ -11,7 +11,7 @@ use crate::support::harness::{Game, Launch, Session};
 /// Contents the test core accepts.
 pub const CONTENT: &[u8] = b"HEARTH-TEST content";
 
-/// Contents the test core takes for a picture twice as tall.
+/// Contents the test core takes for a picture twice as tall, 240x320.
 pub const TALL_CONTENT: &[u8] = b"HEARTH-TEST content TALL";
 
 /// Launches games with the test core, by default as a game of the Game Boy

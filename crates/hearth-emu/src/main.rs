@@ -12,6 +12,7 @@ mod input;
 mod libretro;
 mod pacing;
 mod save;
+mod touch;
 mod video;
 mod wayland;
 
@@ -19,6 +20,7 @@ use std::ffi::CString;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::rc::Rc;
 
 use anyhow::Context as _;
 use calloop::EventLoop;
@@ -31,10 +33,12 @@ use tracing_subscriber::prelude::*;
 use crate::app::{App, Exit, Host};
 use crate::audio::Audio;
 use crate::control::{Control, State, Status};
-use crate::input::{Button, Gamepads, Layout};
+use crate::input::{Button, Gamepads, Layout, Position};
 use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
-use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Surround};
+use crate::touch::{Stylus, TouchScreen};
+use crate::video::layout::Rect;
+use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Presentation, Split, Surround};
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
@@ -89,6 +93,22 @@ struct Cli {
     #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
     stick_moves_dpad: bool,
 
+    /// A screen of a console that has two, screen 0 first: its place in the
+    /// core's picture, in the console's pixels. The other is the touch screen.
+    /// Without it the whole picture is one screen.
+    #[arg(long = "screen", value_name = "X,Y,WIDTHxHEIGHT")]
+    screens: Vec<Rect>,
+
+    /// The button that touches the touch screen with the stylus the right
+    /// stick moves; it does nothing else.
+    #[arg(long, value_name = "POSITION", requires = "screens")]
+    stylus: Option<Position>,
+
+    /// The console has a stick of its own at the right: the game has it until
+    /// the player takes out the stylus with its button.
+    #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
+    stylus_shares_stick: bool,
+
     /// The game file.
     content: PathBuf,
 }
@@ -142,6 +162,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     }
     let signals = Signals::new(&handled).status(STATUS_FAILURE)?;
 
+    let split = Split::new(&cli.screens).status(STATUS_FAILURE)?;
     let engine = std::env::var("HEARTH_ENGINE").unwrap_or_else(|_| DEFAULT_ENGINE.to_owned());
     tracing::info!(system = %cli.system, content = %cli.content.display(), "starting");
 
@@ -184,6 +205,13 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         "game loaded"
     );
 
+    if let Some(split) = split {
+        split
+            .regions((geometry.width, geometry.height))
+            .context("the engine's screens are not the core's")
+            .status(STATUS_FAILURE)?;
+    }
+
     restore(&mut core, saves.loaded());
     let saves = saves.start(
         app::media(&core),
@@ -195,40 +223,44 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         surround: cli.surround,
         fill_screen: cli.fill_screen,
     };
-    let game = Game::new(Kind::of_system(&cli.system), timing.fps);
-    let display = wayland::Display::connect(
-        &engine,
-        core.pixel_format(),
+    let presentation = Presentation {
+        format: core.pixel_format(),
         geometry,
-        picture,
-        game,
-        Cache::new(cache_directory()),
-    )
-    .map_err(|error| match error {
-        wayland::ConnectError::Wayland(error) => Failure {
-            status: Exit::WaylandLost.status(),
-            error,
-        },
-        wayland::ConnectError::Gpu(error) => Failure {
-            status: Exit::Gpu.status(),
-            error,
-        },
-    })?;
-    tracing::info!("window configured");
+        split,
+        settings: picture,
+        game: Game::new(Kind::of_system(&cli.system), timing.fps),
+        cache: Rc::new(Cache::new(cache_directory())),
+    };
+    let display =
+        wayland::Display::connect(&engine, &presentation).map_err(|error| match error {
+            wayland::ConnectError::Wayland(error) => Failure {
+                status: Exit::WaylandLost.status(),
+                error,
+            },
+            wayland::ConnectError::Gpu(error) => Failure {
+                status: Exit::Gpu.status(),
+                error,
+            },
+        })?;
+    tracing::info!(screens = cli.screens.len().max(1), "windows configured");
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
     tracing::info!("audio thread ready");
-    let gamepads = Gamepads::open(
-        cli.vibration,
-        Layout::new(&cli.buttons, cli.stick_moves_dpad),
-    )
-    .status(STATUS_FAILURE)?;
+    let mut buttons = cli.buttons.clone();
+    buttons.extend(cli.stylus.map(Button::unused));
+    let gamepads = Gamepads::open(cli.vibration, Layout::new(&buttons, cli.stick_moves_dpad))
+        .status(STATUS_FAILURE)?;
+    let touch_screen = split.map(|split| {
+        TouchScreen::new(cli.stylus.map(|button| {
+            Stylus::new(button, cli.stylus_shares_stick, split.touch_screen().aspect)
+        }))
+    });
 
     let handle = event_loop.handle();
     let wayland::Display {
         connection,
         queue,
         events,
-        window,
+        screens,
     } = display;
     let (requests, receiver) = calloop::channel::channel();
     let socket = control_socket_path().status(STATUS_FAILURE)?;
@@ -243,7 +275,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;
     let mut app = App::new(
         core,
-        Host::new(window, audio, gamepads),
+        Host::new(screens, audio, gamepads, touch_screen),
         saves,
         wayland::Wayland::new(connection.clone(), queue, events, handle.clone()),
         event_loop.get_signal(),

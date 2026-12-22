@@ -5,6 +5,7 @@
 //! game host exists, and the game.
 
 mod outputs;
+mod protocol;
 
 use std::collections::VecDeque;
 use std::io::ErrorKind;
@@ -14,44 +15,89 @@ use anyhow::Context as _;
 use calloop::generic::Generic;
 use calloop::{Interest, LoopHandle, Mode, PostAction};
 use wayland_client::backend::WaylandError;
+use wayland_client::globals::GlobalList;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_callback, wl_compositor, wl_output, wl_registry, wl_surface};
+use wayland_client::protocol::{
+    wl_callback, wl_compositor, wl_output, wl_registry, wl_seat, wl_surface, wl_touch,
+};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use self::outputs::Outputs;
+use self::protocol::hearth_game_v1;
 use crate::app::App;
-use crate::libretro::{Geometry, PixelFormat};
-use crate::video::{Cache, Configured, Game, PictureSettings, Screen, Window, WindowError};
+use crate::video::{Configured, Presentation, SCREENS, Screen, Screens, WindowError};
 
 /// The newest `wl_output` this client understands: version 4 names the
 /// connector.
 const OUTPUT_VERSION: u32 = 4;
 
-/// What the compositor said since the last dispatch.
+/// What the compositor said since the last dispatch. A toplevel is named by
+/// the screen of the console it shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
     /// Size of a toplevel configure; zero leaves it to the client.
-    Size(i32, i32),
+    Size {
+        screen: usize,
+        width: i32,
+        height: i32,
+    },
     /// End of a configure sequence, to acknowledge.
-    Configure(u32),
+    Configure {
+        screen: usize,
+        serial: u32,
+    },
     /// The frame callback fired: the compositor wants the next frame.
     FrameDone,
-    /// The compositor placed the game on an output, or the screen it is shown
-    /// on changed: another output, one that went away, or a new geometry of
-    /// it. [`Events::screen`] has the screen.
+    /// The compositor placed a toplevel on an output, or the screen it is
+    /// shown on changed: another output, one that went away, or a new geometry
+    /// of it. [`Events::screen`] has the screen.
     ScreenChanged,
+    Touch(Touch),
 }
 
-#[derive(Debug, Default)]
+/// A finger on a touch screen, at a point of the toplevel it landed on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Touch {
+    Down {
+        screen: usize,
+        id: i32,
+        x: f64,
+        y: f64,
+    },
+    Motion {
+        id: i32,
+        x: f64,
+        y: f64,
+    },
+    Up {
+        id: i32,
+    },
+    /// The compositor took every touch back.
+    Cancel,
+}
+
+#[derive(Debug)]
 pub struct Events {
     queue: VecDeque<Event>,
     outputs: Outputs<wl_output::WlOutput>,
     /// An output appeared and has not been described yet.
     output_appeared: bool,
+    /// The touch screens of the seat, while it has any and the game uses them.
+    touch: Option<wl_touch::WlTouch>,
 }
 
 impl Events {
+    /// For a game of `toplevels` toplevels.
+    fn new(toplevels: usize) -> Events {
+        Events {
+            queue: VecDeque::new(),
+            outputs: Outputs::new(toplevels),
+            output_appeared: false,
+            touch: None,
+        }
+    }
+
     pub fn drain(&mut self) -> std::collections::vec_deque::Drain<'_, Event> {
         self.queue.drain(..)
     }
@@ -61,10 +107,15 @@ impl Events {
         self.queue.pop_front()
     }
 
-    /// The output the game is shown on: the one its surface entered or, when
+    /// The output `toplevel` is shown on: the one its surface entered or, when
     /// the compositor has not said, the only one there is.
-    pub fn screen(&self) -> Screen {
-        self.outputs.screen()
+    pub fn screen(&self, toplevel: usize) -> Screen {
+        self.outputs.screen(toplevel)
+    }
+
+    /// Whether the compositor has placed every toplevel on an output.
+    pub fn placed(&self) -> bool {
+        self.outputs.placed()
     }
 
     fn screen_changed(&mut self, changed: bool) {
@@ -113,12 +164,12 @@ pub struct Wayland {
     write_watched: bool,
 }
 
-/// The connection, its queue, and the game's window.
+/// The connection, its queue, and the game's windows.
 pub struct Display {
     pub connection: Connection,
     pub queue: EventQueue<Events>,
     pub events: Events,
-    pub window: Window,
+    pub screens: Screens,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -130,32 +181,17 @@ pub enum ConnectError {
 }
 
 impl Display {
-    /// Connects, maps a fullscreen toplevel and waits for its first
-    /// configure, so the window can draw when this returns.
-    pub fn connect(
-        app_id: &str,
-        format: PixelFormat,
-        geometry: Geometry,
-        settings: PictureSettings,
-        game: Game,
-        cache: Cache,
-    ) -> Result<Display, ConnectError> {
-        Display::try_connect(app_id, format, geometry, settings, game, cache).map_err(|error| {
-            match error {
-                WindowError::Gpu(error) => ConnectError::Gpu(error),
-                WindowError::Other(error) => ConnectError::Wayland(error),
-            }
+    /// Connects, maps a fullscreen toplevel for each screen of the console and
+    /// waits for their first configures, so the game can draw when this
+    /// returns.
+    pub fn connect(app_id: &str, presentation: &Presentation) -> Result<Display, ConnectError> {
+        Display::try_connect(app_id, presentation).map_err(|error| match error {
+            WindowError::Gpu(error) => ConnectError::Gpu(error),
+            WindowError::Other(error) => ConnectError::Wayland(error),
         })
     }
 
-    fn try_connect(
-        app_id: &str,
-        format: PixelFormat,
-        geometry: Geometry,
-        settings: PictureSettings,
-        game: Game,
-        cache: Cache,
-    ) -> Result<Display, WindowError> {
+    fn try_connect(app_id: &str, presentation: &Presentation) -> Result<Display, WindowError> {
         let connection = Connection::connect_to_env().context("cannot reach the compositor")?;
         let (globals, mut queue) = registry_queue_init::<Events>(&connection)
             .context("cannot list the compositor's globals")?;
@@ -166,62 +202,113 @@ impl Display {
         let wm_base: xdg_wm_base::XdgWmBase = globals
             .bind(&handle, 1..=6, ())
             .context("the compositor lacks xdg_wm_base")?;
-        let mut events = Events::default();
+        let dual = presentation
+            .split
+            .is_some()
+            .then(|| DualScreen::bind(&globals, &handle))
+            .transpose()?;
+        let count = if dual.is_some() { SCREENS } else { 1 };
+        let mut events = Events::new(count);
         bind_outputs(&globals, &handle, &mut events);
         queue
             .roundtrip(&mut events)
             .context("the compositor connection broke")?;
-        let surface = compositor.create_surface(&handle, ());
-        let xdg_surface = wm_base.get_xdg_surface(&surface, &handle, ());
-        let toplevel = xdg_surface.get_toplevel(&handle, ());
-        toplevel.set_app_id(app_id.to_owned());
-        toplevel.set_fullscreen(None);
-        surface.commit();
-
-        let mut requested = (0, 0);
-        let serial = loop {
+        let mut toplevels: Vec<Unconfigured> = (0..count)
+            .map(|screen| {
+                let surface = compositor.create_surface(&handle, screen);
+                let xdg_surface = wm_base.get_xdg_surface(&surface, &handle, screen);
+                let toplevel = xdg_surface.get_toplevel(&handle, screen);
+                toplevel.set_app_id(app_id.to_owned());
+                toplevel.set_fullscreen(None);
+                if let Some(dual) = &dual {
+                    dual.assign(&toplevel, screen);
+                }
+                surface.commit();
+                Unconfigured {
+                    surface,
+                    xdg_surface,
+                    toplevel,
+                    requested: (0, 0),
+                    serial: None,
+                }
+            })
+            .collect();
+        while toplevels.iter().any(|toplevel| toplevel.serial.is_none()) {
             queue
                 .blocking_dispatch(&mut events)
                 .context("the compositor connection broke")?;
-            let mut serial = None;
             for event in events.drain() {
                 match event {
-                    Event::Size(width, height) => {
-                        requested = (
+                    Event::Size {
+                        screen,
+                        width,
+                        height,
+                    } => {
+                        toplevels[screen].requested = (
                             u32::try_from(width).unwrap_or(0),
                             u32::try_from(height).unwrap_or(0),
                         );
                     }
-                    Event::Configure(s) => serial = Some(s),
-                    Event::FrameDone | Event::ScreenChanged => {}
+                    Event::Configure { screen, serial } => toplevels[screen].serial = Some(serial),
+                    Event::FrameDone | Event::ScreenChanged | Event::Touch(_) => {}
                 }
             }
-            if let Some(serial) = serial {
-                break serial;
-            }
-        };
-        let configured = Configured {
-            surface,
-            xdg_surface,
-            toplevel,
-            requested,
-            serial,
-        };
-        let window = Window::new(
-            &connection,
-            configured,
-            format,
-            geometry,
-            settings,
-            game,
-            cache,
-        )?;
+        }
+        let configured = toplevels
+            .into_iter()
+            .filter_map(Unconfigured::configured)
+            .collect();
+        let screens = Screens::new(&connection, configured, presentation)?;
         Ok(Display {
             connection,
             queue,
             events,
-            window,
+            screens,
         })
+    }
+}
+
+/// A toplevel that waits for its first configure.
+struct Unconfigured {
+    surface: wl_surface::WlSurface,
+    xdg_surface: xdg_surface::XdgSurface,
+    toplevel: xdg_toplevel::XdgToplevel,
+    requested: (u32, u32),
+    serial: Option<u32>,
+}
+
+impl Unconfigured {
+    fn configured(self) -> Option<Configured> {
+        Some(Configured {
+            surface: self.surface,
+            xdg_surface: self.xdg_surface,
+            toplevel: self.toplevel,
+            requested: self.requested,
+            serial: self.serial?,
+        })
+    }
+}
+
+/// What the compositor has for a console with two screens, one of them a
+/// touch screen.
+struct DualScreen {
+    game: hearth_game_v1::HearthGameV1,
+}
+
+impl DualScreen {
+    fn bind(globals: &GlobalList, handle: &QueueHandle<Events>) -> anyhow::Result<DualScreen> {
+        let game = globals
+            .bind(handle, 1..=1, ())
+            .context("the compositor lacks hearth_game_v1")?;
+        // Its capabilities come and go with the touch screens.
+        globals
+            .bind::<wl_seat::WlSeat, _, _>(handle, 5..=7, ())
+            .context("the compositor lacks wl_seat")?;
+        Ok(DualScreen { game })
+    }
+
+    fn assign(&self, toplevel: &xdg_toplevel::XdgToplevel, screen: usize) {
+        self.game.set_screen(toplevel, screen as u32);
     }
 }
 
@@ -376,30 +463,78 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Events {
 }
 
 delegate_noop!(Events: ignore wl_compositor::WlCompositor);
+delegate_noop!(Events: hearth_game_v1::HearthGameV1);
 
-impl Dispatch<wl_surface::WlSurface, ()> for Events {
+impl Dispatch<wl_surface::WlSurface, usize> for Events {
     fn event(
         events: &mut Events,
         _: &wl_surface::WlSurface,
         event: wl_surface::Event,
-        _: &(),
+        screen: &usize,
         _: &Connection,
         _: &QueueHandle<Events>,
     ) {
         if let wl_surface::Event::Enter { output } = event {
-            events.outputs.enter(output.data::<u32>().copied());
+            events.outputs.enter(*screen, output.data::<u32>().copied());
             events.queue.push_back(Event::ScreenChanged);
         }
     }
 }
 
+impl Dispatch<wl_seat::WlSeat, ()> for Events {
+    fn event(
+        events: &mut Events,
+        seat: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        handle: &QueueHandle<Events>,
+    ) {
+        let wl_seat::Event::Capabilities { capabilities } = event else {
+            return;
+        };
+        let has_touch = capabilities
+            .into_result()
+            .is_ok_and(|capabilities| capabilities.contains(wl_seat::Capability::Touch));
+        if has_touch && events.touch.is_none() {
+            events.touch = Some(seat.get_touch(handle, ()));
+        } else if !has_touch && let Some(touch) = events.touch.take() {
+            touch.release();
+            events.queue.push_back(Event::Touch(Touch::Cancel));
+        }
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for Events {
+    fn event(
+        events: &mut Events,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Events>,
+    ) {
+        let touch = match event {
+            wl_touch::Event::Down {
+                surface, id, x, y, ..
+            } => {
+                let Some(&screen) = surface.data::<usize>() else {
+                    return;
+                };
+                Touch::Down { screen, id, x, y }
+            }
+            wl_touch::Event::Motion { id, x, y, .. } => Touch::Motion { id, x, y },
+            wl_touch::Event::Up { id, .. } => Touch::Up { id },
+            wl_touch::Event::Cancel => Touch::Cancel,
+            _ => return,
+        };
+        events.queue.push_back(Event::Touch(touch));
+    }
+}
+
 /// Binds every output the compositor has, so that the one the game is shown
 /// on can be told from the others.
-fn bind_outputs(
-    globals: &wayland_client::globals::GlobalList,
-    handle: &QueueHandle<Events>,
-    events: &mut Events,
-) {
+fn bind_outputs(globals: &GlobalList, handle: &QueueHandle<Events>, events: &mut Events) {
     let advertised: Vec<(u32, u32)> = globals.contents().with_list(|list| {
         list.iter()
             .filter(|global| global.interface == wl_output::WlOutput::interface().name)
@@ -458,33 +593,40 @@ impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Events {
     }
 }
 
-impl Dispatch<xdg_surface::XdgSurface, ()> for Events {
+impl Dispatch<xdg_surface::XdgSurface, usize> for Events {
     fn event(
         events: &mut Events,
         _: &xdg_surface::XdgSurface,
         event: xdg_surface::Event,
-        _: &(),
+        screen: &usize,
         _: &Connection,
         _: &QueueHandle<Events>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
-            events.queue.push_back(Event::Configure(serial));
+            events.queue.push_back(Event::Configure {
+                screen: *screen,
+                serial,
+            });
         }
     }
 }
 
-impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Events {
+impl Dispatch<xdg_toplevel::XdgToplevel, usize> for Events {
     fn event(
         events: &mut Events,
         _: &xdg_toplevel::XdgToplevel,
         event: xdg_toplevel::Event,
-        _: &(),
+        screen: &usize,
         _: &Connection,
         _: &QueueHandle<Events>,
     ) {
         match event {
             xdg_toplevel::Event::Configure { width, height, .. } => {
-                events.queue.push_back(Event::Size(width, height));
+                events.queue.push_back(Event::Size {
+                    screen: *screen,
+                    width,
+                    height,
+                });
             }
             // The game's life belongs to the shell, through its unit.
             xdg_toplevel::Event::Close => tracing::info!("the compositor asked to close"),

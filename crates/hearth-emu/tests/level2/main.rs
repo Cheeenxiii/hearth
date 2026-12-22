@@ -13,6 +13,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 mod test_core;
+mod two_screens;
 
 use std::path::Path;
 use std::sync::Mutex;
