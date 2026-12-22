@@ -21,8 +21,8 @@ One core per system. An engine manifest names the core of each system it runs; t
 
 | System | Core | Source | Licence | Firmware |
 |---|---|---|---|---|
-| `nes` | Mesen | libretro/Mesen | GPL-3.0-only | none; Famicom Disk System games need the player's BIOS |
-| `snes` | Mesen-S | libretro/Mesen-S | GPL-3.0-only | none: coprocessor games run on its high-level emulation of the chips (per game, unverified) |
+| `nes` | Mesen | libretro/Mesen | GPL-3.0-or-later | none; Famicom Disk System games need the player's BIOS |
+| `snes` | Mesen-S | libretro/Mesen-S | GPL-3.0-or-later | none: coprocessor games run on its high-level emulation of the chips (per game, unverified) |
 | `gba` | mGBA | libretro/mgba | MPL-2.0 | none: mGBA's own BIOS replacement |
 | `md` | BlastEm | libretro/blastem | GPL-3.0-only | none |
 
@@ -86,7 +86,7 @@ A core enters the image only with a level 2 test that runs it in `hearth-emu` wi
 - Two files compiled into the cores carry no licence notice: Mesen's equaliser (`orfanidis_eq.h`, in Mesen and Mesen-S) and BlastEm's LaserActive on-screen font (`osd_font.c`), derived from a font whose licence is not recorded. A recipe lists such files under `unverified`, and `cargo xtask cores check` prints each as a warning. They are cleared with their upstream, or left out of the build, before the first release; the key is the record of what remains.
 - `build` refuses a core whose library dynamically links against anything but the C and C++ runtimes and the dynamic loader, so a library with a licence of its own cannot enter a core unlisted.
 - The host never tells a core what is plugged into its ports. Mesen connects what its game database or the header of a NES 2.0 file names, so NES games for four players see four controllers, and games for a light gun or a paddle get one that nothing drives. SNES and Mega Drive games see two controllers: the adapters for more are not connected, and BlastEm's libretro port reads two only.
-- Some rare media stay outside the core's save memory: in Mesen the flash of UNROM 512 and GTROM boards (homebrew), the disks of the Famicom Disk System, and the Turbo File and Battle Box accessories; in Mesen-S the clock of the SPC7110 (one game) and the memory pack of the cartridges with a slot for one (a few Japanese games). The cores write them to files only when the game closes, so a crash or a power cut loses the session's changes to them, and a pause does not keep them. Exposing them is left out to keep the patches small. Flash would bring a problem of its own: its memory is the game's program, and a save of all of it would undo an update of the game.
+- Some rare media stay outside the core's save memory: in Mesen the flash of UNROM 512 and GTROM boards (homebrew), the disks of the Famicom Disk System, and the Turbo File and Battle Box accessories; in Mesen-S the clock of the SPC7110 (one game) and the memory pack of the cartridges with a slot for one (a few Japanese games). The cores write them to files only when the game closes, so a crash or a power cut loses the session's changes to them, and a pause does not keep them. Exposing them is left out to keep the patches small. The memory of the ST010 and ST011 (two games) is not exposed either: the high-level emulation Hearth uses does not run these chips. Flash would bring a problem of its own: its memory is the game's program, and a save of all of it would undo an update of the game.
 - The media of the GBA and the Mega Drive other than battery RAM, flash and EEPROM, go through the save memory of mGBA and BlastEm by their source code, but no test covers them yet (unverified).
 - Each later system brings its recipe, manifest, library rows and level 2 test together.
 
