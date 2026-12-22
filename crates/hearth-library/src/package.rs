@@ -252,12 +252,12 @@ pub(crate) fn from_zip(error: ZipError) -> PackageError {
     }
 }
 
-/// Checksum failures and truncation surface as `InvalidData` and `UnexpectedEof`; any
-/// other kind is a read error of the drive.
+/// A read error of the drive comes from the operating system. The ZIP reader makes the
+/// others itself, from what the archive holds, and may seek where no file reaches.
 pub(crate) fn from_io(error: io::Error) -> PackageError {
-    match error.kind() {
-        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => PackageError::Damaged,
-        _ => PackageError::Unreadable,
+    match error.raw_os_error() {
+        Some(_) if error.kind() != io::ErrorKind::InvalidInput => PackageError::Unreadable,
+        _ => PackageError::Damaged,
     }
 }
 

@@ -25,8 +25,15 @@ pub fn set_idle() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn a_thread_becomes_idle() -> std::io::Result<()> {
-        super::set_idle()
+    fn a_thread_becomes_idle() -> io::Result<()> {
+        set_idle()?;
+        // SAFETY: `ioprio_get` takes two integers and reads no memory of the
+        // process.
+        let priority = unsafe { libc::syscall(libc::SYS_ioprio_get, WHO_PROCESS, 0) };
+        assert_eq!(priority, libc::c_long::from(IDLE));
+        Ok(())
     }
 }

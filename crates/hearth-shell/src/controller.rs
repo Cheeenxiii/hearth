@@ -335,8 +335,16 @@ impl ShellController {
             Effect::ShowGame { instance } => {
                 return self.game_requested(&QString::from(instance.as_str()));
             }
-            Effect::ScanDrive { drive, mounts } => {
-                return self.ask_importer(importer::Command::Scan { drive, mounts });
+            Effect::ScanDrive {
+                drive,
+                scan,
+                mounts,
+            } => {
+                return self.ask_importer(importer::Command::Scan {
+                    drive,
+                    scan,
+                    mounts,
+                });
             }
             Effect::ForgetDrive(drive) => {
                 return self.ask_importer(importer::Command::Forget(drive));
@@ -821,7 +829,7 @@ impl ShellController {
     pub(crate) fn import_scan(&self) -> i32 {
         let found = self.view.import.found.as_ref();
         found
-            .and_then(|found| i32::try_from(found.scan).ok())
+            .and_then(|found| i32::try_from(found.scan.0).ok())
             .unwrap_or_default()
     }
 

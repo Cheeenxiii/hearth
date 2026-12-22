@@ -9,6 +9,7 @@ use cxx_qt::{CxxQtThread, Threading};
 use crate::bridge::controller::ShellController;
 use crate::importer::Finds;
 use crate::service::{notify_ready, notify_watchdog};
+use crate::state::ScanId;
 
 #[cxx::bridge(namespace = "hearth")]
 mod ffi {
@@ -58,7 +59,7 @@ impl Finds {
     fn cover_file(&self, scan: u32, position: u32) -> Vec<u8> {
         usize::try_from(position)
             .ok()
-            .and_then(|position| self.cover(scan, position))
+            .and_then(|position| self.cover(ScanId(scan), position))
             .unwrap_or_default()
     }
 }

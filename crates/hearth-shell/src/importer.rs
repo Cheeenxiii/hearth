@@ -8,7 +8,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -21,7 +20,7 @@ use tracing::{error, info, warn};
 
 use crate::drives::DriveId;
 use crate::io_priority;
-use crate::state::Input;
+use crate::state::{Input, ScanId};
 
 /// Between two reports of how far a scan or an import is.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -29,8 +28,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 /// What a scan found on a drive.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Found {
-    /// Tells this scan from every other of the process.
-    pub scan: u32,
+    pub scan: ScanId,
     pub contents: DriveContents,
 }
 
@@ -39,6 +37,7 @@ pub enum Command {
     /// Scans the drive, whose file systems are at `mounts`.
     Scan {
         drive: DriveId,
+        scan: ScanId,
         mounts: Vec<PathBuf>,
     },
     /// The drive is gone.
@@ -60,11 +59,13 @@ pub enum Report {
     /// The scan of the drive has examined `files` files so far.
     Checked {
         drive: DriveId,
+        scan: ScanId,
         files: u64,
     },
     /// The scan of the drive ended; none when it cannot be read.
     Scanned {
         drive: DriveId,
+        scan: ScanId,
         found: Option<Arc<Found>>,
     },
     /// Bytes free on the console's storage.
@@ -83,7 +84,9 @@ pub enum Report {
     Finished(ImportReport),
 }
 
-/// The games found on each connected drive, for their covers.
+/// The games the last scan of each connected drive found, for the thread
+/// that loads their covers: the state, which says what shows, names them by
+/// scan and position.
 #[derive(Debug, Clone, Default)]
 pub struct Finds(Arc<Mutex<BTreeMap<DriveId, Arc<Found>>>>);
 
@@ -95,7 +98,7 @@ impl Finds {
     /// The image file of the cover of the game at `index` in the scan
     /// `scan`; none without one, or once another scan replaced that one.
     /// Reads the drive.
-    pub fn cover(&self, scan: u32, index: usize) -> Option<Vec<u8>> {
+    pub fn cover(&self, scan: ScanId, index: usize) -> Option<Vec<u8>> {
         let found = self
             .lock()
             .values()
@@ -126,6 +129,7 @@ pub struct Importer<R> {
     /// The systems whose games the console runs.
     systems: Arc<[SystemId]>,
     finds: Finds,
+    /// What ends the last scan of each connected drive.
     scans: BTreeMap<DriveId, Arc<Interrupt>>,
     import: Option<(DriveId, Arc<Interrupt>)>,
     report: R,
@@ -152,7 +156,11 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
 
     fn execute(&mut self, command: Command) {
         match command {
-            Command::Scan { drive, mounts } => self.scan(drive, mounts),
+            Command::Scan {
+                drive,
+                scan,
+                mounts,
+            } => self.scan(drive, scan, mounts),
             Command::Forget(drive) => {
                 if let Some(scan) = self.scans.remove(&drive) {
                     scan.drive_removed();
@@ -180,8 +188,7 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
     }
 
     /// Scans `drive` in place of any scan of it under way.
-    fn scan(&mut self, drive: DriveId, mounts: Vec<PathBuf>) {
-        static SCANS: AtomicU32 = AtomicU32::new(1);
+    fn scan(&mut self, drive: DriveId, scan: ScanId, mounts: Vec<PathBuf>) {
         let interrupt = Arc::new(Interrupt::new());
         if let Some(before) = self.scans.insert(drive, Arc::clone(&interrupt)) {
             before.stop();
@@ -197,16 +204,13 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
                 let mut throttle = Throttle::default();
                 let scanned = library.scan(&mounts, &systems, &interrupt, |files| {
                     if throttle.ready() {
-                        report(Input::Import(Report::Checked { drive, files }));
+                        report(Input::Import(Report::Checked { drive, scan, files }));
                     }
                 });
                 let found = match scanned {
                     Ok(Some(contents)) => {
                         info!(games = contents.new_games().count(), "USB drive read");
-                        Some(Arc::new(Found {
-                            scan: SCANS.fetch_add(1, Ordering::Relaxed),
-                            contents,
-                        }))
+                        Some(Arc::new(Found { scan, contents }))
                     }
                     Ok(None) => return,
                     Err(error) => {
@@ -226,11 +230,15 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
                         finds.insert(drive, Arc::clone(found));
                     }
                 }
-                report(Input::Import(Report::Scanned { drive, found }));
+                report(Input::Import(Report::Scanned { drive, scan, found }));
             });
         if let Err(error) = spawned {
             error!(%error, "cannot start to scan a USB drive");
-            failed(Input::Import(Report::Scanned { drive, found: None }));
+            failed(Input::Import(Report::Scanned {
+                drive,
+                scan,
+                found: None,
+            }));
         }
     }
 
@@ -341,7 +349,7 @@ pub(crate) mod tests {
             }
         }
         Ok(Arc::new(Found {
-            scan: 1,
+            scan: ScanId(1),
             contents: scan()?,
         }))
     }
@@ -401,6 +409,7 @@ pub(crate) mod tests {
             [
                 Box::new(move |_: &[Report]| Command::Scan {
                     drive: DRIVE,
+                    scan: ScanId(1),
                     mounts,
                 }) as Box<dyn FnOnce(&[Report]) -> Command>,
                 Box::new(|reports| Command::Import {
@@ -410,7 +419,7 @@ pub(crate) mod tests {
                             found: Some(found), ..
                         }) => Arc::clone(found),
                         _ => Arc::new(Found {
-                            scan: 0,
+                            scan: ScanId(0),
                             contents: DriveContents::default(),
                         }),
                     },

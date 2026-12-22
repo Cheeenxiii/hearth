@@ -19,7 +19,7 @@ use tracing::{error, info, warn};
 
 use crate::catalog::Catalog;
 use crate::cover::ArtFormat;
-use crate::interrupt::{Interrupt, Interruption};
+use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Error, Game, Installed, Library, Result, lock, sync_dir};
 use crate::package::{self, Archive, Package, PackageError};
 use crate::scan::{Candidate, NotImported, Reason, Source};
@@ -314,17 +314,25 @@ impl From<PackageError> for CopyFailure {
 }
 
 impl CopyFailure {
-    /// The failure of copying from `source`. A read error once the shell reported the
-    /// drive removed, or on a file that is gone, ends the import as a removal.
+    /// The failure of copying from `source`. A read error does not tell a damaged file
+    /// from a drive that went: it waits for the shell to report the removal, unless the
+    /// file is gone already.
     fn at(self, source: &Path, interrupt: &Interrupt) -> Failure {
-        let removed = || interrupt.get() == Some(Interruption::DriveRemoved) || !source.exists();
         match self {
             Self::Interrupted(interruption) => {
                 Failure::End(ImportEnd::Interrupted(interruption), None)
             }
             Self::Read(error) => Self::Package(package::from_io(error)).at(source, interrupt),
-            Self::Package(PackageError::Unreadable) if removed() => {
-                Failure::End(ImportEnd::Interrupted(Interruption::DriveRemoved), None)
+            Self::Package(PackageError::Unreadable) => {
+                let interruption = if source.exists() {
+                    interrupt.wait(REMOVAL_REPORTED_WITHIN)
+                } else {
+                    Some(Interruption::DriveRemoved)
+                };
+                match interruption {
+                    Some(interruption) => Failure::End(ImportEnd::Interrupted(interruption), None),
+                    None => Failure::Skip(PackageError::Unreadable.into()),
+                }
             }
             Self::Package(error) => Failure::Skip(error.into()),
             Self::Damaged => Failure::Skip(Reason::Damaged),

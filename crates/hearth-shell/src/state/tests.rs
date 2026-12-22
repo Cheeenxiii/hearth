@@ -3532,10 +3532,17 @@ impl Console {
         self.input(Input::Import(report))
     }
 
+    /// The scan of `drive` under way; one that never was, without any.
+    fn scan_of(&self, drive: u32) -> ScanId {
+        let scan = self.shell.import().running_scan(DriveId(drive));
+        scan.unwrap_or_default()
+    }
+
     /// The scan of `drive` ends; A acts again on what it shows.
     fn scanned(&mut self, drive: u32, found: Option<&Arc<Found>>) {
         self.import(Report::Scanned {
             drive: DriveId(drive),
+            scan: self.scan_of(drive),
             found: found.cloned(),
         });
         self.settle();
@@ -3579,11 +3586,13 @@ fn a_drive_leads_from_its_scan_to_the_choice_of_its_new_games() -> ImportResult 
         console.drives(&[1]),
         [Effect::ScanDrive {
             drive: DriveId(1),
+            scan: ScanId(1),
             mounts: usb(1).mounts,
         }]
     );
     console.import(Report::Checked {
         drive: DriveId(1),
+        scan: ScanId(1),
         files: 7,
     });
     assert_eq!(console.step(), Some(ImportStep::Reading));
@@ -3735,6 +3744,7 @@ fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportRes
         effects,
         [Effect::ScanDrive {
             drive: DriveId(1),
+            scan: ScanId(2),
             mounts: usb(1).mounts,
         }],
         "what it holds is on the console now"
@@ -3867,5 +3877,58 @@ fn the_files_not_imported_scroll_line_by_line() -> ImportResult {
     );
     console.input(Input::ImportLines(3));
     assert_eq!(first_line(&console), Some(0));
+    Ok(())
+}
+
+#[test]
+fn the_scan_before_the_last_no_longer_counts() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    console.copy(&games);
+    console.drives(&[1, 2]);
+    let before = console.scan_of(2);
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    assert_ne!(console.scan_of(2), before, "it is read again");
+    console.press(Action::Back);
+    console.settle();
+    console.import(Report::Scanned {
+        drive: DriveId(2),
+        scan: before,
+        found: Some(Arc::clone(&games)),
+    });
+    assert!(
+        console.shell.import().running_scan(DriveId(2)).is_some(),
+        "what it held may be on the console now"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_drive_back_before_the_import_ended_leads_to_its_games() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    console.copy(&games);
+    console.drives(&[]);
+    console.drives(&[2]);
+    console.scanned(2, Some(&games));
+    let removed = ImportEnd::Interrupted(Interruption::DriveRemoved);
+    console.import(Report::Finished(report_of(removed, 1)?));
+    assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
+    console.scanned(2, Some(&games));
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    Ok(())
+}
+
+#[test]
+fn a_drive_there_before_the_removal_leaves_what_it_says() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    console.copy(&games);
+    console.drives(&[1, 2]);
+    console.drives(&[2]);
+    let removed = ImportEnd::Interrupted(Interruption::DriveRemoved);
+    console.import(Report::Finished(report_of(removed, 1)?));
+    console.scanned(2, Some(&games));
+    assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
     Ok(())
 }

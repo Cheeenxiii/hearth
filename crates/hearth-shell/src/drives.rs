@@ -20,7 +20,11 @@ use futures_util::future::{self, Either};
 use futures_util::stream::{self, FuturesUnordered};
 use tracing::{error, info, warn};
 use zbus::fdo::ObjectManagerProxy;
-use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Variant};
+use zbus::names::{MemberName, OwnedInterfaceName};
+use zbus::{
+    Connection, MatchRule, Message, MessageStream, OwnedObjectPath, OwnedVariant, Proxy, Variant,
+    message,
+};
 
 use crate::bus::{self, CALL_TIMEOUT, RECONNECT_AFTER, within};
 use crate::state::Input;
@@ -66,7 +70,7 @@ struct Object {
     filesystem: Option<Filesystem>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Block {
     /// The object of its drive.
     drive: String,
@@ -74,44 +78,103 @@ struct Block {
     ignored: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct DriveFacts {
+    /// What it is connected through.
+    bus: String,
     removable: bool,
     size: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Filesystem {
-    /// Where it was mounted when udisks2 told of it.
     mount_points: Vec<PathBuf>,
+    /// Whether it appeared while the shell ran, rather than was found.
+    appeared: bool,
 }
 
-fn read<T: TryFrom<OwnedVariant>>(properties: &Properties, name: &str) -> Option<T> {
-    let value = properties.get(name)?.try_clone().ok()?;
-    T::try_from(value).ok()
+/// Sets `field` to the property `name`, if `properties` hold it.
+fn read<T: TryFrom<OwnedVariant>>(properties: &Properties, name: &str, field: &mut T) {
+    let value = properties.get(name).and_then(|value| {
+        let value = value.try_clone().ok()?;
+        T::try_from(value).ok()
+    });
+    if let Some(value) = value {
+        *field = value;
+    }
+}
+
+impl Block {
+    fn update(&mut self, properties: &Properties) {
+        let mut drive = OwnedObjectPath::default();
+        read(properties, "Drive", &mut drive);
+        if properties.contains_key("Drive") {
+            self.drive = drive.to_string();
+        }
+        read(properties, "IdLabel", &mut self.label);
+        read(properties, "HintIgnore", &mut self.ignored);
+    }
+}
+
+impl DriveFacts {
+    fn update(&mut self, properties: &Properties) {
+        read(properties, "ConnectionBus", &mut self.bus);
+        read(properties, "Removable", &mut self.removable);
+        read(properties, "Size", &mut self.size);
+    }
+
+    /// Whether the player can take it away. A USB disk does not count as
+    /// removable for udisks2: only its medium could.
+    fn is_removable(&self) -> bool {
+        self.removable || self.bus == "usb"
+    }
+}
+
+impl Filesystem {
+    fn update(&mut self, properties: &Properties) {
+        let mut mount_points = Vec::new();
+        read(properties, "MountPoints", &mut mount_points);
+        if properties.contains_key("MountPoints") {
+            self.mount_points = paths(mount_points);
+        }
+    }
 }
 
 impl Object {
-    fn add(&mut self, interface: &str, properties: &Properties) {
+    fn is_empty(&self) -> bool {
+        self.block.is_none() && self.drive.is_none() && self.filesystem.is_none()
+    }
+
+    fn add(&mut self, interface: &str, appeared: bool) {
         match interface {
-            BLOCK => {
-                self.block = read(properties, "Drive").map(|drive: OwnedObjectPath| Block {
-                    drive: drive.to_string(),
-                    label: read(properties, "IdLabel").unwrap_or_default(),
-                    ignored: read(properties, "HintIgnore").unwrap_or_default(),
-                });
-            }
-            DRIVE => {
-                let bus: String = read(properties, "ConnectionBus").unwrap_or_default();
-                self.drive = Some(DriveFacts {
-                    removable: read(properties, "Removable").unwrap_or_default() || bus == "usb",
-                    size: read(properties, "Size").unwrap_or_default(),
-                });
-            }
+            BLOCK => self.block = Some(Block::default()),
+            DRIVE => self.drive = Some(DriveFacts::default()),
             FILESYSTEM => {
                 self.filesystem = Some(Filesystem {
-                    mount_points: read(properties, "MountPoints").map_or_else(Vec::new, paths),
+                    appeared,
+                    ..Filesystem::default()
                 });
+            }
+            _ => {}
+        }
+    }
+
+    fn update(&mut self, interface: &str, properties: &Properties) {
+        match interface {
+            BLOCK => {
+                if let Some(block) = &mut self.block {
+                    block.update(properties);
+                }
+            }
+            DRIVE => {
+                if let Some(drive) = &mut self.drive {
+                    drive.update(properties);
+                }
+            }
+            FILESYSTEM => {
+                if let Some(filesystem) = &mut self.filesystem {
+                    filesystem.update(properties);
+                }
             }
             _ => {}
         }
@@ -145,7 +208,8 @@ fn paths(raw: Vec<Vec<u8>>) -> Vec<PathBuf> {
 /// The mount of a file system.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Mount {
-    Asked,
+    /// By this attempt, which tells it from one for an earlier connection.
+    Asked(u32),
     At(PathBuf),
     Failed,
 }
@@ -160,17 +224,32 @@ struct Devices {
     /// while the shell ran.
     known: BTreeMap<String, (DriveId, bool)>,
     connections: u32,
+    attempts: u32,
 }
 
 impl Devices {
-    fn add<'a>(
+    /// Adds what udisks2 has at `path`; `appeared` tells whether it just
+    /// came. An object with nothing that the shell reads, such as a job, is
+    /// left out.
+    fn add(
         &mut self,
         path: String,
-        interfaces: impl IntoIterator<Item = (&'a str, &'a Properties)>,
+        interfaces: &HashMap<OwnedInterfaceName, Properties>,
+        appeared: bool,
     ) {
-        let object = self.objects.entry(path).or_default();
+        let mut object = self.objects.remove(&path).unwrap_or_default();
         for (interface, properties) in interfaces {
-            object.add(interface, properties);
+            object.add(interface, appeared);
+            object.update(interface, properties);
+        }
+        if !object.is_empty() {
+            self.objects.insert(path, object);
+        }
+    }
+
+    fn update(&mut self, path: &str, interface: &str, properties: &Properties) {
+        if let Some(object) = self.objects.get_mut(path) {
+            object.update(interface, properties);
         }
     }
 
@@ -178,6 +257,9 @@ impl Devices {
         if let Some(object) = self.objects.get_mut(path) {
             for interface in interfaces {
                 object.remove(interface);
+            }
+            if object.is_empty() {
+                self.objects.remove(path);
             }
         }
         self.forget_gone();
@@ -187,7 +269,8 @@ impl Devices {
     /// not know any more are gone.
     fn forget_all(&mut self) {
         self.objects.clear();
-        self.mounts.retain(|_, mount| *mount != Mount::Asked);
+        self.mounts
+            .retain(|_, mount| !matches!(mount, Mount::Asked(_)));
     }
 
     fn forget_gone(&mut self) {
@@ -210,7 +293,7 @@ impl Devices {
                 && !block.ignored
                 && self
                     .drive(&block.drive)
-                    .is_some_and(|drive| drive.removable)
+                    .is_some_and(DriveFacts::is_removable)
             {
                 drives
                     .entry(block.drive.clone())
@@ -235,60 +318,69 @@ impl Devices {
         self.objects.get(path)?.drive.as_ref()
     }
 
-    /// The file systems to mount: those of the drives, but for the mounts a
-    /// previous shell left. They count as asked from now on.
-    fn take_unmounted(&mut self) -> Vec<String> {
+    /// The file systems to mount, each with its attempt: those of the drives,
+    /// but for those mounted already, by a previous shell or after the wait
+    /// for their mount ended. They count as asked from now on.
+    fn take_unmounted(&mut self) -> Vec<(String, u32)> {
         let mut asked = Vec::new();
         for path in self.removable().into_values().flatten() {
-            if self.mounts.contains_key(&path) {
+            if !matches!(self.mounts.get(&path), None | Some(Mount::Failed)) {
                 continue;
             }
-            let left = self
+            let mounted = self
                 .objects
                 .get(&path)
                 .and_then(|object| object.filesystem.as_ref()?.mount_points.first());
-            let mount = match left {
-                Some(at) => Mount::At(at.clone()),
-                None => {
-                    asked.push(path.clone());
-                    Mount::Asked
-                }
-            };
-            self.mounts.insert(path, mount);
+            if let Some(at) = mounted {
+                self.mounts.insert(path, Mount::At(at.clone()));
+            } else if !self.mounts.contains_key(&path) {
+                self.attempts += 1;
+                asked.push((path.clone(), self.attempts));
+                self.mounts.insert(path, Mount::Asked(self.attempts));
+            }
         }
         asked
     }
 
-    /// A mount ended, unless the drive went meanwhile.
-    fn mounted(&mut self, path: &str, at: Option<PathBuf>) {
-        if let Some(mount) = self.mounts.get_mut(path) {
+    /// The mount of `attempt` ended. Its drive may have gone meanwhile, and
+    /// come back.
+    fn mounted(&mut self, path: &str, attempt: u32, at: Option<PathBuf>) {
+        if let Some(mount) = self.mounts.get_mut(path)
+            && *mount == Mount::Asked(attempt)
+        {
             *mount = at.map_or(Mount::Failed, Mount::At);
         }
     }
 
-    /// The drives, in the order they were connected: those with a mounted
-    /// file system, and those none of whose file systems could be mounted.
-    /// `plugged_in` tells how those not known before came.
-    fn drives(&mut self, plugged_in: bool) -> Vec<Drive> {
+    /// The drives, in the order they were connected, each once the mount of
+    /// all its file systems has ended.
+    fn drives(&mut self) -> Vec<Drive> {
         let mut drives = Vec::new();
         for (path, filesystems) in self.removable() {
             let mut mounts = Vec::new();
             let mut label = None;
             let mut waits = false;
+            let mut plugged_in = true;
             for filesystem in &filesystems {
+                let object = self.objects.get(filesystem);
+                plugged_in &= object
+                    .and_then(|object| object.filesystem.as_ref())
+                    .is_some_and(|filesystem| filesystem.appeared);
                 match self.mounts.get(filesystem) {
                     Some(Mount::At(at)) => {
                         mounts.push(at.clone());
                         label = label.or_else(|| {
-                            let block = self.objects.get(filesystem)?.block.as_ref()?;
+                            let block = object?.block.as_ref()?;
                             Some(block.label.clone()).filter(|label| !label.is_empty())
                         });
                     }
-                    Some(Mount::Asked) | None => waits = true,
+                    Some(Mount::Asked(_)) | None => waits = true,
                     Some(Mount::Failed) => {}
                 }
             }
-            if mounts.is_empty() && waits {
+            // One reported before stays, though another of its file systems
+            // appeared.
+            if waits && (mounts.is_empty() || !self.known.contains_key(&path)) {
                 continue;
             }
             let size = self.drive(&path).map_or(0, |drive| drive.size);
@@ -348,10 +440,36 @@ pub async fn follow(report: impl Fn(Input)) {
 }
 
 enum Event {
-    Added(String, HashMap<String, Properties>),
-    Removed(String, Vec<String>),
+    Added(OwnedObjectPath, HashMap<OwnedInterfaceName, Properties>),
+    Removed(OwnedObjectPath, Vec<String>),
+    /// Properties of an interface of the object at the path changed.
+    Changed(String, String, Properties),
     /// udisks2 started, or started again.
     Started,
+}
+
+impl Event {
+    /// What a signal of udisks2 tells; none for one the shell does not read.
+    fn read(signal: &Message) -> zbus::Result<Option<Self>> {
+        let header = signal.header();
+        let body = signal.body();
+        Ok(match header.member().map(MemberName::as_str) {
+            Some("InterfacesAdded") => {
+                let (path, interfaces) = body.deserialize()?;
+                Some(Self::Added(path, interfaces))
+            }
+            Some("InterfacesRemoved") => {
+                let (path, interfaces) = body.deserialize()?;
+                Some(Self::Removed(path, interfaces))
+            }
+            Some("PropertiesChanged") => {
+                let path = header.path().ok_or(zbus::Error::MissingField)?;
+                let (interface, changed, _): (_, _, Vec<String>) = body.deserialize()?;
+                Some(Self::Changed(path.to_string(), interface, changed))
+            }
+            _ => None,
+        })
+    }
 }
 
 /// Follows udisks2 until the bus connection ends; `following` runs once it
@@ -364,38 +482,37 @@ async fn watch(
     following: impl FnOnce(),
 ) -> zbus::Result<()> {
     let manager = ObjectManagerProxy::new(bus, DESTINATION, PATH).await?;
-    let added = manager.receive_interfaces_added().await?;
-    let removed = manager.receive_interfaces_removed().await?;
+    // One stream for every signal: what a drive that comes back tells must
+    // not overtake what it told as it went.
+    let rule = MatchRule::builder()
+        .msg_type(message::Type::Signal)
+        .sender(DESTINATION)
+        .path_namespace(PATH)
+        .build()?;
+    let signals = MessageStream::for_match_rule(rule, bus, None).await?;
     let started = manager.inner().receive_owner_changed().await?;
     let mut events = stream::select(
-        stream::select(
-            added.filter_map(|signal| {
-                let body = signal.message().body();
-                let read = body.deserialize::<(OwnedObjectPath, _)>();
-                future::ready(readable(
-                    read.map(|(path, interfaces)| Event::Added(path.to_string(), interfaces)),
-                ))
-            }),
-            removed.filter_map(|signal| {
-                let body = signal.message().body();
-                let read = body.deserialize::<(OwnedObjectPath, _)>();
-                future::ready(readable(read.map(|(path, interfaces)| {
-                    Event::Removed(path.to_string(), interfaces)
-                })))
-            }),
-        ),
+        signals.filter_map(|signal| {
+            let event = signal.and_then(|signal| Event::read(&signal));
+            future::ready(
+                event
+                    .inspect_err(|error| error!(%error, "a signal of udisks2 cannot be read"))
+                    .ok()
+                    .flatten(),
+            )
+        }),
         started.filter_map(|owner| future::ready(owner.map(|_| Event::Started))),
     );
     list(&manager, devices).await?;
     following();
     let mut mounting = FuturesUnordered::new();
-    let mut plugged_in = false;
     loop {
-        mounting.extend(devices.take_unmounted().into_iter().map(|path| async {
+        let unmounted = devices.take_unmounted().into_iter();
+        mounting.extend(unmounted.map(|(path, attempt)| async move {
             let result = mount(bus, &path).await;
-            (path, result)
+            (path, attempt, result)
         }));
-        let drives = devices.drives(plugged_in);
+        let drives = devices.drives();
         if drives != *reported {
             info!(drives = drives.len(), "USB drives");
             reported.clone_from(&drives);
@@ -410,21 +527,20 @@ async fn watch(
         match future::select(events.next(), Box::pin(mounted)).await {
             Either::Left((None, _)) => return Ok(()),
             Either::Left((Some(Event::Added(path, interfaces)), _)) => {
-                plugged_in = true;
-                let interfaces = interfaces
-                    .iter()
-                    .map(|(name, properties)| (name.as_str(), properties));
-                devices.add(path, interfaces);
+                devices.add(path.to_string(), &interfaces, true);
+            }
+            Either::Left((Some(Event::Changed(path, interface, properties)), _)) => {
+                devices.update(&path, &interface, &properties);
             }
             Either::Left((Some(Event::Removed(path, interfaces)), _)) => {
                 devices.remove(&path, interfaces.iter().map(String::as_str));
             }
             Either::Left((Some(Event::Started), _)) => list(&manager, devices).await?,
-            Either::Right(((path, result), _)) => {
+            Either::Right(((path, attempt, result), _)) => {
                 if let Err(error) = &result {
                     warn!(%path, %error, "a USB drive cannot be mounted");
                 }
-                devices.mounted(&path, result.ok());
+                devices.mounted(&path, attempt, result.ok());
             }
         }
     }
@@ -438,19 +554,10 @@ async fn list(manager: &ObjectManagerProxy<'_>, devices: &mut Devices) -> zbus::
     .await?;
     devices.forget_all();
     for (path, interfaces) in objects {
-        let interfaces = interfaces
-            .iter()
-            .map(|(name, properties)| (name.as_str(), properties));
-        devices.add(path.to_string(), interfaces);
+        devices.add(path.to_string(), &interfaces, false);
     }
     devices.forget_gone();
     Ok(())
-}
-
-fn readable(event: zbus::Result<Event>) -> Option<Event> {
-    event
-        .inspect_err(|error| error!(%error, "a signal of udisks2 cannot be read"))
-        .ok()
 }
 
 #[cfg(test)]
@@ -544,13 +651,13 @@ mod tests {
         Ok(())
     }
 
-    /// The removable drives of a console with one, whose file systems are
-    /// mounted at `mounts`.
-    fn removable(mounts: &[Option<&str>], ignored: bool) -> usize {
+    /// A console with a removable drive, whose file systems, `/block/0` and
+    /// so on, are mounted at `mounts`.
+    fn devices(mounts: &[Option<&str>], ignored: bool) -> Devices {
         let mut devices = Devices::default();
         let drive = DriveFacts {
             removable: true,
-            size: 0,
+            ..DriveFacts::default()
         };
         devices.objects.entry("/drive".into()).or_default().drive = Some(drive);
         for (index, mount) in mounts.iter().enumerate() {
@@ -563,15 +670,68 @@ mod tests {
                 drive: None,
                 filesystem: Some(Filesystem {
                     mount_points: mount.map(PathBuf::from).into_iter().collect(),
+                    appeared: true,
                 }),
             };
             devices.objects.insert(format!("/block/{index}"), object);
         }
-        devices.removable().len()
+        devices
+    }
+
+    #[test]
+    fn a_drive_of_several_file_systems_is_reported_once_all_are_mounted() {
+        let mut devices = devices(&[None, None], false);
+        let asked = devices.take_unmounted();
+        let [(first, one), (second, two)] = asked.as_slice() else {
+            panic!("{asked:?}");
+        };
+        devices.mounted(first, *one, Some("/run/media/boot".into()));
+        assert_eq!(devices.drives(), []);
+        devices.mounted(second, *two, None);
+        let drives = devices.drives();
+        assert_eq!(drives.len(), 1);
+        assert_eq!(drives[0].mounts, [PathBuf::from("/run/media/boot")]);
+        assert!(drives[0].plugged_in);
+    }
+
+    #[test]
+    fn a_mount_asked_before_the_drive_went_does_not_count_for_its_return() {
+        let mut devices = devices(&[None], false);
+        let before = devices.take_unmounted();
+        let object = devices.objects.remove("/block/0").unwrap_or_default();
+        devices.forget_gone();
+        devices.objects.insert("/block/0".into(), object);
+        let after = devices.take_unmounted();
+        devices.mounted("/block/0", before[0].1, None);
+        assert_eq!(devices.drives(), [], "the new mount has not ended");
+        devices.mounted("/block/0", after[0].1, Some("/run/media/games".into()));
+        assert_eq!(devices.drives().len(), 1);
+    }
+
+    #[test]
+    fn a_drive_follows_what_udisks2_changes() -> TestResult {
+        let mut devices = devices(&[None], false);
+        let asked = devices.take_unmounted();
+        devices.mounted("/block/0", asked[0].1, None);
+        assert_eq!(devices.drives()[0].mounts, Vec::<PathBuf>::new());
+
+        let property = |name: &str, value| Properties::from([(name.to_owned(), value)]);
+        let size = property("Size", OwnedVariant::from(64u64));
+        devices.update("/drive", DRIVE, &size);
+        let mounted: Vec<Vec<u8>> = vec![b"/run/media/games\0".to_vec()];
+        let value = Variant::from(mounted).try_into_owned()?;
+        let mounted = property("MountPoints", value);
+        devices.update("/block/0", FILESYSTEM, &mounted);
+        assert_eq!(devices.take_unmounted(), [], "it is mounted after all");
+        let drives = devices.drives();
+        assert_eq!(drives[0].size, 64);
+        assert_eq!(drives[0].mounts, [PathBuf::from("/run/media/games")]);
+        Ok(())
     }
 
     #[test]
     fn the_drive_the_console_runs_from_does_not_count() {
+        let removable = |mounts: &[_], ignored| devices(mounts, ignored).removable().len();
         assert_eq!(removable(&[None], false), 1);
         assert_eq!(removable(&[None], true), 0);
         assert_eq!(removable(&[Some("/boot"), None], false), 0);

@@ -16,7 +16,7 @@ use tracing::{debug, warn};
 
 use crate::cover::{Cover, CoverAt, Images};
 use crate::format::{self, GameFormat, PACKAGE_EXTENSION, ZIP_EXTENSION};
-use crate::interrupt::Interrupt;
+use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, Result};
 use crate::package::{self, Entry, Package, PackageError};
 use crate::title;
@@ -214,15 +214,20 @@ impl Library {
         let mut files = 0;
         let mut pending: Vec<_> = mounts.iter().map(|mount| (mount.clone(), 0)).collect();
         let mut unread_mounts = 0;
+        let mut unread_folders = false;
         while let Some((dir, depth)) = pending.pop() {
             let entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,
                 Err(error) => {
                     warn!(dir = %dir.display(), %error, "cannot read a folder of the drive");
+                    unread_folders = true;
                     if depth == 0 {
                         unread_mounts += 1;
                         if unread_mounts == mounts.len() {
-                            return Err(error.into());
+                            return match interrupt.wait(REMOVAL_REPORTED_WITHIN) {
+                                Some(_) => Ok(None),
+                                None => Err(error.into()),
+                            };
                         }
                     }
                     continue;
@@ -240,6 +245,7 @@ impl Library {
                     Ok(entry) => entry,
                     Err(error) => {
                         warn!(dir = %dir.display(), %error, "cannot read a folder entry");
+                        unread_folders = true;
                         continue;
                     }
                 };
@@ -267,6 +273,16 @@ impl Library {
                 examine(&path, systems, &images, &mut contents);
                 checked(files);
             }
+        }
+
+        // What could not be read may be the start of a removal.
+        let unread = unread_folders
+            || contents
+                .refused
+                .iter()
+                .any(|refused| refused.reason == Reason::Unreadable);
+        if unread && interrupt.wait(REMOVAL_REPORTED_WITHIN).is_some() {
+            return Ok(None);
         }
 
         // Of files with the same name and size, listed once, one with an image beside it

@@ -2005,12 +2005,17 @@ impl State {
         let found = match scanned {
             Scanned::Games => Some(Arc::clone(&self.found)),
             Scanned::Empty => Some(Arc::new(Found {
-                scan: 0,
+                scan: ScanId(0),
                 contents: DriveContents::default(),
             })),
             Scanned::Unreadable => None,
         };
-        self.handle(Input::Import(Report::Scanned { drive: id, found }));
+        let scan = self.shell.import().running_scan(id)?;
+        self.handle(Input::Import(Report::Scanned {
+            drive: id,
+            scan,
+            found,
+        }));
         Some(happening)
     }
 

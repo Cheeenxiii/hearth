@@ -47,7 +47,7 @@ pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
-pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS};
+pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::Volume;
 pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
@@ -298,6 +298,7 @@ pub enum Effect {
     /// Scans a USB drive for games.
     ScanDrive {
         drive: DriveId,
+        scan: ScanId,
         mounts: Vec<PathBuf>,
     },
     /// The USB drive is gone: nothing reads it any more.

@@ -19,11 +19,18 @@ use crate::importer::{Found, Report};
 /// The time left shows once the copy has lasted this long.
 pub const REMAINING_AFTER_MS: u64 = 5000;
 
+/// One scan of a drive: a drive read again has another.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ScanId(pub u32);
+
 /// Reading a drive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Scan {
-    /// This many files examined so far.
-    Running(u64),
+    Running {
+        id: ScanId,
+        /// Those examined so far.
+        files: u64,
+    },
     /// The drive cannot be read.
     Unreadable,
     Ended(Arc<Found>),
@@ -39,11 +46,8 @@ struct Source {
 }
 
 impl Source {
-    /// Whether a scan found games on it, for the first time since it was
-    /// connected.
-    fn brings_games(&self) -> bool {
-        let holds_games = |found: &Found| !found.contents.games.is_empty();
-        self.announce && matches!(&self.scan, Scan::Ended(found) if holds_games(found))
+    fn holds_games(&self) -> bool {
+        matches!(&self.scan, Scan::Ended(found) if !found.contents.games.is_empty())
     }
 }
 
@@ -69,6 +73,8 @@ pub struct Copying {
     started_ms: u64,
     /// The player stopped it: it is about to end.
     stopping: bool,
+    /// The drive connected last when the one it reads went.
+    last_before_removal: Option<DriveId>,
 }
 
 impl Copying {
@@ -137,10 +143,14 @@ pub struct Outcome {
     not_imported: Arc<[NotImported]>,
     /// The first line of the list that shows.
     first_line: usize,
+    /// The drive connected last when that of the import went, or when the
+    /// import ended.
+    last_drive: DriveId,
 }
 
 impl Outcome {
-    fn new(copying: &Copying, report: ImportReport) -> Self {
+    /// `last_drive` is the drive connected last.
+    fn new(copying: &Copying, report: ImportReport, last_drive: DriveId) -> Self {
         let end = match report.end {
             ImportEnd::Completed | ImportEnd::Interrupted(Interruption::Stopped) => End::Done,
             ImportEnd::Interrupted(Interruption::DriveRemoved) => End::DriveRemoved,
@@ -156,6 +166,7 @@ impl Outcome {
             games: copying.games.len(),
             not_imported: not_imported.into(),
             first_line: 0,
+            last_drive: copying.last_before_removal.unwrap_or(last_drive),
         }
     }
 
@@ -243,9 +254,39 @@ pub struct Import {
     help: bool,
     /// The lines of a list that the view shows at once.
     visible_lines: usize,
+    /// The last scan asked for.
+    last_scan: ScanId,
 }
 
 impl Import {
+    /// Asks for a scan of `drive`, which takes the place of any before.
+    fn scan(&mut self, drive: &Drive) -> (Scan, Effect) {
+        self.last_scan.0 += 1;
+        let id = self.last_scan;
+        let effect = Effect::ScanDrive {
+            drive: drive.id,
+            scan: id,
+            mounts: drive.mounts.clone(),
+        };
+        (Scan::Running { id, files: 0 }, effect)
+    }
+
+    /// The scan of `drive` under way.
+    #[cfg(test)]
+    pub(super) fn running_scan(&self, drive: DriveId) -> Option<ScanId> {
+        match self.source(drive)?.scan {
+            Scan::Running { id, .. } => Some(id),
+            Scan::Unreadable | Scan::Ended(_) => None,
+        }
+    }
+
+    /// The scan of `drive` under way, if it is `scan`: a report of an
+    /// earlier one no longer counts.
+    fn running(&mut self, drive: DriveId, scan: ScanId) -> Option<&mut Source> {
+        self.source_mut(drive)
+            .filter(|source| matches!(source.scan, Scan::Running { id, .. } if id == scan))
+    }
+
     fn source(&self, id: DriveId) -> Option<&Source> {
         self.drives.iter().find(|source| source.drive.id == id)
     }
@@ -299,7 +340,7 @@ impl Import {
             Step::NoDrive => ImportStep::NoDrive,
             Step::SeveralDrives { .. } => ImportStep::SeveralDrives,
             Step::Drive { id, .. } => match self.source(*id).map(|source| &source.scan) {
-                Some(Scan::Running(_)) | None => ImportStep::Reading,
+                Some(Scan::Running { .. }) | None => ImportStep::Reading,
                 Some(Scan::Unreadable) => ImportStep::Unreadable,
                 Some(Scan::Ended(found)) if found.contents.games.is_empty() => {
                     ImportStep::NothingFound
@@ -343,7 +384,7 @@ impl Import {
     /// The files examined so far on the drive being read.
     pub fn files_checked(&self) -> u64 {
         match self.read().map(|source| &source.scan) {
-            Some(Scan::Running(files)) => *files,
+            Some(Scan::Running { files, .. }) => *files,
             _ => 0,
         }
     }
@@ -352,7 +393,7 @@ impl Import {
     pub fn found(&self) -> Option<&Arc<Found>> {
         match &self.read()?.scan {
             Scan::Ended(found) => Some(found),
-            Scan::Running(_) | Scan::Unreadable => None,
+            Scan::Running { .. } | Scan::Unreadable => None,
         }
     }
 
@@ -605,6 +646,7 @@ impl Shell {
             total,
             started_ms: self.now_ms,
             stopping: false,
+            last_before_removal: None,
         });
         self.import.step = Some(Step::Copy);
         vec![Effect::StartImport]
@@ -628,6 +670,7 @@ impl Shell {
     pub(super) fn drives_changed(&mut self, drives: Vec<Drive>) -> Vec<Effect> {
         let mut effects = Vec::new();
         let mut before = std::mem::take(&mut self.import.drives);
+        let last_before = before.iter().map(|source| source.drive.id).max();
         let focus = self.import.step.as_ref().and_then(|step| match step {
             Step::SeveralDrives { focus } => {
                 before.iter().position(|source| source.drive.id == *focus)
@@ -647,11 +690,9 @@ impl Shell {
                         unreadable.push(drive.id);
                         Scan::Unreadable
                     } else {
-                        effects.push(Effect::ScanDrive {
-                            drive: drive.id,
-                            mounts: drive.mounts.clone(),
-                        });
-                        Scan::Running(0)
+                        let (scan, effect) = self.import.scan(&drive);
+                        effects.push(effect);
+                        scan
                     };
                     Source {
                         announce: drive.plugged_in,
@@ -664,6 +705,17 @@ impl Shell {
         }
         for gone in before {
             let id = gone.drive.id;
+            if let Some(copying) = &mut self.import.copying
+                && copying.drive == id
+            {
+                copying.last_before_removal = last_before;
+            }
+            if let Some(Step::Ended(outcome)) = &mut self.import.step
+                && outcome.drive == id
+                && let Some(last) = last_before
+            {
+                outcome.last_drive = last;
+            }
             effects.push(Effect::ForgetDrive(id));
             self.notices.remove(Subject::Drive(id));
         }
@@ -711,10 +763,12 @@ impl Shell {
     fn scanned(&mut self, id: DriveId) {
         let waits = match &self.import.step {
             Some(Step::Drive { id: read, .. }) => *read == id,
-            // The rest of the games, once the drive is plugged back in.
+            // The rest of the games, once the drive is plugged back in: a
+            // drive connected since the removal.
             Some(Step::Ended(outcome)) => {
                 outcome.end == End::DriveRemoved
-                    && self.import.source(id).is_some_and(Source::brings_games)
+                    && id > outcome.last_drive
+                    && self.import.source(id).is_some_and(Source::holds_games)
             }
             _ => false,
         };
@@ -729,7 +783,7 @@ impl Shell {
             return;
         }
         let kind = match &source.scan {
-            Scan::Running(_) => return,
+            Scan::Running { .. } => return,
             Scan::Unreadable => NoticeKind::DriveUnreadable,
             Scan::Ended(found) if found.contents.games.is_empty() => NoticeKind::NoGamesFound,
             Scan::Ended(found) => NoticeKind::GamesToImport(found.contents.new_games().count()),
@@ -739,15 +793,13 @@ impl Shell {
 
     pub(super) fn import_reported(&mut self, report: Report) -> Vec<Effect> {
         match report {
-            Report::Checked { drive, files } => {
-                if let Some(source) = self.import.source_mut(drive)
-                    && let Scan::Running(checked) = &mut source.scan
-                {
-                    *checked = files;
+            Report::Checked { drive, scan, files } => {
+                if let Some(source) = self.import.running(drive, scan) {
+                    source.scan = Scan::Running { id: scan, files };
                 }
             }
-            Report::Scanned { drive, found } => {
-                if let Some(source) = self.import.source_mut(drive) {
+            Report::Scanned { drive, scan, found } => {
+                if let Some(source) = self.import.running(drive, scan) {
                     source.scan = found.map_or(Scan::Unreadable, Scan::Ended);
                     self.scanned(drive);
                 }
@@ -780,7 +832,8 @@ impl Shell {
             return Vec::new();
         };
         let refused = copying.found.contents.refused.len();
-        let mut outcome = Outcome::new(&copying, report);
+        let last_drive = self.import.drives().map(|drive| drive.id).max();
+        let mut outcome = Outcome::new(&copying, report, last_drive.unwrap_or(copying.drive));
         if outcome.end == End::StorageFull && self.import.source(outcome.drive).is_none() {
             outcome.end = End::DriveRemoved;
         }
@@ -808,15 +861,15 @@ impl Shell {
             self.notices.push(kind, Subject::Import, self.now_ms);
         }
         let mut effects = Vec::new();
-        for source in &mut self.import.drives {
+        let mut drives = std::mem::take(&mut self.import.drives);
+        for source in &mut drives {
             if !source.drive.mounts.is_empty() {
-                source.scan = Scan::Running(0);
-                effects.push(Effect::ScanDrive {
-                    drive: source.drive.id,
-                    mounts: source.drive.mounts.clone(),
-                });
+                let (scan, effect) = self.import.scan(&source.drive);
+                source.scan = scan;
+                effects.push(effect);
             }
         }
+        self.import.drives = drives;
         effects
     }
 

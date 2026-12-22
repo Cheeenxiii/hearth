@@ -1065,6 +1065,64 @@ fn a_drive_reported_removed_ends_the_import() -> TestResult {
     Ok(())
 }
 
+/// Runs `work` while the drive is reported removed a moment later, as udisks2 does.
+fn removed_late<T>(interrupt: &Interrupt, work: impl FnOnce() -> T) -> T {
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(100));
+            interrupt.drive_removed();
+        });
+        work()
+    })
+}
+
+/// A console, and a game on the drive that can be opened but not read since the scan.
+fn unreadable_game() -> Result<(Console, Vec<Candidate>), Box<dyn std::error::Error>> {
+    let console = Console::new()?;
+    let game = console.put("a.gba", b"a")?;
+    let games = console.scan()?.games;
+    fs::remove_file(&game)?;
+    fs::create_dir(&game)?;
+    Ok((console, games))
+}
+
+#[test]
+fn a_read_error_before_the_removal_is_reported_ends_the_import() -> TestResult {
+    let (console, games) = unreadable_game()?;
+    let interrupt = Interrupt::new();
+    let report = removed_late(&interrupt, || {
+        console.library.import(&games, &interrupt, |_| {})
+    });
+    assert_eq!(
+        report.end,
+        ImportEnd::Interrupted(Interruption::DriveRemoved)
+    );
+    assert_eq!(report.not_imported, []);
+    Ok(())
+}
+
+#[test]
+fn a_read_error_on_a_drive_that_stays_skips_the_game() -> TestResult {
+    let (console, games) = unreadable_game()?;
+    let report = console.import(&games);
+    assert_eq!(report.end, ImportEnd::Completed);
+    assert_eq!(report.not_imported.len(), 1);
+    assert_eq!(report.not_imported[0].reason, Reason::Unreadable);
+    Ok(())
+}
+
+#[test]
+fn a_scan_that_cannot_read_a_drive_reported_removed_returns_nothing() -> TestResult {
+    let console = Console::new()?;
+    let interrupt = Interrupt::new();
+    let gone = [console.drive.join("gone")];
+    let contents = removed_late(&interrupt, || {
+        console.library.scan(&gone, SYSTEMS, &interrupt, |_| {})
+    })?;
+    assert_eq!(contents, None);
+    Ok(())
+}
+
 #[test]
 fn a_cover_over_the_limit_is_damaged() -> TestResult {
     let console = Console::new()?;
