@@ -62,6 +62,6 @@ Item {
         y: root.metrics.contentTop
         width: root.metrics.profileAvatar
         metrics: root.metrics
-        avatar: root.shell.chosenProfile.avatar
+        picture: root.shell.avatarSource(root.shell.chosenProfile.avatar)
     }
 }

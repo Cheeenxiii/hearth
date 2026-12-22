@@ -32,7 +32,7 @@ DialogTemplate {
         Avatar {
             width: root.metrics.dialogArt
             metrics: root.metrics
-            avatar: root.shell.chosenProfile.avatar
+            picture: root.shell.avatarSource(root.shell.chosenProfile.avatar)
         }
     }
 

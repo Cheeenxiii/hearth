@@ -1,14 +1,15 @@
 import QtQuick
+import QtQuick.Shapes
 import Hearth.Design
 
-// A player's picture on a disc, as wide as the item. Without a picture, or
-// with one this version does not know, an icon takes its place.
+// A player's picture, cut to a disc as wide as the item. Without a picture, or
+// with one that cannot be read, an icon on a plain disc takes its place.
 Rectangle {
     id: root
 
     required property Metrics metrics
-    // A name of the `Avatars` set; empty for none.
-    property string avatar: ""
+    // The file of the picture; empty for none.
+    property url picture
     // The Phosphor name of the icon that stands for a missing picture.
     property string icon: "user"
     property bool focused: false
@@ -16,27 +17,50 @@ Rectangle {
     property bool marked: false
     // The colour of what is under it.
     property color surface: Tokens.bgBase
-    readonly property url picture: Avatars.source(avatar)
-    readonly property real pictureSize: width * metrics.avatarPicture
 
     implicitHeight: width
     radius: width / 2
-    color: Tokens.stroke
+    // The picture covers the disc; until it is read, the disc holds its place.
+    color: art.status === Image.Ready ? "transparent" : Tokens.stroke
 
+    // Read at the size it shows.
     Image {
-        anchors.centerIn: parent
-        width: root.pictureSize
-        height: root.pictureSize
-        source: root.picture
-        fillMode: Image.PreserveAspectFit
+        id: art
+
+        readonly property int side: Math.ceil(root.width * Screen.devicePixelRatio)
+
+        visible: false
+        source: side > 0 ? root.picture : ""
+        sourceSize: Qt.size(side, side)
         asynchronous: true
-        mipmap: true
+    }
+
+    // A fill item is drawn at its own size, which the transform brings to the
+    // disc's.
+    Shape {
+        anchors.fill: parent
+        visible: art.status === Image.Ready
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            readonly property real fill: root.width / Math.max(1, art.implicitWidth)
+
+            strokeWidth: -1
+            fillItem: art
+            fillTransform: PlanarTransform.fromScale(fill, fill)
+
+            PathRectangle {
+                width: root.width
+                height: root.height
+                radius: root.radius
+            }
+        }
     }
 
     Icon {
         anchors.centerIn: parent
-        visible: root.picture.toString() === ""
-        size: root.pictureSize
+        visible: root.picture.toString() === "" || art.status === Image.Error
+        size: root.width * root.metrics.avatarIcon
         name: root.icon
         color: Tokens.textPrimary
     }

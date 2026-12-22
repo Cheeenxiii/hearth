@@ -74,7 +74,7 @@ DialogTemplate {
                 visible: root.kind === Shell.SwitchProfileDialog
                 width: root.metrics.rowArt
                 metrics: root.metrics
-                avatar: root.shell.chosenProfile.avatar
+                picture: root.shell.avatarSource(root.shell.chosenProfile.avatar)
             }
         ]
 

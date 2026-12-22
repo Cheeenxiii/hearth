@@ -58,7 +58,7 @@ QtObject {
     readonly property real avatarTile: 144 * unit
     readonly property real avatarGap: 32 * unit
     // Of the disc's width.
-    readonly property real avatarPicture: 0.75
+    readonly property real avatarIcon: 0.75
     readonly property real profileAvatar: 360 * unit
     readonly property real rowHeight: 80 * unit
     readonly property real rowPadding: 28 * unit
@@ -83,6 +83,8 @@ QtObject {
     readonly property real descriptionBottom: 100 * unit
     readonly property real contentTop: 132 * unit
     readonly property real contentBottom: 980 * unit
+    readonly property real tabBarTop: 122 * unit
+    readonly property real tabbedContentTop: 224 * unit
     readonly property real hintFade: 40 * unit
     readonly property real stageTextWidth: 720 * unit
     readonly property real stageControlWidth: 720 * unit

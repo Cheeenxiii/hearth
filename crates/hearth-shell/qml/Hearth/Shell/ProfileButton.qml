@@ -29,7 +29,7 @@ Item {
 
         width: parent.width
         metrics: root.metrics
-        avatar: root.profile.avatar
+        picture: root.shell.avatarSource(root.profile.avatar)
         focused: root.focused && root.showsFocus
     }
 

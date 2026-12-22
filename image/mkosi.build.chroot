@@ -66,7 +66,14 @@ done
 install -D --mode=0644 "$BUILDDIR/fonts/Manrope.ttf" "$DESTDIR/usr/share/fonts/manrope/Manrope.ttf"
 install -D --mode=0644 "$BUILDDIR/fonts/OFL.txt" "$DESTDIR/usr/share/licenses/manrope/OFL.txt"
 
-# The licences of the icons, button glyphs and avatars compiled into the shell.
+# The pictures of the player profiles, with their credits and licences.
+(
+    cd crates/hearth-design/assets/avatars
+    find . -name '*.jpg' -exec install -D --mode=0644 {} "$DESTDIR/usr/share/hearth/avatars/{}" \;
+    find . ! -name '*.jpg' -type f -exec install -D --mode=0644 {} "$DESTDIR/usr/share/licenses/hearth-avatars/{}" \;
+)
+install -D --mode=0644 LICENSES/CC-BY-4.0.txt "$DESTDIR/usr/share/licenses/hearth-avatars/birds-and-cats/CC-BY-4.0.txt"
+
+# The licences of the icons and button glyphs compiled into the shell.
 install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"
-install -D --mode=0644 crates/hearth-design/assets/avatars/LICENSE "$DESTDIR/usr/share/licenses/fluent-emoji/LICENSE"
 install -D --mode=0644 crates/hearth-design/assets/kenney-input-prompts/License.txt "$DESTDIR/usr/share/licenses/kenney-input-prompts/License.txt"

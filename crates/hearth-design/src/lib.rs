@@ -4,8 +4,8 @@
 //! `Tokens` is a singleton for colour, type families and motion; `Metrics`,
 //! created once per window, holds every size. `Icon` draws a vendored
 //! Phosphor icon and `ButtonGlyph` a vendored Kenney button glyph, whose path
-//! data the `Icons` and `Glyphs` singletons serve; the `Avatars` singleton
-//! serves the pictures of the players' profiles.
+//! data the `Icons` and `Glyphs` singletons serve. `avatars` lists the
+//! pictures of the players' profiles, which the image installs as files.
 
 pub mod avatars;
 pub mod bridge;

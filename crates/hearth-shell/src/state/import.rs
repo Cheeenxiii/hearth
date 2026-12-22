@@ -592,7 +592,7 @@ impl Shell {
                 Some(accept) => self.accept_import(accept),
                 None => Vec::new(),
             },
-            Act::Edit => Vec::new(),
+            Act::Edit | Act::PreviousTab | Act::NextTab => Vec::new(),
             Act::Move(direction) => {
                 if self.import.move_focus(direction) {
                     Vec::new()

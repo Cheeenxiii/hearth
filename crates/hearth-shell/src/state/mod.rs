@@ -112,6 +112,10 @@ pub enum Action {
     Quick,
     /// ≡: the options of the focused game.
     Option,
+    /// The previous tab.
+    L1,
+    /// The next tab.
+    R1,
 }
 
 impl Action {
@@ -121,9 +125,14 @@ impl Action {
             Self::Down => Some(Direction::Down),
             Self::Left => Some(Direction::Left),
             Self::Right => Some(Direction::Right),
-            Self::Accept | Self::Back | Self::Action | Self::Guide | Self::Quick | Self::Option => {
-                None
-            }
+            Self::Accept
+            | Self::Back
+            | Self::Action
+            | Self::Guide
+            | Self::Quick
+            | Self::Option
+            | Self::L1
+            | Self::R1 => None,
         }
     }
 
@@ -136,6 +145,8 @@ impl Action {
             Self::Action => Some(Act::Edit),
             Self::Guide | Self::Quick => Some(Act::Home),
             Self::Option => None,
+            Self::L1 => Some(Act::PreviousTab),
+            Self::R1 => Some(Act::NextTab),
             Self::Up | Self::Down | Self::Left | Self::Right => self.direction().map(Act::Move),
         }
     }
@@ -148,6 +159,8 @@ enum Act {
     Back,
     /// Edits the focused profile, the one such action of the screens yet.
     Edit,
+    PreviousTab,
+    NextTab,
     Home,
     Move(Direction),
 }
@@ -2117,7 +2130,7 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
-            Act::Edit => Vec::new(),
+            Act::Edit | Act::PreviousTab | Act::NextTab => Vec::new(),
             Act::Accept | Act::Back | Act::Home if self.request_pending() => Vec::new(),
             Act::Accept => self.request(row),
             Act::Back => {
@@ -2206,7 +2219,7 @@ impl Shell {
                     Vec::new()
                 }
             },
-            Act::Accept | Act::Edit | Act::Home => Vec::new(),
+            Act::Accept | Act::Edit | Act::PreviousTab | Act::NextTab | Act::Home => Vec::new(),
         }
     }
 
@@ -2270,7 +2283,7 @@ impl Shell {
                 self.screen = Screen::Settings;
             }
             (Act::Back, _) => self.home.system_focus = None,
-            (Act::Home | Act::Edit | Act::Move(_), _) => {}
+            (Act::Home | Act::Edit | Act::PreviousTab | Act::NextTab | Act::Move(_), _) => {}
         }
         Vec::new()
     }
@@ -2309,7 +2322,9 @@ impl Shell {
                 self.settings_screen.place = Place::Rows;
                 Vec::new()
             }
-            (Place::Page(_), Act::Accept) | (_, Act::Edit) => Vec::new(),
+            (Place::Page(_), Act::Accept) | (_, Act::Edit | Act::PreviousTab | Act::NextTab) => {
+                Vec::new()
+            }
             (Place::Sections | Place::Page(_), Act::Move(direction)) => {
                 self.boundary(Some(direction), repeat)
             }
@@ -2341,7 +2356,9 @@ impl Shell {
                 Vec::new()
             }
             (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
-            (Act::Accept | Act::Home | Act::Edit, _) => Vec::new(),
+            (Act::Accept | Act::Home | Act::Edit | Act::PreviousTab | Act::NextTab, _) => {
+                Vec::new()
+            }
         }
     }
 
@@ -2506,7 +2523,7 @@ impl Shell {
                 }
             },
             (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
-            (Act::Edit, _) => Vec::new(),
+            (Act::Edit | Act::PreviousTab | Act::NextTab, _) => Vec::new(),
         }
     }
 
@@ -2635,7 +2652,7 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.adjust(focused, direction, repeat),
-            Act::Edit => Vec::new(),
+            Act::Edit | Act::PreviousTab | Act::NextTab => Vec::new(),
             Act::Back | Act::Home | Act::Accept if self.request_pending() => Vec::new(),
             Act::Back | Act::Home => self.close_menu(over),
             Act::Accept => match focused {

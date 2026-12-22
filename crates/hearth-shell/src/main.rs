@@ -20,7 +20,7 @@ use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::language::{self, Language};
 use hearth_shell::library::Library;
-use hearth_shell::paths::{CATALOG_DIR, Paths};
+use hearth_shell::paths::{AVATARS_DIR, CATALOG_DIR, Paths};
 use hearth_shell::profiles;
 use hearth_shell::service;
 use hearth_shell::settings::Settings;
@@ -41,6 +41,10 @@ struct Cli {
     /// Catalog files that name games.
     #[arg(long, value_name = "DIR", default_value = CATALOG_DIR)]
     catalog: PathBuf,
+
+    /// Pictures that profiles have.
+    #[arg(long, value_name = "DIR", default_value = AVATARS_DIR)]
+    avatars: PathBuf,
 
     /// Engine manifests.
     #[arg(long, value_name = "DIR", default_value = hearth_games::ENGINES_DIR)]
@@ -87,7 +91,8 @@ fn init_logging() {
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let paths = Paths::new(cli.engines, cli.catalog, &cli.data_dir);
+    let paths = Paths::new(cli.engines, cli.catalog, cli.avatars, &cli.data_dir);
+    let avatars = paths.avatars.clone();
     let settings = Settings::load(&paths.settings);
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
@@ -199,7 +204,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         brightness,
         importer,
     };
-    let controller = ShellController::create(shell, services, systems);
+    let controller = ShellController::create(shell, services, systems, avatars);
     let mut host = Host::bind(controller, finds)?;
     let qt_thread = host
         .qt_thread()

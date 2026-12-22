@@ -1,10 +1,12 @@
-//! Where the shell finds engines, the player's data and the catalog, and
-//! keeps settings.
+//! Where the shell finds engines, the player's data, the catalog and the
+//! pictures of profiles, and keeps settings.
 
 use std::path::{Path, PathBuf};
 
 /// Catalog files installed by the image (ADR 0018).
 pub const CATALOG_DIR: &str = "/usr/share/hearth/catalog";
+/// Pictures of profiles installed by the image (`hearth_design::avatars`).
+pub const AVATARS_DIR: &str = "/usr/share/hearth/avatars";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
@@ -15,18 +17,21 @@ pub struct Paths {
     pub engines: PathBuf,
     /// Catalog files that name games by their hash.
     pub catalog: PathBuf,
+    /// The files of the pictures that profiles have.
+    pub avatars: PathBuf,
     /// The console-wide settings the player changed.
     pub settings: PathBuf,
 }
 
 impl Paths {
-    /// Paths of an installed system: engines and catalog from the image,
-    /// player data under `data`, normally `/var/lib/hearth`.
-    pub fn new(engines: PathBuf, catalog: PathBuf, data: &Path) -> Self {
+    /// Paths of an installed system: engines, catalog and pictures from the
+    /// image, player data under `data`, normally `/var/lib/hearth`.
+    pub fn new(engines: PathBuf, catalog: PathBuf, avatars: PathBuf, data: &Path) -> Self {
         Self {
             data: data.to_owned(),
             engines,
             catalog,
+            avatars,
             settings: data.join("settings.toml"),
         }
     }

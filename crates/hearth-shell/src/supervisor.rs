@@ -672,7 +672,9 @@ mod tests {
     #[test]
     fn a_start_is_cancelled_by_a_stop_and_leaves_the_other_commands_in_order() {
         let (sender, commands) = async_channel::unbounded();
-        let added = profiles::Request::Add { avatar: "fox" };
+        let added = profiles::Request::Add {
+            avatar: "cubes/fox",
+        };
         let removed = profiles::Request::Remove(ProfileId::generate());
         for command in [
             Command::TakeInhibitor,

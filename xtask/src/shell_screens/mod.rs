@@ -87,6 +87,13 @@ const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
 /// in front (ADR 0023): every gamepad event reaches the shell.
 const SHELL_MODE: u32 = 3;
+/// The tabs of the pictures captured after the first, each by its distance
+/// from the one before, with the name of the capture: one in the middle of
+/// the bar, and the last.
+const PICTURE_TABS: [(usize, &str); 2] = [
+    (3, "profile-pictures-birds"),
+    (3, "profile-pictures-prints"),
+];
 /// Time between a press and its release.
 const PRESS: Duration = Duration::from_millis(60);
 
@@ -211,7 +218,7 @@ impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
     /// system row and Settings, its picture dimmed and off when `left_alone`,
-    /// the profile button and Profiles, the recent row scrolled to its end,
+    /// the profile button and Profiles with the pictures, the recent row scrolled to its end,
     /// then, past the row's slots, the library and the HOME menu over it, and
     /// from `PLAYED_LIBRARY` "Who's playing?", from a tile and from the options
     /// of a game, and a game played, moved to the display and back, and closed,
@@ -276,6 +283,8 @@ impl Session<'_> {
                 .arg(data)
                 .arg("--catalog")
                 .arg(catalog)
+                .arg("--avatars")
+                .arg(repo_root().join("crates/hearth-design/assets/avatars"))
                 .arg("--engines")
                 .arg(engines)
                 .env("XDG_RUNTIME_DIR", &user_runtime)
@@ -604,9 +613,20 @@ impl Session<'_> {
         capture(
             "profile-pictures",
             STILL,
-            &|frame| layout.check_pictures(frame).is_empty(),
+            &|frame| layout.check_pictures(frame, true).is_empty(),
             "the pictures",
         )?;
+        for (tab, name) in PICTURE_TABS {
+            for _ in 0..tab {
+                press(plumber, "ui_r1")?;
+            }
+            capture(
+                name,
+                STILL,
+                &|frame| layout.check_pictures(frame, false).is_empty(),
+                "another tab of the pictures",
+            )?;
+        }
         for _ in ["the profiles", "home"] {
             press(plumber, "ui_back")?;
         }

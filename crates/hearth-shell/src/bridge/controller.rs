@@ -20,6 +20,8 @@ pub mod ffi {
         type QVariant = cxx_qt_lib::QVariant;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qurl.h");
         type QUrl = cxx_qt_lib::QUrl;
         include!("cxx-qt-lib/qhash.h");
@@ -454,6 +456,8 @@ pub mod ffi {
         #[qproperty(QMap_QString_QVariant, chosen_profile, READ = chosen_profile, NOTIFY = profiles_changed)]
         #[qproperty(QList_i32, profile_rows, READ = profile_rows, NOTIFY = profiles_changed)]
         #[qproperty(i32, profile_row_focus, READ = profile_row_focus, NOTIFY = profiles_changed)]
+        #[qproperty(QStringList, avatar_tabs, READ = avatar_tabs, CONSTANT)]
+        #[qproperty(i32, avatar_tab, READ = avatar_tab, NOTIFY = profiles_changed)]
         #[qproperty(i32, avatar_focus, READ = avatar_focus, NOTIFY = profiles_changed)]
         #[qproperty(QString, avatar_marked, READ = avatar_marked, NOTIFY = profiles_changed)]
         #[qproperty(i32, who_plays_focus, READ = who_plays_focus, NOTIFY = profiles_changed)]
@@ -590,8 +594,8 @@ pub mod ffi {
         fn import_first_line(self: &ShellController) -> i32;
         /// The profiles, oldest first, each `{ number: int, name: string, avatar:
         /// string }`: `number` is that of a default name, 0 for a `name` the
-        /// player chose; `avatar` is a name of the `Avatars` set, empty while
-        /// none is chosen.
+        /// player chose; `avatar` names its picture, for `avatarSource`, and is
+        /// empty without one.
         fn profiles(self: &ShellController) -> QList_QVariant;
         /// The current one's place in `profiles`.
         fn current_profile(self: &ShellController) -> i32;
@@ -613,10 +617,13 @@ pub mod ffi {
         fn profile_rows(self: &ShellController) -> QList_i32;
         /// The focused row of `profileRows`.
         fn profile_row_focus(self: &ShellController) -> i32;
-        /// The focused picture: a place in the names of `Avatars`.
+        /// The tabs of the pictures, by the names of their collections.
+        fn avatar_tabs(self: &ShellController) -> QStringList;
+        /// The one that shows: a place in `avatarTabs`.
+        fn avatar_tab(self: &ShellController) -> i32;
+        /// The focused picture: a place in the pictures of `avatarTab`.
         fn avatar_focus(self: &ShellController) -> i32;
-        /// The picture that has the mark: a name of the `Avatars` set, empty for
-        /// none.
+        /// The name of the picture that has the mark; empty for none.
         fn avatar_marked(self: &ShellController) -> QString;
         /// The profile focused in "Who's playing?", kept under the switch dialog
         /// and the HOME menu; -1 while it is closed.
@@ -836,6 +843,13 @@ pub mod ffi {
         /// game without one.
         #[qinvokable]
         fn title_cover(self: &ShellController, game: i32) -> QUrl;
+        /// The names of the pictures of a tab, in the order they show.
+        #[qinvokable]
+        fn avatars_of(self: &ShellController, tab: i32) -> QStringList;
+        /// The file of the picture of this name; empty for a name that this
+        /// version does not know.
+        #[qinvokable]
+        fn avatar_source(self: &ShellController, name: &QString) -> QUrl;
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);

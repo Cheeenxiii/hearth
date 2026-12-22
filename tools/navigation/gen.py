@@ -408,6 +408,8 @@ HOME = [
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]
 
+PICTURE_TABS = [press("L1", "", effect="previous tab; focus on its first picture", hint_in="header"),
+                press("R1", "", effect="next tab; focus on its first picture", hint_in="header")]
 PROFILES = [
     screen("Profiles", "T2", "content.md#profiles", "current-value",
            actions=[accept("row:choice", "Choose", ROOT, when="profile-current", clears_stack=True,
@@ -428,11 +430,12 @@ PROFILES = [
                     accept("row:Remove profile", "Choose", "Remove profile",
                            when="several-profiles, not profile-in-game")]),
     screen("Profile picture", "T2", "content.md#pictures", "current-value",
-           actions=[accept("row:choice", "Choose", "pop", effect="the profile takes the picture")]),
+           actions=[accept("row:choice", "Choose", "pop", effect="the profile takes the picture"), *PICTURE_TABS]),
     screen("Add a profile", "T2", "content.md#pictures",
            actions=[accept("row:choice", "Choose", "pop",
                            effect="create a profile with the picture and a default name; its tile is the stored focus of "
-                                  "Profiles (stable-id)")]),
+                                  "Profiles (stable-id)"),
+                    *PICTURE_TABS]),
     dialog("Remove profile", "content.md#remove-a-profile",
            accept("button:Remove", "Remove", "pop-to:Profiles",
                   effect="delete the profile, its saves and its play history; the oldest profile left becomes the "

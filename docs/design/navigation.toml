@@ -1036,6 +1036,16 @@ on = "row:choice"
 target = "pop"
 effect = "the profile takes the picture"
 hint = "Choose"
+[[node.action]]
+button = "L1"
+effect = "previous tab; focus on its first picture"
+hint = ""
+hint_in = "header"
+[[node.action]]
+button = "R1"
+effect = "next tab; focus on its first picture"
+hint = ""
+hint_in = "header"
 
 [[node]]
 id = "Add a profile"
@@ -1052,6 +1062,16 @@ on = "row:choice"
 target = "pop"
 effect = "create a profile with the picture and a default name; its tile is the stored focus of Profiles (stable-id)"
 hint = "Choose"
+[[node.action]]
+button = "L1"
+effect = "previous tab; focus on its first picture"
+hint = ""
+hint_in = "header"
+[[node.action]]
+button = "R1"
+effect = "next tab; focus on its first picture"
+hint = ""
+hint_in = "header"
 
 [[node]]
 id = "Remove profile"

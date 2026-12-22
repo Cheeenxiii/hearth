@@ -48,7 +48,7 @@ const NEW_TITLES: [&str; USB_GAMES - 2] = [
 ];
 /// The pictures of the profiles of a library with games, the first one
 /// current: it played them.
-pub const PROFILES: [&str; 3] = ["fox", "owl", "panda"];
+pub const PROFILES: [&str; 3] = ["cubes/fox", "birds-and-cats/cat-05", "people/child-19"];
 /// The profile that plays the game.
 pub const PLAYER: usize = 1;
 const COVER_SIZE: (u32, u32) = (600, 400);

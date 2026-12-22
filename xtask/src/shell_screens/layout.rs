@@ -18,8 +18,8 @@ const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
 const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
 /// `focusRing`.
 const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
-/// `bgElevated`: a system button, the selected section of Settings, and a
-/// focused row inside its frame.
+/// `bgElevated`: a system button, the selected section of Settings, the
+/// active tab, and a focused row inside its frame.
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
 /// `focusFill`, a focused system button.
@@ -151,6 +151,11 @@ const PROFILE_AVATAR: f64 = 360.0;
 /// `avatarTile`, the least width of a picture to choose, and `avatarGap`.
 const AVATAR_TILE: f64 = 144.0;
 const AVATAR_GAP: f64 = 32.0;
+/// `tabBarTop`, `tabPaddingY` and `tabbedContentTop`: the tab bar, and what
+/// is under it.
+const TAB_BAR_TOP: f64 = 122.0;
+const TAB_PADDING_Y: f64 = 8.0;
+const TABBED_CONTENT_TOP: f64 = 224.0;
 
 /// The stand-in controllers, each a player dot at the bottom left.
 const CONTROLLERS: usize = 2;
@@ -950,16 +955,37 @@ impl Home {
         failures
     }
 
-    /// The pictures to choose from, focus on the first: the row of discs
-    /// spans the margins.
-    pub fn check_pictures(&self, frame: &Frame) -> Vec<String> {
+    /// Where the pill of the active tab starts, on the line just above the
+    /// labels; nothing when none is active, or several are.
+    fn active_tab(&self, frame: &Frame) -> Option<f64> {
+        let y = self.px(TAB_BAR_TOP + TAB_PADDING_Y);
+        let edge = self.px(MARGIN_X + ICON_SIZE);
+        let is_pill = |&x: &u32| frame.is(f64::from(x), y, BG_ELEVATED) == Some(true);
+        let mut pixels = edge as u32..(self.width - edge) as u32;
+        let start = pixels.find(is_pill)?;
+        pixels.by_ref().take_while(is_pill).for_each(drop);
+        (!pixels.any(|x| is_pill(&x))).then_some(f64::from(start))
+    }
+
+    /// The pictures to choose from, on their first tab or on another, focus on
+    /// the first: one tab is active, and the row of discs spans the margins.
+    pub fn check_pictures(&self, frame: &Frame, first_tab: bool) -> Vec<String> {
         let room = self.width / self.unit - 2.0 * MARGIN_X + AVATAR_GAP;
         let columns = (room / (AVATAR_TILE + AVATAR_GAP)).floor().max(1.0);
         let gap = self.px(AVATAR_GAP);
         let span = self.width - 2.0 * self.px(MARGIN_X);
         let tile = (span - (columns - 1.0) * gap) / columns;
-        let middle = self.px(CONTENT_TOP) + tile / 2.0;
+        let middle = self.px(TABBED_CONTENT_TOP) + tile / 2.0;
         let mut failures = Vec::new();
+        // The pill's corners cut its line short, by less than their radius.
+        let first_end = self.px(MARGIN_X + ICON_SIZE + SPACE3 + LABEL_LINE);
+        match self.active_tab(frame) {
+            None => failures.push("not one tab is active".to_owned()),
+            Some(start) if (start < first_end) != first_tab => {
+                failures.push(format!("the active tab starts at x = {start:.0}"));
+            }
+            Some(_) => {}
+        }
         for column in 0..columns as usize {
             let left = self.px(MARGIN_X) + column as f64 * (tile + gap);
             if [left + INSET, left + tile - INSET]

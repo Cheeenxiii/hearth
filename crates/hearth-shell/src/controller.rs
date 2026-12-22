@@ -10,6 +10,7 @@
 //! The view reads read-only properties and the title list model, and holds
 //! no state of its own.
 
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -19,8 +20,9 @@ use cxx::UniquePtr;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
-    QMapPair_QString_QVariant, QString, QUrl, QVariant,
+    QMapPair_QString_QVariant, QString, QStringList, QUrl, QVariant,
 };
+use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_games::{
     ButtonLayout, ButtonMarks, Picture, Position, SaveError, SeenButtons, Surround, SystemId,
 };
@@ -73,6 +75,8 @@ pub struct ShellControllerRust {
     about: About,
     /// The systems whose games the console runs.
     systems: Vec<SystemId>,
+    /// Where the files of the pictures of profiles are.
+    avatars: PathBuf,
 }
 
 impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
@@ -96,8 +100,14 @@ impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
 }
 
 impl ShellController {
-    /// `systems` are those whose games the console runs.
-    pub fn create(shell: Shell, services: Services, systems: Vec<SystemId>) -> UniquePtr<Self> {
+    /// `systems` are those whose games the console runs, `avatars` the
+    /// directory of the pictures of profiles.
+    pub fn create(
+        shell: Shell,
+        services: Services,
+        systems: Vec<SystemId>,
+        avatars: PathBuf,
+    ) -> UniquePtr<Self> {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
@@ -106,6 +116,7 @@ impl ShellController {
                 button_labels: ffi::ButtonLabels::Position,
                 about: About::read(),
                 systems,
+                avatars,
             }),
         })
     }
@@ -526,6 +537,24 @@ impl ShellController {
         self.title(game).map(cover_url).unwrap_or_default()
     }
 
+    pub(crate) fn avatar_tabs(&self) -> QStringList {
+        string_list(COLLECTIONS.iter().map(|collection| collection.name))
+    }
+
+    pub(crate) fn avatars_of(&self, tab: i32) -> QStringList {
+        let collection = usize::try_from(tab)
+            .ok()
+            .and_then(|tab| COLLECTIONS.get(tab));
+        string_list(collection.into_iter().flat_map(|tab| tab.pictures).copied())
+    }
+
+    pub(crate) fn avatar_source(&self, name: &QString) -> QUrl {
+        avatars::file(&name.to_string())
+            .map(|file| self.avatars.join(file))
+            .and_then(|path| Some(QUrl::from_local_file(&QString::from(path.to_str()?))))
+            .unwrap_or_default()
+    }
+
     fn title(&self, game: i32) -> Option<&Game> {
         usize::try_from(game)
             .ok()
@@ -926,6 +955,10 @@ impl ShellController {
 
     pub(crate) fn profile_row_focus(&self) -> i32 {
         self.view.profiles.row_focus
+    }
+
+    pub(crate) fn avatar_tab(&self) -> i32 {
+        self.view.profiles.avatar_tab
     }
 
     pub(crate) fn avatar_focus(&self) -> i32 {
@@ -1414,6 +1447,7 @@ struct ProfilesView {
     about_chosen: bool,
     rows: Vec<ffi::ProfileRow>,
     row_focus: i32,
+    avatar_tab: i32,
     avatar_focus: i32,
     /// The picture with the mark; empty for none.
     avatar_marked: String,
@@ -1491,6 +1525,7 @@ impl ProfilesView {
                     ProfileRow::Remove => ffi::ProfileRow::RemoveProfileRow,
                 })
                 .collect(),
+            avatar_tab: index(profiles.collection()),
             avatar_focus: index(profiles.picture()),
             avatar_marked: match profiles.place() {
                 ProfilesPlace::Picture => profiles
@@ -1784,6 +1819,14 @@ fn changed_buttons(
         .into_iter()
         .flatten()
         .filter(move |buttons| !before.contains(buttons))
+}
+
+fn string_list<'a>(strings: impl Iterator<Item = &'a str>) -> QStringList {
+    let mut list = QStringList::default();
+    for string in strings {
+        list.append(QString::from(string));
+    }
+    list
 }
 
 /// The game's cover as a local file URL; empty without one.
@@ -2344,6 +2387,9 @@ mod tests {
         assert!(pictures.profiles.place == ffi::ProfilesPlace::AtProfilePicture);
         let marked = pictures.profiles.avatar_marked.clone();
         assert_eq!(marked, profile(1).avatar);
+        assert_eq!(pictures.profiles.avatar_tab, 0);
+        press(&mut shell, Action::R1);
+        assert_eq!(as_shown(&shell, &pictures).profiles.avatar_tab, 1);
         press(&mut shell, Action::Back);
         assert_eq!(as_shown(&shell, &pictures).profiles.avatar_marked, marked);
         press(&mut shell, Action::Down);

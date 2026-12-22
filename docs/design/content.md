@@ -105,10 +105,16 @@ Hints: B Back, A Choose. Back: B returns to Profiles with the profile focused.
 
 ### Pictures
 
-T2 Grid without tabs, status bar title "Choose a picture": the avatars of [assets.md](assets.md#avatars), in the order listed there, as [Avatar](design-system.md#components) discs without a caption (the name of the picture, translated, is its accessible name). Columns and sizes follow the library's formula with `avatarTile` and `avatarGap`: at Standard, 9 columns on 16:10 and 10 on 16:9, all in view; at the larger interface sizes the grid may scroll. Hints: B Back, A Choose.
+T2 Grid, status bar title "Choose a picture": the avatars of [assets.md](assets.md#avatars) as [Avatar](design-system.md#components) discs without a caption (the name of the tab and the place in it are the accessible name).
 
-- **From a profile's page**: focus starts on the current picture, which has the mark, or on the first one when the profile has none that this version knows. A applies the picture and returns to the page with Picture focused. B changes nothing.
-- **From "Add a profile"**: focus starts on the first picture and none has the mark. A creates the profile and returns to Profiles with it focused; the current profile stays. Its name is a default one, "Player <n>", n being the lowest number from 1 that no profile's default name uses: the library keeps the number, and the shell writes the name in the interface language, so it follows a change of language ([ADR 0029](../adr/0029-player-profiles.md)). Once the text entry exists, it opens on that name before returning; leaving it without a text, or with that name, keeps the default one. B adds nothing and returns to "Add a profile".
+- **Tabs** (L1, R1): one per collection, "Cubes", "People", "Cuddly", "Birds and cats", "Round animals", "Emoji", "Prints", always all shown. They stop at the ends. A change of tab focuses its first picture.
+- **Grid**: columns and sizes follow the library's formula with `avatarTile` and `avatarGap`: at Standard, 9 columns on 16:10 and 10 on 16:9. The largest collections, 40 pictures, fit in view on 16:9 and scroll on 16:10 and at the larger interface sizes, by whole rows: the focused picture is always in full view, with a row of context on each side where there is one.
+- **Loading**: a picture is read in the background, at the size it shows, and the tabs next to the one that shows are read ahead. Until a picture is read, its disc is plain.
+
+Hints: B Back, A Choose.
+
+- **From a profile's page**: the tab of the current picture opens, focus on that picture, which has the mark; the first picture of the first tab when the profile has none that this version knows. A applies the picture and returns to the page with Picture focused. B changes nothing.
+- **From "Add a profile"**: focus starts on the first picture of the first tab and none has the mark, so a new profile always has the picture that its player chose. A creates the profile and returns to Profiles with it focused; the current profile stays. Its name is a default one, "Player <n>", n being the lowest number from 1 that no profile's default name uses: the library keeps the number, and the shell writes the name in the interface language, so it follows a change of language ([ADR 0029](../adr/0029-player-profiles.md)). Once the text entry exists, it opens on that name before returning; leaving it without a text, or with that name, keeps the default one. B adds nothing and returns to "Add a profile".
 
 ### Remove a profile
 

@@ -31,6 +31,44 @@
     </message>
 </context>
 <context>
+    <name>AvatarGrid</name>
+    <message>
+        <source>Cubes</source>
+        <extracomment>A tab of pictures of players: animals made of cubes.</extracomment>
+        <translation>Cubes</translation>
+    </message>
+    <message>
+        <source>People</source>
+        <extracomment>A tab of pictures of players: drawn faces of children and adults.</extracomment>
+        <translation>Personnages</translation>
+    </message>
+    <message>
+        <source>Cuddly</source>
+        <extracomment>A tab of pictures of players: drawn bears, cats and dogs that look like soft toys.</extracomment>
+        <translation>Peluches</translation>
+    </message>
+    <message>
+        <source>Birds and cats</source>
+        <extracomment>A tab of pictures of players.</extracomment>
+        <translation>Oiseaux et chats</translation>
+    </message>
+    <message>
+        <source>Round animals</source>
+        <extracomment>A tab of pictures of players: heads of animals, drawn as round shapes.</extracomment>
+        <translation>Animaux ronds</translation>
+    </message>
+    <message>
+        <source>Emoji</source>
+        <extracomment>A tab of pictures of players.</extracomment>
+        <translation>Émojis</translation>
+    </message>
+    <message>
+        <source>Prints</source>
+        <extracomment>A tab of pictures of players: animals of old Japanese prints.</extracomment>
+        <translation>Estampes</translation>
+    </message>
+</context>
+<context>
     <name>Companion</name>
     <message>
         <source>Now playing: %1</source>

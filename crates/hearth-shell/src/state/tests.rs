@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use hearth_design::avatars;
+use hearth_design::avatars::COLLECTIONS;
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{
     ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
@@ -4991,7 +4991,7 @@ fn a_new_profile_takes_the_focus_of_the_tile_that_adds_it() -> TestResult {
     console.press(Action::Back);
     assert_eq!(console.shell.profiles().focus(), 1);
     console.press(Action::Accept);
-    let avatar = avatars::NAMES[0];
+    let avatar = COLLECTIONS[0].pictures[0];
     assert_eq!(
         console.press(Action::Accept),
         [Effect::Profile(ProfileRequest::Add { avatar })]
@@ -5068,7 +5068,7 @@ fn a_picture_opens_on_the_one_in_effect_and_changes_it() -> TestResult {
     console.input(Input::AvatarColumns(7));
     console.press(Action::Down);
     assert_eq!(console.shell.profiles().picture(), 8);
-    let (profile, avatar) = (profile(0).id, avatars::NAMES[8]);
+    let (profile, avatar) = (profile(0).id, COLLECTIONS[0].pictures[8]);
     assert_eq!(
         console.press(Action::Accept),
         [Effect::Profile(ProfileRequest::SetAvatar {
@@ -5082,6 +5082,92 @@ fn a_picture_opens_on_the_one_in_effect_and_changes_it() -> TestResult {
     assert_eq!(console.shell.profiles().picture(), 8);
     console.presses(Action::Back, 2);
     assert_eq!(console.shell.profiles().place(), ProfilesPlace::Profiles);
+    Ok(())
+}
+
+#[test]
+fn l1_and_r1_change_the_tab_of_the_pictures() -> TestResult {
+    let mut console = Console::new(3)?;
+    let shown = |console: &Console| {
+        let profiles = console.shell.profiles();
+        (profiles.collection(), profiles.picture())
+    };
+    console.open_profiles();
+    assert_eq!(console.press(Action::R1), [], "no tab there");
+    console.open_page_after(0);
+    console.press(Action::Accept);
+    console.input(Input::AvatarColumns(10));
+    assert_eq!(shown(&console), (0, 0));
+    assert_eq!(
+        console.press(Action::L1),
+        [Effect::Boundary(Some(Direction::Left))]
+    );
+    let last = COLLECTIONS.len() - 1;
+    for tab in 1..=last {
+        console.press(Action::Right);
+        assert_eq!(console.press(Action::R1), []);
+        assert_eq!(shown(&console), (tab, 0), "its first picture");
+    }
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::R1),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    assert_eq!(shown(&console), (last, 1), "the focus stays");
+    console.press(Action::L1);
+    assert_eq!(shown(&console), (last - 1, 0));
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_stops_with_the_tab() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.open_page_after(0);
+    console.press(Action::Accept);
+    console.input(Input::AvatarColumns(10));
+    console.input(Input::Pressed(Action::Right));
+    assert_eq!(console.shell.profiles().picture(), 1);
+    console.press(Action::R1);
+    console.wait(REPEAT_FAST_AFTER_MS);
+    assert_eq!(console.shell.profiles().picture(), 0);
+    Ok(())
+}
+
+#[test]
+fn the_pictures_open_on_the_tab_of_the_one_in_effect() -> TestResult {
+    let mut console = Console::new(3)?;
+    let id = profile(0).id;
+    for (avatar, place) in [
+        ("prints/owl", (6, 1)),
+        ("emoji/panda", (5, 1)),
+        ("cubes/gone", (0, 0)),
+    ] {
+        console.profiles(ProfileReport::AvatarSet {
+            profile: id,
+            avatar,
+        });
+        console.open_profiles();
+        console.open_page_after(0);
+        console.press(Action::Accept);
+        let profiles = console.shell.profiles();
+        assert_eq!(
+            (profiles.collection(), profiles.picture()),
+            place,
+            "{avatar}"
+        );
+        console.presses(Action::Back, 3);
+    }
+    console.profiles(ProfileReport::AvatarSet {
+        profile: id,
+        avatar: "prints/owl",
+    });
+    console.open_profiles();
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::New);
+    let profiles = console.shell.profiles();
+    assert_eq!((profiles.collection(), profiles.picture()), (0, 0));
     Ok(())
 }
 
@@ -5173,7 +5259,7 @@ fn the_oldest_profile_left_plays_after_the_current_one_is_removed() -> TestResul
 #[test]
 fn what_the_library_could_not_do_shows_a_notice_and_changes_nothing() -> TestResult {
     let mut console = Console::with_profiles(3, 2)?;
-    let avatar = avatars::NAMES[0];
+    let avatar = COLLECTIONS[0].pictures[0];
     console.open_profiles();
     console.open_page_after(0);
     console.remove();

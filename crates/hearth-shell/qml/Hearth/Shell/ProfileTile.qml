@@ -9,7 +9,7 @@ Item {
 
     required property Metrics metrics
     required property string name
-    property alias avatar: disc.avatar
+    property alias picture: disc.picture
     property alias icon: disc.icon
     property alias focused: disc.focused
     property alias marked: disc.marked

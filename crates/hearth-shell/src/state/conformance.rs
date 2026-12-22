@@ -31,7 +31,7 @@ use std::time::{Duration, SystemTime};
 
 use std::sync::Arc;
 
-use hearth_design::avatars;
+use hearth_design::avatars::COLLECTIONS;
 use hearth_games::{Exit, InvalidGameId};
 use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, MAX_PROFILES, STORAGE_RESERVE,
@@ -1241,9 +1241,11 @@ fn profile_choices(shell: &Shell, marked: usize) -> Vec<Element> {
 fn profiles_view(shell: &Shell) -> View {
     let profiles = shell.profiles();
     let pictures = |chosen: Option<&str>| {
-        avatars::NAMES
-            .map(|name| Element::choice(name, chosen == Some(name)))
-            .to_vec()
+        COLLECTIONS[profiles.collection()]
+            .pictures
+            .iter()
+            .map(|&name| Element::choice(name, chosen == Some(name)))
+            .collect::<Vec<_>>()
     };
     let (node, elements, focus) = match profiles.place() {
         ProfilesPlace::Profiles => {
@@ -1403,6 +1405,8 @@ enum Entered {
     /// The node on top did not change, and focus went one level into it or
     /// back out.
     Moved,
+    /// The node on top did not change, but for the tab it shows.
+    Tab,
     /// The node on top did not change.
     Same,
 }
@@ -1671,6 +1675,10 @@ impl Expect<'_> {
         Ok(match edge.target.as_deref() {
             Some(target) => self.open(edge, target),
             None if edge.on.as_deref() == Some("row:section") => self.moved(),
+            None if ["L1", "R1"].contains(&button) => Outcome {
+                entered: Entered::Tab,
+                ..self.same()
+            },
             None => self.same(),
         })
     }
@@ -1823,6 +1831,8 @@ impl Expect<'_> {
             (Happening::Press, Symbol::B) => self.back(),
             (Happening::Press, Symbol::Home) => self.home(),
             (Happening::Press, Symbol::Options) => self.press("option"),
+            (Happening::Press, Symbol::L1) => self.press("L1"),
+            (Happening::Press, Symbol::R1) => self.press("R1"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
@@ -2000,6 +2010,28 @@ fn check_moved(before: &View, after: &View) -> Result<(), String> {
         Err(format!(
             "focus went from {:?} to {:?}, not across a level",
             before.focus, after.focus
+        ))
+    }
+}
+
+/// Whether focus is on the first element of another tab, or where it was in
+/// the first or the last tab, which stays.
+fn check_tab(before: &View, after: &View) -> Result<(), String> {
+    let ids = |view: &View| -> Vec<_> {
+        let elements = view.elements.iter();
+        elements.map(|element| element.id.clone()).collect()
+    };
+    let (shown, focus) = (ids(after), after.focus.as_ref().map(|focus| &focus.id));
+    let expected = if shown == ids(before) {
+        before.focus.as_ref().map(|focus| &focus.id)
+    } else {
+        shown.first()
+    };
+    if focus == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "focus on {focus:?} after a change of tab, expected {expected:?}"
         ))
     }
 }
@@ -2187,6 +2219,8 @@ enum Symbol {
     Home,
     /// ≡.
     Options,
+    L1,
+    R1,
     Move(Direction),
     Tick,
     Started,
@@ -2222,12 +2256,14 @@ enum Symbol {
     StorageFull,
 }
 
-const SYMBOLS: [Symbol; 33] = [
+const SYMBOLS: [Symbol; 35] = [
     Symbol::A,
     Symbol::B,
     Symbol::Y,
     Symbol::Home,
     Symbol::Options,
+    Symbol::L1,
+    Symbol::R1,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Left),
@@ -2402,8 +2438,9 @@ impl State {
         profiles.spinner().hash(&mut hasher);
         // What the screen last showed leads nowhere once it is closed.
         if self.shell.profiles_open() {
-            let place = (profiles.place(), profiles.focus(), profiles.picture());
-            (place, self.shell.profile_row()).hash(&mut hasher);
+            let place = (profiles.place(), profiles.focus());
+            let picture = (profiles.collection(), profiles.picture());
+            (place, picture, self.shell.profile_row()).hash(&mut hasher);
         }
         who_plays.hash(&mut hasher);
         let mut screen = *screen;
@@ -2795,6 +2832,8 @@ impl State {
             Symbol::Home => self.press(Action::Guide),
             Symbol::Options if !self.world.options => return None,
             Symbol::Options => self.press(Action::Option),
+            Symbol::L1 => self.press(Action::L1),
+            Symbol::R1 => self.press(Action::R1),
             Symbol::Move(direction) => self.press(match direction {
                 Direction::Up => Action::Up,
                 Direction::Down => Action::Down,
@@ -3091,7 +3130,9 @@ fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidG
     ) = plan.timers;
     let mut shell = Shell::new(library(plan.games)?, players(plan.profiles), settings);
     shell.handle(0, Input::LibraryColumns(COLUMNS));
-    shell.handle(0, Input::AvatarColumns(avatars::NAMES.len()));
+    // Each tab of the pictures in one row.
+    let pictures = COLLECTIONS.map(|collection| collection.pictures.len());
+    shell.handle(0, Input::AvatarColumns(pictures.into_iter().sum()));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
     shell.handle(0, Input::SleepAvailable(plan.can_sleep));
@@ -3349,6 +3390,7 @@ fn step(
             gone_fresh,
         ),
         Entered::Moved => check_moved(before, &after),
+        Entered::Tab => check_tab(before, &after),
         Entered::Same if matches!(symbol, Symbol::Move(_)) => Ok(()),
         Entered::Same => {
             let stored = before.focus.as_ref().map(|focus| focus.id.as_str());

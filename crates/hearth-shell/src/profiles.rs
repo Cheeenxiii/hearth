@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use hearth_design::avatars;
 use hearth_games::{GameId, ProfileId};
 use hearth_library::{Library, Play, Profile};
 
@@ -58,11 +59,11 @@ pub enum Error {
 }
 
 /// The profiles of the console, oldest first, and the current one. A console
-/// without a profile gets its first, whose picture is still to choose.
+/// without a profile gets its first, with the default picture.
 pub fn open(library: &Library) -> Result<(Vec<Profile>, Player), hearth_library::Error> {
     let current = match library.current_profile()? {
         Some(profile) => profile.id,
-        None => library.create_profile("")?.id,
+        None => library.create_profile(avatars::DEFAULT)?.id,
     };
     Ok((library.profiles()?, player(library, current)?))
 }
@@ -170,7 +171,8 @@ pub(crate) mod tests {
         let library = open_at(&data)?;
         let (profiles, player) = open(&library)?;
         assert_eq!(profiles.len(), 1);
-        assert_eq!((profiles[0].id, ""), (player.profile, &*profiles[0].avatar));
+        assert_eq!(profiles[0].id, player.profile);
+        assert_eq!(profiles[0].avatar, avatars::DEFAULT);
         assert_eq!(open(&library)?, (profiles, player));
         Ok(())
     }
@@ -180,10 +182,14 @@ pub(crate) mod tests {
         let data = tempfile::tempdir()?;
         let library = open_at(&data)?;
         open(&library)?;
-        let Report::Added(second) = Request::Add { avatar: "fox" }.carry_out(&library)? else {
+        let Report::Added(second) = Request::Add {
+            avatar: "cubes/fox",
+        }
+        .carry_out(&library)?
+        else {
             return Err("not added".into());
         };
-        assert_eq!(second.avatar, "fox");
+        assert_eq!(second.avatar, "cubes/fox");
         let game = import_a_game(&library, &data)?;
         let time = SystemTime::UNIX_EPOCH + Duration::from_secs(9);
         let play = library.record_session(&second.id, &game, time, Duration::from_secs(5))?;
@@ -240,16 +246,25 @@ pub(crate) mod tests {
             Request::Remove(unknown),
             Request::SetAvatar {
                 profile: unknown,
-                avatar: "fox",
+                avatar: "cubes/fox",
             },
         ] {
             assert!(request.carry_out(&library).is_err(), "{request:?}");
             assert_eq!(open(&library)?, before);
         }
         for _ in 1..MAX_PROFILES {
-            Request::Add { avatar: "owl" }.carry_out(&library)?;
+            Request::Add {
+                avatar: "prints/owl",
+            }
+            .carry_out(&library)?;
         }
-        assert!(Request::Add { avatar: "owl" }.carry_out(&library).is_err());
+        assert!(
+            Request::Add {
+                avatar: "prints/owl"
+            }
+            .carry_out(&library)
+            .is_err()
+        );
         assert_eq!(library.profiles()?.len(), MAX_PROFILES);
         Ok(())
     }

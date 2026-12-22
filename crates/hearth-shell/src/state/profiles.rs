@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use hearth_design::avatars;
+use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_games::{GameId, ProfileId};
 use hearth_library::{MAX_PROFILES, Play, Profile};
 
@@ -108,7 +108,9 @@ pub struct Profiles {
     pub(super) place: ProfilesPlace,
     tile: Tile,
     row: ProfileRow,
-    /// The focused picture, by its place in the set.
+    /// The tab of the pictures that shows, by its place in [`COLLECTIONS`].
+    collection: usize,
+    /// The focused picture, by its place in that tab.
     picture: usize,
     /// Columns of the pictures, as the view lays them out.
     picture_columns: usize,
@@ -129,6 +131,7 @@ impl Profiles {
             place: ProfilesPlace::Profiles,
             tile: Tile::Profile(current),
             row: ProfileRow::Picture,
+            collection: 0,
             picture: 0,
             picture_columns: 1,
         }
@@ -200,9 +203,20 @@ impl Profiles {
         self.listed().nth(self.focus())
     }
 
-    /// The focused picture, by its place in the set.
+    /// The tab of the pictures that shows, by its place in [`COLLECTIONS`].
+    pub fn collection(&self) -> usize {
+        self.collection
+    }
+
+    /// The focused picture, by its place in that tab.
     pub fn picture(&self) -> usize {
         self.picture
+    }
+
+    fn pictures(&self) -> &'static [&'static str] {
+        COLLECTIONS
+            .get(self.collection)
+            .map_or(&[], |collection| collection.pictures)
     }
 
     pub(super) fn set_picture_columns(&mut self, columns: usize) {
@@ -297,17 +311,25 @@ impl Profiles {
         self.tile = Tile::Profile(self.current());
     }
 
-    /// Opens the pictures on the one the focused profile has, or on the first
-    /// one.
+    /// Opens the pictures on the one the focused profile has, in its tab, or
+    /// on the first one of the first tab.
     fn open_pictures(&mut self, place: ProfilesPlace) {
         let avatar = match place {
             ProfilesPlace::Picture => self.focused().map(|profile| profile.avatar.as_str()),
             _ => None,
         };
-        self.picture = avatar
-            .and_then(|avatar| avatars::NAMES.iter().position(|&name| name == avatar))
-            .unwrap_or(0);
+        (self.collection, self.picture) = avatar.and_then(avatars::position).unwrap_or((0, 0));
         self.place = place;
+    }
+
+    /// Shows another tab of the pictures, its first one focused; false
+    /// without such a tab.
+    fn show_collection(&mut self, collection: Option<usize>) -> bool {
+        let Some(collection) = collection.filter(|&index| index < COLLECTIONS.len()) else {
+            return false;
+        };
+        (self.collection, self.picture) = (collection, 0);
+        true
     }
 
     /// Moves within what shows; false at an edge.
@@ -327,7 +349,7 @@ impl Profiles {
             ProfilesPlace::Profiles | ProfilesPlace::Page => false,
             ProfilesPlace::Picture | ProfilesPlace::New => step_in_grid(
                 self.picture,
-                avatars::NAMES.len(),
+                self.pictures().len(),
                 self.picture_columns,
                 direction,
             )
@@ -423,7 +445,9 @@ impl Shell {
                 None => Some(ProfilesAccept::Add),
             },
             ProfilesPlace::Page => Some(ProfilesAccept::Row(self.profile_row())),
-            ProfilesPlace::Picture | ProfilesPlace::New => avatars::NAMES
+            ProfilesPlace::Picture | ProfilesPlace::New => self
+                .profiles
+                .pictures()
                 .get(self.profiles.picture)
                 .copied()
                 .map(ProfilesAccept::Picture),
@@ -453,7 +477,7 @@ impl Shell {
                 Vec::new()
             }
             Act::Home => self.open_menu(),
-            Act::Edit => Vec::new(),
+            Act::Edit | Act::PreviousTab | Act::NextTab => Vec::new(),
         }
     }
 
@@ -473,6 +497,15 @@ impl Shell {
                 self.profiles.place = ProfilesPlace::Page;
             }
             (Act::Edit, _) => {}
+            (Act::PreviousTab | Act::NextTab, ProfilesPlace::Profiles | ProfilesPlace::Page) => {}
+            (Act::PreviousTab, _) => {
+                let previous = self.profiles.collection.checked_sub(1);
+                return self.change_collection(previous, Direction::Left);
+            }
+            (Act::NextTab, _) => {
+                let next = self.profiles.collection.checked_add(1);
+                return self.change_collection(next, Direction::Right);
+            }
             (Act::Move(direction), _) => {
                 let rows = self.profile_rows();
                 if !self.profiles.move_focus(direction, &rows) {
@@ -481,6 +514,21 @@ impl Shell {
             }
         }
         Vec::new()
+    }
+
+    /// Goes to the tab `collection` of the pictures, which is on the side
+    /// `direction` of the one that shows.
+    fn change_collection(
+        &mut self,
+        collection: Option<usize>,
+        direction: Direction,
+    ) -> Vec<Effect> {
+        if self.profiles.show_collection(collection) {
+            self.stop_repeat();
+            Vec::new()
+        } else {
+            self.boundary(Some(direction), false)
+        }
     }
 
     fn accept_profiles(&mut self) -> Vec<Effect> {

@@ -8,7 +8,7 @@
 use crate::svg::attribute;
 
 /// The glyphs under their names in Kenney Input Prompts.
-const GLYPHS: [(&str, &str); 14] = [
+const GLYPHS: [(&str, &str); 22] = [
     (
         "playstation5_button_options",
         include_str!("../assets/kenney-input-prompts/playstation5_button_options.svg"),
@@ -26,8 +26,32 @@ const GLYPHS: [(&str, &str); 14] = [
         include_str!("../assets/kenney-input-prompts/playstation_button_triangle.svg"),
     ),
     (
+        "playstation_trigger_l1_alternative",
+        include_str!("../assets/kenney-input-prompts/playstation_trigger_l1_alternative.svg"),
+    ),
+    (
+        "playstation_trigger_r1_alternative",
+        include_str!("../assets/kenney-input-prompts/playstation_trigger_r1_alternative.svg"),
+    ),
+    (
+        "steamdeck_button_l1",
+        include_str!("../assets/kenney-input-prompts/steamdeck_button_l1.svg"),
+    ),
+    (
+        "steamdeck_button_r1",
+        include_str!("../assets/kenney-input-prompts/steamdeck_button_r1.svg"),
+    ),
+    (
+        "switch_button_l",
+        include_str!("../assets/kenney-input-prompts/switch_button_l.svg"),
+    ),
+    (
         "switch_button_plus",
         include_str!("../assets/kenney-input-prompts/switch_button_plus.svg"),
+    ),
+    (
+        "switch_button_r",
+        include_str!("../assets/kenney-input-prompts/switch_button_r.svg"),
     ),
     (
         "switch_buttons_down_outline",
@@ -64,6 +88,14 @@ const GLYPHS: [(&str, &str); 14] = [
     (
         "xbox_dpad_horizontal_outline",
         include_str!("../assets/kenney-input-prompts/xbox_dpad_horizontal_outline.svg"),
+    ),
+    (
+        "xbox_lb",
+        include_str!("../assets/kenney-input-prompts/xbox_lb.svg"),
+    ),
+    (
+        "xbox_rb",
+        include_str!("../assets/kenney-input-prompts/xbox_rb.svg"),
     ),
 ];
 
