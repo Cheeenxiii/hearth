@@ -106,18 +106,27 @@ pub fn core_directory(save_dir: &Path) -> PathBuf {
 /// What the emulation thread knows of the media.
 #[derive(Debug, Default)]
 struct Seen {
-    /// Each medium as of the last frame.
+    /// Each medium as the core last exposed it, else as it was loaded.
     media: Snapshot,
+    /// Media of the save that the core did not expose at some frame, each
+    /// logged once.
+    withheld: Vec<Medium>,
     /// A change has not been committed yet.
     dirty: bool,
 }
 
 impl Seen {
     /// Records the media; returns whether they changed since the last frame.
+    /// A medium of the save that the core does not expose keeps its content.
     fn update(&mut self, media: Media<'_>) -> bool {
         let mut changed = false;
         for medium in Medium::ALL {
-            changed |= self.media.update(medium, media.get(medium));
+            if let Some(data) = media.get(medium) {
+                changed |= self.media.update(medium, data);
+            } else if self.media.get(medium).is_some() && !self.withheld.contains(&medium) {
+                tracing::warn!(?medium, "the core does not expose a medium of the save");
+                self.withheld.push(medium);
+            }
         }
         self.dirty |= changed;
         changed
@@ -182,7 +191,10 @@ impl SaveDirectory {
     /// Starts following the media, as the core left them after loading the
     /// game and its save; nothing is committed for them.
     pub fn start(self, media: Media<'_>, policy: Box<dyn CommitPolicy>) -> Saves {
-        let mut seen = Seen::default();
+        let mut seen = Seen {
+            media: self.loaded,
+            ..Seen::default()
+        };
         seen.update(media);
         seen.dirty = false;
         Saves {
@@ -361,6 +373,31 @@ mod tests {
         saves.flush(media(&[0; 16]))?;
         let entries: Vec<_> = std::fs::read_dir(dir.path())?.collect::<Result<_, _>>()?;
         assert_eq!(entries.len(), 1, "only the core directory: {entries:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_medium_the_core_does_not_expose_stays_in_the_save() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let clock = |rtc| Media {
+            save_ram: None,
+            rtc: Some(rtc),
+        };
+        let mut saves = start(open(dir.path())?, &[0; 16]);
+        saves.flush(media(&[5; 16]))?;
+        // Withheld during play, for longer than both generations last.
+        saves.flush(clock(&[1; 8]))?;
+        saves.flush(clock(&[2; 8]))?;
+        drop(saves);
+        // Withheld from the launch on.
+        let mut saves =
+            open(dir.path())?.start(clock(&[2; 8]), Box::new(SettleOrDeadline::new(60.0)));
+        saves.flush(clock(&[3; 8]))?;
+        saves.flush(clock(&[4; 8]))?;
+        drop(saves);
+        let directory = open(dir.path())?;
+        assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&[5; 16][..]));
+        assert_eq!(directory.loaded().get(Medium::Rtc), Some(&[4; 8][..]));
         Ok(())
     }
 

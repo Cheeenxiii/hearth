@@ -33,3 +33,4 @@ A libretro call by which cores report completed writes; storage whose write budg
 
 ## Amended (2026-12-22)
 - **A save that exists is never replaced unread.** The game does not start, and the engine exits with status 7 before it loads the core, when a slot cannot be read (an I/O error) or holds a whole container of another version of the host: the next commits would replace it. A slot that fails its checksum is renamed, durably, to `save.<slot>.damaged-<n>` and kept; the game then starts from the other generation, or from none. The player is not told of a damaged save yet: the engine only logs it.
+- **A medium of the save that the core does not expose**, at load or during play, keeps its last content in every later commit, and the engine logs it.

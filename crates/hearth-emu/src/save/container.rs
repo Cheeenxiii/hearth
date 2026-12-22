@@ -74,24 +74,15 @@ impl Snapshot {
 
     /// Sets `medium` to `data`; returns whether that changed anything.
     /// Reuses the existing allocation: this runs every frame.
-    pub fn update(&mut self, medium: Medium, data: Option<&[u8]>) -> bool {
-        let index = self.media.iter().position(|(m, _)| *m == medium);
-        match (index, data) {
-            (None, None) => false,
-            (Some(index), None) => {
-                self.media.remove(index);
-                true
-            }
-            (Some(index), Some(data)) => {
-                let stored = &mut self.media[index].1;
-                if stored.as_slice() == data {
-                    return false;
-                }
+    pub fn update(&mut self, medium: Medium, data: &[u8]) -> bool {
+        match self.media.iter_mut().find(|(m, _)| *m == medium) {
+            Some((_, stored)) if stored.as_slice() == data => false,
+            Some((_, stored)) => {
                 stored.clear();
                 stored.extend_from_slice(data);
                 true
             }
-            (None, Some(data)) => {
+            None => {
                 self.media.push((medium, data.to_vec()));
                 self.media.sort_by_key(|(m, _)| *m);
                 true
@@ -140,7 +131,7 @@ impl Snapshot {
             let len = reader.u64()?;
             let data = reader.take(usize::try_from(len).map_err(|_| DecodeError::TRUNCATED)?)?;
             let medium = Medium::from_kind(kind).ok_or(DecodeError::UnknownMedium(kind))?;
-            snapshot.update(medium, Some(data));
+            snapshot.update(medium, data);
         }
         if !reader.0.is_empty() {
             return Err(DecodeError::Damaged("trailing bytes"));
@@ -314,8 +305,10 @@ mod tests {
 
     fn snapshot(save_ram: &[u8], rtc: Option<&[u8]>) -> Snapshot {
         let mut snapshot = Snapshot::default();
-        snapshot.update(Medium::SaveRam, Some(save_ram));
-        snapshot.update(Medium::Rtc, rtc);
+        snapshot.update(Medium::SaveRam, save_ram);
+        if let Some(rtc) = rtc {
+            snapshot.update(Medium::Rtc, rtc);
+        }
         snapshot
     }
 
