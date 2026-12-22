@@ -694,7 +694,7 @@
     </message>
     <message>
         <source>Erase %1?</source>
-        <extracomment>%1 is the name of an internal drive of the console.</extracomment>
+        <extracomment>%1 is an internal drive of the console: its name and its size.</extracomment>
         <translation>Effacer «&#xa0;%1&#xa0;»&#xa0;?</translation>
     </message>
     <message>

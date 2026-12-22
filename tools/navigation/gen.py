@@ -663,7 +663,10 @@ INSTALLER_FLOW = [
                    back_reason="The installation is complete and the only forward action is Power off, "
                                "which B must never trigger."),
     installer_step("Failed", 2, "primary-action",
-                   *held(accept("button:Try again", "Try again", "Installer: Installing", when="not battery-low"),
+                   *held(accept("button:Try again", "Try again", "Installer: Installing",
+                                when="not battery-low, not chosen-drive-gone"),
+                         accept("button:Try again", "Try again", "Installer: Choose",
+                                when="not battery-low, chosen-drive-gone"),
                          accept("button:Try again", "Try again", when="battery-low", effect=CHARGER_NOTICE)),
                    *POWER_OFF),
 ]

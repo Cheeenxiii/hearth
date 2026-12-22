@@ -35,7 +35,6 @@ use crate::drives::DriveId;
 use crate::first_boot_view::FirstBootView;
 use crate::importer::{self, Found, Report};
 use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
-use crate::installation::Disk;
 use crate::installer_view::InstallerView;
 use crate::language::Language;
 use crate::library::{Library, key_hue};
@@ -71,7 +70,8 @@ pub struct Services {
     pub clock: Sender<ClockCommand>,
     pub importer: Sender<importer::Command>,
     pub updates: Sender<updates::Command>,
-    pub installer: Sender<Disk>,
+    /// The name of the disk to install the system on.
+    pub installer: Sender<String>,
 }
 
 pub struct ShellControllerRust {
@@ -555,7 +555,7 @@ impl ShellController {
                 return self.ask_updates(updates::Command::Apply(update));
             }
             Effect::Install(disk) => {
-                if self.services.installer.try_send(disk).is_err() {
+                if self.services.installer.try_send(disk.name).is_err() {
                     error!("nothing installs the system any more");
                 }
                 return;

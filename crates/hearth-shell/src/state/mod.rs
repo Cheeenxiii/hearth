@@ -1213,9 +1213,10 @@ impl Shell {
         self.screen = Screen::FirstBoot;
     }
 
-    /// Shows the installer, on a console that started from its medium.
-    pub fn begin_installer(&mut self) {
-        self.installer = Some(Installer::new(self.language()));
+    /// Shows the installer, on a console that started from its medium, where the
+    /// installation `found` leaves it.
+    pub fn begin_installer(&mut self, found: &installation::Found) {
+        self.installer = Some(Installer::new(self.language(), found));
         self.screen = Screen::INSTALLER;
     }
 

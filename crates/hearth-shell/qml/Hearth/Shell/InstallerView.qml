@@ -16,7 +16,10 @@ Item {
     // Whether the screen has the focus, and its edges answer.
     property bool active: false
 
-    readonly property string chosenDisk: diskName(shell.installerDisks[shell.installerChosen])
+    readonly property string chosenDisk: {
+        const disk = shell.installerDisks[shell.installerChosen];
+        return disk ? diskName(disk) : "";
+    }
     readonly property var hints: {
         if (shell.requestPending)
             return [];
@@ -46,7 +49,7 @@ Item {
     }
 
     function diskName(disk) {
-        return disk?.model || qsTr("Internal storage");
+        return (disk.model || qsTr("Internal storage")) + " · " + Strings.size(disk.size);
     }
 
     component Stage: StageTemplate {
@@ -139,7 +142,7 @@ Item {
                 checkColor: rows.length > 1 ? Tokens.textPrimary : Tokens.textSecondary
                 rows: root.shell.installerDisks.map((disk, i) => ({
                             icon: "hard-drive",
-                            text: root.diskName(disk) + " · " + Strings.size(disk.size),
+                            text: root.diskName(disk),
                             checked: i === root.shell.installerChosen
                         }))
             }

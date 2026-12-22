@@ -172,6 +172,7 @@ Rectangle {
             }
         }
     }
+
     ImportView {
         id: importView
 

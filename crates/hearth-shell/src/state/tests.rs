@@ -6066,7 +6066,7 @@ fn internal_disk(name: &str) -> Disk {
 /// An installer that shows the choice among `disks`.
 fn installer(disks: &[Disk]) -> Result<Console, hearth_games::InvalidGameId> {
     let mut console = Console::new(0)?;
-    console.shell.begin_installer();
+    console.shell.begin_installer(&installation::Found::Nothing);
     console.input(Input::Disks(disks.to_vec()));
     let effects = console.press(Action::Accept);
     assert!(matches!(
@@ -6104,6 +6104,70 @@ fn the_installation_starts_once_confirmed() -> TestResult {
         console.press(Action::Accept),
         [Effect::Request(PowerRequest::PowerOff)]
     );
+    Ok(())
+}
+
+#[test]
+fn a_shell_that_starts_again_finds_the_installation() -> TestResult {
+    let mut console = Console::new(0)?;
+    let under_way = installation::Found::UnderWay("nvme0n1".into());
+    console.shell.begin_installer(&under_way);
+    console.input(Input::Disks(vec![internal_disk("nvme0n1")]));
+    assert_eq!(console.press(Action::Accept), []);
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Installing { percent: 0 }));
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.kinds(), [NoticeKind::WaitForInstallation]);
+    assert_eq!(console.shell.power_menu(), None);
+
+    // It does not know which disk the player had chosen.
+    console.input(Input::Installation(installation::Report::Failed));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), []);
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Disk));
+
+    let mut console = Console::new(0)?;
+    console
+        .shell
+        .begin_installer(&installation::Found::Installed);
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Done));
+    Ok(())
+}
+
+#[test]
+fn a_failure_never_erases_a_disk_that_took_the_place_of_the_one_confirmed() -> TestResult {
+    let disk = internal_disk("sda");
+    let mut console = installer(std::slice::from_ref(&disk))?;
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::Install(disk)]);
+    console.input(Input::Installation(installation::Report::Failed));
+    let other = Disk {
+        size: 256_000_000_000,
+        ..internal_disk("sda")
+    };
+    console.input(Input::Disks(vec![other.clone()]));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), []);
+    let installer = console.shell.installer();
+    assert_eq!(installer.map(Installer::step), Some(installer::Step::Disk));
+    assert_eq!(installer.and_then(Installer::chosen), Some(&other));
+    Ok(())
+}
+
+#[test]
+fn a_press_does_not_choose_a_disk_that_just_took_the_place_of_another() -> TestResult {
+    let (first, second) = (internal_disk("nvme0n1"), internal_disk("nvme1n1"));
+    let third = internal_disk("sda");
+    let mut console = installer(&[first.clone(), second, third.clone()])?;
+    console.press(Action::Down);
+    console.input(Input::Disks(vec![first.clone(), third]));
+    console.press(Action::Accept);
+    let chosen = console.shell.installer().and_then(Installer::chosen);
+    assert_eq!(chosen, Some(&first));
     Ok(())
 }
 

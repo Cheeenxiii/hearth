@@ -76,10 +76,10 @@ pub fn capture_all(
             &Path::new("/dev/hearth/install").join(name),
         )
     };
-    let [internal, card] = DISKS;
+    let [internal, small] = DISKS;
     connect(internal)?;
     capture("2-one-drive")?;
-    connect(card)?;
+    connect(small)?;
     presses(&["ui_up"])?;
     capture("2-two-drives")?;
     presses(&["ui_down", "ui_accept"])?;

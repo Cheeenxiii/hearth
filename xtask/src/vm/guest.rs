@@ -370,7 +370,7 @@ Description=Check that the installer refuses its medium (VM install scenario)
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/sh -c 'test -b /dev/sda && test ! -e /dev/hearth/install/sda && ! systemctl --no-ask-password start hearth-install@sda.service'
+ExecStart=/usr/bin/sh -c 'test -b /dev/sda && test ! -e /dev/hearth/install/sda && systemctl --no-ask-password start hearth-install@sda.service 2>&1 | grep --fixed-strings \"Assertion failed\"'
 "
     )
 }

@@ -54,8 +54,7 @@ pub async fn inhibit() -> zbus::Result<OwnedFd> {
 }
 
 /// Keeps the console from sleeping during a write, told by `why`, until the
-/// descriptor is closed.
-/// Without one, a sleep delays the write.
+/// descriptor is closed. Without one, a sleep delays the write.
 pub(crate) async fn stay_awake(bus: &Connection, why: &str) -> Option<OwnedFd> {
     take_inhibitor(bus, "sleep", why, "block")
         .await
@@ -142,7 +141,8 @@ async fn serve_through(
                         system_units::run(&connect(None).await?, system_units::FACTORY_RESET).await
                     };
                     report(match reset.await {
-                        Ok(()) => Input::ShuttingDown,
+                        // The bus goes away as the console restarts.
+                        Ok(()) | Err(system_units::Error::Lost) => Input::ShuttingDown,
                         Err(error) => {
                             error!(%error, "cannot reset the console");
                             Input::ResetRefused

@@ -5,7 +5,7 @@ use super::{
     Act, Confirm, Dialog, Direction, Effect, MenuOver, PowerRequest, Screen, Shell, step_in,
 };
 use crate::first_boot;
-use crate::installation::{Disk, Report};
+use crate::installation::{Disk, Found, Report};
 use crate::language::Language;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -41,13 +41,19 @@ pub struct Installer {
 }
 
 impl Installer {
-    pub(super) fn new(language: Language) -> Self {
-        Self {
+    pub(super) fn new(language: Language, found: &Found) -> Self {
+        let mut installer = Self {
             step: Step::Language,
             disks: Vec::new(),
             chosen: None,
             focus: Some(Element::Language(language)),
+        };
+        match found {
+            Found::Nothing => {}
+            Found::UnderWay(_) => installer.enter(Step::Installing { percent: 0 }),
+            Found::Installed => installer.enter(Step::Done),
         }
+        installer
     }
 
     pub fn step(&self) -> Step {
@@ -108,6 +114,22 @@ impl Installer {
             .or(elements.first().copied());
     }
 
+    /// The disk that A on the focus is about.
+    fn target(&self) -> Option<&Disk> {
+        match self.focus? {
+            Element::Disk(index) => self.disks.get(index),
+            Element::Install | Element::TryAgain => self.chosen(),
+            Element::Language(_) | Element::PowerOff => None,
+        }
+    }
+
+    /// Whether the disk chosen is still there: another one can have its name.
+    fn has_chosen(&self) -> bool {
+        self.chosen
+            .as_ref()
+            .is_some_and(|chosen| self.disks.contains(chosen))
+    }
+
     /// Up or down; false at an end.
     pub(super) fn move_focus(&mut self, direction: Direction) -> bool {
         step_in(&self.elements(), self.focus, direction)
@@ -155,8 +177,7 @@ impl Installer {
             Step::Failed => {}
             Step::Language | Step::Installing { .. } | Step::Done => return false,
         }
-        let present = |chosen: &Disk| self.disks.contains(chosen);
-        if !self.chosen.as_ref().is_some_and(present) {
+        if !self.has_chosen() {
             self.chosen = self.disks.first().cloned();
         }
         self.step = Step::Disk;
@@ -183,8 +204,9 @@ impl Shell {
         let Some(installer) = &mut self.installer else {
             return;
         };
-        let asked = installer.chosen.clone();
+        let (asked, target) = (installer.chosen.clone(), installer.target().cloned());
         installer.set_disks(disks);
+        let retargeted = installer.target() != target.as_ref();
         if installer.chosen != asked
             && let Screen::Installer { dialog }
             | Screen::HomeMenu {
@@ -193,6 +215,9 @@ impl Shell {
             } = &mut self.screen
         {
             *dialog = None;
+        }
+        if retargeted {
+            self.swallow_accept();
         }
     }
 
@@ -256,7 +281,13 @@ impl Shell {
                     };
                     Vec::new()
                 }
-                Some(Element::TryAgain) => self.install(),
+                Some(Element::TryAgain) if installer.has_chosen() => self.install(),
+                // The disk is gone: the player confirms another one.
+                Some(Element::TryAgain) => {
+                    installer.back(language);
+                    self.stop_repeat();
+                    Vec::new()
+                }
                 Some(Element::PowerOff) => self.request(PowerRequest::PowerOff),
                 None => Vec::new(),
             },
@@ -278,7 +309,7 @@ mod tests {
 
     /// An installer that shows the choice of a disk among `disks`.
     fn choosing(disks: &[Disk]) -> Installer {
-        let mut installer = Installer::new(Language::default());
+        let mut installer = Installer::new(Language::default(), &Found::Nothing);
         installer.set_disks(disks.to_vec());
         installer.enter(Step::Disk);
         installer
@@ -325,16 +356,20 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_can_be_tried_again_or_led_back_to_the_choice() {
+    fn a_failure_can_be_tried_again_on_the_same_disk_or_led_back_to_the_choice() {
         let (a, b) = (disk("nvme0n1"), disk("sda"));
         let mut installer = choosing(&[a.clone(), b.clone()]);
         installer.choose(1);
         assert_eq!(installer.begin(), Some(b.clone()));
-        installer.set_disks(vec![a.clone()]);
         installer.enter(Step::Failed);
         assert_eq!(installer.focus(), Some(Element::TryAgain));
-        assert_eq!(installer.begin(), Some(b), "the disk may be back");
+        assert!(installer.has_chosen());
+        assert_eq!(installer.begin(), Some(b.clone()));
+        installer.set_disks(vec![a.clone()]);
         installer.enter(Step::Failed);
+        assert!(!installer.has_chosen());
+        installer.set_disks(vec![a.clone(), Disk { size: 1, ..b }]);
+        assert!(!installer.has_chosen(), "another one of its name");
         assert!(installer.back(Language::default()));
         assert_eq!(installer.chosen(), Some(&a));
         assert_eq!(installer.focus(), Some(Element::Install));

@@ -18,6 +18,7 @@ use hearth_games::{Engines, Games, SystemId};
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::importer::{Finds, Importer};
+use hearth_shell::installation::Found;
 use hearth_shell::language::{self, Language};
 use hearth_shell::library::Library;
 use hearth_shell::paths::{CATALOG_DIR, Paths};
@@ -138,8 +139,15 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         .name("supervisor".into())
         .spawn(move || {
             async_io::block_on(async move {
-                let (opened, language) =
-                    future::join(open(&engines, &paths), language::current()).await;
+                let (opened, language, installation) =
+                    future::join3(open(&engines, &paths), language::current(), async {
+                        if installs {
+                            installation::found().await
+                        } else {
+                            Found::Nothing
+                        }
+                    })
+                    .await;
                 let language = language.unwrap_or_else(|error| {
                     error!(%error, "cannot read the system locale");
                     Language::default()
@@ -153,7 +161,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         return;
                     }
                 };
-                if ready.send(Ok((library.clone(), language))).is_err() {
+                if ready
+                    .send(Ok((library.clone(), language, installation)))
+                    .is_err()
+                {
                     return;
                 }
                 let Ok(qt_thread) = controller_ready.recv() else {
@@ -237,7 +248,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             });
         })
         .context("cannot start the supervisor thread")?;
-    let (library, language) = opened
+    let (library, language, installation) = opened
         .recv()
         .map_err(|_| anyhow!("the supervisor thread ended"))??;
     info!(games = library.len(), "library opened");
@@ -247,7 +258,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let mut shell = Shell::new(library, settings);
     shell.set_language(language);
     if installs {
-        shell.begin_installer();
+        if let Found::UnderWay(disk) = &installation
+            && installer.try_send(disk.clone()).is_err()
+        {
+            error!("nothing follows the installation");
+        }
+        shell.begin_installer(&installation);
     } else if let Some(step) = first_step {
         shell.begin_first_boot(step);
     }

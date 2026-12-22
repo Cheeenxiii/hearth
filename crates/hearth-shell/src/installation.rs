@@ -11,9 +11,10 @@ use std::{fs, io};
 use async_io::Timer;
 use futures_util::future::{self, Either};
 use serde::Deserialize;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use zbus::Connection;
 
+use crate::bus::RECONNECT_AFTER;
 use crate::{bus, logind, system_units};
 
 /// What the installer shares with `hearth-install@.service`.
@@ -29,6 +30,10 @@ const FIRST_BOOT_RECORD: &str = "state/first-boot.toml";
 const RECORD_SEPARATOR: u8 = 0x1E;
 /// The definition of the partition that takes nearly all of the time.
 const SYSTEM_PARTITION: &str = "11-usr-a.conf";
+/// The unit that installs the system on a disk: this, the disk's name, then
+/// [`UNIT_SUFFIX`].
+const UNIT_PREFIX: &str = "hearth-install@";
+const UNIT_SUFFIX: &str = ".service";
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 /// A disk of the console that the installer may erase.
@@ -58,6 +63,42 @@ fn asks_to_install(kernel_command_line: &str) -> bool {
         .any(|word| word == "hearth.installer")
 }
 
+/// What an earlier shell left of an installation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    Nothing,
+    /// The system is being written to the disk of this name.
+    UnderWay(String),
+    Installed,
+}
+
+/// Asks systemd, which keeps the unit once it has succeeded, what an earlier
+/// shell left.
+pub async fn found() -> Found {
+    let found = async { find(&bus::system().await?).await };
+    found.await.unwrap_or_else(|error| {
+        error!(%error, "cannot tell whether an installation is under way");
+        Found::Nothing
+    })
+}
+
+async fn find(bus: &Connection) -> zbus::Result<Found> {
+    let units = system_units::started(bus, &unit("*")).await?;
+    let under_way = units
+        .iter()
+        .filter(|(_, state)| state == "activating")
+        .find_map(|(name, _)| name.strip_prefix(UNIT_PREFIX)?.strip_suffix(UNIT_SUFFIX));
+    Ok(match under_way {
+        Some(disk) => Found::UnderWay(disk.to_owned()),
+        None if units.is_empty() => Found::Nothing,
+        None => Found::Installed,
+    })
+}
+
+fn unit(disk: &str) -> String {
+    format!("{UNIT_PREFIX}{disk}{UNIT_SUFFIX}")
+}
+
 /// How an installation goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Report {
@@ -76,24 +117,21 @@ struct Progress {
     progress: Option<u8>,
 }
 
-/// Installs the system on each disk that `disks` brings, until their channel
-/// closes. `directory` is [`DIRECTORY`] but in tests.
+/// Installs the system on each disk that `disks` brings the name of, until
+/// their channel closes. `directory` is [`DIRECTORY`] but in tests.
 pub async fn serve(
     directory: PathBuf,
-    disks: async_channel::Receiver<Disk>,
+    disks: async_channel::Receiver<String>,
     report: impl Fn(Report),
 ) {
     let progress = directory.join(PROGRESS);
     while let Ok(disk) = disks.recv().await {
-        info!(disk = disk.name, "installing");
-        let installed = async {
-            // Writing takes as long as the disk does.
-            let bus = bus::system_waiting(None).await?;
-            let _awake = logind::stay_awake(&bus, "Install the system").await;
-            let copied = |percent| report(Report::Progress(percent));
-            install(&bus, &disk, &progress, copied).await
-        };
-        report(match installed.await {
+        info!(disk, "installing");
+        // Writing takes as long as the disk does.
+        let connect = || bus::system_waiting(None);
+        let copied = |percent| report(Report::Progress(percent));
+        let installed = install(connect, &disk, &progress, copied).await;
+        report(match installed {
             Ok(()) => {
                 info!("installed");
                 Report::Installed
@@ -106,17 +144,32 @@ pub async fn serve(
     }
 }
 
-/// Erases `disk` and writes the system to it. Reports how far it is, in
-/// percent, as `progress` tells, but not the end.
+/// Erases the disk named `disk` and writes the system to it, or goes on with
+/// the installation there that an earlier shell started. Reports how far it is,
+/// in percent, as `progress` tells, but not the end.
 async fn install(
-    bus: &Connection,
-    disk: &Disk,
+    connect: impl AsyncFn() -> zbus::Result<Connection>,
+    disk: &str,
     progress: &Path,
     report: impl Fn(u8),
 ) -> Result<(), system_units::Error> {
-    let unit = format!("hearth-install@{}.service", disk.name);
-    let follow = follow(progress, report);
-    match future::select(pin!(system_units::run(bus, &unit)), pin!(follow)).await {
+    let run = async {
+        let mut bus = connect().await?;
+        loop {
+            let _awake = logind::stay_awake(&bus, "Install the system").await;
+            match system_units::run(&bus, &unit(disk)).await {
+                Err(system_units::Error::Lost) => warn!("the bus went away: still installing"),
+                ended => return ended,
+            }
+            bus = loop {
+                Timer::after(RECONNECT_AFTER).await;
+                if let Ok(bus) = connect().await {
+                    break bus;
+                }
+            };
+        }
+    };
+    match future::select(pin!(run), pin!(follow(progress, report))).await {
         Either::Left((result, _)) => result,
         Either::Right((never, _)) => match never {},
     }
@@ -164,7 +217,7 @@ fn copied(texts: &[u8]) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use async_io::block_on;
     use hearth_test_inputplumber::SystemBus;
@@ -173,6 +226,7 @@ mod tests {
     use zbus::object_server::SignalEmitter;
 
     use super::*;
+    use crate::system_units::Listed;
 
     const DEFINITIONS: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -186,6 +240,39 @@ mod tests {
     struct FakeManager {
         progress: PathBuf,
         result: &'static str,
+    }
+
+    /// systemd's manager, with the units that it lists.
+    struct Listing(&'static [(&'static str, &'static str)]);
+
+    #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
+    impl Listing {
+        fn list_units_by_patterns(
+            &self,
+            states: Vec<String>,
+            patterns: Vec<String>,
+        ) -> zbus::fdo::Result<Vec<Listed>> {
+            assert_eq!(patterns, ["hearth-install@*.service"]);
+            let listed = |&&(_, state): &&(&str, &str)| states.iter().any(|asked| asked == state);
+            let path = OwnedObjectPath::try_from("/unit")
+                .map_err(|error| zbus::fdo::Error::InvalidArgs(error.to_string()))?;
+            let unit = |&(name, state): &(&str, &str)| {
+                let empty = String::new;
+                (
+                    name.into(),
+                    empty(),
+                    "loaded".into(),
+                    state.into(),
+                    empty(),
+                    empty(),
+                    path.clone(),
+                    0,
+                    empty(),
+                    path.clone(),
+                )
+            };
+            Ok(self.0.iter().filter(listed).map(unit).collect())
+        }
     }
 
     #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
@@ -257,16 +344,75 @@ mod tests {
                     .build()
                     .await?;
                 let console = Builder::address(bus.address()).build().await?;
-                let disk = Disk {
-                    name: "nvme0n1".into(),
-                    model: None,
-                    size: 512,
-                };
+                let connect = async || Ok(console.clone());
                 let report = |percent| reports.borrow_mut().push(percent);
-                zbus::Result::Ok(install(&console, &disk, &progress, report).await)
+                zbus::Result::Ok(install(connect, "nvme0n1", &progress, report).await)
             })?;
             assert_eq!(ended.is_ok(), result == "done");
             assert_eq!(*reports.borrow(), [30, 100]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_installation_goes_on_after_the_bus_went_away() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let ended = block_on(async {
+            let manager = FakeManager {
+                progress: dir.path().join("progress"),
+                result: "done",
+            };
+            let _systemd = Builder::address(bus.address())
+                .name("org.freedesktop.systemd1")
+                .serve_at("/org/freedesktop/systemd1", manager)
+                .build()
+                .await?;
+            let connections = Cell::new(0);
+            let connect = async || {
+                let console = Builder::address(bus.address()).build().await?;
+                if connections.replace(connections.get() + 1) == 0 {
+                    let lost = console.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(POLL_INTERVAL);
+                        block_on(lost.close())
+                    });
+                }
+                Ok(console)
+            };
+            let progress = dir.path().join("progress");
+            let ended = install(connect, "nvme0n1", &progress, |_| ()).await;
+            zbus::Result::Ok((ended, connections.get()))
+        })?;
+        assert!(matches!(ended, (Ok(()), 2)), "{ended:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_shell_finds_what_an_earlier_one_started() -> TestResult {
+        const NVME: &str = "hearth-install@nvme0n1.service";
+        const SDA: &str = "hearth-install@sda.service";
+        let cases: [(&[_], _); 4] = [
+            (&[], Found::Nothing),
+            (&[(SDA, "failed")], Found::Nothing),
+            (&[(SDA, "active")], Found::Installed),
+            (
+                &[(SDA, "failed"), (NVME, "activating")],
+                Found::UnderWay("nvme0n1".into()),
+            ),
+        ];
+        for (units, expected) in cases {
+            let dir = tempfile::tempdir()?;
+            let bus = SystemBus::start(dir.path())?;
+            let found = block_on(async {
+                let _systemd = Builder::address(bus.address())
+                    .name("org.freedesktop.systemd1")
+                    .serve_at("/org/freedesktop/systemd1", Listing(units))
+                    .build()
+                    .await?;
+                find(&Builder::address(bus.address()).build().await?).await
+            })?;
+            assert_eq!(found, expected);
         }
         Ok(())
     }

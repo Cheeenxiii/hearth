@@ -1796,6 +1796,8 @@ impl Expect<'_> {
             "first-boot" => self.phase() == FIRST_BOOT_PHASE,
             "installer" => self.phase() == INSTALLER_PHASE,
             "no-internal-drive" => self.disks == 0,
+            // The walks change no disk.
+            "chosen-drive-gone" => false,
             "drive-with-games" => self.drive_with_games,
             // The languages fit on a screen.
             "long-list" => false,
@@ -3567,7 +3569,7 @@ fn walk(
         shell.begin_first_boot(step);
     }
     if let Some(disks) = plan.installer {
-        shell.begin_installer();
+        shell.begin_installer(&installation::Found::Nothing);
         let disk = |index| Disk {
             name: format!("nvme{index}n1"),
             model: None,

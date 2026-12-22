@@ -10,6 +10,8 @@ AssertPathExists=/boot/EFI/Linux/hearth_%A.efi
 
 [Service]
 Type=oneshot
+# A shell that starts again finds that the system is installed.
+RemainAfterExit=yes
 # The progress that systemd-repart reports, as a sequence of JSON texts.
 StandardOutput=truncate:/run/hearth-install/progress
 # The seed gives each installed disk identifiers of its own.

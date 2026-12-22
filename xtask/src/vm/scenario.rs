@@ -94,7 +94,7 @@ const SHELL_IDENTIFIER: &str = "hearth-shell";
 /// The shell's `MESSAGE` when it reads the system locale, with the interface's language
 /// in `LANGUAGE`.
 const SYSTEM_LOCALE: &str = "system locale";
-/// The language the services scenario chooses.
+/// The language the services and install scenarios choose.
 const CHOSEN_LANGUAGE: &str = "fr_FR";
 const APPLYING_UPDATE: &str = "applying the update";
 const UPDATED: &str = "the system is updated";
@@ -370,8 +370,7 @@ pub struct Observations {
     pub language: Option<String>,
     /// The shell changed to the language the services scenario chose.
     pub language_followed: bool,
-    /// The same for the install scenario's unit of each system.
-    pub medium: Option<bool>,
+    /// The same for the install scenario's unit of the installed system.
     pub installed: Option<bool>,
     /// The shell started to apply the update.
     pub update_started: bool,
@@ -522,6 +521,8 @@ pub struct Boot {
     pub told: Option<Trial>,
     /// What became of the player's data, in the power cuts scenario.
     pub data: Option<PlayerData>,
+    /// Whether the installer refused the medium it runs from, in the install scenario.
+    pub medium_refused: Option<bool>,
     /// The system was installed on the internal disk.
     pub installed: bool,
 }
@@ -657,6 +658,7 @@ impl Observations {
                         refused: false,
                         told: None,
                         data: None,
+                        medium_refused: None,
                         installed: false,
                     });
                     self.boots.len() - 1
@@ -673,6 +675,9 @@ impl Observations {
                 SystemEvent::Refused => boot.refused = true,
                 SystemEvent::Told(trial) => boot.told = Some(trial),
                 SystemEvent::Data(data) => boot.data = Some(data),
+                SystemEvent::MediumRefused(refused) => {
+                    boot.medium_refused.get_or_insert(refused);
+                }
                 SystemEvent::Installed => boot.installed = true,
             }
         } else if let Some(message) = compositor_message(entry) {
@@ -696,8 +701,6 @@ impl Observations {
             let before = self.language.replace(language.to_owned());
             self.language_followed |=
                 language == CHOSEN_LANGUAGE && before.is_some_and(|before| before != language);
-        } else if let Some(finished) = unit_end(MEDIUM_UNIT, entry) {
-            self.medium.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
             self.installed.get_or_insert(finished);
         } else if update_started(entry) {
@@ -808,9 +811,10 @@ fn boot_and_unit(
 /// - Power cuts passes once the installed version booted any number of times and the new
 ///   version once, ended its trial and passes as Boot does, with the player's data intact
 ///   in every boot after the first. It fails as Update does.
-/// - Install passes once the medium installed the system in the first boot, and the second
-///   passes as Boot does and has the state that the first gave the installer. It fails on a
-///   third boot, or if a unit of the scenario fails.
+/// - Install passes once the medium installed the system in the first boot, after it refused
+///   to install it on itself, and the second passes as Boot does, in the language chosen in
+///   the first, with the state that the first gave the installer. It fails on a third boot,
+///   or if a unit of the scenario fails.
 /// - Factory reset passes once the installed version booted twice, each time without the
 ///   player's data, and in the second boot, which passes as Boot does, the gamepad's drive
 ///   is done with the first boot. It fails if the drive does.
@@ -874,30 +878,37 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
         }
         Scenario::Install => {
-            for (unit, end) in [
-                (MEDIUM_UNIT, observations.medium),
-                (INSTALLED_UNIT, observations.installed),
-            ] {
-                if end == Some(false) {
-                    return Verdict::Failed(format!("{unit} failed"));
-                }
-            }
-            if observations.gamepad.failed {
-                return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
+            let failures = [
+                (GAMEPAD_UNIT, observations.gamepad.failed),
+                (INSTALLED_UNIT, observations.installed == Some(false)),
+            ];
+            if let Some((unit, _)) = failures.into_iter().find(|&(_, failed)| failed) {
+                return Verdict::Failed(format!("{unit} failed"));
             }
             match (
                 observations.boot_ids.as_slice(),
                 observations.boots.as_slice(),
             ) {
                 ([] | [_], _) => Verdict::Pending,
-                ([medium, _], [boot]) if boot.installed && boot.id == *medium => {
+                // The medium's unit is logged as started on the installed system too, where
+                // its condition skips it.
+                ([medium, _], [first, others @ ..])
+                    if first.id == *medium
+                        && first.installed
+                        && first.medium_refused == Some(true)
+                        && !others.iter().any(|boot| boot.installed) =>
+                {
+                    let in_french = observations.language.as_deref() == Some(CHOSEN_LANGUAGE);
                     match session(machine, observations, &complete, 1) {
-                        Verdict::Passed if observations.installed.is_none() => Verdict::Pending,
+                        Verdict::Passed if observations.installed.is_none() || !in_french => {
+                            Verdict::Pending
+                        }
                         verdict => verdict,
                     }
                 }
                 (boots, _) => Verdict::Failed(format!(
-                    "the guest booted {} without one installation in the first",
+                    "the guest booted {} without one installation in the first, on another disk \
+                     than the medium",
                     times(boots.len() as u32)
                 )),
             }
@@ -1343,12 +1354,13 @@ enum SystemEvent<'a> {
     Refused,
     Told(Trial),
     Data(PlayerData),
+    MediumRefused(bool),
     Installed,
 }
 
 /// The boot id and event of an entry in which the kernel reports a block that dm-verity
-/// refused, the version unit logs the version, the shell tells how a trial ended, the data unit reports on the data, or the
-/// system manager reports that the injected unit failed, that emergency or rescue mode
+/// refused, the version unit logs the version, the shell tells how a trial ended, the data unit reports on the data, the unit of the
+/// installation medium ended, or the system manager reports that the injected unit failed, that emergency or rescue mode
 /// started, or that a trial ended or its attempt failed.
 fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
     if entry.text("_SYSTEMD_UNIT") == Some(VERSION_UNIT)
@@ -1379,6 +1391,9 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
         let message = entry.text("MESSAGE")?;
         return (message.starts_with(VERITY_PREFIX) && message.ends_with(VERITY_CORRUPTED))
             .then_some((entry.text("_BOOT_ID")?, SystemEvent::DamageDetected));
+    }
+    if let Some(refused) = unit_end(MEDIUM_UNIT, entry) {
+        return Some((entry.text("_BOOT_ID")?, SystemEvent::MediumRefused(refused)));
     }
     if entry.text("_PID")? != "1" {
         return None;
@@ -2128,6 +2143,23 @@ mod tests {
         assert_eq!(crash(&wrong_process), Verdict::Pending);
     }
 
+    fn speaks(language: &str) -> Entry {
+        entry(&[
+            ("_SYSTEMD_USER_UNIT", SHELL_UNIT),
+            ("SYSLOG_IDENTIFIER", SHELL_IDENTIFIER),
+            ("MESSAGE", SYSTEM_LOCALE),
+            ("LANGUAGE", language),
+        ])
+    }
+
+    fn gamepad_failed() -> Entry {
+        entry(&[
+            ("_PID", "1"),
+            ("UNIT", GAMEPAD_UNIT),
+            ("MESSAGE_ID", UNIT_FAILED_MESSAGE_ID),
+        ])
+    }
+
     fn gamepad_done() -> Entry {
         entry(&[
             ("_SYSTEMD_UNIT", GAMEPAD_UNIT),
@@ -2182,13 +2214,8 @@ mod tests {
             ])),
             Verdict::Failed(reason) if reason.contains("intercept mode")
         ));
-        let replay_failed = entry(&[
-            ("_PID", "1"),
-            ("UNIT", GAMEPAD_UNIT),
-            ("MESSAGE_ID", UNIT_FAILED_MESSAGE_ID),
-        ]);
         assert!(matches!(
-            controller(&[replay_failed]),
+            controller(&[gamepad_failed()]),
             Verdict::Failed(reason) if reason.contains(GAMEPAD_UNIT)
         ));
     }
@@ -2226,14 +2253,6 @@ mod tests {
             evaluate(Scenario::Services, machine(&outputs()), &observe(entries))
         };
         let finished = || services_unit(UNIT_STARTED_MESSAGE_ID, "done");
-        let speaks = |language| {
-            entry(&[
-                ("_SYSTEMD_USER_UNIT", SHELL_UNIT),
-                ("SYSLOG_IDENTIFIER", SHELL_IDENTIFIER),
-                ("MESSAGE", SYSTEM_LOCALE),
-                ("LANGUAGE", language),
-            ])
-        };
         assert_eq!(services(&[finished()]), Verdict::Pending);
         assert_eq!(
             services(&[frame_1(P1), frame_2(P1), started()]),
@@ -2352,13 +2371,15 @@ mod tests {
         let boot_entry = |boot_id: &str| entry(&[("_BOOT_ID", boot_id), ("MESSAGE", "kernel")]);
         let written =
             |boot_id: &str| system_unit("1", boot_id, INSTALLER_UNIT, UNIT_STARTED_MESSAGE_ID);
-        let check = |message_id| {
+        let ended = |boot_id: &str, unit: &str, message_id: &str| {
             entry(&[
-                ("USER_UNIT", INSTALLED_UNIT),
+                ("_BOOT_ID", boot_id),
+                ("USER_UNIT", unit),
                 ("MESSAGE_ID", message_id),
                 ("JOB_RESULT", "done"),
             ])
         };
+        let check = |message_id| ended("b", INSTALLED_UNIT, message_id);
         let up = || vec![frame_1(P1), frame_2(P1), started(), shell_started()];
         let install = |boots: Vec<Vec<Entry>>| {
             evaluate(
@@ -2367,13 +2388,19 @@ mod tests {
                 &observe(&boots.concat()),
             )
         };
-        // Skipped on the medium by its condition, the unit of the installed system is logged
-        // there as started too.
-        let medium = || {
-            let units = vec![check(UNIT_STARTED_MESSAGE_ID), written("a")];
+        // Skipped by its condition, the unit of each system is logged as started on the other.
+        let medium_with = |refusal: Option<&str>| {
+            let mut units = vec![ended("a", INSTALLED_UNIT, UNIT_STARTED_MESSAGE_ID)];
+            units.extend(refusal.map(|message_id| ended("a", MEDIUM_UNIT, message_id)));
+            units.push(written("a"));
             [vec![boot_entry("a")], up(), units].concat()
         };
-        let disk = || [vec![boot_entry("b")], up()].concat();
+        let medium = || medium_with(Some(UNIT_STARTED_MESSAGE_ID));
+        let disk_in = |language| {
+            let skipped = ended("b", MEDIUM_UNIT, UNIT_STARTED_MESSAGE_ID);
+            [vec![boot_entry("b")], up(), vec![skipped, speaks(language)]].concat()
+        };
+        let disk = || disk_in(CHOSEN_LANGUAGE);
         assert_eq!(install(vec![medium()]), Verdict::Pending);
         assert_eq!(install(vec![medium(), disk()]), Verdict::Pending);
         assert_eq!(
@@ -2384,7 +2411,18 @@ mod tests {
             install(vec![medium(), disk(), vec![check(UNIT_FAILED_MESSAGE_ID)]]),
             Verdict::Failed(reason) if reason.contains(INSTALLED_UNIT)
         ));
+        assert_eq!(
+            install(vec![
+                medium(),
+                disk_in("en_GB"),
+                vec![check(UNIT_STARTED_MESSAGE_ID)]
+            ]),
+            Verdict::Pending
+        );
         for boots in [
+            vec![medium_with(None), disk()],
+            vec![medium_with(Some(UNIT_FAILED_MESSAGE_ID)), disk()],
+            vec![medium(), vec![gamepad_failed()]],
             vec![vec![boot_entry("a")], disk()],
             vec![medium(), vec![written("b")]],
             vec![medium(), disk(), vec![boot_entry("c")]],
@@ -2678,6 +2716,7 @@ mod tests {
             refused: false,
             told: None,
             data,
+            medium_refused: None,
             installed: false,
         };
         let (written, intact) = (Some(PlayerData::Written), Some(PlayerData::Intact));

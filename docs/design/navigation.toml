@@ -2496,8 +2496,14 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "button:Try again"
-when = "not battery-low, not request-pending"
+when = "not battery-low, not chosen-drive-gone, not request-pending"
 target = "Installer: Installing"
+hint = "Try again"
+[[node.action]]
+button = "A"
+on = "button:Try again"
+when = "not battery-low, chosen-drive-gone, not request-pending"
+target = "Installer: Choose"
 hint = "Try again"
 [[node.action]]
 button = "A"

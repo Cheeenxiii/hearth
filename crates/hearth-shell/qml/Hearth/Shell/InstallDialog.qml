@@ -7,9 +7,17 @@ import Hearth.Shell
 DialogTemplate {
     id: root
 
-    // The name of the disk, as its row shows it.
+    // The disk, as its row shows it.
     required property string disk
+    // Kept while the dialog fades out.
+    property string asked
     readonly property string action: qsTr("Erase and install")
+
+    Binding on asked {
+        when: root.shown
+        value: root.disk
+        restoreMode: Binding.RestoreNone
+    }
 
     shown: shell.homeDialog === Shell.InstallDialog
     hints: {
@@ -31,8 +39,8 @@ DialogTemplate {
         metrics: root.metrics
         textStyle: UiText.Title
         wrapMode: Text.Wrap
-        //: %1 is the name of an internal drive of the console.
-        text: qsTr("Erase %1?").arg(root.disk)
+        //: %1 is an internal drive of the console: its name and its size.
+        text: qsTr("Erase %1?").arg(root.asked)
     }
 
     UiText {

@@ -5,7 +5,7 @@
 
 use async_io::block_on;
 use zbus::connection::Builder;
-use zbus::object_server::SignalEmitter;
+use zbus::object_server::{InterfaceDerefMut, SignalEmitter};
 use zbus::{Connection, ObjectPath, ObjectServer, OwnedObjectPath};
 
 const SYSTEMD: &str = "/org/freedesktop/systemd1";
@@ -79,7 +79,7 @@ impl FakeSysupdate {
     /// [`FakeSysupdate::end_installation`].
     pub fn start(address: &str, updates: Updates) -> zbus::Result<Self> {
         let bus = Builder::address(address)
-            .serve_at(SYSTEMD, Systemd)
+            .serve_at(SYSTEMD, Systemd { installing: None })
             .serve_at(
                 SYSUPDATE,
                 Manager {
@@ -97,6 +97,9 @@ impl FakeSysupdate {
     /// Ends the installation that runs, as `result`: `done` or `failed`.
     pub fn end_installation(&self, result: &str) -> zbus::Result<()> {
         block_on(async {
+            let systemd = self.bus.object_server().interface(SYSTEMD).await?;
+            let mut running: InterfaceDerefMut<'_, Systemd> = systemd.get_mut().await;
+            running.installing = None;
             let systemd = SignalEmitter::new(&self.bus, SYSTEMD)?;
             let (job, unit) = (object(INSTALL_JOB), INSTALL_UNIT.into());
             Systemd::job_removed(&systemd, INSTALL_JOB_ID, job, unit, result.into()).await
@@ -121,19 +124,56 @@ async fn job_ended(bus: &Connection, status: i32) -> zbus::Result<()> {
     Manager::job_removed(&manager, JOB_ID, object(JOB), status).await
 }
 
-struct Systemd;
+/// A unit as `ListUnitsByPatterns` returns it.
+type Listed = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    OwnedObjectPath,
+    u32,
+    String,
+    OwnedObjectPath,
+);
+
+struct Systemd {
+    /// The unit of the installation that runs.
+    installing: Option<String>,
+}
 
 #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
 impl Systemd {
     fn subscribe(&self) {}
 
+    /// Every pattern is that of the installation's unit.
+    fn list_units_by_patterns(&self, _states: Vec<String>, _patterns: Vec<String>) -> Vec<Listed> {
+        let installing = self.installing.iter().map(|name| {
+            (
+                name.clone(),
+                String::new(),
+                "loaded".into(),
+                "activating".into(),
+                "start".into(),
+                String::new(),
+                object(SYSTEMD),
+                INSTALL_JOB_ID,
+                "start".into(),
+                object(INSTALL_JOB),
+            )
+        });
+        installing.collect()
+    }
+
     async fn start_unit(
-        &self,
+        &mut self,
         name: String,
         _mode: &str,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         if name.starts_with(INSTALL_UNIT) {
+            self.installing = Some(name);
             return Ok(object(INSTALL_JOB));
         }
         Self::job_removed(&emitter, 1, object(UNIT_JOB), name, "done".into()).await?;
