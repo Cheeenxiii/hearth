@@ -52,7 +52,7 @@ A deferred notice is dropped if its condition no longer holds when it would show
 
 ### What never interrupts
 
-Notices never take focus, never dim the screen and never pause a game. Two events pause a running game without the player asking, each by mapping the quick menu and pausing as when the player opens it ([experience.md](experience.md#the-home-menu)): battery critical, and any player's controller lost during play (no setting turns this off). A change of display never pauses ([multi-screen.md](multi-screen.md#game-continuity)). Nothing else opens a dialog or takes focus while a game is in the foreground.
+A network never interrupts: see [Network](#network). Notices never take focus, never dim the screen and never pause a game. Two events pause a running game without the player asking, each by mapping the quick menu and pausing as when the player opens it ([experience.md](experience.md#the-home-menu)): battery critical, and any player's controller lost during play (no setting turns this off). A change of display never pauses ([multi-screen.md](multi-screen.md#game-continuity)). Nothing else opens a dialog or takes focus while a game is in the foreground.
 
 ## Volume and brightness
 
@@ -150,9 +150,9 @@ Low battery shows once per controller per connection.
 
 ### No controller
 
-Whenever no device can drive the interface (no gamepad and no keyboard), and after the same 5 s grace as controller notices, counted from the shell's first frame (first boot and the installer have no home frame) and from waking, so that controllers reconnecting at boot or after waking never flash it, the no-controller state shows over the current screen on the primary output: home, the library, Settings, a first-boot step, the installer, an update. It is a [layer of its own](templates.md#layers), drawn with T4's text column geometry but not a T4 screen. The text column holds the title "No controller" and the body "Connect a controller with a cable, or put a wireless one in pairing mode."; the control column is empty and there are no hints. It takes every input, so nothing under it acts, and it closes by itself as soon as a controller or a keyboard answers. A game that was running is paused first, as the HOME menu does, and stays paused under it.
+Whenever no device can drive the interface (no gamepad and no keyboard), and after the same 5 s grace as controller notices, counted from the shell's first frame (first boot and the installer have no home frame) and from waking, so that controllers reconnecting at boot or after waking never flash it, the no-controller state shows over the current screen on the primary output: home, the library, Settings, a first-boot step, the installer, an update. It is a [layer of its own](templates.md#layers), drawn with T4's text column geometry but not a T4 screen. The text column holds the title "No controller" and the body "Turn on your controller or connect one with a cable. To add a wireless one, hold its pairing button until its light flashes quickly." (without a Bluetooth adapter: "Connect a controller with a cable."), which change while a gamepad [is being paired](#pairing-without-a-controller); the control column is empty and there are no hints. It takes every input, so nothing under it acts, and it closes by itself as soon as a controller or a keyboard connects (a gamepad it has just paired: at its first press). A game that was running is paused first, as the HOME menu does, and stays paused under it.
 
-- **Listening.** While the state shows, the automatic pairing of [first boot step 2](lifecycle.md#first-boot) is active, whatever screen is under it: the adapter is powered and discovering, and the first gamepad found in pairing mode is paired without a question ([Bluetooth pairing](#bluetooth-pairing)). A wired controller needs nothing; it connects as it is plugged in.
+- **Listening.** While the state shows, automatic pairing is active, whatever screen is under it: the adapter is powered and discovering, and a gamepad found in pairing mode is paired without a question, as [Pairing without a controller](#pairing-without-a-controller) specifies. A wired controller needs nothing; it connects as it is plugged in. A wireless controller already paired reconnects by itself when it is turned on.
 - **What counts.** A gamepad or a keyboard. With a keyboard connected and no gamepad, the interface works normally in the keyboard-only mode of [ADR 0011](../adr/0011-input-focus-in-the-compositor.md) and the state does not show; a keyboard that connects closes it, like a controller.
 - **Handhelds.** Built-in controls are a gamepad connected from boot, so the state never shows on them.
 - **During a game.** The loss of the last gamepad pauses the game and maps the HOME menu as in [Controller lost during a game](#controller-lost-during-a-game). With no gamepad and no keyboard left, the no-controller state replaces that section's dialog; with a keyboard connected, the dialog stays. When a controller connects the state closes and the HOME menu stays, focus as it was.
@@ -181,25 +181,61 @@ Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboar
 |---|---|
 | Status bar | Controllers (T4, [templates.md](templates.md#frame)) |
 | Left | Title "Pair a controller" or "Pair headphones". Body: "Hold the controller's pairing button until its light flashes quickly." or "Put the headphones in pairing mode." |
-| Right | Section "Controllers found" or "Headphones found"; one row per device, label the device's `Alias`, value its state; under the rows a spinner and "Searching…" in `textTertiary` |
+| Right | Section "Controllers found" or "Headphones found"; one row per device, led by the icon of its type (`game-controller`, `keyboard` or `headphones`), label the device's `Alias`, value its state; under the rows a spinner and "Searching…" in `textTertiary` |
 | Hints | B "Back", A "Choose"; a row that is connecting is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Connecting…", and A on it shows that notice |
 
-Behaviour:
+Behaviour, in the pairing page; the [no-controller state](#pairing-without-a-controller) follows it except where it says otherwise:
 
-- On open: `Adapter1.Powered = true`, a discovery filter (`Transport: auto`), `StartDiscovery()`; `StopDiscovery()` on leaving.
-- Rows: devices with `Device1` not yet paired, filtered by `Icon` (`input-gaming`, `input-keyboard`; or `audio-headset`, `audio-headphones`, `audio-card`). Devices whose alias is only an address are hidden. New devices are appended, so rows never move under the focus.
-- A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`. Success returns to the page it came from (Settings > Controllers or Sound) with the new device focused; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
+- On open: `Adapter1.Powered = true`, a discovery filter (`Transport: auto`, `DuplicateData: true`), `StartDiscovery()`; `StopDiscovery()` on leaving. With several adapters, one is used at a time, those that are on first; when a search cannot start on one, the next is tried, in turn, and the page says that Bluetooth cannot search only when no adapter can. An adapter that a switch of the device keeps off cannot search: the description reads "Bluetooth is turned off by a switch on this device." in place of the spinner line.
+- The console accepts pairings only while the page or the no-controller state shows (`Adapter1.Pairable`), and is never visible to other devices (`Discoverable` false). Paired devices reconnect at any time. They are listed whatever adapter they are paired with, and forgetting one removes its pairing on every adapter.
+- Rows: devices with `Device1` not yet paired, and paired ones that [need pairing again](#a-pairing-the-controller-has-lost), filtered by `Icon` (`input-gaming`, `input-keyboard`; or `audio-headset`, `audio-headphones`, `audio-card`). Devices whose alias is only an address, or has nothing to see in it, are hidden. New devices are appended, so rows never move under the focus.
+- A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`, repeated until the device is connected or the pairing's time is up, as BlueZ may still be busy with it. Success returns to the page it came from (Settings > Controllers or Sound) with the new device focused; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
+- One device pairs at a time: while one connects, the other rows are greyed too, with the reason line "Wait for the other device", which A shows as a notice. A pairing has 30 s, after which it fails. B leaves and cancels it (`CancelPairing`), and what it had paired is removed.
 - Failure: a pairing dialog closes; the row's value reads "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then press A." Focus stays.
-- **Gamepads pair without confirmation** ("Just Works", unverified: a gamepad has no display and no keyboard, so BlueZ should ask the agent nothing and the pairing complete on A on its row, or automatically in the [no-controller state](#no-controller) and in first boot step 2). A confirmation never stands between a player and a controller they cannot yet use.
+- **Gamepads pair without confirmation** ("Just Works", unverified: a gamepad has no display and no keyboard, so BlueZ should ask the agent nothing and the pairing complete on A on its row, or automatically in the [no-controller state](#no-controller)). A confirmation never stands between a player and a controller they cannot yet use.
 - `RequestConfirmation`: shown only for a device that can display a code (BlueZ asks for it only then): T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
 - `DisplayPasskey` (keyboards): T6 Dialog "Type <code> on the keyboard, then press Enter.", button "Cancel"; on success it closes with the pairing list, and the page that opened pairing returns as above ([Navigation stack](navigation.md#navigation-stack)).
 - Every pairing dialog focuses Cancel, and B cancels it.
 - `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
-- `RequestAuthorization` from a device not being paired here: rejected. `AuthorizeService`: accepted for trusted devices only.
+- `RequestAuthorization`: accepted for the device being paired here, rejected for any other. `AuthorizeService`: accepted for trusted devices only.
 - Nothing found after 30 s: the description reads "No controller found yet. Hold the pairing button until the light flashes quickly." The search continues.
 - Paired devices reconnect on their own when turned on (`Trusted`). Forgetting a device is the row "Forget this device" on its page in Settings ([content.md](content.md#controller-page), [content.md](content.md#headphones-page)).
 
+### Pairing without a controller
+
+A television console may have no controller that was ever paired, no cable and no keyboard. The [no-controller state](#no-controller) is then the only screen, and it takes the player to a working controller without any input but the controller's own buttons.
+
+| State | Title | Body |
+|---|---|---|
+| Searching | "No controller" | The body of the [no-controller state](#no-controller), then a [Spinner](design-system.md#components) and "Searching…" in `textTertiary` (only with a Bluetooth adapter) |
+| Pairing | "Connecting <name>" | "Keep the controller near the console." and a Spinner |
+| Paired | "Press a button on <name>" (several paired: "Press a button on your controller") | "Any button starts using this controller." |
+| Failed | "Couldn't connect <name>" | "Hold its pairing button again until its light flashes quickly, or connect it with a cable." |
+
+- **Which devices.** Gamepads only (`Icon` `input-gaming`), whose name is known. What a device says of itself is not proof, so whatever input devices it brings, a keyboard included, count for nothing before its press as a gamepad. A keyboard, headphones, a phone or a device whose kind is not known yet is ignored: a keyboard pairs from Settings, or connects with a cable.
+- **Several at once.** Gamepads found within 2 s of the first are compared, and the one with the strongest signal, the nearest as a rule, is paired first. One pairs at a time, and the search pauses meanwhile. The others follow, whether the first failed or waits for its press: the search goes on during that wait, so a gamepad nobody holds never keeps the player's own out. Each time a gamepad that waits is passed over, it moves up, so devices that keep coming never keep the player's own from its turn. The first one pressed is used, and the others lose their pairing.
+- **The first press.** A gamepad paired here is not in use until one of its buttons is pressed: the state then closes, the press is swallowed, and the "Controller <n> connected" notice shows. This is how a neighbour's controller is told from the player's: one that nobody presses within 30 s is disconnected and its pairing removed. It is tried again after 30 s, behind the other gamepads found then, so a slow player loses nothing. A controller connected with a cable, a controller already paired and a keyboard not paired here close the state at any time, without a press; a gamepad still waiting for its press then loses its pairing.
+- **Failure.** A gamepad that needs a code, or that is not connected as a controller within 30 s of being found, has failed: what was paired is removed, the Failed text shows until the next gamepad is found or for 10 s, and the search goes on. The same gamepad is tried again whenever it is found again, behind those not tried yet but never passed over for ever, without limit.
+- **The state closes** only when the compositor reports the controller, never on BlueZ's word alone, so a gamepad that pairs and cannot drive the interface is a failure and not a dead end.
+- **Screen off.** The search goes on while the screen is off ([Idle](lifecycle.md#idle)), and a gamepad found turns it on. During sleep there is no search; the power key wakes the console ([exception (c)](experience.md#principles)).
+- **What remains.** Someone within range who makes a device pass for a gamepad and presses its button while this state shows controls the console, as with any controller that pairs without a code. The state shows only without a controller, and the notice names the device.
+- **An adapter kept off by a switch** counts as none: the body is "Connect a controller with a cable."
+- No sound until the state closes, but `error` on a failure.
+
+### A pairing the controller has lost
+
+A controller paired with the console, then with another device, no longer knows the console, which still knows it: it never reconnects, and it is in neither list if paired devices are left out. A paired gamepad that the search finds in pairing mode and that is not connected may be in this case. In the pairing page it has a row at once, and A removes the old pairing and pairs it as a new one. In the no-controller state nobody chose it, and anyone nearby can announce its address: the old pairing is removed only once the gamepad has been seen in pairing mode for 20 s without connecting, at three moments at least. Two sightings count for the time between them, 10 s at most, so several short presses of the pairing button add up. Unverified: that a gamepad that is only turned on never announces itself as one in pairing mode.
+
+### Names and screens
+
 Device names are shown as the device reports them; they name the player's hardware, not a game platform, and are the one place a brand may appear outside the game's details. Two screens: the stage is on the primary output; the secondary shows its companion. Sound: `accept` on A; `error` on failure.
+
+## Network
+
+M7. Hearth works without a network, so its absence or loss is not an event ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): no notice, dialog, badge, crossed-out icon or sound says that the console has no network, that it lost one, that it joined one by itself or that the clock was set by one, on any screen and during play.
+
+- **Status area.** `wifi-high` while the console is connected by Wi-Fi, always the same icon whatever the signal, and nothing otherwise. A wired connection shows no icon.
+- **What the player does** answers where they do it, in Settings > Network ([content.md](content.md#network)): a toggle shows its value, a join has its dialog, a disconnection or a network forgotten shows in the row. The only notices are those of A on a greyed row.
 
 ## Displays
 
@@ -251,4 +287,4 @@ Source: the shell reads free space on the `/var` partition (`statvfs` on `/var/l
 
 Almost full and full show once per boot and each time free space crosses the threshold downward. Settings > Storage shows the same state ([content.md](content.md#storage)). Sizes use decimal units with one decimal ("1.4 GB").
 
-A failed save leaves the game running: its save is still in memory, and the engine retries at its next write. The failure notice repeats at most every 5 minutes while saves keep failing. While a save has failed, the close confirmation ([experience.md](experience.md#close-a-game)) body reads "<title> couldn't save because storage is full. Progress since its last successful save will be lost." The engine reports the failure through `SaveError` ([technical-needs.md](technical-needs.md#save-failure-report)). Two screens: primary output only.
+A failed save leaves the game running: its save is still in memory, and the engine tries again at its next write and every 5 s while the game runs. The failure notice repeats after 5 minutes of play while saves keep failing, and never sooner; a suspended game tries no save, so the 5 minutes start anew when it resumes. While a save has failed, the close confirmation ([experience.md](experience.md#close-a-game)) body reads "<title> couldn't save because storage is full. Progress since its last successful save will be lost.", without "because storage is full" for another cause; the [power menu](lifecycle.md#power-menu) says the same in place of its last sentence. The engine reports the failure through `SaveError` ([technical-needs.md](technical-needs.md#save-failure-report)). Two screens: primary output only.

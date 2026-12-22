@@ -2,7 +2,7 @@
 //! ([ADR 0022](../../../../docs/adr/0022-libretro-cores.md), "Acceptance"),
 //! with games written here. The scenarios of this file run the core in the real
 //! game host on the real headless compositor, with the games of [`games`];
-//! [`controls`] runs it in this process, with games of its own.
+//! [`controls`] and [`saves`] run it in this process, with games of their own.
 //!
 //! The cores are the ones `cargo xtask cores build` makes: the directory
 //! named by `HEARTH_CORES_DIR` holds `<core>_libretro.so` for each. This
@@ -11,6 +11,7 @@
 //! tests, since a core that is not run is a core that is not accepted.
 
 mod controls;
+mod game_boy;
 mod games;
 #[path = "../../src/video/layout.rs"]
 #[allow(
@@ -25,6 +26,8 @@ mod layout;
     reason = "the host's libretro code, of which the controls tests run a core"
 )]
 mod libretro;
+mod machine;
+mod saves;
 // The paths below are relative to this file rather than to a directory `input`.
 #[path = "."]
 mod input {
@@ -120,6 +123,20 @@ const BLASTEM: Core = Core {
     pixel_aspect: (32, 35),
 };
 
+const SAMEBOY: Core = Core {
+    name: "sameboy",
+    system: "gb",
+    game: games::game_boy,
+    visible: (160, 144),
+    pixel_aspect: (1, 1),
+};
+
+const SAMEBOY_COLOR: Core = Core {
+    system: "gbc",
+    game: games::game_boy_color,
+    ..SAMEBOY
+};
+
 fn core_library(name: &str) -> anyhow::Result<PathBuf> {
     let directory = std::env::var_os("HEARTH_CORES_DIR")
         .context("HEARTH_CORES_DIR is not set: it names the directory of the built cores")?;
@@ -131,18 +148,22 @@ fn core_library(name: &str) -> anyhow::Result<PathBuf> {
 /// The values the core's engine manifest, `cores/<name>/engine.toml`, gives for
 /// `flag`: the ones the shell passes to the game host.
 fn manifest_values(name: &str, flag: &str) -> anyhow::Result<Vec<String>> {
+    Ok(manifest(name)?
+        .flag_values(flag)
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The engine manifest of the core `name`.
+fn manifest(name: &str) -> anyhow::Result<Engine> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../cores")
         .join(name)
         .join("engine.toml");
     let manifest = std::fs::read_to_string(&path)
         .with_context(|| format!("failed to read {}", path.display()))?;
-    let engine = Engine::parse(name, &manifest).with_context(|| path.display().to_string())?;
-    Ok(engine
-        .flag_values(flag)
-        .into_iter()
-        .map(str::to_owned)
-        .collect())
+    Engine::parse(name, &manifest).with_context(|| path.display().to_string())
 }
 
 /// Where the picture is on the output, and the bars around it. The expected
@@ -350,6 +371,16 @@ fn mgba_runs_a_gba_game() -> anyhow::Result<()> {
 #[test]
 fn blastem_runs_a_mega_drive_game() -> anyhow::Result<()> {
     run(&BLASTEM)
+}
+
+#[test]
+fn sameboy_runs_a_game_boy_game() -> anyhow::Result<()> {
+    run(&SAMEBOY)
+}
+
+#[test]
+fn sameboy_runs_a_game_boy_color_game() -> anyhow::Result<()> {
+    run(&SAMEBOY_COLOR)
 }
 
 #[test]

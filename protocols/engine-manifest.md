@@ -21,7 +21,7 @@ exec = [
 ```
 
 This is the manifest of mGBA, `cores/mgba/engine.toml` in the repository
-without its `[saves]` table; the manifests of the cores Hearth ships are
+without its `[saves]` and `[buttons]` tables; the manifests of the cores Hearth ships are
 there, one per core, and the image installs each as
 `/usr/share/hearth/engines/<core>.toml`
 ([ADR 0022](../docs/adr/0022-libretro-cores.md)).
@@ -31,6 +31,7 @@ there, one per core, and the image installs each as
 | `systems` | array of system ids | Systems the engine runs. Two manifests claiming the same system are an error: the shell refuses both. |
 | `exec` | array of strings | Command line. An argument that is exactly a placeholder is replaced; any other argument is passed unchanged. |
 | `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
+| `buttons` | table of tables | Where each system's buttons are; see [Buttons](#buttons). |
 
 | Placeholder | Value |
 |---|---|
@@ -53,8 +54,8 @@ of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 
 With `original` the engine draws the screen the game's system was made for
 ([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
-systems `nes`, `snes`, `md` (a television) and `gba` (an LCD), and draws
-`soft` for the others. It settles that rendering once, from the output the
+systems `nes`, `snes`, `md` (a television), `gb`, `gbc` and `gba` (an LCD),
+and draws `soft` for the others. It settles that rendering once, from the output the
 compositor says the game is on and from a short measurement of the GPU,
 before it reports ready if the launch value is `original`, and at the first
 write of `original` otherwise; it keeps it until the game ends. The levels
@@ -108,12 +109,52 @@ and reads controllers as described in [engine input](engine-input.md).
 | Id | System | Screens | Milestone |
 |---|---|---|---|
 | `gba` | Game Boy Advance | 1 | M1 |
+| `gb` | Game Boy | 1 | M6 |
+| `gbc` | Game Boy Color | 1 | M6 |
 | `nes` | NES | 1 | M3 |
 | `snes` | Super NES | 1 | M3 |
 | `md` | Mega Drive / Genesis | 1 | M3 |
 | `ps1` | PlayStation | 1 | M6 |
 | `nds` | Nintendo DS | 2 | M6 |
 | `3ds` | Nintendo 3DS | 2 | M6 |
+
+## Buttons
+
+Where the buttons of each system's own controller are on the player's, for the
+shell: what the setting "Buttons in games" moves
+([ADR 0034](../docs/adr/0034-button-layouts-of-games.md)). The engine always
+reads the original layout, and never learns of another: the compositor has
+InputPlumber present the buttons moved. A table per system id the engine runs;
+the games of a system without one keep their buttons where they are. A table
+for a system the engine does not list is an error.
+
+```toml
+[buttons.md.original]
+a = "west"
+b = "south"
+c = "east"
+x = "l1"
+y = "north"
+z = "r1"
+mode = "select"
+start = "start"
+
+[buttons.md.matching]
+c = "r1"
+z = "l1"
+```
+
+| Key | Meaning |
+|---|---|
+| `original` | The position at which the engine reads each button, as `exec` places it. |
+| `matching` | Optional. Where the matching layout has the buttons whose mark no controller has, when it is not their original position. Those that controllers mark go to the button with the same mark and are not listed. |
+
+Buttons: `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `select`, `start`.
+Positions are those of `--button`. Two buttons at one position, in the original
+layout or in the matching one of a family of controllers, are an error. The
+D-pad and the sticks are not listed: they never move. `cargo xtask cores check`
+asks for the table of every system of the cores Hearth ships, and the cores'
+controls test compares it with what a game reads.
 
 ## Saves
 
@@ -131,7 +172,7 @@ resume_points = false
 
 | Key | Values | Meaning |
 |---|---|---|
-| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
+| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
 | `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
 
 The save directory's content belongs to the engine; the shell creates the

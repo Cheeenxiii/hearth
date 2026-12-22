@@ -177,6 +177,28 @@ impl Decoder {
         self.forget_where(|_| true, time_ms)
     }
 
+    /// Forgets the buttons that games may see as another of the devices for
+    /// which `returned` holds, releasing what was held pressed, in no
+    /// particular order: the buttons are themselves again, and the release of
+    /// one that was pressed as another may name either.
+    pub fn forget_movable_buttons(
+        &mut self,
+        returned: impl Fn(&str) -> bool,
+        time_ms: u32,
+    ) -> Vec<ShellInput> {
+        let mut released = Vec::new();
+        for (_, device) in self.devices.iter_mut().filter(|(name, _)| returned(name)) {
+            device.pressed.retain(|&input| {
+                let movable = matches!(input, Input::Action(action) if action.is_movable_button());
+                if movable {
+                    released.push(input.event(false, time_ms));
+                }
+                !movable
+            });
+        }
+        released
+    }
+
     /// Forgets every input but Guide and Quick of the devices for which
     /// `in_pass_mode` holds, releasing what was held pressed, in no
     /// particular order: in pass mode, InputPlumber reports the presses of
@@ -533,6 +555,28 @@ mod tests {
         assert_eq!(
             decoder.decode("pad", "ui_right", 0.8, 7),
             [action(UiAction::Left, false), action(UiAction::Right, true)]
+        );
+    }
+
+    #[test]
+    fn buttons_that_are_themselves_again_are_released() {
+        let mut decoder = Decoder::default();
+        for event in ["ui_accept", "ui_guide", "ui_right"] {
+            decoder.decode("pad", event, 1.0, 7);
+        }
+        decoder.decode("other", "ui_accept", 1.0, 7);
+        assert_eq!(
+            decoder.forget_movable_buttons(|device| device == "pad", 7),
+            [action(UiAction::Accept, false)]
+        );
+        assert_eq!(decoder.decode("pad", "ui_accept", 0.0, 7), []);
+        assert_eq!(
+            decoder.decode("pad", "ui_guide", 0.0, 7),
+            [action(UiAction::Guide, false)]
+        );
+        assert_eq!(
+            decoder.decode("pad", "ui_right", 0.0, 7),
+            [action(UiAction::Right, false)]
         );
     }
 

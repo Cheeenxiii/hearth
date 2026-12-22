@@ -1,10 +1,12 @@
-#include "hearth-shell/cpp/shell_host.h"
+#include "hearth-shell/shell_host.h"
 
-#include "hearth-shell/cpp/controller_factory.h"
+#include "hearth-shell/controller_factory.h"
+#include "hearth-shell/wall_clock.h"
 #include "hearth-shell/src/bridge/controller.cxxqt.h"
 #include "hearth-shell/src/bridge/host.cxx.h"
 #include "hearth-shell/src/bridge/input.cxx.h"
 
+#include <QtCore/QLocale>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QPointer>
 #include <QtGui/QGuiApplication>
@@ -57,6 +59,19 @@ static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Position) == Proto
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Xbox) == Protocol::button_labels_xbox);
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::PlayStation) == Protocol::button_labels_playstation);
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Nintendo) == Protocol::button_labels_nintendo);
+static_assert(static_cast<std::uint32_t>(GameButton::South) == Protocol::game_button_south);
+static_assert(static_cast<std::uint32_t>(GameButton::East) == Protocol::game_button_east);
+static_assert(static_cast<std::uint32_t>(GameButton::North) == Protocol::game_button_north);
+static_assert(static_cast<std::uint32_t>(GameButton::West) == Protocol::game_button_west);
+static_assert(static_cast<std::uint32_t>(GameButton::L1) == Protocol::game_button_l1);
+static_assert(static_cast<std::uint32_t>(GameButton::R1) == Protocol::game_button_r1);
+static_assert(static_cast<std::uint32_t>(GameButton::L2) == Protocol::game_button_l2);
+static_assert(static_cast<std::uint32_t>(GameButton::R2) == Protocol::game_button_r2);
+static_assert(static_cast<std::uint32_t>(GameButton::L3) == Protocol::game_button_l3);
+static_assert(static_cast<std::uint32_t>(GameButton::R3) == Protocol::game_button_r3);
+static_assert(static_cast<std::uint32_t>(GameButton::Select) == Protocol::game_button_select);
+static_assert(static_cast<std::uint32_t>(GameButton::Start) == Protocol::game_button_start);
+static_assert(static_cast<std::uint32_t>(GameButton::Nothing) == Protocol::game_button_none);
 
 } // namespace
 
@@ -132,6 +147,13 @@ private:
     DisplayInfo m_info;
 };
 
+// A protocol array of 32-bit integers.
+QByteArray words(const QList<std::uint32_t> &values)
+{
+    return QByteArray(reinterpret_cast<const char *>(values.constData()),
+                      values.size() * qsizetype(sizeof(std::uint32_t)));
+}
+
 // The hearth_shell_v1 object. Its events go to the controller, except the
 // output events, which are the host's.
 class ShellProtocol : public QWaylandClientExtensionTemplate<ShellProtocol, &Protocol::destroy>,
@@ -160,10 +182,12 @@ public:
     void configureOutputs(std::uint32_t serial, const QList<std::uint32_t> &enabled,
                           std::uint32_t primary)
     {
-        configure_outputs(serial,
-                          QByteArray(reinterpret_cast<const char *>(enabled.constData()),
-                                     enabled.size() * qsizetype(sizeof(std::uint32_t))),
-                          primary);
+        configure_outputs(serial, words(enabled), primary);
+    }
+
+    void setGameButtons(Shell::ButtonLabels labels, const QList<std::uint32_t> &buttons)
+    {
+        set_game_buttons(static_cast<std::uint32_t>(labels), words(buttons));
     }
 
     // The connector of a display, by which Qt names its screen; empty once it
@@ -377,6 +401,13 @@ bool ShellHost::bind()
                 m_protocol->configureOutputs(serial, enabled, primary);
             },
             Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::gameButtonsRequested, this,
+            [this](Shell::ButtonLabels labels, const QList<std::uint32_t> &buttons) {
+                m_protocol->setGameButtons(labels, buttons);
+            },
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::languageChanged, this, &ShellHost::applyLanguage,
+            Qt::QueuedConnection);
     connect(&m_controller, &ShellController::lightRequested, this, &ShellHost::lightDisplay,
             Qt::QueuedConnection);
     connect(qGuiApp, &QGuiApplication::screenAdded, this, &ShellHost::lightScreens);
@@ -385,6 +416,8 @@ bool ShellHost::bind()
 
 bool ShellHost::load()
 {
+    QCoreApplication::installTranslator(&m_translator);
+    applyLanguage();
     if (!prepare(m_home, "HomeScreen", Protocol::role_home)
         || !prepare(m_menu, "HomeMenu", Protocol::role_overlay)
         || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
@@ -446,6 +479,24 @@ bool ShellHost::prepare(QQuickView &view, const char *component, std::uint32_t r
     connect(window, &QtWaylandClient::QWaylandWindow::wlSurfaceCreated, this, setRole,
             Qt::DirectConnection);
     return true;
+}
+
+// Every string on screen changes at once: the clock's, then those of the
+// views, which are evaluated again.
+void ShellHost::applyLanguage()
+{
+    const QString locale = m_controller.locale();
+    QLocale::setDefault(QLocale(locale));
+    const auto translation = m_controller.translation();
+    if (!m_translator.load(translation.data(), static_cast<int>(translation.size()))) {
+        qCCritical(lcHost) << "the translation for" << locale << "cannot be read";
+    }
+    if (auto *clock = m_engine.singletonInstance<WallClock *>("Hearth.Shell", "WallClock")) {
+        clock->followLocale();
+    } else {
+        qCCritical(lcHost) << "the wall clock is not available";
+    }
+    m_engine.retranslate();
 }
 
 void ShellHost::showHome()

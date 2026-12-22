@@ -16,6 +16,9 @@ const MIN_STRIPE_WITHOUT_SUBPIXELS: u32 = 2;
 /// output pixels per game pixel (tuned by eye, as lcd3x is; unverified on
 /// real displays).
 const MIN_PIXELS_PER_GRID_CELL: f32 = 3.0;
+/// The visible lines of a field on a PAL television, the most of any: a
+/// picture with more is two interlaced fields.
+const MAX_FIELD_LINES: u32 = 288;
 /// The frame period of a core that reports no frame rate: 60 Hz.
 const FALLBACK_FRAME_PERIOD: Duration = Duration::from_micros(16_667);
 /// The part of a frame period that the rendering may take on the GPU: what
@@ -25,6 +28,13 @@ const BUDGET_DIVISOR: u32 = 4;
 /// The level taken when the GPU cannot be timed: it draws the composite
 /// signal and a tube of the cost of a fast one.
 pub const UNMEASURED_LEVEL: Level = Level::Fast;
+
+/// The handhelds whose LCD is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handheld {
+    GameBoyColor,
+    GameBoyAdvance,
+}
 
 /// The screen a system was made for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,7 +47,7 @@ pub enum Kind {
         phase_per_scanline: f32,
     },
     /// A handheld's unlit LCD.
-    HandheldLcd,
+    HandheldLcd(Handheld),
 }
 
 impl Kind {
@@ -52,9 +62,23 @@ impl Kind {
             "md" => Some(Kind::Television {
                 phase_per_scanline: 0.0,
             }),
-            "gba" => Some(Kind::HandheldLcd),
+            // A Game Boy Color plays the games of both.
+            "gb" | "gbc" => Some(Kind::HandheldLcd(Handheld::GameBoyColor)),
+            "gba" => Some(Kind::HandheldLcd(Handheld::GameBoyAdvance)),
             _ => None,
         }
+    }
+}
+
+/// The scanlines a television draws for a picture of `rows` rows. A console
+/// that interlaces draws half of the rows in each field, and both fields in
+/// the same place but for half a line, so the tube shows the lines of one.
+/// Mesen-S also doubles the lines of the modes that only double the width.
+pub fn scanlines(rows: u32) -> u32 {
+    if rows > MAX_FIELD_LINES {
+        rows / 2
+    } else {
+        rows
     }
 }
 
@@ -170,18 +194,42 @@ impl Game {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Inputs {
     pub kind: Option<Kind>,
-    /// The game's picture, in pixels.
-    pub frame: (u32, u32),
+    /// The lines the screen draws.
+    pub lines: u32,
+    /// The pixels of a line, on a screen that shows them. The signal of a
+    /// television has none, whatever the game draws.
+    pub columns: Option<u32>,
     /// The picture as drawn on the output, in pixels.
     pub picture: (u32, u32),
     pub screen: Screen,
 }
 
+impl Inputs {
+    /// The inputs of a game whose picture has `frame` pixels.
+    pub fn new(
+        kind: Option<Kind>,
+        frame: (u32, u32),
+        picture: (u32, u32),
+        screen: Screen,
+    ) -> Inputs {
+        let (columns, lines) = match kind {
+            Some(Kind::Television { .. }) => (None, scanlines(frame.1)),
+            Some(Kind::HandheldLcd(_)) | None => (Some(frame.0), frame.1),
+        };
+        Inputs {
+            kind,
+            lines,
+            columns,
+            picture,
+            screen,
+        }
+    }
+}
+
 /// What to draw for a picture, with the screen settled as `state`.
 pub fn choose(inputs: &Inputs, state: State) -> Rendering {
     let ratio = |picture: u32, frame: u32| picture as f32 / frame.max(1) as f32;
-    let per_line = ratio(inputs.picture.1, inputs.frame.1);
-    let per_pixel = per_line.min(ratio(inputs.picture.0, inputs.frame.0));
+    let per_line = ratio(inputs.picture.1, inputs.lines);
     match (inputs.kind, state) {
         (Some(Kind::Television { .. }), State::Television(level)) => {
             Rendering::Television(Television {
@@ -193,8 +241,11 @@ pub fn choose(inputs: &Inputs, state: State) -> Rendering {
                 },
             })
         }
-        (Some(Kind::HandheldLcd), State::Lcd) => Rendering::Lcd(Lcd {
-            grid: per_pixel >= MIN_PIXELS_PER_GRID_CELL,
+        (Some(Kind::HandheldLcd(_)), State::Lcd) => Rendering::Lcd(Lcd {
+            grid: inputs
+                .columns
+                .map(|columns| per_line.min(ratio(inputs.picture.0, columns)))
+                .is_some_and(|per_pixel| per_pixel >= MIN_PIXELS_PER_GRID_CELL),
         }),
         _ => Rendering::Soft,
     }
@@ -229,13 +280,10 @@ mod tests {
         phase_per_scanline: 0.0,
     };
 
+    const LCD: Kind = Kind::HandheldLcd(Handheld::GameBoyAdvance);
+
     fn inputs(kind: Kind, frame: (u32, u32), picture: (u32, u32)) -> Inputs {
-        Inputs {
-            kind: Some(kind),
-            frame,
-            picture,
-            screen: Screen::UNKNOWN,
-        }
+        Inputs::new(Some(kind), frame, picture, Screen::UNKNOWN)
     }
 
     fn at_fast(inputs: &Inputs) -> Rendering {
@@ -276,7 +324,13 @@ mod tests {
                 Some(Kind::Television { .. })
             ));
         }
-        assert_eq!(Kind::of_system("gba"), Some(Kind::HandheldLcd));
+        for (system, handheld) in [
+            ("gb", Handheld::GameBoyColor),
+            ("gbc", Handheld::GameBoyColor),
+            ("gba", Handheld::GameBoyAdvance),
+        ] {
+            assert_eq!(Kind::of_system(system), Some(Kind::HandheldLcd(handheld)));
+        }
     }
 
     #[test]
@@ -344,15 +398,38 @@ mod tests {
     fn a_screen_that_could_not_be_built_draws_soft() {
         let case = inputs(TELEVISION, (256, 240), (1067, 800));
         assert_eq!(choose(&case, State::Unavailable), Rendering::Soft);
-        let lcd = inputs(Kind::HandheldLcd, (240, 160), (1200, 800));
+        let lcd = inputs(LCD, (240, 160), (1200, 800));
         assert_eq!(choose(&lcd, State::Unavailable), Rendering::Soft);
+    }
+
+    /// The heights of the consoles' pictures, with and without overscan, and
+    /// of their two fields together.
+    #[test]
+    fn an_interlaced_picture_has_the_scanlines_of_one_field() {
+        for lines in [192, 224, 239, 240, 256, 288] {
+            assert_eq!(scanlines(lines), lines);
+        }
+        for lines in [224, 239, 240, 256, 288] {
+            assert_eq!(scanlines(2 * lines), lines);
+        }
+        let of = |kind, rows| inputs(kind, (320, rows), (1306, 1000));
+        assert_eq!(of(TELEVISION, 448), of(TELEVISION, 224));
+        assert_ne!(of(LCD, 448), of(LCD, 224));
+    }
+
+    /// Mega Drive games switch between 320 and 256 pixels a line in play.
+    #[test]
+    fn a_television_does_not_depend_on_the_width_of_the_game_s_picture() {
+        let of = |kind, width| inputs(kind, (width, 224), (1306, 1000));
+        assert_eq!(of(TELEVISION, 320), of(TELEVISION, 256));
+        assert_ne!(of(LCD, 320), of(LCD, 256));
     }
 
     #[test]
     fn a_state_of_another_screen_draws_soft() {
         let television = inputs(TELEVISION, (256, 240), (1067, 800));
         assert_eq!(choose(&television, State::Lcd), Rendering::Soft);
-        let lcd = inputs(Kind::HandheldLcd, (240, 160), (1200, 800));
+        let lcd = inputs(LCD, (240, 160), (1200, 800));
         assert_eq!(
             choose(&lcd, State::Television(Level::Fast)),
             Rendering::Soft
@@ -374,11 +451,10 @@ mod tests {
 
     #[test]
     fn the_lcd_grid_needs_three_output_pixels_per_game_pixel() {
-        let grid =
-            |picture| match choose(&inputs(Kind::HandheldLcd, (240, 160), picture), State::Lcd) {
-                Rendering::Lcd(lcd) => lcd.grid,
-                other => panic!("not an LCD: {other:?}"),
-            };
+        let grid = |picture| match choose(&inputs(LCD, (240, 160), picture), State::Lcd) {
+            Rendering::Lcd(lcd) => lcd.grid,
+            other => panic!("not an LCD: {other:?}"),
+        };
         assert!(!grid((479, 319)));
         assert!(!grid((720, 479)));
         assert!(grid((720, 480)));

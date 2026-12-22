@@ -6,14 +6,14 @@ use std::time::{Duration, Instant};
 use anyhow::ensure;
 use tempfile::TempDir;
 
-use crate::client::{Action, ButtonLabels, ShellEvent, SystemKey, WindowSpec};
+use crate::client::{Action, ButtonLabels, Client, ShellEvent, SystemKey, WindowSpec};
 use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::scenario::{
-    DIM_FADE, GAME_A, capture_centre, connect_game, foreground_game, return_home, show_home,
+    DIM_FADE, GAME_A, Game, capture_centre, connect_game, foreground_game, return_home, show_home,
     show_overlay, start_shell,
 };
-use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
+use hearth_test_inputplumber::{DEFAULT_PROFILE, FakeInputPlumber, ProfileLoad, SystemBus};
 
 /// `InterceptMode` while the shell has focus: only the gamepad reaches
 /// the D-Bus target.
@@ -26,6 +26,9 @@ const CAPTURED_MODE: u32 = 2;
 /// How long the compositor waits after such an event before writing the
 /// mode its focus requires (ADR 0011).
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
+
+/// The buttons of `set_game_buttons` with south and east exchanged.
+const SOUTH_AND_EAST_EXCHANGED: [u32; 12] = [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 /// A compositor on a private system bus with a fake InputPlumber and one
 /// controller.
@@ -580,4 +583,189 @@ fn an_overlay_is_withdrawn_when_a_connected_shell_destroys_its_object() -> anyho
     capture_centre(&rig.compositor, "HDMI-A-1", opaque(GAME_A), 0)?;
     game.client
         .wait_toplevel(&window, "the game to be activated", |t| t.is_activated())
+}
+
+#[test]
+fn a_game_sees_other_buttons_only_while_it_has_focus() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+    shell.set_game_buttons(ButtonLabels::Position, &SOUTH_AND_EAST_EXCHANGED)?;
+
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    rig.wait_mode(GAME_MODE)?;
+    let in_game = rig.plumber.wait_profile_load(rig.controller, 1)?;
+    ensure!(
+        in_game.mode == SHELL_MODE,
+        "events reached the game before its buttons did: {in_game:?}"
+    );
+    ensure!(
+        in_game.yaml.contains("name: LeftTop") && in_game.yaml.contains("button: South"),
+        "the buttons did not join the profile: {in_game:?}"
+    );
+
+    return_home(&mut shell, "game-a")?;
+    let at_home = rig.plumber.wait_profile_load(rig.controller, 2)?;
+    ensure!(
+        at_home
+            == ProfileLoad {
+                yaml: DEFAULT_PROFILE.to_owned(),
+                mode: SHELL_MODE,
+            },
+        "the shell did not get the first profile back: {at_home:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn buttons_in_place_load_no_profile() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    shell.set_game_buttons(ButtonLabels::Xbox, &SOUTH_AND_EAST_EXCHANGED)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    rig.wait_mode(GAME_MODE)?;
+    return_home(&mut shell, "game-a")?;
+    rig.wait_mode(SHELL_MODE)?;
+    let loads = rig.plumber.profile_loads(rig.controller);
+    ensure!(loads.is_empty(), "profiles were loaded: {loads:?}");
+    Ok(())
+}
+
+#[test]
+fn buttons_chosen_during_a_game_apply_at_once() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    rig.wait_mode(GAME_MODE)?;
+    shell.set_game_buttons(ButtonLabels::Position, &SOUTH_AND_EAST_EXCHANGED)?;
+    let load = rig.plumber.wait_profile_load(rig.controller, 1)?;
+    ensure!(load.mode == GAME_MODE, "loaded outside the game: {load:?}");
+    Ok(())
+}
+
+/// A game in front of the shell, whose buttons south and east are exchanged.
+fn start_game_with_moved_buttons(rig: &Rig) -> anyhow::Result<(Client, Game)> {
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+    shell.set_game_buttons(ButtonLabels::Position, &SOUTH_AND_EAST_EXCHANGED)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    Ok((shell, game))
+}
+
+#[test]
+fn a_refused_change_of_buttons_is_made_again() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    rig.plumber.fail_profile_load();
+    let (mut shell, _game) = start_game_with_moved_buttons(&rig)?;
+    rig.wait_mode(GAME_MODE)?;
+    let in_game = rig.plumber.wait_profile_load(rig.controller, 1)?;
+    ensure!(
+        in_game.yaml != DEFAULT_PROFILE && in_game.mode == GAME_MODE,
+        "the game did not get its buttons after it got its events: {in_game:?}"
+    );
+
+    rig.plumber.fail_profile_load();
+    return_home(&mut shell, "game-a")?;
+    let at_home = rig.plumber.wait_profile_load(rig.controller, 2)?;
+    ensure!(
+        at_home.yaml == DEFAULT_PROFILE,
+        "the shell did not get the first profile back: {at_home:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_still_gets_events_keeps_its_buttons() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let (mut shell, _game) = start_game_with_moved_buttons(&rig)?;
+    rig.wait_mode(GAME_MODE)?;
+    rig.plumber.fail_mode_writes(1);
+    return_home(&mut shell, "game-a")?;
+    let load = rig.plumber.wait_profile_load(rig.controller, 2)?;
+    ensure!(
+        load.yaml == DEFAULT_PROFILE && load.mode == SHELL_MODE,
+        "the buttons changed while the game got events: {load:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_controller_connected_during_a_game_gets_its_buttons() -> anyhow::Result<()> {
+    let mut rig = Rig::start()?;
+    let _game = start_game_with_moved_buttons(&rig)?;
+    let controller = rig.plumber.add_device()?;
+    let load = rig.plumber.wait_profile_load(controller, 1)?;
+    ensure!(load.yaml != DEFAULT_PROFILE, "no button was moved");
+    rig.plumber.wait_mode(controller, GAME_MODE)
+}
+
+#[test]
+fn a_restarted_inputplumber_gets_the_buttons_of_the_game() -> anyhow::Result<()> {
+    let mut rig = Rig::start()?;
+    let _game = start_game_with_moved_buttons(&rig)?;
+    let before = rig.plumber.wait_profile_load(rig.controller, 1)?;
+    rig.plumber.restart()?;
+    let after = rig.plumber.wait_profile_load(rig.controller, 2)?;
+    ensure!(
+        after.yaml == before.yaml,
+        "the buttons differ after the restart: {after:?}"
+    );
+    rig.wait_mode(GAME_MODE)
+}
+
+#[test]
+fn a_button_held_while_the_buttons_change_is_released() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let (mut shell, _game) = start_game_with_moved_buttons(&rig)?;
+    rig.wait_mode(GAME_MODE)?;
+    rig.plumber.fail_profile_load();
+    return_home(&mut shell, "game-a")?;
+    rig.wait_mode(SHELL_MODE)?;
+    rig.emit("ui_accept", 1.0)?;
+    shell.wait_shell_event("accept at home", |event| *event == pressed(Action::Accept))?;
+    rig.plumber.wait_profile_load(rig.controller, 2)?;
+    shell.wait_shell_event("the end of accept", |event| {
+        *event == released(Action::Accept)
+    })
+}
+
+#[test]
+fn the_buttons_of_a_game_left_by_an_earlier_compositor_go() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let bus = SystemBus::start(dir.path())?;
+    let mut plumber = FakeInputPlumber::start(&bus)?;
+    let controller = plumber.add_device()?;
+    let left = {
+        let compositor = Compositor::start_with_bus(&["HDMI-A-1:1920x1080"], &bus)?;
+        compositor.wait_first_frame("HDMI-A-1")?;
+        let mut shell = start_shell(&compositor)?;
+        show_home(&mut shell)?;
+        shell.set_game_buttons(ButtonLabels::Position, &SOUTH_AND_EAST_EXCHANGED)?;
+        let mut game = connect_game(&mut shell, "game-a")?;
+        game.client.show(WindowSpec::opaque(GAME_A))?;
+        foreground_game(&mut shell, "game-a")?;
+        plumber.wait_profile_load(controller, 1)?
+    };
+    ensure!(left.yaml != DEFAULT_PROFILE, "no button was moved");
+
+    let compositor = Compositor::start_with_bus(&["HDMI-A-1:1920x1080"], &bus)?;
+    compositor.wait_first_frame("HDMI-A-1")?;
+    let load = plumber.wait_profile_load(controller, 2)?;
+    ensure!(
+        load.yaml == DEFAULT_PROFILE,
+        "the first profile did not come back: {load:?}"
+    );
+    Ok(())
 }

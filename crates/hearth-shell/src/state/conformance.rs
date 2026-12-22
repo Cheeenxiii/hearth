@@ -59,7 +59,7 @@ const IMPLEMENTED: [&str; 16] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 23] = [
+const GAPS: [(&str, &str); 25] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
@@ -81,6 +81,8 @@ const GAPS: [(&str, &str); 23] = [
     (SETTINGS, "row:Games on the console"),
     (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
+    (SETTINGS, "row:network"),
+    (SETTINGS, "row:Other network"),
     (ABOUT, "row:Legal notices"),
     (ABOUT, "row:Open-source licences"),
 ];
@@ -666,6 +668,7 @@ impl Element {
                     SettingsRow::Surround => "Around the picture",
                     SettingsRow::FillScreen => "Fill the screen",
                     SettingsRow::Screen => "Screen",
+                    SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::Vibration => "Vibration",
                     SettingsRow::ReducedMotion => "Reduced motion",
                     SettingsRow::About => "About",
@@ -1041,6 +1044,8 @@ impl Expect<'_> {
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "toggled-on" => self.toggled,
+            // The shell has no toggle of a radio.
+            "switch-blocked" => false,
             // Settings shows no section without one.
             "section-has-focusable-row" => true,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
@@ -1758,6 +1763,7 @@ impl State {
             sleep_available: _,
             volume: _,
             brightness: _,
+            language: _,
             session,
             mapped,
             foreground,
@@ -1769,6 +1775,7 @@ impl State {
             notices_mapped: _,
             spinner_shown,
             notices: _,
+            saves: _,
             controllers,
             displays,
             held,

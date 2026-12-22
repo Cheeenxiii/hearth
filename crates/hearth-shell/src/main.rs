@@ -17,6 +17,7 @@ use futures_util::future::{self, Either};
 use hearth_games::{Engines, Games};
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
+use hearth_shell::language::{self, Language};
 use hearth_shell::library::Library;
 use hearth_shell::paths::{CATALOG_DIR, Paths};
 use hearth_shell::service;
@@ -102,7 +103,13 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         .name("supervisor".into())
         .spawn(move || {
             async_io::block_on(async move {
-                let (games, store, library) = match open(&engines, &paths).await {
+                let (opened, language) =
+                    future::join(open(&engines, &paths), language::current()).await;
+                let language = language.unwrap_or_else(|error| {
+                    error!(%error, "cannot read the system locale");
+                    Language::default()
+                });
+                let (games, store, library) = match opened {
                     Ok(opened) => opened,
                     Err(error) => {
                         if ready.send(Err(error)).is_err() {
@@ -111,7 +118,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         return;
                     }
                 };
-                if ready.send(Ok(library.clone())).is_err() {
+                if ready.send(Ok((library.clone(), language))).is_err() {
                     return;
                 }
                 let Ok(qt_thread) = controller_ready.recv() else {
@@ -131,15 +138,18 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 if let Err(error) = audio {
                     error!(%error, "cannot follow the volume");
                 }
-                let follow_system = future::join4(
+                let language_report = report.clone();
+                let follow_system = future::join5(
                     logind::serve(power_commands, report.clone()),
                     logind::watch_power(report.clone()),
                     logind::watch_lid(report.clone()),
                     backlight::serve(brightnesses, report.clone()),
+                    language::watch(move |language| language_report(Input::Language(language))),
                 );
                 let mut supervisor =
                     Supervisor::new(games, store, engines, paths, supervised, report);
-                // logind and the backlight are followed for as long as the supervisor serves.
+                // logind, the backlight and the language are followed for as
+                // long as the supervisor serves.
                 let served = Box::pin(async move {
                     supervisor.recover(&library).await;
                     supervisor.run(receiver).await;
@@ -152,14 +162,15 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             });
         })
         .context("cannot start the supervisor thread")?;
-    let library = opened
+    let (library, language) = opened
         .recv()
         .map_err(|_| anyhow!("the supervisor thread ended"))??;
     info!(games = library.len(), "library opened");
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let shell = Shell::new(library, settings);
+    let mut shell = Shell::new(library, settings);
+    shell.set_language(language);
     let services = Services {
         supervisor: commands,
         power,

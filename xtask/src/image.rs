@@ -50,6 +50,9 @@ const GENERATED_TREE: &str = "out/mkosi/generated";
 /// Directories used by mkosi, relative to the repository root.
 const MKOSI_DIRS: [&str; 2] = ["out/mkosi/packages", "out/mkosi/build"];
 
+/// Package databases of the pinned snapshot, relative to the repository root.
+const DATABASES_DIR: &str = "out/mkosi/databases";
+
 pub fn run(args: &Args) -> Result<()> {
     let root = repo_root();
     let output_dir = root.join("out/image").join(args.variant.name());
@@ -80,6 +83,8 @@ pub fn build(
         fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
     }
 
+    let databases = Databases::open(root, &image_dir)?;
+    databases.check_keyring()?;
     let generated = root.join(GENERATED_TREE);
     update::export_key(root, &generated)?;
     // The partitions' file names hold their UUIDs, so an earlier build's would stay.
@@ -88,10 +93,12 @@ pub fn build(
         &image_dir,
         &generated,
         output_dir,
+        &databases,
         workspace_dir,
         variant,
         version,
     )))?;
+    databases.mark_complete()?;
 
     let image = output_dir.join("hearth.raw");
     if !image.is_file() {
@@ -101,10 +108,83 @@ pub fn build(
     Ok(())
 }
 
+/// The package databases that `[Distribution]` of `image/mkosi.conf` chooses. Those
+/// of a snapshot never change, so a build that has them does not ask the Arch
+/// Linux Archive for them again.
+struct Databases {
+    dir: PathBuf,
+    distribution: String,
+    complete: bool,
+}
+
+impl Databases {
+    fn open(root: &Path, image_dir: &Path) -> Result<Self> {
+        let path = image_dir.join("mkosi.conf");
+        let config = fs::read_to_string(&path)
+            .with_context(|| format!("failed to read {}", path.display()))?;
+        let distribution = section(&config, "[Distribution]");
+        if distribution.is_empty() {
+            bail!("{} has no [Distribution]", path.display());
+        }
+        let dir = root.join(DATABASES_DIR);
+        let complete =
+            fs::read_to_string(Self::marker(&dir)).is_ok_and(|marker| marker == distribution);
+        if !complete {
+            recreate_dir(&dir)?;
+        }
+        Ok(Self {
+            dir,
+            distribution,
+            complete,
+        })
+    }
+
+    /// Holds the `[Distribution]` of the last successful build.
+    fn marker(dir: &Path) -> PathBuf {
+        dir.join("distribution")
+    }
+
+    fn mark_complete(&self) -> Result<()> {
+        let marker = Self::marker(&self.dir);
+        fs::write(&marker, &self.distribution)
+            .with_context(|| format!("failed to write {}", marker.display()))
+    }
+
+    /// mkosi keeps pacman's keyring beside the databases and mounts it read-only.
+    /// gpg refuses such a keyring once a key in it has expired since the last
+    /// check of its trust database, so the check is made here.
+    fn check_keyring(&self) -> Result<()> {
+        for entry in fs::read_dir(&self.dir)? {
+            let path = entry?.path();
+            if path.to_string_lossy().ends_with(".keyring.cache") {
+                run_command(
+                    Command::new("gpg")
+                        .arg("--homedir")
+                        .arg(&path)
+                        .args(["--batch", "--check-trustdb"]),
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The lines of a section of a mkosi configuration file, without its header.
+fn section(config: &str, header: &str) -> String {
+    config
+        .lines()
+        .skip_while(|line| *line != header)
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn mkosi_args(
     image_dir: &Path,
     generated: &Path,
     output_dir: &Path,
+    databases: &Databases,
     workspace_dir: Option<&Path>,
     variant: Variant,
     version: Option<&str>,
@@ -116,7 +196,12 @@ fn mkosi_args(
         generated.display().to_string(),
         "--output-directory".to_owned(),
         output_dir.display().to_string(),
+        "--cache-directory".to_owned(),
+        databases.dir.display().to_string(),
     ];
+    if databases.complete {
+        args.extend(["--cache-only".to_owned(), "metadata".to_owned()]);
+    }
     if let Some(dir) = workspace_dir {
         args.extend([
             "--workspace-directory".to_owned(),
@@ -138,10 +223,16 @@ mod tests {
     use super::*;
 
     fn args(workspace_dir: Option<&str>, variant: Variant, version: Option<&str>) -> Vec<String> {
+        let databases = Databases {
+            dir: PathBuf::from("/r/databases"),
+            distribution: String::new(),
+            complete: false,
+        };
         mkosi_args(
             Path::new("/r/image"),
             Path::new("/r/generated"),
             Path::new("/r/o"),
+            &databases,
             workspace_dir.map(Path::new),
             variant,
             version,
@@ -159,6 +250,8 @@ mod tests {
                 "/r/generated",
                 "--output-directory",
                 "/r/o",
+                "--cache-directory",
+                "/r/databases",
                 "--force",
                 "build",
             ]
@@ -168,15 +261,68 @@ mod tests {
     #[test]
     fn dev_build_enables_dev_profile() {
         let args = args(None, Variant::Dev, None);
-        assert_eq!(args[6..], ["--profile", "dev", "--force", "build"]);
+        assert_eq!(args[8..], ["--profile", "dev", "--force", "build"]);
     }
 
     #[test]
     fn workspace_directory_and_version_are_passed_through() {
         let args = args(Some("/tmp/w"), Variant::Prod, Some("1.2"));
         assert_eq!(
-            args[6..10],
+            args[8..12],
             ["--workspace-directory", "/tmp/w", "--image-version", "1.2"]
         );
+    }
+
+    #[test]
+    fn complete_databases_are_not_fetched_again() {
+        let databases = Databases {
+            dir: PathBuf::from("/r/databases"),
+            distribution: String::new(),
+            complete: true,
+        };
+        let args = mkosi_args(
+            Path::new("/r/image"),
+            Path::new("/r/generated"),
+            Path::new("/r/o"),
+            &databases,
+            None,
+            Variant::Prod,
+            None,
+        );
+        assert_eq!(args[8..], ["--cache-only", "metadata", "--force", "build"]);
+    }
+
+    #[test]
+    fn another_snapshot_or_repository_starts_with_no_databases() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let config = root.path().join("mkosi.conf");
+        let open = |distribution: &str| {
+            fs::write(
+                &config,
+                format!("[Distribution]\n{distribution}\n\n[Build]\n"),
+            )?;
+            Databases::open(root.path(), root.path())
+        };
+
+        let first = open("Snapshot=2026/12/20")?;
+        assert!(!first.complete);
+        let database = first.dir.join("extra.db");
+        fs::write(&database, "")?;
+        assert!(!open("Snapshot=2026/12/20")?.complete);
+
+        fs::write(&database, "")?;
+        first.mark_complete()?;
+        assert!(open("Snapshot=2026/12/20")?.complete);
+        assert!(database.exists());
+
+        assert!(!open("Snapshot=2026/12/20\nRepositories=multilib")?.complete);
+        assert!(!database.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn section_ends_at_the_next_header() {
+        let config = "# Hearth\n\n[Distribution]\nSnapshot=1\n[Output]\nFormat=disk\n";
+        assert_eq!(section(config, "[Distribution]"), "Snapshot=1");
     }
 }

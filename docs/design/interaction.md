@@ -10,7 +10,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)) |
 | `option` | ≡ | Options of the focused game (game options panel); nothing elsewhere |
 | `action` | Y | The screen's single action: sort and filter in the library; nothing elsewhere |
-| `context`, `select` | | Reserved; no effect |
+| `context`, `select` | | Reserved; no effect, but for `context` in text entry |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | two glyphs, L2 and R2 | Previous, next jump: by letter or by page ([Button grammar](navigation.md#button-grammar)) |
@@ -18,6 +18,8 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `quick` | ··· | Opens and closes the quick menu, as a hold of HOME does (the Steam Deck's ··· button); no other meaning |
 
 A press acts on press, except `guide` ([Holding HOME](#holding-home)). Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, except Super, which the compositor always sends to the shell as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
+
+While text entry shows, the buttons type ([keyboard.md](keyboard.md#controller)), and so do the keys of a connected keyboard.
 
 ## Button glyphs
 
@@ -34,7 +36,7 @@ A and B are the same drawings in the set's Xbox and Nintendo Switch folders, so 
 
 ## Navigation repeat
 
-A held direction moves once on press, again after 400 ms, then every 80 ms; after 1 s held, every 40 ms. These values are constants of the Rust shell, which owns repeat detection. The repeat stops on release or when another direction is pressed, which starts its own sequence. Left and right on a row whose value cycles do not repeat, so that a held direction does not run past the values; those of a slider do. Jumps (L2, R2) repeat with the same curve; tabs (L1, R1) do not repeat, so a held shoulder moves one tab. Scrolling during repeat follows a spring (`Tokens.scrollSpring`, `Tokens.scrollDamping`) so retargeting keeps velocity; moves are never queued beyond the current target.
+A held direction moves once on press, again after 400 ms, then every 80 ms; after 1 s held, every 40 ms. These values are constants of the Rust shell, which owns repeat detection. The repeat stops on release or when another direction is pressed, which starts its own sequence. Left and right on a row whose value cycles do not repeat, so that a held direction does not run past the values; those of a slider do. Jumps (L2, R2) repeat with the same curve; tabs (L1, R1) do not repeat, so a held shoulder moves one tab. In [text entry](keyboard.md#controller) X, L1 and R1 press Backspace, Left and Right and repeat, while L2 and R2 change the keys and do not. Scrolling during repeat follows a spring (`Tokens.scrollSpring`, `Tokens.scrollDamping`) so retargeting keeps velocity; moves are never queued beyond the current target.
 
 ## Holding HOME
 

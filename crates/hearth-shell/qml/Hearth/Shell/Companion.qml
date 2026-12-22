@@ -105,6 +105,7 @@ Rectangle {
             textStyle: UiText.Heading
             color: Tokens.textTertiary
             elide: Text.ElideRight
+            //: %1 is the title of a game.
             text: qsTr("Now playing: %1").arg(title)
         }
 
@@ -113,6 +114,7 @@ Rectangle {
             metrics: metrics
             textStyle: UiText.Label
             color: Tokens.textTertiary
+            //: HOME is the name printed on the button; it stays in capitals.
             text: qsTr("Hold HOME for the menu")
         }
     }

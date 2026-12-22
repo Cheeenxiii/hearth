@@ -47,7 +47,7 @@ pub mod ffi {
     // signature; it only constructs the object.
     #[namespace = "hearth"]
     unsafe extern "C++" {
-        include!("hearth-shell/cpp/controller_factory.h");
+        include!("hearth-shell/controller_factory.h");
         #[rust_name = "new_shell_controller"]
         fn newShellController(setup: ShellSetup) -> UniquePtr<ShellController>;
     }
@@ -110,6 +110,7 @@ pub mod ffi {
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
+        ButtonsInGamesRow,
         VibrationRow,
         ReducedMotionRow,
         AboutRow,
@@ -138,6 +139,13 @@ pub mod ffi {
         SharpPicture,
         SoftPicture,
         OriginalPicture,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ButtonLayout {
+        OriginalLayout,
+        MatchingLabels,
     }
 
     #[qenum]
@@ -175,6 +183,8 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum System {
         GameBoyAdvance,
+        FirstGameBoy,
+        GameBoyColor,
         Nes,
         SuperNes,
         MegaDrive,
@@ -213,6 +223,15 @@ pub mod ffi {
         CloseDialog,
     }
 
+    /// Why the open game's last save failed.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SaveError {
+        NoSaveError,
+        StorageFull,
+        OtherSaveError,
+    }
+
     /// What a notice says about its subject.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -220,6 +239,13 @@ pub mod ffi {
         Crashed,
         DisplayLost,
         SaveFailed,
+        /// The game could not save, for lack of room.
+        NotSavedStorageFull,
+        /// It could not save, for any other cause.
+        NotSaved,
+        ClosedUnsaved,
+        CrashedUnsaved,
+        CrashedUnwatched,
         ContentUnreadable,
         DisplayFailed,
         StartFailed,
@@ -279,6 +305,7 @@ pub mod ffi {
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
+        #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
         #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
         #[qproperty(Dialog, home_dialog, READ = home_dialog, NOTIFY = home_dialog_changed)]
         #[qproperty(i32, home_dialog_focus, READ = home_dialog_focus, NOTIFY = home_dialog_focus_changed)]
@@ -320,6 +347,7 @@ pub mod ffi {
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
@@ -346,6 +374,7 @@ pub mod ffi {
         fn suspended_game(self: &ShellController) -> i32;
         /// The game whose unit is alive, whatever it does; -1 for none.
         fn session_game(self: &ShellController) -> i32;
+        fn save_error(self: &ShellController) -> SaveError;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
         /// The dialog over home, kept under the HOME menu.
@@ -437,6 +466,8 @@ pub mod ffi {
         fn surround(self: &ShellController) -> Surround;
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
+        /// Where a console's buttons are on the player's controller.
+        fn buttons_in_games(self: &ShellController) -> ButtonLayout;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
@@ -452,6 +483,9 @@ pub mod ffi {
 
         #[qsignal]
         fn screen_changed(self: Pin<&mut ShellController>);
+        /// `locale` and `translation` changed.
+        #[qsignal]
+        fn language_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn library_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -468,6 +502,8 @@ pub mod ffi {
         fn suspended_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn session_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn save_error_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn spinner_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -551,6 +587,8 @@ pub mod ffi {
         #[qsignal]
         fn fill_screen_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn buttons_in_games_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn reduced_motion_changed(self: Pin<&mut ShellController>);
@@ -586,6 +624,14 @@ pub mod ffi {
             light: DisplayLight,
             undimmed: bool,
         );
+        /// What games see for each button of the controllers with `labels`
+        /// changed: `GameButton` values, one per button.
+        #[qsignal]
+        fn game_buttons_requested(
+            self: Pin<&mut ShellController>,
+            labels: ButtonLabels,
+            buttons: &QList_u32,
+        );
         /// The next `Input::Tick` is due in `delay_ms`.
         #[qsignal]
         fn tick_scheduled(self: Pin<&mut ShellController>, delay_ms: i32);
@@ -607,6 +653,11 @@ pub mod ffi {
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
+
+        /// The locale of the interface's language, such as "en_GB".
+        fn locale(self: &ShellController) -> QString;
+        /// The translation into it, which lives as long as the process.
+        fn translation(self: &ShellController) -> &[u8];
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);

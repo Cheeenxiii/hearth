@@ -11,7 +11,7 @@ use glow::HasContext as _;
 use khronos_egl as egl;
 
 use super::*;
-use crate::video::rendering::{Inputs, Kind, Lcd, Mask, Scanlines, State, Television};
+use crate::video::rendering::{Handheld, Inputs, Kind, Lcd, Mask, Scanlines, State, Television};
 use crate::video::screen::{Screen, Subpixel};
 
 /// `EGL_PLATFORM_SURFACELESS_MESA`.
@@ -88,9 +88,18 @@ impl Headless {
 
     /// A frame in the core's `XRGB8888` format.
     fn frame(&self, pixel: impl Fn(u32, u32) -> [u8; 3]) -> anyhow::Result<Image> {
+        self.frame_of(FRAME, pixel)
+    }
+
+    /// As [`Headless::frame`], in `size` pixels.
+    fn frame_of(
+        &self,
+        size: (u32, u32),
+        pixel: impl Fn(u32, u32) -> [u8; 3],
+    ) -> anyhow::Result<Image> {
         let mut bytes = Vec::new();
-        for y in 0..FRAME.1 {
-            for x in 0..FRAME.0 {
+        for y in 0..size.1 {
+            for x in 0..size.0 {
                 let [r, g, b] = pixel(x, y);
                 bytes.extend([b, g, r, 0]);
             }
@@ -103,16 +112,16 @@ impl Headless {
                 glow::TEXTURE_2D,
                 1,
                 glow::RGBA8,
-                FRAME.0 as i32,
-                FRAME.1 as i32,
+                size.0 as i32,
+                size.1 as i32,
             );
             self.gl.tex_sub_image_2d(
                 glow::TEXTURE_2D,
                 0,
                 0,
                 0,
-                FRAME.0 as i32,
-                FRAME.1 as i32,
+                size.0 as i32,
+                size.1 as i32,
                 glow::RGBA,
                 glow::UNSIGNED_BYTE,
                 glow::PixelUnpackData::Slice(Some(&bytes)),
@@ -121,10 +130,7 @@ impl Headless {
                 self.gl
                     .tex_parameter_i32(glow::TEXTURE_2D, parameter, glow::NEAREST as i32);
             }
-            Ok(Image {
-                texture,
-                size: FRAME,
-            })
+            Ok(Image { texture, size })
         }
     }
 
@@ -244,6 +250,61 @@ fn every_level_draws_dark_scanlines_with_the_period_of_the_game_lines() -> anyho
         for pair in starts.windows(2) {
             assert_eq!(pair[1] - pair[0], LINE as usize, "{level:?}: {starts:?}");
         }
+    }
+    Ok(())
+}
+
+/// A picture with an edge in both directions.
+fn quadrants(size: (u32, u32)) -> impl Fn(u32, u32) -> [u8; 3] {
+    move |x, y| match (2 * x < size.0, 2 * y < size.1) {
+        (true, true) => [200, 40, 40],
+        (false, true) => [40, 200, 40],
+        (true, false) => [40, 40, 200],
+        (false, false) => [200, 200, 200],
+    }
+}
+
+/// The two fields differ by 20 from their mean, which is what is drawn.
+#[test]
+fn an_interlaced_frame_is_drawn_with_the_scanlines_of_one_field() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let both = (FRAME.0, 2 * FRAME.1);
+    let picture = quadrants(both);
+    let field = |x, y: u32| {
+        let color: [u8; 3] = picture(x, y);
+        color.map(|c| if y.is_multiple_of(2) { c - 20 } else { c + 20 })
+    };
+    let (progressive, interlaced) = (
+        headless.frame(quadrants(FRAME))?,
+        headless.frame_of(both, field)?,
+    );
+    for level in Level::ALL {
+        let mut chain = original(&headless, level)?;
+        let look = television(level, Mask::Stripes(2), Scanlines::Crisp);
+        let expected = headless.draw(&mut chain, progressive, look)?;
+        let drawn = headless.draw(&mut chain, interlaced, look)?;
+        assert!(drawn.bytes == expected.bytes, "{level:?}");
+    }
+    Ok(())
+}
+
+/// A game that changes the width of its picture keeps its chain, which must
+/// then draw what one built for the new width does.
+#[test]
+fn a_television_follows_a_change_of_width() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let wide = (320, FRAME.1);
+    let (before, after) = (
+        headless.frame(quadrants(FRAME))?,
+        headless.frame_of(wide, quadrants(wide))?,
+    );
+    for level in Level::ALL {
+        let look = television(level, Mask::Stripes(2), Scanlines::Crisp);
+        let mut kept = original(&headless, level)?;
+        headless.draw(&mut kept, before, look)?;
+        let drawn = headless.draw(&mut kept, after, look)?;
+        let expected = headless.draw(&mut original(&headless, level)?, after, look)?;
+        assert!(drawn.bytes == expected.bytes, "{level:?}");
     }
     Ok(())
 }
@@ -406,18 +467,132 @@ fn soft_scanlines_are_less_deep_than_crisp_ones() -> anyhow::Result<()> {
     Ok(())
 }
 
+const HANDHELDS: [Handheld; 2] = [Handheld::GameBoyColor, Handheld::GameBoyAdvance];
+
+fn lcd(headless: &Headless, handheld: Handheld) -> anyhow::Result<Original> {
+    Original::lcd(&headless.gl, PixelFormat::Xrgb8888, handheld)
+}
+
 #[test]
-fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<()> {
+fn an_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<()> {
     let headless = Headless::new()?;
     let frame = headless.frame(|_, _| [255, 0, 0])?;
-    let mut chain = Original::lcd(&headless.gl, PixelFormat::Xrgb8888)?;
-    // 256 game pixels over 1280: five output pixels each.
-    let grid = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: true }))?;
-    let along = grid.along(600, 0, COLUMNS);
-    assert!(repeats_with(&along, 5), "{along:?}");
-    let plain = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: false }))?;
-    let along = plain.along(600, 0, COLUMNS);
-    assert!(!repeats_with(&along, 5), "{along:?}");
+    for handheld in HANDHELDS {
+        let mut chain = lcd(&headless, handheld)?;
+        // 256 game pixels over 1280: five output pixels each.
+        let grid = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: true }))?;
+        let along = grid.along(600, 0, COLUMNS);
+        assert!(repeats_with(&along, 5), "{handheld:?}: {along:?}");
+        let plain = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: false }))?;
+        let along = plain.along(600, 0, COLUMNS);
+        assert!(!repeats_with(&along, 5), "{handheld:?}: {along:?}");
+    }
+    Ok(())
+}
+
+/// Without its grid the screen of the Game Boy Color adds nothing to the
+/// colours of the core, and its game pixels are solid.
+#[test]
+fn a_game_boy_color_pixel_without_grid_is_a_solid_block() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let checkers = |x: u32, y: u32| {
+        if (x + y).is_multiple_of(2) {
+            [200, 120, 40]
+        } else {
+            [40, 80, 200]
+        }
+    };
+    let frame = headless.frame(checkers)?;
+    let mut chain = lcd(&headless, Handheld::GameBoyColor)?;
+    let picture = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: false }))?;
+    for (x, y) in [(100, 100), (101, 100), (101, 101)] {
+        // The middle of the pixel; the first row read back is the frame's.
+        let drawn = picture.pixel(x * LINE + 2, y * LINE + 2);
+        let expected = checkers(x, y).map(f32::from);
+        assert!(
+            drawn
+                .iter()
+                .zip(expected)
+                .all(|(d, e)| (d - e).abs() <= 2.0),
+            "{x},{y}: {drawn:?} for {expected:?}"
+        );
+    }
+    Ok(())
+}
+
+/// The red, green and blue subpixels are side by side, from left to right.
+#[test]
+fn a_game_boy_color_pixel_is_three_stripes() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let frame = headless.frame(|_, _| [255, 255, 255])?;
+    let mut chain = lcd(&headless, Handheld::GameBoyColor)?;
+    let picture = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: true }))?;
+    let darkest = |channel: usize| {
+        (0..LINE).min_by(|&a, &b| {
+            let at = |x| picture.pixel(COLUMNS.start + x, 602)[channel];
+            at(a).total_cmp(&at(b))
+        })
+    };
+    // A stripe is a third of a pixel after the one before, and so is its gap,
+    // half a pixel from its middle.
+    assert_eq!([0, 1, 2].map(darkest), [Some(3), Some(0), Some(1)]);
+    Ok(())
+}
+
+/// At two and a half output pixels each, a seam between game pixels falls in
+/// the middle of an output pixel, which mixes their light.
+#[test]
+fn game_boy_color_pixels_mix_their_light_at_a_seam() -> anyhow::Result<()> {
+    const SIZE: (u32, u32) = (512, 480);
+    const SEAM: u32 = 101;
+    const AT_SEAM: u32 = SEAM * 5 / 2;
+    let headless = Headless::new()?;
+    let mut chain = lcd(&headless, Handheld::GameBoyColor)?;
+    let look = Rendering::Lcd(Lcd { grid: false });
+
+    let corner = headless.frame_of(SIZE, |x, y| [if x < SEAM && y < SEAM { 255 } else { 0 }; 3])?;
+    let picture = headless.draw(&mut chain, corner, look)?;
+    let inside = 100;
+    for (x, y, light) in [
+        (inside, inside, 1.0),
+        (AT_SEAM, inside, 0.5),
+        (inside, AT_SEAM, 0.5),
+        (AT_SEAM, AT_SEAM, 0.25f32),
+    ] {
+        let (drawn, expected) = (picture.pixel(x, y)[1], 255.0 * light.sqrt());
+        assert!(
+            (drawn - expected).abs() <= 2.0,
+            "{x},{y}: {drawn} for {expected}"
+        );
+    }
+
+    let mut chain = lcd(&headless, Handheld::GameBoyColor)?;
+    let white = headless.frame_of(SIZE, |_, _| [255; 3])?;
+    let picture = headless.draw(&mut chain, white, look)?;
+    for (x, y) in [
+        (0, 0),
+        (PICTURE.0 - 1, 0),
+        (0, PICTURE.1 - 1),
+        (PICTURE.0 - 1, PICTURE.1 - 1),
+    ] {
+        assert_eq!(picture.pixel(x, y), [255.0; 3], "the corner {x},{y}");
+    }
+    Ok(())
+}
+
+/// The lower left corner of a subpixel is dark: a transistor covers it.
+#[test]
+fn a_game_boy_color_subpixel_has_a_notch() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let frame = headless.frame(|_, _| [255, 255, 255])?;
+    let mut chain = lcd(&headless, Handheld::GameBoyColor)?;
+    let picture = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: true }))?;
+    // Green is in the middle of the game pixel, the first and last rows of
+    // which it covers alike but for the notch.
+    let green = |x, y| picture.pixel(COLUMNS.start + x, 600 + y)[1];
+    let (left, right) = (1, 3);
+    assert!(green(left, LINE - 1) < 0.8 * green(left, 0));
+    assert_eq!(green(right, LINE - 1), green(right, 0));
     Ok(())
 }
 
@@ -426,35 +601,35 @@ fn lcd_pixels_take_a_few_presents_to_change_when_the_frame_repeats() -> anyhow::
     let headless = Headless::new()?;
     let white = headless.frame(|_, _| [255, 255, 255])?;
     let black = headless.frame(|_, _| [0, 0, 0])?;
-    let mut chain = Original::lcd(&headless.gl, PixelFormat::Xrgb8888)?;
-    let rendering = Rendering::Lcd(Lcd { grid: false });
-    let first = headless.draw(&mut chain, white, rendering)?;
-    let settled = first.row(600, 1, COLUMNS);
-    let mut after = Vec::new();
-    for _ in 0..5 {
-        after.push(
-            headless
-                .draw(&mut chain, black, rendering)?
-                .row(600, 1, COLUMNS),
+    for handheld in HANDHELDS {
+        let mut chain = lcd(&headless, handheld)?;
+        let rendering = Rendering::Lcd(Lcd { grid: false });
+        let first = headless.draw(&mut chain, white, rendering)?;
+        let settled = first.row(600, 1, COLUMNS);
+        let mut after = Vec::new();
+        for _ in 0..5 {
+            after.push(
+                headless
+                    .draw(&mut chain, black, rendering)?
+                    .row(600, 1, COLUMNS),
+            );
+        }
+        assert!(
+            after[0] > 0.2 * settled && after[0] < 0.8 * settled,
+            "{handheld:?}: {after:?}"
         );
+        assert!(
+            after.windows(2).all(|w| w[1] <= w[0]),
+            "{handheld:?}: {after:?}"
+        );
+        assert!(after[4] < 0.02 * settled, "{handheld:?}: {after:?}");
     }
-    assert!(
-        after[0] > 0.2 * settled && after[0] < 0.8 * settled,
-        "{after:?}"
-    );
-    assert!(after.windows(2).all(|w| w[1] <= w[0]), "{after:?}");
-    assert!(after[4] < 0.02 * settled, "{after:?}");
     Ok(())
 }
 
 fn settle_with(headless: &Headless, kind: Kind) -> anyhow::Result<Settled> {
     let frame = headless.frame(|_, _| [255, 0, 0])?;
-    let inputs = Inputs {
-        kind: Some(kind),
-        frame: FRAME,
-        picture: PICTURE,
-        screen: Screen::UNKNOWN,
-    };
+    let inputs = Inputs::new(Some(kind), FRAME, PICTURE, Screen::UNKNOWN);
     let probe = Probe {
         frame,
         picture: super::Picture {
@@ -490,7 +665,9 @@ fn a_television_settles_at_a_level_and_an_lcd_without_one() -> anyhow::Result<()
         "{:?}",
         television.state()
     );
-    let lcd = settle_with(&headless, Kind::HandheldLcd)?;
-    assert_eq!(lcd.state(), State::Lcd);
+    for handheld in HANDHELDS {
+        let lcd = settle_with(&headless, Kind::HandheldLcd(handheld))?;
+        assert_eq!(lcd.state(), State::Lcd);
+    }
     Ok(())
 }
