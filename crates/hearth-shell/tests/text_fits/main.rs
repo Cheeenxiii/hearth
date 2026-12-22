@@ -227,7 +227,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     let sections = [
         ("Display", 7),
         ("Controllers", 2),
-        ("Language and region", 4),
+        ("Language and region", 5),
         ("System", 3),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
@@ -265,7 +265,7 @@ fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
     console.presses(&[Action::Down, Action::Down, Action::Right, Action::Accept]);
     check.home(&mut console, "ChoicePage", "settings, languages");
-    console.presses(&[Action::Back, Action::Down, Action::Accept]);
+    console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
     console.read_clock()?;
     check.home(
         &mut console,
