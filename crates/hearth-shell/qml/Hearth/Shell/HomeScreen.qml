@@ -49,6 +49,7 @@ Rectangle {
         metrics: metrics
         active: root.takesFocus && root.recentOpen
         showsFocus: root.showsFocus
+        enabled: root.recentOpen
         opacity: root.recentOpen ? 1 : 0
         visible: opacity > 0 && !textEntry.covers
 
@@ -66,6 +67,7 @@ Rectangle {
         metrics: metrics
         active: root.takesFocus && root.libraryOpen
         showsFocus: root.showsFocus
+        enabled: root.libraryOpen
         opacity: root.libraryOpen ? 1 : 0
         visible: opacity > 0 && !textEntry.covers
 
@@ -85,6 +87,7 @@ Rectangle {
         metrics: metrics
         active: root.takesFocus && root.settingsOpen
         showsFocus: root.showsFocus
+        enabled: root.settingsOpen
         opacity: root.settingsOpen ? 1 : 0
         visible: opacity > 0 && !textEntry.covers
 
@@ -104,6 +107,7 @@ Rectangle {
         metrics: metrics
         active: root.takesFocus && root.stageOpen
         showsFocus: root.showsFocus
+        enabled: root.stageOpen
         opacity: root.stageOpen ? 1 : 0
         visible: opacity > 0
 
@@ -124,6 +128,7 @@ Rectangle {
         active: root.takesFocus && root.shell.firstBootOpen
         showsFocus: root.showsFocus
         confirmGlyph: hintBar.glyph(HintBar.Accept)
+        enabled: root.shell.firstBootOpen
         opacity: root.shell.firstBootOpen ? 1 : 0
         visible: opacity > 0
 
@@ -143,6 +148,7 @@ Rectangle {
         metrics: metrics
         active: root.takesFocus && root.shell.importOpen
         showsFocus: root.showsFocus
+        enabled: root.shell.importOpen
         opacity: root.shell.importOpen ? 1 : 0
         visible: opacity > 0
 

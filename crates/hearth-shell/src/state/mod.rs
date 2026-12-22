@@ -817,6 +817,8 @@ enum Accepts {
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
+    /// Edits the date or the time.
+    Clock(Edited),
     /// With the focused button of its last step.
     FirstBoot(Option<GamesButton>),
     Import(ImportAccept),
@@ -2200,7 +2202,16 @@ impl Shell {
             | Screen::HomeMenu {
                 dialog: Some(dialog),
                 ..
-            } => Accepts::Button(dialog),
+            } => {
+                let refused = dialog.confirm == Confirm::Erase
+                    && dialog.focus == DialogButton::Confirm
+                    && self.writing();
+                if refused {
+                    Accepts::Nothing
+                } else {
+                    Accepts::Button(dialog)
+                }
+            }
             Screen::Home { dialog: None, .. } | Screen::Settings { dialog: None }
                 if self.asked_text.is_some() =>
             {
@@ -2246,7 +2257,8 @@ impl Shell {
                     .settings_row()
                     .filter(|row| row.kind() != RowKind::Value)
                     .map_or(Accepts::Nothing, Accepts::Row),
-                Place::Language(_) | Place::DateAndTime(_) | Place::About => Accepts::Nothing,
+                Place::DateAndTime(edited) => Accepts::Clock(edited),
+                Place::Language(_) | Place::About => Accepts::Nothing,
                 Place::FactoryReset(button) => Accepts::Reset(button),
             },
             Screen::Import { dialog: None } => self.import_accepts(),
@@ -2256,7 +2268,10 @@ impl Shell {
                 }
                 Some(entry) => Accepts::Entry(entry),
             },
-            Screen::FirstBoot if self.focused_clock_row() == Some(ClockRow::TimeFormat) => {
+            Screen::FirstBoot
+                if self.first_boot.as_ref().is_some_and(FirstBoot::help)
+                    || self.focused_clock_row() == Some(ClockRow::TimeFormat) =>
+            {
                 Accepts::Nothing
             }
             Screen::FirstBoot => Accepts::FirstBoot(self.focused_games_button()),
@@ -2341,11 +2356,12 @@ impl Shell {
             until_ms: self.now_ms + INDICATOR_MS,
         });
         if self.screen != Screen::Playing {
-            self.sound = match &change {
+            let sound = match &change {
                 Some(Effect::SetVolume(volume)) if volume.muted => None,
                 Some(_) => self.move_sound(repeat),
                 None => Some(Sound::Boundary),
             };
+            self.sound = sound.or(self.sound);
         }
         let up = matches!(key, LevelKey::Step { up: true, .. });
         vec![change.unwrap_or(Effect::LevelBoundary(if up {

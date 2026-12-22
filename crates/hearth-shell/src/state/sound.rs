@@ -27,6 +27,7 @@ pub(super) struct Scene {
     menu_entry: Option<MenuEntry>,
     power_menu: Option<PowerRequest>,
     screen_choice: Option<Mode>,
+    typing: bool,
     accepts: Accepts,
 }
 
@@ -82,6 +83,7 @@ impl Scene {
             || self.import != before.import
             || self.menu_entry != before.menu_entry
             || self.power_menu != before.power_menu
+            || self.typing != before.typing
     }
 }
 
@@ -117,6 +119,7 @@ impl Shell {
             menu_entry: self.menu_entry(),
             power_menu: self.power_menu,
             screen_choice: self.displays.mode(),
+            typing: self.is_typing(),
             accepts: self.accepts(),
         }
     }
@@ -168,8 +171,13 @@ impl Shell {
             if before.closed_a_panel(&after) {
                 Some(Sound::PanelClose)
             } else {
-                // Over a launch, HOME only keeps the game behind home.
-                (!after.launching() && after.moved(before)).then_some(Sound::Back)
+                // Over a launch, HOME only closes the layers in front of it.
+                let left = if after.launching() {
+                    after.power_menu != before.power_menu
+                } else {
+                    after.moved(before)
+                };
+                left.then_some(Sound::Back)
             }
         })
     }
@@ -208,7 +216,7 @@ impl Shell {
         }
     }
 
-    fn move_sound(&mut self, repeat: bool) -> Option<Sound> {
+    pub(super) fn move_sound(&mut self, repeat: bool) -> Option<Sound> {
         let recent = self
             .move_sound_ms
             .is_some_and(|last| self.now_ms < last + MOVE_SOUND_INTERVAL_MS);

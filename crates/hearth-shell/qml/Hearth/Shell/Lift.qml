@@ -41,8 +41,9 @@ Scale {
         target: Motion
 
         function onPressed() {
-            // A page or a dialog not shown yet keeps its focus.
-            if (root.focused && root.target.visible) {
+            // A page or a dialog that is hidden, or on its way out, keeps
+            // its focus.
+            if (root.focused && root.target.visible && root.target.enabled) {
                 root.pressed = true;
                 root.release.restart();
             }

@@ -13,7 +13,7 @@ RowFrame {
     property real position: level
 
     Behavior on position {
-        enabled: !Motion.reduced && root.focused
+        enabled: !Motion.reduced
 
         NumberAnimation {
             duration: Tokens.durationFast
@@ -21,10 +21,7 @@ RowFrame {
         }
     }
 
-    onLevelChanged: {
-        if (focused)
-            held.restart();
-    }
+    onLevelChanged: held.restart()
 
     // The knob is grown while the level changes, and between two repeats.
     Timer {

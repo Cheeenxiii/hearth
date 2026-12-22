@@ -4134,6 +4134,7 @@ fn a_button_with_nothing_to_copy_or_no_room_says_so() -> ImportResult {
     let first = games.contents.games[0].size();
     console.import(Report::FreeSpace(STORAGE_RESERVE + first));
     assert!(!console.shell.import().selection_fits());
+    console.settle();
     console.press(Action::Accept);
     assert_eq!(console.kinds(), [NoticeKind::NotEnoughSpace]);
     console.presses(Action::Down, 2);
@@ -7198,5 +7199,56 @@ fn a_level_key_has_its_sound_outside_a_game() -> TestResult {
     });
     assert_eq!(console.shell.level_indicator(), Some(Level::Volume));
     assert_eq!(console.shell.sound(), None);
+    Ok(())
+}
+
+#[test]
+fn a_volume_key_and_a_direction_that_repeat_together_make_one_sound() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.input(Input::Pressed(Action::Right));
+    console.input(Input::LevelKey {
+        key: VOLUME_UP,
+        pressed: true,
+    });
+    console.wait(REPEAT_DELAY_MS);
+    assert_eq!(console.shell.home().recent_focus, 2);
+    assert_eq!(console.shell.sound(), Some(Sound::Move));
+    Ok(())
+}
+
+#[test]
+fn the_date_opens_with_a_sound() -> TestResult {
+    let mut console = region_setting(SettingsRow::DateAndTime)?;
+    console.press(Action::Accept);
+    assert_eq!(
+        console.shell.settings_screen().place(),
+        Place::DateAndTime(Edited::Date)
+    );
+    assert_eq!(console.sound(Action::Accept), Some(Sound::Accept));
+    Ok(())
+}
+
+#[test]
+fn a_refused_press_has_only_the_sound_of_its_notice() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Back);
+    console.open_factory_reset();
+    console.erase_everything();
+    assert_eq!(console.kinds(), [NoticeKind::WaitForImport]);
+    console.input(Input::Pressed(Action::Accept));
+    assert_eq!(console.shell.sound(), None, "the notice shows already");
+    assert!(!console.shell.element_pressed());
+    Ok(())
+}
+
+#[test]
+fn home_sounds_when_it_leaves_text_entry_or_the_power_menu() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.ask_name();
+    assert_eq!(console.sound(Action::Guide), Some(Sound::Back));
+    console.press(Action::Accept);
+    console.shell.open_power_menu();
+    assert_eq!(console.sound(Action::Guide), Some(Sound::Back));
     Ok(())
 }

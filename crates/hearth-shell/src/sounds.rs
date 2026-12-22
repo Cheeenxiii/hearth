@@ -44,13 +44,18 @@ const QUEUE: usize = 16;
 
 pub type SoundSender = pw::channel::Sender<Sound>;
 
+/// What the shell asks for, and where it is played from.
+pub fn channel() -> (SoundSender, pw::channel::Receiver<Sound>) {
+    pw::channel::channel()
+}
+
 type Frame = [f32; CHANNELS];
 
 /// Plays each sound sent to the returned sender, on a thread of its own, for
 /// as long as the process lives.
 pub fn play() -> Result<SoundSender> {
     let clips = Arc::new(Clips::decode()?);
-    let (sender, asked) = pw::channel::channel();
+    let (sender, asked) = channel();
     thread::Builder::new()
         .name("sounds".into())
         .spawn(move || {
@@ -540,7 +545,7 @@ mod tests {
     fn serve_in(dir: &Path) -> Result<SoundSender> {
         let socket = dir.join("pipewire-0");
         let clips = Arc::new(Clips::decode()?);
-        let (sender, asked) = pw::channel::channel();
+        let (sender, asked) = channel();
         thread::spawn(move || serve(socket.to_str(), &clips, asked));
         Ok(sender)
     }

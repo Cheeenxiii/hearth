@@ -463,6 +463,17 @@ impl Import {
         }
     }
 
+    /// Why the games chosen cannot be imported.
+    fn refusal(&self) -> Option<NoticeKind> {
+        if self.selection().0 == 0 {
+            Some(NoticeKind::NothingSelected)
+        } else if !self.selection_fits() {
+            Some(NoticeKind::NotEnoughSpace)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn accepts(&self) -> Option<ImportAccept> {
         Some(match self.step()? {
             ImportStep::NoDrive | ImportStep::Unreadable | ImportStep::NothingFound => {
@@ -473,9 +484,11 @@ impl Import {
                 Some(Step::SeveralDrives { focus }) => ImportAccept::Drive(focus),
                 _ => return None,
             },
-            ImportStep::Choose => self
-                .focused_game()
-                .map_or(ImportAccept::Start, ImportAccept::Toggle),
+            ImportStep::Choose => match self.focused_game() {
+                Some(game) => ImportAccept::Toggle(game),
+                None if self.refusal().is_some() => return None,
+                None => ImportAccept::Start,
+            },
             ImportStep::Copy if self.copying.as_ref().is_some_and(|copy| copy.stopping) => {
                 return None;
             }
@@ -637,15 +650,8 @@ impl Shell {
     }
 
     fn start_import(&mut self) -> Vec<Effect> {
-        let (games, total) = self.import.selection();
-        let refusal = if games == 0 {
-            Some(NoticeKind::NothingSelected)
-        } else if !self.import.selection_fits() {
-            Some(NoticeKind::NotEnoughSpace)
-        } else {
-            None
-        };
-        if let Some(kind) = refusal {
+        let (_, total) = self.import.selection();
+        if let Some(kind) = self.import.refusal() {
             self.notify(kind, Subject::Import);
             return Vec::new();
         }
