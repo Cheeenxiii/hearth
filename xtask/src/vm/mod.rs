@@ -33,7 +33,8 @@ use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
 use self::scenario::{Boot, CompositorRun, CoreDump, Machine, Observations, Scenario, Verdict};
 use self::sound::Sound;
 use self::twin::{TWINS_DIR, Twin};
-use crate::{recreate_dir, repo_root, run_command, spawn_error};
+use crate::disk::{self, BOOT_PARTITION, SYSTEM_PARTITION};
+use crate::{installer, recreate_dir, repo_root, run_command, spawn_error};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -65,11 +66,9 @@ const SERIAL_LOG: &str = "serial.log";
 const CONSOLE_TAIL_LINES: usize = 40;
 
 /// Virtual size of the disk overlay, in which systemd-repart lays out the console's disk at
-/// first boot (ADR 0027): some 17 GiB of system, then the root partition.
+/// first boot (ADR 0027): some 17 GiB of system, then the root partition. A third slot must
+/// not fit, so that the factory reset scenario fails if the interrupted update's is not freed.
 const DISK_SIZE: &str = "24G";
-
-/// GPT type of the x86-64 system partition (`usr-x86-64`).
-const SYSTEM_PARTITION_TYPE: &str = "8484680C-9521-48C6-9C11-B0720656F69E";
 
 /// Free space in KiB of the USB drive that a scenario plugs in, a FAT file system.
 const USB_DRIVE_FREE_KIB: u64 = 65536;
@@ -201,6 +200,11 @@ impl ResultsDir {
     /// Removable USB drive of the scenarios that plug one in.
     fn usb_drive(&self) -> PathBuf {
         self.0.join("usb-drive.img")
+    }
+
+    /// What the internal disk holds before the install scenario.
+    fn used_disk(&self) -> PathBuf {
+        self.0.join("used-disk.img")
     }
 
     /// Picture of `output` at the end of the scenario, or of the screen `name` during it.
@@ -423,25 +427,34 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let firmware = Firmware::find()?;
     fs::copy(&firmware.vars, results.vars())
         .with_context(|| format!("failed to copy {}", firmware.vars.display()))?;
+    let used_disk = results.used_disk();
+    let disk_content = if args.scenario == Scenario::Install {
+        make_used_disk(&image, &used_disk)?;
+        &used_disk
+    } else {
+        &image
+    };
     run_command(
         Command::new("qemu-img")
             .args(["create", "-q", "-f", "qcow2", "-F", "raw", "-b"])
-            .arg(&image)
+            .arg(disk_content)
             .arg(results.disk())
             .arg(DISK_SIZE),
     )?;
     if args.scenario == Scenario::DamagedSystem {
         damage_system(&image, &results.disk())?;
     }
-    let games = payload
-        .as_ref()
-        .filter(|_| args.scenario == Scenario::Import)
-        .map(|payload| payload.join(guest::PAYLOAD_GAMES));
-    let drive_content = args.update.as_deref().or(games.as_deref());
-    let usb_drive = (args.scenario == Scenario::Services || drive_content.is_some())
-        .then(|| results.usb_drive());
-    if let Some(drive) = &usb_drive {
-        make_usb_drive(drive, drive_content)?;
+    let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
+    match &usb_drive {
+        Some(drive) if args.scenario == Scenario::Install => installer::make(&image, drive)?,
+        Some(drive) if args.scenario == Scenario::Import => {
+            let games = payload
+                .as_ref()
+                .map(|payload| payload.join(guest::PAYLOAD_GAMES));
+            make_usb_drive(drive, games.as_deref())?;
+        }
+        Some(drive) => make_usb_drive(drive, args.update.as_deref())?,
+        None => {}
     }
 
     // Listen before QEMU starts: journald connects as soon as the initrd runs.
@@ -466,7 +479,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         outputs: &outputs,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
-        restarts: args.scenario.ends_before_session() || args.scenario.updates(),
+        restarts: args.scenario.restarts(),
     });
     let log_path = results.qemu_log();
     let log = File::create(&log_path)
@@ -622,7 +635,7 @@ fn watch(
     loop {
         if let Some(status) = vm.0.try_wait()? {
             // No scenario lets the guest power off by itself, and only those that
-            // fail boot or apply an update let it restart without ending QEMU.
+            // fail boot, apply an update or install let it restart without ending QEMU.
             let reason = if status.success() {
                 "the guest powered off or restarted by itself".to_owned()
             } else {
@@ -911,17 +924,7 @@ fn make_usb_drive(drive: &Path, content: Option<&Path>) -> Result<()> {
 /// erofs ignores what that sector holds and leaves it out of its own checksum, so without
 /// dm-verity the system would start as usual.
 fn damage_system(image: &Path, disk: &Path) -> Result<()> {
-    let output = Command::new("sfdisk")
-        .arg("--json")
-        .arg(image)
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|err| spawn_error("sfdisk", err))?;
-    if !output.status.success() {
-        bail!("`sfdisk` failed with {}", output.status);
-    }
-    let offset = system_partition_offset(&output.stdout)
-        .with_context(|| format!("no system partition in {}", image.display()))?;
+    let offset = disk::partition_offset(image, SYSTEM_PARTITION)?;
     run_command(
         Command::new("qemu-io")
             .args(["-f", "qcow2", "-c"])
@@ -931,15 +934,18 @@ fn damage_system(image: &Path, disk: &Path) -> Result<()> {
     )
 }
 
-/// Offset in bytes of the system partition in the partition table `sfdisk --json` printed.
-fn system_partition_offset(table: &[u8]) -> Option<u64> {
-    let table: serde_json::Value = serde_json::from_slice(table).ok()?;
-    let table = &table["partitiontable"];
-    let partition = table["partitions"]
-        .as_array()?
-        .iter()
-        .find(|partition| partition["type"] == SYSTEM_PARTITION_TYPE)?;
-    Some(partition["start"].as_u64()? * table["sectorsize"].as_u64()?)
+/// Makes the file `disk` a copy of `image`, with every partition identifier, but without its
+/// boot files, so that the firmware goes on to the USB drive.
+fn make_used_disk(image: &Path, disk: &Path) -> Result<()> {
+    fs::copy(image, disk)
+        .with_context(|| format!("failed to copy {} to {}", image.display(), disk.display()))?;
+    let boot_partition = disk::partition_offset(disk, BOOT_PARTITION)?;
+    run_command(
+        Command::new("mdeltree")
+            .arg("-i")
+            .arg(format!("{}@@{boot_partition}", disk.display()))
+            .arg("::/EFI"),
+    )
 }
 
 /// Prints the last lines of the guest's serial console to stderr.
@@ -966,16 +972,6 @@ fn print_console_tail(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn finds_the_system_partition() {
-        let table = br#"{"partitiontable": {"label": "gpt", "sectorsize": 512, "partitions": [
-            {"start": 2048, "type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"},
-            {"start": 2361344, "type": "8484680C-9521-48C6-9C11-B0720656F69E"}
-        ]}}"#;
-        assert_eq!(system_partition_offset(table), Some(2_361_344 * 512));
-        assert_eq!(system_partition_offset(b"{}"), None);
-    }
 
     #[test]
     fn reads_png_dimensions() {

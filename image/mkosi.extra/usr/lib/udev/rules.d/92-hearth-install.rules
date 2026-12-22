@@ -1,0 +1,4 @@
+# The disks that the installer may erase: whole disks, except the one the system
+# runs from, which 91-hearth-system-disk.rules marks (ADR 0028).
+ACTION!="remove", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ATTR{partscan}=="1", \
+  KERNEL!="loop*", ENV{HEARTH_SYSTEM_DISK}!="1", SYMLINK+="hearth/install/%k"
