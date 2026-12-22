@@ -201,8 +201,8 @@ EVENTS = [
 BOOT = [
     screen("Boot", "boot", "lifecycle.md#boot", "none", "none", back="none", home="none", menu="none", phase="boot",
            event="power on or restart",
-           back_reason="No shell is on screen; presses are not queued.",
-           home_reason="No shell is on screen to draw the menu.",
+           back_reason="Nothing acts on the boot scene; presses are not queued.",
+           home_reason="Nothing acts on the boot scene.",
            actions=[event("first-screen-ready", ROOT),
                     event("first-boot-incomplete", "first-incomplete-step:First boot",
                           effect="no record: Language; after a USB install, whose installer wrote step 1's record "
@@ -229,7 +229,7 @@ BOOT = [
     screen(SHUTTING_DOWN, "boot", "lifecycle.md#power-off-and-restart", "none", "none", back="none", home="none",
            menu="none", phase="shutdown", event="prepare-for-shutdown",
            back_reason="No effect once the sequence has started.",
-           home_reason="No shell is on screen to draw the menu.",
+           home_reason="Nothing acts on the boot scene.",
            actions=[event("restart", START),
                     event("shutdown-cancelled", ROOT, when="not first-boot", clears_stack=True,
                           effect="logind gave up; a game not stopped yet is suspended"),

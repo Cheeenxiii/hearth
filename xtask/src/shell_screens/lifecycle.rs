@@ -1,6 +1,5 @@
-//! The life of a console: the boot scene while the
-//! library opens, home, a shell that goes and the next one, and the boot
-//! scene again at a shutdown.
+//! The life of a console: the boot scene while the library opens, home, a
+//! shell that goes and the next one, and the boot scene again at a shutdown.
 
 use std::path::Path;
 use std::thread;

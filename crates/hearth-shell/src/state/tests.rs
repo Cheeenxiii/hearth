@@ -3763,6 +3763,20 @@ fn an_a_meant_for_the_shutdown_does_not_act_once_it_is_given_up() -> TestResult 
 }
 
 #[test]
+fn a_press_begun_during_a_shutdown_does_not_act_once_it_is_given_up() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.input(Input::ShuttingDown);
+    console.input(Input::Pressed(Action::Guide));
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::ShutdownCancelled);
+    assert_eq!(console.wait(HOME_HOLD_MS), []);
+    assert_eq!(console.input(Input::Released(Action::Guide)), []);
+    assert_eq!(console.input(Input::PowerKey { pressed: false }), []);
+    assert_eq!(console.screen(), &home());
+    Ok(())
+}
+
+#[test]
 fn a_shutdown_right_after_a_resume_waits_for_home() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(0, UNIT);

@@ -13,6 +13,7 @@ use hearth_shell::audio;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::importer::Finds;
+use hearth_shell::input::now_ms;
 use hearth_shell::language::Language;
 use hearth_shell::library::Library;
 use hearth_shell::settings::Settings;
@@ -77,7 +78,7 @@ fn main() -> anyhow::Result<()> {
         Input::LibraryOpened(library),
         Input::ScreenReady,
     ] {
-        shell.handle(0, input);
+        shell.handle(now_ms(), input);
     }
     shell.ask_text(subject, request, |_, text| {
         match text {

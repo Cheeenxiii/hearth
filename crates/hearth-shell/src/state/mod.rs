@@ -2006,6 +2006,9 @@ impl Shell {
     }
 
     fn screen_ready(&mut self) -> Vec<Effect> {
+        if self.first_screen == FirstScreen::Shown {
+            return Vec::new();
+        }
         self.first_screen = FirstScreen::Ready;
         if self.screen == Screen::Starting {
             self.show_first_screen()
@@ -2477,13 +2480,15 @@ impl Shell {
     }
 
     /// The console stays on: the first boot shows again, or home with the
-    /// game suspended if it was not stopped yet.
+    /// game suspended if it was not stopped yet. A press begun during the
+    /// shutdown does not act on it.
     fn shutdown_cancelled(&mut self) -> Vec<Effect> {
         if self.screen != Screen::ShuttingDown {
             return Vec::new();
         }
         self.release_due = false;
         self.scene_due_ms = None;
+        self.release_all();
         let mut effects = vec![Effect::TakeInhibitor];
         match self.first_screen {
             FirstScreen::Loading => self.screen = Screen::Starting,
