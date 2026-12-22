@@ -54,6 +54,10 @@ pub const COVERED: usize = 1;
 /// The colours of the two halves of its cover, twice as wide as high.
 pub const COVER_HALVES: [[u8; 3]; 2] = [[0xc0, 0x40, 0x40], [0x40, 0x40, 0xc0]];
 const COVER_SIZE: (u32, u32) = (2400, 1200);
+/// The game that is slow to open, by its place in [`TITLES`] and in the
+/// recent row: its content ends as the test core expects of one.
+pub const SLOW: usize = 2;
+const SLOW_SUFFIX: &str = "SLOW";
 
 /// Games played, at most: the others are ordered by the date they were
 /// added.
@@ -74,9 +78,10 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     for (index, title) in titles.iter().enumerate() {
         // What the test core accepts, and distinct contents: a game's id is
         // the hash of its file.
+        let suffix = if index == SLOW { SLOW_SUFFIX } else { "" };
         fs::write(
             drive.join(format!("{title}.gba")),
-            format!("HEARTH-TEST shell screens {index}"),
+            format!("HEARTH-TEST shell screens {index}{suffix}"),
         )?;
         if index == COVERED {
             write_cover(&drive.join(format!("{title}.png")))?;

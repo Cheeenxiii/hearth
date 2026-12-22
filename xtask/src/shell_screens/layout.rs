@@ -450,6 +450,30 @@ impl Home {
         failures
     }
 
+    /// Whether the tile `tile` is dimmed under the spinner of its launch,
+    /// `home` being the row before, scrolled as for its first tile.
+    pub fn shows_spinner(&self, frame: &Frame, home: &Frame, tile: usize) -> bool {
+        let (x, y) = (self.tile_left(tile, 0) + INSET, self.row_middle());
+        let brightness = |frame: &Frame| {
+            frame
+                .colour(x, y)
+                .map(|colour| colour.map(u32::from).iter().sum::<u32>())
+        };
+        brightness(frame) < brightness(home)
+    }
+
+    /// Whether a hint shows at the bottom right.
+    pub fn shows_hint(&self, frame: &Frame) -> bool {
+        let right = self.width - self.px(MARGIN_X);
+        let bottom = self.height - self.px(MARGIN_BOTTOM);
+        frame.draws_in(
+            right - self.px(LABEL_LINE),
+            bottom - self.px(LABEL_LINE),
+            right,
+            bottom,
+        )
+    }
+
     /// The top and bottom of the line of the titles over the tiles, whose
     /// bottom is `space3` above the focus ring.
     fn title_line(&self) -> (f64, f64) {
