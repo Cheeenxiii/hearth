@@ -484,11 +484,9 @@ impl Import {
                 Some(Step::SeveralDrives { focus }) => ImportAccept::Drive(focus),
                 _ => return None,
             },
-            ImportStep::Choose => match self.focused_game() {
-                Some(game) => ImportAccept::Toggle(game),
-                None if self.refusal().is_some() => return None,
-                None => ImportAccept::Start,
-            },
+            ImportStep::Choose => self
+                .focused_game()
+                .map_or(ImportAccept::Start, ImportAccept::Toggle),
             ImportStep::Copy if self.copying.as_ref().is_some_and(|copy| copy.stopping) => {
                 return None;
             }
@@ -923,6 +921,7 @@ impl Shell {
     pub(super) fn import_accepts(&self) -> Accepts {
         self.import
             .accepts()
+            .filter(|&accept| accept != ImportAccept::Start || self.import.refusal().is_none())
             .map_or(Accepts::Nothing, Accepts::Import)
     }
 }
