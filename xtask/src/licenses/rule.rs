@@ -1,8 +1,8 @@
-//! The licence rule of ADR 0022: what a core, and everything built into it,
-//! may be licensed under.
+//! The licence rule of ADR 0022: what a core, or a crate, and everything built
+//! into it, may be licensed under.
 
 use anyhow::{Result, bail};
-use spdx::{Expression, LicenseItem};
+use spdx::{Expression, LicenseItem, ParseMode};
 
 /// The SPDX identifiers a core's licence expression may rely on.
 const ALLOWED: [&str; 18] = [
@@ -26,6 +26,10 @@ const ALLOWED: [&str; 18] = [
     "BSD-1-Clause",
 ];
 
+/// The identifiers a crate may rely on besides: the licence of Unicode's data
+/// tables, which is permissive.
+const ALLOWED_IN_CRATES: [&str; 1] = ["Unicode-3.0"];
+
 /// Code its authors dedicated to the public domain without a licence text,
 /// such as the LZMA SDK.
 const PUBLIC_DOMAIN: &str = "public-domain";
@@ -35,12 +39,24 @@ const PUBLIC_DOMAIN: &str = "public-domain";
 /// `OR` operand. An exception (`WITH`) only widens what a licence permits, so
 /// it does not change the licence it is attached to.
 pub fn check(expression: &str) -> Result<()> {
-    let parsed = Expression::parse(expression)
+    check_against(expression, ParseMode::STRICT, &[])
+}
+
+/// [`check`] for the `license` key of a crate, which may use the older syntax of
+/// crates.io, such as `MIT/Apache-2.0`.
+pub fn check_crate(expression: &str) -> Result<()> {
+    check_against(expression, ParseMode::LAX, &ALLOWED_IN_CRATES)
+}
+
+fn check_against(expression: &str, mode: ParseMode, more: &[&str]) -> Result<()> {
+    let parsed = Expression::parse_mode(expression, mode)
         .map_err(|error| anyhow::anyhow!("invalid SPDX expression {expression:?}: {error}"))?;
     let mut refused = Vec::new();
     let allowed = parsed.evaluate(|requirement| {
         let allowed = match &requirement.license {
-            LicenseItem::Spdx { id, or_later } => !or_later && ALLOWED.contains(&id.name),
+            LicenseItem::Spdx { id, or_later } => {
+                !or_later && (ALLOWED.contains(&id.name) || more.contains(&id.name))
+            }
             LicenseItem::Other(reference) => {
                 reference.doc_ref.is_none() && reference.lic_ref == PUBLIC_DOMAIN
             }
@@ -113,6 +129,15 @@ mod tests {
     fn an_exception_keeps_the_licence_it_is_attached_to() {
         assert!(check("GPL-3.0-or-later WITH GCC-exception-3.1").is_ok());
         assert!(check("GPL-2.0-only WITH Classpath-exception-2.0").is_err());
+    }
+
+    #[test]
+    fn a_crate_may_use_the_older_syntax_and_the_licence_of_unicode() {
+        for expression in ["MIT/Apache-2.0", "GPL-3.0/MIT", "MIT AND Unicode-3.0"] {
+            assert!(check(expression).is_err(), "{expression}");
+            assert!(check_crate(expression).is_ok(), "{expression}");
+        }
+        assert!(check_crate("GPL-2.0-only").is_err());
     }
 
     #[test]

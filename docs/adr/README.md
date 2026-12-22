@@ -25,7 +25,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0019](0019-usr-image-and-state-partition.md) | The image carries /usr; state lives on a root partition created at first boot | accepted, amended, also by 0027 |
 | [0020](0020-offline-first-and-player-engines.md) | Offline first, online as a bonus; player engines in developer mode | accepted |
 | [0021](0021-game-visuals.md) | Game visuals: the package's cover, then an image beside the game, then the key-colour tile | accepted |
-| [0022](0022-libretro-cores.md) | One libretro core per system, built by Hearth from pinned sources | accepted, amended |
+| [0022](0022-libretro-cores.md) | One libretro core per system, built by Hearth from pinned sources | accepted, amended, also by 0039 |
 | [0023](0023-controllers-in-the-shell-protocol.md) | Controllers, player order and raw input in the shell protocol | accepted |
 | [0024](0024-original-screen.md) | "Original screen": the game host renders the screen each system was made for | accepted, amended |
 | [0025](0025-navigation-graph-tooling.md) | Navigation graph tooling: Python for the generator and the static checker | accepted |
@@ -42,3 +42,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted |
 | [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted |
 | [0038](0038-home-goes-home.md) | HOME goes home, holding it opens the quick menu over a game that goes on | accepted |
+| [0039](0039-licence-notices-from-the-build.md) | The build writes the licence notices of the image | accepted |
