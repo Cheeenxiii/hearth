@@ -47,6 +47,10 @@ const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
 /// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
+/// `libraryTile`, the least width of a tile of the library, and
+/// `libraryGapX`.
+const LIBRARY_TILE: f64 = 228.0;
+const LIBRARY_GAP_X: f64 = 32.0;
 /// Slots of the recent row: experience.md, "Home".
 pub const ROW_SLOTS: usize = 12;
 /// `space2`: the gaps between the controllers icon and the player dots, which
@@ -367,8 +371,8 @@ impl Home {
     }
 
     /// The titles over the tiles: one over the focused tile when `titled`,
-    /// with nothing between its line and the focus ring, and none over the
-    /// others.
+    /// with nothing right above its line, nor between it and the focus ring,
+    /// and none over the others.
     pub fn check_title(
         &self,
         frame: &Frame,
@@ -389,9 +393,11 @@ impl Home {
                     if drawn { "a" } else { "no" }
                 ));
             }
-            let gap_bottom = bottom + self.px(SPACE3) - INSET;
-            if frame.draws_in(left, bottom + INSET, right, gap_bottom) {
-                failures.push(format!("the gap under the title of tile {tile} is drawn"));
+            let gap = self.px(SPACE3) - INSET;
+            if frame.draws_in(left, top - gap, right, top - INSET)
+                || frame.draws_in(left, bottom + INSET, right, bottom + gap)
+            {
+                failures.push(format!("the title of tile {tile} is not on its line"));
             }
         }
         failures
@@ -402,15 +408,12 @@ impl Home {
     pub fn check_unfocused(&self, frame: &Frame, focus: usize, tiles: usize) -> Vec<String> {
         let left = self.tile_left(focus, self.first(focus, tiles));
         let y = self.row_middle();
-        let Some(background) = frame.colour(left - self.px(HOME_TILE_GAP) / 2.0, y) else {
+        let gap = left - self.px(HOME_TILE_GAP) / 2.0;
+        let Some(background) = frame.colour(gap, y) else {
             return vec![format!("no gap before tile {focus}")];
         };
         let mut failures = Vec::new();
-        let (ring_left, ring_right) = (
-            left - self.px(FOCUS_GAP + FOCUS_RING_WIDTH),
-            left - self.px(FOCUS_GAP),
-        );
-        if frame.differs_in(ring_left, y, ring_right, y + 1.0, background) {
+        if frame.differs_in(gap, y, left - self.px(FOCUS_GAP), y + 1.0, background) {
             failures.push(format!("tile {focus} has a focus ring under a layer"));
         }
         let (top, bottom) = self.title_line();
@@ -474,6 +477,44 @@ impl Home {
     pub fn shows_library(&self, frame: &Frame) -> bool {
         let top = self.px(MARGIN_TOP + STATUS_BAR_HEIGHT + SPACE6 + RADIUS_LARGE);
         frame.is_background(self.px(MARGIN_X + RADIUS_LARGE), top) == Some(false)
+    }
+
+    /// The columns of the library.
+    pub fn library_columns(&self) -> usize {
+        let room = self.width / self.unit - 2.0 * MARGIN_X + LIBRARY_GAP_X;
+        (room / (LIBRARY_TILE + LIBRARY_GAP_X)).floor().max(1.0) as usize
+    }
+
+    /// The left edge of the last tile of the library's first row, and the
+    /// middle of that row.
+    fn library_row_end(&self) -> (f64, f64) {
+        let gap = self.px(LIBRARY_GAP_X);
+        let columns = self.library_columns() as f64;
+        let right = self.width - self.px(MARGIN_X);
+        let tile = (right - self.px(MARGIN_X) - (columns - 1.0) * gap) / columns;
+        let top = self.px(MARGIN_TOP + STATUS_BAR_HEIGHT + SPACE6);
+        (right - tile, top + tile / 2.0)
+    }
+
+    /// Whether the last tile of the library's first row has the focus ring.
+    pub fn library_row_end_ringed(&self, frame: &Frame) -> bool {
+        let (left, y) = self.library_row_end();
+        self.ringed(frame, left, y) == Some(true)
+    }
+
+    /// The library under a layer that dims it evenly: the last tile of its
+    /// first row, focused before, has no focus ring.
+    pub fn check_library_unfocused(&self, frame: &Frame) -> Vec<String> {
+        let (left, y) = self.library_row_end();
+        let gap = left - self.px(LIBRARY_GAP_X) / 2.0;
+        match frame.colour(gap, y) {
+            Some(background)
+                if !frame.differs_in(gap, y, left - self.px(FOCUS_GAP), y + 1.0, background) =>
+            {
+                Vec::new()
+            }
+            _ => vec!["the library has a focus ring under a layer".to_owned()],
+        }
     }
 
     /// Whether the HOME menu shows: its panel's padding, right of its

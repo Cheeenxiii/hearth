@@ -326,13 +326,23 @@ impl Session<'_> {
                 &|frame| layout.shows_library(frame),
                 "the library grid",
             )?;
-            press(plumber, "ui_guide")?;
+            for _ in 1..layout.library_columns() {
+                press(plumber, "ui_right")?;
+            }
             capture(
+                "library-row-end",
+                STILL,
+                &|frame| layout.library_row_end_ringed(frame),
+                "focus at the end of the library's first row",
+            )?;
+            press(plumber, "ui_guide")?;
+            let menu = capture(
                 "menu",
                 STILL,
                 &|frame| layout.shows_menu(frame),
                 "the HOME menu",
             )?;
+            failures.extend(layout.check_library_unfocused(&menu));
         }
 
         contract.read(&notify, &shell_log)?;
