@@ -147,8 +147,7 @@ fn incomplete(text: &str) -> Result<Vec<String>> {
             .collect();
         if translation.has_attribute("type") || forms.contains(&"") {
             failures.push(format!("not translated: \"{source}\""));
-        } else if !markers(source).is_empty()
-            && !message.has_attribute("numerus")
+        } else if markers(source).iter().any(|marker| !marker.ends_with('n'))
             && child("extracomment").is_none()
         {
             failures.push(format!(
@@ -208,7 +207,10 @@ mod tests {
              </translation></message>\
              <message><source>Close %1?</source><extracomment>%1 is a game.</extracomment>\
              <translation>Fermer ?</translation></message>\
-             <message><source>%L1 h</source><translation>%L1 h</translation></message>",
+             <message><source>%L1 h</source><translation>%L1 h</translation></message>\
+             <message numerus=\"yes\"><source>%n of %1</source><translation>\
+             <numerusform>%n sur %1</numerusform><numerusform>%n sur %1</numerusform>\
+             </translation></message>",
         );
         assert_eq!(
             incomplete(&text)?,
@@ -218,6 +220,7 @@ mod tests {
                 "not translated: \"%n games\"",
                 "other values than in \"Close %1?\": [\"Fermer ?\"]",
                 "a `//:` comment must tell translators what the values are in \"%L1 h\"",
+                "a `//:` comment must tell translators what the values are in \"%n of %1\"",
             ]
         );
         Ok(())

@@ -11,8 +11,9 @@ The interface is written in English and must exist in other languages: French un
 - **Whole sentences, with values in them.** A string is never assembled from translated pieces, since the order of words changes between languages. Numbers that can pass a thousand are written `%L1` or `%Ln`, in the digits and grouping of the locale. Times and dates come from ICU's patterns for the locale.
 - **Translators read comments, not code.** A `//:` comment above a string says what it means where the English alone does not, and what each value is.
 - **Plural forms** go through `%n` (`qsTr("%Ln games", "", count)`), never through a comparison with 1: each language has its own number of forms. `hearth_en_GB.ts` holds the English forms and nothing else.
-- **The check.** `cargo xtask translations check`, in CI, extracts the strings with `lupdate` and fails when a file differs from the sources, when a string has no translation, when a translation does not show the same values (`%1`, `%n`), or when a string has values and no comment. A change to a string therefore carries its translations. The files have no line numbers, so that moving code does not change them.
+- **The check.** `cargo xtask translations check`, in CI, extracts the strings with `lupdate` and fails when a file differs from the sources, when a string has no translation, when a translation does not show the same values (`%1`, `%n`), or when a string has values other than the count of a plural and no comment. A change to a string therefore carries its translations. The files have no line numbers, so that moving code does not change them.
 - **The system locale decides, live.** The shell reads localed's `Locale` at startup and follows its changes. Setting the language means calling localed; the interface changes because the locale did, whoever changed it. On a change the shell replaces the translation and the default locale, which sets the formats of the time and the date, then has the QML engine evaluate every translated string again.
+- **Adding a language** starts from a copy of `hearth_en_GB.ts` under the name of its locale, which its `language` attribute gives too; `cargo xtask translations update` then brings in every string.
 - **One region per language**: English is `en_GB` and French `fr_FR`. A locale of another region gets the translation of its language and these formats. A locale without a translation gets English, as does a string without one.
 - **The image contains the glibc locales** of these languages, because localed refuses a locale that is not installed.
 
@@ -31,6 +32,7 @@ The interface is written in English and must exist in other languages: French un
 
 ## After the beta
 Each is added with the first languages that need it; nothing above rules it out.
+- **Digits of other scripts** in the minutes of a duration, which are padded to two digits in the shell.
 - **A translation service** such as Weblate, which writes the `.ts` files. A pull request then needs only the English text and its comments, and the check asks for complete files at a release.
 - **A pseudo-translation**, longer and accented, in the captures: it finds a layout too narrow for languages longer than French, and a string that was never marked.
 - **Fonts for Chinese, Japanese and Korean, and for Arabic**, which the image does not have ([design-system.md](../design/design-system.md#type)).

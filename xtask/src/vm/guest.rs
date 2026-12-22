@@ -252,9 +252,9 @@ ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 }
 
 /// User unit of the services scenario: does, as the shell will, what the player's session
-/// may do without a prompt, once the shell shows, and checks that a USB drive cannot be mounted writable. It
-/// waits for udisks2 to know the drive, which it learns after udev. systemd would expand
-/// `$`, so the shell's own are written `$$`.
+/// may do without a prompt, once the shell shows, and checks that a USB drive cannot be
+/// mounted writable. It waits for udisks2 to know the drive, which it learns after udev.
+/// systemd would expand `$`, so the shell's own are written `$$`.
 fn services_unit() -> String {
     let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");

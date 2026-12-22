@@ -101,11 +101,12 @@
     </message>
     <message>
         <source>Cross</source>
-        <extracomment>The names of two buttons of a PlayStation controller.</extracomment>
+        <extracomment>The button of a PlayStation controller with a cross on it.</extracomment>
         <translation>Croix</translation>
     </message>
     <message>
         <source>Circle</source>
+        <extracomment>The button of a PlayStation controller with a circle on it.</extracomment>
         <translation>Rond</translation>
     </message>
 </context>
@@ -156,7 +157,7 @@
     <message>
         <source>Played %1</source>
         <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
-        <translation>Joué %1</translation>
+        <translation>Temps de jeu&#xa0;: %1</translation>
     </message>
     <message>
         <source>Session %1</source>
@@ -259,14 +260,17 @@
     </message>
     <message>
         <source>Turn off</source>
+        <extracomment>What a button does to a setting that is on.</extracomment>
         <translation>Désactiver</translation>
     </message>
     <message>
         <source>Turn on</source>
+        <extracomment>What a button does to a setting that is off.</extracomment>
         <translation>Activer</translation>
     </message>
     <message>
         <source>Adjust</source>
+        <extracomment>What left and right do on a setting: they go through its choices.</extracomment>
         <translation>Changer</translation>
     </message>
     <message>
@@ -322,6 +326,7 @@
     </message>
     <message>
         <source>Sharp keeps every pixel crisp. Soft smooths the picture. Original screen shows each game as it looked on its console&apos;s own screen.</source>
+        <extracomment>The choices of the picture are named as in their own strings: Sharp, Soft and Original screen.</extracomment>
         <translation>«&#xa0;Nette&#xa0;» garde chaque pixel bien net. «&#xa0;Douce&#xa0;» lisse l’image. «&#xa0;Écran d’origine&#xa0;» montre chaque jeu tel qu’il apparaissait sur l’écran de sa console.</translation>
     </message>
     <message>
@@ -350,6 +355,7 @@
     </message>
     <message>
         <source>Screens</source>
+        <extracomment>The header of the settings of the console&apos;s and external displays.</extracomment>
         <translation>Écrans</translation>
     </message>
     <message>
@@ -358,6 +364,7 @@
     </message>
     <message>
         <source>Software</source>
+        <extracomment>The header of what concerns the system itself.</extracomment>
         <translation>Logiciel</translation>
     </message>
 </context>
@@ -481,6 +488,7 @@
     </message>
     <message>
         <source>Standard</source>
+        <extracomment>The usual size of the interface, below Large.</extracomment>
         <translation>Standard</translation>
     </message>
     <message>

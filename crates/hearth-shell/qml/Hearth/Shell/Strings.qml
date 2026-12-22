@@ -50,6 +50,7 @@ QtObject {
             //: The biggest size of the interface, above Large.
             return qsTr("Larger");
         default:
+            //: The usual size of the interface, below Large.
             return qsTr("Standard");
         }
     }

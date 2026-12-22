@@ -31,8 +31,11 @@ Row {
         const accept = button === HintBar.Accept;
         switch (buttonLabels) {
         case Shell.PlayStation:
-            //: The names of two buttons of a PlayStation controller.
-            return accept ? qsTr("Cross") : qsTr("Circle");
+            if (accept)
+                //: The button of a PlayStation controller with a cross on it.
+                return qsTr("Cross");
+            //: The button of a PlayStation controller with a circle on it.
+            return qsTr("Circle");
         case Shell.Nintendo:
             return accept ? "B" : "A";
         default:

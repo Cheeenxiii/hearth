@@ -13,8 +13,8 @@
 //! (`ARCHITECTURE.md`) and no warning of the QML engine.
 //!
 //! With 3 games, the language of the system then changes to French, which the
-//! shell follows at once, and the shell plays a game, so that the HOME menu and its
-//! dialogs show over a real game: `hearth-emu` with the test core of
+//! shell follows at once, and the shell plays a game, so that the HOME menu
+//! and its dialogs show over a real game: `hearth-emu` with the test core of
 //! its level 2 scenarios, in a game unit that `hearth-games` starts on the
 //! systemd user manager of the session bus, as in the image. The manager
 //! must be systemd 257 or later, for `PrivatePIDs=`, allow unprivileged user
