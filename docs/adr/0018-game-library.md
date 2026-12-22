@@ -41,7 +41,7 @@ Box art published by stores, libretro-thumbnails, ScreenScraper, IGDB and SteamG
 ## Consequences
 - A game's title and cover never depend on the network or on the file name when the catalog knows the file.
 - `hearth-games` gains `GameId::from_digest`, so the id is computed during the copy without a second read.
-- The image must install the four catalog files and record their licence (not done: the image is not merged).
+- The image installs the four catalog files and their licence (`image/mkosi.build.chroot`).
 - Creating packages needs a tool on a computer; a graphical one is out of scope before beta. The format is simple enough to write with any ZIP tool and a text editor.
 - [content.md](../design/content.md#import), [technical-needs.md](../design/technical-needs.md#library-and-packages) and [experience.md](../design/experience.md#home) point to this record for the title rule, the file types, the duplicate heuristic and the package format.
 
