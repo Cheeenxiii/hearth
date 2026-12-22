@@ -228,7 +228,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
         ("Display", 7),
         ("Controllers", 2),
         ("Language and region", 4),
-        ("System", 2),
+        ("System", 3),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
         check.home(
@@ -251,6 +251,10 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
         }
     }
     console.press(Action::Accept);
+    check.home(&mut console, "FactoryResetStage", "settings, factory reset");
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(&mut console, "ResetDialog", "confirming the factory reset");
+    console.presses(&[Action::Back, Action::Back, Action::Up, Action::Accept]);
     check.home(&mut console, "AboutPage", "settings, About");
     region(check, scale)
 }
@@ -393,7 +397,8 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
         scan,
         files: 123_456,
     });
-    check.home(&mut console, "ImportView", "import reading the drive");
+    // Nothing to focus there.
+    check.home(&mut console, "StageTemplate", "import reading the drive");
     console.import(scanned(None));
     check.home(
         &mut console,
@@ -644,6 +649,10 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         console.input(Input::RequestRefused(request));
         notice(&mut console, &format!("notice of a refused {request:?}"));
     }
+
+    let mut console = Console::new(3, scale)?;
+    console.input(Input::ResetRefused);
+    notice(&mut console, "notice of a refused factory reset");
 
     let mut console = Console::new(3, scale)?;
     console.connect_display();

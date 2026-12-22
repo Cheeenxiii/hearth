@@ -89,6 +89,10 @@ Item {
         return found.concat(...Array.from(item.children).map(child => shown(child, type)));
     }
 
+    function hasFocus(item) {
+        return item.visible && item.opacity > 0 && (item.focused === true || Array.from(item.children).some(hasFocus));
+    }
+
     // The texts that show under `item`, each with the frames around it, the
     // nearest first, and what a list leaves of it.
     function texts(item, frames, clip) {
@@ -141,8 +145,11 @@ Item {
     function check(view) {
         checked = view;
         const report = (text, what) => fault(`“${text.item.text}” ${what}`);
-        if (shown(view, shows).length === 0)
+        const named = shown(view, shows);
+        if (named.length === 0)
             fault(`${shows} does not show`);
+        if (named.some(item => item.showsFocus === true && !hasFocus(item)))
+            fault(`${shows} shows no focus`);
         const all = texts(view, [], {
             left: 0,
             top: 0,

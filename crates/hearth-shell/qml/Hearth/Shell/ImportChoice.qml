@@ -38,8 +38,11 @@ Item {
         toggles: true
         count: root.shell.importFound
 
+        // Read again when another scan replaces this one.
+        readonly property int scan: root.shell.importScan
+
         function entry(index: int): var {
-            return root.entry(root.shell.importScan, index);
+            return root.entry(scan, index);
         }
     }
 
