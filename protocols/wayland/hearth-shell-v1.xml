@@ -81,9 +81,9 @@
       when the output is disabled or disconnected, or when the GPU or its
       renderer is lost. The compositor draws nothing else.
 
-      The first home toplevel to map on an output that shows none fades in
-      over what the compositor shows there, its own image or a retained
-      frame, in the time of a foreground transition.
+      A home toplevel that maps on an output where none has faded in yet
+      fades in over what the compositor shows there, its own image or a
+      retained frame, in the time of a foreground transition.
     </description>
 
     <enum name="error">

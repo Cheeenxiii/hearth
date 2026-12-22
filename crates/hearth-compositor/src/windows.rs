@@ -208,17 +208,19 @@ impl Hearth {
         let Some((new, others)) = self.toplevels.split_last() else {
             return;
         };
-        let Some(output) = self.role(new).home_output() else {
+        let started = Instant::now();
+        let entries = self.entries(started);
+        let Some(output) = layout::shown_home(&entries, others.len()) else {
             return;
         };
-        let shows_home = others
-            .iter()
-            .any(|t| t.mapped && !t.is_fading_in() && self.role(t).home_output() == Some(output));
+        let before = &entries[..others.len()];
+        let shows_home = others.iter().enumerate().any(|(index, t)| {
+            !t.is_fading_in() && layout::shown_home(before, index) == Some(output)
+        });
         if shows_home {
             return;
         }
         let id = new.id;
-        let started = Instant::now();
         let timer =
             self.loop_handle
                 .insert_source(Timer::from_duration(TRANSITION), move |_, _, state| {
@@ -398,7 +400,7 @@ impl Hearth {
     }
 
     /// The layout entry of every toplevel at `now`, in mapping order.
-    fn entries(&self, now: Instant) -> Vec<Entry> {
+    pub fn entries(&self, now: Instant) -> Vec<Entry> {
         self.toplevels
             .iter()
             .map(|t| Entry {

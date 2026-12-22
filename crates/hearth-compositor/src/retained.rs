@@ -12,6 +12,7 @@
 //! holds its snapshot.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, WaylandSurfaceTexture, render_elements_from_surface_tree,
@@ -178,11 +179,13 @@ impl Hearth {
             return;
         }
         let outputs: Vec<Output> = self.layout_outputs().cloned().collect();
+        let entries = self.entries(Instant::now());
         let shown: Vec<Output> = self
             .toplevels
             .iter()
-            .filter(|t| t.mapped && !t.is_fading_in() && t.client_connected())
-            .filter_map(|t| outputs.get(self.role(t).home_output()?).cloned())
+            .enumerate()
+            .filter(|(_, t)| !t.is_fading_in() && t.client_connected())
+            .filter_map(|(index, _)| outputs.get(layout::shown_home(&entries, index)?).cloned())
             .collect();
         self.retained_frames.retain(|frame| {
             let replaced = shown.contains(&frame.output);

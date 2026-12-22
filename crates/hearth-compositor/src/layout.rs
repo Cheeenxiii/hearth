@@ -173,6 +173,13 @@ pub fn home_role(entries: &[Entry], output: usize) -> Role {
     }
 }
 
+/// The output whose home the mapped toplevel at `index` is, if any.
+pub fn shown_home(entries: &[Entry], index: usize) -> Option<usize> {
+    let entry = entries.get(index).filter(|entry| entry.mapped)?;
+    let output = entry.role.home_output()?;
+    (entry.role == home_role(entries, output)).then_some(output)
+}
+
 /// The layers of every output, bottom to top, the compositor's image
 /// excluded. Shell toplevels are shown only while `shell_bound`; retained
 /// frames always are.
@@ -358,6 +365,25 @@ mod tests {
 
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Logical> {
         Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    #[test]
+    fn a_stray_home_is_the_home_of_the_primary_output_only_without_its_own() {
+        let stray = entry(Role::StrayHome);
+        let own = entry(Role::Home { output: 0 });
+        let other = entry(Role::Home { output: 1 });
+        let entries = [stray.clone(), other.clone()];
+        assert_eq!(shown_home(&entries, 0), Some(0));
+        assert_eq!(shown_home(&entries, 1), Some(1));
+        let entries = [stray, own.clone(), other];
+        assert_eq!(shown_home(&entries, 0), None);
+        assert_eq!(shown_home(&entries, 1), Some(0));
+        let unmapped = Entry {
+            mapped: false,
+            ..own
+        };
+        assert_eq!(shown_home(&[unmapped], 0), None);
+        assert_eq!(shown_home(&[entry(Role::Overlay)], 0), None);
     }
 
     fn entry(role: Role) -> Entry {
