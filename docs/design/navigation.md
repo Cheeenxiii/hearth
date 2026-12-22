@@ -151,7 +151,7 @@ A system event applies to every node of its phases under one rule; no screen lis
 |---|---|---|---|
 | Power key, short press, sleep available | Shell | Nothing: it requests sleep ([Power requests](#system-events)) | — |
 | Sleep starts (`PrepareForSleep`), not during a write | Shell | Asleep, after the layers close as [Closing layers](#navigation-stack) states; over a game the HOME menu maps and the game pauses first ([Sleep and wake](lifecycle.md#sleep-and-wake)) | Wake |
-| Power off or restart starts (`PrepareForShutdown`) | Shell, first boot, installer | Shutting down ([Power off and restart](lifecycle.md#power-off-and-restart)) | Restart: boot |
+| Power off or restart starts (`PrepareForShutdown`) | Shell, first boot, installer | Shutting down ([Power off and restart](lifecycle.md#power-off-and-restart)) | Restart: boot. Given up by logind: Home |
 | The shell reaches its start limit (during play, deferred until HOME or the game's end) | Shell, first boot, installer | Failure ([lifecycle.md](lifecycle.md#unrecoverable-failure)) | Restart, Erase |
 | Power key, short press, sleep unavailable | Shell, first boot, installer | Power menu, without Sleep | B, a choice |
 | Power key, short press, a write in progress | Shell, installer | Notice "Wait until <operation> finishes" | Its duration |

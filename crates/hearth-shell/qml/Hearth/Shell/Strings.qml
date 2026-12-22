@@ -5,6 +5,8 @@ import Hearth.Shell
 
 // Interface strings built from state values.
 QtObject {
+    readonly property string muted: qsTr("Muted")
+
     function gameCount(count) {
         return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
     }
@@ -51,6 +53,10 @@ QtObject {
             return qsTr("%1 couldn't be closed").arg(name);
         case Shell.SleepFailed:
             return qsTr("The console couldn't go to sleep");
+        case Shell.RestartFailed:
+            return qsTr("The console couldn't restart");
+        case Shell.PowerOffFailed:
+            return qsTr("The console couldn't power off");
         case Shell.NowOnThisScreen:
             return qsTr("Now showing on this screen");
         case Shell.NowOnExternalScreen:

@@ -221,7 +221,9 @@ BOOT = [
            phase="shutdown", event="prepare-for-shutdown",
            back_reason="No effect once the sequence has started.",
            home_reason="No shell is on screen to draw the HOME menu.",
-           actions=[event("restart", START)]),
+           actions=[event("restart", START),
+                    event("shutdown-cancelled", ROOT, clears_stack=True,
+                          effect="logind gave up; a game not stopped yet is suspended")]),
 ]
 
 

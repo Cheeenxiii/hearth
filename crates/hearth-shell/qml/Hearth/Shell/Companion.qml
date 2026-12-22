@@ -222,4 +222,8 @@ Rectangle {
             }
         }
     }
+
+    ShutdownScene {
+        shell: root.shell
+    }
 }
