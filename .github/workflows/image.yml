@@ -23,7 +23,7 @@ on:
         default: 100
 
 concurrency:
-  group: image-${{ github.ref }}
+  group: image-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
