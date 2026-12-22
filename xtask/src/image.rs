@@ -165,6 +165,13 @@ mod tests {
         );
     }
 
+    /// The first boot copies `/etc` to the state partition, which no update reaches
+    /// (ADR 0019).
+    #[test]
+    fn the_image_configures_nothing_in_etc() {
+        assert!(!repo_root().join("image/mkosi.extra/etc").exists());
+    }
+
     #[test]
     fn dev_build_enables_dev_profile() {
         let args = args(None, Variant::Dev, None);

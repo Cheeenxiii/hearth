@@ -1,6 +1,6 @@
 # 0019: The image carries /usr; state lives on a root partition created at first boot
 
-Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md), amended by [0027](0027-verified-system-in-two-slots.md)
+Status: accepted (2026-12-21), amended (2026-12-22), amends [0001](0001-mkosi-on-pinned-arch.md), amended by [0027](0027-verified-system-in-two-slots.md)
 
 ## Context
 The amendment to 0001 kept a read-only root file system, a separate `/var` partition created by systemd-repart, and an `/etc` with no state. These three cannot hold together:
@@ -29,6 +29,9 @@ Use the layout systemd designs for image-based systems, as in [ParticleOS](https
 - The image disables presets (`disable *`) and lists every unit it needs as a static link, so that no enablement is frozen in `/etc` at first boot.
 - The root partition takes all free space. The `/usr` B slot that systemd-sysupdate writes (M2) must exist before it, so M2 adds it, with fixed `/usr` slot sizes, to the first-boot repart definitions before any image ships.
 - dm-verity (M2) protects `/usr` only. A unit or file placed in `/etc` from outside the running system overrides `/usr` and runs at the next boot; closing that requires the state partition to be encrypted and bound to the measured boot (`Encrypt=tpm2`), decided with M2.
+
+## Amended (2026-12-22)
+The image ships none of Hearth's files in `/etc`. Where a program reads no vendor directory, its configuration is in `/usr/lib/hearth`: a drop-in of the service names the file (UPower), or systemd-tmpfiles links to it from `/etc` at every boot, in place of what is there (udisks2).
 
 ## What would change it
 Distribution packages that only work with configuration in `/etc` that changes between releases would require merging `/etc` on update.
