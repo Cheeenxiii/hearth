@@ -1,0 +1,20 @@
+systems = ["ps1"]
+exec = [
+    "/usr/bin/hearth-emu",
+    "--core", "/usr/lib/libretro/swanstation_libretro.so",
+    "--system", "{system}",
+    "--save-dir", "{save_dir}",
+    "--picture", "{picture}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    # The software renderer, at the console's own resolution.
+    "--option", "swanstation_GPU_Renderer=Software",
+    # Hides the lines a television hid.
+    "--option", "swanstation_Display_CropMode=Overscan",
+    "{content}",
+]
+
+[saves.ps1]
+media = ["memory-card"]
+resume_points = false
