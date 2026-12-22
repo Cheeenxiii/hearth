@@ -1,0 +1,391 @@
+//! What the pictures of the VM's outputs must show.
+//!
+//! The measures are shares of the picture, not exact images: fonts, antialiasing and the
+//! clock vary between runs, and the test game's band changes colour at every frame.
+
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+
+use anyhow::{Context, Result, ensure};
+use png::{BitDepth, ColorType};
+
+use super::output::{Output, PanelOrientation, expected_primary, lit_by_shell};
+use super::scenario::{GAME_PICTURE, Scenario};
+
+/// Percentage of the pixels from which one colour makes a picture flat. The commonest
+/// colour takes some 70% of home without games, and 92% of the test game.
+const FLAT_SHARE: usize = 99;
+
+/// Percentage of the pixels in which two screens differ at least. Two pictures of the test
+/// game differ by its band, a tenth of the picture; the HOME menu changes over a third.
+const SCREEN_CHANGE_SHARE: usize = 20;
+
+/// Percentage of a sampled region that must be as expected, so that a notice over the game
+/// is accepted.
+const REGION_SHARE: usize = 90;
+
+/// Smallest difference of a channel that counts: a step of the 15-bit colours of the test
+/// game.
+const COLOUR_STEP: u8 = 8;
+
+const BLACK: Colour = [0; 3];
+
+/// Colour in which QEMU writes, on black, that an output is off. The message is one line.
+const PLACEHOLDER_TEXT: Colour = [0xaa; 3];
+const PLACEHOLDER_TEXT_SHARE: usize = 1;
+
+type Colour = [u8; 3];
+
+/// What an output must show.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Content {
+    /// Nothing: the output is off.
+    Off,
+    /// The compositor's background alone.
+    Background,
+    /// Anything drawn on it.
+    Screen,
+    /// The test game, upright.
+    Game,
+}
+
+impl Content {
+    /// What `output`, one of `outputs`, must show at the end of `scenario`, or in the
+    /// picture `name` taken during it.
+    pub fn expected(
+        scenario: Scenario,
+        outputs: &[Output],
+        output: &Output,
+        name: Option<&str>,
+    ) -> Self {
+        if scenario == Scenario::Games {
+            // The shell is masked, and the compositor by itself lights every output.
+            Self::Background
+        } else if !lit_by_shell(outputs, output) {
+            Self::Off
+        } else if scenario.plays()
+            && name.is_none_or(|name| name == GAME_PICTURE)
+            && expected_primary(outputs) == Some(output)
+        {
+            Self::Game
+        } else {
+            Self::Screen
+        }
+    }
+}
+
+/// A picture of an output, as its panel is mounted.
+#[derive(Debug)]
+pub struct Picture {
+    width: usize,
+    height: usize,
+    orientation: PanelOrientation,
+    pixels: Vec<Colour>,
+}
+
+impl Picture {
+    /// Reads QEMU's screen dump of `output`, which must have the size of its mode.
+    pub fn read(path: &Path, output: &Output) -> Result<Self> {
+        let file = File::open(path)?;
+        let mut reader = png::Decoder::new(BufReader::new(file)).read_info()?;
+        let mut data = vec![0; reader.output_buffer_size().context("it is too large")?];
+        let info = reader.next_frame(&mut data)?;
+        ensure!(
+            info.color_type == ColorType::Rgb && info.bit_depth == BitDepth::Eight,
+            "it is {:?} {:?}, expected 8-bit RGB",
+            info.color_type,
+            info.bit_depth
+        );
+        let mode = output.mode;
+        ensure!(
+            (info.width, info.height) == (mode.width, mode.height),
+            "it is {}x{}, expected {mode}",
+            info.width,
+            info.height
+        );
+        data.truncate(info.buffer_size());
+        Ok(Self {
+            width: info.width as usize,
+            height: info.height as usize,
+            orientation: output.panel_orientation.unwrap_or(PanelOrientation::Normal),
+            pixels: data.as_chunks().0.to_vec(),
+        })
+    }
+
+    /// Fails unless the picture shows `content`.
+    pub fn check(&self, content: Content) -> Result<()> {
+        let off = self.is_placeholder();
+        let (shown, problem) = match content {
+            Content::Off => (off, "the output is on, expected it off"),
+            _ if off => (false, "the output is off"),
+            Content::Background => (
+                self.flat_colour().is_some_and(|flat| differ(flat, BLACK)),
+                "it is not the compositor's background alone",
+            ),
+            Content::Screen => (self.flat_colour().is_none(), "it is a single colour"),
+            Content::Game => (self.shows_game(), "it does not show the test game upright"),
+        };
+        ensure!(shown, problem);
+        Ok(())
+    }
+
+    /// Whether `other`, a picture of the same output, shows another screen.
+    pub fn shows_other_screen(&self, other: &Self) -> bool {
+        let pairs = self.pixels.iter().zip(&other.pixels);
+        let changed = pairs.filter(|(a, b)| differ(**a, **b)).count();
+        changed * 100 >= self.pixels.len() * SCREEN_CHANGE_SHARE
+    }
+
+    /// Whether QEMU drew the picture itself because the guest shows nothing.
+    fn is_placeholder(&self) -> bool {
+        let text = self.count(PLACEHOLDER_TEXT);
+        text > 0
+            && text * 100 < self.pixels.len() * PLACEHOLDER_TEXT_SHARE
+            && text + self.count(BLACK) == self.pixels.len()
+    }
+
+    /// The colour of a flat picture.
+    fn flat_colour(&self) -> Option<Colour> {
+        // Majority vote: a colour that takes over half of the pixels is the one left.
+        let mut colour = BLACK;
+        let mut votes = 0_usize;
+        for &pixel in &self.pixels {
+            if votes == 0 {
+                colour = pixel;
+            }
+            if pixel == colour {
+                votes += 1;
+            } else {
+                votes -= 1;
+            }
+        }
+        (self.count(colour) * 100 >= self.pixels.len() * FLAT_SHARE).then_some(colour)
+    }
+
+    fn count(&self, colour: Colour) -> usize {
+        self.pixels.iter().filter(|&&pixel| pixel == colour).count()
+    }
+
+    /// Whether the picture shows the test game (`tests/roms/hearth-test`) upright: a
+    /// coloured band over the top tenth and black below, down to the squares of the held
+    /// buttons in the bottom fifth. The game fills the height of any screen wider than its
+    /// 3:2 picture, and at least the middle 80% of the width up to 16:9.
+    fn shows_game(&self) -> bool {
+        self.mostly([2, 8], |pixel| differ(pixel, BLACK))
+            && self.mostly([12, 80], |pixel| !differ(pixel, BLACK))
+    }
+
+    /// Whether `expected` holds in most of the middle of the picture between two heights,
+    /// in percent from the top once upright.
+    fn mostly(&self, rows: [usize; 2], expected: impl Fn(Colour) -> bool) -> bool {
+        let (width, height) = self.upright_size();
+        let [top, bottom] = rows.map(|percent| height * percent / 100);
+        let columns = width / 10..width * 9 / 10;
+        let matching = (top..bottom)
+            .flat_map(|y| columns.clone().map(move |x| (x, y)))
+            .filter(|&(x, y)| expected(self.upright(x, y)))
+            .count();
+        matching * 100 >= (bottom - top) * columns.len() * REGION_SHARE
+    }
+
+    fn upright_size(&self) -> (usize, usize) {
+        if self.orientation.is_sideways() {
+            (self.height, self.width)
+        } else {
+            (self.width, self.height)
+        }
+    }
+
+    /// The pixel that the player sees at `(x, y)`.
+    fn upright(&self, x: usize, y: usize) -> Colour {
+        let (right, bottom) = (self.width - 1, self.height - 1);
+        let (x, y) = match self.orientation {
+            PanelOrientation::Normal => (x, y),
+            PanelOrientation::UpsideDown => (right - x, bottom - y),
+            PanelOrientation::LeftSideUp => (y, bottom - x),
+            PanelOrientation::RightSideUp => (right - y, x),
+        };
+        self.pixels[y * self.width + x]
+    }
+}
+
+fn differ(a: Colour, b: Colour) -> bool {
+    a.iter().zip(b).any(|(&a, b)| a.abs_diff(b) >= COLOUR_STEP)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vm::output::parse;
+
+    const HOME: Colour = [0x10, 0x11, 0x13];
+    const PANEL: Colour = [0x18, 0x19, 0x1c];
+    const BAND: Colour = [0xde, 0x18, 0x00];
+
+    /// A 160x100 screen with `areas`, each `[left, top, right, bottom]`, drawn on `ground`
+    /// and dumped from a panel mounted as `orientation`.
+    fn picture(
+        orientation: PanelOrientation,
+        ground: Colour,
+        areas: &[([usize; 4], Colour)],
+    ) -> Picture {
+        let (width, height) = if orientation.is_sideways() {
+            (100, 160)
+        } else {
+            (160, 100)
+        };
+        let mut pixels = vec![ground; width * height];
+        for &([left, top, right, bottom], colour) in areas {
+            for (x, y) in (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y))) {
+                let (px, py) = match orientation {
+                    PanelOrientation::Normal => (x, y),
+                    PanelOrientation::UpsideDown => (159 - x, 99 - y),
+                    PanelOrientation::LeftSideUp => (y, 159 - x),
+                    PanelOrientation::RightSideUp => (99 - y, x),
+                };
+                pixels[py * width + px] = colour;
+            }
+        }
+        Picture {
+            width,
+            height,
+            orientation,
+            pixels,
+        }
+    }
+
+    fn upright(ground: Colour, areas: &[([usize; 4], Colour)]) -> Picture {
+        picture(PanelOrientation::Normal, ground, areas)
+    }
+
+    fn game(band: Colour) -> Picture {
+        upright(BLACK, &[([5, 0, 155, 10], band)])
+    }
+
+    fn home() -> Picture {
+        upright(HOME, &[([6, 36, 160, 70], PANEL)])
+    }
+
+    fn home_menu() -> Picture {
+        upright(
+            BLACK,
+            &[([5, 0, 155, 10], [0x1e, 0x0d, 0]), ([0, 0, 59, 100], PANEL)],
+        )
+    }
+
+    fn placeholder() -> Picture {
+        upright(BLACK, &[([70, 50, 90, 51], PLACEHOLDER_TEXT)])
+    }
+
+    /// The contents that `picture` is accepted as.
+    fn accepted(picture: &Picture) -> Vec<Content> {
+        [
+            Content::Off,
+            Content::Background,
+            Content::Screen,
+            Content::Game,
+        ]
+        .into_iter()
+        .filter(|&content| picture.check(content).is_ok())
+        .collect()
+    }
+
+    #[test]
+    fn tells_what_a_picture_shows() {
+        assert_eq!(accepted(&placeholder()), [Content::Off]);
+        assert_eq!(accepted(&upright(BLACK, &[])), []);
+        assert_eq!(
+            accepted(&upright([0x14, 0x11, 0x0f], &[])),
+            [Content::Background]
+        );
+        assert_eq!(accepted(&home()), [Content::Screen]);
+        assert_eq!(accepted(&home_menu()), [Content::Screen]);
+        assert_eq!(accepted(&game(BAND)), [Content::Screen, Content::Game]);
+        // The band can take the colour of QEMU's text.
+        assert_eq!(
+            accepted(&game(PLACEHOLDER_TEXT)),
+            [Content::Screen, Content::Game]
+        );
+    }
+
+    #[test]
+    fn the_game_must_be_upright() {
+        let orientations = [
+            PanelOrientation::Normal,
+            PanelOrientation::UpsideDown,
+            PanelOrientation::LeftSideUp,
+            PanelOrientation::RightSideUp,
+        ];
+        for drawn in orientations {
+            for mounted in orientations {
+                if drawn.is_sideways() != mounted.is_sideways() {
+                    continue;
+                }
+                let picture = Picture {
+                    orientation: mounted,
+                    ..picture(drawn, BLACK, &[([5, 0, 155, 10], BAND)])
+                };
+                assert_eq!(
+                    picture.check(Content::Game).is_ok(),
+                    drawn == mounted,
+                    "drawn for {drawn:?}, mounted {mounted:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn screens_differ_and_pictures_of_one_screen_do_not() {
+        let screens = [game(BAND), home_menu(), home()];
+        for (index, screen) in screens.iter().enumerate() {
+            for (other_index, other) in screens.iter().enumerate() {
+                assert_eq!(screen.shows_other_screen(other), index != other_index);
+            }
+        }
+        assert!(!game(BAND).shows_other_screen(&game([0x52, 0xca, 0x21])));
+    }
+
+    #[test]
+    fn each_output_has_its_content() {
+        let mut panel = parse("Virtual-1=800x1280:right_side_up");
+        panel.built_in = true;
+        let tv = parse("Virtual-2=1920x1080");
+        let docked = [panel, tv];
+        let contents = |scenario, outputs: &[Output], name| -> Vec<Content> {
+            outputs
+                .iter()
+                .map(|output| Content::expected(scenario, outputs, output, name))
+                .collect()
+        };
+        assert_eq!(
+            contents(Scenario::Boot, &docked, None),
+            [Content::Off, Content::Screen]
+        );
+        assert_eq!(
+            contents(Scenario::Boot, &docked[..1], None),
+            [Content::Screen]
+        );
+        assert_eq!(
+            contents(Scenario::Play, &docked, None),
+            [Content::Off, Content::Game]
+        );
+        assert_eq!(
+            contents(Scenario::RoundTrips, &docked[..1], Some(GAME_PICTURE)),
+            [Content::Game]
+        );
+        assert_eq!(
+            contents(Scenario::RoundTrips, &docked[..1], Some("home")),
+            [Content::Screen]
+        );
+        assert_eq!(
+            contents(Scenario::Games, &docked, None),
+            [Content::Background, Content::Background]
+        );
+        let monitors = [parse("Virtual-1=1280x720"), parse("Virtual-2=1280x720")];
+        assert_eq!(
+            contents(Scenario::Play, &monitors, None),
+            [Content::Game, Content::Screen]
+        );
+    }
+}

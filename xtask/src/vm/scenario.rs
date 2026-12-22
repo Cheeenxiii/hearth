@@ -6,6 +6,7 @@
 //! its replacement.
 
 use std::ffi::OsStr;
+use std::fmt;
 use std::path::Path;
 
 use clap::ValueEnum;
@@ -119,6 +120,14 @@ const POWER_KEY_LONG_PRESS_MESSAGE_ID: &str = "3e0117101eb243c1b9a50db3494ab10b"
 /// Trips from the game to home and back in the round trips scenario.
 pub const ROUND_TRIPS: u32 = 50;
 
+/// Names of the pictures the virtual gamepad asks for in the round trips scenario: the game
+/// first, then the HOME menu over it, then home.
+pub const GAME_PICTURE: &str = "game";
+const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "home-menu", "home"];
+/// Names of pictures it asks for in the import scenario: the games to choose from, then home.
+/// The picture of what became of them differs from the first by a few words only.
+const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
+
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
 const CONTROLLER_CONNECTED: &str = "controller connected";
@@ -145,7 +154,7 @@ pub const GAMES_CHECK_UNIT: &str = "hearth-vm-games.service";
 pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Scenario {
     /// Every output shows a first frame at the expected size and the shell is ready.
     Boot,
@@ -215,38 +224,29 @@ pub enum Scenario {
     Import,
 }
 
-impl Scenario {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Boot => "boot",
-            Self::Crash => "crash",
-            Self::EarlyCrash => "early-crash",
-            Self::Hang => "hang",
-            Self::InitrdFailure => "initrd-failure",
-            Self::SystemFailure => "system-failure",
-            Self::Rescue => "rescue",
-            Self::DamagedSystem => "damaged-system",
-            Self::Update => "update",
-            Self::Rollback => "rollback",
-            Self::PowerCuts => "power-cuts",
-            Self::Install => "install",
-            Self::FactoryReset => "factory-reset",
-            Self::Controller => "controller",
-            Self::Services => "services",
-            Self::Games => "games",
-            Self::Play => "play",
-            Self::RoundTrips => "round-trips",
-            Self::ShellKilled => "shell-killed",
-            Self::Import => "import",
-        }
+impl fmt::Display for Scenario {
+    /// Writes the name it has in the evidence, which is also the one the command line takes.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(f)
     }
+}
 
+impl Scenario {
     /// Whether the scenario plays a game until the console powers off.
     pub fn plays(self) -> bool {
         matches!(
             self,
             Self::Play | Self::RoundTrips | Self::ShellKilled | Self::Import
         )
+    }
+
+    /// Names of the pictures taken during the scenario that show each another screen.
+    pub fn pictures(self) -> &'static [&'static str] {
+        match self {
+            Self::RoundTrips => &ROUND_TRIP_PICTURES,
+            Self::Import => &IMPORT_PICTURES,
+            _ => &[],
+        }
     }
 
     /// Whether the scenario starts an update, and then restarts the guest.
@@ -1417,6 +1417,7 @@ mod tests {
     use super::*;
     use crate::vm::journal::entry;
     use crate::vm::output::parse;
+    use clap::builder::PossibleValue;
 
     const P1: &str = "812";
     const P2: &str = "990";
@@ -1943,6 +1944,18 @@ mod tests {
             crash(&[shell_restarted(), shell_restarted()]),
             Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
         ));
+    }
+
+    #[test]
+    fn scenarios_have_one_name() {
+        for scenario in Scenario::value_variants() {
+            let option = scenario.to_possible_value();
+            assert_eq!(
+                option.as_ref().map(PossibleValue::get_name),
+                Some(scenario.to_string().as_str())
+            );
+        }
+        assert_eq!(Scenario::EarlyCrash.to_string(), "early-crash");
     }
 
     #[test]
