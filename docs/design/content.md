@@ -183,7 +183,7 @@ The three "Game picture" settings are global; the picture itself is described in
 | Audio output † | One value per output: "Speakers", "Headphones", "TV", "USB headphones", or the device name | the output in use | "Sound plays through this output. Headphones are chosen when plugged in." (shown with two outputs or more) | M3 | WirePlumber |
 | Interface sounds | Toggle | On | "Sounds when you move and choose in menus. Games are not affected." | M1 | shell |
 | Pair headphones `caret-right` † | Page, [feedback.md](feedback.md#bluetooth-pairing): pairing for audio devices | — | "Put the headphones in pairing mode." (hidden without a Bluetooth adapter) | M7 | BlueZ |
-| *Headphones* (section) † | One row per paired audio device: its name, `caret-right`; opens [its page](#headphones-page) | — | shown when any is paired | M7 | BlueZ |
+| *Headphones* (section) † | One row per paired audio device: leading icon `headphones`, its name, `caret-right`; opens [its page](#headphones-page) | — | shown when any is paired | M7 | BlueZ |
 
 ### Controllers
 
@@ -254,7 +254,7 @@ Pages of Settings > Controllers. T3. M1.
 Opened from a controller row. Heading "Controller <n>", in heading type. Rows, focus on the first:
 
 - "Test buttons" `caret-right`: opens the [controller test](#controller-test).
-- "Forget this device" (icon `trash`; shown for a paired Bluetooth controller): opens [Forget a device](#forget-a-device).
+- "Forget this device" (shown for a paired Bluetooth controller): opens [Forget a device](#forget-a-device).
 
 B returns to the controller row. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice; while the game is [closing](navigation.md#end-of-a-game), the line is "<title> is closing". M7 for "Forget this device".
 
@@ -276,7 +276,7 @@ Description: "Press buttons and move the sticks: each value changes when the con
 
 ### Headphones page
 
-Opened from a paired headphones row in Settings > Sound. Heading: the device's name. One row, focused: "Forget this device" (icon `trash`), which opens [Forget a device](#forget-a-device). B returns to the row. M7.
+Opened from a paired headphones row in Settings > Sound. Heading: the device's name. One row, focused: "Forget this device", which opens [Forget a device](#forget-a-device). B returns to the row. M7.
 
 ### Forget a device
 
@@ -384,7 +384,7 @@ The strongest access point of a network tells how it is joined. If it takes only
 Opened from a known network's row. T3. Heading: the network's name. Rows, focus on the first:
 
 - "Connect", which opens [Joining a network](#joining-a-network); or, while connected to it, "Disconnect", which closes the page: the row reads "Known", and the console does not join this network by itself until the player connects to it again. Another known network in range may then be joined. Description of Disconnect: "The console stays off this network until you connect again."
-- "Forget this network" (icon `trash`), which opens the dialog below.
+- "Forget this network", which opens the dialog below.
 
 When the connection starts or ends while the page shows, the first row changes in place and keeps the focus it had. B returns to the network's row.
 

@@ -181,7 +181,7 @@ Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboar
 |---|---|
 | Status bar | Controllers (T4, [templates.md](templates.md#frame)) |
 | Left | Title "Pair a controller" or "Pair headphones". Body: "Hold the controller's pairing button until its light flashes quickly." or "Put the headphones in pairing mode." |
-| Right | Section "Controllers found" or "Headphones found"; one row per device, label the device's `Alias`, value its state; under the rows a spinner and "Searching…" in `textTertiary` |
+| Right | Section "Controllers found" or "Headphones found"; one row per device, led by the icon of its type (`game-controller`, `keyboard` or `headphones`), label the device's `Alias`, value its state; under the rows a spinner and "Searching…" in `textTertiary` |
 | Hints | B "Back", A "Choose"; a row that is connecting is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Connecting…", and A on it shows that notice |
 
 Behaviour, in the pairing page; the [no-controller state](#pairing-without-a-controller) follows it except where it says otherwise:

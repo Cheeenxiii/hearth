@@ -176,7 +176,8 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 |---|---|
 | Library; Settings > Games | `squares-four` |
 | Import | `download-simple` |
-| Controllers (status bar on T4, Home's bottom left, Settings section) | `game-controller` |
+| Controllers (status bar on T4, Home's bottom left, Settings section, pairing row) | `game-controller` |
+| Keyboard, in a pairing row | `keyboard` |
 | Wi-Fi connected (status area) | `wifi-high` |
 | Settings > Network | `network` |
 | Signal of a network, from none to strong | `wifi-none`, `wifi-low`, `wifi-medium`, `wifi-high` |
