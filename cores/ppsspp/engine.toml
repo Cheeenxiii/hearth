@@ -1,0 +1,29 @@
+systems = ["psp"]
+exec = [
+    "/usr/bin/hearth-emu",
+    "--core", "/usr/lib/libretro/ppsspp_libretro.so",
+    "--system", "{system}",
+    "--save-dir", "{save_dir}",
+    "--picture", "{picture}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    "--option", "ppsspp_backend=opengl",
+    "--option", "ppsspp_internal_resolution=1440x816",
+    "--option", "ppsspp_cropto16x9=disabled",
+    # Needed by the renderer without a depth buffer in the host's framebuffer.
+    "--option", "ppsspp_skip_buffer_effects=disabled",
+    # A change of the frame rate would restart the host's pacing in every game
+    # that alternates between 30 and 60 frames per second.
+    "--option", "ppsspp_detect_vsync_swap_interval=disabled",
+    "--option", "ppsspp_cheats=disabled",
+    "--option", "ppsspp_texture_replacement=disabled",
+    "--option", "ppsspp_enable_wlan=disabled",
+    "--option", "ppsspp_enable_builtin_pro_ad_hoc_server=disabled",
+    "--option", "ppsspp_enable_upnp=disabled",
+    "{content}",
+]
+
+[saves.psp]
+media = ["system-storage"]
+resume_points = false

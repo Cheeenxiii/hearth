@@ -1,0 +1,164 @@
+Build without the keys of the console
+
+BUILTIN_CONSOLE_KEYS=OFF leaves out the keys of the console's cryptography:
+those of its security engine (libkirk), of its modules (PrxDecrypter), of its
+saves (sceChnnlsv) and of its copy protection (amctrl). A module that is
+encrypted is refused, except one the emulator replaces. A save is encrypted with
+an empty key, so this build reads its own saves and no console's.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 910f32214..95f7b3fed 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -200,2 +200,3 @@
+ option(USE_FFMPEG "Build with FFMPEG support" ON)
++option(BUILTIN_CONSOLE_KEYS "Build in the keys of the console" ON)
+ option(USE_DISCORD "Build with Discord support" ON)
+@@ -2643,2 +2644,7 @@
+ 
++if(BUILTIN_CONSOLE_KEYS)
++	target_compile_definitions(kirk PRIVATE BUILTIN_CONSOLE_KEYS)
++	target_compile_definitions(${CoreLibName} PRIVATE BUILTIN_CONSOLE_KEYS)
++endif()
++
+ target_compile_features(${CoreLibName} PUBLIC cxx_std_17)
+diff --git a/Core/ELF/PrxDecrypter.cpp b/Core/ELF/PrxDecrypter.cpp
+index edccbb259..dc2cd5deb 100644
+--- a/Core/ELF/PrxDecrypter.cpp
++++ b/Core/ELF/PrxDecrypter.cpp
+@@ -16,2 +16,4 @@
+ 
++#ifdef BUILTIN_CONSOLE_KEYS
++
+ // Thank you PSARDUMPER & JPCSP keys
+@@ -1047 +1049,14 @@
+ }
++
++#else
++
++// This build has no key. The caller finds a module that was never encrypted
++// after its header in the copy.
++int pspDecryptPRX(const u8 *inbuf, u8 *outbuf, u32 size, const u8 *)
++{
++	if (inbuf != outbuf)
++		memcpy(outbuf, inbuf, size);
++	return -1;
++}
++
++#endif
+diff --git a/Core/HLE/sceChnnlsv.cpp b/Core/HLE/sceChnnlsv.cpp
+index 89530b5ff..5277e1e89 100644
+--- a/Core/HLE/sceChnnlsv.cpp
++++ b/Core/HLE/sceChnnlsv.cpp
+@@ -31,2 +31,3 @@
+ static u8 dataBuf[2048+20];
++#ifdef BUILTIN_CONSOLE_KEYS
+ static u8 *dataBuf2 = dataBuf + 20;
+@@ -41,2 +42,14 @@
+ 
++#else
++static u8 *dataBuf2 = dataBuf + 20;
++
++static const u8 hash198C[16] = {};
++static const u8 hash19BC[16] = {};
++
++static const u8 key19CC[16] = {};
++static const u8 key19DC[16] = {};
++static const u8 key199C[16] = {};
++static const u8 key19AC[16] = {};
++#endif
++
+ static void *memxor(void * dest, const void * src, size_t n)
+diff --git a/Core/HLE/sceKernelModule.cpp b/Core/HLE/sceKernelModule.cpp
+index b6423ee39..852986d25 100644
+--- a/Core/HLE/sceKernelModule.cpp
++++ b/Core/HLE/sceKernelModule.cpp
+@@ -1098,2 +1098,8 @@
+ 
++#ifndef BUILTIN_CONSOLE_KEYS
++		// The emulator replaces this module and needs its header only.
++		if (fakeLoadedModule && decryptedSize < 0)
++			decryptedSize = 0;
++#endif
++
+ 		// Don't accept ELFs over 24MB - nor ones with negative size, of course.
+@@ -1107,3 +1113,3 @@
+ 		// decompress if required.
+-		if (isGzip) {
++		if (isGzip && decryptedSize > 0) {
+ 			_dbg_assert_(Read32(ptr + 0x150) != ELF_MAGIC);
+diff --git a/ext/libkirk/amctrl.c b/ext/libkirk/amctrl.c
+index 688f7fe1b..9d95ae4ea 100644
+--- a/ext/libkirk/amctrl.c
++++ b/ext/libkirk/amctrl.c
+@@ -23,2 +23,3 @@
+ /*************************************************************/
++#ifdef BUILTIN_CONSOLE_KEYS
+ 
+@@ -28,2 +29,8 @@
+ 
++#else
++static const u8 loc_1CD4[16] = {0};
++static const u8 loc_1CE4[16] = {0};
++static const u8 loc_1CF4[16] = {0};
++#endif
++
+ /*************************************************************/
+@@ -544,2 +551,3 @@
+ 
++#ifdef BUILTIN_CONSOLE_KEYS
+ // AES128 encrypt key
+@@ -555,2 +563,7 @@
+ 
++#else
++static const u8 key_357C[0x30] = {0};
++static const u8 key_363C[16] = {0};
++#endif
++
+ int sceNpDrmGetFixedKey(KirkState *kirk, u8 *key, char *npstr, int type)
+@@ -596,2 +609,3 @@
+ 
++#ifdef BUILTIN_CONSOLE_KEYS
+ 
+@@ -600,2 +614,7 @@
+ 
++#else
++static const u8 dnas_key1A90[16] = {0};
++static const u8 dnas_key1AA0[16] = {0};
++#endif
++
+ PGD_DESC *pgd_open(KirkState *kirk, u8 *pgd_buf, int pgd_flag, u8 *pgd_vkey)
+diff --git a/ext/libkirk/kirk_engine.c b/ext/libkirk/kirk_engine.c
+index 59e2aff2b..5997c84b5 100644
+--- a/ext/libkirk/kirk_engine.c
++++ b/ext/libkirk/kirk_engine.c
+@@ -34,2 +34,3 @@
+ 
++#ifdef BUILTIN_CONSOLE_KEYS
+ /* ------------------------- KEY VAULT ------------------------- */
+@@ -193,2 +194,25 @@
+ /* ------------------------- KEY VAULT END ------------------------- */
++#else
++
++/* No key: what a game encrypts can be decrypted by this build alone. The moduli are not
++   zero, which the arithmetic of the curves needs. */
++#define ZEROS {0}
++#define ONES {[0 ... 19] = 0xFF}
++static const unsigned char keyvault[0x80][0x10] = {ZEROS};
++static const u8 kirk1_key[0x10] = ZEROS;
++static const u8 kirk16_key[0x10] = ZEROS;
++static const u8 ec_p[20] = ONES;
++static const u8 ec_a[20] = ZEROS;
++static const u8 ec_b2[20] = ZEROS;
++static const u8 ec_N2[21] = ONES;
++static const u8 Gx2[20] = ZEROS;
++static const u8 Gy2[20] = ZEROS;
++static const u8 ec_b1[20] = ZEROS;
++static const u8 ec_N1[21] = ONES;
++static const u8 Gx1[20] = ZEROS;
++static const u8 Gy1[20] = ZEROS;
++static const u8 Px1[20] = ZEROS;
++static const u8 Py1[20] = ZEROS;
++
++#endif
+ 

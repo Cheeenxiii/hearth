@@ -26,3 +26,10 @@ path = ["cores/mesen/patches/**", "cores/mesen-s/patches/**"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2014-2019 M. Bibaud", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Changes to PPSSPP and to the GPL-3.0 parts it includes.
+[[annotations]]
+path = ["cores/ppsspp/patches/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2012 PPSSPP Project", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-3.0-or-later"

@@ -1,0 +1,89 @@
+systems = ["psp"]
+source = "https://github.com/hrydgard/ppsspp"
+commit = "fa50bb1976065c4f8b1b47af227d367fe9771555"
+submodules = true
+# PPSSPP is GPL-2.0-or-later. The build includes the security engine (libkirk)
+# and aemu_postoffice (GPL-3.0-or-later), the arithmetic of the former
+# (GPL-2.0-only or GPL-3.0-only, here the latter), xBRZ (GPL-3.0-only),
+# FFmpeg and at3_standalone (LGPL-2.1-or-later), cpu_features and Basis
+# Universal (Apache-2.0), SPIRV-Cross (Apache-2.0 or MIT), glslang
+# (BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0, and a parser under
+# GPL-3.0-or-later with Bison's exception), snappy, libzip, libchdr, Zstandard
+# and SFMT (BSD-3-Clause), udis86 and xxHash (BSD-2-Clause), armips, Lua, sol,
+# rcheevos, RapidJSON, pugixml, gason, CityHash, the Vulkan memory allocator,
+# libretro-common and the RISC-V and LoongArch disassemblers (MIT), zlib
+# (Zlib), libpng (Libpng), minimp3 (CC0-1.0), and the LZMA SDK, AES, SHA-1 and
+# jpge (public domain).
+#
+# The FFmpeg libraries in the source are binaries: the build removes them and
+# makes its own from the same submodule, with the decoders of the console's
+# films and sounds alone, and none of FFmpeg's GPL or non-free parts.
+#
+# USING_GLES2 is the OpenGL ES renderer; the second patch has it ask for
+# version 3, the client API of the host's own contexts. The first patch and
+# BUILTIN_CONSOLE_KEYS=OFF leave out the console's keys, so the core runs
+# decrypted games only.
+license = "GPL-2.0-or-later AND GPL-3.0-or-later AND GPL-3.0-only AND LGPL-2.1-or-later AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Zlib AND Libpng AND CC0-1.0 AND LicenseRef-public-domain"
+build = [
+    ["rm", "-rf", "ffmpeg/linux"],
+    [
+        "cmake", "-E", "chdir", "ffmpeg", "./configure",
+        "--prefix=linux/x86_64", "--arch=x86_64",
+        "--extra-cflags=-D__STDC_CONSTANT_MACROS",
+        "--enable-static", "--disable-shared", "--enable-pic", "--disable-yasm",
+        "--disable-everything", "--disable-programs", "--disable-doc",
+        "--disable-avdevice", "--disable-avfilter", "--disable-postproc", "--disable-network",
+        "--disable-zlib", "--disable-bzlib", "--disable-lzma", "--disable-iconv",
+        "--disable-libxcb", "--disable-xlib", "--disable-sdl",
+        "--disable-vaapi", "--disable-vdpau",
+        "--enable-decoder=h264", "--enable-decoder=aac",
+        "--enable-decoder=atrac3", "--enable-decoder=atrac3p",
+        "--enable-demuxer=mpegps", "--enable-parser=h264", "--enable-parser=aac",
+    ],
+    ["make", "-C", "ffmpeg", "-j{jobs}", "install"],
+    [
+        "cmake", "-S", ".", "-B", "build",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DLIBRETRO=ON",
+        "-DBUILTIN_CONSOLE_KEYS=OFF",
+        "-DUSING_GLES2=ON",
+        "-DUSE_MINIUPNPC=OFF", "-DUSE_DISCORD=OFF",
+        "-DUSE_WAYLAND_WSI=OFF", "-DUSING_X11_VULKAN=OFF",
+        "-DUSE_SYSTEM_LIBPNG=OFF", "-DUSE_CCACHE=OFF",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_X11=ON",
+        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-undefined",
+    ],
+    ["cmake", "--build", "build", "--target", "ppsspp_libretro", "--parallel", "{jobs}"],
+    ["strip", "--strip-unneeded", "build/lib/ppsspp_libretro.so"],
+]
+output = "build/lib/ppsspp_libretro.so"
+license_files = [
+    "LICENSE.TXT",
+    "ext/aemu_postoffice/gpl-3.0.txt",
+    "ext/armips/LICENSE.txt",
+    "ext/cityhash/COPYING",
+    "ext/cpu_features/LICENSE",
+    "ext/gason/LICENSE",
+    "ext/glslang/LICENSE.txt",
+    "ext/libchdr/LICENSE.txt",
+    "ext/rapidjson/license.txt",
+    "ext/rcheevos/LICENSE",
+    "ext/snappy/COPYING",
+    "ext/SPIRV-Cross/LICENSE",
+    "ext/udis86/LICENSE",
+    "ext/zlib/LICENSE",
+    "ext/zstd/LICENSE",
+    "ffmpeg/COPYING.LGPLv2.1",
+]
+# The notices of the first five name version 2.0 of the GPL without "or later",
+# which the project's README and its other files state. The disassembler has
+# terms of its own.
+unverified = [
+    "Common/ArmEmitter.cpp",
+    "Common/ArmEmitter.h",
+    "Common/CPUDetect.cpp",
+    "Common/CPUDetect.h",
+    "Core/ELF/PrxDecrypter.h",
+    "ext/disarm.cpp",
+]
