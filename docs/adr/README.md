@@ -39,4 +39,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0034](0034-button-layouts-of-games.md) | Button layouts of games are InputPlumber profiles loaded while the game has focus | accepted |
 | [0035](0035-on-screen-keyboard.md) | The shell draws the on-screen keyboard; touch goes through the compositor | accepted |
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted |
-| [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | proposed |
+| [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted |
