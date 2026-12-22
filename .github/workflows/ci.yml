@@ -210,7 +210,8 @@ jobs:
 
   checks:
     name: Checks
-    if: ${{ always() && github.event_name != 'schedule' }}
+    # A cancelled run fails the check too, without waiting for a runner to say so.
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
     needs: [scope, reuse, navigation, lint, test, cores, games-systemd, dependencies]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -140,8 +140,28 @@ Item {
             required property int count
             required property int others
 
-            readonly property bool aboutScreens: [Shell.NowOnThisScreen, Shell.NowOnExternalScreen, Shell.NowOnDisplay, Shell.SwitchFailed].includes(kind)
-            readonly property bool aboutImport: [Shell.GamesToImport, Shell.NoGamesFound, Shell.DriveRemoved, Shell.RemovedDuringImport, Shell.ImportFinished, Shell.NotEnoughSpace, Shell.NothingSelected, Shell.WaitForImport].includes(kind)
+            readonly property string iconName: {
+                switch (kind) {
+                case Shell.NowOnThisScreen:
+                case Shell.NowOnExternalScreen:
+                case Shell.NowOnDisplay:
+                case Shell.SwitchFailed:
+                    return "monitor";
+                case Shell.NotSavedStorageFull:
+                    return "hard-drive";
+                case Shell.GamesToImport:
+                case Shell.NoGamesFound:
+                case Shell.DriveRemoved:
+                case Shell.RemovedDuringImport:
+                case Shell.ImportFinished:
+                case Shell.NotEnoughSpace:
+                case Shell.NothingSelected:
+                case Shell.WaitForImport:
+                    return "download-simple";
+                default:
+                    return noticeClass === Shell.WarningNotice ? "warning" : "warning-circle";
+                }
+            }
 
             readonly property real natural: Math.min(metrics.noticeMaxWidth, list.rightEdge - metrics.marginX, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
 
@@ -168,7 +188,7 @@ Item {
 
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
-                        name: slot.aboutScreens ? "monitor" : slot.aboutImport ? "download-simple" : slot.noticeClass === Shell.WarningNotice ? "warning" : "warning-circle"
+                        name: slot.iconName
                         color: slot.noticeClass === Shell.FailureNotice ? Tokens.danger : slot.noticeClass === Shell.WarningNotice ? Tokens.warning : Tokens.textPrimary
                     }
 
