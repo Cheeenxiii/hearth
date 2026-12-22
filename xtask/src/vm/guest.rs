@@ -385,7 +385,7 @@ fn write_update_unit() -> String {
         "\
 [Unit]
 Description=Write the update on the USB drive (VM factory reset scenario)
-After={device_unit}
+After={device_unit} {DATA_UNIT}
 Wants={device_unit}
 
 [Service]

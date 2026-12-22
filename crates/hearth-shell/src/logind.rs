@@ -36,7 +36,7 @@ const OPERATION_IN_PROGRESS: &str = "org.freedesktop.login1.OperationInProgress"
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 async fn system() -> zbus::Result<Connection> {
-    bus::system(CALL_TIMEOUT).await
+    bus::system(Some(CALL_TIMEOUT)).await
 }
 
 /// logind's manager, its properties read anew each time: it tells of no
@@ -101,11 +101,11 @@ pub enum PowerCommand {
 /// back. The inhibitor, released after the game commands, keeps the order
 /// that saves need.
 pub async fn serve(commands: async_channel::Receiver<PowerCommand>, report: impl Fn(Input)) {
-    serve_through(system, commands, report).await;
+    serve_through(bus::system, commands, report).await;
 }
 
 async fn serve_through(
-    connect: impl AsyncFn() -> zbus::Result<Connection>,
+    connect: impl AsyncFn(Option<Duration>) -> zbus::Result<Connection>,
     commands: async_channel::Receiver<PowerCommand>,
     report: impl Fn(Input),
 ) {
@@ -115,20 +115,22 @@ async fn serve_through(
             match command {
                 PowerCommand::Request(asked) => {
                     let answer = within(REQUEST_TIMEOUT, async {
-                        request(&connect().await?, asked).await
+                        request(&connect(Some(CALL_TIMEOUT)).await?, asked).await
                     });
                     report_answer(asked, answer.await, report);
                 }
                 PowerCommand::ReadSleepAvailable => {
-                    let answer = async { can_sleep(&connect().await?).await };
+                    let answer = async { can_sleep(&connect(Some(CALL_TIMEOUT)).await?).await };
                     match answer.await {
                         Ok(available) => report(Input::SleepAvailable(available)),
                         Err(error) => debug!(%error, "cannot tell whether the console can sleep"),
                     }
                 }
                 PowerCommand::RequestReset => {
+                    // Without a limit: a late answer would come after the
+                    // player was told that nothing is erased.
                     let reset = async {
-                        system_units::run(&connect().await?, system_units::FACTORY_RESET).await
+                        system_units::run(&connect(None).await?, system_units::FACTORY_RESET).await
                     };
                     report(match reset.await {
                         Ok(()) => Input::ShuttingDown,
@@ -529,7 +531,7 @@ mod tests {
         let address = bus.address().to_owned();
         thread::spawn(move || {
             block_on(serve_through(
-                async || Builder::address(address.as_str()).build().await,
+                async |_| Builder::address(address.as_str()).build().await,
                 receiver,
                 |input| {
                     // The test may have ended.

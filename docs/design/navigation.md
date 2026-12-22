@@ -311,7 +311,7 @@ Values of `back`:
 | `closes_layers` | `true` when the action closes this layer and the layers under it before it opens its target, so the screen under them is the opener of the target. When a game is paused under the HOME menu (`game-paused`) and the target is not Playing, the closing stops at the HOME menu, which stays and is the opener ([Navigation stack](#navigation-stack)). On an `event:` action, the node is replaced and every layer above and under it closes, as for sleep; no layer stays |
 | `effect` | What the action does when it leads nowhere, or in addition to the target. At least one of `target` and `effect` is present |
 | `on_return` | `true` on an `event:` action that fires only when the node is on top again after a node above it closes (a return-time event), so the node has an action that opens a node above it |
-| `request` | `sleep`, `power-off`, `restart` or `reset`: the action asks logind for it ([Power requests](#system-events)). Its node holds B and HOME while the request is pending, with no hint |
+| `request` | `sleep`, `power-off`, `restart` or `reset`: the action asks the system for it, `reset` through systemd and the others through logind ([Power requests](#system-events)). Its node holds B and HOME while the request is pending, with no hint |
 | `hint` | Required. The label shown for the action, or an empty string when the action has no hint. L2 and R2 may share a label ("Page") and count once |
 | `hint_in` | `header` when the screen draws the hint in its own control instead of the hint bar |
 

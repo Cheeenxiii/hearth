@@ -61,7 +61,7 @@ enum Mode {
     /// Imports the games of the USB drive into the empty console, starts the first one and
     /// plays it.
     Import { recording: PathBuf },
-    /// Starts an update, then has the console erase everything from Settings.
+    /// Has the console erase everything from Settings, while it writes an update.
     EraseEverything,
 }
 
@@ -106,8 +106,9 @@ fn main() -> Result<()> {
         }
         Mode::EraseEverything => {
             let mut driver = Driver::start(handheld)?;
+            driver.open_reset_dialog()?;
             driver.write_update()?;
-            driver.erase_everything()?;
+            driver.erase()?;
         }
     }
     println!("done");

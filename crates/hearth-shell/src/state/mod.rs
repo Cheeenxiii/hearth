@@ -1558,8 +1558,8 @@ impl Shell {
         effects
     }
 
-    /// The power menu closes, nothing is held any more, and logind has
-    /// answered.
+    /// The power menu closes, nothing is held any more, and no screen waits
+    /// for an answer: logind has given its own, and a reset still goes on.
     fn release_all(&mut self) {
         self.power_menu = None;
         self.pending = None;
