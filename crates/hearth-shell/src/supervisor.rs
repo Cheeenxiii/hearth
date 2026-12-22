@@ -1,10 +1,10 @@
-//! Runs game and power effects, and stores the settings, one at a time, and
-//! reports their outcome as [`Input`]s.
+//! Runs game effects, holds the inhibitor of sleep and shutdown, and stores
+//! the settings, one at a time, and reports their outcome as [`Input`]s.
 //!
 //! The supervisor runs on its own thread with its own executor, so a slow
 //! D-Bus call never blocks the UI thread. Commands arrive in the order the
-//! state machine issued them, so a sleep follows the pause issued before
-//! it. A start is answered by `GameStarted` or `GameStartFailed`; a pause
+//! state machine issued them, so the inhibitor goes after the pause or
+//! the stop issued before. A start is answered by `GameStarted` or `GameStartFailed`; a pause
 //! after the length of its session, by the game's exit if the game ended
 //! instead, otherwise, like a resume,
 //! only when it fails; a stop by the game's exit, or by `GameStopFailed`.
@@ -25,10 +25,10 @@ use hearth_games::{Engines, Exit, Game, GameId, Games, Launch, PausedSave, Recov
 use tracing::{error, info, warn};
 
 use crate::library::Library;
-use crate::logind::{self, Answer};
+use crate::logind;
 use crate::paths::Paths;
 use crate::settings::Settings;
-use crate::state::{Input, Memory, PowerRequest, RecoveredGame};
+use crate::state::{Input, Memory, RecoveredGame};
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -40,8 +40,6 @@ pub enum Command {
     Kill,
     /// The game came to the front: its session counts as play.
     Shown,
-    /// Asks logind for a sleep, a restart or a power off.
-    Request(PowerRequest),
     /// Releases the inhibitor of sleep and shutdown: the system may go on.
     ReleaseInhibitor,
     /// Takes the inhibitor again.
@@ -269,10 +267,6 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.resume().await;
                 false
             }
-            Command::Request(request) => {
-                self.request(request).await;
-                false
-            }
             Command::ReleaseInhibitor => {
                 self.inhibitor = None;
                 false
@@ -345,26 +339,6 @@ impl<R: Fn(Input)> Supervisor<R> {
             Ok(exit) => info!(%unit, ?exit, "ended the game lost track of"),
             Err(error) => {
                 error!(%unit, %error, "cannot tell whether the game lost track of has ended")
-            }
-        }
-    }
-
-    /// Asks logind for `request`. What it accepts, it announces; the rest is
-    /// reported here.
-    async fn request(&self, request: PowerRequest) {
-        match logind::request(request).await {
-            Ok(Answer::Accepted) => {}
-            Ok(Answer::Unavailable) => {
-                (self.report)(Input::SleepAvailable(false));
-                (self.report)(Input::RequestRefused(request));
-            }
-            Ok(Answer::UnderWay) => {
-                info!(?request, "a sleep or power off is already under way");
-                (self.report)(Input::RequestDropped);
-            }
-            Err(error) => {
-                error!(?request, %error, "logind refused");
-                (self.report)(Input::RequestRefused(request));
             }
         }
     }

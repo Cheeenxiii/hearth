@@ -1302,6 +1302,7 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-library",
+ "hearth-test-inputplumber",
  "hearth-test-pipewire",
  "pipewire",
  "pkg-config",

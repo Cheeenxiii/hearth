@@ -7,6 +7,7 @@ RowFrame {
 
     // In percent; negative while there is nothing to adjust.
     required property int level
+    property bool muted: false
     readonly property bool adjustable: level >= 0
 
     Rectangle {
@@ -55,6 +56,6 @@ RowFrame {
         }
         horizontalAlignment: Text.AlignRight
         color: root.focused ? Tokens.textPrimary : Tokens.textSecondary
-        text: root.adjustable ? Strings.percent(root.level) : ""
+        text: root.adjustable ? root.muted ? Strings.muted : root.level : ""
     }
 }

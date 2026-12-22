@@ -71,7 +71,9 @@ Item {
         id: list
 
         // Left of the HOME menu while it is open.
-        x: root.width - width - (root.shell.screen === Shell.HomeMenu ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
+        readonly property real right: root.width - (root.shell.screen === Shell.HomeMenu ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
+
+        x: right - width
         y: metrics.marginTop
         width: {
             let widest = 0;
@@ -134,7 +136,7 @@ Item {
 
             readonly property bool aboutScreens: [Shell.NowOnThisScreen, Shell.NowOnExternalScreen, Shell.NowOnDisplay, Shell.SwitchFailed].includes(kind)
 
-            readonly property real natural: Math.min(metrics.noticeMaxWidth, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
+            readonly property real natural: Math.min(metrics.noticeMaxWidth, list.right - metrics.marginX, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
 
             width: list.width
             height: notice.height

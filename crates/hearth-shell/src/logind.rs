@@ -8,8 +8,12 @@
 //! the system goes on. It takes a new one on `PrepareForSleep(false)`, or if
 //! the shutdown is cancelled.
 
+use std::time::Duration;
+
+use async_io::Timer;
 use futures_util::{StreamExt, future, stream};
 use tracing::{error, info, warn};
+use zbus::connection::Builder;
 use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
@@ -25,11 +29,31 @@ const SESSION: &str = "org.freedesktop.login1.Session";
 /// logind's error for a sleep or power off asked while another is under
 /// way.
 const OPERATION_IN_PROGRESS: &str = "org.freedesktop.login1.OperationInProgress";
+/// The longest wait for the answer to a call.
+const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+/// Between two attempts to follow logind.
+const RECONNECT_AFTER: Duration = Duration::from_secs(1);
+
+async fn system() -> zbus::Result<Connection> {
+    Builder::system().method_timeout(CALL_TIMEOUT).build().await
+}
+
+/// logind's manager, its properties read anew each time: it tells of no
+/// change to some.
+async fn manager(bus: &Connection) -> zbus::Result<zbus::Proxy<'static>> {
+    zbus::proxy::Builder::new(bus)
+        .destination(DESTINATION)
+        .path(PATH)
+        .interface(MANAGER)
+        .cache_properties(CacheProperties::No)
+        .build()
+        .await
+}
 
 /// Takes a delay inhibitor for sleep and shutdown; either waits for it, up
 /// to logind's `InhibitDelayMaxSec`, until the descriptor is closed.
 pub async fn inhibit() -> zbus::Result<OwnedFd> {
-    let bus = Connection::system().await?;
+    let bus = system().await?;
     let reply = bus
         .call_method(
             Some(DESTINATION),
@@ -49,7 +73,7 @@ pub async fn inhibit() -> zbus::Result<OwnedFd> {
 
 /// logind's answer to a [`PowerRequest`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer {
+enum Answer {
     /// It is about to happen: logind announces it.
     Accepted,
     /// The console cannot sleep, `CanSuspend` says.
@@ -57,6 +81,58 @@ pub enum Answer {
     /// A sleep or a power off is already under way, such as logind's own
     /// on a long press of the power key.
     UnderWay,
+}
+
+/// What the state machine asks of logind about sleep and power.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerCommand {
+    /// A sleep, a restart or a power off.
+    Request(PowerRequest),
+    /// Reports whether the console can sleep.
+    ReadSleepAvailable,
+}
+
+/// Serves `commands` until their channel closes, apart from the game
+/// commands: a game that starts slowly does not hold a power off back. The
+/// inhibitor, released after the game commands, keeps the order that saves
+/// need.
+pub async fn serve(commands: async_channel::Receiver<PowerCommand>, report: impl Fn(Input)) {
+    while let Ok(command) = commands.recv().await {
+        let bus = system().await;
+        match (command, bus) {
+            (PowerCommand::Request(asked), Ok(bus)) => {
+                report_answer(asked, request(&bus, asked).await, &report);
+            }
+            (PowerCommand::Request(asked), Err(error)) => {
+                report_answer(asked, Err(error), &report);
+            }
+            (PowerCommand::ReadSleepAvailable, Ok(bus)) => {
+                report_sleep_available(&bus, &report).await;
+            }
+            (PowerCommand::ReadSleepAvailable, Err(error)) => {
+                error!(%error, "cannot tell whether the console can sleep");
+            }
+        }
+    }
+}
+
+/// What logind accepts, it announces; the rest is reported here.
+fn report_answer(asked: PowerRequest, answer: zbus::Result<Answer>, report: &impl Fn(Input)) {
+    match answer {
+        Ok(Answer::Accepted) => {}
+        Ok(Answer::Unavailable) => {
+            report(Input::SleepAvailable(false));
+            report(Input::RequestRefused(asked));
+        }
+        Ok(Answer::UnderWay) => {
+            info!(?asked, "a sleep or power off is already under way");
+            report(Input::RequestDropped(asked));
+        }
+        Err(error) => {
+            error!(?asked, %error, "logind refused");
+            report(Input::RequestRefused(asked));
+        }
+    }
 }
 
 /// Whether `CanSuspend` answers `yes` (`docs/design/lifecycle.md`,
@@ -71,10 +147,9 @@ async fn can_sleep(bus: &Connection) -> zbus::Result<bool> {
 }
 
 /// Asks logind for `request`, as the user of the active session.
-pub async fn request(request: PowerRequest) -> zbus::Result<Answer> {
-    let bus = Connection::system().await?;
+async fn request(bus: &Connection, request: PowerRequest) -> zbus::Result<Answer> {
     let method = match request {
-        PowerRequest::Sleep if !can_sleep(&bus).await? => return Ok(Answer::Unavailable),
+        PowerRequest::Sleep if !can_sleep(bus).await? => return Ok(Answer::Unavailable),
         PowerRequest::Sleep => "Suspend",
         PowerRequest::Restart => "Reboot",
         PowerRequest::PowerOff => "PowerOff",
@@ -94,51 +169,38 @@ pub async fn request(request: PowerRequest) -> zbus::Result<Answer> {
 /// Sets the raw brightness of the backlight `name`, as the user of the
 /// session on the seat.
 pub async fn set_backlight(name: &str, raw: u32) -> zbus::Result<()> {
-    let bus = Connection::system().await?;
-    bus.call_method(
-        Some(DESTINATION),
-        SESSION_PATH,
-        Some(SESSION),
-        "SetBrightness",
-        &("backlight", name, raw),
-    )
-    .await?;
+    system()
+        .await?
+        .call_method(
+            Some(DESTINATION),
+            SESSION_PATH,
+            Some(SESSION),
+            "SetBrightness",
+            &("backlight", name, raw),
+        )
+        .await?;
     Ok(())
 }
 
-/// Reports whether the console can sleep, now and after each wake, and
-/// logind's `PrepareForSleep` and `PrepareForShutdown`, until the bus
-/// connection ends.
+/// Reports whether the console can sleep, and the sleeps and shutdowns that
+/// logind announces, for as long as the process lives.
 pub async fn watch_power(report: impl Fn(Input)) {
-    if let Err(error) = watch(&report).await {
-        error!(%error, "cannot follow sleep and shutdown: games are not saved before them");
-    }
-}
-
-async fn watch(report: &impl Fn(Input)) -> zbus::Result<()> {
-    let bus = Connection::system().await?;
-    let manager = zbus::Proxy::new(&bus, DESTINATION, PATH, MANAGER).await?;
-    let sleep = manager.receive_signal("PrepareForSleep").await?;
-    let shutdown = manager.receive_signal("PrepareForShutdown").await?;
-    let mut signals = stream::select(
-        sleep.map(|signal| (Phase::Sleep, signal)),
-        shutdown.map(|signal| (Phase::Shutdown, signal)),
-    );
-    report_sleep_available(&bus, report).await;
-    while let Some((phase, signal)) = signals.next().await {
-        let start: bool = signal.body().deserialize()?;
-        info!(?phase, start, "logind prepares");
-        report(match (phase, start) {
-            (Phase::Sleep, true) => Input::GoingToSleep,
-            (Phase::Sleep, false) => Input::Woke,
-            (Phase::Shutdown, true) => Input::ShuttingDown,
-            (Phase::Shutdown, false) => Input::ShutdownCancelled,
-        });
-        if (phase, start) == (Phase::Sleep, false) {
-            report_sleep_available(&bus, report).await;
+    let mut announced = Announced::default();
+    let mut lost = false;
+    loop {
+        let result = match system().await {
+            Ok(bus) => watch(&bus, &mut announced, &report, || lost = false).await,
+            Err(error) => Err(error),
+        };
+        if !std::mem::replace(&mut lost, true) {
+            let error = result.err().map(|error| error.to_string());
+            error!(
+                error,
+                "cannot follow sleep and shutdown: games are not saved before them"
+            );
         }
+        Timer::after(RECONNECT_AFTER).await;
     }
-    Ok(())
 }
 
 /// What logind announces.
@@ -146,6 +208,92 @@ async fn watch(report: &impl Fn(Input)) -> zbus::Result<()> {
 enum Phase {
     Sleep,
     Shutdown,
+}
+
+/// What logind has announced and not ended yet. It is told by signals, in
+/// their order, and by properties where a signal may have been missed.
+#[derive(Debug, Default)]
+struct Announced {
+    sleep: bool,
+    shutdown: bool,
+}
+
+impl Announced {
+    /// Takes in that `phase` is under way or not; returns what changes.
+    fn update(&mut self, phase: Phase, under_way: bool) -> Option<Input> {
+        let known = match phase {
+            Phase::Sleep => &mut self.sleep,
+            Phase::Shutdown => &mut self.shutdown,
+        };
+        if std::mem::replace(known, under_way) == under_way {
+            return None;
+        }
+        info!(?phase, under_way, "logind prepares");
+        Some(match (phase, under_way) {
+            (Phase::Sleep, true) => Input::GoingToSleep,
+            (Phase::Sleep, false) => Input::Woke,
+            (Phase::Shutdown, true) => Input::ShuttingDown,
+            (Phase::Shutdown, false) => Input::ShutdownCancelled,
+        })
+    }
+}
+
+/// Follows logind until the bus connection ends; `following` runs once it
+/// does.
+async fn watch(
+    bus: &Connection,
+    announced: &mut Announced,
+    report: &impl Fn(Input),
+    following: impl FnOnce(),
+) -> zbus::Result<()> {
+    let manager = manager(bus).await?;
+    let signals = manager.receive_all_signals().await?;
+    let started = manager.receive_owner_changed().await?;
+    let mut events = stream::select(
+        signals.map(Some),
+        started.filter_map(|owner| future::ready(owner.map(|_| None))),
+    );
+    following();
+    catch_up(&manager, announced, report).await;
+    while let Some(event) = events.next().await {
+        let Some(signal) = event else {
+            catch_up(&manager, announced, report).await;
+            continue;
+        };
+        let phase = match signal.header().member().map(|member| member.as_str()) {
+            Some("PrepareForSleep") => Phase::Sleep,
+            Some("PrepareForShutdown") => Phase::Shutdown,
+            _ => continue,
+        };
+        match signal.body().deserialize() {
+            Ok(under_way) => {
+                if let Some(input) = announced.update(phase, under_way) {
+                    report(input);
+                }
+            }
+            Err(error) => error!(?phase, %error, "a signal of logind cannot be read"),
+        }
+    }
+    Ok(())
+}
+
+/// Reads what logind may have told before it was followed, or before it
+/// started again.
+async fn catch_up(manager: &zbus::Proxy<'_>, announced: &mut Announced, report: &impl Fn(Input)) {
+    for (phase, property) in [
+        (Phase::Sleep, "PreparingForSleep"),
+        (Phase::Shutdown, "PreparingForShutdown"),
+    ] {
+        match manager.get_property(property).await {
+            Ok(under_way) => {
+                if let Some(input) = announced.update(phase, under_way) {
+                    report(input);
+                }
+            }
+            Err(error) => warn!(property, %error, "logind does not tell"),
+        }
+    }
+    report_sleep_available(manager.connection(), report).await;
 }
 
 async fn report_sleep_available(bus: &Connection, report: &impl Fn(Input)) {
@@ -167,14 +315,8 @@ pub async fn watch_lid(report: impl Fn(Input)) {
 }
 
 async fn follow_lid(report: &impl Fn(bool)) -> zbus::Result<()> {
-    let bus = Connection::system().await?;
-    let manager: zbus::Proxy<'_> = zbus::proxy::Builder::new(&bus)
-        .destination(DESTINATION)
-        .path(PATH)
-        .interface(MANAGER)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await?;
+    let bus = system().await?;
+    let manager = manager(&bus).await?;
     let properties = PropertiesProxy::new(&bus, DESTINATION, PATH).await?;
     let changed = properties.receive_properties_changed().await?;
     // logind tells of no change when it starts again.
@@ -191,4 +333,152 @@ async fn follow_lid(report: &impl Fn(bool)) -> zbus::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{self, Receiver};
+    use std::thread;
+
+    use async_io::block_on;
+    use hearth_test_inputplumber::SystemBus;
+    use zbus::object_server::SignalEmitter;
+
+    use super::*;
+
+    const TIMEOUT: Duration = Duration::from_secs(10);
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[derive(Debug, zbus::DBusError)]
+    #[zbus(prefix = "org.freedesktop.login1")]
+    enum Refusal {
+        #[zbus(error)]
+        Bus(zbus::Error),
+        OperationInProgress(String),
+        SleepVerbNotSupported(String),
+    }
+
+    /// logind's manager: it sleeps, refuses to restart, and is already
+    /// powering off.
+    struct FakeLogind;
+
+    #[zbus::interface(name = "org.freedesktop.login1.Manager")]
+    impl FakeLogind {
+        fn can_suspend(&self) -> &str {
+            "yes"
+        }
+
+        fn suspend(&self, _interactive: bool) {}
+
+        fn reboot(&self, _interactive: bool) -> Result<(), Refusal> {
+            Err(Refusal::SleepVerbNotSupported("no".into()))
+        }
+
+        fn power_off(&self, _interactive: bool) -> Result<(), Refusal> {
+            Err(Refusal::OperationInProgress("already".into()))
+        }
+
+        #[zbus(property)]
+        fn preparing_for_sleep(&self) -> bool {
+            false
+        }
+
+        #[zbus(property)]
+        fn preparing_for_shutdown(&self) -> bool {
+            false
+        }
+
+        #[zbus(signal)]
+        async fn prepare_for_sleep(emitter: &SignalEmitter<'_>, start: bool) -> zbus::Result<()>;
+
+        #[zbus(signal)]
+        async fn prepare_for_shutdown(emitter: &SignalEmitter<'_>, start: bool)
+        -> zbus::Result<()>;
+    }
+
+    async fn start_logind(bus: &SystemBus) -> zbus::Result<Connection> {
+        Builder::address(bus.address())
+            .name(DESTINATION)
+            .serve_at(PATH, FakeLogind)
+            .build()
+            .await
+    }
+
+    /// Follows logind on `bus` on a thread of its own; returns the reports.
+    fn follow(bus: Connection) -> Receiver<Input> {
+        let (sender, reports) = mpsc::channel();
+        thread::spawn(move || {
+            block_on(async {
+                // The test may have ended.
+                let report = |input| {
+                    let _ = sender.send(input);
+                };
+                watch(&bus, &mut Announced::default(), &report, || ()).await
+            })
+        });
+        reports
+    }
+
+    #[test]
+    fn sleep_and_shutdown_are_reported_in_order_and_after_a_restart_of_logind() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let logind = block_on(start_logind(&bus))?;
+        let reports = follow(block_on(Builder::address(bus.address()).build())?);
+        assert!(matches!(
+            reports.recv_timeout(TIMEOUT)?,
+            Input::SleepAvailable(true)
+        ));
+        block_on(async {
+            let emitter = SignalEmitter::new(&logind, PATH)?;
+            FakeLogind::prepare_for_sleep(&emitter, true).await?;
+            FakeLogind::prepare_for_sleep(&emitter, false).await?;
+            FakeLogind::prepare_for_shutdown(&emitter, true).await?;
+            FakeLogind::prepare_for_shutdown(&emitter, false).await?;
+            FakeLogind::prepare_for_sleep(&emitter, true).await
+        })?;
+        assert!(matches!(
+            reports.recv_timeout(TIMEOUT)?,
+            Input::GoingToSleep
+        ));
+        assert!(matches!(reports.recv_timeout(TIMEOUT)?, Input::Woke));
+        assert!(matches!(
+            reports.recv_timeout(TIMEOUT)?,
+            Input::ShuttingDown
+        ));
+        assert!(matches!(
+            reports.recv_timeout(TIMEOUT)?,
+            Input::ShutdownCancelled
+        ));
+        assert!(matches!(
+            reports.recv_timeout(TIMEOUT)?,
+            Input::GoingToSleep
+        ));
+
+        block_on(logind.close())?;
+        let _logind = block_on(start_logind(&bus))?;
+        assert!(
+            matches!(reports.recv_timeout(TIMEOUT)?, Input::Woke),
+            "the new logind does not prepare a sleep"
+        );
+        assert!(matches!(
+            reports.recv_timeout(TIMEOUT)?,
+            Input::SleepAvailable(true)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_request_is_accepted_refused_or_already_under_way() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let _logind = block_on(start_logind(&bus))?;
+        let console = block_on(Builder::address(bus.address()).build())?;
+        let ask = |asked| block_on(request(&console, asked));
+        assert_eq!(ask(PowerRequest::Sleep)?, Answer::Accepted);
+        assert_eq!(ask(PowerRequest::PowerOff)?, Answer::UnderWay);
+        assert!(ask(PowerRequest::Restart).is_err());
+        Ok(())
+    }
 }

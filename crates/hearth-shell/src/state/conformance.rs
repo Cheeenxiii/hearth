@@ -1107,15 +1107,30 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
 
 /// Whether focus follows the rule `rule` of `entry.return`, `stored` being
 /// the focus the node had when a node opened over it.
-fn check_return(rule: &str, fresh: &str, view: &View, stored: Option<&str>) -> Result<(), String> {
+/// `gone_fresh` tells that the node takes its fresh focus when that element is
+/// gone.
+fn check_return(
+    rule: &str,
+    fresh: &str,
+    view: &View,
+    stored: Option<&str>,
+    gone_fresh: bool,
+) -> Result<(), String> {
     match rule {
         "opener" | "stable-id" => {
             let focus = view.focus.as_ref().map(|focus| focus.id.as_str());
-            // When the element is gone, stable focus applies: not walked.
-            match stored.filter(|id| view.elements.iter().any(|element| element.id == *id)) {
-                Some(id) if focus != Some(id) => Err(format!(
-                    "return `{rule}`: focus on {focus:?}, expected {id}"
-                )),
+            match stored {
+                Some(id) if view.elements.iter().any(|element| element.id == id) => {
+                    if focus == Some(id) {
+                        Ok(())
+                    } else {
+                        Err(format!(
+                            "return `{rule}`: focus on {focus:?}, expected {id}"
+                        ))
+                    }
+                }
+                Some(_) if gone_fresh => check_fresh(fresh, view),
+                // Stable focus applies: not walked.
                 _ => Ok(()),
             }
         }
@@ -1148,6 +1163,9 @@ struct World {
     can_sleep: bool,
     /// What the shell asked of logind last, until it answers.
     request: Option<PowerRequest>,
+    /// Whether the shell let the system go on while a game ran that it had
+    /// not asked to stop.
+    let_go_running: bool,
 }
 
 #[derive(Debug, Clone, Hash)]
@@ -1218,6 +1236,11 @@ impl World {
                     }
                 }
                 Effect::Request(request) => self.request = Some(*request),
+                Effect::ReleaseInhibitor => {
+                    self.let_go_running =
+                        self.unit.as_ref().is_some_and(|unit| !unit.stop_requested);
+                }
+                Effect::TakeInhibitor => self.let_go_running = false,
                 Effect::ShowHome => self.requested = Some(None),
                 Effect::ShowGame { instance } => self.requested = Some(Some(instance.clone())),
                 Effect::ConfigureDisplays {
@@ -1273,11 +1296,12 @@ enum Symbol {
     Sleep,
     Wake,
     Shutdown,
+    ShutdownCancelled,
     /// The external display connects, or disconnects.
     Display,
 }
 
-const SYMBOLS: [Symbol; 23] = [
+const SYMBOLS: [Symbol; 24] = [
     Symbol::A,
     Symbol::B,
     Symbol::Home,
@@ -1300,6 +1324,7 @@ const SYMBOLS: [Symbol; 23] = [
     Symbol::Sleep,
     Symbol::Wake,
     Symbol::Shutdown,
+    Symbol::ShutdownCancelled,
     Symbol::Display,
 ];
 
@@ -1344,7 +1369,8 @@ impl State {
             screen,
             menu_entry,
             power_menu,
-            request_pending,
+            pending,
+            release_due,
             // The same all along a walk.
             sleep_available: _,
             volume: _,
@@ -1406,7 +1432,8 @@ impl State {
         (foreground, recovering, recovered, awaited).hash(&mut hasher);
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
-        (guide_pressed, power_pressed, power_menu, request_pending).hash(&mut hasher);
+        (guide_pressed, power_pressed, power_menu).hash(&mut hasher);
+        (pending.map(|pending| pending.request), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         displays.next_deadline_ms().is_some().hash(&mut hasher);
         displays.memory().hash(&mut hasher);
@@ -1536,6 +1563,8 @@ impl State {
             Happening::GameEnd("game-failed")
         } else if self.on_stack("Playing") {
             Happening::GameEnd(in_front)
+        } else if self.shell.screen == Screen::ShuttingDown {
+            Happening::Unseen
         } else {
             Happening::GameEnd("suspended-game-ended")
         }
@@ -1553,12 +1582,6 @@ impl State {
 
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
-        // Once the console shuts down, only a press may still come.
-        if self.shell.screen == Screen::ShuttingDown
-            && !matches!(symbol, Symbol::A | Symbol::B | Symbol::Home)
-        {
-            return None;
-        }
         match symbol {
             Symbol::A => self.press(Action::Accept),
             Symbol::B => self.press(Action::Back),
@@ -1571,6 +1594,10 @@ impl State {
             }),
             Symbol::Tick => {
                 self.now = self.now.max(self.shell.next_deadline_ms()?);
+                let unanswered = self
+                    .shell
+                    .pending
+                    .is_some_and(|pending| pending.until_ms <= self.now);
                 let spinner_due = matches!(
                     self.shell.screen,
                     Screen::Launching {
@@ -1582,7 +1609,10 @@ impl State {
                     matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
                 });
                 self.handle(Input::Tick);
-                return Some(if spinner_due {
+                return Some(if unanswered {
+                    self.world.request = None;
+                    Happening::Event(&["request-refused"])
+                } else if spinner_due {
                     Happening::Event(&["one-second"])
                 } else if wait_over {
                     Happening::Event(&["game-failed"])
@@ -1597,15 +1627,17 @@ impl State {
                 if !self.shell.request_pending() {
                     self.world.request = None;
                 }
-                // Any input only wakes the console.
-                return Some(if asleep {
+                // Any input only wakes the console, and none acts once it
+                // shuts down.
+                return Some(if asleep || self.shell.screen == Screen::ShuttingDown {
                     Happening::Unseen
                 } else {
                     Happening::Event(&["power-key-short"])
                 });
             }
             Symbol::Sleep => {
-                if asleep {
+                // logind does one at a time.
+                if asleep || self.shell.screen == Screen::ShuttingDown {
                     return None;
                 }
                 self.world.request = None;
@@ -1618,12 +1650,19 @@ impl State {
                 return Some(Happening::Event(&["request-refused"]));
             }
             Symbol::Shutdown => {
-                if asleep {
+                if asleep || self.shell.screen == Screen::ShuttingDown {
                     return None;
                 }
                 self.world.request = None;
                 self.handle(Input::ShuttingDown);
                 return Some(Happening::Event(&["prepare-for-shutdown"]));
+            }
+            Symbol::ShutdownCancelled => {
+                if self.shell.screen != Screen::ShuttingDown {
+                    return None;
+                }
+                self.handle(Input::ShutdownCancelled);
+                return Some(Happening::Event(&["shutdown-cancelled"]));
             }
             Symbol::Display => {
                 let connected = self.world.external?;
@@ -1654,6 +1693,7 @@ impl State {
 
     /// As [`State::take`], for what happens to the game unit.
     fn feed_unit(&mut self, symbol: Symbol) -> Option<Happening> {
+        let shutting_down = self.shell.screen == Screen::ShuttingDown;
         let failed = self.game_end("game-failed");
         let exited = self.game_end("game-exited");
         let current = self.world.unit.as_mut()?;
@@ -1718,7 +1758,7 @@ impl State {
             Symbol::StopFailed if unit.started && unit.stop_requested && !unit.killed => {
                 current.stop_requested = !unit.resumable();
                 self.handle(Input::GameStopFailed);
-                Some(if unit.resumable() {
+                Some(if unit.resumable() && !shutting_down {
                     Happening::Event(&["stop-failed"])
                 } else {
                     Happening::Unseen
@@ -1884,6 +1924,11 @@ fn step(
     let Some(happening) = next.feed(symbol) else {
         return Ok(None);
     };
+    if next.shell.screen == Screen::ShuttingDown && next.world.let_go_running {
+        return Err(format!(
+            "{symbol:?}: the shutdown goes on over a running game"
+        ));
+    }
     let expect = state.expect(graph, before);
     if expect.top() != before.node {
         return Err(format!(
@@ -1922,6 +1967,9 @@ fn step(
                 before.node, after.node
             )
         })?;
+    // A HOME menu that loses its focused entry with the game shows as if
+    // opened anew.
+    let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu;
     match outcome.entered {
         Entered::Fresh => check_fresh(&node.fresh, &after),
         // A HOME menu left by sleep shows as if opened anew.
@@ -1929,11 +1977,17 @@ fn step(
             check_fresh(&node.fresh, &after)
         }
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
-        Entered::Return => check_return(&node.back_to, &node.fresh, &after, top.focus.as_deref()),
+        Entered::Return => check_return(
+            &node.back_to,
+            &node.fresh,
+            &after,
+            top.focus.as_deref(),
+            gone_fresh,
+        ),
         Entered::Same if matches!(symbol, Symbol::Move(_)) => Ok(()),
         Entered::Same => {
             let stored = before.focus.as_ref().map(|focus| focus.id.as_str());
-            check_return("stable-id", &node.fresh, &after, stored)
+            check_return("stable-id", &node.fresh, &after, stored, gone_fresh)
         }
     }
     .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;
@@ -1963,9 +2017,14 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
             failures.push(format!("`{node}` has no `{on}` in the graph"));
         }
     }
-    for plan in &PLANS {
-        let games = plan.games;
-        let walk = walk(&graph, plan)?;
+    let walks = std::thread::scope(|scope| {
+        PLANS
+            .each_ref()
+            .map(|plan| (plan.games, scope.spawn(|| walk(&graph, plan))))
+            .map(|(games, walk)| (games, walk.join()))
+    });
+    for (games, walk) in walks {
+        let walk = walk.map_err(|_| "a walk panicked")??;
         println!("{games} games: {} states", walk.states);
         reached.extend(walk.nodes);
         failures.extend(

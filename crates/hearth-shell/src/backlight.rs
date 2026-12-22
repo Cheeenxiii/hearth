@@ -5,10 +5,10 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::str::FromStr;
 
-use tracing::{error, info};
+use tracing::{error, warn};
 
 use crate::logind;
 use crate::state::Input;
@@ -35,24 +35,33 @@ impl Backlight {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
         };
-        let mut found: Vec<(usize, PathBuf)> = Vec::new();
+        let mut found: Vec<(usize, Self)> = Vec::new();
         for entry in entries {
             let device = entry?.path();
-            let kind: String = read(&device.join("type"))?;
-            let rank = TYPES.iter().position(|&known| known == kind);
-            found.push((rank.unwrap_or(TYPES.len()), device));
+            match Self::read(&device) {
+                Ok((rank, backlight)) => found.push((rank, backlight)),
+                Err(error) => warn!(device = %device.display(), %error, "a backlight is ignored"),
+            }
         }
-        let Some((_, device)) = found.into_iter().min() else {
-            return Ok(None);
-        };
-        Ok(Some(Self {
+        found.sort_by(|(rank, one), (other_rank, other)| {
+            (rank, &one.name).cmp(&(other_rank, &other.name))
+        });
+        Ok(found.into_iter().next().map(|(_, backlight)| backlight))
+    }
+
+    /// The backlight at `device`, and the place of its kind in [`TYPES`].
+    fn read(device: &Path) -> io::Result<(usize, Self)> {
+        let kind: String = read(&device.join("type"))?;
+        let rank = TYPES.iter().position(|&known| known == kind);
+        let backlight = Self {
             name: device
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             raw: read(&device.join("brightness"))?,
             maximum: read(&device.join("max_brightness"))?,
-        }))
+        };
+        Ok((rank.unwrap_or(TYPES.len()), backlight))
     }
 
     /// The square of the percentage is the share of the maximum, so that
@@ -76,29 +85,70 @@ fn read<T: FromStr>(file: &Path) -> io::Result<T> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, file.display().to_string()))
 }
 
-/// Reports the brightness of the panel, then changes it as `requests` ask,
-/// in percent, and reports each change made. A console without a backlight
-/// reports nothing.
-pub async fn serve(requests: async_channel::Receiver<u8>, report: impl Fn(Input)) {
-    let backlight = match blocking::unblock(|| Backlight::find(Path::new(CLASS_DIR))).await {
-        Ok(Some(backlight)) => backlight,
-        Ok(None) => {
-            info!("no backlight");
-            return;
+/// What the state machine asks of the backlight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrightnessCommand {
+    /// Reports the brightness: the kernel does not tell of every change, nor
+    /// has it always found the backlight when the shell starts.
+    Read,
+    /// In percent.
+    Set(u8),
+}
+
+/// The panel's brightness as it was last read or set.
+#[derive(Debug, Default)]
+struct Panel {
+    backlight: Option<Backlight>,
+    percent: Option<u8>,
+}
+
+impl Panel {
+    /// Takes in what the kernel says. The percentage asked for stays while
+    /// its raw value does: that value is coarser on some panels, and the
+    /// next step starts from the percentage.
+    fn read(&mut self, found: Option<Backlight>) {
+        if found != self.backlight {
+            self.percent = found.as_ref().map(Backlight::percent);
+            self.backlight = found;
         }
-        Err(error) => {
-            error!(%error, "cannot read the backlight");
-            return;
+    }
+
+    async fn set(&mut self, percent: u8) -> zbus::Result<()> {
+        if let Some(backlight) = &mut self.backlight {
+            let raw = backlight.raw_of(percent);
+            logind::set_backlight(&backlight.name, raw).await?;
+            backlight.raw = raw;
+            self.percent = Some(percent);
         }
-    };
-    report(Input::Brightness(Some(backlight.percent())));
-    while let Ok(percent) = requests.recv().await {
-        match logind::set_backlight(&backlight.name, backlight.raw_of(percent)).await {
-            // The percentage asked for, not the one of the raw value, which is
-            // coarser on some panels: the next step starts from it.
-            Ok(()) => report(Input::Brightness(Some(percent))),
-            Err(error) => error!(%error, "cannot change the brightness"),
+        Ok(())
+    }
+}
+
+/// Reports the brightness of the panel, then serves `commands` until their
+/// channel closes, and reports the brightness after each; none on a console
+/// without a backlight.
+pub async fn serve(commands: async_channel::Receiver<BrightnessCommand>, report: impl Fn(Input)) {
+    let mut panel = Panel::default();
+    let mut command = BrightnessCommand::Read;
+    loop {
+        match command {
+            BrightnessCommand::Read => {
+                match blocking::unblock(|| Backlight::find(Path::new(CLASS_DIR))).await {
+                    Ok(found) => panel.read(found),
+                    Err(error) => error!(%error, "cannot read the backlight"),
+                }
+            }
+            BrightnessCommand::Set(percent) => {
+                if let Err(error) = panel.set(percent).await {
+                    error!(%error, "cannot change the brightness");
+                }
+            }
         }
+        report(Input::Brightness(panel.percent));
+        command = match commands.recv().await {
+            Ok(command) => command,
+            Err(_) => return,
+        };
     }
 }
 
@@ -121,12 +171,32 @@ mod tests {
         assert_eq!(Backlight::find(&class.path().join("missing"))?, None);
         device(class.path(), "amdgpu_bl0", "raw", 100, 400)?;
         device(class.path(), "acpi_video0", "firmware", 5, 15)?;
+        fs::create_dir(class.path().join("broken"))?;
         let found = Backlight::find(class.path())?;
         assert_eq!(
             found.map(|found| found.name).as_deref(),
             Some("acpi_video0")
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_percentage_set_stays_until_the_kernel_tells_another_level() {
+        let coarse = |raw| Backlight {
+            name: "acpi_video0".into(),
+            raw,
+            maximum: 15,
+        };
+        let mut panel = Panel {
+            backlight: Some(coarse(4)),
+            percent: Some(50),
+        };
+        panel.read(Some(coarse(4)));
+        assert_eq!(panel.percent, Some(50));
+        panel.read(Some(coarse(15)));
+        assert_eq!(panel.percent, Some(100));
+        panel.read(None);
+        assert_eq!(panel.percent, None);
     }
 
     #[test]

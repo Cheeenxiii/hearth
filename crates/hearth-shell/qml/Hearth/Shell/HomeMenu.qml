@@ -31,7 +31,7 @@ Item {
         case Shell.CloseGame:
             return "x";
         case Shell.VolumeRow:
-            return shell.muted || shell.volume < 0 ? "speaker-x" : "speaker-high";
+            return shell.muted || shell.volume <= 0 ? "speaker-x" : "speaker-high";
         case Shell.ScreenRow:
             return "monitor";
         case Shell.BrightnessRow:
@@ -246,6 +246,7 @@ Item {
                         metrics: metrics
                         icon: root.icon(entry.modelData)
                         level: root.level(entry.modelData)
+                        muted: entry.modelData === Shell.VolumeRow && root.shell.muted
                         focused: entry.focused
                     }
                 }

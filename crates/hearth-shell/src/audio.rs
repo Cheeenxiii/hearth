@@ -55,10 +55,14 @@ pub fn follow(
 ) -> std::io::Result<()> {
     thread::Builder::new().name("audio".into()).spawn(move || {
         let mixer = Mixer::shared(report);
+        let mut reached = true;
         loop {
             let (receiver, result) = serve(None, volumes, &mixer);
             volumes = receiver;
-            if let Err(error) = result {
+            let was_reached = std::mem::replace(&mut reached, result.is_ok());
+            if let Err(error) = result
+                && was_reached
+            {
                 warn!(error = format!("{error:#}"), "no sound server");
             }
             thread::sleep(RECONNECT_AFTER);
@@ -145,22 +149,54 @@ struct Level {
     channels: usize,
 }
 
+/// An object of the sound server and what listens to it. The listener is
+/// linked into the proxy, so it goes first: fields drop in their order.
+struct Bound<P, L> {
+    _listener: L,
+    proxy: P,
+}
+
 /// A sink, and where its level is.
 struct Sink {
-    node: Node,
-    _listener: NodeListener,
+    node: Bound<Node, NodeListener>,
     name: String,
     /// The card it belongs to and its position there, `card.profile.device`.
     card: Option<(u32, i32)>,
     level: Option<Level>,
 }
 
-/// A sound card, with its active routes by the `card.profile.device` each
-/// serves.
+/// A sound card, with its active routes.
 struct Card {
-    device: Device,
-    _listener: DeviceListener,
-    routes: HashMap<i32, Route>,
+    device: Bound<Device, DeviceListener>,
+    routes: Routes,
+}
+
+/// The active routes of a card, by the `card.profile.device` each serves. The
+/// server sends the whole list again at each change, one route at a time in
+/// the order of their places, which may leave gaps.
+#[derive(Default)]
+struct Routes {
+    by_position: HashMap<i32, (u32, Route)>,
+    /// The place of the route received last.
+    last: Option<u32>,
+}
+
+impl Routes {
+    /// Takes in the route at `place` of the list, and forgets those that the
+    /// server passed over since the last one.
+    fn receive(&mut self, place: u32, position: i32, route: Route) {
+        let last = self.last.replace(place);
+        self.by_position.retain(|_, (listed, _)| match last {
+            Some(last) if place > last => *listed <= last || *listed >= place,
+            Some(last) => (place..=last).contains(listed),
+            None => true,
+        });
+        self.by_position.insert(position, (place, route));
+    }
+
+    fn at(&self, position: i32) -> Option<Route> {
+        self.by_position.get(&position).map(|(_, route)| *route)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,7 +209,7 @@ struct Route {
 struct Mixer {
     report: Box<dyn Fn(Option<Volume>)>,
     reported: Option<Volume>,
-    metadata: Option<(u32, Metadata, MetadataListener)>,
+    metadata: Option<(u32, Bound<Metadata, MetadataListener>)>,
     default_sink: Option<String>,
     sinks: HashMap<u32, Sink>,
     cards: HashMap<u32, Card>,
@@ -219,19 +255,22 @@ impl Mixer {
         match global.type_ {
             ObjectType::Metadata if props.get("metadata.name") == Some("default") => {
                 let metadata: Metadata = registry.bind(global)?;
-                let listener = Self::follow_metadata(mixer, &metadata);
-                Self::update(mixer, |mixer| {
-                    mixer.metadata = Some((id, metadata, listener));
-                });
+                let metadata = Bound {
+                    _listener: Self::follow_metadata(mixer, &metadata),
+                    proxy: metadata,
+                };
+                Self::update(mixer, |mixer| mixer.metadata = Some((id, metadata)));
             }
             ObjectType::Node if class == Some(SINK_CLASS) => {
                 let name = props.get(*pw::keys::NODE_NAME).unwrap_or_default();
                 let node: Node = registry.bind(global)?;
-                let listener = Self::follow_node(mixer, id, &node);
-                node.subscribe_params(&[ParamType::Props]);
+                let node = Bound {
+                    _listener: Self::follow_node(mixer, id, &node),
+                    proxy: node,
+                };
+                node.proxy.subscribe_params(&[ParamType::Props]);
                 let sink = Sink {
                     node,
-                    _listener: listener,
                     name: name.to_owned(),
                     card: None,
                     level: None,
@@ -242,12 +281,14 @@ impl Mixer {
             }
             ObjectType::Device if class == Some(CARD_CLASS) => {
                 let device: Device = registry.bind(global)?;
-                let listener = Self::follow_device(mixer, id, &device);
-                device.subscribe_params(&[ParamType::Route]);
+                let device = Bound {
+                    _listener: Self::follow_device(mixer, id, &device),
+                    proxy: device,
+                };
+                device.proxy.subscribe_params(&[ParamType::Route]);
                 let card = Card {
                     device,
-                    _listener: listener,
-                    routes: HashMap::new(),
+                    routes: Routes::default(),
                 };
                 Self::update(mixer, |mixer| {
                     mixer.cards.insert(id, card);
@@ -303,14 +344,14 @@ impl Mixer {
         let mixer = Weak::clone(mixer);
         device
             .add_listener_local()
-            .param(move |_, kind, _, _, pod| {
+            .param(move |_, kind, place, _, pod| {
                 if kind != ParamType::Route {
                     return;
                 }
                 if let Some((position, route)) = pod.and_then(object).as_ref().and_then(route_of) {
                     Self::update(&mixer, |mixer| {
                         if let Some(card) = mixer.cards.get_mut(&id) {
-                            card.routes.insert(position, route);
+                            card.routes.receive(place, position, route);
                         }
                     });
                 }
@@ -342,7 +383,7 @@ impl Mixer {
     fn route(&self, sink: &Sink) -> Option<(&Card, i32, Route)> {
         let (card, position) = sink.card?;
         let card = self.cards.get(&card)?;
-        Some((card, position, *card.routes.get(&position)?))
+        Some((card, position, card.routes.at(position)?))
     }
 
     fn level(&self) -> Option<Level> {
@@ -364,13 +405,13 @@ impl Mixer {
             Some((card, position, route)) => {
                 bytes(route_object(position, Route { level, ..route })).map(|bytes| {
                     if let Some(pod) = Pod::from_bytes(&bytes) {
-                        card.device.set_param(ParamType::Route, 0, pod);
+                        card.device.proxy.set_param(ParamType::Route, 0, pod);
                     }
                 })
             }
             None => bytes(level_object(level, ParamType::Props)).map(|bytes| {
                 if let Some(pod) = Pod::from_bytes(&bytes) {
-                    sink.node.set_param(ParamType::Props, 0, pod);
+                    sink.node.proxy.set_param(ParamType::Props, 0, pod);
                 }
             }),
         };
@@ -549,6 +590,27 @@ mod tests {
         assert_eq!(sink_name("alsa_output.pci"), None);
     }
 
+    #[test]
+    fn a_route_goes_once_the_server_lists_the_routes_without_it() {
+        let route = |index| Route {
+            index,
+            level: Level {
+                volume: heard(50),
+                channels: 2,
+            },
+        };
+        let mut routes = Routes::default();
+        for (place, position) in [(0, 10), (1, 11), (3, 13)] {
+            routes.receive(place, position, route(position));
+        }
+        routes.receive(0, 10, route(20));
+        assert_eq!(routes.at(10), Some(route(20)));
+        assert_eq!(routes.at(11), Some(route(11)), "not known to be gone yet");
+        routes.receive(3, 13, route(13));
+        assert_eq!(routes.at(11), None);
+        assert_eq!(routes.at(13), Some(route(13)));
+    }
+
     /// The null sink belongs to no card: its level is the node's own.
     #[test]
     fn the_volume_of_the_default_sink_is_followed_and_changed() -> Result<()> {
@@ -580,5 +642,47 @@ mod tests {
         served
             .join()
             .map_err(|_| anyhow!("the audio thread panicked"))?
+    }
+
+    #[test]
+    fn the_volume_follows_the_output_in_use_and_the_next_server() -> Result<()> {
+        const OTHER_SINK: &str = "other-sink";
+        let (first_dir, second_dir) = (tempfile::tempdir()?, tempfile::tempdir()?);
+        let first = PipeWire::start(first_dir.path())?;
+        let _second = PipeWire::start(second_dir.path())?;
+        let sockets = [&first_dir, &second_dir].map(|dir| dir.path().join("pipewire-0"));
+        let (volume, mut volumes) = channel();
+        let (report, reports) = mpsc::channel();
+        thread::spawn(move || {
+            let mixer = Mixer::shared(move |volume| {
+                // The test may have ended.
+                let _ = report.send(volume);
+            });
+            for socket in sockets {
+                (volumes, _) = serve(socket.to_str(), volumes, &mixer);
+            }
+        });
+        assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(100)));
+        let ask = |asked| {
+            volume
+                .send(asked)
+                .map_err(|_| anyhow!("the audio thread ended"))
+        };
+        ask(heard(40))?;
+        assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(40)));
+
+        first.add_sink(OTHER_SINK)?;
+        first.choose_sink(OTHER_SINK)?;
+        assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(100)));
+        ask(heard(60))?;
+        assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(60)));
+
+        first.remove_sink(OTHER_SINK)?;
+        while reports.recv_timeout(TIMEOUT)? != Some(heard(40)) {}
+
+        drop(first);
+        assert_eq!(reports.recv_timeout(TIMEOUT)?, None);
+        assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(100)));
+        Ok(())
     }
 }

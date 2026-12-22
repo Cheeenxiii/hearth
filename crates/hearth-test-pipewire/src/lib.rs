@@ -88,6 +88,52 @@ impl PipeWire {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
+    /// Adds a null sink called `name` beside the default one.
+    pub fn add_sink(&self, name: &str) -> anyhow::Result<()> {
+        let props = format!(
+            "{{ factory.name = support.null-audio-sink, node.name = {name}, \
+             media.class = Audio/Sink, audio.position = [ FL FR ], object.linger = true }}"
+        );
+        self.run("pw-cli", &["create-node", "adapter", &props])?;
+        self.wait_until(
+            || self.dump().is_ok_and(|dump| dump.contains(name)),
+            "the new sink",
+        )
+    }
+
+    /// Chooses the default sink, as a player's choice of output does.
+    pub fn choose_sink(&self, name: &str) -> anyhow::Result<()> {
+        let value = format!("{{ \"name\": \"{name}\" }}");
+        self.run(
+            "pw-metadata",
+            &[
+                "0",
+                "default.configured.audio.sink",
+                &value,
+                "Spa:String:JSON",
+            ],
+        )
+    }
+
+    /// Removes the sink `name`, as unplugging it does.
+    pub fn remove_sink(&self, name: &str) -> anyhow::Result<()> {
+        self.run("pw-cli", &["destroy", name])
+    }
+
+    fn run(&self, program: &str, args: &[&str]) -> anyhow::Result<()> {
+        let output = self
+            .command(program)
+            .args(args)
+            .output()
+            .with_context(|| format!("cannot run {program}"))?;
+        ensure!(
+            output.status.success(),
+            "{program} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
+
     /// Starts recording what reaches the default sink into the WAV file
     /// `path`, as 48 kHz stereo f32.
     pub fn record(&self, path: &Path) -> anyhow::Result<Recording> {

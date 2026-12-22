@@ -23,10 +23,12 @@ use cxx_qt_lib::{
 use tracing::{debug, error, info};
 
 use crate::audio::VolumeSender;
+use crate::backlight::BrightnessCommand;
 use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
 use hearth_library::Game;
 
 use crate::library::{Library, key_hue};
+use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
@@ -43,11 +45,11 @@ const ROLES: [&str; 3] = ["name", "hue", "cover"];
 
 /// What runs the effects outside the interface.
 pub struct Services {
-    /// Games, logind and the settings.
+    /// Games, the inhibitor and the settings.
     pub supervisor: Sender<Command>,
+    pub power: Sender<PowerCommand>,
     pub volume: VolumeSender,
-    /// In percent.
-    pub brightness: Sender<u8>,
+    pub brightness: Sender<BrightnessCommand>,
 }
 
 pub struct ShellControllerRust {
@@ -240,7 +242,11 @@ impl ShellController {
             Effect::StopGame => Command::Stop,
             Effect::KillGame => Command::Kill,
             Effect::GameShown => Command::Shown,
-            Effect::Request(request) => Command::Request(request),
+            Effect::Request(request) => return self.ask_logind(PowerCommand::Request(request)),
+            Effect::ReadConsole => {
+                self.ask_logind(PowerCommand::ReadSleepAvailable);
+                return self.ask_backlight(BrightnessCommand::Read);
+            }
             Effect::ReleaseInhibitor => Command::ReleaseInhibitor,
             Effect::TakeInhibitor => Command::TakeInhibitor,
             Effect::SetVolume(volume) => {
@@ -250,10 +256,7 @@ impl ShellController {
                 return;
             }
             Effect::SetBrightness(percent) => {
-                if self.services.brightness.try_send(percent).is_err() {
-                    error!("nothing changes the brightness any more");
-                }
-                return;
+                return self.ask_backlight(BrightnessCommand::Set(percent));
             }
             Effect::StoreDisplays => Command::StoreDisplays(self.shell.display_memory().clone()),
             Effect::ConfigureDisplays {
@@ -274,6 +277,18 @@ impl ShellController {
         };
         if let Err(error) = self.services.supervisor.try_send(command) {
             error!(command = ?error.into_inner(), "the game supervisor is gone");
+        }
+    }
+
+    fn ask_logind(&self, command: PowerCommand) {
+        if self.services.power.try_send(command).is_err() {
+            error!(?command, "nothing asks logind any more");
+        }
+    }
+
+    fn ask_backlight(&self, command: BrightnessCommand) {
+        if self.services.brightness.try_send(command).is_err() {
+            error!(?command, "nothing follows the brightness any more");
         }
     }
 

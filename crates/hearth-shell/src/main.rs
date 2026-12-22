@@ -94,6 +94,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (commands, receiver) = async_channel::unbounded::<Command>();
     let (volume, volumes) = audio::channel();
     let (brightness, brightnesses) = async_channel::unbounded();
+    let (power, power_commands) = async_channel::unbounded();
     let (ready, opened) = mpsc::sync_channel(1);
     let supervised = settings.clone();
     let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
@@ -130,7 +131,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 if let Err(error) = audio {
                     error!(%error, "cannot follow the volume");
                 }
-                let follow_system = future::join3(
+                let follow_system = future::join4(
+                    logind::serve(power_commands, report.clone()),
                     logind::watch_power(report.clone()),
                     logind::watch_lid(report.clone()),
                     backlight::serve(brightnesses, report.clone()),
@@ -161,6 +163,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let shell = Shell::new(library, settings.displays);
     let services = Services {
         supervisor: commands,
+        power,
         volume,
         brightness,
     };
