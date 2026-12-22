@@ -126,7 +126,7 @@ impl Throttle {
     }
 }
 
-pub struct Importer<R> {
+pub struct Importer<R, A> {
     library: Arc<Library>,
     /// The systems whose games the console runs.
     systems: Arc<[SystemId]>,
@@ -135,10 +135,22 @@ pub struct Importer<R> {
     scans: BTreeMap<DriveId, Arc<Interrupt>>,
     import: Option<(DriveId, Arc<Interrupt>)>,
     report: R,
+    /// Keeps the console awake until what it returns is dropped.
+    stay_awake: A,
 }
 
-impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
-    pub fn new(library: Arc<Library>, systems: Vec<SystemId>, finds: Finds, report: R) -> Self {
+impl<R, A, H> Importer<R, A>
+where
+    R: Fn(Input) + Clone + Send + 'static,
+    A: Fn() -> H + Clone + Send + 'static,
+{
+    pub fn new(
+        library: Arc<Library>,
+        systems: Vec<SystemId>,
+        finds: Finds,
+        report: R,
+        stay_awake: A,
+    ) -> Self {
         Self {
             library,
             systems: systems.into(),
@@ -146,6 +158,7 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
             scans: BTreeMap::new(),
             import: None,
             report,
+            stay_awake,
         }
     }
 
@@ -266,11 +279,13 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
         self.import = Some((drive, Arc::clone(&interrupt)));
         let library = Arc::clone(&self.library);
         let report = self.report.clone();
+        let stay_awake = self.stay_awake.clone();
         let failed = report.clone();
         let spawned = thread::Builder::new().name("import".into()).spawn(move || {
             if let Err(error) = io_priority::set_idle() {
                 warn!(%error, "the import runs at the normal I/O priority");
             }
+            let awake = stay_awake();
             let candidates: Vec<_> = games
                 .into_iter()
                 .filter_map(|game| found.contents.games.get(game).cloned())
@@ -297,6 +312,7 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
                 };
                 report(Input::Import(event));
             });
+            drop(awake);
             report(Input::Import(Report::Finished(finished)));
         });
         if let Err(error) = spawned {
@@ -321,6 +337,7 @@ fn report_free_space(library: &Library, report: &impl Fn(Input)) {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::fs;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
     use hearth_library::ImportEnd;
@@ -377,16 +394,42 @@ pub(crate) mod tests {
         }))
     }
 
-    /// Runs `commands` in turn, each once the previous one has ended, and
-    /// returns the reports of each but for its progress.
+    /// Keeps the console awake while it lives.
+    struct Awake(Arc<AtomicBool>);
+
+    impl Awake {
+        fn new(awake: &Arc<AtomicBool>) -> Self {
+            awake.store(true, Ordering::SeqCst);
+            Self(Arc::clone(awake))
+        }
+    }
+
+    impl Drop for Awake {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// The reports of `commands`, each run once the last ended; the console is
+    /// kept awake while games are copied, and only then.
     fn run(
         library: &Arc<Library>,
         finds: &Finds,
         commands: impl IntoIterator<Item = Box<dyn FnOnce(&[Report]) -> Command>>,
     ) -> Result<Vec<Report>, Error> {
         let (sender, reports) = mpsc::channel();
+        let awake = Arc::new(AtomicBool::new(false));
+        let stay_awake = {
+            let awake = Arc::clone(&awake);
+            move || Awake::new(&awake)
+        };
         let report = move |input| {
             if let Input::Import(report) = input {
+                let copies = matches!(
+                    report,
+                    Report::Copying { .. } | Report::Progress { .. } | Report::Imported(_)
+                );
+                assert_eq!(awake.load(Ordering::SeqCst), copies, "{report:?}");
                 // The test may have ended.
                 let _ = sender.send(report);
             }
@@ -396,6 +439,7 @@ pub(crate) mod tests {
             vec![SystemId::Gba],
             finds.clone(),
             report,
+            stay_awake,
         );
         let mut all = Vec::new();
         for command in commands {
