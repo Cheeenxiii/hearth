@@ -5967,10 +5967,9 @@ fn the_gamepads_nobody_presses_lose_their_pairing() -> TestResult {
         ]
     );
     // Until it leaves, without a word, the other does nothing.
-    let focus = console.shell.home().recent_focus;
+    assert!(!console.shell.ignores_active_controller());
     console.controller(ControllerEvent::Active { id: 1 });
-    assert_eq!(console.press(Action::Right), []);
-    assert_eq!(console.shell.home().recent_focus, focus);
+    assert!(console.shell.ignores_active_controller());
     console.wait(INFO_MS);
     console.disconnect(1);
     assert_eq!(console.shell.notices(), []);
@@ -6046,6 +6045,25 @@ fn a_controller_paired_before_counts_at_once() -> TestResult {
     console.bluetooth(bluetooth::Event::Paired(vec![gamepad(GAMEPAD), known]));
     assert_eq!(
         console.connect(1, Some(OTHER_GAMEPAD)),
+        [
+            STOP_LISTENING,
+            forget(GAMEPAD),
+            Effect::UnmapNoController,
+            Effect::MapNotices
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_controller_that_bluez_names_late_counts_then() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    console.starts_pairing(GAMEPAD);
+    assert_eq!(console.connect(1, Some(OTHER_GAMEPAD)), []);
+    let mut known = gamepad(OTHER_GAMEPAD);
+    known.trusted = true;
+    assert_eq!(
+        console.bluetooth(bluetooth::Event::Paired(vec![known])),
         [
             STOP_LISTENING,
             forget(GAMEPAD),

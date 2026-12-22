@@ -660,6 +660,9 @@ impl ShellController {
     }
 
     pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
+        if self.shell.ignores_active_controller() {
+            return;
+        }
         if let Some(action) = input::from_action(action) {
             self.press(action, pressed, time);
         }

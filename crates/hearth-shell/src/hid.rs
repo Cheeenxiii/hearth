@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::Path;
 
+use tracing::warn;
+
 /// `HID_ID` starts with the bus: this one is Bluetooth's, in hexadecimal.
 const BLUETOOTH_BUS: &str = "0005";
 
@@ -21,8 +23,12 @@ impl Link {
     /// The link of the device at `syspath`. One that is gone, or that no HID
     /// driver runs, is not known to be a Bluetooth one.
     pub fn of(syspath: &Path) -> Self {
-        fs::read_to_string(syspath.join("uevent"))
-            .map_or(Self::Other, |uevent| Self::from_uevent(&uevent))
+        let link = fs::read_to_string(syspath.join("uevent"))
+            .map_or(Self::Other, |uevent| Self::from_uevent(&uevent));
+        if link == (Self::Bluetooth { address: None }) {
+            warn!(?syspath, "a Bluetooth device without an address");
+        }
+        link
     }
 
     fn from_uevent(uevent: &str) -> Self {

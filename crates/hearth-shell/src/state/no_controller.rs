@@ -186,7 +186,7 @@ impl NoController {
         self.strangers.contains(&controller.id)
     }
 
-    /// The connected controllers changed.
+    /// The connected controllers changed, or what BlueZ says of them.
     pub(super) fn controllers_changed(&mut self, connected: &[Controller], now_ms: u64) -> Changes {
         let mut changes = Changes::default();
         self.drivers.retain(|id, number| {
@@ -199,7 +199,12 @@ impl NoController {
         self.strangers
             .retain(|id| connected.iter().any(|controller| controller.id == *id));
         for controller in connected {
-            if self.strangers.contains(&controller.id) {
+            let is_trusted = self
+                .paired_at(controller.address.as_deref())
+                .is_some_and(|device| device.trusted);
+            if is_trusted {
+                self.strangers.remove(&controller.id);
+            } else if self.strangers.contains(&controller.id) {
                 continue;
             }
             let is_new = !self.drivers.contains_key(&controller.id);

@@ -1738,7 +1738,17 @@ impl Shell {
             .push(kind, Subject::Controller(number), self.now_ms);
     }
 
-    /// The controller that the press handled now comes from; none for a key.
+    /// Whether the controller used last does not drive the interface, which
+    /// another one or a keyboard does: a gamepad paired here that nobody
+    /// pressed in time, until it is gone.
+    pub fn ignores_active_controller(&self) -> bool {
+        !self.awaits_controller()
+            && self
+                .active_controller()
+                .is_some_and(|controller| self.no_controller.is_stranger(controller))
+    }
+
+    /// The controller used last.
     fn active_controller(&self) -> Option<&Controller> {
         let active = self.controllers.active()?;
         let mut connected = self.controllers.as_slice().iter();
@@ -1970,8 +1980,7 @@ impl Shell {
                     self.idle.activity(self.now_ms);
                 }
                 let command = self.no_controller.bluetooth(event, self.now_ms);
-                self.no_controller
-                    .await_presses(self.controllers.as_slice(), self.now_ms);
+                self.controllers_changed();
                 command.map(Effect::Bluetooth).into_iter().collect()
             }
             Input::Display(event) => self.display_changed(event),
@@ -2065,12 +2074,6 @@ impl Shell {
         }
         if self.no_controller.is_listening() {
             return self.first_press();
-        }
-        if self
-            .active_controller()
-            .is_some_and(|controller| self.no_controller.is_stranger(controller))
-        {
-            return Vec::new();
         }
         if self.idle.activity(self.now_ms) {
             return Vec::new();

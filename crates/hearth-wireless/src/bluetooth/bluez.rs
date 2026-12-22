@@ -233,7 +233,8 @@ impl Bluez {
         }
     }
 
-    /// Pairs and connects `device`, trusted if `trust` says so, or leaves it unpaired. It tries to connect until
+    /// Pairs and connects `device`. With `trust`, it is trusted, or left unpaired by a failure;
+    /// without it, whoever asks decides what becomes of the pairing. It tries to connect until
     /// closing `cancelled` gives up.
     pub async fn pair(
         &self,
@@ -252,12 +253,12 @@ impl Bluez {
         // again.
         let undo = match progress.get() {
             Progress::Failed => false,
-            Progress::Paired => true,
+            Progress::Paired => trust,
             // It may have ended just now.
             Progress::Asked => self
                 .call(device, DEVICE, "CancelPairing", &())
                 .await
-                .is_err_and(|error| error_name(&error) == Some("DoesNotExist")),
+                .is_err_and(|error| trust && error_name(&error) == Some("DoesNotExist")),
         };
         if undo {
             // The reason of the failure is what matters.
