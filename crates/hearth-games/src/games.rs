@@ -709,7 +709,8 @@ struct GameInner {
     unit: UnitHandle,
     game: GameId,
     engine: String,
-    /// Cached: its property streams feed [`Game::events`].
+    /// Cached from the moment it connects: its property streams feed [`Game::events`] and
+    /// [`Game::save_errors`], also while the engine is frozen and cannot be asked.
     watch: Game1Proxy<'static>,
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
     /// cache, updated from signals on another task, does not guarantee.
@@ -733,7 +734,10 @@ impl Game {
                 .p2p()
                 .build()
                 .await?;
-            let watch = Game1Proxy::new(&connection).await?;
+            let watch = Game1Proxy::builder(&connection)
+                .cache_properties(CacheProperties::Yes)
+                .build()
+                .await?;
             let control = Game1Proxy::builder(&connection)
                 .cache_properties(CacheProperties::No)
                 .build()
@@ -892,6 +896,15 @@ impl Game {
         self.0.unit.ended().await
     }
 
+    /// Why the engine's last save failed, or `None` while saves reach the storage: as it
+    /// stands when the stream starts, then at each change.
+    pub async fn save_errors(
+        &self,
+    ) -> impl Stream<Item = zbus::Result<Option<SaveError>>> + Send + use<> {
+        let changes = self.0.watch.receive_save_error_changed().await;
+        changes.then(|change| async move { Ok(SaveError::from_property(&change.get().await?)) })
+    }
+
     /// The current state first, then changes of state, play time and save errors, then the
     /// exit. Play time and the save error are each reported once as they stand when the
     /// stream starts.
@@ -921,14 +934,9 @@ impl Game {
                 .boxed(),
         );
         changes.push(
-            self.0
-                .watch
-                .receive_save_error_changed()
+            self.save_errors()
                 .await
-                .then(|change| async move {
-                    let value = change.get().await?;
-                    Ok(Change::Save(SaveError::from_property(&value)))
-                })
+                .map(|error| error.map(Change::Save))
                 .boxed(),
         );
         let state = self.state().await?;

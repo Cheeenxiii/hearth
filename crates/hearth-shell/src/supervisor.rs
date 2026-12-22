@@ -16,14 +16,16 @@
 //! time is recorded and `Played` reports its new record in the library,
 //! before the end if it ended.
 
-use std::future::Future;
-use std::pin::Pin;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::future::{self, Either};
+use futures_util::stream::{self, BoxStream, Fuse};
+use futures_util::{FutureExt, StreamExt};
 use hearth_games::{
-    Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, Recovered, SystemId,
+    Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, Recovered, SaveError,
+    SystemId,
 };
 use tracing::{error, info, warn};
 
@@ -63,7 +65,12 @@ enum StartError {
     Games(#[from] hearth_games::Error),
 }
 
-type Ended = Pin<Box<dyn Future<Output = hearth_games::Result<Exit>> + Send>>;
+/// What happens to the current game by itself.
+enum Event {
+    /// Why its last save failed, or none while its saves reach the storage.
+    Save(zbus::Result<Option<SaveError>>),
+    Ended(hearth_games::Result<Exit>),
+}
 
 /// The play time of the current game's session, recorded in the library
 /// each time the game stops running, paused or ended, if the game ever came
@@ -235,18 +242,27 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// ends by itself.
     pub async fn run(mut self, commands: async_channel::Receiver<Command>) {
         self.take_inhibitor().await;
-        let mut ended = self.watch();
+        let mut events = self.watch().await;
         loop {
-            match future::select(Box::pin(commands.recv()), ended).await {
-                Either::Left((Ok(command), pending)) => {
-                    ended = if self.execute(command).await {
-                        self.watch()
-                    } else {
-                        pending
-                    };
+            let next = match future::select(pin!(commands.recv()), events.select_next_some()).await
+            {
+                Either::Left((command, _)) => Either::Left(command),
+                Either::Right((event, _)) => Either::Right(event),
+            };
+            match next {
+                Either::Left(Err(_)) => return,
+                Either::Left(Ok(command)) => {
+                    if self.execute(command).await {
+                        events = self.watch().await;
+                    }
                 }
-                Either::Left((Err(_), _)) => return,
-                Either::Right((result, _)) => {
+                Either::Right(Event::Save(Ok(error))) => {
+                    (self.report)(Input::SaveError(error));
+                }
+                Either::Right(Event::Save(Err(error))) => {
+                    warn!(%error, "cannot read whether the game's saves reach the storage");
+                }
+                Either::Right(Event::Ended(result)) => {
                     let input = match result {
                         Ok(exit) => Input::GameExited(exit),
                         Err(error) => {
@@ -256,18 +272,20 @@ impl<R: Fn(Input)> Supervisor<R> {
                         }
                     };
                     self.ended(input).await;
-                    ended = self.watch();
+                    events = self.watch().await;
                 }
             }
         }
     }
 
-    /// Resolves when the current game ends by itself; never without one.
-    fn watch(&self) -> Ended {
-        match self.current.clone() {
-            Some(game) => Box::pin(async move { game.ended().await }),
-            None => Box::pin(future::pending()),
-        }
+    /// What happens to the current game by itself; nothing without one.
+    async fn watch(&self) -> Fuse<BoxStream<'static, Event>> {
+        let Some(game) = self.current.clone() else {
+            return stream::pending().boxed().fuse();
+        };
+        let saves = game.save_errors().await.map(Event::Save);
+        let ended = async move { Event::Ended(game.ended().await) }.into_stream();
+        stream::select(saves, ended).boxed().fuse()
     }
 
     /// Runs one command; returns whether the current game changed.

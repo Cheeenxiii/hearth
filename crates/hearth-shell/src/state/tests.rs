@@ -1,6 +1,6 @@
 //! The transitions of `docs/design/experience.md`, one test per rule.
 
-use hearth_games::{Exit, InvalidGameId, Termination};
+use hearth_games::{Exit, InvalidGameId, SaveError, Termination};
 
 use super::*;
 use crate::library::Library;
@@ -127,7 +127,6 @@ impl Console {
         self.shell.screen()
     }
 
-    /// The notices about games, and the games they are about.
     /// The entries above the console's own rows.
     fn game_entries(&self) -> Vec<MenuEntry> {
         self.shell
@@ -137,6 +136,7 @@ impl Console {
             .collect()
     }
 
+    /// The notices about games, and the games they are about.
     fn notices(&self) -> Vec<(NoticeKind, usize)> {
         self.shell
             .notices()
@@ -1245,6 +1245,93 @@ fn notices_last_six_seconds() -> TestResult {
     assert_eq!(console.wait(1), [Effect::UnmapNotices]);
     assert_eq!(console.notices(), []);
     assert_eq!(console.shell.next_deadline_ms(), None);
+    Ok(())
+}
+
+const NOT_SAVED: NoticeKind = NoticeKind::NotSaved(SaveError::NoSpace);
+
+#[test]
+fn failing_saves_are_told_at_most_every_five_minutes_of_play() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(3, UNIT);
+    console.input(Input::SaveError(None));
+    assert_eq!(console.notices(), []);
+    let failing = Input::SaveError(Some(SaveError::NoSpace));
+    console.input(failing.clone());
+    let told = console.now;
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+    assert_eq!(console.shell.save_error(), Some(SaveError::NoSpace));
+
+    console.wait(FAILURE_MS);
+    console.input(Input::SaveError(None));
+    assert_eq!(console.shell.save_error(), None);
+    console.input(failing);
+    assert_eq!(console.notices(), [], "it was told a moment ago");
+    console.wait(told + SAVE_ERROR_EVERY_MS - console.now - 1);
+    assert_eq!(console.notices(), []);
+    console.wait(1);
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+
+    console.wait(FAILURE_MS);
+    console.input(Input::SaveError(None));
+    console.wait(2 * SAVE_ERROR_EVERY_MS);
+    assert_eq!(console.notices(), [], "its saves reach the storage again");
+    Ok(())
+}
+
+#[test]
+fn a_save_that_fails_as_the_game_is_suspended_is_told_over_home_once() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(3, UNIT);
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+    console.wait(FAILURE_MS);
+    let shown = console.notices();
+    console.wait(SAVE_ERROR_EVERY_MS - FAILURE_MS);
+    assert_eq!((shown, console.notices()), (vec![], vec![]));
+
+    console.press(Action::Accept);
+    console.input(Input::Foreground(Some(UNIT.into())));
+    console.wait(0);
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)], "it plays, unsaved");
+    Ok(())
+}
+
+#[test]
+fn a_game_closed_without_its_save_written_says_so() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(3, UNIT);
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    console.wait(FAILURE_MS);
+    console.focus_in_library(7);
+    console.press(Action::Guide);
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert!(console.press(Action::Accept).contains(&Effect::StopGame));
+    console.exit(Exit::SaveFailed, UNIT);
+    let told = NoticeKind::NotSaved(SaveError::Failed);
+    assert_eq!(console.notices(), [(told, 3)]);
+    assert_eq!(console.shell.save_error(), None);
+
+    console.play(5, OTHER_UNIT);
+    assert_eq!(console.shell.save_error(), None);
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    assert!(console.notices().contains(&(NOT_SAVED, 5)));
+    Ok(())
+}
+
+#[test]
+fn a_save_that_fails_before_a_recovered_game_is_adopted_is_told_then() -> TestResult {
+    let mut shell = Shell::new(library(10)?, Settings::default());
+    shell.handle(0, recovered(false));
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::SaveError(Some(SaveError::NoSpace)));
+    assert_eq!(shell.notices(), []);
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    let kinds: Vec<_> = shell.notices().iter().map(|notice| &notice.kind).collect();
+    assert_eq!(kinds, [&NOT_SAVED]);
     Ok(())
 }
 

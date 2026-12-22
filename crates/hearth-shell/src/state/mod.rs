@@ -32,7 +32,7 @@ mod tests;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use hearth_games::Exit;
+use hearth_games::{Exit, SaveError};
 
 use crate::library::Library;
 use crate::settings::{Preferences, Settings};
@@ -47,7 +47,10 @@ pub use displays::{
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use levels::Volume;
-pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
+pub use notices::{
+    Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
+    Subject,
+};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -177,6 +180,9 @@ pub enum Input {
         /// What the library's record does not count yet.
         unrecorded: Duration,
     },
+    /// Why the open game's last save failed, or none while its saves reach
+    /// the storage.
+    SaveError(Option<SaveError>),
     /// A `StartGame` failed; the exit status when the unit ran.
     GameStartFailed(Option<Exit>),
     /// A `PauseGame`, a `ResumeGame` or the settings of a `StoreSettings`
@@ -228,6 +234,7 @@ impl Input {
                 | Self::GameGone(_)
                 | Self::Played(_)
                 | Self::GameStarted { .. }
+                | Self::SaveError(_)
                 | Self::GameStartFailed(_)
                 | Self::GameEffectFailed
                 | Self::GameStopFailed
@@ -516,6 +523,25 @@ impl Session {
     }
 }
 
+/// What became of the open game's saves; also of a recovered game that is
+/// still to be adopted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Saves {
+    /// Why the last one failed, or none while they reach the storage.
+    error: Option<SaveError>,
+    /// When the player was last told that one failed.
+    told_ms: Option<u64>,
+}
+
+impl Saves {
+    /// When the player is next told that saves fail; none while they reach
+    /// the storage.
+    fn due_ms(&self) -> Option<u64> {
+        self.error?;
+        Some(self.told_ms.map_or(0, |told| told + SAVE_ERROR_EVERY_MS))
+    }
+}
+
 /// A request that a menu waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Pending {
@@ -654,6 +680,7 @@ pub struct Shell {
     /// The spinner on a launching tile, once shown.
     spinner_shown: Option<SpinnerShown>,
     notices: Notices,
+    saves: Saves,
     controllers: Controllers,
     displays: Displays,
     held: Option<Held>,
@@ -696,6 +723,7 @@ impl Shell {
             notices_mapped: false,
             spinner_shown: None,
             notices: Notices::default(),
+            saves: Saves::default(),
             controllers: Controllers::default(),
             displays: Displays::new(settings.displays),
             held: None,
@@ -933,6 +961,12 @@ impl Shell {
             .map(|session| session.game)
     }
 
+    /// Why the open game's last save failed, or none while its saves reach
+    /// the storage.
+    pub fn save_error(&self) -> Option<SaveError> {
+        self.saves.error
+    }
+
     /// The time played since the open game started, up to its last pause.
     pub fn session_length(&self) -> Duration {
         self.session
@@ -988,6 +1022,9 @@ impl Shell {
             spinner,
             self.displays.next_deadline_ms(),
             self.notices.next_expiry_ms(),
+            self.saves
+                .due_ms()
+                .filter(|_| self.screen == Screen::Playing && self.sleep != Sleep::Asleep),
             self.idle
                 .next_deadline_ms(&self.preferences, self.sleep_available)
                 .filter(|_| self.sleep != Sleep::Asleep),
@@ -1129,6 +1166,11 @@ impl Shell {
                     session.length = length;
                     session.unrecorded = unrecorded;
                 }
+                Vec::new()
+            }
+            Input::SaveError(error) => {
+                self.saves.error = error;
+                self.tell_save_error();
                 Vec::new()
             }
             Input::GameStartFailed(exit) => self.start_failed(exit),
@@ -1570,6 +1612,9 @@ impl Shell {
         }
         if self.spinner_game().is_none() {
             self.spinner_shown = None;
+        }
+        if self.screen == Screen::Playing && self.sleep != Sleep::Asleep {
+            self.tell_save_error();
         }
         let mut effects = self.closing_deadlines();
         let applied = self.displays.tick(self.now_ms);
@@ -2513,6 +2558,7 @@ impl Shell {
         let mapped = self.mapped.contains(&instance);
         let in_front = self.foreground.as_ref() == Some(&Some(instance.clone()));
         self.session = Some(Session::new(game, Some(instance)));
+        self.tell_save_error();
         if self.screen == Screen::ShuttingDown {
             return self.adopt_to_stop(mapped, paused);
         }
@@ -2605,6 +2651,7 @@ impl Shell {
     /// for, or of its exit when it ended by itself.
     fn ended(&mut self, exit: Option<Exit>) -> Vec<Effect> {
         let focused = self.recent().slot(self.home.recent_focus);
+        self.saves = Saves::default();
         let Some(session) = self.session.take() else {
             // The game a previous shell left can end before the first
             // `Foreground` lets it be adopted: there is nothing to adopt.
@@ -2624,7 +2671,9 @@ impl Shell {
             self.home.recent_focus = position;
         }
         let notice = match (session.stopping, session.failed) {
-            (Some(_), failed) if session.stop_at.is_none() => failed,
+            (Some(_), failed) if session.stop_at.is_none() => failed.or_else(|| {
+                (exit == Some(Exit::SaveFailed)).then_some(NoticeKind::NotSaved(SaveError::Failed))
+            }),
             (None, _) if launching => Some(NoticeKind::of_start(exit)),
             _ => exit.map_or(Some(NoticeKind::Crashed), NoticeKind::of),
         };
@@ -2636,6 +2685,22 @@ impl Shell {
         match session.stopping {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
             Some(AfterStop::Home) | None => Vec::new(),
+        }
+    }
+
+    /// Tells the player that the open game could not save, unless they were
+    /// told less than [`SAVE_ERROR_EVERY_MS`] ago.
+    fn tell_save_error(&mut self) {
+        if let Some(session) = &self.session
+            && let Some(error) = self.saves.error
+            && self.saves.due_ms().is_some_and(|due| due <= self.now_ms)
+        {
+            self.saves.told_ms = Some(self.now_ms);
+            self.notices.push(
+                NoticeKind::NotSaved(error),
+                Subject::Game(session.game),
+                self.now_ms,
+            );
         }
     }
 
