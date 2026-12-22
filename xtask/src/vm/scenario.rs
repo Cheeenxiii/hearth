@@ -158,11 +158,14 @@ pub enum Scenario {
     /// dm-verity can tell; every boot enters emergency mode and restarts the machine,
     /// without a session.
     DamagedSystem,
-    /// The player's session applies the update on a USB drive and restarts; the new version
-    /// shows the first screen, which ends its trial.
+    /// The player's session applies the update on a USB drive and restarts. The boot loader
+    /// finds an unusable kernel image, as after a power cut right after the update: the
+    /// installed version is back and applies the update again. The new version then shows the
+    /// first screen, which ends its trial.
     Update,
-    /// As `update`, but the shell cannot start in a version on trial; after three attempts
-    /// the previous version is back, with its session.
+    /// The player's session applies the update on a USB drive and restarts, but the shell
+    /// cannot start in a version on trial; after three attempts the previous version is back,
+    /// with its session.
     Rollback,
     /// As `update`, but the power is cut at a random instant of the update, again and again;
     /// the installed version is back each time with the player's data and starts the update
@@ -951,25 +954,30 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
     }
 }
 
-/// Decides the boots of the update scenarios: the installed version, then the new one, once
-/// with its trial ended or, in rollback, as often as its trial allows, before the installed
-/// version is back.
+/// Decides the boots of the update scenarios. In update: the installed version twice, as the
+/// first update is lost, then the new one with its trial ended. In rollback: the installed
+/// version, then the new one as often as its trial allows, before the installed one is back.
 fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
     let versions: Vec<&str> = boots
         .iter()
         .filter_map(|boot| boot.version.as_deref())
         .collect();
-    let (Some(&installed), Some(&new)) = (versions.first(), versions.get(1)) else {
+    let Some(&installed) = versions.first() else {
         return Verdict::Pending;
     };
-    let mut expected = vec![installed];
-    if scenario == Scenario::Rollback {
-        expected.extend([new; TRIAL_BOOTS]);
-        expected.push(installed);
+    let Some(&new) = versions.iter().find(|&&version| version != installed) else {
+        return if versions.len() > 2 {
+            Verdict::Failed("the update never starts".to_owned())
+        } else {
+            Verdict::Pending
+        };
+    };
+    let expected = if scenario == Scenario::Rollback {
+        [&[installed][..], &[new; TRIAL_BOOTS], &[installed]].concat()
     } else {
-        expected.push(new);
-    }
-    if installed == new || !expected.starts_with(&versions) {
+        vec![installed, installed, new]
+    };
+    if !expected.starts_with(&versions) {
         return Verdict::Failed(format!("the guest booted the versions {versions:?}"));
     }
     let confirmed = boots.iter().any(|boot| boot.confirmed);
@@ -2277,22 +2285,32 @@ mod tests {
         let installed = [vec![version("a", "1")], up()].concat();
         let new = |boot_id: &str| vec![version(boot_id, "2")];
 
-        let update = |last: Vec<Entry>| decide(Scenario::Update, vec![installed.clone(), last]);
+        let update = |last: Vec<Entry>| {
+            let again = [vec![version("b", "1")], up()].concat();
+            decide(Scenario::Update, vec![installed.clone(), again, last])
+        };
         assert_eq!(update(vec![]), Verdict::Pending);
-        assert_eq!(update([new("b"), up()].concat()), Verdict::Pending);
+        assert_eq!(update([new("c"), up()].concat()), Verdict::Pending);
         assert_eq!(
-            update([new("b"), vec![confirmed("b")]].concat()),
+            update([new("c"), vec![confirmed("c")]].concat()),
             Verdict::Pending,
-            "the first boot's session does not count for the second"
+            "the sessions of other boots do not count for the last"
         );
         assert_eq!(
-            update([new("b"), up(), vec![confirmed("b")]].concat()),
+            update([new("c"), up(), vec![confirmed("c")]].concat()),
             Verdict::Passed
         );
         assert!(matches!(
-            update(vec![version("b", "1")]),
-            Verdict::Failed(reason) if reason.contains("booted the versions")
+            update(vec![version("c", "1")]),
+            Verdict::Failed(reason) if reason.contains("never starts")
         ));
+        assert!(
+            matches!(
+                decide(Scenario::Update, vec![installed.clone(), new("b")]),
+                Verdict::Failed(reason) if reason.contains("booted the versions")
+            ),
+            "the first update was not lost"
+        );
 
         let refused = |boot_id: &str| {
             [

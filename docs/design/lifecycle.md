@@ -209,7 +209,7 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row, which opens Ready again (with its warning about an open game) and never restarts directly |
 | Stopped | Close, B | the screen that opened the update | |
 
-A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again.
+A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again. A power cut in the seconds after Ready can lose the update as well: the running version starts again and the drive offers the update again.
 
 **Rollback.** Automatic, at boot ([Boot](#boot)): no screen, the notice only. The shell's settings and library formats under `/var/lib/hearth/` stay readable by the previous version, because a rollback boots it on data the newer version wrote. A version that failed to start is offered again if the drive is inserted again; there is no manual rollback in v1.
 
