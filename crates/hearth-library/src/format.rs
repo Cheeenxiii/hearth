@@ -6,6 +6,8 @@ use hearth_games::SystemId;
 /// system only; extensions several systems use (`bin`) are not recognised.
 const EXTENSIONS: &[(&str, SystemId)] = &[
     ("gba", SystemId::Gba),
+    ("gb", SystemId::Gb),
+    ("gbc", SystemId::Gbc),
     ("nes", SystemId::Nes),
     ("sfc", SystemId::Snes),
     ("smc", SystemId::Snes),
