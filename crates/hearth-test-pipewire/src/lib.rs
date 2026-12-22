@@ -92,7 +92,7 @@ impl PipeWire {
     }
 
     /// Adds a null sink called `name`, which WirePlumber prefers to the one
-    /// in use, as it does headphones that are plugged in.
+    /// in use, as it does Bluetooth headphones that connect.
     pub fn add_sink(&self, name: &str) -> anyhow::Result<()> {
         let props = format!(
             "{{ factory.name = support.null-audio-sink, node.name = {name}, \
