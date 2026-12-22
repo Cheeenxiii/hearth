@@ -2186,10 +2186,13 @@ impl Shell {
     }
 
     /// Asks for a game to come to the front, and holds `then` until it is.
+    /// The controllers go to the game with it, so a HOME still held has no
+    /// release of its own: it is dropped.
     /// A menu waiting for another foreground waits for this one instead: the
     /// compositor may never report a foreground it was asked for and then
     /// left.
     fn show_game(&mut self, instance: String, then: Vec<Effect>) -> Vec<Effect> {
+        self.guide_pressed_ms = None;
         if self.menu_until.is_some() {
             self.menu_until = Some(Some(instance.clone()));
         }

@@ -218,8 +218,7 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | HOME menu | Sleep | Asleep, after logind answers; the menu stays until then, and a game under it stays paused ([Sleep and wake](lifecycle.md#sleep-and-wake)) | request sleep |
 | HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |
 | HOME menu, over another screen | B, HOME held, `quick` | the screen it opened from | unmap menu |
-| Home Recent | HOME, a game suspended | Playing | `show_game`; on `foreground`: thaw, `Resume()` |
-| Home Recent | HOME, no game suspended | the first slot of the recent row focused, with boundary feedback when it is already | |
+| Home Recent | HOME | the first slot of the recent row focused, with boundary feedback when it is already | |
 | Library, Settings, and panels and dialogs over any screen | HOME | Home Recent, the stack cleared, nothing chosen | |
 | Home, Library, Settings, First boot, and panels and dialogs over them | HOME held or `quick` | HOME menu over the screen | map menu |
 | Any screen or layer, Playing included | power key, short press | as [System events](navigation.md#system-events) states | |

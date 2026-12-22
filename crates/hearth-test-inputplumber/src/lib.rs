@@ -45,21 +45,18 @@
 //!
 //! - `0`: nothing is intercepted, so nothing reaches the target; a debug
 //!   target receives the device's reports;
-//! - `1`: only Guide events are intercepted, and a Guide event switches
+//! - `1`: only Guide events are intercepted, and a Guide press switches
 //!   the device to mode `2` without any signal; a debug target receives the
-//!   device's reports. The fake treats Quick the
-//!   same way, as the image configures InputPlumber's intercept activation
-//!   for it (ADR 0012; unverified until the image runs the Steam Deck
-//!   controller twin);
-//!   A write that enters the mode reports a release for every input still
-//!   held;
+//!   device's reports. A write that enters the mode reports a release for
+//!   every input still held. The fake treats Quick the same way, as the
+//!   image configures InputPlumber's intercept activation for it (ADR 0012;
+//!   unverified until the image runs the Steam Deck controller twin);
 //! - `2`: every event is intercepted;
 //! - `3`: every gamepad event is intercepted.
 //!
 //! The fake's controllers are gamepads only, so modes `2` and `3` deliver
 //! the same events. Unverified: that the Guide event which switches mode
-//! `1` to `2` itself reaches the target (ADR 0011 relies on it), that a
-//! Guide release in mode `1` switches the mode as a press does, and whether
+//! `1` to `2` itself reaches the target (ADR 0011 relies on it), and whether
 //! mode `3` counts a gamepad's volume buttons as gamepad events. A device
 //! starts in mode `0`, also unverified.
 
@@ -178,11 +175,13 @@ struct ModeState {
 
 impl ModeState {
     /// Whether an event reaches the D-Bus target in the current mode;
-    /// applies the switch a Guide or Quick event causes in mode `1`.
-    fn intercept(&mut self, event: &str) -> bool {
+    /// applies the switch a Guide or Quick press causes in mode `1`.
+    fn intercept(&mut self, event: &str, pressed: bool) -> bool {
         match self.current {
             1 if event == "ui_guide" || event == "ui_quick" => {
-                self.current = 2;
+                if pressed {
+                    self.current = 2;
+                }
                 true
             }
             2 | 3 => true,
@@ -1033,7 +1032,7 @@ impl FakeInputPlumber {
         let connection = self.connection()?;
         let mut state = self.shared.lock();
         let mode = state.modes.entry(index).or_default();
-        let intercepted = mode.intercept(event);
+        let intercepted = mode.intercept(event, value > 0.0);
         if intercepted {
             if value > 0.0 {
                 mode.held.insert(event.to_owned());

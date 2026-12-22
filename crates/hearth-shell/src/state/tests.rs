@@ -4092,6 +4092,17 @@ fn a_press_whose_tick_is_late_counts_as_a_hold() -> TestResult {
 }
 
 #[test]
+fn a_game_that_comes_to_the_front_drops_a_held_home() -> TestResult {
+    let mut console = launching(2)?;
+    console.input(Input::Pressed(Action::Guide));
+    console.input(Input::GameMapped(UNIT.into()));
+    assert_eq!(console.input(Input::Released(Action::Guide)), []);
+    assert_eq!(console.wait(HOME_HOLD_MS), []);
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
 fn a_sleep_drops_a_held_home() -> TestResult {
     let mut console = Console::new(20)?;
     console.presses(Action::Right, 2);

@@ -115,13 +115,13 @@ struct Plan {
     timers: (ScreenOff, SleepAfter),
 }
 
-/// 3 games leave empty slots; one more than the slots brings the Library
+/// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
 const PLANS: [Plan; 9] = [
     Plan {
-        games: 3,
+        games: 2,
         starts: &[AT_HOME],
-        depth: 10,
+        depth: 11,
         displays: false,
         can_sleep: true,
         settings: false,

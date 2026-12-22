@@ -43,6 +43,6 @@ A held direction moves once on press, again after 400 ms, then every 80 ms; afte
 - released before 500 ms, it acts on that release: home;
 - still held at 500 ms, it acts at that instant, without waiting for the release: the quick menu. The release then does nothing.
 
-Each press has at most one effect. A press whose release never comes (its controller is lost, the console sleeps) has no other effect than the hold, and one that wakes the console has none. The hold repeats nothing. Every other button acts on press, `quick` included.
+Each press has at most one effect. A press that wakes the console, or that is still held when the console sleeps or a game comes to the front, has none. A controller that goes away releases what it held. The hold repeats nothing. Every other button acts on press, `quick` included.
 
 The power key is described in [experience.md](experience.md#power-key).

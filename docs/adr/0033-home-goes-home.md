@@ -14,7 +14,7 @@ InputPlumber 0.86.1, read in its source (`src/input/composite_device/mod.rs`, no
 
 ## Decision
 - **The shell tells the two apart**, with one constant (500 ms) and one timer of its state machine. A press released earlier goes home, on the release; one still held at 500 ms opens or closes the menu at that instant, and its release does nothing. `quick` opens and closes the menu on press. The compositor keeps forwarding `guide` and `quick` as they are.
-- **The compositor makes up no release.** In pass mode it writes the mode again 500 ms after the last HOME or quick button event, and never while one of them is held. A device that goes away releases what it held.
+- **No release is made up during a hold.** In pass mode it writes the mode again 500 ms after the last HOME or quick button event, and never while one of them is held. A device that goes away releases what it held. A game that comes to the front takes the controllers, whose buttons are released for the shell: the shell forgets a HOME still held then, which would otherwise read as a short press and leave the game.
 - **One mechanism during a launch.** HOME never opens anything over a launch: it asks for the game to stay suspended behind home. The deferral of HOME before the spinner is gone.
 - **The graph has two rules per node** ([schema](../design/navigation.md#schema), version 15): `home` for the press, in the shell phase only, and `menu` for the hold and `quick`.
 
@@ -22,7 +22,6 @@ InputPlumber 0.86.1, read in its source (`src/input/composite_device/mod.rs`, no
 - **The compositor telling a press from a hold** and sending two actions: a product decision in the compositor, which 0011 leaves to the shell, and a second timer next to the shell's own.
 - **The menu on the release of a long press**: the player cannot know that the hold has lasted long enough.
 - **Home on press, the menu 500 ms later over it**: every opening of the menu from a game would leave the game first.
-
 - **HOME on home going back to the suspended game**, as on a Switch: the project owner wants HOME to mean one thing, and A on the focused tile already resumes it.
 
 ## Consequences
