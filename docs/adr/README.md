@@ -42,3 +42,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted |
 | [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted |
 | [0038](0038-home-goes-home.md) | HOME goes home, holding it opens the quick menu over a game that goes on | accepted |
+| [0040](0040-cores-that-draw-with-the-gpu.md) | Cores that draw with the GPU get an OpenGL ES context of their own | accepted |

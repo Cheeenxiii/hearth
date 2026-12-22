@@ -18,7 +18,8 @@ use libloading::Library;
 use super::controllers::Controller;
 use super::environment::Environment;
 use super::ffi;
-use super::{Frame, Frontend, Geometry, Memory, PixelFormat, RumbleEffect, Timing};
+use super::hardware::{Hardware, HardwareContext, HardwareFrame};
+use super::{Frame, FrameFormat, Frontend, Geometry, Memory, RumbleEffect, Timing};
 
 thread_local! {
     static ACTIVE: Cell<*mut Session<'static>> = const { Cell::new(ptr::null_mut()) };
@@ -28,6 +29,7 @@ thread_local! {
 struct Session<'a> {
     environment: &'a mut Environment,
     frontend: Option<&'a mut (dyn Frontend + 'a)>,
+    hardware: Option<&'a mut Hardware>,
 }
 
 struct Api {
@@ -54,6 +56,8 @@ struct Api {
 pub struct CoreLibrary {
     api: Api,
     environment: Box<Environment>,
+    /// The rendering context of a core that draws with the GPU.
+    hardware: Option<Hardware>,
     // Dropped last: every function pointer in `api` points into it.
     _library: Library,
 }
@@ -91,6 +95,7 @@ impl CoreLibrary {
         let mut library = CoreLibrary {
             api,
             environment: Box::new(environment),
+            hardware: None,
             _library: library,
         };
         let set_environment = library.api.set_environment;
@@ -176,9 +181,40 @@ impl CoreLibrary {
         let mut session = Session {
             environment: &mut self.environment,
             frontend,
+            hardware: self.hardware.as_mut(),
         };
         let _active = Activation::new((&raw mut session).cast());
         f()
+    }
+
+    /// Makes the host's context current again after a call into the core, and
+    /// returns what the core drew.
+    fn leave_hardware(&mut self) -> anyhow::Result<Option<HardwareFrame>> {
+        let (Some(hardware), Some(request)) = (&mut self.hardware, &self.environment.hardware)
+        else {
+            return Ok(None);
+        };
+        hardware.context.leave()?;
+        hardware.frame(request.bottom_left_origin)
+    }
+
+    /// Takes the core's rendering context back, once the core has released
+    /// what it made in it.
+    fn stop_hardware(&mut self) -> anyhow::Result<()> {
+        let Some(hardware) = &mut self.hardware else {
+            return Ok(());
+        };
+        let entered = hardware.context.enter();
+        let request = self.environment.hardware;
+        if entered.is_ok()
+            && let Some(destroy) = request.and_then(|request| request.destroy)
+        {
+            // SAFETY: the context is current and goes after this call.
+            self.call(None, || unsafe { destroy() });
+        }
+        let hardware = self.hardware.take();
+        entered?;
+        hardware.map_or(Ok(()), |mut hardware| hardware.context.leave())
     }
 }
 
@@ -200,8 +236,12 @@ impl Core {
         (Geometry::from(info.geometry), Timing::from(info.timing))
     }
 
-    pub fn pixel_format(&self) -> PixelFormat {
-        self.library.environment.pixel_format
+    pub fn frame_format(&self) -> FrameFormat {
+        let environment = &self.library.environment;
+        match environment.hardware {
+            Some(_) => FrameFormat::Gpu,
+            None => FrameFormat::Memory(environment.pixel_format),
+        }
     }
 
     /// Connects `controllers`, the last one winning for each player. If the
@@ -225,11 +265,46 @@ impl Core {
         }
     }
 
-    /// Runs one emulated frame, calling back into `frontend`.
-    pub fn run(&mut self, frontend: &mut dyn Frontend) {
+    /// The version of OpenGL ES of the rendering context the core asked for
+    /// while it loaded, if it draws with the GPU. [`Core::start_hardware`] must
+    /// give it one before it runs.
+    pub fn hardware_version(&self) -> Option<(u32, u32)> {
+        let request = self.library.environment.hardware?;
+        Some(request.version)
+    }
+
+    /// Gives the core the rendering context it asked for. The core must be
+    /// dropped before what `context` depends on.
+    pub fn start_hardware(&mut self, mut context: Box<dyn HardwareContext>) -> anyhow::Result<()> {
+        let request = self.library.environment.hardware;
+        let request = request.context("the core asked for no rendering context")?;
+        context.enter()?;
+        self.library.hardware = Some(Hardware {
+            context,
+            drawn: None,
+        });
+        // SAFETY: the context the core asked for is current, and its functions
+        // are reachable through the session.
+        self.library.call(None, || unsafe { (request.reset)() });
+        self.library.leave_hardware().map(drop)
+    }
+
+    /// Runs one emulated frame, calling back into `frontend`, and returns the
+    /// new frame if the core drew one with the GPU. Fails when the core cannot
+    /// draw: its rendering context fails, or its frame does not fit there.
+    pub fn run(&mut self, frontend: &mut dyn Frontend) -> anyhow::Result<Option<HardwareFrame>> {
+        match &mut self.library.hardware {
+            Some(hardware) => hardware.context.enter()?,
+            None => ensure!(
+                self.library.environment.hardware.is_none(),
+                "the core has not been given its rendering context"
+            ),
+        }
         let run = self.library.api.run;
-        // SAFETY: a game is loaded and every callback is set.
+        // SAFETY: a game is loaded, every callback is set, and the rendering
+        // context the core was given, if any, is current.
         self.library.call(Some(frontend), || unsafe { run() });
+        self.library.leave_hardware()
     }
 
     /// A memory region of the game, if it has one.
@@ -264,6 +339,9 @@ impl Core {
 
 impl Drop for Core {
     fn drop(&mut self) {
+        if let Err(error) = self.library.stop_hardware() {
+            tracing::error!("cannot release the core's rendering context: {error:#}");
+        }
         let unload = self.library.api.unload_game;
         // SAFETY: the game is loaded; this is its matching unload, before
         // the library's `retro_deinit`.
@@ -356,6 +434,12 @@ unsafe extern "C" fn video_refresh(
     pitch: usize,
 ) {
     with_session(|session| {
+        if data == ffi::HW_FRAME_BUFFER_VALID {
+            if let Some(hardware) = session.hardware.as_deref_mut() {
+                hardware.drawn = Some((width, height));
+            }
+            return;
+        }
         let format = session.environment.pixel_format;
         let Some(frontend) = session.frontend.as_deref_mut() else {
             return;
@@ -442,6 +526,28 @@ pub(super) unsafe extern "C" fn set_rumble_state(
         frontend.set_rumble(port, effect, strength)
     })
     .unwrap_or(false)
+}
+
+/// The `get_current_framebuffer` given to a core that draws with the GPU: 0,
+/// the default framebuffer, outside a call into the core.
+pub(super) unsafe extern "C" fn current_framebuffer() -> usize {
+    with_session(|session| {
+        let hardware = session.hardware.as_deref()?;
+        usize::try_from(hardware.context.framebuffer().get()).ok()
+    })
+    .flatten()
+    .unwrap_or(0)
+}
+
+/// The `get_proc_address` given to a core that draws with the GPU.
+pub(super) unsafe extern "C" fn proc_address(name: *const c_char) -> *const c_void {
+    with_session(|session| {
+        // SAFETY: libretro defines `name` as a NUL-terminated string.
+        let name = unsafe { c_str(name) }?;
+        Some(session.hardware.as_deref()?.context.proc_address(name))
+    })
+    .flatten()
+    .unwrap_or(ptr::null())
 }
 
 /// Reads a NUL-terminated string a core passed in.

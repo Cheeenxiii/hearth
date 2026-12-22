@@ -447,7 +447,7 @@ impl Running {
             ensure!(!devices.is_empty(), "{} has no {game}", path.display());
             machine.core.connect(&Controller::of_ports(devices));
         }
-        machine.run(START_FRAMES);
+        machine.run(START_FRAMES)?;
         Ok(Running { console, machine })
     }
 
@@ -557,7 +557,7 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
     for port in 0..console.players {
         for &(control, pressed) in console.controls {
             game.machine.player.pads[port].apply(control.event(true));
-            game.machine.run(REACTION_FRAMES);
+            game.machine.run(REACTION_FRAMES)?;
             let mut expected = released.clone();
             expected[port] = pressed;
             let seen = game.buttons()?;
@@ -567,7 +567,7 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
                 port + 1
             );
             game.machine.player.pads[port].apply(control.event(false));
-            game.machine.run(REACTION_FRAMES);
+            game.machine.run(REACTION_FRAMES)?;
             ensure!(game.buttons()? == released, "{control:?} is stuck");
         }
     }
@@ -591,7 +591,7 @@ fn check_speed_and_sound(
         timing.fps
     );
     game.machine.player.sound.clear();
-    game.machine.run(FRAMES);
+    game.machine.run(FRAMES)?;
     let sound = &game.machine.player.sound;
     let expected = timing.sample_rate * FRAMES as f64 / timing.fps;
     let played = (sound.len() / 2) as f64;

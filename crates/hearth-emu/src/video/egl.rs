@@ -4,7 +4,6 @@
 //! hands them over.
 #![allow(unsafe_code)]
 
-use std::cell::Cell;
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -26,8 +25,6 @@ pub struct Gpu {
     display: egl::Display,
     config: egl::Config,
     context: egl::Context,
-    /// The surface the context is current on.
-    current: Cell<Option<egl::Surface>>,
     // Keeps the `wl_display` that `display` uses open; dropped last.
     _connection: Connection,
 }
@@ -79,13 +76,18 @@ impl Gpu {
             display,
             config,
             context,
-            current: Cell::new(None),
             _connection: connection.clone(),
         })
     }
 
+    /// Whether the context is current and draws to `surface`.
+    fn is_current(&self, surface: egl::Surface) -> bool {
+        self.egl.get_current_context() == Some(self.context)
+            && self.egl.get_current_surface(egl::DRAW) == Some(surface)
+    }
+
     fn make_current(&self, surface: egl::Surface) -> anyhow::Result<()> {
-        if self.current.get() == Some(surface) {
+        if self.is_current(surface) {
             return Ok(());
         }
         self.egl
@@ -95,9 +97,7 @@ impl Gpu {
                 Some(surface),
                 Some(self.context),
             )
-            .context("cannot make the OpenGL ES context current")?;
-        self.current.set(Some(surface));
-        Ok(())
+            .context("cannot make the OpenGL ES context current")
     }
 }
 
@@ -189,8 +189,7 @@ impl Drop for Surface {
     fn drop(&mut self) {
         let gpu = &self.gpu;
         // Errors are irrelevant here: the process is leaving the display.
-        if gpu.current.get() == Some(self.surface) {
-            gpu.current.set(None);
+        if gpu.is_current(self.surface) {
             let _ = gpu.egl.make_current(gpu.display, None, None, None);
         }
         let _ = gpu.egl.destroy_surface(gpu.display, self.surface);

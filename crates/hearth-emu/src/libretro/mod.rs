@@ -4,6 +4,7 @@ mod controllers;
 mod core;
 mod environment;
 mod ffi;
+mod hardware;
 
 use std::ffi::c_uint;
 
@@ -15,6 +16,7 @@ pub use self::ffi::{
     DEVICE_ID_POINTER_COUNT, DEVICE_ID_POINTER_PRESSED, DEVICE_ID_POINTER_X, DEVICE_ID_POINTER_Y,
     DEVICE_INDEX_ANALOG_LEFT, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_JOYPAD, DEVICE_POINTER,
 };
+pub use self::hardware::{HardwareContext, HardwareFrame};
 
 /// The sample rate the host plays, in Hz, and asks of the cores that can
 /// choose theirs: SameBoy otherwise gives two million samples a second.
@@ -91,6 +93,15 @@ impl PixelFormat {
             PixelFormat::Xrgb1555 | PixelFormat::Rgb565 => 2,
         }
     }
+}
+
+/// How a core hands its frames over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameFormat {
+    /// In memory, as a [`Frame`].
+    Memory(PixelFormat),
+    /// Drawn with the GPU, as a [`HardwareFrame`].
+    Gpu,
 }
 
 /// One video frame, borrowed from the core for the duration of the callback.

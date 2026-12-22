@@ -10,7 +10,8 @@ use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 use std::str::FromStr;
 
 use super::controllers::Ports;
-use super::core::{c_str, set_rumble_state};
+use super::core::{c_str, current_framebuffer, proc_address, set_rumble_state};
+use super::hardware::HardwareRequest;
 use super::{Frontend, Geometry, PixelFormat, TARGET_SAMPLE_RATE, Timing, ffi};
 
 /// The name a console's own settings hold for its owner, for the cores whose
@@ -46,6 +47,8 @@ pub struct Environment {
     pub pixel_format: PixelFormat,
     /// What the core last declared with `SET_CONTROLLER_INFO`.
     pub(super) ports: Ports,
+    /// The rendering context the core asked for, if it draws with the GPU.
+    pub(super) hardware: Option<HardwareRequest>,
     save_directory: CString,
     system_directory: CString,
     /// What the manifest sets: option key to value.
@@ -67,6 +70,7 @@ impl Environment {
         Environment {
             pixel_format: PixelFormat::Xrgb1555,
             ports: Ports::default(),
+            hardware: None,
             save_directory,
             system_directory,
             overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
@@ -107,6 +111,19 @@ impl Environment {
                     }
                     None => false,
                 }
+            }
+            ffi::ENVIRONMENT_GET_PREFERRED_HW_RENDER => {
+                // SAFETY: the command takes `unsigned *`.
+                unsafe { write(data.cast::<c_uint>(), ffi::HW_CONTEXT_OPENGLES3) };
+                // True would say that the host provides others too.
+                false
+            }
+            // A core asks while it loads its game: the format of its frames is
+            // settled after.
+            ffi::ENVIRONMENT_SET_HW_RENDER if frontend.is_none() => {
+                // SAFETY: the command takes a `struct retro_hw_render_callback *`
+                // that the core owns and in which the host sets two functions.
+                unsafe { self.set_hardware(data.cast::<ffi::HwRenderCallback>()) }
             }
             ffi::ENVIRONMENT_GET_SYSTEM_DIRECTORY => {
                 // The image ships no firmware: the directory is empty.
@@ -218,7 +235,7 @@ impl Environment {
                 None => false,
             },
             // Accepted and not needed: the host maps controllers by
-            // position, and keeps no performance or memory-map policy.
+            // position and keeps no performance or memory-map policy.
             ffi::ENVIRONMENT_SET_PERFORMANCE_LEVEL
             | ffi::ENVIRONMENT_SET_INPUT_DESCRIPTORS
             | ffi::ENVIRONMENT_SET_MEMORY_MAPS
@@ -235,6 +252,30 @@ impl Environment {
                 false
             }
         }
+    }
+
+    /// Records the rendering context the core asks for, when the host provides it.
+    ///
+    /// # Safety
+    /// `callback` is null or a valid `retro_hw_render_callback`.
+    unsafe fn set_hardware(&mut self, callback: *mut ffi::HwRenderCallback) -> bool {
+        // SAFETY: guaranteed by the caller.
+        let Some(callback) = (unsafe { callback.as_mut() }) else {
+            return false;
+        };
+        let Some(request) = HardwareRequest::from_raw(callback) else {
+            tracing::warn!(
+                context = callback.context_type,
+                major = callback.version_major,
+                minor = callback.version_minor,
+                "the core asks for a rendering context the host does not provide"
+            );
+            return false;
+        };
+        callback.get_current_framebuffer = Some(current_framebuffer);
+        callback.get_proc_address = Some(proc_address);
+        self.hardware = Some(request);
+        true
     }
 
     /// Records the core's declaration of its options, which replaces any

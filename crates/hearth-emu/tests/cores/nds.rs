@@ -578,7 +578,7 @@ fn pointer_at((x, y): (u32, u32)) -> (i16, i16) {
 fn both_screens_the_save_and_the_stylus() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut first = Machine::load(&MELONDS_DS, FILE_NAME, screens_rom(), Vec::new())?;
-    first.run(START_FRAMES);
+    first.run(START_FRAMES)?;
     check_picture(
         &first,
         Picture {
@@ -600,12 +600,12 @@ fn both_screens_the_save_and_the_stylus() -> anyhow::Result<()> {
         .memory_mut(Memory::SaveRam)
         .context("the core exposes no save memory")?
         .copy_from_slice(&save);
-    second.run(START_FRAMES);
+    second.run(START_FRAMES)?;
     // The middle of a cell in each corner of the screen, and none.
     let cells = [(16, 16), (240, 16), (16, 176), (240, 176)];
     for touched in cells.map(Some).into_iter().chain([None]) {
         second.player.pointer = touched.map(pointer_at);
-        second.run(REACTION_FRAMES);
+        second.run(REACTION_FRAMES)?;
         check_picture(
             &second,
             Picture {
@@ -638,7 +638,7 @@ impl Play {
         let stylus = Stylus::new(button, false, split.touch_screen().aspect);
         let pads = vec![controller(name)?];
         let mut machine = Machine::load(&MELONDS_DS, FILE_NAME, screens_rom(), pads)?;
-        machine.run(START_FRAMES);
+        machine.run(START_FRAMES)?;
         Ok(Play {
             machine,
             split,
@@ -653,20 +653,22 @@ impl Play {
     }
 
     /// Runs a frame as the game host does.
-    fn frame(&mut self) {
+    fn frame(&mut self) -> anyhow::Result<()> {
         let pad = self.machine.player.pads[0].pad();
         self.touch_screen.move_stylus(pad, FRAME);
         let (at, touched) = self.touch_screen.state();
         self.machine.player.pointer = touched.then(|| self.split.pointer(at));
-        self.machine.run(1);
+        self.machine.run(1)?;
         self.touch_screen.frame_passed();
+        Ok(())
     }
 
     /// Pushes the right stick for a frame.
-    fn push_stick(&mut self, x: f32, y: f32) {
+    fn push_stick(&mut self, x: f32, y: f32) -> anyhow::Result<()> {
         self.hold(&right_stick(x, y));
-        self.frame();
+        self.frame()?;
         self.hold(&right_stick(0.0, 0.0));
+        Ok(())
     }
 
     /// The pixel of the lower screen that the stylus points at.
@@ -679,7 +681,7 @@ impl Play {
     /// The game shows the cell of `touched` once it has had time to.
     fn check(&mut self, touched: Option<(u32, u32)>) -> anyhow::Result<()> {
         for _ in 0..REACTION_FRAMES {
-            self.frame();
+            self.frame()?;
         }
         let saved = false;
         check_picture(&self.machine, Picture { saved, touched })
@@ -697,11 +699,11 @@ fn the_stylus_of_the_controller_touches_the_pixel_it_points_at() -> anyhow::Resu
     let mut play = Play::start()?;
     // The first push takes the stylus out; the second goes past the middle,
     // further down than right, so that the column is crossed first.
-    play.push_stick(-0.4, -0.4);
+    play.push_stick(-0.4, -0.4)?;
     ensure!(play.pointed()? == (127, 95), "at {:?}", play.pointed()?);
     play.check(None)?;
 
-    play.push_stick(0.5, 0.7);
+    play.push_stick(0.5, 0.7)?;
     play.hold(&[R2.event(true)]);
     let mut cells = Vec::new();
     for _ in 0..STEPS {
@@ -712,7 +714,7 @@ fn the_stylus_of_the_controller_touches_the_pixel_it_points_at() -> anyhow::Resu
         if cells.last() != Some(&cell) {
             cells.push(cell);
         }
-        play.push_stick(-0.4, -0.3);
+        play.push_stick(-0.4, -0.3)?;
     }
     ensure!(cells == [(4, 3), (3, 3), (3, 2)], "cells {cells:?}");
 
