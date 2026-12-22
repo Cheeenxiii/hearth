@@ -52,7 +52,8 @@ struct Cli {
     #[arg(long = "output", value_name = "SPEC", requires = "headless")]
     outputs: Vec<VirtualOutputSpec>,
 
-    /// Control socket that connects, disconnects and captures virtual displays.
+    /// Control socket that connects, disconnects, touches and captures virtual
+    /// displays.
     #[arg(long, value_name = "PATH", requires = "headless")]
     control: Option<PathBuf>,
 }

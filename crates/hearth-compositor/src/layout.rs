@@ -223,6 +223,34 @@ pub fn arrange(
         .collect()
 }
 
+/// The toplevel that takes the touches at `position` of `output`: the
+/// topmost overlay while one is mapped, on the primary output, else the
+/// topmost toplevel `foreground` shows there. Notices take none.
+pub fn touch_target(
+    output: usize,
+    position: Point<f64, Logical>,
+    outputs: &[Size<i32, Logical>],
+    entries: &[Entry],
+    foreground: &Foreground,
+    shell_bound: bool,
+) -> Option<usize> {
+    let overlay = entries
+        .iter()
+        .rposition(|e| e.mapped && e.role == Role::Overlay)
+        .filter(|_| output == 0 && shell_bound);
+    overlay.or_else(|| {
+        foreground_layers(output, foreground, outputs, entries, &[], shell_bound)
+            .into_iter()
+            .rev()
+            .find_map(|layer| match layer {
+                Layer::Window { window, rect, .. } if rect.to_f64().contains(position) => {
+                    Some(window)
+                }
+                Layer::Window { .. } | Layer::Retained { .. } | Layer::Dim { .. } => None,
+            })
+    })
+}
+
 /// What `foreground` shows on `output`.
 fn foreground_layers(
     output: usize,
@@ -441,6 +469,41 @@ mod tests {
         assert_eq!(place(&Role::Home { output: 2 }, &two, false), None);
         assert_eq!(place(&Role::Hidden, &two, false), None);
         assert_eq!(place(&Role::Overlay, &[], false), None);
+    }
+
+    #[test]
+    fn touches_go_to_what_is_shown_under_them() {
+        let two = [size(1280, 800), size(1920, 1080)];
+        let one = [size(1280, 800)];
+        let home = Foreground::Home;
+        let playing = Foreground::Game("g".into());
+        let mut entries = vec![
+            entry(Role::Home { output: 0 }),
+            entry(Role::Home { output: 1 }),
+            entry(game(0)),
+            entry(Role::Notice),
+            entry(Role::Hidden),
+        ];
+        let left = Point::from((100.0, 100.0));
+        let right = Point::from((1000.0, 100.0));
+        let target = |output, position, outputs: &[_], entries: &[_], foreground, bound| {
+            touch_target(output, position, outputs, entries, foreground, bound)
+        };
+        assert_eq!(target(0, left, &two, &entries, &home, true), Some(0));
+        assert_eq!(target(1, left, &two, &entries, &home, true), Some(1));
+        assert_eq!(target(0, left, &two, &entries, &playing, true), Some(2));
+        assert_eq!(target(1, left, &two, &entries, &playing, true), Some(1));
+        assert_eq!(target(0, left, &two, &entries, &home, false), None);
+
+        entries.push(entry(game(1)));
+        assert_eq!(target(1, left, &two, &entries, &playing, true), Some(5));
+        assert_eq!(target(0, left, &one, &entries, &playing, true), Some(2));
+        assert_eq!(target(0, right, &one, &entries, &playing, true), Some(5));
+
+        entries.insert(0, entry(Role::Overlay));
+        assert_eq!(target(0, left, &two, &entries, &playing, true), Some(0));
+        assert_eq!(target(1, left, &two, &entries, &playing, true), Some(6));
+        assert_eq!(target(0, left, &two, &entries, &playing, false), Some(3));
     }
 
     #[test]

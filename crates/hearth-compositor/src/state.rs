@@ -31,6 +31,7 @@ use crate::controller_protocol::InputStream;
 use crate::displays::{DisplayId, Displays};
 use crate::input::controllers::{ControllerId, Registry};
 use crate::input::inputplumber::{Event, InputPlumber};
+use crate::input::touch::Touch;
 use crate::input::{ButtonLabels, ControllerFocus, UiAction};
 use crate::layout::Layer;
 use crate::output_level::{OutputLevel, RESTORE_FADE};
@@ -96,6 +97,7 @@ pub struct Hearth {
     /// The surface that should have keyboard focus; applied after each
     /// dispatch, since the seat needs the whole state to move focus.
     pub keyboard_focus: Option<WlSurface>,
+    pub touch: Touch,
     pub controller_focus: ControllerFocus,
     /// Controller actions forwarded pressed to the shell and not released,
     /// with the number of controllers holding each.
@@ -267,6 +269,7 @@ impl Hearth {
             dim_timer: None,
             shell: None,
             keyboard_focus: None,
+            touch: Touch::default(),
             controller_focus,
             shell_pressed: HashMap::new(),
             button_labels: ButtonLabels::Position,
@@ -874,8 +877,9 @@ impl State {
     }
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
-    /// where the layout put it, forgets the surfaces of clients that are
-    /// gone, and sends the events queued for clients.
+    /// where the layout put it, cancels the touches it took a toplevel away
+    /// from, forgets the surfaces of clients that are gone, and sends the
+    /// events queued for clients.
     pub fn after_dispatch(&mut self) {
         self.hearth.forget_dead_surfaces();
         if let Some(keyboard) = self.hearth.seat.get_keyboard()
@@ -884,12 +888,18 @@ impl State {
             let focus = self.hearth.keyboard_focus.clone();
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
+        self.cancel_misplaced_touches();
         let backend = &self.backend;
         self.hearth
             .retain_frames_held(|id| backend.holds_snapshot(id));
         let hearth = &self.hearth;
         self.backend
             .retain_snapshots(|id| hearth.wants_snapshot(id));
+        self.flush_clients();
+    }
+
+    /// Sends the events queued for clients.
+    pub fn flush_clients(&mut self) {
         if let Err(error) = self.hearth.display_handle.flush_clients() {
             tracing::warn!(%error, "cannot flush clients");
         }

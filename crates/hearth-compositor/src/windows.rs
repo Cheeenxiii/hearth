@@ -9,14 +9,14 @@ use std::time::Instant;
 
 use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
-use smithay::desktop::Window;
 use smithay::desktop::utils::output_update;
+use smithay::desktop::{Window, WindowSurfaceType};
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Rectangle, Size};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::compositor::{TraversalAction, get_parent, with_surface_tree_downward};
 use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
@@ -80,6 +80,26 @@ pub struct Toplevel {
 impl Toplevel {
     pub fn surface(&self) -> Option<&WlSurface> {
         self.window.toplevel().map(ToplevelSurface::wl_surface)
+    }
+
+    /// The point of the root surface drawn at `position` of the output the
+    /// toplevel is placed on.
+    pub fn root_position(&self, position: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
+        let geometry = self.window.geometry();
+        let fit = layout::fit(geometry.size, self.placement?.rect);
+        let in_picture = (position - fit.origin.to_f64()).downscale(fit.scale);
+        Some(in_picture + geometry.loc.to_f64())
+    }
+
+    /// The surface of the tree that takes input at `position` of the root
+    /// surface, and where it is in the root surface.
+    pub fn surface_under(
+        &self,
+        position: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let kinds = WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE;
+        let (surface, offset) = self.window.surface_under(position, kinds)?;
+        Some((surface, offset.to_f64()))
     }
 
     /// Whether the client of the toplevel is still connected.
@@ -559,6 +579,23 @@ impl Hearth {
                 &|r| matches!(r, Role::Game { instance_id: id, screen: 0 } if id == instance_id),
             ),
         }
+    }
+
+    /// The toplevel that takes the touches at `position` of `output`.
+    pub fn touch_target(
+        &self,
+        output: &Output,
+        position: Point<f64, Logical>,
+    ) -> Option<&Toplevel> {
+        let target = layout::touch_target(
+            self.layout_outputs().position(|o| o == output)?,
+            position,
+            &self.output_sizes(),
+            &self.entries(),
+            self.stage.foreground(),
+            self.shell_bound(),
+        )?;
+        self.toplevels.get(target)
     }
 
     /// The controller focus last applied.

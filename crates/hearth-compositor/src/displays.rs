@@ -102,6 +102,17 @@ impl Displays {
         self.left_dark = false;
     }
 
+    /// The display a touch screen covers: the one on `connector`, which the
+    /// device names, else the machine's own panel, else the primary display.
+    pub fn touched_by(&self, connector: Option<&str>) -> Option<DisplayId> {
+        let named = |d: &&Display| Some(d.description.connector.as_str()) == connector;
+        self.connected()
+            .find(named)
+            .or_else(|| self.connected().find(|d| d.description.built_in))
+            .map(|d| d.id)
+            .or(self.configuration.primary)
+    }
+
     fn get(&self, id: DisplayId) -> Option<&Display> {
         self.connected.iter().find(|d| d.id == id)
     }
@@ -516,6 +527,24 @@ mod tests {
         assert_eq!(displays.requested(&[1], 2), None);
         assert_eq!(displays.requested(&[1, 3], 1), None);
         assert_eq!(displays.requested(&[1], 0), None);
+    }
+
+    #[test]
+    fn a_touch_screen_covers_the_display_it_names_else_the_built_in_panel() {
+        let mut displays = displays(&["HDMI-A-1", "eDP-1", "DP-1"]);
+        displays.configuration = configuration(&[1], 1);
+        assert_eq!(displays.touched_by(Some("DP-1")), Some(3));
+        assert_eq!(displays.touched_by(Some("DP-2")), Some(2));
+        assert_eq!(displays.touched_by(None), Some(2));
+    }
+
+    #[test]
+    fn without_a_built_in_panel_a_touch_screen_covers_the_primary_display() {
+        let mut displays = displays(&["HDMI-A-1", "DP-1"]);
+        displays.configuration = configuration(&[1, 2], 2);
+        assert_eq!(displays.touched_by(Some("DP-2")), Some(2));
+        assert_eq!(displays.touched_by(None), Some(2));
+        assert_eq!(Displays::default().touched_by(Some("DP-1")), None);
     }
 
     #[test]
