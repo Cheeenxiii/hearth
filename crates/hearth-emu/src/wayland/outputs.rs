@@ -76,11 +76,11 @@ impl<P> Outputs<P> {
     }
 
     /// The surface entered `output`, which is `None` when it is not one this
-    /// client bound. Always a change: it is how the game learns it is placed.
-    pub fn enter(&mut self, output: Option<u32>) -> bool {
+    /// client bound. The caller reports the screen, even one that is the same:
+    /// it is how the game learns it is placed.
+    pub fn enter(&mut self, output: Option<u32>) {
         self.entered = output;
         self.reported = Some(self.screen());
-        true
     }
 
     /// `name` is gone: returns what kept it bound. Whether the screen changed
@@ -160,16 +160,16 @@ mod tests {
     #[test]
     fn the_screen_is_the_output_the_game_entered() {
         let mut outputs = two_outputs();
-        assert!(outputs.enter(Some(BUILT_IN)));
+        outputs.enter(Some(BUILT_IN));
         assert_eq!(outputs.screen(), built_in());
-        assert!(outputs.enter(Some(EXTERNAL)));
+        outputs.enter(Some(EXTERNAL));
         assert_eq!(outputs.screen(), external());
     }
 
     #[test]
     fn an_output_that_is_not_bound_is_an_unknown_screen() {
         let mut outputs = two_outputs();
-        assert!(outputs.enter(None));
+        outputs.enter(None);
         assert_eq!(outputs.screen(), Screen::UNKNOWN);
     }
 
@@ -178,8 +178,8 @@ mod tests {
         // The compositor enters the new output after the old one is left;
         // the `leave` changes nothing here.
         let mut outputs = two_outputs();
-        assert!(outputs.enter(Some(BUILT_IN)));
-        assert!(outputs.enter(Some(EXTERNAL)));
+        outputs.enter(Some(BUILT_IN));
+        outputs.enter(Some(EXTERNAL));
         assert_eq!(outputs.screen(), external());
         assert!(!outputs.changed());
     }

@@ -1,5 +1,5 @@
-//! What "Original screen" draws, decided once from the game, the output and
-//! the GPU (ADR 0024).
+//! What "Original screen" draws, decided from the game, the output and the
+//! GPU (ADR 0024).
 
 use std::time::Duration;
 
