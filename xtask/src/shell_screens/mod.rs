@@ -722,7 +722,11 @@ impl Session<'_> {
                 "home after HOME in the game",
             )?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
-            press(plumber, "ui_accept")?;
+            // The game may be in front before the button is released, and then
+            // the release goes to the game.
+            plumber.emit_intercepted(CONTROLLER, "ui_accept", 1.0)?;
+            thread::sleep(PRESS);
+            plumber.emit(CONTROLLER, "ui_accept", 0.0)?;
             capture(
                 "game-from-home",
                 MOVING,
