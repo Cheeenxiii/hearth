@@ -23,6 +23,8 @@ Item {
         UiText {
             x: root.metrics.rowPadding
             width: parent.width - 2 * x
+            // On one line, elided text takes the font's own height.
+            height: root.metrics.titleLine
             metrics: root.metrics
             textStyle: UiText.Title
             elide: Text.ElideRight
