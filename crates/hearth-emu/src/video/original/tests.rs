@@ -8,7 +8,7 @@ use glow::HasContext as _;
 
 use super::*;
 use crate::video::headless::Headless;
-use crate::video::rendering::{Inputs, Kind, Lcd, Mask, Scanlines, State, Television};
+use crate::video::rendering::{Handheld, Inputs, Kind, Lcd, Mask, Scanlines, State, Television};
 use crate::video::screen::{Screen, Subpixel};
 
 /// The game's frame: 256x240, one line of it is 5 pixels of the picture.
@@ -135,6 +135,10 @@ fn television(level: Level, mask: Mask, scanlines: Scanlines) -> Rendering {
 
 fn original(headless: &Headless, level: Level) -> anyhow::Result<Original> {
     Original::television(&headless.gl, PixelFormat::Xrgb8888, 1.0 / 3.0, level)
+}
+
+fn lcd(headless: &Headless, handheld: Handheld) -> anyhow::Result<Original> {
+    Original::lcd(&headless.gl, PixelFormat::Xrgb8888, handheld)
 }
 
 /// The rows in the middle of the picture, where no edge reaches.
@@ -332,7 +336,7 @@ fn soft_scanlines_are_less_deep_than_crisp_ones() -> anyhow::Result<()> {
 fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<()> {
     let headless = Headless::new()?;
     let frame = headless.frame(|_, _| [255, 0, 0])?;
-    let mut chain = Original::lcd(&headless.gl, PixelFormat::Xrgb8888)?;
+    let mut chain = lcd(&headless, Handheld::GameBoyAdvance)?;
     // 256 game pixels over 1280: five output pixels each.
     let grid = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: true }))?;
     let along = grid.along(600, 0, COLUMNS);
@@ -340,6 +344,37 @@ fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<(
     let plain = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: false }))?;
     let along = plain.along(600, 0, COLUMNS);
     assert!(!repeats_with(&along, 5), "{along:?}");
+    Ok(())
+}
+
+/// The colours of each LCD, computed from the matrix of its shader: full red
+/// and full white, in linear light, times the matrix and the brightness.
+#[test]
+fn each_handheld_shows_the_colours_of_its_own_lcd() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    for (handheld, red, white) in [
+        (
+            Handheld::GameBoyAdvance,
+            [233.5, 85.8, 105.4],
+            [244.3, 244.3, 244.3],
+        ),
+        (
+            Handheld::NintendoDs,
+            [224.5, 85.4, 87.3],
+            [243.7, 243.7, 243.7],
+        ),
+    ] {
+        for (colour, expected) in [([255, 0, 0], red), ([255, 255, 255], white)] {
+            let frame = headless.frame(|_, _| colour)?;
+            let mut chain = lcd(&headless, handheld)?;
+            let picture = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: false }))?;
+            let seen = picture.pixel(600, 600);
+            assert!(
+                seen.iter().zip(expected).all(|(s, e)| (s - e).abs() < 2.0),
+                "{handheld:?}: {colour:?} is drawn as {seen:?}, not {expected:?}"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -358,7 +393,7 @@ impl Response<'_> {
         let white = headless.frame(|_, _| [255, 255, 255])?;
         let mut response = Response {
             headless,
-            chain: Original::lcd(&headless.gl, PixelFormat::Xrgb8888)?,
+            chain: lcd(headless, Handheld::GameBoyAdvance)?,
             frame: white,
             settled: 0.0,
         };
@@ -463,7 +498,7 @@ fn a_television_settles_at_a_level_and_an_lcd_without_one() -> anyhow::Result<()
         "{:?}",
         television.state()
     );
-    let lcd = settle_with(&headless, Kind::HandheldLcd)?;
+    let lcd = settle_with(&headless, Kind::HandheldLcd(Handheld::GameBoyAdvance))?;
     assert_eq!(lcd.state(), State::Lcd);
     Ok(())
 }

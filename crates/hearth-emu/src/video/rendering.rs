@@ -36,8 +36,17 @@ pub enum Kind {
         /// them.
         phase_per_scanline: f32,
     },
-    /// A handheld's unlit LCD.
-    HandheldLcd,
+    /// The LCD of a handheld.
+    HandheldLcd(Handheld),
+}
+
+/// The handhelds with an LCD of their own colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handheld {
+    /// Unlit.
+    GameBoyAdvance,
+    /// The first model's, for both screens.
+    NintendoDs,
 }
 
 impl Kind {
@@ -52,7 +61,8 @@ impl Kind {
             "md" => Some(Kind::Television {
                 phase_per_scanline: 0.0,
             }),
-            "gba" => Some(Kind::HandheldLcd),
+            "gba" => Some(Kind::HandheldLcd(Handheld::GameBoyAdvance)),
+            "nds" => Some(Kind::HandheldLcd(Handheld::NintendoDs)),
             _ => None,
         }
     }
@@ -200,7 +210,7 @@ pub fn choose(inputs: &Inputs, state: State) -> Rendering {
                 },
             })
         }
-        (Some(Kind::HandheldLcd), State::Lcd) => Rendering::Lcd(Lcd {
+        (Some(Kind::HandheldLcd(_)), State::Lcd) => Rendering::Lcd(Lcd {
             grid: per_pixel >= MIN_PIXELS_PER_GRID_CELL,
         }),
         _ => Rendering::Soft,
@@ -235,6 +245,7 @@ mod tests {
     const TELEVISION: Kind = Kind::Television {
         phase_per_scanline: 0.0,
     };
+    const LCD: Kind = Kind::HandheldLcd(Handheld::GameBoyAdvance);
 
     fn inputs(kind: Kind, frame: (u32, u32), picture: (u32, u32)) -> Inputs {
         Inputs {
@@ -283,7 +294,12 @@ mod tests {
                 Some(Kind::Television { .. })
             ));
         }
-        assert_eq!(Kind::of_system("gba"), Some(Kind::HandheldLcd));
+        for (system, handheld) in [
+            ("gba", Handheld::GameBoyAdvance),
+            ("nds", Handheld::NintendoDs),
+        ] {
+            assert_eq!(Kind::of_system(system), Some(Kind::HandheldLcd(handheld)));
+        }
     }
 
     #[test]
@@ -351,7 +367,7 @@ mod tests {
     fn a_screen_that_could_not_be_built_draws_soft() {
         let case = inputs(TELEVISION, (256, 240), (1067, 800));
         assert_eq!(choose(&case, State::Unavailable), Rendering::Soft);
-        let lcd = inputs(Kind::HandheldLcd, (240, 160), (1200, 800));
+        let lcd = inputs(LCD, (240, 160), (1200, 800));
         assert_eq!(choose(&lcd, State::Unavailable), Rendering::Soft);
     }
 
@@ -359,7 +375,7 @@ mod tests {
     fn a_state_of_another_screen_draws_soft() {
         let television = inputs(TELEVISION, (256, 240), (1067, 800));
         assert_eq!(choose(&television, State::Lcd), Rendering::Soft);
-        let lcd = inputs(Kind::HandheldLcd, (240, 160), (1200, 800));
+        let lcd = inputs(LCD, (240, 160), (1200, 800));
         assert_eq!(
             choose(&lcd, State::Television(Level::Fast)),
             Rendering::Soft
@@ -381,11 +397,10 @@ mod tests {
 
     #[test]
     fn the_lcd_grid_needs_three_output_pixels_per_game_pixel() {
-        let grid =
-            |picture| match choose(&inputs(Kind::HandheldLcd, (240, 160), picture), State::Lcd) {
-                Rendering::Lcd(lcd) => lcd.grid,
-                other => panic!("not an LCD: {other:?}"),
-            };
+        let grid = |picture| match choose(&inputs(LCD, (240, 160), picture), State::Lcd) {
+            Rendering::Lcd(lcd) => lcd.grid,
+            other => panic!("not an LCD: {other:?}"),
+        };
         assert!(!grid((479, 319)));
         assert!(!grid((720, 479)));
         assert!(grid((720, 480)));

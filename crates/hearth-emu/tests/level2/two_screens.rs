@@ -9,7 +9,9 @@ use anyhow::ensure;
 
 use crate::support::harness::{self, Frame, Game, Session};
 use crate::test_core::{TALL_CONTENT, TestGames as _};
-use crate::{BLACK, BLUE, EXTERNAL, EXTERNAL_SPEC, GREEN, RED, SERIAL, WHITE};
+use crate::{
+    BLACK, BLUE, EXTERNAL, EXTERNAL_SPEC, GREEN, RED, SERIAL, WHITE, repeats_with, runs_on,
+};
 
 const SCREENS: [&str; 4] = ["--screen", "0,0,240x160", "--screen", "0,160,240x160"];
 /// The size of each screen, in game pixels.
@@ -63,6 +65,17 @@ impl Place {
 
     fn shows_screen_1(self, frame: &Frame) -> bool {
         self.color(frame, 60, 80) == BLUE && self.color(frame, 180, 80) == WHITE
+    }
+
+    /// Whether a flat part of the screen, at the left, shows the grid of an
+    /// LCD in `channel`: gaps at the period of the game's pixels.
+    fn shows_a_grid(self, frame: &Frame, channel: usize) -> bool {
+        let (left, y) = self.pixel(30, 80);
+        let (right, _) = self.pixel(110, 80);
+        let along: Vec<f32> = (left..right)
+            .map(|x| f32::from(frame.pixel(x, y)[channel]))
+            .collect();
+        repeats_with(&along, (self.size.0 / SIZE.0) as usize)
     }
 
     /// The frame count on screen 1.
@@ -127,9 +140,11 @@ fn a_two_screen_game_fills_two_outputs_with_the_screen_it_was_made_for() -> anyh
     let game = launch(&session, "original")?;
     game.spread_over(harness::OUTPUT, EXTERNAL)?;
     let client = game.connect()?;
-    session.capture_until(|frame| WHOLE.shows_screen_0(frame))?;
-    wait_running(&session, EXTERNAL, WHOLE_EXTERNAL)?;
-    ensure!(client.state()? == "running");
+    session.capture_until(|frame| WHOLE.shows_a_grid(frame, 0))?;
+    runs_on(&session, EXTERNAL, |frame| {
+        WHOLE_EXTERNAL.shows_a_grid(frame, 2)
+    })?;
+    ensure!(client.state()? == "running", "log:\n{}", game.log());
     Ok(())
 }
 

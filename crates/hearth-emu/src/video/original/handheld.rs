@@ -1,5 +1,4 @@
-//! The unlit LCD of a Game Boy Advance: its colours, the slow response of its
-//! pixels and, when the picture is large enough, the gaps between them.
+//! The LCD of a handheld: its colours, the slow response of its pixels and, when the picture is large enough, the gaps between them.
 #![allow(unsafe_code)]
 
 use std::rc::Rc;
@@ -8,7 +7,7 @@ use anyhow::Context as _;
 
 use super::Scene;
 use crate::video::pass::{Filter, Format, Pass, Target, Value, Wrap};
-use crate::video::rendering::Lcd as Look;
+use crate::video::rendering::{Handheld, Lcd as Look};
 
 /// The frames kept: the current one and the three before it, which hold
 /// nearly all of the response of the pixels.
@@ -37,15 +36,16 @@ pub struct Lcd {
 impl Lcd {
     /// # Safety
     /// The context is current.
-    pub unsafe fn new(gl: &Rc<glow::Context>) -> anyhow::Result<Lcd> {
+    pub unsafe fn new(gl: &Rc<glow::Context>, handheld: Handheld) -> anyhow::Result<Lcd> {
+        let colors = match handheld {
+            Handheld::GameBoyAdvance => include_str!("../../../shaders/handheld/gba-color.frag"),
+            Handheld::NintendoDs => include_str!("../../../shaders/handheld/nds-color.frag"),
+        };
         // SAFETY: guaranteed by the caller.
         unsafe {
             Ok(Lcd {
                 gl: Rc::clone(gl),
-                colors: Pass::new(
-                    gl,
-                    &[include_str!("../../../shaders/handheld/gba-color.frag")],
-                )?,
+                colors: Pass::new(gl, &[colors])?,
                 response: Pass::new(
                     gl,
                     &[include_str!(

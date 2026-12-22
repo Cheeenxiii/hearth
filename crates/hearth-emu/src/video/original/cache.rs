@@ -177,7 +177,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::video::rendering::Kind;
+    use crate::video::rendering::{Handheld, Kind};
     use crate::video::screen::{Panel, Screen, Subpixel};
 
     fn key(text: &str) -> Key {
@@ -357,7 +357,7 @@ mod tests {
                 ..base
             },
             Parts {
-                kind: Some(Kind::HandheldLcd),
+                kind: Some(Kind::HandheldLcd(Handheld::GameBoyAdvance)),
                 ..base
             },
             Parts {

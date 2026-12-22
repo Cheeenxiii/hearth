@@ -23,7 +23,7 @@ pub use self::settle::{Probe, Settled, settle};
 use self::television::Television;
 use super::pass::{Filter, Format, Image, Pass, Target, Wrap};
 use super::renderer::texel_function;
-use super::rendering::{Level, Rendering};
+use super::rendering::{Handheld, Level, Rendering};
 use crate::libretro::PixelFormat;
 
 /// What the passes of a chain are given.
@@ -97,9 +97,13 @@ impl Original {
         Original::new(gl, format, Chain::Television(Box::new(television)))
     }
 
-    fn lcd(gl: &Rc<glow::Context>, format: PixelFormat) -> anyhow::Result<Original> {
+    fn lcd(
+        gl: &Rc<glow::Context>,
+        format: PixelFormat,
+        handheld: Handheld,
+    ) -> anyhow::Result<Original> {
         // SAFETY: the context is current on this thread.
-        let lcd = unsafe { Lcd::new(gl)? };
+        let lcd = unsafe { Lcd::new(gl, handheld)? };
         Original::new(gl, format, Chain::Lcd(Box::new(lcd)))
     }
 
