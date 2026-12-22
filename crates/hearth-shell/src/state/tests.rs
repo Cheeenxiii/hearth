@@ -5315,6 +5315,21 @@ fn the_keyboard_keeps_the_arrangement_the_player_chose() -> TestResult {
 }
 
 #[test]
+fn the_keyboard_layout_changes_from_settings() -> TestResult {
+    let mut console = region_setting(SettingsRow::KeyboardLayout)?;
+    let kept = |console: &Console| console.shell.settings().preferences.keyboard;
+    assert_eq!(console.shell.arrangement(), Arrangement::Qwerty);
+    assert_eq!(console.press(Action::Left), [Effect::StoreSettings]);
+    assert_eq!(console.shell.arrangement(), Arrangement::Qwertz);
+    assert_eq!(kept(&console), Some(Arrangement::Qwertz));
+    console.press(Action::Right);
+    assert_eq!(kept(&console), None, "it follows the language again");
+    console.input(Input::Language(french()));
+    assert_eq!(console.shell.arrangement(), Arrangement::Azerty);
+    Ok(())
+}
+
+#[test]
 fn text_entry_opens_over_settings_and_returns_to_it() -> TestResult {
     let mut console = Console::new(20)?;
     console.open_settings();

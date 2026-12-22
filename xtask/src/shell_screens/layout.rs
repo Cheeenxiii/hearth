@@ -694,6 +694,13 @@ impl Home {
             && !frame.draws_in(left, name, label - INSET, row + self.px(ROW_HEIGHT))
     }
 
+    /// Whether the `row`th row of a section without headers has the focus.
+    pub fn focuses_settings_row(&self, frame: &Frame, row: usize) -> bool {
+        let (_, left) = self.settings_lefts();
+        let top = self.px(CONTENT_TOP + row as f64 * ROW_HEIGHT);
+        self.shows_settings(frame) && self.framed(frame, left, top) == Some(true)
+    }
+
     /// Whether a page of Settings with a list under its name shows, its `row`th
     /// row focused.
     pub fn shows_settings_list(&self, frame: &Frame, row: usize) -> bool {

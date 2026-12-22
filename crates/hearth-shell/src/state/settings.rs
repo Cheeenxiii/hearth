@@ -63,6 +63,8 @@ pub enum SettingsRow {
     ButtonsInGames,
     Vibration,
     Language,
+    /// The arrangement of the letters of the on-screen keyboard.
+    KeyboardLayout,
     TimeZone,
     DateAndTime,
     TimeFormat,
@@ -94,7 +96,7 @@ pub enum Page {
 }
 
 impl SettingsRow {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::InterfaceSize,
         Self::ScreenOff,
         Self::SleepAfter,
@@ -105,6 +107,7 @@ impl SettingsRow {
         Self::ButtonsInGames,
         Self::Vibration,
         Self::Language,
+        Self::KeyboardLayout,
         Self::TimeZone,
         Self::DateAndTime,
         Self::TimeFormat,
@@ -122,9 +125,11 @@ impl SettingsRow {
             | Self::FillScreen
             | Self::Screen => Section::Display,
             Self::ButtonsInGames | Self::Vibration => Section::Controllers,
-            Self::Language | Self::TimeZone | Self::DateAndTime | Self::TimeFormat => {
-                Section::Region
-            }
+            Self::Language
+            | Self::KeyboardLayout
+            | Self::TimeZone
+            | Self::DateAndTime
+            | Self::TimeFormat => Section::Region,
             Self::ReducedMotion | Self::About => Section::System,
         }
     }
@@ -138,6 +143,7 @@ impl SettingsRow {
             | Self::Surround
             | Self::Screen
             | Self::ButtonsInGames
+            | Self::KeyboardLayout
             | Self::TimeFormat => RowKind::Value,
             Self::FillScreen | Self::Vibration | Self::ReducedMotion => RowKind::Toggle,
             Self::Language => RowKind::Page(Page::Language),
@@ -151,7 +157,8 @@ impl SettingsRow {
 impl Preferences {
     /// Moves the value of `row` one on or one back, past its last value to
     /// the first, and switches a toggle. The displays keep the Screen row's,
-    /// and that of the time format is at first the language's.
+    /// and those of the keyboard layout and of the time format are at first
+    /// the language's.
     pub(super) fn change(&mut self, row: SettingsRow, forward: bool) {
         match row {
             SettingsRow::InterfaceSize => cycle(&mut self.ui_scale, &UiScale::ALL, forward),
@@ -177,6 +184,7 @@ impl Preferences {
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
             SettingsRow::Screen
             | SettingsRow::Language
+            | SettingsRow::KeyboardLayout
             | SettingsRow::TimeZone
             | SettingsRow::DateAndTime
             | SettingsRow::TimeFormat
