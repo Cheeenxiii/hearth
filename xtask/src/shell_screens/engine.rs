@@ -1,6 +1,6 @@
 //! The engine of the played game: `hearth-emu` with the test core of its
 //! level 2 scenarios, started by the manifest the image installs for the
-//! Game Boy Advance, its paths aside.
+//! Game Boy Advance, its paths aside, for two consoles.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,9 @@ use crate::run_command;
 const MANIFEST: &str = "cores/mgba/engine.toml";
 const TEST_CORE: &str = "crates/hearth-emu/tests/level2/test_core.c";
 /// The programs the manifest names.
+/// The systems it names, and those of the captures.
+const SYSTEMS: &str = "systems = [\"gba\"]";
+const CAPTURED_SYSTEMS: &str = "systems = [\"gba\", \"nes\"]";
 const HOST_PATH: &str = "/usr/bin/hearth-emu";
 const CORE_PATH: &str = "/usr/lib/libretro/mgba_libretro.so";
 
@@ -38,8 +41,12 @@ impl Engine {
 
         let mut manifest = fs::read_to_string(root.join(MANIFEST))
             .with_context(|| format!("cannot read {MANIFEST}"))?;
-        for (installed, built) in [(HOST_PATH, &host), (CORE_PATH, &core)] {
-            let built = built.to_str().context("the games directory is not UTF-8")?;
+        let not_utf8 = "the games directory is not UTF-8";
+        for (installed, built) in [
+            (HOST_PATH, host.to_str().context(not_utf8)?),
+            (CORE_PATH, core.to_str().context(not_utf8)?),
+            (SYSTEMS, CAPTURED_SYSTEMS),
+        ] {
             ensure!(
                 manifest.contains(installed),
                 "{MANIFEST} does not name {installed}"

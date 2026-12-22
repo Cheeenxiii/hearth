@@ -52,10 +52,17 @@ const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
 /// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
-/// `libraryTile`, the least width of a tile of the library, and
-/// `libraryGapX`.
+/// `libraryTile`, the least width of a tile of the library, `libraryGapX` and
+/// `libraryGapY`.
 const LIBRARY_TILE: f64 = 228.0;
 const LIBRARY_GAP_X: f64 = 32.0;
+const LIBRARY_GAP_Y: f64 = 92.0;
+/// `glyphSize`, the height of the library's header.
+const GLYPH_SIZE: f64 = 48.0;
+/// `hintFade`, over the hints.
+const HINT_FADE: f64 = 40.0;
+/// `jumpLetter`.
+const JUMP_LETTER: f64 = 160.0;
 /// Slots of the recent row: experience.md, "Home".
 pub const ROW_SLOTS: usize = 12;
 /// `space2`: the gaps between the controllers icon and the player dots, which
@@ -68,8 +75,7 @@ const SPACE3: f64 = 16.0;
 const SPACE4: f64 = 24.0;
 /// `space5`: around the game in the header of the HOME menu.
 const SPACE5: f64 = 32.0;
-/// `space6`: from the status bar to the library grid, `LibraryView.qml`'s
-/// gap until the T2 header of templates.md, "Templates", is built.
+/// `space6`: around the content of a dialog.
 const SPACE6: f64 = 48.0;
 /// The line of label type: design-system.md, "Type".
 const LABEL_LINE: f64 = 38.0;
@@ -99,6 +105,10 @@ const DIALOG_ART: f64 = 120.0;
 const BUTTON_HEIGHT: f64 = 80.0;
 /// `burnInShift`.
 const BURN_IN_SHIFT: f64 = 24.0;
+/// The first rows of "Sort and filter": its sorts, then Never played.
+const SORT_ROWS: usize = 4;
+/// `chevronSize`, the check of the sort chosen.
+const CHEVRON_SIZE: f64 = 36.0;
 /// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of the
 /// HOME menu, a section or a row of Settings.
 const ROW_HEIGHT: f64 = 80.0;
@@ -737,10 +747,182 @@ impl Home {
     }
 
     /// Whether the library is open: its grid's first cell is drawn under
-    /// the status bar, where home has nothing.
+    /// the header, where home has nothing.
     pub fn shows_library(&self, frame: &Frame) -> bool {
-        let top = self.px(MARGIN_TOP + STATUS_BAR_HEIGHT + SPACE6 + RADIUS_LARGE);
-        frame.is_background(self.px(MARGIN_X + RADIUS_LARGE), top) == Some(false)
+        frame.is_background(self.px(MARGIN_X + RADIUS_LARGE), self.library_middle(0)) == Some(false)
+    }
+
+    /// The top of the library's grid: the header, opaque to `space4` above it,
+    /// ends `space4` higher.
+    fn library_top(&self) -> f64 {
+        self.px(CONTENT_TOP + GLYPH_SIZE + 2.0 * SPACE4)
+    }
+
+    /// The width of a tile of the library, which is its height.
+    fn library_tile(&self) -> f64 {
+        let columns = self.library_columns() as f64;
+        let room = self.width - self.px(2.0 * MARGIN_X);
+        (room - (columns - 1.0) * self.px(LIBRARY_GAP_X)) / columns
+    }
+
+    /// The left edge of the tile in `column` of the library.
+    fn library_left(&self, column: usize) -> f64 {
+        self.px(MARGIN_X) + column as f64 * (self.library_tile() + self.px(LIBRARY_GAP_X))
+    }
+
+    /// The middle of the tiles of the row of the library shown at `place`, from
+    /// the top: the grid scrolls by whole rows.
+    fn library_middle(&self, place: usize) -> f64 {
+        let row = self.library_tile() + self.px(LIBRARY_GAP_Y);
+        self.library_top() + place as f64 * row + self.library_tile() / 2.0
+    }
+
+    /// The rows of the library that show whole, with their caption, above the
+    /// fade over the hints; one at least.
+    fn library_rows(&self) -> usize {
+        let line = |units| self.px(units).round();
+        let caption = self.px(SPACE3) + line(LABEL_LINE) + line(CAPTION_LINE);
+        let bottom = self.height - self.px(DESCRIPTION_BOTTOM + HINT_FADE);
+        let last = bottom - self.library_top() - self.library_tile() - caption;
+        let row = self.library_tile() + self.px(LIBRARY_GAP_Y);
+        1 + (last / row).floor().max(0.0) as usize
+    }
+
+    /// Whether the tile in `column` of the row at `place` has the focus ring.
+    fn library_ringed(&self, frame: &Frame, column: usize, place: usize) -> bool {
+        self.ringed(frame, self.library_left(column), self.library_middle(place)) == Some(true)
+    }
+
+    /// The header of the library: the glyph of its action and what it does,
+    /// against the right margin, and nothing where tabs would be.
+    pub fn check_library_header(&self, frame: &Frame) -> Vec<String> {
+        let (top, bottom) = (self.px(CONTENT_TOP), self.px(CONTENT_TOP + GLYPH_SIZE));
+        let right = self.width - self.px(MARGIN_X);
+        let middle = self.width / 2.0;
+        let mut failures = Vec::new();
+        if !frame.draws_in(right - self.px(GLYPH_SIZE), top, right, bottom)
+            || !frame.draws_in(middle, top, right - self.px(5.0 * GLYPH_SIZE), bottom)
+        {
+            failures.push("the library's header has no action at its right".to_owned());
+        }
+        if frame.draws_in(0.0, top, middle - INSET, bottom)
+            || frame.draws_in(right + INSET, top, self.width, bottom)
+        {
+            failures.push("the library's header draws something else".to_owned());
+        }
+        failures
+    }
+
+    /// The library of `games` games with the focus on the game at `position`,
+    /// after moves down or jumps to it: the row of the game is after the row
+    /// before it, when both fit, and the last row is the last one that fits.
+    /// Each row at a whole place has its tiles and no more.
+    pub fn check_library(&self, frame: &Frame, position: usize, games: usize) -> Vec<String> {
+        let columns = self.library_columns();
+        let fit = self.library_rows();
+        let (row, last) = (position / columns, (games - 1) / columns);
+        let first = (row + 2)
+            .saturating_sub(fit)
+            .min((last + 1).saturating_sub(fit))
+            .min(row.saturating_sub(1))
+            .max((row + 1).saturating_sub(fit));
+        let mut failures = Vec::new();
+        for place in 0..fit {
+            for column in 0..columns {
+                let game = (first + place) * columns + column;
+                let left = self.library_left(column);
+                // Beside the title of a tile without art, which is lower.
+                let shown =
+                    frame.is_background(left + self.px(RADIUS_LARGE), self.library_middle(place));
+                if shown != Some(game >= games) {
+                    failures.push(format!(
+                        "row {place} of the library, column {column}: not game {game} of {games}"
+                    ));
+                }
+                if self.library_ringed(frame, column, place) != (game == position) {
+                    failures.push(format!(
+                        "row {place} of the library, column {column}: focus is on game {position}"
+                    ));
+                }
+            }
+        }
+        failures
+    }
+
+    /// Whether the library shows no game: nothing where its tiles are but a line
+    /// of text at the start of the first one.
+    pub fn shows_empty_library(&self, frame: &Frame) -> bool {
+        let top = self.library_top();
+        let text = top + self.px(BODY_LINE);
+        let left = self.px(MARGIN_X);
+        frame.draws_in(left, top, left + self.px(2.0 * BODY_LINE), text)
+            && !frame.draws_in(0.0, top, left - INSET, text)
+            && !frame.draws_in(
+                0.0,
+                text + INSET,
+                self.width,
+                // The fade over the hints may round to another level.
+                self.height - self.px(DESCRIPTION_BOTTOM + HINT_FADE),
+            )
+    }
+
+    /// Whether the letter of a jump shows in its square, at the centre of the
+    /// grid and over the tiles, which its scrim dims.
+    pub fn shows_jump_letter(&self, frame: &Frame) -> bool {
+        let top = self.library_top() - self.px(SPACE4);
+        let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
+        let (x, y) = (self.width / 2.0, (top + bottom) / 2.0);
+        let half = self.px(JUMP_LETTER / 2.0);
+        let is_square = |x, y| frame.is(x, y, BG_RAISED) == Some(true);
+        let line = half - self.px(SPACE4);
+        is_square(x - half + INSET, y)
+            && is_square(x + half - INSET, y)
+            && is_square(x, y - half + INSET)
+            && is_square(x, y + half - INSET)
+            && !is_square(x - half - INSET, y)
+            && !is_square(x + half + INSET, y)
+            && frame.differs_in(x - line, y - line, x + line, y + line, BG_RAISED)
+    }
+
+    /// The top of the rows of "Sort and filter" from the first one: Last played,
+    /// Name and Play time under a header, then, under another, Never played.
+    fn sort_tops(&self) -> [f64; SORT_ROWS] {
+        // A line of text is whole pixels.
+        let line = |units| self.px(units).round();
+        let header = line(CAPTION_LINE) + self.px(SPACE2);
+        let first = self.px(PANEL_PADDING_Y) + line(HEADING_LINE) + self.px(SPACE5) + header;
+        let row = self.px(ROW_HEIGHT);
+        let filter = first + 3.0 * row + self.px(SPACE4) + header;
+        [first, first + row, first + 2.0 * row, filter]
+    }
+
+    /// The first rows of "Sort and filter", unscrolled: the frame on the row
+    /// `focused`, and the check on the row `chosen` of the sorts alone.
+    pub fn check_sort_rows(&self, frame: &Frame, focused: usize, chosen: usize) -> Vec<String> {
+        let left = self.px(PANEL_PADDING_X);
+        let right = self.px(OVERLAY_PANEL_WIDTH - PANEL_PADDING_X - ROW_PADDING);
+        let mut failures = Vec::new();
+        for (row, top) in self.sort_tops().into_iter().enumerate() {
+            let middle = top + self.px(ROW_HEIGHT / 2.0);
+            let edge = top + self.px(FOCUS_FRAME_WIDTH / 2.0);
+            let framed = frame.is(left + self.px(ROW_PADDING), edge, FOCUS_RING) == Some(true);
+            if framed != (row == focused) {
+                failures.push(format!("row {row} of the sorts, focus on {focused}"));
+            }
+            let fill = if row == focused {
+                BG_ELEVATED
+            } else {
+                BG_RAISED
+            };
+            let icon = self.px(CHEVRON_SIZE);
+            let half = icon / 2.0;
+            let marked = frame.differs_in(right - icon, middle - half, right, middle + half, fill);
+            // The last row has a toggle there.
+            if row + 1 < SORT_ROWS && marked != (row == chosen) {
+                failures.push(format!("row {row} of the sorts, {chosen} chosen"));
+            }
+        }
+        failures
     }
 
     /// The columns of the library.
@@ -749,28 +931,11 @@ impl Home {
         (room / (LIBRARY_TILE + LIBRARY_GAP_X)).floor().max(1.0) as usize
     }
 
-    /// The left edge of the last tile of the library's first row, and the
-    /// middle of that row.
-    fn library_row_end(&self) -> (f64, f64) {
-        let gap = self.px(LIBRARY_GAP_X);
-        let columns = self.library_columns() as f64;
-        let right = self.width - self.px(MARGIN_X);
-        let tile = (right - self.px(MARGIN_X) - (columns - 1.0) * gap) / columns;
-        let top = self.px(MARGIN_TOP + STATUS_BAR_HEIGHT + SPACE6);
-        (right - tile, top + tile / 2.0)
-    }
-
-    /// Whether the last tile of the library's first row has the focus ring.
-    pub fn library_row_end_ringed(&self, frame: &Frame) -> bool {
-        let (left, y) = self.library_row_end();
-        self.ringed(frame, left, y) == Some(true)
-    }
-
     /// The library under a layer that dims it evenly: its first tile, focused
     /// before, has no focus ring.
     pub fn check_library_unfocused(&self, frame: &Frame) -> Vec<String> {
         let left = self.px(MARGIN_X);
-        let (_, y) = self.library_row_end();
+        let y = self.library_middle(0);
         let margin = left / 2.0;
         match frame.colour(margin, y) {
             Some(background)

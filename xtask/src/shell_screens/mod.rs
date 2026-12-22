@@ -203,7 +203,8 @@ impl Session<'_> {
     /// companion while a display is connected, the HOME menu over home, the
     /// system row and Settings, its picture dimmed and off when `left_alone`,
     /// the recent row scrolled to its end, then, past the row's slots, the
-    /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
+    /// library, the HOME menu over it, its panel, its jumps and its filters, and
+    /// from `PLAYED_LIBRARY` a game
     /// played, moved to the display and back, closed and removed, with its
     /// options before it is played, while it is paused and after, or into
     /// `IMPORT_LIBRARY` an import from a USB drive; returns what the checks
@@ -559,12 +560,14 @@ impl Session<'_> {
 
         if library_tile {
             press(plumber, "ui_accept")?;
-            capture(
+            let library = capture(
                 "library",
                 STILL,
                 &|frame| layout.shows_library(frame),
                 "the library grid",
             )?;
+            failures.extend(layout.check_library_header(&library));
+            failures.extend(layout.check_library(&library, 0, games));
             press(plumber, "ui_guide")?;
             let menu = capture(
                 "menu",
@@ -580,15 +583,122 @@ impl Session<'_> {
                 &|frame| layout.shows_library(frame) && !layout.shows_menu(frame),
                 "the library after the HOME menu",
             )?;
-            for _ in 1..layout.library_columns() {
+            let columns = layout.library_columns();
+            for _ in 1..columns {
                 press(plumber, "ui_right")?;
             }
             capture(
                 "library-row-end",
                 STILL,
-                &|frame| layout.library_row_end_ringed(frame),
+                &|frame| layout.check_library(frame, columns - 1, games).is_empty(),
                 "focus at the end of the library's first row",
             )?;
+            for _ in ["the second row", "the third row"] {
+                press(plumber, "ui_down")?;
+            }
+            capture(
+                "library-scrolled",
+                STILL,
+                &|frame| {
+                    layout
+                        .check_library(frame, 3 * columns - 1, games)
+                        .is_empty()
+                },
+                "focus on the library's third row",
+            )?;
+            // By page, to the last game.
+            for _ in 0..games.div_ceil(columns) {
+                press(plumber, "ui_r2")?;
+            }
+            capture(
+                "library-end",
+                STILL,
+                &|frame| layout.check_library(frame, games - 1, games).is_empty(),
+                "the last game of the library",
+            )?;
+
+            press(plumber, "ui_action")?;
+            let sort = capture(
+                "library-sort",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "sort and filter",
+            )?;
+            failures.extend(layout.check_sort_rows(&sort, 0, 0));
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "library-sort-name",
+                STILL,
+                &|frame| layout.check_sort_rows(frame, 1, 1).is_empty(),
+                "the sort by name",
+            )?;
+            press(plumber, "ui_action")?;
+            capture(
+                "library-by-name",
+                STILL,
+                &|frame| layout.shows_library(frame) && !layout.shows_options(frame),
+                "the library by name",
+            )?;
+            // The jump goes on from the first letter.
+            for _ in 0..games {
+                press(plumber, "ui_l2")?;
+            }
+            press(plumber, "ui_r2")?;
+            capture(
+                "library-jump",
+                MOVING,
+                &|frame| layout.shows_jump_letter(frame),
+                "the letter of a jump",
+            )?;
+            capture(
+                "library-jumped",
+                STILL,
+                &|frame| layout.shows_library(frame) && !layout.shows_jump_letter(frame),
+                "the library after a jump",
+            )?;
+
+            // Never played, the row after the sorts.
+            press(plumber, "ui_action")?;
+            for _ in 0..3 {
+                press(plumber, "ui_down")?;
+            }
+            press(plumber, "ui_accept")?;
+            press(plumber, "ui_back")?;
+            for _ in 0..games {
+                press(plumber, "ui_r2")?;
+            }
+            let never_played = games - fixture::PLAYED;
+            capture(
+                "library-filtered",
+                STILL,
+                &|frame| {
+                    layout
+                        .check_library(frame, never_played - 1, never_played)
+                        .is_empty()
+                },
+                "the last game never played",
+            )?;
+            // All platforms, then one of them, then the one played alone.
+            press(plumber, "ui_action")?;
+            for _ in 0..6 {
+                press(plumber, "ui_down")?;
+            }
+            press(plumber, "ui_accept")?;
+            capture(
+                "library-sort-platform",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the original platforms",
+            )?;
+            press(plumber, "ui_back")?;
+            let empty = capture(
+                "library-empty",
+                STILL,
+                &|frame| layout.shows_empty_library(frame),
+                "the library without a result",
+            )?;
+            failures.extend(layout.check_library_header(&empty));
         }
 
         contract.read(&notify, &shell_log)?;

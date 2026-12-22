@@ -13,7 +13,7 @@ use hearth_library::{ImportEnd, Interrupt, Library};
 
 /// Game titles, as file names on the drive; the first `PLAYED` imported are
 /// played, the first most recently.
-pub const TITLES: [&str; 16] = [
+pub const TITLES: [&str; 40] = [
     "Glass Lighthouse",
     "Hollow Kettle",
     "Amber Orchard",
@@ -30,7 +30,34 @@ pub const TITLES: [&str; 16] = [
     "Night Harbor",
     "Opal Ridge",
     "Pebble Run",
+    "Quiet Summit",
+    "River Station",
+    "Silver Canopy",
+    "Thistle Row",
+    "Underbrook",
+    "Violet Shore",
+    "Winter Mill",
+    "Xylem Run",
+    "Yellow Hill",
+    "Zinc Valley",
+    "Arc Light",
+    "Bramble Lane",
+    "Cinder Peak",
+    "Driftwood",
+    "Echo Canyon",
+    "Fern Hollow",
+    "Gilded Reef",
+    "Harvest Moonrise",
+    "Iron Willow",
+    "Jade Causeway",
+    "Kite Season",
+    "Lantern Creek",
+    "Maple Causeway",
+    "North Pier",
 ];
+/// The titles made for another console than the others, both played: with both
+/// filters of the library on, no game is left.
+const NES_TITLES: [&str; 2] = ["Dusk Meadow", "Juniper Vale"];
 
 /// The games of [`usb_drive`].
 pub const USB_GAMES: usize = 10;
@@ -51,7 +78,7 @@ const NEW_GAME_SIZE: u64 = 32 * 1024 * 1024;
 
 /// Games played, at most: the others are ordered by the date they were
 /// added.
-const PLAYED: usize = 12;
+pub const PLAYED: usize = 12;
 
 /// Imports the first `games` of [`TITLES`] into the library under `data`
 /// and records sessions of the first [`PLAYED`] of them.
@@ -66,10 +93,15 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         return Ok(());
     }
     for (index, title) in titles.iter().enumerate() {
+        let extension = if NES_TITLES.contains(title) {
+            "nes"
+        } else {
+            "gba"
+        };
         // What the test core accepts, and distinct contents: a game's id is
         // the hash of its file.
         fs::write(
-            drive.join(format!("{title}.gba")),
+            drive.join(format!("{title}.{extension}")),
             format!("HEARTH-TEST shell screens {index}"),
         )?;
     }
@@ -77,7 +109,7 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     let contents = library
         .scan(
             std::slice::from_ref(&drive),
-            &[SystemId::Gba],
+            &[SystemId::Gba, SystemId::Nes],
             &interrupt,
             |_| {},
         )?
