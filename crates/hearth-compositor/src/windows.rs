@@ -11,14 +11,14 @@ use std::time::Instant;
 
 use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
-use smithay::desktop::Window;
-use smithay::desktop::utils::output_update;
+use smithay::desktop::utils::{output_update, under_from_surface_tree};
+use smithay::desktop::{Window, WindowSurfaceType};
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Rectangle, Size};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::compositor::{TraversalAction, with_surface_tree_downward};
 use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
@@ -92,6 +92,19 @@ pub struct Toplevel {
 impl Toplevel {
     pub fn surface(&self) -> Option<&WlSurface> {
         self.window.toplevel().map(ToplevelSurface::wl_surface)
+    }
+
+    /// The surface that takes touches at `position` of the root surface, in
+    /// the topmost of the trees there, and where it is in the root surface.
+    pub fn surface_under(
+        &self,
+        position: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let kinds = WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE;
+        self.trees().into_iter().find_map(|(tree, origin)| {
+            let (surface, offset) = under_from_surface_tree(&tree, position, origin, kinds)?;
+            Some((surface, offset.to_f64()))
+        })
     }
 
     /// Whether the toplevel is a window of a game that chooses its own size.
@@ -306,8 +319,17 @@ impl Hearth {
         if !self.toplevels[index].is_windowed_game() {
             return None;
         }
-        self.owners(index)
-            .find(|&owner| self.toplevels[owner].mapped && self.dialog_of(owner).is_none())
+        let mut main = None;
+        for owner in self.owners(index) {
+            let toplevel = &self.toplevels[owner];
+            if toplevel.mapped {
+                main = Some(owner);
+                if !toplevel.is_windowed_game() {
+                    break;
+                }
+            }
+        }
+        main
     }
 
     /// How the picture of toplevel `index` is drawn in `place`.
@@ -317,6 +339,42 @@ impl Hearth {
             Some(main) => layout::fit_dialog(size(index), size(main), place),
             None => layout::fit(size(index), place),
         }
+    }
+
+    /// The point of the root surface of toplevel `index` drawn at `position`
+    /// of the output it is placed on.
+    pub fn root_position(
+        &self,
+        index: usize,
+        position: Point<f64, Logical>,
+    ) -> Option<Point<f64, Logical>> {
+        let toplevel = &self.toplevels[index];
+        let fit = self.fit(index, toplevel.placement?.rect);
+        let in_picture = (position - fit.origin.to_f64()).downscale(fit.scale);
+        Some(in_picture + toplevel.window.geometry().loc.to_f64())
+    }
+
+    /// Whether toplevel `index` covers `position` of its `place`: a dialog
+    /// where the picture of its window or one of its popups is, any other
+    /// all of it, as a game is on black.
+    fn covers(
+        &self,
+        index: usize,
+        place: Rectangle<i32, Logical>,
+        position: Point<f64, Logical>,
+    ) -> bool {
+        if self.dialog_of(index).is_none() {
+            return place.to_f64().contains(position);
+        }
+        let toplevel = &self.toplevels[index];
+        let fit = self.fit(index, place);
+        let size = toplevel.window.geometry().size.to_f64().upscale(fit.scale);
+        Rectangle::new(fit.origin, size.to_i32_round())
+            .to_f64()
+            .contains(position)
+            || self
+                .root_position(index, position)
+                .is_some_and(|position| toplevel.surface_under(position).is_some())
     }
 
     /// Starts the fade-in of the toplevel just mapped, the last one, when it
@@ -782,6 +840,18 @@ impl Hearth {
                 &|r| matches!(r, Role::Game { instance_id: id, screen: 0 } if id == instance_id),
             ),
         }
+    }
+
+    /// The toplevel that takes the touches at `position` of `output`.
+    pub fn touch_target(&self, output: &Output, position: Point<f64, Logical>) -> Option<usize> {
+        layout::touch_target(
+            self.layout_outputs().position(|o| o == output)?,
+            &self.output_sizes(),
+            &self.entries(Instant::now()),
+            self.stage.foreground(),
+            self.shell_bound(),
+            |index, place| self.covers(index, place, position),
+        )
     }
 
     /// The controller focus last applied.

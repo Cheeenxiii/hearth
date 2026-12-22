@@ -1,7 +1,7 @@
 //! Popups: the menus, lists and tooltips of a client, drawn over the toplevel
 //! they belong to, at its scale and where the client puts them.
 //!
-//! They take no input. The keyboard stays with the toplevel, which is where
+//! They take the touches on them. The keyboard stays with the toplevel, which is where
 //! Wine expects it.
 
 use smithay::desktop::PopupKind;

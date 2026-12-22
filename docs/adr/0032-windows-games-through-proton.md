@@ -33,7 +33,7 @@ The `native` variant of Proton-CachyOS (11.0-20261204) ran the test program and 
   - A window that asks for fullscreen has the size of its place, as before.
   - One that does not keeps its own size. The compositor enlarges or reduces it to its place, its shape kept, with the filter it already uses for a frame of another size.
   - A window with a parent (`xdg_toplevel.set_parent`) is a dialog: centred over its main window, at that window's scale or smaller if it would not fit, and above it. A window without one is a main window, whatever the order in which windows appear.
-  - A popup (`xdg_popup`), which Proton uses for menus, lists and tooltips, is above its window, at its scale and where the game puts it. It takes no input.
+  - A popup (`xdg_popup`), which Proton uses for menus, lists and tooltips, is above its window, at its scale and where the game puts it. It takes the touches on it, and never the keyboard.
   - Whatever a game leaves uncovered or transparent is black.
 - **Every window is told that the compositor decorates it** (`xdg-decoration`, always server-side), and Hearth draws no decoration. Proton takes up version 2 of the protocol only and draws a title bar without it. Smithay 0.7.1 offers version 1, so the compositor creates the global itself, until a release of Smithay offers version 2.
 - **`hearth-emu` is unchanged.** It is fullscreen, and draws its bars itself. "Picture", "Around the picture" and "Fill the screen" do not apply to PC games.

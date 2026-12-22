@@ -1,6 +1,6 @@
 # 0022: One libretro core per system, built by Hearth from pinned sources
 
-Status: accepted (2026-12-21)
+Status: accepted (2026-12-21), amended (2026-12-22: the consoles of M10)
 
 ## Context
 `hearth-emu` loads one libretro core into its own process ([ARCHITECTURE.md](../../ARCHITECTURE.md)). A core loaded this way forms one program with the host, so what Hearth distributes is `hearth-emu` and the core together, under the terms of both licences. Hearth is GPL-3.0-or-later. Running cores in a separate process does not change this: a core that exchanges frames, sound and memory with the host continuously is still part of one program as the FSF reads the GPL.
@@ -10,7 +10,7 @@ The project's review of what Hearth may provide (2026-12-21, kept outside the re
 Several popular cores do not meet it:
 - Snes9x, Genesis Plus GX and PicoDrive forbid commercial use; DuckStation has been CC-BY-NC-ND since September 2024. A non-commercial clause is an additional restriction the GPL forbids.
 - Gambatte is GPL-2.0-only, which cannot be combined with GPL-3.0 code, and relicensing `hearth-emu` as GPL-2.0-or-later would not help: its Apache-2.0 dependencies are incompatible with GPL-2.0.
-- Mupen64Plus-Next builds GLideN64 by default, whose notice says "GPL version 2" without "or later".
+- Mupen64Plus-Next builds GLideN64 by default, whose notice says "GPL version 2" without "or later", and Angrylion, whose upstream is under MAME's former non-commercial licence.
 
 A distribution's libretro packages are built with the distribution's choice of options: Arch's Mupen64Plus-Next includes GLideN64. They follow the distribution's schedule, exist for some cores only, and differ between the image (Arch) and the CI runners (Ubuntu), so level 2 would test other binaries than the ones shipped.
 
@@ -25,12 +25,13 @@ One core per system. An engine manifest names the core of each system it runs; t
 | `snes` | Mesen-S | libretro/Mesen-S | GPL-3.0-or-later | none: coprocessor games run on its high-level emulation of the chips (per game, unverified) |
 | `gba` | mGBA | libretro/mgba | MPL-2.0 | none: mGBA's own BIOS replacement |
 | `md` | BlastEm | libretro/blastem | GPL-3.0-only | none |
+| `gb`, `gbc` | SameBoy | LIJI32/SameBoy | MIT | none: its own boot ROMs, free software |
 
 Later systems, each added with its system id, library rows and tests:
 
 | System | Core | Licence | Firmware |
 |---|---|---|---|
-| Game Boy, Game Boy Color | SameBoy | MIT | none: its own boot ROMs, free software |
+| Master System, Game Gear | BlastEm | GPL-3.0-only | none |
 | Nintendo DS | melonDS DS | GPL-3.0-or-later | none: free BIOS replacements and a generated firmware; DSi mode excluded |
 | PlayStation | SwanStation | GPL-3.0-only | the player's BIOS; the PCSX-Redux OpenBIOS (MIT) once it passes the system's tests |
 | PlayStation 2 | LRPS2 | GPL-3.0-only | the player's BIOS, always |
@@ -38,10 +39,17 @@ Later systems, each added with its system id, library rows and tests:
 | Dreamcast | Flycast | GPL-2.0-or-later | none: its own BIOS replacement |
 | Mega-CD | clownmdemu | AGPL-3.0-or-later | the player's BIOS |
 | Nintendo 3DS | Azahar | GPL-2.0-or-later | games the player has already decrypted |
-| Nintendo 64 | Mupen64Plus-Next with ParaLLEl-RDP | GPL-2.0-or-later, MIT | none; built without GLideN64, after a check of every remaining file's licence header |
-| GameCube, Wii | Dolphin | GPL-2.0-or-later | none |
+| Nintendo 64 | Mupen64Plus-Next with ParaLLEl-RDP | GPL-2.0-or-later, MIT | none; built without GLideN64 and Angrylion, after a check of every remaining file's licence header |
+| GameCube, Wii | Dolphin | GPL-2.0-or-later | none; some GameCube games need the player's BIOS, according to the core's documentation |
+| Wii U | Cemu | MPL-2.0 | games the player has already decrypted, as `.wua` files |
 
-Dolphin's source carries the Wii common key, a constant it needs to read Wii discs; every distribution that packages Dolphin ships it, and Hearth would ship it the same way, as the one exception to the rule on keys below, when the GameCube and Wii are added. The Wii U (Cemu, MPL-2.0, which has no libretro core) would be an engine of its own outside `hearth-emu`, playing the player's games with the player's keys. Switch emulation is excluded.
+Dolphin's source carries the Wii common key, a constant it needs to read Wii discs; every distribution that packages Dolphin ships it, and Hearth would ship it the same way, as the one exception to the rule on keys below, when the GameCube and Wii are added.
+
+The Wii U runs on Cemu's libretro core, inside `hearth-emu` like the others, rather than on Cemu's own program, which has desktop windows and menus to hide and none of the host's pause and save handling. Its libretro port draws the television and the GamePad into one picture, which the host crops into two screens. Side by side, the port gives the GamePad a fifth of the picture's width, so a patch must give both screens their full size. Encrypted disc images, which need a key per game, are not imported. Cemu's source also carries the Wii U common key and keys for amiibo, NFC and SpotPass. The rule on keys below allows none of them, so a patch removes them; that `.wua` files are read without them is unverified. Its replacement fonts declare the SIL Open Font License 1.1, which the licence rule must admit for fonts before the Wii U is added.
+
+BlastEm neither exposes nor writes the battery RAM of Master System and Game Gear cartridges: a patch exposes it as save memory. Dolphin, Cemu, Flycast and LRPS2 expose no save memory and write their save files themselves (Flycast and LRPS2: unverified). [Acceptance](#acceptance) refuses such cores today; it is amended with the first system that needs it. Dolphin also needs its own `Sys` data files, which the image must install and the host give it in the system directory.
+
+The milestones in [ARCHITECTURE.md](../../ARCHITECTURE.md#milestones) give the order of the systems that are scheduled. Switch emulation is excluded.
 
 Alternatives that meet the licence rule, kept as second choices: FCEUmm and Nestopia UE (NES, GPL-2.0-or-later), bsnes (SNES, GPL-3.0-only, once its libretro port exposes its save memory), DeSmuME (DS, GPL-2.0-or-later). A core replaces another only through a record that says why.
 
@@ -56,7 +64,9 @@ Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.to
 - its build commands, and the options that leave out anything the licence rule refuses;
 - the path of the built library, the licence files installed beside it, and the files compiled in whose licence could not be checked (`unverified`).
 
-A core is changed only where it cannot do what this record asks of it. The changes are patches in `cores/<core>/patches/`, under the core's licence, applied in name order to the pinned source; one that no longer matches fails the build. Each states what it fixes, and is dropped once the pinned commit includes the fix. Mesen and Mesen-S have one each, for the saves of cartridges that keep them elsewhere than in plain battery RAM, each kind with a level 2 test.
+A core is changed only where it cannot do what this record asks of it. The changes are patches in `cores/<core>/patches/`, under the core's licence, applied in name order to the pinned source; one that no longer matches fails the build. Each states what it fixes, and is dropped once the pinned commit includes the fix. Mesen and Mesen-S have one each, for the saves of cartridges that keep them elsewhere than in plain battery RAM, each kind with a level 2 test. SameBoy has one: its save memory held a raw copy of its internal clock state for some cartridges and no clock for others, so the patch exposes the whole clock of each kind in the layout of SameBoy's own save files, keeps it when the console's clock was set back, and leaves out the opening of the Game Boy Color, which shows SameBoy's logo.
+
+SameBoy decides from the header of a game, not from its file's extension, which console runs it: a Game Boy Color for a game with colours, and a Game Boy, in greys, for the others. The opening of the Game Boy stays, because the logo that slides down is the cartridge's own. Its boot ROMs are the ones assembled in the release's tag, since Ubuntu has no RGBDS to assemble them with; assembled from the sources beside them, with RGBDS 0.9.4 and 1.0.1, they come out byte for byte the same.
 
 `cargo xtask cores` reads the recipes. `check` verifies every SPDX expression against the licence rule and runs in CI on every change; `build` fetches each source at its commit, applies the patches and builds it. The image's build script and the CI job that tests the cores run the same `build`, so level 2 tests the same sources, commits and options as the image. The image builds on Arch and CI on Ubuntu, so their toolchains differ and the libraries are not byte-identical. The image installs each core at `/usr/lib/libretro/<core>_libretro.so`, its licence files under `/usr/share/licenses/<core>/`, listed in the open-source licences of About, and its engine manifest at `/usr/share/hearth/engines/<core>.toml`. A core changes only by editing its recipe or its patches, and the tests of that core run on the change.
 
@@ -87,6 +97,7 @@ A core enters the image only with a level 2 test that runs it in `hearth-emu` wi
 - `build` refuses a core whose library dynamically links against anything but the C and C++ runtimes and the dynamic loader, so a library with a licence of its own cannot enter a core unlisted.
 - The host never tells a core what is plugged into its ports. Mesen connects what its game database or the header of a NES 2.0 file names, so NES games for four players see four controllers, and games for a light gun or a paddle get one that nothing drives. SNES and Mega Drive games see two controllers: the adapters for more are not connected, and BlastEm's libretro port reads two only.
 - Some rare media stay outside the core's save memory: in Mesen the flash of UNROM 512 and GTROM boards (homebrew), the disks of the Famicom Disk System, and the Turbo File and Battle Box accessories; in Mesen-S the clock of the SPC7110 (one game) and the memory pack of the cartridges with a slot for one (a few Japanese games). The cores write them to files only when the game closes, so a crash or a power cut loses the session's changes to them, and a pause does not keep them. Exposing them is left out to keep the patches small. The memory of the ST010 and ST011 (two games) is not exposed either: the high-level emulation Hearth uses does not run these chips. Flash would bring a problem of its own: its memory is the game's program, and a save of all of it would undo an update of the game.
+- Some Game Boy cartridges have parts nothing drives: the tilt sensor of two games, whose libretro port reads no accelerometer, and the lens of the Game Boy Camera. SameBoy does not run the TAMA5 and MBC6 boards (one Japanese game each). The link cable, the borders of the Super Game Boy and the palettes the Game Boy Color gives to Game Boy games are not offered.
 - The media of the GBA and the Mega Drive other than battery RAM, flash and EEPROM, go through the save memory of mGBA and BlastEm by their source code, but no test covers them yet (unverified).
 - Each later system brings its recipe, manifest, library rows and level 2 test together.
 

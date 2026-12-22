@@ -14,12 +14,12 @@ use anyhow::{Context, bail, ensure};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{MemfdFlags, memfd_create};
 use tempfile::TempDir;
-use wayland_client::backend::WaylandError;
 use wayland_client::backend::protocol::ProtocolError;
+use wayland_client::backend::{ReadEventsGuard, WaylandError};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm,
-    wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
+    wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface, wl_touch,
 };
 use wayland_client::{
     Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle, WEnum, backend::ObjectId,
@@ -168,6 +168,27 @@ pub enum KeyboardEvent {
     Leave(ObjectId),
 }
 
+/// An event of `wl_touch`, with positions relative to the surface touched.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TouchEvent {
+    Down {
+        surface: ObjectId,
+        id: i32,
+        x: f64,
+        y: f64,
+    },
+    Motion {
+        id: i32,
+        x: f64,
+        y: f64,
+    },
+    Up {
+        id: i32,
+    },
+    Frame,
+    Cancel,
+}
+
 /// A global that appeared, by interface, or was withdrawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GlobalEvent {
@@ -205,6 +226,8 @@ pub struct ClientState {
     controllers: Vec<(u32, hearth_controller_v1::HearthControllerV1)>,
     /// `wl_keyboard` focus events, in arrival order.
     pub keyboard_events: Vec<KeyboardEvent>,
+    /// `wl_touch` events, in arrival order.
+    pub touch_events: Vec<TouchEvent>,
     /// `wl_surface` enter and leave events, in arrival order: the surface,
     /// whether it entered, and the index in `outputs` of the output.
     surface_output_events: Vec<(ObjectId, bool, usize)>,
@@ -353,6 +376,7 @@ pub struct Client {
     /// the order of `ClientState::outputs`.
     outputs: Vec<(u32, wl_output::WlOutput)>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    touch: Option<wl_touch::WlTouch>,
     input: Option<hearth_controller_input_v1::HearthControllerInputV1>,
     syncs: u64,
 }
@@ -386,6 +410,7 @@ impl Client {
             game: None,
             outputs: Vec::new(),
             keyboard: None,
+            touch: None,
             input: None,
             syncs: 0,
         })
@@ -479,6 +504,21 @@ impl Client {
         let seat: wl_seat::WlSeat = self.globals_list.bind(&qh, 1..=7, ())?;
         self.keyboard = Some(seat.get_keyboard(&qh, ()));
         self.roundtrip()
+    }
+
+    /// Binds the seat and its touch, which must have the capability.
+    pub fn bind_touch(&mut self) -> anyhow::Result<()> {
+        let qh = self.queue.handle();
+        let seat: wl_seat::WlSeat = self.globals_list.bind(&qh, 1..=7, ())?;
+        self.touch = Some(seat.get_touch(&qh, ()));
+        self.roundtrip()
+    }
+
+    /// The `wl_touch` events received since the last call, once the
+    /// compositor has processed everything sent so far.
+    pub fn take_touch_events(&mut self) -> anyhow::Result<Vec<TouchEvent>> {
+        self.roundtrip()?;
+        Ok(std::mem::take(&mut self.state.touch_events))
     }
 
     /// Whether the keyboard focus is on `window`.
@@ -1215,14 +1255,20 @@ impl Client {
                 let fd = guard.connection_fd();
                 let mut fds = [PollFd::new(&fd, PollFlags::IN | PollFlags::ERR)];
                 if poll(&mut fds, Some(&timespec(remaining)?))? > 0 {
-                    match guard.read() {
-                        Ok(_) => {}
-                        Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                        Err(e) => return Err(e.into()),
-                    }
+                    read_events(guard)?;
                 }
             }
         }
+    }
+
+    /// Dispatches the events that have already reached the client's socket,
+    /// without asking the compositor for anything or waiting for it.
+    pub fn dispatch_arrived(&mut self) -> anyhow::Result<()> {
+        if let Some(guard) = self.queue.prepare_read() {
+            read_events(guard)?;
+        }
+        self.queue.dispatch_pending(&mut self.state)?;
+        Ok(())
     }
 
     /// The `wl_output` bound last for the output named `name`, after
@@ -1292,6 +1338,15 @@ fn keyboard_focus(events: &[KeyboardEvent], surface: &ObjectId) -> bool {
             _ => None,
         })
         .unwrap_or(false)
+}
+
+/// Reads what is in the socket, which may be nothing.
+fn read_events(guard: ReadEventsGuard) -> anyhow::Result<()> {
+    match guard.read() {
+        Ok(_) => Ok(()),
+        Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn timespec(duration: Duration) -> anyhow::Result<Timespec> {
@@ -1445,6 +1500,33 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for ClientState {
                 .push(KeyboardEvent::Leave(surface.id())),
             _ => {}
         }
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        state.touch_events.push(match event {
+            wl_touch::Event::Down {
+                surface, id, x, y, ..
+            } => TouchEvent::Down {
+                surface: surface.id(),
+                id,
+                x,
+                y,
+            },
+            wl_touch::Event::Motion { id, x, y, .. } => TouchEvent::Motion { id, x, y },
+            wl_touch::Event::Up { id, .. } => TouchEvent::Up { id },
+            wl_touch::Event::Frame => TouchEvent::Frame,
+            wl_touch::Event::Cancel => TouchEvent::Cancel,
+            _ => return,
+        });
     }
 }
 
