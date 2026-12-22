@@ -22,11 +22,11 @@ Item {
     function icon(entry) {
         switch (entry) {
         case Shell.Resume:
-            return "play_arrow";
+            return "play";
         case Shell.ReturnHome:
-            return "home";
+            return "house";
         case Shell.CloseGame:
-            return "close";
+            return "x";
         default:
             return "";
         }
@@ -149,8 +149,8 @@ Item {
                         metrics: metrics
                         text: root.label(modelData)
                         icon: root.icon(modelData)
-                        focused: index === root.shell.menuFocus
-                        danger: modelData === Shell.CloseGame
+                        // Only the topmost layer shows focus.
+                        focused: index === root.shell.menuFocus && root.shell.menuDialog === Shell.NoDialog
                     }
                 }
             }

@@ -10,6 +10,9 @@ Rectangle {
 
     required property ShellController shell
     readonly property bool takesFocus: shell.screen === Shell.Home && shell.homeDialog === Shell.NoDialog
+    // Whether no layer is over home, so that it shows its focus. A launch is
+    // not a layer: the chosen tile stays focused.
+    readonly property bool showsFocus: shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog
 
     // The primary hint on a game.
     function playHint(game) {
@@ -35,6 +38,7 @@ Rectangle {
         shell: root.shell
         metrics: metrics
         active: root.takesFocus && !root.shell.libraryOpen
+        showsFocus: root.showsFocus
         opacity: root.shell.libraryOpen ? 0 : 1
         visible: opacity > 0
 
@@ -51,6 +55,7 @@ Rectangle {
         shell: root.shell
         metrics: metrics
         active: root.takesFocus && root.shell.libraryOpen
+        showsFocus: root.showsFocus
         opacity: root.shell.libraryOpen ? 1 : 0
         visible: opacity > 0
 
@@ -65,13 +70,6 @@ Rectangle {
     StatusBar {
         metrics: metrics
         trailingHidden: root.shell.notices.length > 0
-
-        // T1 has no title: the controllers stand in its place.
-        ControllerStatus {
-            visible: !root.shell.libraryOpen && root.shell.players.length > 0
-            metrics: metrics
-            players: root.shell.players
-        }
 
         UiText {
             visible: root.shell.libraryOpen
@@ -88,6 +86,16 @@ Rectangle {
             color: Tokens.textTertiary
             text: Strings.gameCount(root.shell.rowCount())
         }
+    }
+
+    ControllerStatus {
+        visible: !root.shell.libraryOpen && root.shell.players.length > 0
+        anchors.left: parent.left
+        anchors.leftMargin: metrics.marginX
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: metrics.marginBottom
+        metrics: metrics
+        players: root.shell.players
     }
 
     HintBar {

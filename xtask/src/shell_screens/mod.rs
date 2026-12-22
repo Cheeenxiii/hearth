@@ -159,10 +159,11 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Captures home, home on a display while one is connected, and the
-    /// recent row scrolled to its end, then, past the row's slots, the
-    /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
-    /// played and closed; returns what the checks found.
+    /// Captures home, home on a display while one is connected, the recent
+    /// row scrolled to its end and the HOME menu over it, then, past the
+    /// row's slots, the library and the HOME menu over it, and from
+    /// `PLAYED_LIBRARY` a game played and closed; returns what the checks
+    /// found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -265,6 +266,7 @@ impl Session<'_> {
         let layout = Home::new(&home);
         failures.extend(layout.check_row(&home, 0, tiles));
         failures.extend(layout.check_slots(&home, 0, tiles, in_row, library_tile));
+        failures.extend(layout.check_title(&home, 0, tiles, in_row > 0));
         failures.extend(layout.check_system_row_empty(&home));
         failures.extend(layout.check_controllers(&home));
         let mut contract = ServiceContract::default();
@@ -297,6 +299,24 @@ impl Session<'_> {
         )?;
         failures.extend(layout.check_row(&scrolled, tiles - 1, tiles));
         failures.extend(layout.check_slots(&scrolled, tiles - 1, tiles, in_row, library_tile));
+        let titled = library_tile || in_row == tiles;
+        failures.extend(layout.check_title(&scrolled, tiles - 1, tiles, titled));
+
+        press(plumber, "ui_guide")?;
+        let under_menu = capture(
+            "home-menu",
+            STILL,
+            &|frame| layout.shows_menu(frame) && !layout.shows_home(frame),
+            "the HOME menu over home",
+        )?;
+        failures.extend(layout.check_unfocused(&under_menu, tiles - 1, tiles));
+        press(plumber, "ui_guide")?;
+        capture(
+            "home-again",
+            STILL,
+            &|frame| layout.check_row(frame, tiles - 1, tiles).is_empty(),
+            "home after the HOME menu",
+        )?;
 
         if library_tile {
             press(plumber, "ui_accept")?;
@@ -306,13 +326,23 @@ impl Session<'_> {
                 &|frame| layout.shows_library(frame),
                 "the library grid",
             )?;
-            press(plumber, "ui_guide")?;
+            for _ in 1..layout.library_columns() {
+                press(plumber, "ui_right")?;
+            }
             capture(
+                "library-row-end",
+                STILL,
+                &|frame| layout.library_row_end_ringed(frame),
+                "focus at the end of the library's first row",
+            )?;
+            press(plumber, "ui_guide")?;
+            let menu = capture(
                 "menu",
                 STILL,
                 &|frame| layout.shows_menu(frame),
                 "the HOME menu",
             )?;
+            failures.extend(layout.check_library_unfocused(&menu));
         }
 
         contract.read(&notify, &shell_log)?;
@@ -353,12 +383,13 @@ impl Session<'_> {
             )?;
             failures.extend(layout.check_menu_entries(&last, MENU_ENTRIES - 1));
             press(plumber, "ui_accept")?;
-            capture(
+            let close = capture(
                 "game-close",
                 STILL,
                 &|frame| layout.shows_menu(frame),
                 "the close dialog",
             )?;
+            failures.extend(layout.check_menu_unfocused(&close));
             press(plumber, "ui_right")?;
             press(plumber, "ui_accept")?;
             capture(

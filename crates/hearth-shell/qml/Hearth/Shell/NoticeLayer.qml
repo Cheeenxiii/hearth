@@ -152,7 +152,7 @@ Item {
 
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
-                        name: "warning"
+                        name: "warning-circle"
                         color: Tokens.danger
                     }
 
@@ -164,7 +164,8 @@ Item {
                         metrics: metrics
                         textStyle: UiText.Label
                         wrapMode: Text.Wrap
-                        maximumLineCount: 2
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
                         text: Strings.notice(slot.kind, slot.game >= 0 ? root.shell.titleName(slot.game) : "")
                     }
                 }

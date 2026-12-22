@@ -24,7 +24,6 @@ Rectangle {
         anchors.rightMargin: root.metrics.buttonPadding
         metrics: root.metrics
         textStyle: UiText.Label
-        bold: true
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
         color: root.focused ? Tokens.textOnFocus : Tokens.textPrimary

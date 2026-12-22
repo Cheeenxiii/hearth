@@ -50,22 +50,10 @@ for system in gba nes snes md; do
 done
 install -D --mode=0644 "$catalogs/LICENSE" "$DESTDIR/usr/share/licenses/libretro-database/LICENSE"
 
-# The interface typeface (docs/design/assets.md), weights 400 and 700, at a
-# pinned commit of its upstream repository, checked against their SHA-256 sums.
-typeface=https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1
-fonts="$BUILDDIR/fonts"
-mkdir -p "$fonts"
-for file in fonts/ttf/AtkinsonHyperlegibleNext-Regular.ttf fonts/ttf/AtkinsonHyperlegibleNext-Bold.ttf OFL.txt; do
-    curl --fail --silent --show-error --location --proto '=https' --retry 3 \
-        --output "$fonts/${file##*/}" "$typeface/$file"
-done
-(cd "$fonts" && sha256sum --check --strict --quiet) <<'SUMS'
-88ed5c31a71584c7772963b02d04bef1eb7e3d2e9c8b9cb204339b1f82cf432c  AtkinsonHyperlegibleNext-Regular.ttf
-994414047df66bb4998d01c1cb1eeb4a2ddc4622d1aa56bbb8adbeca7645b041  AtkinsonHyperlegibleNext-Bold.ttf
-aca6a428580965d2297d1b718042dd427c2a9443ece3b0d02d758e161e0c4030  OFL.txt
-SUMS
-for weight in Regular Bold; do
-    install -D --mode=0644 "$fonts/AtkinsonHyperlegibleNext-$weight.ttf" \
-        "$DESTDIR/usr/share/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-$weight.ttf"
-done
-install -D --mode=0644 "$fonts/OFL.txt" "$DESTDIR/usr/share/licenses/atkinson-hyperlegible-next/OFL.txt"
+# The interface typeface (docs/design/assets.md).
+"$SRCDIR/image/fetch-typeface.sh" "$BUILDDIR/fonts"
+install -D --mode=0644 "$BUILDDIR/fonts/Manrope.ttf" "$DESTDIR/usr/share/fonts/manrope/Manrope.ttf"
+install -D --mode=0644 "$BUILDDIR/fonts/OFL.txt" "$DESTDIR/usr/share/licenses/manrope/OFL.txt"
+
+# The licence of the icons compiled into the shell.
+install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"

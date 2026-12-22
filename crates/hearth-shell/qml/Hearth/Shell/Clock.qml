@@ -7,6 +7,5 @@ UiText {
     font.features: {
         "pnum": 1
     }
-    bold: true
     text: WallClock.time
 }

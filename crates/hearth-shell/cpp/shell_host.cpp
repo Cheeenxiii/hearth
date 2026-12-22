@@ -57,7 +57,7 @@ static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Nintendo) == Proto
 } // namespace
 
 // One hearth_controller_v1. Its player number and its removal go to the
-// controller; the status bar shows nothing else of it yet. The object is
+// controller; the shell shows nothing else of it yet. The object is
 // destroyed once removed, as the protocol asks.
 class ControllerProxy : public QtWayland::hearth_controller_v1
 {
