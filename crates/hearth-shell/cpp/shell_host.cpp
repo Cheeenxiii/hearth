@@ -400,7 +400,7 @@ bool ShellHost::load()
     connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));
     // The scene graph may swap on its render thread; readiness is reported
     // from the event loop.
-    connect(&m_home, &QQuickWindow::frameSwapped, this, [] { notifyReady(); },
+    connect(&m_home, &QQuickWindow::frameSwapped, this, [this] { m_controller.started(); },
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
     // A screen appears once its output is enabled, and goes with it, its
     // companion before Qt would move it to another screen.

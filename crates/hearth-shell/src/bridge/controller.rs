@@ -768,6 +768,9 @@ pub mod ffi {
         #[qinvokable]
         fn set_import_lines(self: Pin<&mut ShellController>, lines: i32);
 
+        /// Once, on the first frame of home.
+        fn started(self: &ShellController);
+
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);
         /// A key of a keyboard, without auto-repeat.

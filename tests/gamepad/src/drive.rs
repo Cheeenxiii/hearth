@@ -3,8 +3,8 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{fs, io, thread};
 
 use anyhow::{Context, Result, bail};
 
@@ -214,9 +214,14 @@ impl Driver {
         self.journal.wait(&[UPDATE_READY], UPDATE_TIMEOUT)
     }
 
-    /// A on Restart, which has the focus once the update is ready.
-    pub fn restart_updated(&mut self) -> Result<()> {
-        self.capture("update-ready")?;
+    /// A on Restart, which has the focus once the update is ready, after a picture of it if
+    /// `pictured`.
+    pub fn restart_updated(&mut self, pictured: bool) -> Result<()> {
+        if pictured {
+            self.capture("update-ready")?;
+        } else {
+            thread::sleep(REST_TIME);
+        }
         self.controller.press(Press::A)
     }
 
@@ -250,8 +255,15 @@ impl Driver {
     /// Has the harness take a picture of the screen, once at rest, under `name`.
     fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
-        println!("capture {name}");
         let captured = Path::new(RESULTS_DIR).join(format!("captured-{name}"));
+        // The picture that an earlier boot asked for.
+        match fs::remove_file(&captured) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => {
+                return Err(err).with_context(|| format!("removing {}", captured.display()));
+            }
+            _ => {}
+        }
+        println!("capture {name}");
         let deadline = Instant::now() + STEP_TIMEOUT;
         while !captured.exists() {
             if Instant::now() >= deadline {

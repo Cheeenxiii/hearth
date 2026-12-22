@@ -30,9 +30,21 @@ pub struct Updates {
     pub newer: Option<&'static str>,
     /// Whether the signature of the list of files does not match it.
     pub untrusted: bool,
-    /// Whether the version asked about is on the console, whole.
-    pub installed: bool,
+    /// The status with which a job already running at the start ends.
+    pub running: Option<i32>,
+    /// How far the version asked about is on the console.
+    pub written: Written,
     pub writing: Writing,
+}
+
+/// How far a version on the console is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Written {
+    #[default]
+    Partly,
+    /// Whole, and still to install.
+    Acquired,
+    Installed,
 }
 
 /// How the writing of an update goes.
@@ -60,7 +72,12 @@ impl FakeSysupdate {
     pub fn start(address: &str, updates: Updates) -> zbus::Result<Self> {
         let bus = Builder::address(address)
             .serve_at(SYSTEMD, Systemd)
-            .serve_at(SYSUPDATE, Manager)
+            .serve_at(
+                SYSUPDATE,
+                Manager {
+                    running: updates.running,
+                },
+            )
             .serve_at(TARGET, Target(updates))
             .name("org.freedesktop.systemd1")
             .name("org.freedesktop.sysupdate1")
@@ -113,7 +130,10 @@ impl Systemd {
     ) -> zbus::Result<()>;
 }
 
-struct Manager;
+struct Manager {
+    /// The status of the job that runs until it is listed.
+    running: Option<i32>,
+}
 
 #[zbus::interface(name = "org.freedesktop.sysupdate1.Manager")]
 impl Manager {
@@ -121,8 +141,15 @@ impl Manager {
         vec![("host".into(), "host".into(), object(TARGET))]
     }
 
-    fn list_jobs(&self) -> Vec<(u64, String, u32, OwnedObjectPath)> {
-        Vec::new()
+    async fn list_jobs(
+        &mut self,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<Vec<(u64, String, u32, OwnedObjectPath)>> {
+        let Some(status) = self.running.take() else {
+            return Ok(Vec::new());
+        };
+        job_ended(bus, status).await?;
+        Ok(vec![(JOB_ID, "acquire".into(), 50, object(JOB))])
     }
 
     #[zbus(signal)]
@@ -174,9 +201,10 @@ impl Target {
         if flags != OFFLINE {
             return Err(Refusal::Invalid("the drive may be gone".into()));
         }
-        let installed = self.0.installed;
+        let partial = self.0.written == Written::Partly;
+        let pending = self.0.written == Written::Acquired;
         Ok(format!(
-            r#"{{"version":"{version}","installed":{installed},"partial":false,"pending":false,"incomplete":false,"contents":[]}}"#
+            r#"{{"version":"{version}","installed":true,"partial":{partial},"pending":{pending},"incomplete":false,"contents":[]}}"#
         ))
     }
 

@@ -91,6 +91,8 @@ const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
 /// starts, comes back to the front, and as the game host writes its save on its way out.
 const SHELL_IDENTIFIER: &str = "hearth-shell";
 const APPLYING_UPDATE: &str = "applying the update";
+const UPDATED: &str = "the system is updated";
+const ROLLED_BACK: &str = "the update did not start";
 const ENGINE_IDENTIFIER: &str = "hearth-emu";
 const GAME_LAUNCHED: &str = "game launched";
 const GAME_RESUMED: &str = "game resumed";
@@ -484,10 +486,20 @@ pub struct Boot {
     pub confirmed: bool,
     /// The version on trial was refused because its shell failed.
     pub refused: bool,
+    /// The shell told the player how the trial of an update ended.
+    pub told: Option<Trial>,
     /// What became of the player's data, in the power cuts scenario.
     pub data: Option<PlayerData>,
     /// The system was installed on the internal disk.
     pub installed: bool,
+}
+
+/// How the trial of an update ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Trial {
+    Updated,
+    RolledBack,
 }
 
 /// What the power cuts scenario's unit reports of the player's data in one boot.
@@ -611,6 +623,7 @@ impl Observations {
                         version: None,
                         confirmed: false,
                         refused: false,
+                        told: None,
                         data: None,
                         installed: false,
                     });
@@ -626,6 +639,7 @@ impl Observations {
                 SystemEvent::Version(version) => boot.version = Some(version.to_owned()),
                 SystemEvent::Confirmed => boot.confirmed = true,
                 SystemEvent::Refused => boot.refused = true,
+                SystemEvent::Told(trial) => boot.told = Some(trial),
                 SystemEvent::Data(data) => boot.data = Some(data),
                 SystemEvent::Installed => boot.installed = true,
             }
@@ -968,6 +982,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
 /// Decides the boots of the update scenarios. In update: the installed version twice, as the
 /// first update is lost, then the new one with its trial ended. In rollback: the installed
 /// version, then the new one as often as its trial allows, before the installed one is back.
+/// The last boot tells the player which it is.
 fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
     let versions: Vec<&str> = boots
         .iter()
@@ -1006,11 +1021,18 @@ fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
                 "{refused} of {TRIAL_BOOTS} attempts ended with the failure of the shell"
             ));
         }
-        Verdict::Passed
-    } else if confirmed {
-        Verdict::Passed
+    } else if !confirmed {
+        return Verdict::Pending;
+    }
+    let expected = if scenario == Scenario::Rollback {
+        Trial::RolledBack
     } else {
-        Verdict::Pending
+        Trial::Updated
+    };
+    match boots.last().and_then(|boot| boot.told) {
+        Some(told) if told == expected => Verdict::Passed,
+        Some(told) => Verdict::Failed(format!("the shell told the player {told:?}")),
+        None => Verdict::Pending,
     }
 }
 
@@ -1235,12 +1257,13 @@ enum SystemEvent<'a> {
     Version(&'a str),
     Confirmed,
     Refused,
+    Told(Trial),
     Data(PlayerData),
     Installed,
 }
 
 /// The boot id and event of an entry in which the kernel reports a block that dm-verity
-/// refused, the version unit logs the version, the data unit reports on the data, or the
+/// refused, the version unit logs the version, the shell tells how a trial ended, the data unit reports on the data, or the
 /// system manager reports that the injected unit failed, that emergency or rescue mode
 /// started, or that a trial ended or its attempt failed.
 fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
@@ -1249,6 +1272,14 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
     {
         let version = SystemEvent::Version(entry.text("MESSAGE")?);
         return Some((entry.text("_BOOT_ID")?, version));
+    }
+    if from_shell(entry) {
+        let trial = match entry.text("MESSAGE")? {
+            UPDATED => Trial::Updated,
+            ROLLED_BACK => Trial::RolledBack,
+            _ => return None,
+        };
+        return Some((entry.text("_BOOT_ID")?, SystemEvent::Told(trial)));
     }
     // journald cannot always tell the unit of a process that logs one line and exits.
     if entry.text("SYSLOG_IDENTIFIER") == Some(DATA_IDENTIFIER) {
@@ -1285,9 +1316,12 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
 
 /// Whether `entry` reports that the shell starts to apply the update.
 fn update_started(entry: &Entry) -> bool {
+    from_shell(entry) && entry.text("MESSAGE") == Some(APPLYING_UPDATE)
+}
+
+fn from_shell(entry: &Entry) -> bool {
     entry.text("_SYSTEMD_USER_UNIT") == Some(SHELL_UNIT)
         && entry.text("SYSLOG_IDENTIFIER") == Some(SHELL_IDENTIFIER)
-        && entry.text("MESSAGE") == Some(APPLYING_UPDATE)
 }
 
 /// Whether `entry` is the system manager's about restarting the session's unit.
@@ -2310,6 +2344,14 @@ mod tests {
         let decide = |scenario, boots: Vec<Vec<Entry>>| {
             evaluate(scenario, machine(&outputs()), &observe(&boots.concat()))
         };
+        let told = |boot_id: &str, message: &str| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", SHELL_UNIT),
+                ("SYSLOG_IDENTIFIER", SHELL_IDENTIFIER),
+                ("_BOOT_ID", boot_id),
+                ("MESSAGE", message),
+            ])
+        };
         let installed = [vec![version("a", "1")], up()].concat();
         let new = |boot_id: &str| vec![version(boot_id, "2")];
 
@@ -2324,8 +2366,10 @@ mod tests {
             Verdict::Pending,
             "the sessions of other boots do not count for the last"
         );
+        let ended = [new("c"), up(), vec![confirmed("c")]].concat();
+        assert_eq!(update(ended.clone()), Verdict::Pending, "nothing tells it");
         assert_eq!(
-            update([new("c"), up(), vec![confirmed("c")]].concat()),
+            update([ended, vec![told("c", UPDATED)]].concat()),
             Verdict::Passed
         );
         assert!(matches!(
@@ -2360,6 +2404,8 @@ mod tests {
         };
         let back = [vec![version("e", "1")], up()].concat();
         assert_eq!(rollback(&["b", "c", "d"], vec![]), Verdict::Pending);
+        assert_eq!(rollback(&["b", "c", "d"], back.clone()), Verdict::Pending);
+        let back = [back, vec![told("e", ROLLED_BACK)]].concat();
         assert_eq!(rollback(&["b", "c", "d"], back.clone()), Verdict::Passed);
         assert!(matches!(
             rollback(&["b", "c"], back.clone()),
@@ -2404,6 +2450,7 @@ mod tests {
             version: Some(version.to_owned()),
             confirmed,
             refused: false,
+            told: None,
             data,
             installed: false,
         };

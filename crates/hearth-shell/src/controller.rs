@@ -33,6 +33,7 @@ use crate::importer::{self, Found, Report};
 use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
+use crate::service;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Copying, Dialog, DialogButton, Display,
@@ -132,6 +133,12 @@ impl ShellController {
             self.as_mut().run(effect);
         }
         self.schedule_tick();
+    }
+
+    /// The first frame of home is on screen: the shell has started.
+    pub(crate) fn started(&self) {
+        service::notify_ready();
+        self.ask_updates(updates::Command::Started);
     }
 
     /// Feeds an input that happens now.
@@ -1265,7 +1272,7 @@ impl UpdateView {
                 Place::UpdateStage { step, .. } => update_step(step),
                 _ => ffi::UpdateStep::NoUpdateStep,
             },
-            version: update.version().unwrap_or_default().to_owned(),
+            version: shell.update_version().unwrap_or_default().to_owned(),
             percent: match update.progress() {
                 Progress::Applying { percent, .. } => i32::from(*percent),
                 _ => -1,
@@ -1273,13 +1280,11 @@ impl UpdateView {
             end: match update.progress() {
                 Progress::None | Progress::Applying { .. } => ffi::UpdateEnd::NoEnd,
                 Progress::Ready { .. } => ffi::UpdateEnd::ReadyToRestart,
-                Progress::Stopped(Stop::DriveRemoved) => ffi::UpdateEnd::UpdateDriveRemoved,
-                Progress::Stopped(Stop::Failed(Failure::Damaged)) => {
-                    ffi::UpdateEnd::UpdateFilesDamaged
-                }
-                Progress::Stopped(Stop::Failed(Failure::NotWritten)) => {
-                    ffi::UpdateEnd::UpdateNotWritten
-                }
+                Progress::Stopped { stop, .. } => match stop {
+                    Stop::DriveRemoved => ffi::UpdateEnd::UpdateDriveRemoved,
+                    Stop::Failed(Failure::Damaged) => ffi::UpdateEnd::UpdateFilesDamaged,
+                    Stop::Failed(Failure::NotWritten) => ffi::UpdateEnd::UpdateNotWritten,
+                },
             },
         }
     }
@@ -1287,7 +1292,7 @@ impl UpdateView {
 
 fn update_step(step: UpdateStep) -> ffi::UpdateStep {
     match step {
-        UpdateStep::Found => ffi::UpdateStep::UpdateStageFound,
+        UpdateStep::Found(_) => ffi::UpdateStep::UpdateStageFound,
         UpdateStep::Applying => ffi::UpdateStep::UpdateStageApplying,
         UpdateStep::Ready => ffi::UpdateStep::UpdateStageReady,
         UpdateStep::Stopped => ffi::UpdateStep::UpdateStageStopped,

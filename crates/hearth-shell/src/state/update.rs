@@ -8,6 +8,10 @@ use super::{Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, Sh
 use crate::drives::{Drive, DriveId};
 use crate::updates::{Failure, Report, Update};
 
+/// The removal of a drive is known up to this long after the read that it cut
+/// short.
+const REMOVAL_LAG_MS: u64 = 2000;
+
 /// The row of the System update page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UpdateRow {
@@ -20,7 +24,8 @@ pub enum UpdateRow {
 /// What the stage of the update shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UpdateStep {
-    Found,
+    /// The update of this drive.
+    Found(DriveId),
     Applying,
     Ready,
     Stopped,
@@ -37,7 +42,7 @@ pub enum UpdateButton {
 impl UpdateStep {
     pub fn buttons(self) -> &'static [UpdateButton] {
         match self {
-            Self::Found | Self::Ready => &[UpdateButton::Main, UpdateButton::Later],
+            Self::Found(_) | Self::Ready => &[UpdateButton::Main, UpdateButton::Later],
             Self::Applying => &[],
             Self::Stopped => &[UpdateButton::Main],
         }
@@ -63,10 +68,13 @@ pub enum Progress {
         drive: Option<DriveId>,
     },
     /// The version starts at the next boot.
-    Ready {
-        version: String,
+    Ready { version: String },
+    Stopped {
+        stop: Stop,
+        /// None when a shell before this one started it.
+        drive: Option<DriveId>,
+        at_ms: u64,
     },
-    Stopped(Stop),
 }
 
 /// What a drive holds.
@@ -89,6 +97,15 @@ struct Source {
     held: Held,
 }
 
+impl Source {
+    fn update(&self) -> Option<&Update> {
+        match &self.held {
+            Held::Update(update) => Some(update),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SystemUpdate {
     /// In the order they were connected.
@@ -102,21 +119,23 @@ impl SystemUpdate {
     }
 
     /// The update offered: that of the drive connected last.
-    pub fn offer(&self) -> Option<&Update> {
+    fn offer(&self) -> Option<&Update> {
+        self.sources.iter().rev().find_map(Source::update)
+    }
+
+    /// The update that `drive` holds.
+    fn on(&self, drive: DriveId) -> Option<&Update> {
         self.sources
             .iter()
-            .rev()
-            .find_map(|source| match &source.held {
-                Held::Update(update) => Some(update),
-                _ => None,
-            })
+            .find(|source| source.drive == drive)?
+            .update()
     }
 
     /// The version offered, being applied or ready.
-    pub fn version(&self) -> Option<&str> {
+    fn version(&self) -> Option<&str> {
         match &self.progress {
             Progress::Applying { version, .. } | Progress::Ready { version } => Some(version),
-            Progress::None | Progress::Stopped(_) => {
+            Progress::None | Progress::Stopped { .. } => {
                 self.offer().map(|update| update.version.as_str())
             }
         }
@@ -154,6 +173,17 @@ impl Shell {
         &self.update
     }
 
+    /// The version that the screens of the update name: the one the stage
+    /// offers, though another drive may have brought a newer one since.
+    pub fn update_version(&self) -> Option<&str> {
+        match self.update_step() {
+            Some(UpdateStep::Found(drive)) => {
+                self.update.on(drive).map(|update| update.version.as_str())
+            }
+            _ => self.update.version(),
+        }
+    }
+
     /// The step the stage shows, under the HOME menu or not.
     fn update_step(&self) -> Option<UpdateStep> {
         match self.settings_screen.place() {
@@ -169,8 +199,7 @@ impl Shell {
         };
     }
 
-    /// Looks for an update on each of `drives` that is new. The stage closes
-    /// when the drive of the update it offers went.
+    /// Looks for an update on each of `drives` that is new or changed.
     pub(super) fn follow_update_drives(&mut self, drives: &[Drive]) -> Vec<Effect> {
         let offered = self.update.offer().map(|update| update.drive);
         let mut effects = Vec::new();
@@ -203,12 +232,36 @@ impl Shell {
             && self.update.source_mut(gone).is_none()
         {
             self.notices.remove(Subject::Update);
-            if self.update_step() == Some(UpdateStep::Found) {
-                self.settings_screen.place = Place::Update;
-                self.tell_update(NoticeKind::DriveRemoved);
-            }
+        }
+        if let Some(gone) = self.close_lost_offer()
+            && self.update.source_mut(gone).is_none()
+        {
+            self.tell_update(NoticeKind::DriveRemoved);
+        }
+        if let Progress::Stopped {
+            stop,
+            drive: Some(drive),
+            at_ms,
+        } = &mut self.update.progress
+            && self.now_ms <= *at_ms + REMOVAL_LAG_MS
+            && !drives.iter().any(|connected| connected.id == *drive)
+        {
+            *stop = Stop::DriveRemoved;
         }
         effects
+    }
+
+    /// Closes the stage when its drive holds the update it offers no longer;
+    /// that drive.
+    fn close_lost_offer(&mut self) -> Option<DriveId> {
+        let Some(UpdateStep::Found(drive)) = self.update_step() else {
+            return None;
+        };
+        if self.update.on(drive).is_some() {
+            return None;
+        }
+        self.settings_screen.place = Place::Update;
+        Some(drive)
     }
 
     pub(super) fn update_reported(&mut self, report: Report) {
@@ -253,7 +306,11 @@ impl Shell {
                     Stop::Failed(failure)
                 };
                 self.update_ended(
-                    Progress::Stopped(stop),
+                    Progress::Stopped {
+                        stop,
+                        drive: from,
+                        at_ms: self.now_ms,
+                    },
                     UpdateStep::Stopped,
                     NoticeKind::UpdateStopped,
                 );
@@ -269,6 +326,10 @@ impl Shell {
             return;
         };
         source.held = held;
+        self.close_lost_offer();
+        let Some(source) = self.update.source_mut(drive) else {
+            return;
+        };
         if std::mem::take(&mut source.announce)
             && let Some(notice) = notice
         {
@@ -285,7 +346,12 @@ impl Shell {
                 self.settings_screen.place(),
                 Place::Update | Place::UpdateStage { .. }
             );
-        if !shown && matches!(self.update.progress, Progress::None | Progress::Stopped(_)) {
+        if !shown
+            && matches!(
+                self.update.progress,
+                Progress::None | Progress::Stopped { .. }
+            )
+        {
             self.tell_update(kind);
         }
     }
@@ -317,7 +383,11 @@ impl Shell {
                     Some(UpdateRow::Install) if self.update.applying() => {
                         self.show_update_step(UpdateStep::Applying);
                     }
-                    Some(UpdateRow::Install) => self.show_update_step(UpdateStep::Found),
+                    Some(UpdateRow::Install) => {
+                        if let Some(drive) = self.update.offer().map(|update| update.drive) {
+                            self.show_update_step(UpdateStep::Found(drive));
+                        }
+                    }
                     None => {}
                 }
                 Vec::new()
@@ -358,8 +428,8 @@ impl Shell {
 
     fn go_on_with_update(&mut self, step: UpdateStep) -> Vec<Effect> {
         match step {
-            UpdateStep::Found => {
-                let Some(update) = self.update.offer().cloned() else {
+            UpdateStep::Found(drive) => {
+                let Some(update) = self.update.on(drive).cloned() else {
                     return Vec::new();
                 };
                 self.update.progress = Progress::Applying {

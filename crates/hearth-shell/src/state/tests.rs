@@ -4400,7 +4400,7 @@ impl Console {
         self.open_update_page();
         self.offer_update(1);
         self.press(Action::Accept);
-        assert_eq!(self.update_step(), Some(UpdateStep::Found));
+        assert_eq!(self.update_step(), Some(UpdateStep::Found(DriveId(1))));
         assert_eq!(
             self.press(Action::Accept),
             [Effect::ApplyUpdate(update_on(1))]
@@ -4418,6 +4418,13 @@ impl Console {
     fn update_step(&self) -> Option<UpdateStep> {
         match self.place().1 {
             Place::UpdateStage { step, .. } => Some(step),
+            _ => None,
+        }
+    }
+
+    fn update_stop(&self) -> Option<Stop> {
+        match self.shell.system_update().progress() {
+            Progress::Stopped { stop, .. } => Some(*stop),
             _ => None,
         }
     }
@@ -4544,10 +4551,7 @@ fn an_update_that_stops_says_why_and_can_be_started_again() -> TestResult {
     console.update(updates::Report::Stopped(Failure::NotWritten));
     console.settle();
     assert_eq!(console.update_step(), Some(UpdateStep::Stopped));
-    assert_eq!(
-        *console.shell.system_update().progress(),
-        Progress::Stopped(Stop::DriveRemoved)
-    );
+    assert_eq!(console.update_stop(), Some(Stop::DriveRemoved));
     console.press(Action::Accept);
     assert_eq!(console.place().1, Place::Update);
     assert_eq!(console.update_row(), None);
@@ -4559,6 +4563,68 @@ fn an_update_that_stops_says_why_and_can_be_started_again() -> TestResult {
     console.update(updates::Report::Stopped(Failure::Damaged));
     assert!(console.kinds().contains(&NoticeKind::UpdateStopped));
     assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    Ok(())
+}
+
+#[test]
+fn an_update_cut_short_names_the_removal_of_its_drive_reported_after() -> TestResult {
+    let stopped = Some(Stop::Failed(Failure::Damaged));
+    for (wait_ms, expected) in [(500, Some(Stop::DriveRemoved)), (60_000, stopped)] {
+        let mut console = Console::new(3)?;
+        console.apply_update();
+        console.update(updates::Report::Stopped(Failure::Damaged));
+        assert_eq!(console.update_stop(), stopped);
+        console.wait(wait_ms);
+        console.drives(&[]);
+        assert_eq!(console.update_stop(), expected, "{wait_ms} ms after");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_stage_keeps_to_the_update_it_offers() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_page();
+    console.offer_update(1);
+    console.press(Action::Accept);
+    console.drives(&[1, 2]);
+    console.update(updates::Report::Found(Update {
+        version: "0.3.0".into(),
+        ..update_on(2)
+    }));
+    assert_eq!(console.shell.update_version(), Some(NEXT));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::ApplyUpdate(update_on(1))]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_stage_closes_while_its_drive_is_looked_at_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_page();
+    console.offer_update(1);
+    console.press(Action::Accept);
+    let mut drive = usb(1);
+    drive.mounts.push("/run/media/1/late".into());
+    console.input(Input::Drives(vec![drive]));
+    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.kinds(), [], "the drive is still there");
+    assert_eq!(console.update_row(), None);
+    Ok(())
+}
+
+#[test]
+fn the_console_stays_awake_to_show_the_end_of_an_update() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    let sleep = Effect::Request(PowerRequest::Sleep);
+    console.apply_update();
+    assert!(!console.wait(3_600_000).contains(&sleep));
+    console.update_ready();
+    assert!(!console.wait(60_000).contains(&sleep));
+    assert!(console.wait(3_600_000).contains(&sleep));
     Ok(())
 }
 

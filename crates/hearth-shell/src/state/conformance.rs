@@ -988,7 +988,7 @@ fn settings_view(shell: &Shell) -> View {
         }
         Place::UpdateStage { step, focus } => {
             let (node, main) = match step {
-                UpdateStep::Found => (UPDATE_FOUND, "Update"),
+                UpdateStep::Found(_) => (UPDATE_FOUND, "Update"),
                 UpdateStep::Applying => (UPDATE_APPLYING, ""),
                 UpdateStep::Ready => (UPDATE_READY, "Restart"),
                 UpdateStep::Stopped => (UPDATE_STOPPED, "Close"),

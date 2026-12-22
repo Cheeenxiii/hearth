@@ -62,7 +62,11 @@ enum Mode {
     /// plays it.
     Import { recording: PathBuf },
     /// Applies the update of the USB drive from Settings, then restarts the console.
-    Update,
+    Update {
+        /// Asks for a picture of the update that is ready.
+        #[arg(long)]
+        pictured: bool,
+    },
     /// Has the console erase everything from Settings, while it writes an update.
     EraseEverything,
 }
@@ -106,10 +110,10 @@ fn main() -> Result<()> {
             driver.launch_first_game()?;
             driver.replay(&recording)?;
         }
-        Mode::Update => {
+        Mode::Update { pictured } => {
             let mut driver = Driver::start_with_update(handheld)?;
             driver.apply_update()?;
-            driver.restart_updated()?;
+            driver.restart_updated(pictured)?;
         }
         Mode::EraseEverything => {
             let mut driver = Driver::start_with_update(handheld)?;

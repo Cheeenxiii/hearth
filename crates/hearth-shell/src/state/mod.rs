@@ -1129,7 +1129,11 @@ impl Shell {
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
+        let was_writing = self.writing();
         let mut effects = self.dispatch(input);
+        if was_writing && !self.writing() {
+            self.idle.write_ended(now_ms);
+        }
         if !menu_was_open && self.menu_open() {
             effects.push(Effect::ReadConsole);
         }

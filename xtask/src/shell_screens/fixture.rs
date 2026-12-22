@@ -142,6 +142,8 @@ pub fn usb_drive(data: &Path) -> Result<PathBuf> {
 pub fn update_drive(data: &Path) -> Result<PathBuf> {
     let drive = data.with_file_name("update");
     fs::create_dir(&drive)?;
-    fs::write(drive.join("SHA256SUMS"), "")?;
+    for file in ["SHA256SUMS", "hearth_next.efi"] {
+        fs::write(drive.join(file), "")?;
+    }
     Ok(drive)
 }

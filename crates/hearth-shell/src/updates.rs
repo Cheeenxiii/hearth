@@ -5,9 +5,10 @@
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
+use std::time::Duration;
 use std::{fs, io, thread};
 
-use async_io::block_on;
+use async_io::{Timer, block_on};
 use futures_util::future::{self, Either};
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,12 @@ pub const SOURCE: &str = "/run/hearth/update";
 /// The file that makes a directory one of updates: the list of the others,
 /// signed.
 const MANIFEST: &str = "SHA256SUMS";
+/// How the names of the other files start; an unrelated drive may hold a
+/// signed list too.
+const FILES: &str = "hearth_";
+/// The longest that a drive is looked at: one that does not answer holds back
+/// the others no longer.
+const LOOK_TIMEOUT: Duration = Duration::from_secs(60);
 const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 /// Frees the slot that is not running, unless its version waits for a restart.
 const PREPARE: &str = "hearth-update-prepare.service";
@@ -90,6 +97,8 @@ pub enum Command {
         mounts: Vec<PathBuf>,
     },
     Apply(Update),
+    /// The first frame of home is on screen: the version that runs works.
+    Started,
 }
 
 /// An update on a USB drive.
@@ -122,7 +131,8 @@ pub enum Report {
     RolledBack { version: String },
 }
 
-/// Why an update stopped. A drive removed shows as a failed write.
+/// Why an update stopped. A drive removed shows as either: what it read of a
+/// file is cut short.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Failure {
     Damaged,
@@ -143,6 +153,10 @@ enum Error {
     Job(i32),
     #[error("systemd-sysupdate stopped")]
     Lost,
+    #[error("the drive does not answer")]
+    NoAnswer,
+    #[error("the version is not written whole")]
+    Unfinished,
     #[error("unexpected description of a version: {0}")]
     Description(#[from] serde_json::Error),
 }
@@ -228,15 +242,21 @@ impl<R: Fn(Report)> Updates<R> {
     }
 
     /// Tells what became of the update applied last, then serves `commands`
-    /// until their channel closes. Each has a connection from `connect`.
+    /// until their channel closes. Each has a connection from `connect`. The
+    /// end of a trial is told once the shell has started: a version that fails before
+    /// leaves the record to the one that takes its place.
     pub async fn serve(
         &self,
         connect: impl AsyncFn() -> zbus::Result<Connection>,
         commands: async_channel::Receiver<Command>,
     ) {
+        let mut tried = None;
         if let Some(record) = self.recorded() {
-            let outcome = async { self.outcome(&connect().await?, &record).await };
-            self.recall(&record, outcome).await;
+            if record.boot == self.boot.id {
+                self.resume(&connect, record).await;
+            } else {
+                tried = Some(record);
+            }
         }
         while let Ok(command) = commands.recv().await {
             match command {
@@ -248,16 +268,14 @@ impl<R: Fn(Report)> Updates<R> {
                     });
                 }
                 Command::Apply(update) => match self.apply(&connect, &update).await {
-                    Ok(version) => {
-                        info!(version, "the update is ready");
-                        (self.report)(Report::Ready { version });
-                    }
-                    Err(error) => {
-                        error!(%error, "the update stopped");
-                        self.forget();
-                        (self.report)(Report::Stopped(error.failure()));
-                    }
+                    Ok(version) => self.ready(version),
+                    Err(error) => self.stopped(&error),
                 },
+                Command::Started => {
+                    if let Some(record) = tried.take() {
+                        self.tell_trial(record);
+                    }
+                }
             }
         }
     }
@@ -269,7 +287,14 @@ impl<R: Fn(Report)> Updates<R> {
         drive: DriveId,
         source: PathBuf,
     ) -> Report {
-        match self.look(connect, &source).await {
+        let seen = {
+            let look = pin!(self.look(connect, &source));
+            match future::select(look, Timer::after(LOOK_TIMEOUT)).await {
+                Either::Left((seen, _)) => seen,
+                Either::Right(_) => Err(Error::NoAnswer),
+            }
+        };
+        match seen {
             Ok(Some(version)) => {
                 info!(version, "an update is on the USB drive");
                 Report::Found(Update {
@@ -329,12 +354,44 @@ impl<R: Fn(Report)> Updates<R> {
         self.remember(&record)?;
         jobs.end(id, &job, |progress| self.applying(&version, progress))
             .await?;
-        let jobs = Jobs::follow(&bus).await?;
+        self.install(&bus, &host, &record).await?;
+        Ok(version)
+    }
+
+    /// Has the version of `record`, which is written, start at the next boot.
+    async fn install(
+        &self,
+        bus: &Connection,
+        host: &TargetProxy<'_>,
+        record: &Record,
+    ) -> Result<(), Error> {
+        let jobs = Jobs::follow(bus).await?;
         let (_, id, job) = host.install("", 0).await?;
         jobs.end(id, &job, |_| {}).await?;
-        record.ready = true;
-        self.remember(&record)?;
-        Ok(version)
+        self.remember_ready(record);
+        Ok(())
+    }
+
+    /// The version of `record` starts at the next boot, recorded or not.
+    fn remember_ready(&self, record: &Record) {
+        let ready = Record {
+            ready: true,
+            ..record.clone()
+        };
+        if let Err(error) = self.remember(&ready) {
+            warn!(%error, "cannot keep the record of the update");
+        }
+    }
+
+    fn ready(&self, version: String) {
+        info!(version, "the update is ready");
+        (self.report)(Report::Ready { version });
+    }
+
+    fn stopped(&self, error: &Error) {
+        error!(%error, "the update stopped");
+        self.forget();
+        (self.report)(Report::Stopped(error.failure()));
     }
 
     fn applying(&self, version: &str, progress: u8) {
@@ -357,16 +414,30 @@ impl<R: Fn(Report)> Updates<R> {
         Ok(system_units::run(bus, PREPARE).await?)
     }
 
-    /// Whether the version of `record`, which an earlier shell was applying in
-    /// this boot, is ready.
-    async fn outcome(&self, bus: &Connection, record: &Record) -> Result<bool, Error> {
-        if record.boot != self.boot.id || record.ready {
-            return Ok(record.ready);
+    /// Goes on with the update of `record`, which an earlier shell applied in
+    /// this boot, or was applying.
+    async fn resume(&self, connect: &impl AsyncFn() -> zbus::Result<Connection>, record: Record) {
+        if !record.ready
+            && let Err(error) = self.finish(connect, &record).await
+        {
+            self.stopped(&error);
+            return;
         }
-        let _awake = stay_awake(bus).await;
+        self.ready(record.version);
+    }
+
+    /// Follows the job that an earlier shell started, then does what it had
+    /// left to do.
+    async fn finish(
+        &self,
+        connect: &impl AsyncFn() -> zbus::Result<Connection>,
+        record: &Record,
+    ) -> Result<(), Error> {
+        let bus = connect().await?;
+        let _awake = stay_awake(&bus).await;
         self.applying(&record.version, 0);
         loop {
-            let jobs = Jobs::follow(bus).await?;
+            let jobs = Jobs::follow(&bus).await?;
             let running = jobs.manager.list_jobs().await?;
             let Some((id, _, _, job)) = running
                 .into_iter()
@@ -375,39 +446,32 @@ impl<R: Fn(Report)> Updates<R> {
                 break;
             };
             jobs.end(id, &job, |progress| {
-                self.applying(&record.version, progress)
+                self.applying(&record.version, progress);
             })
             .await?;
         }
-        let text = host(bus).await?.describe(&record.version, OFFLINE).await?;
-        Ok(serde_json::from_str::<Description>(&text)?.is_whole())
+        let host = host(&bus).await?;
+        let text = host.describe(&record.version, OFFLINE).await?;
+        match serde_json::from_str::<Description>(&text)?.state() {
+            State::Installed => {
+                self.remember_ready(record);
+                Ok(())
+            }
+            State::Acquired => self.install(&bus, &host, record).await,
+            State::Unfinished => Err(Error::Unfinished),
+        }
     }
 
-    /// Reports what the update of `record` came to, and keeps the record while
-    /// it waits for the restart.
-    async fn recall(&self, record: &Record, outcome: impl Future<Output = Result<bool, Error>>) {
-        let version = record.version.clone();
-        let ready = outcome.await.unwrap_or_else(|error| {
-            warn!(%error, "cannot tell what became of the update");
-            false
-        });
-        if record.boot == self.boot.id && ready {
-            let kept = self.remember(&Record {
-                ready,
-                ..record.clone()
-            });
-            if let Err(error) = kept {
-                warn!(%error, "cannot keep the record of the update");
-            }
-            (self.report)(Report::Ready { version });
-            return;
-        }
+    /// Tells how the trial of the version of `record`, applied before this
+    /// boot, ended.
+    fn tell_trial(&self, record: Record) {
         self.forget();
-        if record.boot == self.boot.id {
-            (self.report)(Report::Stopped(Failure::NotWritten));
-        } else if version == self.boot.version {
+        let Record { version, ready, .. } = record;
+        if version == self.boot.version {
+            info!(version, "the system is updated");
             (self.report)(Report::Updated { version });
         } else if ready {
+            warn!(version, "the update did not start");
             (self.report)(Report::RolledBack { version });
         }
     }
@@ -446,6 +510,13 @@ impl<R: Fn(Report)> Updates<R> {
 
 fn is_source(mount: &Path) -> bool {
     mount.join(MANIFEST).is_file()
+        && fs::read_dir(mount).is_ok_and(|files| {
+            files.flatten().any(|file| {
+                file.file_name()
+                    .as_encoded_bytes()
+                    .starts_with(FILES.as_bytes())
+            })
+        })
 }
 
 /// Keeps the console awake, or else lets a sleep delay the update.
@@ -487,9 +558,24 @@ impl Default for Description {
     }
 }
 
+/// How far a version on the console is.
+enum State {
+    /// Not written whole.
+    Unfinished,
+    /// Written, and not yet to start at the next boot.
+    Acquired,
+    Installed,
+}
+
 impl Description {
-    fn is_whole(&self) -> bool {
-        self.installed && !(self.partial || self.pending || self.incomplete)
+    fn state(&self) -> State {
+        if !self.installed || self.partial || self.incomplete {
+            State::Unfinished
+        } else if self.pending {
+            State::Acquired
+        } else {
+            State::Installed
+        }
     }
 }
 
@@ -546,7 +632,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use hearth_test_inputplumber::SystemBus;
-    use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Writing};
+    use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Writing, Written};
     use zbus::connection::Builder;
 
     use super::*;
@@ -563,7 +649,9 @@ mod tests {
         fn new(sysupdate: hearth_test_sysupdate::Updates) -> io::Result<Self> {
             let dir = tempfile::tempdir()?;
             fs::create_dir(dir.path().join("drive"))?;
-            fs::write(dir.path().join("drive").join(MANIFEST), "")?;
+            for file in [MANIFEST, "hearth_2.efi"] {
+                fs::write(dir.path().join("drive").join(file), "")?;
+            }
             Ok(Self { dir, sysupdate })
         }
 
@@ -721,30 +809,53 @@ mod tests {
             ("2", false, vec![]),
         ] {
             console.remember(recorded, "last", ready)?;
-            assert_eq!(console.run(&[])?, expected);
-            assert_eq!(console.run(&[])?, [], "told once");
+            assert_eq!(console.run(&[])?, [], "the shell has not started");
+            let started = [Command::Started, Command::Started];
+            assert_eq!(console.run(&started)?, expected);
+            assert_eq!(console.run(&started)?, [], "told once");
         }
         Ok(())
     }
 
     #[test]
-    fn a_shell_that_restarts_during_an_update_learns_its_end() -> TestResult {
-        for (installed, expected) in [
-            (
-                true,
-                Report::Ready {
-                    version: "2".into(),
-                },
-            ),
-            (false, Report::Stopped(Failure::NotWritten)),
+    fn a_shell_that_restarts_during_an_update_goes_on_with_it() -> TestResult {
+        let ready = Report::Ready {
+            version: "2".into(),
+        };
+        let stopped = Report::Stopped(Failure::NotWritten);
+        for (running, written, expected) in [
+            (None, Written::Installed, &ready),
+            (None, Written::Acquired, &ready),
+            (Some(0), Written::Acquired, &ready),
+            (None, Written::Partly, &stopped),
+            (Some(1), Written::Partly, &stopped),
         ] {
             let console = Console::new(hearth_test_sysupdate::Updates {
-                installed,
+                newer: Some("2"),
+                running,
+                written,
                 ..Default::default()
             })?;
             console.remember("2", "this", false)?;
-            assert_eq!(console.run(&[])?.last(), Some(&expected));
+            let reports = console.run(&[])?;
+            assert_eq!(reports.last(), Some(expected), "{running:?}, {written:?}");
+            let left = Some(expected).filter(|&report| *report == ready);
+            assert_eq!(console.run(&[])?, Vec::from_iter(left.cloned()));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_drive_with_the_signed_list_of_someone_else_is_left_alone() -> TestResult {
+        let console = Console::new(hearth_test_sysupdate::Updates {
+            untrusted: true,
+            ..Default::default()
+        })?;
+        fs::remove_file(console.update().source.join("hearth_2.efi"))?;
+        assert_eq!(
+            console.run(&[look(&console)])?,
+            [Report::NotFound(DriveId(1))]
+        );
         Ok(())
     }
 }

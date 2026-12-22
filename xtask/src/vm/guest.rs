@@ -234,7 +234,9 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
-        Scenario::Update | Scenario::Rollback | Scenario::PowerCuts => "update".to_owned(),
+        Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
+        // A picture would need the connection to QEMU that an armed cut holds.
+        Scenario::PowerCuts => "update".to_owned(),
         Scenario::FactoryReset => "erase-everything".to_owned(),
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
     };
@@ -440,15 +442,15 @@ ExecStop=/usr/bin/sh -c 'for kernel in /boot/EFI/Linux/hearth_*+3*.efi; do [ -s 
 /// File that tells that the first update was lost.
 const UPDATE_LOST: &str = "/var/lib/hearth/.vm-update-lost";
 
-/// System unit of the rollback scenario: makes the shell fail to start while the version is
-/// on trial.
+/// System unit of the rollback scenario: leaves the shell without a graphics driver while the
+/// version is on trial, so that it starts and ends before its first frame.
 const BREAK_SHELL_SERVICE: &str = "hearth-vm-break-shell.service";
 
 fn break_shell_unit() -> String {
     format!(
         "\
 [Unit]
-Description=Keep the shell of a version on trial from starting (VM rollback scenario)
+Description=Keep the shell of a version on trial from drawing (VM rollback scenario)
 ConditionPathExists=!/etc/initrd-release
 ConditionPathExists={ON_TRIAL}
 Before=hearth-session.service
@@ -456,7 +458,7 @@ Before=hearth-session.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/mkdir --parents /run/systemd/user/hearth-shell.service.d
-ExecStart=/usr/bin/sh -c 'printf \"[Service]\\nExecStart=\\nExecStart=/usr/bin/false\\n\" > /run/systemd/user/hearth-shell.service.d/50-vm.conf'
+ExecStart=/usr/bin/sh -c 'printf \"[Service]\\nEnvironment=__EGL_VENDOR_LIBRARY_DIRS=/nonexistent\\n\" > /run/systemd/user/hearth-shell.service.d/50-vm.conf'
 "
     )
 }

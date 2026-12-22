@@ -41,6 +41,7 @@ StageTemplate {
         ];
     }
 
+    icon: step === Shell.UpdateStageStopped ? "download-simple" : ""
     title: {
         switch (step) {
         case Shell.UpdateStageApplying:

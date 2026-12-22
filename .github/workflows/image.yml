@@ -54,6 +54,7 @@ jobs:
             ^Cargo\.toml$
             ^cores/
             ^crates/hearth-compositor/src/backend/drm/
+            ^crates/hearth-shell/src/(updates|system_units|state/(settings|update))\.rs$
             ^image/
             ^rust-toolchain\.toml$
             ^tests/
