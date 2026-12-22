@@ -105,7 +105,7 @@ A core enters the image only with a level 2 test that runs it in `hearth-emu` wi
 - Some Game Boy cartridges have parts nothing drives: the tilt sensor of two games, whose libretro port reads no accelerometer, and the lens of the Game Boy Camera. SameBoy does not run the TAMA5 and MBC6 boards (one Japanese game each). The link cable, the borders of the Super Game Boy and the palettes the Game Boy Color gives to Game Boy games are not offered.
 - The PlayStation starts with an opening screen in its BIOS. That of OpenBIOS is never seen or heard: when the BIOS calls it, SwanStation returns at once. The BIOS image stays as its authors built it. The screen is black until the game draws, close to 4 seconds in the test, while the emulated drive starts and reads the disc. Which games OpenBIOS does not run is unverified.
 - The media of the GBA and the Mega Drive other than battery RAM, flash and EEPROM, go through the save memory of mGBA and BlastEm by their source code, but no test covers them yet (unverified).
-- Each later system brings its recipe, manifest, library rows and level 2 test together. The PlayStation is the exception: its games are files that go together, so its library rows wait for the storage of such games.
+- Each later system brings its recipe, manifest, library rows and level 2 test together.
 
 ## What would change this
 - A core's licence changing upstream: the recipe check stops the next bump, and the core is replaced by its second choice.
