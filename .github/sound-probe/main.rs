@@ -1,7 +1,5 @@
 #![allow(dead_code)]
-#[path = "/__w/hearth/hearth/crates/hearth-emu/src/audio.rs"]
 mod audio;
-#[path = "/__w/hearth/hearth/crates/hearth-emu/src/pacing.rs"]
 mod pacing;
 use std::time::{Duration, Instant};
 fn main() -> anyhow::Result<()> {

@@ -22,7 +22,7 @@ jobs:
           pacman -Suu --noconfirm --needed rust gcc clang pkgconf pipewire pipewire-audio wireplumber alsa-utils linux busybox cpio kmod zstd python python-numpy qemu-system-x86 qemu-system-x86-firmware
       - run: |
           mkdir -p /g
-          cd .github/sound-probe && cargo build --release --target-dir /tmp/t && cp /tmp/t/release/probe /g/
+          cd .github/sound-probe && cp -r ../../crates/hearth-emu/src/{audio.rs,audio,pacing.rs} . && cargo build --release --target-dir /tmp/t && cp /tmp/t/release/probe /g/
       - run: bash .github/sound-probe/run.sh
       - if: always()
         uses: actions/upload-artifact@v4
