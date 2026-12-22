@@ -80,10 +80,6 @@
         <extracomment>Why the open game must close: %1 is the title of the other game.</extracomment>
         <translation>Pour lancer %1</translation>
     </message>
-    <message>
-        <source>Progress since the game&apos;s last save will be lost.</source>
-        <translation>La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
-    </message>
 </context>
 <context>
     <name>GameTile</name>
@@ -214,9 +210,9 @@
         <translation>Alimentation</translation>
     </message>
     <message>
-        <source>Restarting or powering off closes %1. Progress since the game&apos;s last save will be lost.</source>
+        <source>Restarting or powering off closes %1.</source>
         <extracomment>%1 is the title of the open game.</extracomment>
-        <translation>Redémarrer ou éteindre ferme %1. La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
+        <translation>Redémarrer ou éteindre la console ferme %1.</translation>
     </message>
 </context>
 <context>
@@ -520,6 +516,45 @@
         <source>%1 h</source>
         <extracomment>A length of time in hours: &quot;2 h&quot;.</extracomment>
         <translation>%1 h</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t save because storage is full. Progress since its last successful save will be lost.</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 n’a pas pu sauvegarder car le stockage est plein. La progression depuis sa dernière sauvegarde réussie sera perdue.</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t save. Progress since its last successful save will be lost.</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 n’a pas pu sauvegarder. La progression depuis sa dernière sauvegarde réussie sera perdue.</translation>
+    </message>
+    <message>
+        <source>Progress since the game&apos;s last save will be lost.</source>
+        <translation>La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
+    </message>
+    <message>
+        <source>%1 stopped unexpectedly</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 s’est arrêté de façon inattendue</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t save %1: storage is full, so keep the game open and free some space</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Impossible de sauvegarder %1&#xa0;: le stockage est plein, gardez le jeu ouvert et libérez de l’espace</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t save</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 n’a pas pu sauvegarder</translation>
+    </message>
+    <message>
+        <source>%1 closed without saving its latest progress</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 s’est fermé sans sauvegarder les derniers progrès</translation>
+    </message>
+    <message>
+        <source>%1 stopped unexpectedly, and its latest progress couldn&apos;t be saved</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 s’est arrêté de façon inattendue, et les derniers progrès n’ont pas pu être sauvegardés</translation>
     </message>
 </context>
 <context>

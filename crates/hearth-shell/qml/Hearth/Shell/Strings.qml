@@ -84,18 +84,47 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
+    // What closing the open game loses.
+    function lostByClosing(saveError, name) {
+        switch (saveError) {
+        case Shell.StorageFull:
+            //: %1 is the title of a game.
+            return qsTr("%1 couldn't save because storage is full. Progress since its last successful save will be lost.").arg(name);
+        case Shell.OtherSaveError:
+            //: %1 is the title of a game.
+            return qsTr("%1 couldn't save. Progress since its last successful save will be lost.").arg(name);
+        default:
+            return qsTr("Progress since the game's last save will be lost.");
+        }
+    }
+
     // `name` is the game's title or the display's name.
     function notice(kind, name) {
         switch (kind) {
         case Shell.Crashed:
             //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
+        case Shell.CrashedUnwatched:
+            //: %1 is the title of a game.
+            return qsTr("%1 stopped unexpectedly").arg(name);
         case Shell.DisplayLost:
             //: %1 is the title of a game.
             return qsTr("%1 was closed when the display restarted, and its save was kept").arg(name);
         case Shell.SaveFailed:
             //: %1 is the title of a game.
             return qsTr("%1 was closed because its progress couldn't be saved, perhaps because storage is full").arg(name);
+        case Shell.NotSavedStorageFull:
+            //: %1 is the title of a game.
+            return qsTr("Couldn't save %1: storage is full, so keep the game open and free some space").arg(name);
+        case Shell.NotSaved:
+            //: %1 is the title of a game.
+            return qsTr("%1 couldn't save").arg(name);
+        case Shell.ClosedUnsaved:
+            //: %1 is the title of a game.
+            return qsTr("%1 closed without saving its latest progress").arg(name);
+        case Shell.CrashedUnsaved:
+            //: %1 is the title of a game.
+            return qsTr("%1 stopped unexpectedly, and its latest progress couldn't be saved").arg(name);
         case Shell.ContentUnreadable:
             //: %1 is the title of a game.
             return qsTr("%1 can't be read and may be damaged").arg(name);
