@@ -1,8 +1,8 @@
 //! What the outputs show while the console starts and powers off, picture by picture.
 //!
-//! The film is taken on a connection of its own, at the pace at which QEMU dumps the
-//! screens: a picture shown for less than that can be missed, one that is in the film was
-//! shown.
+//! The film is taken on a QMP connection of its own. What shows for less time than a round
+//! of the outputs takes can be missed. What the firmware and the kernel show before the
+//! compositor's first picture is kept, not checked.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -18,9 +18,12 @@ use serde_json::json;
 use super::output::{Output, lit_by_shell};
 use super::picture::{Picture, Shown};
 use super::qemu;
-use super::qmp::Qmp;
+use super::qmp::{self, Qmp};
 
-const INTERVAL: Duration = Duration::from_millis(40);
+const INTERVAL: Duration = Duration::from_millis(20);
+
+/// Longest time that QEMU takes to open its sockets.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A picture of an output, unlike the one before it on that output.
 struct Frame {
@@ -38,8 +41,9 @@ pub struct Film {
 }
 
 impl Film {
-    /// Films until QEMU ends, into the empty directory `dir`.
-    pub fn start(qmp: Qmp, outputs: &[Output], dir: &Path) -> Self {
+    /// Films into the empty directory `dir`, from when QEMU listens on `socket` until it
+    /// ends.
+    pub fn start(socket: PathBuf, outputs: &[Output], dir: &Path) -> Self {
         let powering_off = Arc::new(AtomicBool::new(false));
         let heads = outputs
             .iter()
@@ -48,7 +52,6 @@ impl Film {
             .map(|(head, output)| (head, output.clone()))
             .collect();
         let camera = Camera {
-            qmp,
             heads,
             dir: dir.to_owned(),
             started: Instant::now(),
@@ -56,7 +59,7 @@ impl Film {
         };
         Self {
             powering_off,
-            camera: thread::spawn(move || camera.film()),
+            camera: thread::spawn(move || camera.film(connect(&socket)?)),
         }
     }
 
@@ -71,7 +74,8 @@ impl Film {
         let frames = self
             .camera
             .join()
-            .map_err(|_| anyhow!("the camera panicked"))??;
+            .map_err(|_| anyhow!("the camera panicked"))?
+            .context("the outputs could not be filmed")?;
         for (head, output) in outputs.iter().enumerate() {
             if lit_by_shell(outputs, output) {
                 let frames: Vec<&Frame> = frames.iter().filter(|f| f.head == head).collect();
@@ -82,8 +86,17 @@ impl Film {
     }
 }
 
+fn connect(socket: &Path) -> Result<Qmp> {
+    let deadline = Instant::now() + CONNECT_TIMEOUT;
+    loop {
+        match Qmp::connect(socket) {
+            Err(_) if Instant::now() < deadline => sleep(INTERVAL),
+            connected => return connected,
+        }
+    }
+}
+
 struct Camera {
-    qmp: Qmp,
     /// The outputs filmed, with their head on the GPU.
     heads: Vec<(usize, Output)>,
     dir: PathBuf,
@@ -92,7 +105,7 @@ struct Camera {
 }
 
 impl Camera {
-    fn film(mut self) -> Result<Vec<Frame>> {
+    fn film(self, mut qmp: Qmp) -> Result<Vec<Frame>> {
         let dump = self.dir.join("dump.ppm");
         let mut frames = Vec::new();
         let mut last: Vec<Option<Picture>> = self.heads.iter().map(|_| None).collect();
@@ -104,15 +117,14 @@ impl Camera {
                     "device": qemu::GPU_ID,
                     "head": head,
                 });
-                if let Err(err) = self.qmp.execute("screendump", Some(arguments)) {
-                    ensure!(
-                        powering_off,
-                        "the film stopped before the power-off: {err:#}"
-                    );
-                    // QEMU has ended.
-                    let _ = fs::remove_file(&dump);
-                    return Ok(frames);
-                }
+                match qmp.execute("screendump", Some(arguments)) {
+                    Err(err) if powering_off && qmp::is_closed(&err) => {
+                        // The last dump may be missing or cut short.
+                        let _ = fs::remove_file(&dump);
+                        return Ok(frames);
+                    }
+                    result => result?,
+                };
                 let picture = Picture::read_ppm(&dump, output)?;
                 if last.as_ref().is_some_and(|last| picture.looks_like(last)) {
                     continue;

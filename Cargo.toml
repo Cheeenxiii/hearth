@@ -33,6 +33,19 @@ expect_used = "deny"
 [profile.dev]
 panic = "abort"
 
+# `cargo xtask vm` compares and writes pictures of the screens while it films them.
+[profile.dev.package.xtask]
+opt-level = 2
+
+[profile.dev.package.png]
+opt-level = 2
+
+[profile.dev.package.fdeflate]
+opt-level = 2
+
+[profile.dev.package.crc32fast]
+opt-level = 2
+
 [profile.release]
 debug = "line-tables-only"
 panic = "abort"

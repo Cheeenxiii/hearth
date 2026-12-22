@@ -31,6 +31,9 @@ const COLOUR_STEP: u8 = 8;
 
 const BLACK: Colour = [0; 3];
 
+/// The compositor's background, `bgBase` of the design system.
+const BG_BASE: Colour = [0x10, 0x11, 0x13];
+
 /// Colour in which QEMU writes, on black, that an output is off. The message is one line.
 const PLACEHOLDER_TEXT: Colour = [0xaa; 3];
 const PLACEHOLDER_TEXT_SHARE: usize = 1;
@@ -129,21 +132,23 @@ impl Picture {
         })
     }
 
-    /// Reads QEMU's screen dump of `output` in its default format. It has the size that the
-    /// firmware or the kernel has set.
+    /// Reads QEMU's screen dump of `output` in its default format, which costs QEMU less than
+    /// a PNG file. It has the size that the firmware or the kernel has set.
     pub fn read_ppm(path: &Path, output: &Output) -> Result<Self> {
         let data = fs::read(path)?;
-        let mut parts = data.splitn(4, |byte| byte.is_ascii_whitespace());
+        let mut parts = data
+            .strip_prefix(b"P6\n")
+            .context("it is not a PPM file")?
+            .splitn(3, |byte| byte.is_ascii_whitespace());
         let mut number = |what| -> Result<usize> {
             let part = parts.next().with_context(|| format!("it has no {what}"))?;
-            Ok(std::str::from_utf8(part)?.trim_start_matches('P').parse()?)
+            Ok(std::str::from_utf8(part)?.parse()?)
         };
-        let (format, width, height) = (number("format")?, number("width")?, number("height")?);
+        let (width, height) = (number("width")?, number("height")?);
         let pixels = parts
             .next()
             .and_then(|rest| rest.strip_prefix(b"255\n"))
-            .filter(|_| format == 6)
-            .context("it is not an 8-bit PPM file")?;
+            .context("it does not have 8 bits per channel")?;
         let (pixels, rest) = pixels.as_chunks();
         ensure!(
             rest.is_empty() && !pixels.is_empty() && pixels.len() == width * height,
@@ -181,6 +186,9 @@ impl Picture {
     }
 
     pub fn shown(&self) -> Shown {
+        if self.is_placeholder() {
+            return Shown::Nothing;
+        }
         let ground = self.pixels[0];
         let is_central =
             |at: usize, size: usize| (2 * at).abs_diff(size) * 100 <= size * BOOT_WORD_AREA;
@@ -191,21 +199,18 @@ impl Picture {
                 if !is_central(index % self.width, self.width)
                     || !is_central(index / self.width, self.height)
                 {
-                    return if self.is_placeholder() {
-                        Shown::Nothing
-                    } else {
-                        Shown::Screen
-                    };
+                    return Shown::Screen;
                 }
             }
         }
-        match (word, differ(ground, BLACK)) {
-            (false, false) => Shown::Nothing,
-            (false, true) => Shown::Background,
-            (true, true) => Shown::BootScene,
-            // The placeholder's message is short enough on a large screen.
-            (true, false) if self.is_placeholder() => Shown::Nothing,
-            (true, false) => Shown::Screen,
+        if !word && !differ(ground, BLACK) {
+            Shown::Nothing
+        } else if differ(ground, BG_BASE) {
+            Shown::Screen
+        } else if word {
+            Shown::BootScene
+        } else {
+            Shown::Background
         }
     }
 
@@ -414,6 +419,7 @@ mod tests {
             (upright(HOME, &[]), Shown::Background),
             (upright(HOME, &[(word, [0xff; 3])]), Shown::BootScene),
             (upright(HOME, &[(word, PANEL)]), Shown::BootScene),
+            (upright([0xff; 3], &[]), Shown::Screen),
             (upright(BLACK, &[(word, [0xff; 3])]), Shown::Screen),
             (upright(BLACK, &[([0, 0, 9, 2], [0xff; 3])]), Shown::Screen),
             (home(), Shown::Screen),

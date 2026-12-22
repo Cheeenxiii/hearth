@@ -42,9 +42,6 @@ use crate::{installer, recreate_dir, repo_root, run_command, spawn_error};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Longest time that QEMU takes to open its sockets.
-const QEMU_START_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// As `POLL_INTERVAL`, while an update is about to lose power.
 const POWER_CUT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -274,10 +271,6 @@ impl Vm {
     fn kill(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
-    }
-
-    fn is_running(&mut self) -> bool {
-        matches!(self.0.try_wait(), Ok(None))
     }
 
     /// Waits up to `timeout` for QEMU to exit and returns its status if it did.
@@ -523,10 +516,9 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let film = args
         .scenario
         .films()
-        .then(|| -> Result<Film> {
-            fs::create_dir(results.film())?;
-            let qmp = wait_for_film_socket(&mut vm, &results.film_socket())?;
-            Ok(Film::start(qmp, &outputs, &results.film()))
+        .then(|| {
+            fs::create_dir(results.film())
+                .map(|()| Film::start(results.film_socket(), &outputs, &results.film()))
         })
         .transpose()?;
 
@@ -715,17 +707,6 @@ fn watch(
                 Verdict::Pending => settled_at = None,
                 failed @ Verdict::Failed(_) => return Ok((failed, observations)),
             }
-        }
-    }
-}
-
-/// Connects to the film's socket, which QEMU opens as it starts.
-fn wait_for_film_socket(vm: &mut Vm, socket: &Path) -> Result<Qmp> {
-    let deadline = Instant::now() + QEMU_START_TIMEOUT;
-    loop {
-        match Qmp::connect(socket) {
-            Err(_) if vm.is_running() && Instant::now() < deadline => sleep(POLL_INTERVAL / 10),
-            connected => return connected.context("the outputs cannot be filmed"),
         }
     }
 }

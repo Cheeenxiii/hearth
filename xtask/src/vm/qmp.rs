@@ -1,6 +1,6 @@
 //! Minimal QMP client over a Unix socket.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -14,6 +14,16 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 /// `reason` of the `SHUTDOWN` event of a guest that powered off. A restart, a panic and a
 /// signal to QEMU have their own.
 const GUEST_SHUTDOWN: &str = "guest-shutdown";
+
+/// Whether a command failed because QEMU has ended.
+pub fn is_closed(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<io::Error>().is_some_and(|err| {
+        matches!(
+            err.kind(),
+            ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+        )
+    })
+}
 
 pub struct Qmp {
     reader: BufReader<UnixStream>,
@@ -88,7 +98,8 @@ impl Qmp {
             .read_line(&mut line)
             .with_context(|| format!("no message from QMP within {timeout:.0?}"))?;
         if read == 0 {
-            bail!("QMP connection closed");
+            let closed = io::Error::new(ErrorKind::UnexpectedEof, "QMP connection closed");
+            return Err(closed.into());
         }
         serde_json::from_str(&line).with_context(|| format!("invalid QMP message: {line}"))
     }
@@ -151,6 +162,8 @@ mod tests {
         let error = qmp.execute("quit", None).err().map(|err| err.to_string());
         assert_eq!(error.as_deref(), Some("QMP command `quit` failed: nope"));
         assert!(server.join().is_ok());
+        let closed = qmp.execute("quit", None).err();
+        assert!(closed.is_some_and(|err| is_closed(&err)));
         Ok(())
     }
 
