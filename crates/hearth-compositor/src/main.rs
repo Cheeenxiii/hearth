@@ -39,6 +39,11 @@ use crate::backend::{Backend, control, drm::Drm};
 use crate::service::Service;
 use crate::state::{Hearth, State};
 
+/// The events that may wait for a client that does not read them, in bytes,
+/// before it is disconnected. The library's default holds only seconds of
+/// touches, and a game may read nothing for longer while it loads.
+const CLIENT_BUFFER_SIZE: usize = 1024 * 1024;
+
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Cli {
@@ -89,6 +94,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         .map_err(|e| e.error)?;
 
     let display: Display<State> = Display::new()?;
+    display
+        .handle()
+        .backend_handle()
+        .set_default_max_buffer_size(CLIENT_BUFFER_SIZE);
     let service = Service::start(&loop_handle)?;
     let mut hearth = Hearth::new(
         &display,

@@ -223,11 +223,11 @@ impl Headless {
     /// Puts the finger `id` down on the touch screen of `name`. An id names
     /// one finger among those down on every touch screen.
     pub fn finger_down(&mut self, name: &str, id: u16) -> anyhow::Result<()> {
-        let screens = self
+        let is_down = self
             .connected
             .iter()
-            .filter_map(|c| c.touch_screen.as_ref());
-        let is_down = screens.into_iter().any(|s| s.fingers.contains(&id));
+            .filter_map(|c| c.touch_screen.as_ref())
+            .any(|s| s.fingers.contains(&id));
         let screen = self.touch_screen_mut(name)?;
         anyhow::ensure!(!is_down, "finger {id} is already down");
         screen.fingers.insert(id);

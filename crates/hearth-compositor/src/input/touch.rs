@@ -11,9 +11,9 @@
 //!
 //! The events go straight from here to the `wl_touch` objects of the client,
 //! and are flushed at each frame of the touch screen. Smithay's
-//! `TouchHandle` only gives the seat its capability: its own record of the
-//! touches gives every finger the surface of the first one, and cannot
-//! cancel a finger whose last event was followed by a frame.
+//! `TouchHandle` only gives the seat its capability: its `cancel` skips a
+//! finger whose last event was followed by a frame, and cannot be limited to
+//! one client.
 
 use std::collections::HashMap;
 

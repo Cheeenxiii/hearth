@@ -413,6 +413,70 @@ fn a_disabled_display_drops_its_touches() -> anyhow::Result<()> {
     )
 }
 
+#[test]
+fn an_overlay_takes_the_touches_of_every_output() -> anyhow::Result<()> {
+    let compositor =
+        Compositor::start(&[&format!("{OUTPUT}:1920x1080"), &format!("{PANEL}:1280x800")])?;
+    compositor.wait_first_frame(OUTPUT)?;
+    compositor.wait_first_frame(PANEL)?;
+    compositor.control_ok(&format!("touchscreen {PANEL}"))?;
+    let mut shell = start_shell(&compositor)?;
+    shell.bind_touch()?;
+    shell.take_output_policy()?;
+    shell.configure_outputs(1, &[OUTPUT, PANEL], OUTPUT)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_touch()?;
+    game.client.bind_game()?;
+    game.client.show(WindowSpec::opaque(GAME_A).screen(0))?;
+    let second = game.client.show(WindowSpec::opaque(HOME).screen(1))?;
+    foreground_game(&mut shell, "game-a")?;
+
+    let held = [
+        down(&second.surface, 0, (640.0, 400.0)),
+        TouchEvent::Frame,
+        TouchEvent::Cancel,
+    ];
+    compositor.control_ok(&format!("touch {PANEL} down 0 0.5 0.5"))?;
+    let overlay = show_overlay(&mut shell)?;
+    compositor.control_ok(&format!("touch {PANEL} up 0"))?;
+    compositor.control_ok(&format!("touch {PANEL} down 0 0.5 0.5"))?;
+    ensure_touches(&mut game.client, &held)?;
+    ensure_touches(&mut shell, &[])?;
+
+    // The finger is still down when the overlay goes: it reaches nobody.
+    shell.unmap(&overlay)?;
+    compositor.control_ok(&format!("touch {PANEL} up 0"))?;
+    compositor.control_ok(&format!("touch {PANEL} down 0 0.5 0.5"))?;
+    ensure_touches(&mut game.client, &held[..2])
+}
+
+#[test]
+fn a_game_that_reads_nothing_for_a_while_keeps_its_touches() -> anyhow::Result<()> {
+    let (compositor, mut shell) = start()?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_touch()?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+
+    // Ten seconds of a finger on a panel that reports 240 times a second.
+    let motions = 2400;
+    touch(&compositor, "down 0 0.5 0.5")?;
+    for i in 0..motions {
+        touch(&compositor, &format!("motion 0 0.{} 0.5", 25 + i % 50))?;
+    }
+    touch(&compositor, "up 0")?;
+    let events = game.client.take_touch_events()?;
+    let received = events
+        .iter()
+        .filter(|event| matches!(event, TouchEvent::Motion { .. }))
+        .count();
+    ensure!(received == motions, "received {received} motions");
+    ensure!(events.ends_with(&[up(0), TouchEvent::Frame]));
+    Ok(())
+}
+
 /// The control socket replies in the dispatch that carries the touch, before
 /// anything is drawn: a touch still on its way to the client by then would
 /// be waiting for something. The overlay's fade keeps the output drawing.

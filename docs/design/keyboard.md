@@ -22,7 +22,7 @@ Template T8 ([templates.md](templates.md#templates)). A screen opens it with a r
 | Characters | Any, or printable ASCII only |
 
 - **Done** gives the text back and closes the screen. While the text is too short, Done is greyed and the line under the field says why: "At least 8 characters"; "Enter a name" for an empty name.
-- **B** closes the screen and gives nothing back: the text that was there before stays.
+- **B** closes the screen, asks nothing and gives nothing back: the text that was there before stays. For a finger, a Cancel button stands at the left of the field while touch was the last to act.
 - A character that the length or the allowed characters refuse is not typed: the field nudges and the boundary sound plays.
 - HOME, sleep and system events behave as on any screen. The text, the caret and the focused key are there on return.
 - **Password.** Each character shows as a dot, the one just typed for `passwordReveal` first. The key with an eye shows the whole text, and hides it again.
@@ -52,7 +52,7 @@ The symbols page replaces rows 2 to 4, and its key then reads "abc":
 Together the pages hold every printable ASCII character.
 
 - **Shift** goes from off to one capital, to capitals until pressed again, to off. One capital ends with the next letter.
-- **Letter variants.** A letter held for the repeat delay ([Navigation repeat](interaction.md#navigation-repeat)) opens a row of its accented forms over it, itself first. It has typed the plain letter already; choosing a form replaces it.
+- **Letter variants.** A letter held for the repeat delay ([Navigation repeat](interaction.md#navigation-repeat)) opens a row of its accented forms over it, itself first. It has typed the plain letter already; choosing a form replaces it. Where only printable ASCII is allowed, no letter has forms.
 
 | Letter | Forms |
 |---|---|
@@ -85,7 +85,7 @@ Together the pages hold every printable ASCII character.
 
 In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter.
 
-The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph, so the hint bar holds B alone. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch.
+The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph and the focused key shows what A types, so the hint bar holds B alone. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch.
 
 ## Touch
 
@@ -112,6 +112,8 @@ In units of [design-system.md](design-system.md#units-and-scaling).
 | `textFieldZone` | 220 | Kept from `contentTop` for the message, the field and the line under it |
 
 On a 7-inch 1280x800 panel a key's share is 11.6 by 9.1 mm. A fingertip needs about 9 mm.
+
+`passwordReveal` is 1000 ms. These values join `Metrics` and `Tokens`, and the key and the field join the [components](design-system.md#components), with the code that uses them.
 
 ## Latency
 

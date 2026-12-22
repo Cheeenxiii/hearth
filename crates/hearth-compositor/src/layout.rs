@@ -223,8 +223,9 @@ pub fn arrange(
         .collect()
 }
 
-/// The toplevel that takes the touches at `position` of `output`: the
-/// topmost overlay while one is mapped, on the primary output, else the
+/// The toplevel that takes the touches at `position` of `output`. While an
+/// overlay is mapped it is the topmost one, on the primary output, and
+/// nothing on the others, which are under it too. Otherwise it is the
 /// topmost toplevel `foreground` shows there. Notices take none.
 pub fn touch_target(
     output: usize,
@@ -236,19 +237,17 @@ pub fn touch_target(
 ) -> Option<usize> {
     let overlay = entries
         .iter()
-        .rposition(|e| e.mapped && e.role == Role::Overlay)
-        .filter(|_| output == 0 && shell_bound);
-    overlay.or_else(|| {
-        foreground_layers(output, foreground, outputs, entries, &[], shell_bound)
-            .into_iter()
-            .rev()
-            .find_map(|layer| match layer {
-                Layer::Window { window, rect, .. } if rect.to_f64().contains(position) => {
-                    Some(window)
-                }
-                Layer::Window { .. } | Layer::Retained { .. } | Layer::Dim { .. } => None,
-            })
-    })
+        .rposition(|e| shell_bound && e.mapped && e.role == Role::Overlay);
+    if overlay.is_some() {
+        return overlay.filter(|_| output == 0);
+    }
+    foreground_layers(output, foreground, outputs, entries, &[], shell_bound)
+        .into_iter()
+        .rev()
+        .find_map(|layer| match layer {
+            Layer::Window { window, rect, .. } if rect.to_f64().contains(position) => Some(window),
+            Layer::Window { .. } | Layer::Retained { .. } | Layer::Dim { .. } => None,
+        })
 }
 
 /// What `foreground` shows on `output`.
@@ -502,7 +501,7 @@ mod tests {
 
         entries.insert(0, entry(Role::Overlay));
         assert_eq!(target(0, left, &two, &entries, &playing, true), Some(0));
-        assert_eq!(target(1, left, &two, &entries, &playing, true), Some(6));
+        assert_eq!(target(1, left, &two, &entries, &playing, true), None);
         assert_eq!(target(0, left, &two, &entries, &playing, false), Some(3));
     }
 
