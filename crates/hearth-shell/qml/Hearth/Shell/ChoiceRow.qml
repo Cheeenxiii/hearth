@@ -2,7 +2,8 @@ import QtQuick
 import Hearth.Design
 
 // A row of a list the player chooses from: a label, smaller under it what
-// tells it from its like, and on the right a value and a check, if any.
+// tells it from its like, and on the right a value and a check, if any. They go
+// down to the second line when the label needs the room.
 RowFrame {
     id: root
 
@@ -14,7 +15,20 @@ RowFrame {
     property bool checked: false
     property color checkColor: tint
 
+    readonly property real room: width - contentX - metrics.rowPadding
+    readonly property real besideTrailing: room - trailing.width - metrics.space3
+    // With the value at the size it has beside the label.
+    readonly property bool stacked: value !== "" && label.implicitWidth + metrics.space3 + valueSize.advanceWidth + (checked ? trailing.spacing + metrics.chevronSize : 0) > room
+
     leadingWidth: player > 0 ? metrics.iconRow : 0
+    textHeight: metrics.bodyLine + (detail.visible || stacked ? metrics.captionLine : 0)
+
+    TextMetrics {
+        id: valueSize
+
+        font: label.font
+        text: root.value
+    }
 
     PlayerDot {
         visible: root.player > 0
@@ -24,17 +38,16 @@ RowFrame {
         player: root.player
     }
 
-    Column {
-        anchors.left: parent.left
-        anchors.leftMargin: root.contentX
-        anchors.right: trailing.left
-        anchors.rightMargin: root.metrics.space3
+    Item {
+        x: root.contentX
         anchors.verticalCenter: parent.verticalCenter
+        height: root.textHeight
 
         UiText {
             id: label
 
-            width: parent.width
+            width: root.stacked ? root.room : root.besideTrailing
+            height: root.metrics.bodyLine
             metrics: root.metrics
             elide: Text.ElideRight
             color: root.tint
@@ -43,8 +56,10 @@ RowFrame {
         UiText {
             id: detail
 
+            anchors.top: label.bottom
             visible: text !== ""
-            width: parent.width
+            width: root.besideTrailing
+            height: root.metrics.captionLine
             metrics: root.metrics
             textStyle: UiText.Caption
             elide: Text.ElideRight
@@ -58,6 +73,7 @@ RowFrame {
         anchors.right: parent.right
         anchors.rightMargin: root.metrics.rowPadding
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: root.stacked ? root.metrics.bodyLine / 2 : 0
         spacing: root.metrics.space2
 
         UiText {
@@ -65,6 +81,7 @@ RowFrame {
 
             anchors.verticalCenter: parent.verticalCenter
             metrics: root.metrics
+            textStyle: root.stacked ? UiText.Caption : UiText.Body
             color: root.focused ? root.tint : Tokens.textSecondary
         }
 

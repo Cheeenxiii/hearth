@@ -86,12 +86,9 @@ pub struct Copying {
 }
 
 impl Copying {
-    /// The title of the game being copied.
-    pub fn title(&self) -> &str {
-        self.games
-            .get(self.index)
-            .and_then(|&game| self.found.contents.games.get(game))
-            .map_or("", Candidate::title)
+    /// The game being copied: its position among those found.
+    pub fn game(&self) -> Option<usize> {
+        self.games.get(self.index).copied()
     }
 
     /// Its position, from 0, among the games of the import.
@@ -567,7 +564,7 @@ impl Shell {
 
     /// Whether an import writes to the console's storage: until it ends, the
     /// console offers neither sleep nor power off.
-    pub(super) fn writing(&self) -> bool {
+    pub fn writing(&self) -> bool {
         self.import.copying.is_some()
     }
 

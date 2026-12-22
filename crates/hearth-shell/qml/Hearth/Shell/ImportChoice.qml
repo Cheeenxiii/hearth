@@ -15,19 +15,51 @@ Item {
     required property bool showsFocus
 
     readonly property string refusal: shell.importSelected === 0 ? qsTr("No game is turned on") : shell.importFits ? "" : qsTr("Not enough space")
-    readonly property real headerHeight: list.headerItem?.height ?? 0
-    readonly property real contentLength: headerHeight + shell.importFound * metrics.rowHeight
+    readonly property real headerHeight: header.height
+    readonly property real contentLength: headerHeight + shell.importFound * ruler.implicitHeight
 
-    ListView {
+    // Once the heights it depends on have all changed.
+    onContentLengthChanged: Qt.callLater(list.followFocus)
+
+    // What a row shows of a game found by a scan.
+    function entry(scan, index) {
+        return {
+            text: scan > 0 ? shell.foundTitle(index) : "",
+            value: scan <= 0 ? "" : shell.foundOnConsole(index) ? qsTr("Already on the console") : Strings.size(shell.foundBytes(index))
+        };
+    }
+
+    MenuRuler {
+        id: ruler
+
+        width: parent.width
+        metrics: root.metrics
+        leadingWidth: root.metrics.rowArt
+        toggles: true
+        count: root.shell.importFound
+
+        // Read again when another scan replaces this one.
+        readonly property int scan: root.shell.importScan
+
+        function entry(index: int): var {
+            return root.entry(scan, index);
+        }
+    }
+
+    Flickable {
         id: list
 
         // Where the scroll settles.
         property real target: 0
         property real scroll: target
+        readonly property real rowHeight: ruler.implicitHeight
+        // Rows for what shows alone: a drive may hold thousands of games.
+        readonly property int rows: Math.min(root.shell.importFound, Math.ceil(height / rowHeight) + 1)
+        readonly property int firstRow: Math.max(0, Math.min(root.shell.importFound - rows, Math.floor((scroll - root.headerHeight) / rowHeight)))
 
         function followFocus() {
             const focus = root.shell.importFocus;
-            const row = root.metrics.rowHeight;
+            const row = rowHeight;
             const top = focus <= 0 ? 0 : root.headerHeight + (focus - 1) * row;
             const bottom = focus < 0 ? 0 : Math.min(root.contentLength, root.headerHeight + (focus + 2) * row);
             target = Math.max(0, Math.min(Math.max(target, bottom - height), top, root.contentLength - height));
@@ -38,19 +70,22 @@ Item {
         height: Math.min(parent.height, root.contentLength)
         clip: true
         interactive: false
-        model: root.shell.importFound
-        contentY: originY + scroll
+        contentHeight: root.contentLength
+        contentY: scroll
         onHeightChanged: followFocus()
         Component.onCompleted: followFocus()
 
-        header: Item {
+        Item {
+            id: header
+
             width: list.width
             height: button.height + (reason.visible ? reason.height : 0) + root.metrics.space4 + section.height + root.metrics.space2
 
             PillButton {
                 id: button
 
-                width: root.metrics.buttonStackWidth
+                minWidth: root.metrics.buttonStackWidth
+                width: Math.min(implicitWidth, parent.width)
                 metrics: root.metrics
                 held: root.refusal !== ""
                 focused: root.showsFocus && root.shell.importFocus < 0
@@ -92,35 +127,44 @@ Item {
             }
         }
 
-        delegate: MenuRow {
-            id: row
+        Repeater {
+            model: list.rows
 
-            required property int index
-            // Read again when another scan replaces this one.
-            readonly property int scan: root.shell.importScan
-            readonly property bool onConsole: scan > 0 && root.shell.foundOnConsole(index)
+            delegate: MenuRow {
+                id: row
 
-            width: list.width
-            metrics: root.metrics
-            leadingWidth: root.metrics.rowArt
-            text: scan > 0 ? root.shell.foundTitle(index) : ""
-            value: onConsole ? qsTr("Already on the console") : scan > 0 ? Strings.size(root.shell.foundBytes(index)) : ""
-            toggles: true
-            on: root.shell.importIncluded[index] ?? false
-            focused: root.showsFocus && index === root.shell.importFocus
+                required property int index
+                // Each row keeps its game while that shows.
+                readonly property int game: list.firstRow + ((index - list.firstRow) % list.rows + list.rows) % list.rows
+                // Read again when another scan replaces this one.
+                readonly property int scan: root.shell.importScan
+                readonly property var entry: root.entry(scan, game)
 
-            GameTile {
-                x: root.metrics.rowPadding
-                anchors.verticalCenter: parent.verticalCenter
-                width: root.metrics.rowArt
-                height: root.metrics.rowArt
-                radius: root.metrics.radiusSmall
+                y: root.headerHeight + game * height
+                width: list.width
+                height: list.rowHeight
                 metrics: root.metrics
-                name: row.text
-                hue: -1
-                cover: row.scan > 0 && root.shell.foundHasCover(row.index) ? `image://drive/${row.scan}/${row.index}` : ""
-                coverSize: Qt.size(width, height)
-                showsTitle: false
+                leadingWidth: root.metrics.rowArt
+                text: entry.text
+                value: entry.value
+                toggles: true
+                on: root.shell.importIncluded[game] ?? false
+                focused: root.showsFocus && game === root.shell.importFocus
+
+                GameTile {
+                    x: root.metrics.rowPadding
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: root.metrics.rowArt
+                    height: root.metrics.rowArt
+                    radius: root.metrics.radiusSmall
+                    metrics: root.metrics
+                    name: row.text
+                    hue: -1
+                    cover: row.scan > 0 && root.shell.foundHasCover(row.game) ? `image://drive/${row.scan}/${row.game}` : ""
+                    // A cover on a drive is read to fill this size, not to fit in it.
+                    coverSize: width
+                    showsTitle: false
+                }
             }
         }
     }

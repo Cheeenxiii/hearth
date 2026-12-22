@@ -18,6 +18,9 @@ use crate::library::{Result, sync_dir};
 /// so that a version rolled back to reads and writes a database a newer version created.
 const SCHEMA: i64 = 1;
 
+/// `plays` declares no reference, so that a history outlives a damaged row of its profile or
+/// game, which the library writes anew. The index of removed profiles is there for
+/// `integrity_check`, which sees a damaged `removed` disagree with it.
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS games (
     id TEXT PRIMARY KEY,
@@ -27,16 +30,32 @@ CREATE TABLE IF NOT EXISTS games (
     cover TEXT,
     size INTEGER NOT NULL,
     added INTEGER NOT NULL,
-    installed INTEGER NOT NULL,
-    favourite INTEGER NOT NULL DEFAULT 0,
-    play_seconds INTEGER NOT NULL DEFAULT 0,
-    last_played INTEGER
+    installed INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS sources (
     name TEXT NOT NULL,
     size INTEGER NOT NULL,
     game TEXT NOT NULL REFERENCES games (id),
     PRIMARY KEY (name, size)
+) STRICT;
+CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY,
+    name TEXT,
+    number INTEGER,
+    avatar TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    current INTEGER NOT NULL DEFAULT 0,
+    removed INTEGER NOT NULL DEFAULT 0,
+    CHECK ((name IS NULL) <> (number IS NULL))
+) STRICT;
+CREATE INDEX IF NOT EXISTS removed_profiles ON profiles (id) WHERE removed <> 0;
+CREATE TABLE IF NOT EXISTS plays (
+    profile TEXT NOT NULL,
+    game TEXT NOT NULL,
+    favourite INTEGER NOT NULL DEFAULT 0,
+    play_seconds INTEGER NOT NULL DEFAULT 0,
+    last_played INTEGER,
+    PRIMARY KEY (profile, game)
 ) STRICT;
 ";
 
@@ -50,12 +69,21 @@ struct Table {
 const TABLES: &[Table] = &[
     Table {
         name: "games",
-        columns: "id, system, title, extension, cover, size, added, installed, favourite, \
-                  play_seconds, last_played",
+        columns: "id, system, title, extension, cover, size, added, installed",
     },
     Table {
         name: "sources",
         columns: "name, size, game",
+    },
+    Table {
+        name: "profiles",
+        // Without `removed`: a removal that damage made up would delete a player's saves,
+        // and one undone can be asked for again.
+        columns: "id, name, number, avatar, created, current",
+    },
+    Table {
+        name: "plays",
+        columns: "profile, game, favourite, play_seconds, last_played",
     },
 ];
 
@@ -82,7 +110,7 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
         prepared => return Ok(prepared.map(|()| db)?),
     };
     let copy = copy_pages(&db)?;
-    if user_version(&copy)? > SCHEMA {
+    if is_of_newer_version(&copy)? {
         return Err(damage.into());
     }
     error!(error = %damage, "damaged library database");
@@ -114,9 +142,15 @@ fn user_version(db: &Connection) -> rusqlite::Result<i64> {
     db.pragma_query_value(None, "user_version", |row| row.get(0))
 }
 
+/// Whether a newer version wrote the database, which is then opened without the checks of
+/// [`prepare`].
+pub(crate) fn is_of_newer_version(db: &Connection) -> rusqlite::Result<bool> {
+    Ok(user_version(db)? > SCHEMA)
+}
+
 /// Configures the connection, creates the tables that do not exist and checks the database.
 fn prepare(db: &Connection, path: &Path) -> rusqlite::Result<()> {
-    let version = user_version(db)?;
+    let newer = is_of_newer_version(db)?;
     // SQLite only reads a file whose header asks for a later file format.
     if db.is_readonly(MAIN_DB)? && fs::File::options().write(true).open(path).is_ok() {
         return Err(corrupt("a header that forbids writing"));
@@ -125,7 +159,7 @@ fn prepare(db: &Connection, path: &Path) -> rusqlite::Result<()> {
     db.pragma_update(None, "synchronous", "FULL")?;
     db.pragma_update(None, "foreign_keys", true)?;
     create_tables(db)?;
-    if version > SCHEMA { Ok(()) } else { check(db) }
+    if newer { Ok(()) } else { check(db) }
 }
 
 /// Checks that the tables are those this version creates, and that they, their indexes and

@@ -23,13 +23,6 @@ Rectangle {
 
     color: Tokens.bgBase
 
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
-
     // The time over what goes with it, moved every minute to spare the
     // panel.
     component ClockBlock: Column {
@@ -161,6 +154,7 @@ Rectangle {
                     name: entry.name
                     hue: entry.hue
                     cover: entry.cover
+                    coverSize: 2 * width
                     showsTitle: false
                     paused: entry.game === root.shell.suspendedGame
                 }
@@ -202,30 +196,16 @@ Rectangle {
                                 }
                             ]
 
-                            delegate: Item {
-                                id: row
-
+                            // Its text is level with the title.
+                            delegate: MenuRow {
                                 required property var modelData
 
-                                width: parent.width
-                                height: metrics.rowHeight
-
-                                UiText {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    text: row.modelData.label
-                                }
-
-                                UiText {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    color: Tokens.textSecondary
-                                    font.features: {
-                                        "pnum": 1
-                                    }
-                                    text: row.modelData.value
-                                }
+                                x: -metrics.rowPadding
+                                width: parent.width + 2 * metrics.rowPadding
+                                metrics: metrics
+                                text: modelData.label
+                                value: modelData.value
+                                cycles: false
                             }
                         }
                     }

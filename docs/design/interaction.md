@@ -10,7 +10,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)) |
 | `option` | ≡ | Options of the focused game (game options panel); nothing elsewhere |
 | `action` | Y | The screen's single action: sort and filter in the library; nothing elsewhere |
-| `context`, `select` | | Reserved; no effect, but for `context` in text entry |
+| `context`, `select`, `l3`, `r3` | | No effect, but for `context` in text entry, and for all of them where the player [chooses a button](content.md#buttons-of-a-game) |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | two glyphs, L2 and R2 | Previous, next jump: by letter or by page ([Button grammar](navigation.md#button-grammar)) |
@@ -37,13 +37,22 @@ The keys of the [on-screen keyboard](keyboard.md#controller) show the buttons th
 | Family | `context` | `action` | L1, R1 | L2, R2 | `option` |
 |---|---|---|---|---|---|
 | `xbox` | `xbox_button_x` | `xbox_button_y` | `xbox_lb`, `xbox_rb` | `xbox_lt`, `xbox_rt` | `xbox_button_menu` |
-| `nintendo` | the same | the same | `switch_button_l`, `switch_button_r` | `switch_button_zl`, `switch_button_zr` | `switch_button_plus` |
+| `nintendo` | `xbox_button_y` | `xbox_button_x` | `switch_button_l`, `switch_button_r` | `switch_button_zl`, `switch_button_zr` | `switch_button_plus` |
 | `playstation` | `playstation_button_square` | `playstation_button_triangle` | `playstation_trigger_l1`, `playstation_trigger_r1` | `playstation_trigger_l2`, `playstation_trigger_r2` | `playstation5_button_options` |
 | `position` | `switch_buttons_left_outline` | `switch_buttons_up_outline` | as `playstation` | as `playstation` | `xbox_button_menu` |
 
-`context` is the button InputPlumber calls North, after the kernel's name for the X of an Xbox controller. Its own drivers give that name to the square of a DualSense and the X of a Steam Deck. A controller read through the kernel's driver gives it to its printed X (Nintendo) or to the triangle (DualShock 4, whose hints are then exchanged). Read in the sources, not tried on a controller.
+The page of the [buttons of a game](content.md#buttons-of-a-game) shows those of both tables, and these:
 
-A and B are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
+| Family | L3, R3 | `select` |
+|---|---|---|
+| `xbox` | `xbox_ls`, `xbox_rs` | `xbox_button_view` |
+| `nintendo` | the same | `switch_button_minus` |
+| `playstation` | `playstation_button_l3`, `playstation_button_r3` | `playstation5_button_create` |
+| `position` | as `playstation` | `xbox_button_view` |
+
+`context` is the left face button and `action` the top one, on every controller ([ADR 0034](../adr/0034-button-layouts-of-games.md)). Read in the sources, not tried on a controller.
+
+A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. Xbox's LS and RS serve for Nintendo's sticks too, whose pressed drawings do not fit the square of a glyph. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
 
 ## Navigation repeat
 

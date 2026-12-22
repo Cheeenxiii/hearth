@@ -22,6 +22,8 @@ QtObject {
     //: Beside the button that types: held on a letter, it shows its accented forms.
     readonly property string holdForAccents: qsTr("Hold for accents")
 
+    readonly property string buttonLayouts: qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.")
+
     function gameCount(count) {
         return qsTr("%Ln games", "", count);
     }
@@ -145,6 +147,39 @@ QtObject {
             return "";
         //: A time zone: %1 is a city and %2 its offset, "Paris (UTC+01:00)".
         return qsTr("%1 (%2)").arg(city.name).arg(offset(city.offset));
+    }
+
+    function hourCycle(twelveHour) {
+        return twelveHour ? qsTr("12-hour") : qsTr("24-hour");
+    }
+
+    // What the buttons do on the date and the time, at rest and edited.
+    function clockHints(editing) {
+        return editing ? [
+            {
+                button: HintBar.UpDown,
+                label: qsTr("Adjust")
+            },
+            {
+                button: HintBar.Back,
+                label: qsTr("Cancel")
+            },
+            {
+                button: HintBar.Accept,
+                //: Keeps the date or the time as edited.
+                label: qsTr("Keep")
+            }
+        ] : [
+            {
+                button: HintBar.Back,
+                label: qsTr("Back")
+            },
+            {
+                button: HintBar.Accept,
+                //: Starts changing the date or the time.
+                label: qsTr("Edit")
+            }
+        ];
     }
 
     // The offset of a time zone, in minutes from UTC: "UTC+01:00".
@@ -284,6 +319,60 @@ QtObject {
         return layout === Shell.MatchingLabels ? qsTr("Matching labels") : qsTr("Original layout");
     }
 
+    // A button of a game's own console, as printed on it.
+    function gameButton(mark) {
+        switch (mark) {
+        case Shell.MarkA:
+            return "A";
+        case Shell.MarkB:
+            return "B";
+        case Shell.MarkC:
+            return "C";
+        case Shell.MarkX:
+            return "X";
+        case Shell.MarkY:
+            return "Y";
+        case Shell.MarkZ:
+            return "Z";
+        case Shell.MarkL:
+            return "L";
+        case Shell.MarkR:
+            return "R";
+        case Shell.MarkL1:
+            return "L1";
+        case Shell.MarkR1:
+            return "R1";
+        case Shell.MarkL2:
+            return "L2";
+        case Shell.MarkR2:
+            return "R2";
+        case Shell.MarkL3:
+            return "L3";
+        case Shell.MarkR3:
+            return "R3";
+        case Shell.MarkMode:
+            return "Mode";
+        case Shell.MarkSelect:
+            return "Select";
+        case Shell.MarkStart:
+            return "Start";
+        case Shell.MarkCross:
+            //: The button of a PlayStation controller marked with a cross.
+            return qsTr("Cross");
+        case Shell.MarkCircle:
+            //: The button of a PlayStation controller marked with a circle.
+            return qsTr("Circle");
+        case Shell.MarkSquare:
+            //: The button of a PlayStation controller marked with a square.
+            return qsTr("Square");
+        case Shell.MarkTriangle:
+            //: The button of a PlayStation controller marked with a triangle.
+            return qsTr("Triangle");
+        default:
+            return "";
+        }
+    }
+
     // What closing the open game loses.
     function lostByClosing(saveError, name) {
         switch (saveError) {
@@ -371,6 +460,8 @@ QtObject {
             return qsTr("The console couldn't restart");
         case Shell.PowerOffFailed:
             return qsTr("The console couldn't power off");
+        case Shell.ResetFailed:
+            return qsTr("The console couldn't be reset");
         case Shell.ClockFailed:
             return qsTr("The console couldn't set its clock");
         case Shell.LanguageFailed:

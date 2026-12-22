@@ -79,6 +79,7 @@ class Node:
     menu_hint: str | None = None
     editing: bool = False
     ended_by_events: bool = False
+    any_button: bool = False
     slots: bool = False
     ends_with_game: bool = False
     admits: list[str] | None = None
@@ -134,9 +135,9 @@ def text_page_keys(**kw):
 
 
 def request(on, hint, kind, when=None, effect=None):
-    """A power request to logind (`sleep`, `power-off`, `restart` or `reset`): logind's prepare-for-sleep or
-    prepare-for-shutdown event shows the result. The node that sends it holds B, HOME and the quick
-    menu until logind answers, and lists its choices in `held`."""
+    """A power request, to logind (`sleep`, `power-off` or `restart`) or to systemd (`reset`): the
+    prepare-for-sleep or prepare-for-shutdown event shows the result. The node that sends it holds B, HOME
+    and the quick menu until the answer, and lists its choices in `held`."""
     return accept(on, hint, when=when, request=kind, effect=effect or "request " + kind.replace("-", " "))
 
 
@@ -150,8 +151,10 @@ def language_jump():
 
 
 EVENTS = [
-    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
-    GlobalEvent("power-key-short", SETUP, target="Power menu", when="not sleep-available, not write-in-progress",
+    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress, not request-pending",
+                effect=REQUEST_SLEEP),
+    GlobalEvent("power-key-short", SETUP, target="Power menu",
+                when="not sleep-available, not write-in-progress, not request-pending",
                 over=MENU_IF_PLAYING),
     GlobalEvent("power-key-short", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
@@ -305,6 +308,7 @@ HOME = [
                    *toggle("Add to favourites", "Remove from favourites", when="more-than-row",
                            effect="switch Favourite; the panel stays"),
                    accept("entry:Game details", "Choose", "Game details"),
+                   accept("entry:Buttons", "Choose", "Game buttons", when="buttons-placed"),
                    accept("entry:Close game", "Choose", "Confirm (close)", when="game-suspended"),
                    accept("entry:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing"),
                    press("option", "", "pop")]),
@@ -316,6 +320,12 @@ HOME = [
                    press("Y", "", "pop")]),
     screen("Game details", "T3", "content.md#game-details", ret="opener",
            actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing")]),
+    screen("Game buttons", "T3", "content.md#buttons-of-a-game", ret="opener",
+           actions=[press("left-right", "Adjust", on="row:value", effect="change the layout of the buttons"),
+                    accept("row:game-button", "Choose", "Choose a button")]),
+    layer("Choose a button", "T6", "content.md#buttons-of-a-game", "none", "none", menu="replace",
+          ended_by_events=True, any_button=True,
+          actions=[event("wait-over", "pop", effect="5 s after it opened: nothing changes")]),
     dialog("Remove game", "content.md#remove-a-game",
            accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games",
                   effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),
@@ -528,8 +538,9 @@ SETTINGS = [
          template="T4", fresh="safe-choice"),
     dialog("Factory reset (confirm)", "lifecycle.md#factory-reset",
            *held(request("button:Erase", "Erase", "reset", "not write-in-progress",
-                         "request the factory reset, a write in progress until logind restarts")),
-           event("request-refused", effect="notice The console couldn't be reset; the dialog stays"),
+                         "request the factory reset, which restarts")),
+           event("request-refused",
+                 effect="notice The console couldn't be reset; the dialog stays"),
            accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE), pending=True),
 ]
 
@@ -781,9 +792,8 @@ def node_lines(n):
         ("back_reason", n.back_reason), ("back_hint", n.back_hint), ("back_inner", n.back_inner),
         ("home", n.home if in_shell(n) else None), ("menu", n.menu), ("menu_else", n.menu_else),
         ("home_reason", n.home_reason), ("menu_hint", n.menu_hint),
-        ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("slots", n.slots),
-        ("ends_with_game", n.ends_with_game),
-        ("admits", n.admits)])
+        ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("any_button", n.any_button),
+        ("slots", n.slots), ("ends_with_game", n.ends_with_game), ("admits", n.admits)])
     for a in n.actions:
         lines += action_lines(a)
     return lines

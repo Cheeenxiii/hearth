@@ -12,7 +12,7 @@ Rectangle {
     property bool muted: false
 
     width: metrics.levelIndicatorWidth
-    height: metrics.noticeHeight
+    height: Math.max(metrics.noticeHeight, value.height + 2 * metrics.space3)
     radius: metrics.radiusMedium
     color: Tokens.bgElevated
 
@@ -45,13 +45,21 @@ Rectangle {
         }
     }
 
+    TextMetrics {
+        id: widest
+
+        font: value.font
+        text: Strings.muted
+    }
+
     UiText {
         id: value
 
         anchors.right: parent.right
         anchors.rightMargin: root.metrics.space4
         anchors.verticalCenter: parent.verticalCenter
-        width: root.metrics.sliderValueWidth
+        // The same for every value, so that the track keeps its length.
+        width: Math.max(root.metrics.sliderValueWidth, Math.ceil(widest.advanceWidth))
         metrics: root.metrics
         textStyle: UiText.Label
         font.features: {
