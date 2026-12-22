@@ -19,6 +19,8 @@ const SHELL_READY: Event = shell("ready");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
 
+const INPUT_PLUMBER_GONE: Event =
+    compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
 /// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
@@ -185,20 +187,32 @@ impl Driver {
 
     /// Kills the shell as a crash would, and waits for its replacement.
     pub fn kill_shell(&mut self) -> Result<()> {
-        let status = Command::new("systemctl")
-            .args([
-                "--user",
-                "--machine=hearth@.host",
-                "kill",
-                "--signal=SIGKILL",
-                "hearth-shell.service",
-            ])
-            .status()
-            .context("running systemctl")?;
-        if !status.success() {
-            bail!("killing the shell failed with {status}");
-        }
-        println!("shell killed");
+        kill(
+            &["--user", "--machine=hearth@.host"],
+            "hearth-shell.service",
+        )?;
         self.wait(&[SHELL_READY])
     }
+
+    /// Kills InputPlumber as a crash would, and waits until the game can be played with the
+    /// gamepad again.
+    pub fn kill_input_plumber(&mut self) -> Result<()> {
+        kill(&[], "inputplumber.service")?;
+        self.wait(&[INPUT_PLUMBER_GONE])?;
+        self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
+    }
+}
+
+/// Kills `unit` of the service manager that `manager`, options of systemctl, selects.
+fn kill(manager: &[&str], unit: &str) -> Result<()> {
+    let status = Command::new("systemctl")
+        .args(manager)
+        .args(["kill", "--signal=SIGKILL", unit])
+        .status()
+        .context("running systemctl")?;
+    if !status.success() {
+        bail!("killing {unit} failed with {status}");
+    }
+    println!("{unit} killed");
+    Ok(())
 }
