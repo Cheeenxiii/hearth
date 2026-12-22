@@ -14,13 +14,13 @@ mod sound;
 mod twin;
 
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::ValueEnum;
 use serde::Serialize;
 use serde_json::json;
@@ -259,20 +259,16 @@ impl Vm {
         let _ = self.0.wait();
     }
 
-    fn is_running(&mut self) -> bool {
-        matches!(self.0.try_wait(), Ok(None))
-    }
-
-    /// Waits up to `timeout` for QEMU to exit and reports whether it did.
-    fn wait_exit(&mut self, timeout: Duration) -> bool {
+    /// Waits up to `timeout` for QEMU to exit and returns its status if it did.
+    fn wait_exit(&mut self, timeout: Duration) -> io::Result<Option<ExitStatus>> {
         let deadline = Instant::now() + timeout;
-        while self.is_running() {
-            if Instant::now() >= deadline {
-                return false;
+        loop {
+            let status = self.0.try_wait()?;
+            if status.is_some() || Instant::now() >= deadline {
+                return Ok(status);
             }
             sleep(POLL_INTERVAL);
         }
-        true
     }
 }
 
@@ -531,25 +527,24 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
 
     // A guest whose boots end before the session restarts until it is stopped; there is
     // nothing to show or power off.
-    let powered_off = if args.scenario.ends_before_session() {
-        vm.kill();
-        false
+    let power_off = if args.scenario.ends_before_session() {
+        None
     } else {
-        let mut qmp = None;
-        if vm.is_running() {
-            match Qmp::connect(&results.qmp_socket()) {
-                Ok(mut connection) => {
-                    match take_screenshots(&mut connection, &outputs, results, None) {
-                        Ok(names) => screenshots.extend(names),
-                        Err(err) => eprintln!("warning: {err:#}"),
-                    }
-                    qmp = Some(connection);
-                }
+        Some(Qmp::connect(&results.qmp_socket()).and_then(|mut qmp| {
+            match take_screenshots(&mut qmp, &outputs, results, None) {
+                Ok(names) => screenshots.extend(names),
                 Err(err) => eprintln!("warning: {err:#}"),
             }
-        }
-        shut_down(&mut vm, qmp.as_mut(), Duration::from_secs(shutdown_timeout))
+            let result = power_off(&mut vm, &mut qmp, Duration::from_secs(shutdown_timeout));
+            if result.is_err() {
+                // QEMU completes the sound file on the way out.
+                let _ = qmp.execute("quit", None);
+                let _ = vm.wait_exit(QUIT_TIMEOUT);
+            }
+            result
+        }))
     };
+    vm.kill();
     for record in journal.finish() {
         journal_files.append(&record)?;
         observations.record(&record.entry);
@@ -563,10 +558,11 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         decided => decided,
     };
     let sound = args.scenario.plays().then(|| Sound::read(&results.sound()));
-    let failure = match verdict {
-        Verdict::Passed if args.scenario.ends_before_session() => None,
-        Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
-        Verdict::Passed => check_screenshots(results, &outputs)
+    let powered_off = matches!(power_off, Some(Ok(())));
+    let failure = match (verdict, power_off) {
+        (Verdict::Passed, None) => None,
+        (Verdict::Passed, Some(Err(err))) => Some(format!("the guest did not power off: {err:#}")),
+        (Verdict::Passed, Some(Ok(()))) => check_screenshots(results, &outputs)
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
                 let sound = sound.as_ref()?;
@@ -576,8 +572,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                         .map(|err| format!("{err:#}"))
                 })
             }),
-        Verdict::Failed(reason) => Some(reason),
-        Verdict::Pending => Some("scenario did not complete".to_owned()),
+        (Verdict::Failed(reason), _) => Some(reason),
+        (Verdict::Pending, _) => Some("scenario did not complete".to_owned()),
     };
     let summary = Summary {
         scenario: args.scenario,
@@ -713,39 +709,21 @@ fn take_screenshots(
     Ok(written)
 }
 
-/// Powers the guest off so it exports its results, forcing QEMU down if it hangs.
+/// Has the guest power off, so that it exports its results, and fails if QEMU ends in any
+/// other way or not within `timeout`.
 ///
 /// The power key is held as a user would: logind leaves the short press to the
 /// shell and powers off on the long press whatever the session does.
-///
-/// Returns whether the guest powered off by itself.
-fn shut_down(vm: &mut Vm, qmp: Option<&mut Qmp>, timeout: Duration) -> bool {
-    if !vm.is_running() {
-        return false;
-    }
-    if let Some(qmp) = qmp {
-        let hold_power_key = json!({
-            "keys": [{ "type": "qcode", "data": "power" }],
-            "hold-time": POWER_KEY_HOLD.as_millis() as u64,
-        });
-        if let Err(err) = qmp.execute("send-key", Some(hold_power_key)) {
-            eprintln!("warning: {err:#}");
-        }
-        if vm.wait_exit(timeout) {
-            return true;
-        }
-        eprintln!(
-            "warning: the guest did not power off within {}s",
-            timeout.as_secs()
-        );
-        let _ = qmp.execute("quit", None);
-        if vm.wait_exit(QUIT_TIMEOUT) {
-            return false;
-        }
-    }
-    eprintln!("warning: killing QEMU");
-    vm.kill();
-    false
+fn power_off(vm: &mut Vm, qmp: &mut Qmp, timeout: Duration) -> Result<()> {
+    let hold_power_key = json!({
+        "keys": [{ "type": "qcode", "data": "power" }],
+        "hold-time": POWER_KEY_HOLD.as_millis() as u64,
+    });
+    qmp.execute("send-key", Some(hold_power_key))?;
+    qmp.wait_power_off(timeout)?;
+    let status = vm.wait_exit(QUIT_TIMEOUT)?.context("QEMU did not exit")?;
+    ensure!(status.success(), "QEMU exited with {status}");
+    Ok(())
 }
 
 /// Checks that the game ran, saved and was heard.
