@@ -272,6 +272,20 @@ impl Renderer {
         Ok(())
     }
 
+    /// The game's screen goes on for one frame of the game.
+    pub fn frame_passed(&mut self) {
+        if let Some(original) = &mut self.original {
+            original.frame_passed();
+        }
+    }
+
+    /// The game's screen stays on the latest frame.
+    pub fn frame_stays(&mut self) {
+        if let Some(original) = &mut self.original {
+            original.frame_stays();
+        }
+    }
+
     /// The core's texture and the size of the frame it holds.
     fn latest(&self) -> Option<original::Image> {
         let (texture, size) = (self.texture.as_ref()?, self.frame?);

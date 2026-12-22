@@ -421,22 +421,50 @@ fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<(
     Ok(())
 }
 
+/// An LCD whose frame turned from white to black, and the brightness of a row
+/// of its picture.
+struct Response<'a> {
+    headless: &'a Headless,
+    chain: Original,
+    frame: Image,
+    /// The brightness of the white frame.
+    settled: f32,
+}
+
+impl Response<'_> {
+    fn from_white_to_black(headless: &Headless) -> anyhow::Result<Response<'_>> {
+        let white = headless.frame(|_, _| [255, 255, 255])?;
+        let mut response = Response {
+            headless,
+            chain: Original::lcd(&headless.gl, PixelFormat::Xrgb8888)?,
+            frame: white,
+            settled: 0.0,
+        };
+        response.settled = response.draw()?;
+        response.frame = headless.frame(|_, _| [0, 0, 0])?;
+        Ok(response)
+    }
+
+    fn draw(&mut self) -> anyhow::Result<f32> {
+        let rendering = Rendering::Lcd(Lcd { grid: false });
+        let picture = self.headless.draw(&mut self.chain, self.frame, rendering)?;
+        Ok(picture.row(600, 1, COLUMNS))
+    }
+
+    fn draw_after_a_frame(&mut self) -> anyhow::Result<f32> {
+        self.chain.frame_passed();
+        self.draw()
+    }
+}
+
 #[test]
-fn lcd_pixels_take_a_few_presents_to_change_when_the_frame_repeats() -> anyhow::Result<()> {
+fn lcd_pixels_take_a_few_frames_to_change() -> anyhow::Result<()> {
     let headless = Headless::new()?;
-    let white = headless.frame(|_, _| [255, 255, 255])?;
-    let black = headless.frame(|_, _| [0, 0, 0])?;
-    let mut chain = Original::lcd(&headless.gl, PixelFormat::Xrgb8888)?;
-    let rendering = Rendering::Lcd(Lcd { grid: false });
-    let first = headless.draw(&mut chain, white, rendering)?;
-    let settled = first.row(600, 1, COLUMNS);
+    let mut response = Response::from_white_to_black(&headless)?;
+    let settled = response.settled;
     let mut after = Vec::new();
     for _ in 0..5 {
-        after.push(
-            headless
-                .draw(&mut chain, black, rendering)?
-                .row(600, 1, COLUMNS),
-        );
+        after.push(response.draw_after_a_frame()?);
     }
     assert!(
         after[0] > 0.2 * settled && after[0] < 0.8 * settled,
@@ -444,6 +472,29 @@ fn lcd_pixels_take_a_few_presents_to_change_when_the_frame_repeats() -> anyhow::
     );
     assert!(after.windows(2).all(|w| w[1] <= w[0]), "{after:?}");
     assert!(after[4] < 0.02 * settled, "{after:?}");
+    Ok(())
+}
+
+#[test]
+fn lcd_pixels_do_not_move_when_a_frame_is_presented_again() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let mut response = Response::from_white_to_black(&headless)?;
+    let once = response.draw_after_a_frame()?;
+    assert!(once > 0.2 * response.settled, "{once}");
+    for _ in 0..4 {
+        assert_eq!(response.draw()?, once);
+    }
+    Ok(())
+}
+
+#[test]
+fn lcd_pixels_settle_on_the_frame_a_game_is_paused_on() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let mut response = Response::from_white_to_black(&headless)?;
+    response.draw_after_a_frame()?;
+    response.chain.frame_stays();
+    let paused = response.draw()?;
+    assert!(paused < 0.02 * response.settled, "{paused}");
     Ok(())
 }
 
