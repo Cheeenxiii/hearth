@@ -14,7 +14,8 @@ Row {
     enum Button {
         Accept,
         Back,
-        LeftRight
+        LeftRight,
+        Menu
     }
 
     required property Metrics metrics
@@ -22,11 +23,22 @@ Row {
     property var hints: []
 
     // The name printed on the button: accept is the south face button, back
-    // the east one; the D-pad has the same name everywhere. Without known
+    // the east one, menu the one on the right of the middle; the D-pad has the
+    // same name everywhere. Without known
     // labels, those of the interaction specification's hint column.
     function buttonName(button) {
         if (button === HintBar.LeftRight)
             return qsTr("D-pad");
+        if (button === HintBar.Menu) {
+            switch (buttonLabels) {
+            case Shell.PlayStation:
+                return qsTr("Options");
+            case Shell.Nintendo:
+                return "+";
+            default:
+                return qsTr("Menu");
+            }
+        }
         const accept = button === HintBar.Accept;
         switch (buttonLabels) {
         case Shell.PlayStation:

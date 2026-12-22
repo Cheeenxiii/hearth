@@ -2,8 +2,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Closing a game: to play another one (over home) or from the HOME menu. The
-// safe button comes first and is focused when it opens.
+// Closing a game: to play another one, or from its options or the HOME menu.
+// The safe button comes first and is focused when it opens.
 DialogTemplate {
     id: root
 

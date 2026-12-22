@@ -12,10 +12,11 @@ Item {
     // Whether the dialog is the topmost layer, which has the focus.
     required property bool active
     required property var hints
-    // Width of the panel on the right the dialog opens over, if any: the
-    // dialog centres on the part of the output beside it, or on the whole
-    // output when that part is too narrow.
+    // Width of the panel the dialog opens over, if any, on the right or on
+    // the left: the dialog centres on the part of the output beside it, or on
+    // the whole output when that part is too narrow.
     property real panelWidth: 0
+    property bool panelAtLeft: false
     readonly property bool fitsBesidePanel: width - panelWidth >= metrics.dialogWidth + 2 * metrics.space4
     default property alias content: column.data
 
@@ -37,7 +38,7 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        anchors.horizontalCenterOffset: root.fitsBesidePanel ? -root.panelWidth / 2 : 0
+        anchors.horizontalCenterOffset: root.fitsBesidePanel ? (root.panelAtLeft ? 1 : -1) * root.panelWidth / 2 : 0
         width: root.metrics.dialogWidth
         height: column.implicitHeight + 2 * root.metrics.space6
         radius: root.metrics.radiusDialog

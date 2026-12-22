@@ -18,6 +18,42 @@ QtObject {
         return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0")) : qsTr("%1 min").arg(minutes);
     }
 
+    // "1.4 GB", "384 KB": decimal units, one decimal under 100 unless it is
+    // zero.
+    function dataSize(bytes) {
+        const units = [qsTr("%1 KB"), qsTr("%1 MB"), qsTr("%1 GB")];
+        let unit = 0;
+        let value = Math.max(0.1, bytes / 1000);
+        while (value >= 999.5 && unit < units.length - 1) {
+            value /= 1000;
+            unit += 1;
+        }
+        const decimals = value < 99.95 && Math.round(value * 10) % 10 !== 0 ? 1 : 0;
+        return units[unit].arg(value.toLocaleString(Qt.locale(), "f", decimals));
+    }
+
+    // The product's own name, which some regions change.
+    function platform(system) {
+        switch (system) {
+        case Shell.GameBoyAdvance:
+            return qsTr("Game Boy Advance");
+        case Shell.Nes:
+            return qsTr("NES");
+        case Shell.SuperNes:
+            return qsTr("Super NES");
+        case Shell.MegaDrive:
+            return qsTr("Mega Drive");
+        case Shell.FirstPlayStation:
+            return qsTr("PlayStation");
+        case Shell.NintendoDs:
+            return qsTr("Nintendo DS");
+        case Shell.Nintendo3ds:
+            return qsTr("Nintendo 3DS");
+        default:
+            return "";
+        }
+    }
+
     // Which screens are on beside an external display.
     function displayMode(mode) {
         switch (mode) {

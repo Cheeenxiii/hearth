@@ -7,7 +7,7 @@
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
 /// is only lines.
-const ICONS: [(&str, &str); 19] = [
+const ICONS: [(&str, &str); 20] = [
     (
         "arrow-clockwise",
         include_str!("../assets/phosphor/arrow-clockwise-bold.svg"),
@@ -41,6 +41,7 @@ const ICONS: [(&str, &str); 19] = [
         include_str!("../assets/phosphor/gear-six-fill.svg"),
     ),
     ("house", include_str!("../assets/phosphor/house-fill.svg")),
+    ("info", include_str!("../assets/phosphor/info-fill.svg")),
     (
         "monitor",
         include_str!("../assets/phosphor/monitor-fill.svg"),

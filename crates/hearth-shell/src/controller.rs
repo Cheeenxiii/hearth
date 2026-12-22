@@ -20,7 +20,7 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
-use hearth_games::{Picture, Surround};
+use hearth_games::{Picture, Surround, SystemId};
 use hearth_library::Game;
 use tracing::{debug, error, info};
 
@@ -33,9 +33,9 @@ use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone,
-    Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell,
-    Subject, SystemButton,
+    DisplayEvent, DisplayName, Effect, GameOption, HomeView, Identity, Input, MenuEntry, MenuOver,
+    Milestone, Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen, Section, SettingsRow,
+    Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -120,7 +120,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 43] = [
+        let changes: [(bool, Notify); 49] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -177,6 +177,30 @@ impl ShellController {
             (
                 before.dialog_target != after.dialog_target,
                 Self::dialog_target_changed,
+            ),
+            (
+                before.options_open != after.options_open,
+                Self::options_open_changed,
+            ),
+            (
+                before.details_open != after.details_open,
+                Self::details_open_changed,
+            ),
+            (
+                before.options_game != after.options_game,
+                Self::options_game_changed,
+            ),
+            (
+                before.option_entries != after.option_entries,
+                Self::option_entries_changed,
+            ),
+            (
+                before.option_focus != after.option_focus,
+                Self::option_focus_changed,
+            ),
+            (
+                before.option_title != after.option_title,
+                Self::option_title_changed,
             ),
             (
                 before.menu_over_game != after.menu_over_game,
@@ -563,6 +587,47 @@ impl ShellController {
         self.view.dialog_target
     }
 
+    pub(crate) fn options_open(&self) -> bool {
+        self.view.options_open
+    }
+
+    pub(crate) fn details_open(&self) -> bool {
+        self.view.details_open
+    }
+
+    pub(crate) fn options_game(&self) -> i32 {
+        self.view.options_game
+    }
+
+    pub(crate) fn option_entries(&self) -> QList<i32> {
+        let mut entries = QList::default();
+        for &entry in &self.view.option_entries {
+            entries.append(entry.repr);
+        }
+        entries
+    }
+
+    pub(crate) fn option_focus(&self) -> i32 {
+        self.view.option_focus
+    }
+
+    pub(crate) fn option_title(&self) -> QMap<QMapPair_QString_QVariant> {
+        let mut title = QMap::default();
+        if let Some(shown) = &self.view.option_title {
+            title.insert(QString::from("system"), QVariant::from(&shown.system.repr));
+            title.insert(QString::from("size"), QVariant::from(&shown.size));
+            title.insert(QString::from("added"), QVariant::from(&shown.added));
+            title.insert(
+                QString::from("playSeconds"),
+                QVariant::from(&shown.play_seconds),
+            );
+            if let Some(played) = &shown.last_played {
+                title.insert(QString::from("lastPlayed"), QVariant::from(played));
+            }
+        }
+        title
+    }
+
     pub(crate) fn menu_over_game(&self) -> bool {
         self.view.menu_over_game
     }
@@ -778,6 +843,12 @@ struct View {
     menu_dialog: ffi::Dialog,
     menu_dialog_focus: i32,
     dialog_target: i32,
+    options_open: bool,
+    details_open: bool,
+    options_game: i32,
+    option_entries: Vec<ffi::GameOption>,
+    option_focus: i32,
+    option_title: Option<TitleView>,
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
@@ -806,6 +877,28 @@ struct View {
     fill_screen: bool,
     vibration: bool,
     reduced_motion: bool,
+}
+
+/// What the options panel and the details page tell of a game.
+#[derive(Clone, PartialEq)]
+struct TitleView {
+    system: ffi::System,
+    size: u64,
+    added: i64,
+    play_seconds: u64,
+    last_played: Option<i64>,
+}
+
+impl TitleView {
+    fn of(game: &Game) -> Self {
+        Self {
+            system: system(game.system),
+            size: game.size,
+            added: unix_ms(game.added),
+            play_seconds: game.play_time.as_secs(),
+            last_played: game.last_played.map(unix_ms),
+        }
+    }
 }
 
 /// A notice as the view shows it; `subject` identifies it.
@@ -844,9 +937,9 @@ impl View {
     fn of(shell: &Shell) -> Self {
         let screen = *shell.screen();
         let (home_dialog, menu_dialog) = match screen {
-            Screen::Home { dialog } => (dialog, None),
+            Screen::Home { dialog, .. } => (dialog, None),
             Screen::HomeMenu {
-                over: MenuOver::Home { dialog: under },
+                over: MenuOver::Home { dialog: under, .. },
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
@@ -860,6 +953,8 @@ impl View {
         };
         let home = shell.home();
         let recent = shell.recent();
+        let options = shell.options();
+        let option_entries = shell.option_entries();
         let menu_entries = shell.menu_entries();
         let power_rows = shell.power_rows();
         let volume = shell.volume();
@@ -899,6 +994,18 @@ impl View {
                 Some(Confirm::Switch { to }) => index(to),
                 None | Some(Confirm::Close) => -1,
             },
+            options_open: options.is_some(),
+            details_open: options.is_some_and(|options| options.details),
+            options_game: optional_index(options.map(|options| options.game)),
+            option_focus: optional_index(options.and_then(|options| {
+                option_entries
+                    .iter()
+                    .position(|&entry| entry == options.focus)
+            })),
+            option_entries: option_entries.into_iter().map(game_option).collect(),
+            option_title: options
+                .and_then(|options| shell.library().get(options.game))
+                .map(TitleView::of),
             menu_focus: optional_index(
                 shell
                     .menu_entry()
@@ -949,12 +1056,19 @@ impl View {
         }
     }
 
-    /// This view as it follows `before`: the entries of a menu that closes
-    /// stand until the next one opens, since its panel is still fading out.
+    /// This view as it follows `before`: what a menu or an options panel
+    /// that closes shows stands until the next one opens, since it is still
+    /// fading out.
     fn after(mut self, before: &Self) -> Self {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
+        }
+        if !self.options_open {
+            self.options_game = before.options_game;
+            self.option_entries.clone_from(&before.option_entries);
+            self.option_focus = before.option_focus;
+            self.option_title.clone_from(&before.option_title);
         }
         self
     }
@@ -1006,6 +1120,26 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
         MenuEntry::Power => ffi::MenuEntry::PowerEntry,
+    }
+}
+
+fn game_option(entry: GameOption) -> ffi::GameOption {
+    match entry {
+        GameOption::Play => ffi::GameOption::PlayOption,
+        GameOption::Details => ffi::GameOption::DetailsOption,
+        GameOption::Close => ffi::GameOption::CloseOption,
+    }
+}
+
+fn system(system: SystemId) -> ffi::System {
+    match system {
+        SystemId::Gba => ffi::System::GameBoyAdvance,
+        SystemId::Nes => ffi::System::Nes,
+        SystemId::Snes => ffi::System::SuperNes,
+        SystemId::Md => ffi::System::MegaDrive,
+        SystemId::Ps1 => ffi::System::FirstPlayStation,
+        SystemId::Nds => ffi::System::NintendoDs,
+        SystemId::N3ds => ffi::System::Nintendo3ds,
     }
 }
 

@@ -18,7 +18,6 @@ Item {
     readonly property bool takesFocus: shell.screen === Shell.HomeMenu && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
-    readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
 
     signal dismissed
 
@@ -266,58 +265,13 @@ Item {
                 }
             }
 
-            Row {
+            PanelGameHeader {
                 visible: root.game >= 0
-                spacing: metrics.space4
-
-                GameTile {
-                    width: metrics.panelArt
-                    height: metrics.panelArt
-                    metrics: metrics
-                    name: root.gameName
-                    hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-                    cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
-                    showsTitle: false
-                }
-
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: header.width - metrics.panelArt - parent.spacing
-
-                    Item {
-                        width: parent.width
-                        height: title.lineCount * metrics.headingLine
-
-                        UiText {
-                            id: title
-
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width
-                            metrics: metrics
-                            textStyle: UiText.Heading
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                            text: root.gameName
-                        }
-                    }
-
-                    UiText {
-                        height: metrics.captionLine
-                        metrics: metrics
-                        textStyle: UiText.Caption
-                        color: Tokens.textSecondary
-                        text: qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds))
-                    }
-
-                    UiText {
-                        height: metrics.captionLine
-                        metrics: metrics
-                        textStyle: UiText.Caption
-                        color: Tokens.textSecondary
-                        text: qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))
-                    }
-                }
+                width: parent.width
+                shell: root.shell
+                metrics: metrics
+                game: root.game
+                captions: [qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds)), qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))]
             }
         }
 
