@@ -288,6 +288,80 @@ mod tests {
         );
     }
 
+    /// The first boot copies the image's `/etc` to the state partition, which no update
+    /// reaches (ADR 0019). The initrd has its own `/etc`, which every update replaces and no
+    /// boot copies.
+    #[test]
+    fn the_image_configures_nothing_in_etc() -> Result<()> {
+        let image = repo_root().join("image");
+        let mut found = Vec::new();
+        let mut pending = vec![image.clone()];
+        while let Some(dir) = pending.pop() {
+            for entry in fs::read_dir(&dir)? {
+                let entry = entry?;
+                if !entry.file_type()?.is_dir() {
+                    continue;
+                }
+                if entry.file_name() == "etc" {
+                    found.push(entry.path().strip_prefix(&image)?.to_owned());
+                } else {
+                    pending.push(entry.path());
+                }
+            }
+        }
+        assert_eq!(found, [Path::new("mkosi.initrd.conf/mkosi.extra/etc")]);
+        Ok(())
+    }
+
+    /// What systemd-tmpfiles makes of the `/etc` in `root` at boot, with the image's own rules.
+    fn boot_etc(root: &Path) -> Result<()> {
+        let factory = root.join("usr/share/factory/etc");
+        fs::create_dir_all(factory.join("pam.d"))?;
+        fs::create_dir_all(factory.join("udisks2"))?;
+        fs::write(factory.join("pam.d/other"), "factory")?;
+        let rules = repo_root().join("image/mkosi.extra/usr/lib/tmpfiles.d/hearth-etc.conf");
+        run_command(
+            Command::new("systemd-tmpfiles")
+                .args(["--create", "--remove", "--boot", "--root"])
+                .arg(root)
+                .arg(rules),
+        )?;
+
+        let etc = root.join("etc");
+        assert!(!etc.join("pam.d/hearth-session").exists());
+        assert_eq!(
+            fs::read_link(etc.join("udisks2/mount_options.conf"))?,
+            Path::new("/usr/lib/hearth/mount_options.conf")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_first_boot_fills_etc() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        boot_etc(root.path())?;
+        let other = root.path().join("etc/pam.d/other");
+        assert_eq!(fs::read_to_string(other)?, "factory");
+        Ok(())
+    }
+
+    #[test]
+    fn a_boot_takes_back_the_policies_an_earlier_version_left_in_etc() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let etc = root.path().join("etc");
+        for (dir, name) in [
+            ("pam.d", "hearth-session"),
+            ("pam.d", "other"),
+            ("udisks2", "mount_options.conf"),
+        ] {
+            fs::create_dir_all(etc.join(dir))?;
+            fs::write(etc.join(dir).join(name), "earlier")?;
+        }
+        boot_etc(root.path())?;
+        assert_eq!(fs::read_to_string(etc.join("pam.d/other"))?, "earlier");
+        Ok(())
+    }
+
     #[test]
     fn dev_build_enables_dev_profile() {
         let args = args(None, Variant::Dev, None);

@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use vsock::{VMADDR_CID_ANY, VsockListener};
 
 use super::journal::{Entry, ExportReader, Record};
-use super::scenario::{COMPOSITOR_UNIT, GAME_UNIT_PREFIX, GAMEPAD_UNIT, SHELL_UNIT};
+use super::scenario::{COMPOSITOR_UNIT, GAME_UNIT_PREFIX, SHELL_UNIT};
 
 /// `VMADDR_PORT_ANY`: binding to it lets the kernel pick a free port.
 const VMADDR_PORT_ANY: u32 = u32::MAX;
@@ -233,9 +233,11 @@ const EXCERPT_ENTRIES: usize = 100;
 /// Highest `PRIORITY` an entry needs to appear in the excerpt: `err` (3) or more severe.
 const EXCERPT_PRIORITY: u8 = 3;
 
+/// Prefix of the units the harness adds to the guest, for its system and for its user.
+const HARNESS_UNIT_PREFIX: &str = "hearth-vm-";
+
 /// The latest journal entries worth showing when a scenario fails: those of Hearth's
-/// session units and of the gamepad that drives them, and those of priority `err` or
-/// more severe.
+/// session units and of the harness's own, and those of priority `err` or more severe.
 #[derive(Default)]
 pub struct Excerpt {
     lines: VecDeque<String>,
@@ -268,24 +270,32 @@ impl Excerpt {
     }
 }
 
-/// Whether `entry` concerns the compositor, the shell or a game unit, as
-/// `journalctl --user-unit` matches them, or the gamepad's unit, or has priority `err`
-/// or more severe.
+/// Whether `entry` concerns the compositor, the shell, a game unit or a unit of the
+/// harness, as `journalctl` matches units, or has priority `err` or more severe.
 fn is_relevant(entry: &Entry) -> bool {
-    let session = ["_SYSTEMD_USER_UNIT", "USER_UNIT", "COREDUMP_USER_UNIT"]
-        .iter()
-        .filter_map(|field| entry.text(field))
-        .any(|unit| {
-            unit == COMPOSITOR_UNIT || unit == SHELL_UNIT || unit.starts_with(GAME_UNIT_PREFIX)
-        });
-    let gamepad = ["_SYSTEMD_UNIT", "UNIT"]
-        .iter()
-        .any(|field| entry.text(field) == Some(GAMEPAD_UNIT));
+    let units = |fields: &[&str], matches: fn(&str) -> bool| {
+        fields
+            .iter()
+            .filter_map(|field| entry.text(field))
+            .any(matches)
+    };
+    let user = units(
+        &["_SYSTEMD_USER_UNIT", "USER_UNIT", "COREDUMP_USER_UNIT"],
+        |unit| {
+            unit == COMPOSITOR_UNIT
+                || unit == SHELL_UNIT
+                || unit.starts_with(GAME_UNIT_PREFIX)
+                || unit.starts_with(HARNESS_UNIT_PREFIX)
+        },
+    );
+    let system = units(&["_SYSTEMD_UNIT", "UNIT"], |unit| {
+        unit.starts_with(HARNESS_UNIT_PREFIX)
+    });
     let severe = entry
         .text("PRIORITY")
         .and_then(|priority| priority.parse::<u8>().ok())
         .is_some_and(|priority| priority <= EXCERPT_PRIORITY);
-    session || gamepad || severe
+    user || system || severe
 }
 
 /// `<identifier>[<pid>]: <message>`, as journalctl prints it, for entries with a message.
@@ -305,6 +315,7 @@ fn text_line(entry: &Entry) -> Option<String> {
 mod tests {
     use super::*;
     use crate::vm::journal::entry;
+    use crate::vm::scenario::{GAMEPAD_UNIT, SERVICES_UNIT, UPDATE_UNIT, VERSION_UNIT};
 
     #[test]
     fn renders_entries_like_journalctl() {
@@ -335,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn excerpt_keeps_session_gamepad_and_error_entries() {
+    fn excerpt_keeps_session_harness_and_error_entries() {
         let mut excerpt = Excerpt::default();
         for fields in [
             [("_SYSTEMD_USER_UNIT", COMPOSITOR_UNIT), ("PRIORITY", "6")],
@@ -347,6 +358,9 @@ mod tests {
                 ("PRIORITY", "6"),
             ],
             [("_SYSTEMD_UNIT", GAMEPAD_UNIT), ("PRIORITY", "6")],
+            [("UNIT", VERSION_UNIT), ("PRIORITY", "6")],
+            [("_SYSTEMD_USER_UNIT", UPDATE_UNIT), ("PRIORITY", "6")],
+            [("USER_UNIT", SERVICES_UNIT), ("PRIORITY", "6")],
             [("_SYSTEMD_UNIT", "pipewire.service"), ("PRIORITY", "3")],
             [("_SYSTEMD_UNIT", "pipewire.service"), ("PRIORITY", "4")],
             [
@@ -368,6 +382,9 @@ mod tests {
                 "app: _SYSTEMD_USER_UNIT",
                 "app: _SYSTEMD_USER_UNIT",
                 "app: _SYSTEMD_UNIT",
+                "app: UNIT",
+                "app: _SYSTEMD_USER_UNIT",
+                "app: USER_UNIT",
                 "app: _SYSTEMD_UNIT",
             ]
         );

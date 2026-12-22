@@ -32,6 +32,17 @@ Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph compon
 | `playstation` | `playstation_button_cross` | `playstation_button_circle` | `playstation5_button_options` | the same |
 | `position` (unknown) | `switch_buttons_down_outline` | `switch_buttons_right_outline` | `xbox_button_menu` | the same |
 
+The keys of the [on-screen keyboard](keyboard.md#controller) show the buttons that press them:
+
+| Family | `context` | `action` | L1, R1 | L2, R2 | `option` |
+|---|---|---|---|---|---|
+| `xbox` | `xbox_button_x` | `xbox_button_y` | `xbox_lb`, `xbox_rb` | `xbox_lt`, `xbox_rt` | `xbox_button_menu` |
+| `nintendo` | the same | the same | `switch_button_l`, `switch_button_r` | `switch_button_zl`, `switch_button_zr` | `switch_button_plus` |
+| `playstation` | `playstation_button_square` | `playstation_button_triangle` | `playstation_trigger_l1`, `playstation_trigger_r1` | `playstation_trigger_l2`, `playstation_trigger_r2` | `playstation5_button_options` |
+| `position` | `switch_buttons_left_outline` | `switch_buttons_up_outline` | as `playstation` | as `playstation` | `xbox_button_menu` |
+
+`context` is the button InputPlumber calls North, after the kernel's name for the X of an Xbox controller. Its own drivers give that name to the square of a DualSense and the X of a Steam Deck. A controller read through the kernel's driver gives it to its printed X (Nintendo) or to the triangle (DualShock 4, whose hints are then exchanged). Read in the sources, not tried on a controller.
+
 A and B are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
 
 ## Navigation repeat

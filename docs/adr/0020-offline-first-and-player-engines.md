@@ -29,7 +29,7 @@ The game unit sandbox makes the file system read-only (`ProtectSystem=strict`) b
 
 ### Everything with a controller
 Every flow in this record works with a controller alone, with no keyboard or mouse. That covers network setup, store sign-in, installing and launching games, turning developer mode on, managing engines, and importing files for them.
-- **Text entry.** Text, such as a Wi-Fi password or an account, is typed on an on-screen keyboard drawn by the shell. The shell has none yet; the design documents specify it with the first flow that needs text.
+- **Text entry.** Text, such as a Wi-Fi password or an account, is typed on an on-screen keyboard drawn by the shell. [0035](0035-on-screen-keyboard.md) describes it.
 - **Store sign-in.** It runs in the shell's own pages.
   - When the store offers one, the shell uses a flow that needs no browser on the console: a code shown on screen and entered on another device.
   - Otherwise the shell uses a controller-driven web view limited to the store's sign-in page. That view is decided in the store's ADR.

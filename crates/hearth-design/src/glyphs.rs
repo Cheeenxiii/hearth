@@ -3,12 +3,13 @@
 //!
 //! Each glyph is one SVG path in a 64-unit square
 //! (`assets/kenney-input-prompts/`), drawn within a margin of 8 units that
-//! the view leaves out, so that a glyph is as large as the size it is given.
+//! the view leaves out, so that a round button is as large as the size it is
+//! given, and a trigger or a menu button a little smaller.
 
 use crate::svg::attribute;
 
 /// The glyphs under their names in Kenney Input Prompts.
-const GLYPHS: [(&str, &str); 10] = [
+const GLYPHS: [(&str, &str); 28] = [
     (
         "playstation5_button_options",
         include_str!("../assets/kenney-input-prompts/playstation5_button_options.svg"),
@@ -22,16 +23,64 @@ const GLYPHS: [(&str, &str); 10] = [
         include_str!("../assets/kenney-input-prompts/playstation_button_cross.svg"),
     ),
     (
+        "playstation_button_square",
+        include_str!("../assets/kenney-input-prompts/playstation_button_square.svg"),
+    ),
+    (
+        "playstation_button_triangle",
+        include_str!("../assets/kenney-input-prompts/playstation_button_triangle.svg"),
+    ),
+    (
+        "playstation_trigger_l1",
+        include_str!("../assets/kenney-input-prompts/playstation_trigger_l1.svg"),
+    ),
+    (
+        "playstation_trigger_l2",
+        include_str!("../assets/kenney-input-prompts/playstation_trigger_l2.svg"),
+    ),
+    (
+        "playstation_trigger_r1",
+        include_str!("../assets/kenney-input-prompts/playstation_trigger_r1.svg"),
+    ),
+    (
+        "playstation_trigger_r2",
+        include_str!("../assets/kenney-input-prompts/playstation_trigger_r2.svg"),
+    ),
+    (
+        "switch_button_l",
+        include_str!("../assets/kenney-input-prompts/switch_button_l.svg"),
+    ),
+    (
         "switch_button_plus",
         include_str!("../assets/kenney-input-prompts/switch_button_plus.svg"),
+    ),
+    (
+        "switch_button_r",
+        include_str!("../assets/kenney-input-prompts/switch_button_r.svg"),
+    ),
+    (
+        "switch_button_zl",
+        include_str!("../assets/kenney-input-prompts/switch_button_zl.svg"),
+    ),
+    (
+        "switch_button_zr",
+        include_str!("../assets/kenney-input-prompts/switch_button_zr.svg"),
     ),
     (
         "switch_buttons_down_outline",
         include_str!("../assets/kenney-input-prompts/switch_buttons_down_outline.svg"),
     ),
     (
+        "switch_buttons_left_outline",
+        include_str!("../assets/kenney-input-prompts/switch_buttons_left_outline.svg"),
+    ),
+    (
         "switch_buttons_right_outline",
         include_str!("../assets/kenney-input-prompts/switch_buttons_right_outline.svg"),
+    ),
+    (
+        "switch_buttons_up_outline",
+        include_str!("../assets/kenney-input-prompts/switch_buttons_up_outline.svg"),
     ),
     (
         "xbox_button_a",
@@ -46,15 +95,38 @@ const GLYPHS: [(&str, &str); 10] = [
         include_str!("../assets/kenney-input-prompts/xbox_button_menu.svg"),
     ),
     (
+        "xbox_button_x",
+        include_str!("../assets/kenney-input-prompts/xbox_button_x.svg"),
+    ),
+    (
+        "xbox_button_y",
+        include_str!("../assets/kenney-input-prompts/xbox_button_y.svg"),
+    ),
+    (
         "xbox_dpad_horizontal_outline",
         include_str!("../assets/kenney-input-prompts/xbox_dpad_horizontal_outline.svg"),
+    ),
+    (
+        "xbox_lb",
+        include_str!("../assets/kenney-input-prompts/xbox_lb.svg"),
+    ),
+    (
+        "xbox_lt",
+        include_str!("../assets/kenney-input-prompts/xbox_lt.svg"),
+    ),
+    (
+        "xbox_rb",
+        include_str!("../assets/kenney-input-prompts/xbox_rb.svg"),
+    ),
+    (
+        "xbox_rt",
+        include_str!("../assets/kenney-input-prompts/xbox_rt.svg"),
     ),
 ];
 
 /// The margin around every glyph's drawing in its file.
 pub const MARGIN: i32 = 8;
-/// The side of the square every glyph's drawing fills at least in height or
-/// in width, but for a unit or two, inside the margin.
+/// The side of the square that holds every glyph's drawing, inside the margin.
 pub const DRAWING_SIZE: i32 = 48;
 
 /// The SVG path data of the glyph called `name`.
@@ -68,7 +140,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_glyph_is_one_path_that_fills_the_drawing_square() {
+    fn every_glyph_is_one_path_in_the_drawing_square() {
         let side = (2 * MARGIN + DRAWING_SIZE).to_string();
         for (name, svg) in GLYPHS {
             assert_eq!(attribute(svg, "width"), Some(side.as_str()), "{name}");
@@ -82,17 +154,12 @@ mod tests {
                 .filter(|number| !number.is_empty())
                 .map(|number| number.parse().unwrap_or(f32::NAN))
                 .collect();
-            let first = MARGIN as f32;
-            let last = (MARGIN + DRAWING_SIZE) as f32;
-            // The control point of a curve may lie outside what it draws.
-            assert!(
-                coordinates
-                    .iter()
-                    .all(|c| (first - 1.0..=last + 1.0).contains(c)),
-                "{name}"
-            );
-            assert!(coordinates.iter().any(|&c| c <= first + 2.0), "{name}");
-            assert!(coordinates.iter().any(|&c| c >= last - 2.0), "{name}");
+            // Some strokes end a little past the margin.
+            let square = MARGIN as f32 - 1.0..=(MARGIN + DRAWING_SIZE) as f32 + 1.0;
+            assert!(coordinates.iter().all(|c| square.contains(c)), "{name}");
+            let least = coordinates.iter().copied().fold(f32::MAX, f32::min);
+            let most = coordinates.iter().copied().fold(f32::MIN, f32::max);
+            assert!(most - least >= 40.0, "{name} is small");
         }
     }
 

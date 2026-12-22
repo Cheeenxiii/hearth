@@ -9,9 +9,9 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::scenario::{
     DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
-    GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT, Machine, RESET_UNIT,
-    ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, UPDATE_UNIT, VERSION_IDENTIFIER,
-    VERSION_UNIT,
+    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT,
+    Machine, RESET_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, UPDATE_UNIT,
+    VERSION_IDENTIFIER, VERSION_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -73,7 +73,7 @@ Requisite={units}
 Type=oneshot
 ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal={signal} hearth-compositor.service
 ",
-        scenario.name()
+        scenario
     )
 }
 
@@ -97,7 +97,7 @@ OnFailureJobMode=replace-irreversibly
 Type=oneshot
 ExecStart=/usr/bin/false
 ",
-        scenario.name()
+        scenario
     )
 }
 
@@ -135,7 +135,10 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
     match scenario {
         Scenario::Games => &[GAMES_CHECK_BINARY],
         Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
         Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
@@ -169,11 +172,16 @@ Type=9p
 Options=ro,trans=virtio,version=9p2000.L,msize=262144
 ";
 
-/// Guest unit that installs the checks outside `/run` and the player's data, both of which
-/// game units see empty, before the session starts.
+/// Where the guest runs the checks from, on its root partition: the checks start themselves
+/// as the engine of game units, which see `/run`, where the payload is, and `/var` empty.
+const GAMES_CHECK_PATH: &str = "/srv/hearth-vm/hearth-games-systemd";
+
+/// Guest unit that installs the checks at [`GAMES_CHECK_PATH`] before the session starts.
 const PAYLOAD_SERVICE: &str = "hearth-vm-payload.service";
 
-const PAYLOAD_SERVICE_UNIT: &str = "\
+fn payload_service_unit() -> String {
+    format!(
+        "\
 [Unit]
 Description=Install the game unit checks from the VM test payload
 ConditionPathExists=!/etc/initrd-release
@@ -182,8 +190,10 @@ Before=hearth-session.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/install -D --mode=0755 /run/payload/hearth-games-systemd /var/lib/hearth-vm/hearth-games-systemd
-";
+ExecStart=/usr/bin/install -D --mode=0755 /run/payload/{GAMES_CHECK_BINARY} {GAMES_CHECK_PATH}
+"
+    )
+}
 
 /// System unit that imports the payload's games into the player's library, as the
 /// player, before the session starts.
@@ -236,6 +246,9 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::InputPlumberKilled => {
+            format!("kill-input-plumber /run/payload/{PLAY_RECORDING}")
+        }
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
     };
     format!(
@@ -253,7 +266,7 @@ TimeoutStartSec=infinity
 ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
 ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 ",
-        scenario.name()
+        scenario
     )
 }
 
@@ -499,7 +512,9 @@ ExecStart=/usr/bin/sh -c 'printf \"[Service]\\nExecStart=\\nExecStart=/usr/bin/f
 
 /// User unit of the games scenario: runs the checks against the compositor once it is
 /// ready, with the player's data directory as the one game units must not see.
-const GAMES_CHECK_UNIT_FILE: &str = "\
+fn games_check_unit() -> String {
+    format!(
+        "\
 [Unit]
 Description=Check game units against the compositor (VM games scenario)
 After=hearth-compositor.service
@@ -507,9 +522,11 @@ Requisite=hearth-compositor.service
 
 [Service]
 Type=oneshot
-SyslogIdentifier=hearth-games-check
-ExecStart=/var/lib/hearth-vm/hearth-games-systemd run /var/lib/hearth
-";
+SyslogIdentifier={GAMES_CHECK_IDENTIFIER}
+ExecStart={GAMES_CHECK_PATH} run /var/lib/hearth
+"
+    )
+}
 
 /// Directory of runtime user units, searched by every user service manager.
 const RUNTIME_USER_UNITS: &str = "/run/systemd/user";
@@ -636,7 +653,10 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => credentials.extend([
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{LIBRARY_SERVICE}"),
@@ -677,14 +697,14 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
                 Credential::new(
                     format!("systemd.extra-unit.{PAYLOAD_SERVICE}"),
-                    PAYLOAD_SERVICE_UNIT,
+                    payload_service_unit(),
                 ),
                 // The checks drive game units as the shell does, so the shell, which
                 // would take over the units they start, is masked.
                 Credential::new(
                     "tmpfiles.extra",
                     [
-                        session_unit_tmpfiles(GAMES_CHECK_UNIT, GAMES_CHECK_UNIT_FILE),
+                        session_unit_tmpfiles(GAMES_CHECK_UNIT, &games_check_unit()),
                         format!("L {RUNTIME_USER_UNITS}/{SHELL_UNIT} - - - - /dev/null\n"),
                     ]
                     .concat(),
@@ -728,7 +748,10 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Controller => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={LIBRARY_SERVICE} systemd.wants={SAVES_SERVICE} \
@@ -791,7 +814,6 @@ fn file(path: &str, content: &str) -> String {
 mod tests {
     use super::*;
     use crate::vm::output::parse;
-    use crate::vm::scenario::GAMES_CHECK_IDENTIFIER;
 
     fn decode(encoded: &str) -> String {
         let bytes = BASE64.decode(encoded).unwrap_or_default();
@@ -935,7 +957,6 @@ mod tests {
             ]
         );
         assert!(PAYLOAD_MOUNT_UNIT.contains(&format!("What={PAYLOAD_MOUNT_TAG}\n")));
-        assert!(PAYLOAD_SERVICE_UNIT.contains(&format!("/run/payload/{GAMES_CHECK_BINARY} ")));
         assert!(services_unit().contains("\nWants=dev-disk-by\\x2dlabel-HEARTHUSB.device\n"));
         assert!(
             gamepad_unit(Scenario::Controller, machine(&[], 0)).contains(&format!(
@@ -956,10 +977,16 @@ mod tests {
             "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/games\n"
         )));
         assert!(TEST_ROM.starts_with("games/"));
-        assert!(
-            GAMES_CHECK_UNIT_FILE.contains(&format!("SyslogIdentifier={GAMES_CHECK_IDENTIFIER}\n"))
-        );
         assert!(RESULTS_MOUNT_UNIT.contains(&format!("What={RESULTS_MOUNT_TAG}\n")));
+    }
+
+    #[test]
+    fn the_games_check_runs_from_where_game_units_can_start_it() {
+        assert!(payload_service_unit().contains(&format!(" {GAMES_CHECK_PATH}\n")));
+        assert!(games_check_unit().contains(&format!("\nExecStart={GAMES_CHECK_PATH} run ")));
+        for replaced in ["/home/", "/tmp/", "/var/", "/run/"] {
+            assert!(!GAMES_CHECK_PATH.starts_with(replaced), "{replaced}");
+        }
     }
 
     #[test]
