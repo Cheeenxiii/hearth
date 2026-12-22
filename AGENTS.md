@@ -52,6 +52,7 @@ Image and VM:
 cargo xtask image                 # CI only
 cargo xtask vm                    # level 3; CI only (no KVM in agent containers)
 cargo xtask update <version>      # an update for a USB drive, for the update scenarios; CI only
+cargo xtask installer             # the installation medium, from the built image
 ```
 
 ## Post-mortem rules
