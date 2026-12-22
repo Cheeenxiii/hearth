@@ -1,7 +1,7 @@
 export PATH=/usr/bin HOME=/run/home XDG_RUNTIME_DIR=/run/user
 mount -t tmpfs t /run; mkdir -p /run/home /run/user /run/dbus /dev/shm; mount -t tmpfs s /dev/shm
 for f in /etc/alsa/conf.d/*; do ln -sf /usr/share/alsa/alsa.conf.d/${f##*/} $f; done
-sleep 0
+for m in snd-hda-intel snd-hda-codec-generic snd-hda-codec virtio_snd snd_intel8x0 xhci_pci snd_usb_audio; do modprobe $m; done; sleep 2
 /usr/lib/systemd/systemd-udevd --daemon; udevadm trigger; udevadm settle; sleep 2
 for a in $(cat /proc/cmdline); do case $a in MODE=*|LAT=*|PROBE=*|BURN=*) export "$a";; esac; done
 cat /proc/asound/cards
