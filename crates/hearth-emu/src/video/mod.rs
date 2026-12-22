@@ -4,6 +4,7 @@ mod egl;
 mod fill;
 pub mod layout;
 mod original;
+mod pass;
 mod renderer;
 mod rendering;
 mod screen;
@@ -100,7 +101,7 @@ impl Window {
         configured.xdg_surface.ack_configure(configured.serial);
         let gpu =
             Gpu::new(connection, &configured.surface, width, height).map_err(WindowError::Gpu)?;
-        let renderer = Renderer::new(gpu.gl(), format).map_err(WindowError::Gpu)?;
+        let renderer = Renderer::new(gpu.shared_gl(), format).map_err(WindowError::Gpu)?;
         Ok(Window {
             renderer,
             gpu,

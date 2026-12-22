@@ -7,7 +7,7 @@ use std::rc::Rc;
 use anyhow::Context as _;
 
 use super::Scene;
-use super::pass::{Filter, Format, Image, Pass, Target, Value, Wrap};
+use crate::video::pass::{Filter, Format, Image, Pass, Target, Value, Wrap};
 use crate::video::rendering::{Level, Mask, Scanlines, Television as Look};
 use crate::video::screen::Subpixel;
 
