@@ -2,8 +2,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Closing a game: to play another one (over home) or from the HOME menu. The
-// safe button comes first and is focused when it opens.
+// Closing a game: to play another one (over home), to change profile, or from
+// the HOME menu. The safe button comes first and is focused when it opens.
 DialogTemplate {
     id: root
 
@@ -14,7 +14,16 @@ DialogTemplate {
     required property int focusIndex
     readonly property int game: shell.sessionGame
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
-    readonly property string confirmation: kind === Shell.SwitchDialog ? qsTr("Close and play") : qsTr("Close")
+    readonly property string confirmation: {
+        switch (kind) {
+        case Shell.SwitchDialog:
+            return qsTr("Close and play");
+        case Shell.SwitchProfileDialog:
+            return qsTr("Close and switch");
+        default:
+            return qsTr("Close");
+        }
+    }
 
     shown: dialog === kind
     hints: {
@@ -78,7 +87,10 @@ DialogTemplate {
         textStyle: UiText.Body
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        text: qsTr("Progress since the game's last save will be lost.")
+        text: {
+            const warning = qsTr("Progress since the game's last save will be lost.");
+            return root.kind === Shell.SwitchProfileDialog ? qsTr("Switching to %1 closes it.").arg(root.shell.chosenProfile.name) + " " + warning : warning;
+        }
     }
 
     // From the body's x across the content width, shared by the two buttons

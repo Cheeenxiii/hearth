@@ -170,6 +170,10 @@ The list of extensions in the import help is generated from the systems the cons
 
 Before copying, a candidate whose name and size match a game imported earlier is marked "Already on the console"; during the copy the game id (SHA-256) decides ([content.md](content.md#import)). State: implemented in `hearth-library` ([ADR 0018](../adr/0018-game-library.md)); the heuristic is unverified on real collections.
 
+### Player profiles
+
+The library lists the profiles, oldest first, with the current one, adds, renames and removes them, changes their picture, makes one current, and gives a game's history and saves by profile ([content.md](content.md#profiles)). State: decided by [ADR 0029](../adr/0029-player-profiles.md). To implement.
+
 ### Package format
 
 A `.hearth` package carries its title and art, an integrity check and the package format it uses, so that the import can report "Damaged file" and "Needs a newer Hearth" ([content.md](content.md#import)). State: format 1 is specified in [ADR 0018](../adr/0018-game-library.md); the reader runs in the user process ([ADR 0008](../adr/0008-no-in-house-privileged-code.md)) and is tested at level 1 with every truncation and a byte change at every third offset of a package.

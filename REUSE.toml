@@ -15,6 +15,12 @@ SPDX-FileCopyrightText = "2023 Phosphor Icons"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = "crates/hearth-design/assets/avatars/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Microsoft Corporation"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = ["image/inputplumber/patches/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "InputPlumber contributors"

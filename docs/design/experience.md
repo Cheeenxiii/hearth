@@ -6,7 +6,7 @@
    - the import summary shows the names of the files it could not import, which are the player's own files ([content.md](content.md#import));
    - the open-source licence list names each emulator core, a legal requirement ([content.md](content.md#about));
    - controller names and display names are shown as the devices report them, which includes Bluetooth pairing ([feedback.md](feedback.md#bluetooth-pairing), [feedback.md](feedback.md#displays), [content.md](content.md#controllers)).
-2. **Content first.** Game art carries the colour; the interface is a neutral, dark frame around it.
+2. **Content first.** Game art carries the colour; the interface is a neutral, dark frame around it. The one other colour is a player's own [avatar](design-system.md#components).
 3. **One obvious action.** Every screen has at most one focused element, and A does the expected thing to it ([Focus on entry](navigation.md#focus-on-entry)).
 4. **Nothing waits for the user to understand the system.** No loading screen without progress, no error code, no dialog that asks a technical question.
 5. **Console, not desktop** ([AGENTS.md](../../AGENTS.md)): no cursor, no window, no black frame, and HOME always answers (during first boot and the installer it opens the HOME menu without Sleep, so the console can always be powered off); its exceptions are listed in [navigation.md](navigation.md#exceptions-to-home). The screen is black while [asleep](lifecycle.md#sleep-and-wake) and during a forced power off.
@@ -22,7 +22,8 @@
    | Controllers: pairing, player order, test, button layout, vibration | Settings > Controllers |
    | Power actions (sleep, restart, power off) | HOME menu (Sleep, and Power, whose menu lists Sleep, Restart and Power off), and the power key; dialogs that ask for one in context (critical battery, installer, end of an update or reset) keep their own buttons |
    | Layout of an open two-screen game | HOME menu (Layout) |
-   | Favourite | Game options panel |
+   | Favourite, the current profile's | Game options panel |
+   | Profiles: the current one, name, picture, adding, removing | [Profiles](content.md#profiles), opened from Home's profile button. Starting a game as another player also makes that profile the current one ([Who's playing?](#whos-playing)) |
    | Sort | Sort and filter panel |
 
 7. **The controller is enough.** Every journey, from first boot to factory reset, completes with a controller alone: no step needs a keyboard, a mouse, a touch screen or another device, and no journey asks for text before the on-screen keyboard exists (M5), which serves the controller as well as touch. A keyboard, where one is connected, is an alternative for the same actions and never the only way. A program that Hearth starts outside its own interface, such as a game or a third-party client, is launched only once its controller path is known. Three exceptions, all outside the interface, are the whole list; other documents refer to it:
@@ -40,6 +41,8 @@ Interface strings quoted here are the English source text; translations live wit
 | Home, recent row | Resume or start a game; reach the library, import and settings | `Home { view: Recent }` |
 | Home, library | All games, as a grid, past 12 games | `Home { view: Library }` |
 | Game options | Actions on one game | T5 Panel over Home |
+| Profiles, and a profile's page | Choose the player whose home shows; add, edit and remove profiles | T2 Grid, T3 List (M5) |
+| Who's playing? | The player of the game about to start, with two profiles or more | T6 Dialog over the current screen (M5) |
 | Confirm | Destructive or exclusive choice | dialog over the current screen |
 | Launching | From A on a tile to the game's first frame; the tile stays on home | `Launching { game }` |
 | Playing | The game, nothing else | `Playing` |
@@ -53,9 +56,10 @@ Notices (errors, controllers, battery) never take focus; see [Notices](#notices)
 
 From top to bottom, on every output size:
 
-- **Status area**, top right, left to right: the Wi-Fi icon, shown only while the console is connected to a network (the image has no network stack until its first online feature, [ADR 0020](../adr/0020-offline-first-and-player-engines.md)), then the battery (hidden on devices without one) and the time. No date appears on Home. Home has no title or controllers at the top left.
-- **Title of the focused tile**: a small title, one line in label type (ellipsis at the tile's width), left-aligned with the focused tile and `space3` above its focus ring; it shows only while a game tile or the Library tile, which reads "Library", has focus, and is hidden on empty slots and on the system row. It follows the focus and cross-fades in `durationFast`. There is no hero and no context line: play time and last played are in the [game options panel](content.md#game-options) (≡ on the game). It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
-- **Recent row**: every game when the console holds 12 or fewer, with no Library tile; past 12, the 12 most recent, then the Library tile with the game count, which opens the [library](#library). Order: the suspended game first, with a "Paused" badge, then by most recent activity: the last play or the time the game was added, whichever is later, so a game just imported comes first. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
+- **Status area**, top right, left to right: the Wi-Fi icon, shown only while the console is connected to a network (the image has no network stack until its first online feature, [ADR 0020](../adr/0020-offline-first-and-player-engines.md)), then the battery (hidden on devices without one) and the time. No date appears on Home.
+- **Profile button** (M5), top left: the current profile's [avatar](design-system.md#components), a round button always shown, also with one profile. Its disc is `profileButton` wide, its left edge at `marginX` and its top at `marginTop`: it fills the height of the status bar, so its centre is on the line of the time, and at every size and interface size it stays inside the margins and clear of the title of the focused tile, which starts right under it at the largest interface size. It is a container of its own above the recent row: up from any slot of the recent row focuses it, down goes back to the slot left, and B goes to the recent row, with the hint "Back"; left, right and up meet an edge. While it is focused, the focus ring surrounds it and the profile's name shows beside it, `space3` from the ring, centred on its line, in label type, `textPrimary`, one line, fading in `durationFast`. A opens [Profiles](content.md#profiles), with the hint "Open"; ≡ and Y do nothing.
+- **Title of the focused tile**: a small title, one line in label type (ellipsis at the tile's width), left-aligned with the focused tile and `space3` above its focus ring; it shows only while a game tile or the Library tile, which reads "Library", has focus, and is hidden on empty slots, on the system row and on the profile button. It follows the focus and cross-fades in `durationFast`. There is no hero and no context line: the current profile's play time and last played are in the [game options panel](content.md#game-options) (≡ on the game). It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
+- **Recent row**: every game when the console holds 12 or fewer, with no Library tile; past 12, the 12 most recent, then the Library tile with the game count, which opens the [library](#library). Order: the suspended game first, with a "Paused" badge, then by most recent activity: the later of the current profile's last play and the time the game was added, so a game just imported comes first for every player ([ADR 0029](../adr/0029-player-profiles.md)). Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
 - **Empty slots**: the row always has 12 slots. Slots without a game are drawn empty ([EmptySlot](design-system.md#components)) after the last game, so the row keeps its place and length with 0, 3 or 12 games. Focus rests on an empty slot as on a tile, with the same focus ring, and moves through the empty slots to the row's end, the row scrolling with it; nothing acts there: A and ≡ do nothing, with no hint and no feedback sound (as observed on the Switch by the project owner), and no title shows. With no game, focus starts on the first slot ([Focus on entry](navigation.md#focus-on-entry)); a removed game leaves focus where [stable focus](navigation.md#navigation-stack) puts it, on a slot when no game follows.
 - **System row**: round buttons, Import (from M3) and Settings, together in one group centred horizontally: one `bgRaised` shape with radius `radiusDialog` and `space3` of padding around the buttons. The focused button shows its label beneath the shape. The library has no button: the Library tile is its one way in.
 - **Bottom left**, at `marginX` from the left and `marginBottom` from the bottom: the connected controllers (one `game-controller` icon, then one numbered dot each, in player order) and, while `screen-choice` holds, the icon of the current display mode ([multi-screen.md](multi-screen.md#display-modes)), `space5` after the controllers. Neither takes focus.
@@ -69,7 +73,7 @@ A game without art gets a flat tile in its key colour with its title ([GameTile]
 
 A grid of every game, under the status bar, which shows "Library" and the game count. It exists only past 12 games, opened by the Library tile ([Home](#home)); when a removal leaves 12 games or fewer, it closes ([opener gone](navigation.md#navigation-stack)).
 
-- **Tabs** (L1, R1): All, Favourites, Recently added, Two screens. A tab with no game is hidden; when only "All" remains, the tab bar is hidden. A tab change focuses the first tile of the new tab. Tabs are collections, never platforms.
+- **Tabs** (L1, R1): All, Favourites, Recently added, Two screens. A tab with no game is hidden; when only "All" remains, the tab bar is hidden. A tab change focuses the first tile of the new tab. Tabs are collections, never platforms. Favourites, play time and last played are the current profile's, here and in the sort and the filter.
 - **Sort and filter** (Y): a T5 Panel; its sections and values are in [content.md](content.md#sort-and-filter).
 - **Grid**: tiles of `libraryTile`, `libraryGapX` apart horizontally and `libraryGapY` vertically, which leaves room for the caption of the focused tile: its title (label type, one line, ellipsis) and a caption line ("Played 4 h 12 min" or "Never played"). The caption shows only under the focused tile; other tiles show their art alone. A tile without art keeps its title inside the tile, at the same bottom inset as the title of an art tile, so its caption holds only the play time line. The grid is left-aligned at `marginX`, like the title and the tabs. Columns n = floor((W − 2 × `marginX` + `libraryGapX`) / (`libraryTile` + `libraryGapX`)), which is 7 on 16:9 and 6 on 16:10; the tile width fills the row: (W − 2 × `marginX` − (n − 1) × `libraryGapX`) / n, so `libraryTile` is the minimum width (about 228.6 on 16:9, 240 on 16:10). The header (title, tabs and screen action) is opaque `bgBase` down to `space4` above the first visible row, then a `space4` fade, so nothing of a scrolled row shows between the tabs and the grid. The hint zone below `contentBottom` is opaque `bgBase`, with a `hintFade` fade above it; a [ScrollIndicator](design-system.md#components) shows when the grid overflows. Focused tile: ring only, no growth, so the grid never moves under the focus.
 - **Jump** (L2, R2): by letter when the sort is by name, by page otherwise, so with the default sort (last played) no letter shows ([content.md](content.md#sort-and-filter)). The library's hints are "Options" (menu button), "Back" and "Play", which is the hint limit of three; the jump is not hinted, and its indicator appears when it is used. The letter shows for 600 ms, centred on the grid, over a `bgBase` scrim at 40 % that covers the grid.
@@ -79,13 +83,22 @@ A grid of every game, under the status bar, which shows "Library" and the game c
 
 ### Start a game
 
-1. A on a tile that is not the suspended game. If a game is suspended, the confirm dialog opens first (see [Switch games](#switch-games)).
-2. `Launching`: the launch happens where the tile is, on home or in the library. A launch from a layer (Play in the game options panel, "Close and play" in the switch dialog) closes the layers first, and the spinner shows on the tile underneath. The focused tile keeps its place and nothing else moves; on home the row shows no suspended game and no "Paused" badge, because a suspended game is closed before another launches ([Switch games](#switch-games)). The game unit starts at the same time.
+1. A on a tile that is not the suspended game, or Play in its game options panel. With two profiles or more, ["Who's playing?"](#whos-playing) opens first. Then, if a game is suspended, the confirm dialog opens (see [Switch games](#switch-games)).
+2. `Launching`: the launch happens where the tile is, on home or in the library. A launch from a layer (Play in the game options panel, a profile in "Who's playing?", "Close and play" in the switch dialog) closes the layers first, and the spinner shows on the tile underneath. The focused tile keeps its place and nothing else moves; on home the row shows no suspended game and no "Paused" badge, because a suspended game is closed before another launches ([Switch games](#switch-games)). The game unit starts at the same time.
 3. When the game maps its first toplevel (`game_mapped`), the shell sends `show_game`; the compositor cross-fades the screen to the game. The stack is cleared to Home at that moment (Playing), so Home shows the game first when the player returns.
 4. Before the spinner shows, B does nothing and HOME is [deferred](navigation.md#schema), so a quick launch is never cancelled by a stray press and HOME still answers. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B cancels: the game is stopped and the screen that launched it stays, the tile focused. HOME opens the HOME menu over that screen and the launch continues; if the menu is still open when the game maps, the shell pauses the game and the menu stays open over Playing, gaining its game entries with focus unchanged. While the spinner shows, the only hint is B Cancel.
 5. If the game exits or fails to start before mapping, the shell returns to the screen that launched it, the tile focused, with the matching notice ([Notices](#notices)).
 
 Target: under 1 s from A to the game's first frame on a supported device, so the spinner is the exception.
+
+### Who's playing?
+
+M5. Playing a game that is not suspended asks who plays when the console has two profiles or more; with one profile it never asks, and Resume never does, since an open game always belongs to the current profile.
+
+- **Dialog.** A T6 Dialog over the screen or the panel: heading "Who's playing?", the game's title as its subtitle, then the [ProfileTile](design-system.md#components)s of every profile in one row, in the order of [Profiles](content.md#profiles), the current one focused and marked. No art, no buttons and no "Add a profile". Left and right move, stopping at the ends. Hints: B Cancel, A Choose. HOME opens the HOME menu over the dialog.
+- **A** starts the game as the focused profile ([Start a game](#start-a-game)): that profile becomes the current one, then the game starts with its saves. With another game suspended, A opens the [switch dialog](#switch-games) over this one instead, and the choice takes effect only with "Close and play", which closes both layers. Cancel or B there comes back here, the chosen profile focused.
+- **B** cancels: nothing starts, nothing closes, and the current profile stays.
+- **The launch** keeps the screen as it was, by the rule that nothing moves during one: the profile button shows the new profile at once, and the order of the row or the grid, the Favourites tab and the play times follow when the launch ends. After a launch that is cancelled or fails, the profile chosen stays the current one, and focus is on the game's tile, or on what the screen's fresh rule names when that profile's row or tab does not show the game (a library tab that is gone gives way to "All").
 
 ### The HOME menu
 
@@ -125,7 +138,7 @@ From the HOME menu (Close game) or the game options panel on the suspended tile:
 
 ### Switch games
 
-A on another game while one is suspended opens the confirm dialog: "Close <title>?", "To play <title>", the same warning, Cancel (focused) and "Close and play". Confirming stops the suspended game, then starts the new one as in [Start a game](#start-a-game). One game runs at a time.
+A on another game while one is suspended opens the confirm dialog: "Close <title>?", "To play <title>", the same warning, Cancel (focused) and "Close and play". Confirming stops the suspended game, then starts the new one as in [Start a game](#start-a-game). One game runs at a time. With two profiles or more, this dialog comes after ["Who's playing?"](#whos-playing), so that backing out of either costs nothing.
 
 ### First boot (M8)
 
@@ -174,9 +187,11 @@ This table is the target that the state machine in `hearth-shell` implements; th
 
 | From | Event | To | Effects |
 |---|---|---|---|
-| Home Recent | A on a game, nothing suspended | Launching | start game |
+| Home Recent | A on a game, nothing suspended, one profile | Launching | start game |
+| Home Recent | A on a game that is not suspended, two profiles or more | Who's playing, the current profile focused | |
 | Home Recent | A on the suspended game | Playing | `show_game`; on `foreground`: thaw, `Resume()` |
-| Home Recent | A on another game, one suspended | Confirm (switch) | |
+| Home Recent | A on another game, one suspended, one profile | Confirm (switch) | |
+| Home Recent | A on the profile button | Profiles, the current profile focused | |
 | Home Recent | A on the Library tile (past 12 games) | Home Library | |
 | Home Recent | A on Import | the Import state the drives lead to ([content.md](content.md#import)) | |
 | Home Recent | A on Settings | Settings | |
@@ -186,10 +201,22 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | Home (any) | ≡ on a game | Game options | |
 | Game options | B | the screen it opened from | |
 | Game options | Close game | Confirm (close) | |
-| Confirm (switch) | Close and play | Launching | stop suspended game, then start |
+| Game options | Play | as A on the game's tile, the panel closed when the launch starts | |
+| Who's playing | A on a profile, nothing suspended | Launching | make the profile current, start game |
+| Who's playing | A on a profile, another game suspended | Confirm (switch) | |
+| Who's playing | B | the screen or panel it opened from | |
+| Profiles | A on a profile, no game open, or on the current one | Home Recent, the stack cleared, its first slot focused | make the profile current; an open game stays suspended |
+| Profiles | A on another profile, a game open | Confirm (switch profile) | |
+| Confirm (switch profile) | Close and switch | Home Recent, the stack cleared, its first slot focused | stop suspended game, make the profile current |
+| Confirm (switch profile) | Cancel or B | Profiles, the profile focused | |
+| Profiles | Y on a profile | Profile page | |
+| Profiles | A on "Add a profile", then on a picture | Profiles, the new profile focused | create the profile |
+| Remove profile | Remove | Profiles, stable focus among the profiles | delete the profile, its saves and its history |
+| Profiles | B | Home Recent, the profile button focused | |
+| Confirm (switch) | Close and play | Launching | stop suspended game, make the profile chosen in Who's playing current, then start |
 | Confirm (close), from the game options panel | Close | the screen under the panel, the closed game's tile focused (stable id) | stop game |
 | Confirm (close), from the HOME menu | Close | Home Recent when the game is in the foreground, otherwise the screen under the menu | `show_home` if the game is in the foreground; on `foreground`: unmap menu, stop game |
-| Confirm, from home | Cancel or B | the screen it opened from | |
+| Confirm, from home | Cancel or B | the screen or the dialog it opened from | |
 | Confirm, from the HOME menu | Cancel or B | HOME menu | |
 | Confirm, from the HOME menu over a game | HOME | Playing | thaw, `Resume()`, unmap menu |
 | Launching, with or without its spinner | game mapped | Playing, the stack cleared to Home; then a [deferred](navigation.md#schema) HOME acts | `show_game`; for the menu: map it, pause |
@@ -202,9 +229,9 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | Playing | game exited without a request | Home Recent, the stack cleared, no game suspended | swallow an A within 500 ms; notice when it is a failure |
 | Playing | pause or resume failed, picture gone while the unit runs, supervisor lost the game, or home in front unasked | as above | `show_home` unless home is in front; stop the game, after 5 s when its picture is gone; swallow an A within 500 ms; notice ([End of a game](navigation.md#end-of-a-game)) |
 | HOME menu, over a game, and dialogs over it | the game ends in one of the ways above | HOME menu over Home Recent, without the game's entries; the close and controller lost dialogs closed | as above |
-| Any place with a game suspended behind it | that game exits by itself, or fails | the same place, stable focus; the close and switch dialogs closed without acting ([End of a game](navigation.md#end-of-a-game)) | stop game when it failed; notice when it is a failure |
-| Any other place, after Close on a suspended game | the stop failed | the same place; the game suspended again and first | `Pause()`, `FreezeUnit`; notice |
-| Launching, while it waits for a closing game ("Close and play", or Play after Close) | the stop of the suspended game failed | the screen that launched it, tile focused; then a [deferred](navigation.md#schema) HOME acts | notice; nothing starts |
+| Any place with a game suspended behind it | that game exits by itself, or fails | the same place, stable focus; the close, switch and switch profile dialogs closed without acting ([End of a game](navigation.md#end-of-a-game)) | stop game when it failed; notice when it is a failure |
+| Any other place, after Close or "Close and switch" on a suspended game | the stop failed | the same place; the game suspended again and first, its profile the current one again | `Pause()`, `FreezeUnit`; notice |
+| Launching, while it waits for a closing game ("Close and play", or Play after Close) | the stop of the suspended game failed | the screen that launched it, tile focused, the profile of the game still open the current one again; then a [deferred](navigation.md#schema) HOME acts | notice; nothing starts |
 | HOME menu, over a game | Resume, B, HOME, `quick` | Playing | thaw, `Resume()`, unmap menu after the slide |
 | HOME menu | Home, over any screen but Home (`Home Recent`), whichever row is focused | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `show_home`; on `foreground`: unmap menu |
 | HOME menu, over another screen | Resume | Playing | `show_game`; on `foreground`: thaw, `Resume()`, unmap menu |

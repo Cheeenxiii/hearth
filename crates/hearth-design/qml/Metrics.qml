@@ -52,6 +52,14 @@ QtObject {
     readonly property real systemButton: 96 * unit
     readonly property real systemButtonGap: 40 * unit
     readonly property real systemButtonIcon: 52 * unit
+    readonly property real profileButton: 52 * unit
+    readonly property real profileTile: 192 * unit
+    readonly property real profileTileGap: 16 * unit
+    readonly property real avatarTile: 144 * unit
+    readonly property real avatarGap: 32 * unit
+    // Of the disc's width.
+    readonly property real avatarPicture: 0.75
+    readonly property real profileAvatar: 360 * unit
     readonly property real rowHeight: 80 * unit
     readonly property real rowPadding: 28 * unit
     readonly property real iconSize: 48 * unit
@@ -113,15 +121,41 @@ QtObject {
     readonly property real companionArt: 420 * unit
     readonly property int companionClockSize: Math.round(120 * unit)
 
-    // Library grid in a window `width` pixels wide: as many columns of at
-    // least `libraryTile`, `libraryGapX` apart, as fit between the `marginX`
-    // margins, the tiles widened to fill the row.
+    // A grid in a window `width` pixels wide: as many columns of at least
+    // `tile`, `gap` apart, as fit between the `marginX` margins, the tiles
+    // widened to fill the row.
+    function gridColumns(width: real, tile: real, gap: real): int {
+        return Math.max(1, Math.floor((width - 2 * marginX + gap) / (tile + gap)));
+    }
+
+    function gridTileWidth(width: real, tile: real, gap: real): real {
+        const columns = gridColumns(width, tile, gap);
+        return (width - 2 * marginX - (columns - 1) * gap) / columns;
+    }
+
     function libraryColumns(width: real): int {
-        return Math.max(1, Math.floor((width - 2 * marginX + libraryGapX) / (libraryTile + libraryGapX)));
+        return gridColumns(width, libraryTile, libraryGapX);
     }
 
     function libraryTileWidth(width: real): real {
-        const columns = libraryColumns(width);
-        return (width - 2 * marginX - (columns - 1) * libraryGapX) / columns;
+        return gridTileWidth(width, libraryTile, libraryGapX);
+    }
+
+    function avatarColumns(width: real): int {
+        return gridColumns(width, avatarTile, avatarGap);
+    }
+
+    function avatarTileWidth(width: real): real {
+        return gridTileWidth(width, avatarTile, avatarGap);
+    }
+
+    // The column of a profile, narrow enough for eight in `available`.
+    function profileTileWidth(available: real): real {
+        return Math.min(profileTile, (available - 7 * profileTileGap) / 8);
+    }
+
+    // The profiles that `available` holds side by side.
+    function profileColumns(available: real): int {
+        return Math.max(8, Math.floor((available + profileTileGap) / (profileTileWidth(available) + profileTileGap)));
     }
 }

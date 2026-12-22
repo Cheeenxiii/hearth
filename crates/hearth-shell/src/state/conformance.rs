@@ -76,7 +76,8 @@ const IMPLEMENTED: [&str; 25] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 21] = [
+const GAPS: [(&str, &str); 22] = [
+    (HOME_RECENT, "button:Profile"),
     ("HOME menu", "row:Layout"),
     (SETTINGS, "row:controller"),
     (SETTINGS, "row:Button layout"),
@@ -1036,6 +1037,8 @@ impl Expect<'_> {
         Ok(match name {
             // The shell has no such phase yet.
             "first-boot" | "installer" => false,
+            // The shell knows one profile yet.
+            "several-profiles" => false,
             "write-in-progress" | "copy-running" => self.copying,
             "import-on-stack" => self
                 .stack

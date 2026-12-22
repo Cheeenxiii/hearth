@@ -16,7 +16,8 @@ Item {
     // dialog centres on the part of the output beside it, or on the whole
     // output when that part is too narrow.
     property real panelWidth: 0
-    readonly property bool fitsBesidePanel: width - panelWidth >= metrics.dialogWidth + 2 * metrics.space4
+    property real cardWidth: metrics.dialogWidth
+    readonly property bool fitsBesidePanel: width - panelWidth >= cardWidth + 2 * metrics.space4
     default property alias content: column.data
 
     anchors.fill: parent
@@ -38,7 +39,7 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         anchors.horizontalCenterOffset: root.fitsBesidePanel ? -root.panelWidth / 2 : 0
-        width: root.metrics.dialogWidth
+        width: root.cardWidth
         height: column.implicitHeight + 2 * root.metrics.space6
         radius: root.metrics.radiusDialog
         color: Tokens.bgElevated

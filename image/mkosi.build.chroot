@@ -53,5 +53,6 @@ install -D --mode=0644 "$catalogs/LICENSE" "$DESTDIR/usr/share/licenses/libretro
 install -D --mode=0644 "$BUILDDIR/fonts/Manrope.ttf" "$DESTDIR/usr/share/fonts/manrope/Manrope.ttf"
 install -D --mode=0644 "$BUILDDIR/fonts/OFL.txt" "$DESTDIR/usr/share/licenses/manrope/OFL.txt"
 
-# The licence of the icons compiled into the shell.
+# The licences of the icons and avatars compiled into the shell.
 install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"
+install -D --mode=0644 crates/hearth-design/assets/avatars/LICENSE "$DESTDIR/usr/share/licenses/fluent-emoji/LICENSE"

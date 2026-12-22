@@ -25,6 +25,7 @@ CONNECTING = "greyed: notice Connecting…"
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 SECTIONS = ["Display", "Sound", "Controllers", "Games", "Storage", "Language and region", "System"]
 PENDING = "request-pending"
+WHO = "Who's playing"
 
 
 @dataclass
@@ -167,8 +168,8 @@ EVENTS = [
                 effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
                        "the place on screen stays, and a failure shows its notice"),
     GlobalEvent("stop-failed", [SHELL],
-                effect="a suspended game that the player closed is still open: nothing moves, it is suspended again; "
-                       "notice"),
+                effect="a suspended game that the player closed is still open: nothing moves, it is suspended again, and "
+                       "its profile is the current one again; notice"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
@@ -255,10 +256,19 @@ def import_entry(on, hint, when=None, copying=True, effect=None, **kw):
 
 NO_GAME_SUSPENDED = "not game-suspended, not other-game-suspended"
 OTHER_GAME_SUSPENDED = "not game-suspended, other-game-suspended"
+
+
+def play(on, hint, **kw):
+    """Play on a game that is not the suspended one: with two profiles or more it asks who plays first, and that
+    dialog leads on as Play does here with one. `kw` is what starting the launch adds."""
+    return [accept(on, hint, "Launching", when=NO_GAME_SUSPENDED + ", not several-profiles", **kw),
+            accept(on, hint, "Confirm (switch)", when=OTHER_GAME_SUSPENDED + ", not several-profiles"),
+            accept(on, hint, WHO, when="not game-suspended, several-profiles")]
+
+
 GAME_ACTIONS = [
-    accept("game", "Play", "Launching", when=NO_GAME_SUSPENDED),
+    *play("game", "Play"),
     accept("game", "Resume", PLAYING, when="game-suspended", clears_stack=True),
-    accept("game", "Play", "Confirm (switch)", when=OTHER_GAME_SUSPENDED),
     press("option", "Options", "Game options", on="game"),
 ]
 LAUNCH_FAILED = event("game-failed", "pop", effect="return to the screen that launched the game, tile focused; notice")
@@ -275,8 +285,10 @@ OPENER_GONE = event("opener-gone", "pop", effect="the page closes with the layer
 HOME = [
     screen(ROOT, "T1", "experience.md#home", ret="opener", back="none", slots=True,
            back_reason="The root of the stack: nothing to go back to. Boundary feedback plays.",
-           back_inner="From the system row, B moves focus to the recent row, with the hint Back.",
+           back_inner="From the system row and from the profile button, B moves focus to the recent row, with the hint "
+                      "Back.",
            actions=[*GAME_ACTIONS,
+                    accept("button:Profile", "Open", "Profiles"),
                     accept("tile:Library", "Open", "Home Library", when="more-than-row"),
                     *import_entry("button:Import", "Import"),
                     accept("button:Settings", "Open", "Settings")]),
@@ -290,8 +302,7 @@ HOME = [
                     OPENER_GONE]),
     layer("Game options", "T5", "content.md#game-options", ret="opener", back_hint="Close",
           actions=[accept("entry:Resume", "Choose", PLAYING, when="game-suspended", clears_stack=True),
-                   accept("entry:Play", "Choose", "Launching", when=NO_GAME_SUSPENDED, closes_layers=True),
-                   accept("entry:Play", "Choose", "Confirm (switch)", when=OTHER_GAME_SUSPENDED),
+                   *play("entry:Play", "Choose", closes_layers=True),
                    *toggle("Add to favourites", "Remove from favourites", when="more-than-row",
                            effect="switch Favourite; the panel stays"),
                    accept("entry:Game details", "Choose", "Game details"),
@@ -309,9 +320,16 @@ HOME = [
     dialog("Remove game", "content.md#remove-a-game",
            accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games",
                   effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),
+    layer(WHO, "T6", "experience.md#whos-playing", "current-value", back_hint="Cancel",
+          actions=[accept("row:choice", "Choose", "Launching", when=NO_GAME_SUSPENDED, closes_layers=True,
+                          effect="the chosen profile becomes the current one, then the game starts; the spinner shows "
+                                 "on the tile under the layers"),
+                   accept("row:choice", "Choose", "Confirm (switch)", when=OTHER_GAME_SUSPENDED,
+                          effect="the choice waits for the answer: nothing has changed yet")]),
     dialog("Confirm (switch)", "experience.md#switch-games",
            accept("button:Close and play", "Close and play", "Launching", closes_layers=True,
-                  effect="stop the suspended game, then start; the spinner shows on the tile under the layers"),
+                  effect="stop the suspended game, make the profile chosen in Who's playing the current one, then start; "
+                         "the spinner shows on the tile under the layers"),
            ends_with_game=True),
     dialog("Confirm (close)", "experience.md#close-a-game",
            accept("button:Close", "Close", ROOT, when="game-paused", clears_stack=True, effect="stop the game"),
@@ -375,6 +393,35 @@ HOME = [
                     event("sleep-timer", when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
+]
+
+PROFILES = [
+    screen("Profiles", "T2", "content.md#profiles", "current-value",
+           actions=[accept("row:choice", "Choose", ROOT, when="not game-open", clears_stack=True,
+                           effect="the focused profile becomes the current one"),
+                    accept("row:choice", "Choose", ROOT, when="game-open, profile-current", clears_stack=True,
+                           effect="nothing changes; the game stays suspended"),
+                    accept("row:choice", "Choose", "Confirm (switch profile)", when="game-open, not profile-current"),
+                    accept("tile:Add a profile", "Open", "Add a profile", when="not profiles-full"),
+                    press("Y", "Edit", "Profile page", on="row:choice")]),
+    dialog("Confirm (switch profile)", "content.md#profiles",
+           accept("button:Close and switch", "Close and switch", ROOT, clears_stack=True,
+                  effect="stop the suspended game; the chosen profile becomes the current one"),
+           ends_with_game=True),
+    screen("Profile page", "T3", "content.md#profile-page", ret="opener",
+           actions=[accept("row:Picture", "Choose", "Profile picture"),
+                    accept("row:Remove profile", "Choose", "Remove profile",
+                           when="several-profiles, not profile-in-game")]),
+    screen("Profile picture", "T2", "content.md#pictures", "current-value",
+           actions=[accept("row:choice", "Choose", "pop", effect="the profile takes the picture")]),
+    screen("Add a profile", "T2", "content.md#pictures",
+           actions=[accept("row:choice", "Choose", "pop",
+                           effect="create the profile Player <n> with the picture; its tile is the stored focus of "
+                                  "Profiles (stable-id)")]),
+    dialog("Remove profile", "content.md#remove-a-profile",
+           accept("button:Remove", "Remove", "pop-to:Profiles",
+                  effect="delete the profile, its saves and its play history; the oldest profile left becomes the "
+                         "current one when the current one was removed; stable focus among the profiles")),
 ]
 
 SETTINGS_ROWS = [
@@ -687,7 +734,7 @@ SYSTEM_LAYERS = [
             "the output is disabled or disconnected, or becomes the primary: the companion is withdrawn"),
 ]
 
-NODES = [*BOOT, *HOME, *SETTINGS, *IMPORT, *FIRST_BOOT_FLOW, *INSTALLER_FLOW, *UPDATE_FLOW, *SYSTEM_LAYERS]
+NODES = [*BOOT, *HOME, *PROFILES, *SETTINGS, *IMPORT, *FIRST_BOOT_FLOW, *INSTALLER_FLOW, *UPDATE_FLOW, *SYSTEM_LAYERS]
 
 HEADER = [
     "# Navigation graph of Hearth: every screen, step and layer. Model: navigation.md.",

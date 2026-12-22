@@ -10,12 +10,12 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 | [navigation.toml](navigation.toml) | The navigation graph of every screen and layer, walked by the shell's tests |
 | [design-system.md](design-system.md) | Colour, type, spacing, components, motion, sound, accessibility; the names of the `Hearth.Design` QML tokens (M1) |
 | [templates.md](templates.md) | The seven screen templates and four layers every screen is built from |
-| [assets.md](assets.md) | Third-party typeface, icons, button glyphs and sounds, with sources and licences |
+| [assets.md](assets.md) | Third-party typeface, icons, avatars, button glyphs and sounds, with sources and licences |
 | [multi-screen.md](multi-screen.md) | Display modes, hotplug, secondary outputs, two-screen games, layouts, the compositor contract |
 | [inventory.md](inventory.md) | Every visible and audible moment, with its template and the document that specifies it |
 | [lifecycle.md](lifecycle.md) | Boot, first boot, sleep, idle, power menu, update, factory reset, installation, failure screens |
 | [feedback.md](feedback.md) | Notices, volume and brightness, battery, controllers, Bluetooth, displays, USB drives, storage |
-| [content.md](content.md) | Game options, sort and filter, game details, import, removal, Settings pages, About |
+| [content.md](content.md) | Game options, sort and filter, game details, profiles, import, removal, Settings pages, About |
 | [technical-needs.md](technical-needs.md) | What the shell needs from the compositor, the game host, the system image and services, and the library, with the current state of each |
 | [review-checklist.md](review-checklist.md) | The review list every design change is checked against |
 

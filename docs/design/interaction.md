@@ -9,7 +9,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `accept` | A | Activate the focused element |
 | `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)) |
 | `option` | ≡ | Options of the focused game (game options panel); nothing elsewhere |
-| `action` | Y | The screen's single action: sort and filter in the library; nothing elsewhere |
+| `action` | Y | The screen's single action: sort and filter in the library, edit the focused profile in Profiles; nothing elsewhere |
 | `context`, `select` | | Reserved; no effect |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |

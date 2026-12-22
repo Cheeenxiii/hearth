@@ -7,7 +7,7 @@
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
 /// is only lines.
-const ICONS: [(&str, &str); 21] = [
+const ICONS: [(&str, &str); 26] = [
     (
         "arrow-clockwise",
         include_str!("../assets/phosphor/arrow-clockwise-bold.svg"),
@@ -20,6 +20,7 @@ const ICONS: [(&str, &str); 21] = [
         "caret-right",
         include_str!("../assets/phosphor/caret-right-bold.svg"),
     ),
+    ("check", include_str!("../assets/phosphor/check-bold.svg")),
     (
         "circle-notch",
         include_str!("../assets/phosphor/circle-notch-bold.svg"),
@@ -50,7 +51,12 @@ const ICONS: [(&str, &str); 21] = [
         include_str!("../assets/phosphor/monitor-fill.svg"),
     ),
     ("moon", include_str!("../assets/phosphor/moon-fill.svg")),
+    (
+        "pencil-simple",
+        include_str!("../assets/phosphor/pencil-simple-fill.svg"),
+    ),
     ("play", include_str!("../assets/phosphor/play-fill.svg")),
+    ("plus", include_str!("../assets/phosphor/plus-bold.svg")),
     ("power", include_str!("../assets/phosphor/power-bold.svg")),
     (
         "speaker-high",
@@ -65,6 +71,8 @@ const ICONS: [(&str, &str); 21] = [
         include_str!("../assets/phosphor/squares-four-fill.svg"),
     ),
     ("sun", include_str!("../assets/phosphor/sun-fill.svg")),
+    ("trash", include_str!("../assets/phosphor/trash-fill.svg")),
+    ("user", include_str!("../assets/phosphor/user-fill.svg")),
     (
         "warning",
         include_str!("../assets/phosphor/warning-fill.svg"),

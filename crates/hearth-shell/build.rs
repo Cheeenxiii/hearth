@@ -15,7 +15,7 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 40] = [
+const QML_FILES: [&str; 49] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
@@ -28,6 +28,12 @@ const QML_FILES: [&str; 40] = [
     "qml/Hearth/Shell/ImportChoice.qml",
     "qml/Hearth/Shell/ImportHelp.qml",
     "qml/Hearth/Shell/StopImportDialog.qml",
+    "qml/Hearth/Shell/ProfilesView.qml",
+    "qml/Hearth/Shell/ProfileTiles.qml",
+    "qml/Hearth/Shell/ProfilePage.qml",
+    "qml/Hearth/Shell/AvatarGrid.qml",
+    "qml/Hearth/Shell/WhoPlaysDialog.qml",
+    "qml/Hearth/Shell/RemoveProfileDialog.qml",
     "qml/Hearth/Shell/StageTemplate.qml",
     "qml/Hearth/Shell/StepDots.qml",
     "qml/Hearth/Shell/ProgressBar.qml",
@@ -40,6 +46,9 @@ const QML_FILES: [&str; 40] = [
     "qml/Hearth/Shell/LibraryTile.qml",
     "qml/Hearth/Shell/EmptySlot.qml",
     "qml/Hearth/Shell/SystemButton.qml",
+    "qml/Hearth/Shell/ProfileButton.qml",
+    "qml/Hearth/Shell/ProfileTile.qml",
+    "qml/Hearth/Shell/Avatar.qml",
     "qml/Hearth/Shell/FocusRing.qml",
     "qml/Hearth/Shell/Nudge.qml",
     "qml/Hearth/Shell/HintBar.qml",

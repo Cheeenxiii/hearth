@@ -80,7 +80,7 @@ effect = "a suspended game exits by itself, or fails and the shell stops it: it 
 [[global_event]]
 event = "stop-failed"
 phases = ["shell"]
-effect = "a suspended game that the player closed is still open: nothing moves, it is suspended again; notice"
+effect = "a suspended game that the player closed is still open: nothing moves, it is suspended again, and its profile is the current one again; notice"
 
 [[global_event]]
 event = "battery-critical"
@@ -289,14 +289,26 @@ entry.fresh = "first"
 entry.return = "opener"
 back = "none"
 back_reason = "The root of the stack: nothing to go back to. Boundary feedback plays."
-back_inner = "From the system row, B moves focus to the recent row, with the hint Back."
+back_inner = "From the system row and from the profile button, B moves focus to the recent row, with the hint Back."
 home = "menu"
 slots = true
 [[node.action]]
 button = "A"
 on = "game"
-when = "not game-suspended, not other-game-suspended"
+when = "not game-suspended, not other-game-suspended, not several-profiles"
 target = "Launching"
+hint = "Play"
+[[node.action]]
+button = "A"
+on = "game"
+when = "not game-suspended, other-game-suspended, not several-profiles"
+target = "Confirm (switch)"
+hint = "Play"
+[[node.action]]
+button = "A"
+on = "game"
+when = "not game-suspended, several-profiles"
+target = "Who's playing"
 hint = "Play"
 [[node.action]]
 button = "A"
@@ -306,16 +318,15 @@ target = "Playing"
 hint = "Resume"
 clears_stack = true
 [[node.action]]
-button = "A"
-on = "game"
-when = "not game-suspended, other-game-suspended"
-target = "Confirm (switch)"
-hint = "Play"
-[[node.action]]
 button = "option"
 on = "game"
 target = "Game options"
 hint = "Options"
+[[node.action]]
+button = "A"
+on = "button:Profile"
+target = "Profiles"
+hint = "Open"
 [[node.action]]
 button = "A"
 on = "tile:Library"
@@ -365,8 +376,20 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "game"
-when = "not game-suspended, not other-game-suspended"
+when = "not game-suspended, not other-game-suspended, not several-profiles"
 target = "Launching"
+hint = "Play"
+[[node.action]]
+button = "A"
+on = "game"
+when = "not game-suspended, other-game-suspended, not several-profiles"
+target = "Confirm (switch)"
+hint = "Play"
+[[node.action]]
+button = "A"
+on = "game"
+when = "not game-suspended, several-profiles"
+target = "Who's playing"
 hint = "Play"
 [[node.action]]
 button = "A"
@@ -375,12 +398,6 @@ when = "game-suspended"
 target = "Playing"
 hint = "Resume"
 clears_stack = true
-[[node.action]]
-button = "A"
-on = "game"
-when = "not game-suspended, other-game-suspended"
-target = "Confirm (switch)"
-hint = "Play"
 [[node.action]]
 button = "option"
 on = "game"
@@ -435,15 +452,21 @@ clears_stack = true
 [[node.action]]
 button = "A"
 on = "entry:Play"
-when = "not game-suspended, not other-game-suspended"
+when = "not game-suspended, not other-game-suspended, not several-profiles"
 target = "Launching"
 hint = "Choose"
 closes_layers = true
 [[node.action]]
 button = "A"
 on = "entry:Play"
-when = "not game-suspended, other-game-suspended"
+when = "not game-suspended, other-game-suspended, not several-profiles"
 target = "Confirm (switch)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Play"
+when = "not game-suspended, several-profiles"
+target = "Who's playing"
 hint = "Choose"
 [[node.action]]
 button = "A"
@@ -556,6 +579,32 @@ target = "pop"
 hint = "Cancel"
 
 [[node]]
+id = "Who's playing"
+kind = "layer"
+template = "T6"
+spec = "experience.md#whos-playing"
+entry.fresh = "current-value"
+entry.return = "stable-id"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "not game-suspended, not other-game-suspended"
+target = "Launching"
+effect = "the chosen profile becomes the current one, then the game starts; the spinner shows on the tile under the layers"
+hint = "Choose"
+closes_layers = true
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "not game-suspended, other-game-suspended"
+target = "Confirm (switch)"
+effect = "the choice waits for the answer: nothing has changed yet"
+hint = "Choose"
+
+[[node]]
 id = "Confirm (switch)"
 kind = "layer"
 template = "T6"
@@ -570,7 +619,7 @@ ends_with_game = true
 button = "A"
 on = "button:Close and play"
 target = "Launching"
-effect = "stop the suspended game, then start; the spinner shows on the tile under the layers"
+effect = "stop the suspended game, make the profile chosen in Who's playing the current one, then start; the spinner shows on the tile under the layers"
 hint = "Close and play"
 closes_layers = true
 [[node.action]]
@@ -863,6 +912,148 @@ target = "Asleep"
 effect = "Asleep replaces Idle, after the layers close as for any sleep"
 hint = ""
 closes_layers = true
+
+[[node]]
+id = "Profiles"
+kind = "screen"
+template = "T2"
+spec = "content.md#profiles"
+entry.fresh = "current-value"
+entry.return = "stable-id"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "not game-open"
+target = "Home Recent"
+effect = "the focused profile becomes the current one"
+hint = "Choose"
+clears_stack = true
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "game-open, profile-current"
+target = "Home Recent"
+effect = "nothing changes; the game stays suspended"
+hint = "Choose"
+clears_stack = true
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "game-open, not profile-current"
+target = "Confirm (switch profile)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "tile:Add a profile"
+when = "not profiles-full"
+target = "Add a profile"
+hint = "Open"
+[[node.action]]
+button = "Y"
+on = "row:choice"
+target = "Profile page"
+hint = "Edit"
+
+[[node]]
+id = "Confirm (switch profile)"
+kind = "layer"
+template = "T6"
+spec = "content.md#profiles"
+entry.fresh = "safe-choice"
+entry.return = "stable-id"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+ends_with_game = true
+[[node.action]]
+button = "A"
+on = "button:Close and switch"
+target = "Home Recent"
+effect = "stop the suspended game; the chosen profile becomes the current one"
+hint = "Close and switch"
+clears_stack = true
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Profile page"
+kind = "screen"
+template = "T3"
+spec = "content.md#profile-page"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Picture"
+target = "Profile picture"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Remove profile"
+when = "several-profiles, not profile-in-game"
+target = "Remove profile"
+hint = "Choose"
+
+[[node]]
+id = "Profile picture"
+kind = "screen"
+template = "T2"
+spec = "content.md#pictures"
+entry.fresh = "current-value"
+entry.return = "stable-id"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:choice"
+target = "pop"
+effect = "the profile takes the picture"
+hint = "Choose"
+
+[[node]]
+id = "Add a profile"
+kind = "screen"
+template = "T2"
+spec = "content.md#pictures"
+entry.fresh = "first"
+entry.return = "stable-id"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:choice"
+target = "pop"
+effect = "create the profile Player <n> with the picture; its tile is the stored focus of Profiles (stable-id)"
+hint = "Choose"
+
+[[node]]
+id = "Remove profile"
+kind = "layer"
+template = "T6"
+spec = "content.md#remove-a-profile"
+entry.fresh = "safe-choice"
+entry.return = "stable-id"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Remove"
+target = "pop-to:Profiles"
+effect = "delete the profile, its saves and its play history; the oldest profile left becomes the current one when the current one was removed; stable focus among the profiles"
+hint = "Remove"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
 
 [[node]]
 id = "Settings"

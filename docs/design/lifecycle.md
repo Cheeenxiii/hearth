@@ -69,6 +69,7 @@ Details:
 - **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn with a `focusFill` fill and `textOnFocus` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing; either leaves editing ([hints](navigation.md#button-grammar)). The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the status bar clock follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
 - **Steps 1 and 4 are list steps** and behave alike: focus starts on the current value, A applies the choice and goes to the next step, and coming back with B restores the current value. A step left by a row or a button focuses that element when returned to: Date and time focuses Next when B comes back from step 4, and the Time zone row when the time zone lists close.
 - **Step 4.** The size applies at once to every output. It sets the same value as [Settings > Display > Interface size](content.md#display), which owns it.
+- **First profile.** The first player profile exists before the first step ([ADR 0029](../adr/0029-player-profiles.md)). A later milestone may add a step that asks for its picture and its name.
 - **Step 5.** "How to prepare the drive" opens the same help page as Import ([content.md](content.md#import-help)). A on "Go to home" or "Import <n> games" finishes first boot and clears the stack to Home. "Import <n> games" then opens Import over home ([entry points](content.md#import)), so B there lands on home.
 
 **Back.** The previous step ([Navigation stack](navigation.md#navigation-stack)), also when first boot started later in the sequence (after a USB install, or resumed); on Language B does nothing ([Exceptions to B](navigation.md#exceptions-to-b)). In the city list B returns to the regions, and in a field being edited it ends editing first.
@@ -227,8 +228,8 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 | Step | Template | Text |
 |---|---|---|
-| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." When an update waits for the restart, the last sentence is "The update to version <new> is kept." Control group: button "Back" (focused), then below it button "Erase everything" |
-| Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
+| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, profile, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." When an update waits for the restart, the last sentence is "The update to version <new> is kept." Control group: button "Back" (focused), then below it button "Erase everything" |
+| Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and every profile with its saves will be deleted. This can't be undone." (with no game: "Profiles, saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
 | Restart | Boot scene | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
 | After | T4 Stage | [First boot](#first-boot), step 1 |
 
@@ -284,7 +285,7 @@ While a game is being played, the recovery client shows nothing and the player k
 | Screen | Content (centred under the wordmark, `bootMessageWidth` wide) | Hints (bottom right) |
 |---|---|---|
 | Failure | Title "The console couldn't start". Body "Restart it. If this keeps happening, a factory reset erases all data and may fix it." Below it, a list of rows: "Restart" (focused) and "Factory reset" | A "Choose" |
-| Confirm | A T6 Dialog over the failure screen. Title "Erase everything?". Body "Games, saves and settings will be deleted. This can't be undone." Buttons "Cancel" (focused) and "Erase" | B "Cancel" |
+| Confirm | A T6 Dialog over the failure screen. Title "Erase everything?". Body "Games, profiles, saves and settings will be deleted. This can't be undone." Buttons "Cancel" (focused) and "Erase" | B "Cancel" |
 
 The wordmark moves up by half the text block's height so wordmark and text together are centred. The screen follows the button grammar: up and down move between the rows and A acts on the focused row. Restart restarts through logind. Factory reset opens Confirm with Cancel focused, B cancels it until Erase has sent its request ([Power requests](navigation.md#system-events)), and Erase requests the factory reset and restarts. The erase needs a move to Factory reset, a press of A, a move to Erase and a second press of A, so repeated presses of A cannot erase anything. Y has no meaning. Once the screen is shown, HOME, the power key's short press and every other action do nothing; the long press powers off (exception (c) of [principle 7](experience.md#principles)). No sound.
 

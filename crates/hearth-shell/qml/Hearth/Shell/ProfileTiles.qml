@@ -1,0 +1,88 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Hearth.Design
+import Hearth.Shell
+
+// The profiles in one row, oldest first, the current one marked. The tiles
+// are sized so that eight fit in `available`; a longer row scrolls by whole
+// tiles, and overflows on each side it can scroll to.
+Item {
+    id: root
+
+    required property ShellController shell
+    required property Metrics metrics
+    // The width the row may take.
+    required property real available
+    // A position in the row; -1 for none.
+    required property int focusIndex
+    // Whether the focused tile is drawn focused.
+    required property bool showsFocus
+    // Whether the row ends with "Add a profile".
+    property bool addTile: false
+    property color surface: Tokens.bgBase
+
+    readonly property int tiles: shell.profiles.length + (addTile ? 1 : 0)
+    readonly property real tileWidth: metrics.profileTileWidth(available)
+    readonly property real step: tileWidth + metrics.profileTileGap
+    readonly property int fit: metrics.profileColumns(available)
+    readonly property bool overflows: tiles > fit
+    property int first: 0
+    property real scroll: first * step
+
+    // Scrolls as little as keeps the focused tile in the row.
+    function followFocus() {
+        if (focusIndex >= 0)
+            first = Math.max(0, Math.min(Math.max(first, focusIndex - fit + 1), focusIndex, tiles - fit));
+    }
+
+    onFocusIndexChanged: followFocus()
+    onFitChanged: followFocus()
+    onTilesChanged: followFocus()
+
+    implicitWidth: Math.min(tiles, fit) * step - metrics.profileTileGap
+    implicitHeight: row.implicitHeight
+
+    Behavior on scroll {
+        enabled: !root.shell.reducedMotion
+
+        SpringAnimation {
+            spring: Tokens.scrollSpring
+            damping: Tokens.scrollDamping
+        }
+    }
+
+    Row {
+        id: row
+
+        x: -root.scroll
+        spacing: root.metrics.profileTileGap
+
+        Repeater {
+            model: root.shell.profiles
+
+            delegate: ProfileTile {
+                required property int index
+                required property var modelData
+
+                width: root.tileWidth
+                metrics: root.metrics
+                name: modelData.name
+                avatar: modelData.avatar
+                marked: index === root.shell.currentProfile
+                focused: root.showsFocus && index === root.focusIndex
+                surface: root.surface
+            }
+        }
+
+        ProfileTile {
+            visible: root.addTile
+            width: root.tileWidth
+            metrics: root.metrics
+            name: qsTr("Add a profile")
+            icon: "plus"
+            focused: root.showsFocus && root.focusIndex === root.tiles - 1
+            surface: root.surface
+        }
+    }
+}

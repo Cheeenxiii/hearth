@@ -144,6 +144,12 @@ QtObject {
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
+        case Shell.ProfileNotAdded:
+            return qsTr("The profile couldn't be added");
+        case Shell.ProfileNotChanged:
+            return qsTr("The profile couldn't be changed");
+        case Shell.ProfileNotRemoved:
+            return qsTr("The profile couldn't be removed");
         default:
             return "";
         }

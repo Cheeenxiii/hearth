@@ -17,6 +17,8 @@ Item {
     // Whether the view has the focus, and its edges answer.
     property bool active: false
 
+    // Whether a button has the focus, of the system row or the profile button,
+    // rather than the recent row.
     readonly property bool inSystemRow: shell.systemFocus !== Shell.NoButton
     readonly property int tiles: shell.recentSlots
     readonly property int focusIndex: shell.recentFocus
