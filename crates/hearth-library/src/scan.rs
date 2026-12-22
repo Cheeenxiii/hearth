@@ -443,14 +443,15 @@ fn examine(
     let alone = games.len() == 1;
     let mut names = None;
     let mut listed = 0;
+    let mut too_many = false;
     for (entry, cover) in games {
         if interrupt.get().is_some() {
             break;
         }
         let files = match entry_files(path, &mut archive, &entry, &mut names) {
             Ok(files) if listed + files.len() > ARCHIVE_FILES_LIMIT => {
-                warn!(path = %path.display(), "too many files in the games of an archive");
-                break;
+                too_many = true;
+                continue;
             }
             Ok(files) => files,
             Err(error) => {
@@ -474,6 +475,9 @@ fn examine(
                 entry,
             },
         });
+    }
+    if too_many {
+        refuse(contents, Reason::NotRecognised);
     }
     read
 }

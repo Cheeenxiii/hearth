@@ -10,6 +10,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 use hearth_games::GameId;
 use rustix::fs::statvfs;
@@ -116,6 +117,7 @@ impl Library {
         mut on_event: impl FnMut(ImportEvent<'_>),
     ) -> ImportReport {
         let _import = lock(&self.import_lock);
+        self.importing.store(true, Ordering::Relaxed);
         let mut catalog = Catalog::new(self.catalog_dir());
         let total = candidates
             .iter()
@@ -190,6 +192,7 @@ impl Library {
                 }
             }
         }
+        self.importing.store(false, Ordering::Relaxed);
         info!(
             end = ?report.end,
             imported = report.imported.len(),

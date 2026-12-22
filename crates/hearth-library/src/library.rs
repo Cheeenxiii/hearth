@@ -21,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -150,6 +151,8 @@ pub struct Library {
     db: Mutex<Connection>,
     /// Held for the whole of an import, so that imports never run concurrently.
     pub(crate) import_lock: Mutex<()>,
+    /// An import runs.
+    pub(crate) importing: AtomicBool,
     /// Held while a game directory moves into or out of `games/` with its row, so that an
     /// import and a removal of the same game never interleave.
     pub(crate) commit_lock: Mutex<()>,
@@ -190,6 +193,7 @@ impl Library {
             catalog: catalog.to_owned(),
             db: Mutex::new(db),
             import_lock: Mutex::new(()),
+            importing: AtomicBool::new(false),
             commit_lock: Mutex::new(()),
             saves_lock: Mutex::new(()),
         };

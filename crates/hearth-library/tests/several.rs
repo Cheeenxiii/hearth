@@ -364,13 +364,16 @@ fn an_archive_of_endless_sheets_is_listed_in_part() -> TestResult {
     let sheet: String = (0..90).map(|n| format!("FILE {n} BINARY\n")).collect();
     let mut entries: Vec<(String, &[u8])> = (0..90).map(|n| (n.to_string(), ONE)).collect();
     entries.extend((0..200).map(|n| (format!("{n}.cue"), sheet.as_bytes())));
+    entries.push(("last.gba".into(), b"good"));
     let entries: Vec<_> = entries
         .iter()
         .map(|(name, bytes)| (name.as_str(), *bytes))
         .collect();
     console.put("a.zip", &zip(&entries)?)?;
-    let names = console.scan()?.games.len();
-    assert_eq!(names, 10_000 / 91);
+    let found = console.scan()?;
+    assert_eq!(found.games.len(), 10_000 / 91 + 1);
+    assert!(found.games.iter().any(|game| game.title() == "last"));
+    assert_eq!(found.refused.len(), 1, "the archive, once");
     Ok(())
 }
 
