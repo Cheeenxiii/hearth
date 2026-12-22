@@ -1590,7 +1590,7 @@ home = "menu"
 button = "A"
 on = "button:Erase"
 when = "not write-in-progress, not request-pending"
-effect = "request the factory reset, a write in progress until logind restarts"
+effect = "request the factory reset, which restarts"
 request = "reset"
 hint = "Erase"
 [[node.action]]

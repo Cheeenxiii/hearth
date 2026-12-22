@@ -484,8 +484,9 @@ SETTINGS = [
          template="T4", fresh="safe-choice"),
     dialog("Factory reset (confirm)", "lifecycle.md#factory-reset",
            *held(request("button:Erase", "Erase", "reset", "not write-in-progress",
-                         "request the factory reset, a write in progress until logind restarts")),
-           event("request-refused", effect="notice The console couldn't be reset; the dialog stays"),
+                         "request the factory reset, which restarts")),
+           event("request-refused",
+                 effect="notice The console couldn't be reset; the dialog stays"),
            accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE), pending=True),
 ]
 

@@ -300,7 +300,7 @@ jobs:
 
       - name: Factory reset during an update
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario factory-reset --label factory-reset --update out/update --timeout 300
+        run: target/debug/xtask vm --twin tv-1080p --scenario factory-reset --label factory-reset --update out/update --payload out/payload --timeout 300
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

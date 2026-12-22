@@ -3345,7 +3345,7 @@ impl Console {
         self.press(Action::Down);
         self.settle();
         assert_eq!(self.press(Action::Accept), []);
-        assert_eq!(*self.screen(), Screen::Settings);
+        assert_eq!(*self.screen(), Screen::SETTINGS);
         assert_eq!(self.place(), (Section::Display, Place::Sections));
     }
 
@@ -3382,7 +3382,7 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
     assert_eq!(console.place(), (Section::System, Place::Rows));
     console.focus_setting(SettingsRow::About);
     console.press(Action::Accept);
-    let about = (Section::System, Place::Page(Page::About));
+    let about = (Section::System, Place::About);
     assert_eq!(console.place(), about);
     assert_eq!(
         console.press(Action::Left),
@@ -3441,7 +3441,7 @@ fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
     console.press(Action::Guide);
     assert!(console.shell.settings_open(), "they show under the menu");
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
-    assert_eq!(*console.screen(), Screen::Settings);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
     assert_eq!(console.place(), place);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::Picture));
 
@@ -3464,7 +3464,7 @@ fn settings_stay_when_the_game_closes_over_them_and_through_sleep() -> TestResul
     assert_eq!(console.place(), (Section::Display, Place::Rows));
     console.input(Input::GoingToSleep);
     console.input(Input::Woke);
-    assert_eq!(*console.screen(), Screen::Settings);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
     assert_eq!(console.place(), (Section::Display, Place::Rows));
     Ok(())
 }
@@ -3482,5 +3482,113 @@ fn the_screen_setting_applies_once_it_rests() -> TestResult {
         console.wait(displays::REST_MS),
         [configure(2, &[PANEL], PANEL)]
     );
+    Ok(())
+}
+
+impl Console {
+    /// Opens the stage of the factory reset from Settings.
+    fn open_factory_reset(&mut self) {
+        self.open_settings();
+        self.press(Action::Down);
+        self.press(Action::Down);
+        self.press(Action::Accept);
+        self.focus_setting(SettingsRow::FactoryReset);
+        assert_eq!(self.press(Action::Accept), []);
+        assert_eq!(
+            self.shell.settings_screen().place(),
+            Place::FactoryReset(ResetButton::Back)
+        );
+    }
+
+    /// Asks to erase everything, in the dialog too.
+    fn erase_everything(&mut self) -> Vec<Effect> {
+        self.press(Action::Down);
+        assert_eq!(self.press(Action::Accept), []);
+        assert_eq!(self.reset_dialog(), Some(Dialog::new(Confirm::Erase)));
+        self.press(Action::Right);
+        self.press(Action::Accept)
+    }
+
+    fn reset_dialog(&self) -> Option<Dialog> {
+        match self.screen() {
+            Screen::Settings { dialog } => *dialog,
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn a_confirmed_factory_reset_holds_the_dialog_until_the_console_restarts() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    assert_eq!(console.erase_everything(), [Effect::RequestReset]);
+    console.wait(10 * REQUEST_TIMEOUT_MS);
+    for action in [Action::Accept, Action::Left, Action::Back, Action::Guide] {
+        assert_eq!(console.press(action), [], "the dialog waits");
+        assert!(console.reset_dialog().is_some());
+    }
+    console.input(Input::ShuttingDown);
+    assert_eq!(*console.screen(), Screen::ShuttingDown);
+    Ok(())
+}
+
+#[test]
+fn both_safe_choices_leave_the_factory_reset() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.press(Action::Accept), [], "Cancel has the focus");
+    assert_eq!(console.reset_dialog(), None);
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.place(), (Section::System, Place::Rows));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::FactoryReset)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_refused_factory_reset_erases_nothing_and_can_be_asked_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.erase_everything();
+    assert_eq!(console.input(Input::ResetRefused), [Effect::MapNotices]);
+    assert_eq!(console.shell.notices()[0].kind, NoticeKind::ResetFailed);
+    assert_eq!(
+        console.reset_dialog().map(|dialog| dialog.confirm),
+        Some(Confirm::Erase)
+    );
+    assert_eq!(console.press(Action::Accept), [Effect::RequestReset]);
+    Ok(())
+}
+
+#[test]
+fn a_factory_reset_refused_while_the_console_slept_is_told() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.erase_everything();
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    assert_eq!(console.reset_dialog(), None);
+    assert_eq!(console.input(Input::ResetRefused), [Effect::MapNotices]);
+    assert_eq!(console.shell.notices()[0].kind, NoticeKind::ResetFailed);
+    Ok(())
+}
+
+#[test]
+fn the_home_menu_keeps_the_factory_reset_dialog_and_sleep_closes_it() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    console.press(Action::Guide);
+    assert_eq!(console.reset_dialog(), Some(Dialog::new(Confirm::Erase)));
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
     Ok(())
 }

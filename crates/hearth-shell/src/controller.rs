@@ -34,8 +34,8 @@ use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
     DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone,
-    Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell,
-    Subject, SystemButton,
+    Mode, Notice, NoticeKind, Place, PowerRequest, ResetButton, Screen, Section, SettingsRow,
+    Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -120,7 +120,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 43] = [
+        let changes: [(bool, Notify); 44] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -239,6 +239,10 @@ impl ShellController {
                 Self::settings_place_changed,
             ),
             (
+                before.reset_focus != after.reset_focus,
+                Self::reset_focus_changed,
+            ),
+            (
                 before.settings_section != after.settings_section,
                 Self::settings_section_changed,
             ),
@@ -289,6 +293,7 @@ impl ShellController {
             Effect::KillGame => Command::Kill,
             Effect::GameShown => Command::Shown,
             Effect::Request(request) => return self.ask_logind(PowerCommand::Request(request)),
+            Effect::RequestReset => return self.ask_logind(PowerCommand::RequestReset),
             Effect::ReadConsole => {
                 self.ask_logind(PowerCommand::ReadSleepAvailable);
                 return self.ask_backlight(BrightnessCommand::Read);
@@ -663,6 +668,10 @@ impl ShellController {
         self.view.settings_place
     }
 
+    pub(crate) fn reset_focus(&self) -> i32 {
+        self.view.reset_focus
+    }
+
     pub(crate) fn settings_section(&self) -> ffi::SettingsSection {
         self.view.settings_section
     }
@@ -796,6 +805,7 @@ struct View {
     system_focus: ffi::SystemButton,
     settings_open: bool,
     settings_place: ffi::SettingsPlace,
+    reset_focus: i32,
     settings_section: ffi::SettingsSection,
     settings_rows: Vec<ffi::SettingsRow>,
     settings_focus: i32,
@@ -844,19 +854,16 @@ impl View {
     fn of(shell: &Shell) -> Self {
         let screen = *shell.screen();
         let (home_dialog, menu_dialog) = match screen {
-            Screen::Home { dialog } => (dialog, None),
+            Screen::Home { dialog } | Screen::Settings { dialog } => (dialog, None),
             Screen::HomeMenu {
-                over: MenuOver::Home { dialog: under },
+                over: MenuOver::Home { dialog: under } | MenuOver::Settings { dialog: under },
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over: MenuOver::Game | MenuOver::Settings | MenuOver::Launching { .. },
+                over: MenuOver::Game | MenuOver::Launching { .. },
                 dialog,
             } => (None, dialog),
-            Screen::Settings
-            | Screen::Launching { .. }
-            | Screen::Playing
-            | Screen::ShuttingDown => (None, None),
+            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => (None, None),
         };
         let home = shell.home();
         let recent = shell.recent();
@@ -869,7 +876,7 @@ impl View {
         Self {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
-                Screen::Settings => ffi::Screen::SettingsScreen,
+                Screen::Settings { .. } => ffi::Screen::SettingsScreen,
                 Screen::Launching { .. } => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
@@ -897,7 +904,7 @@ impl View {
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
                 Some(Confirm::Switch { to }) => index(to),
-                None | Some(Confirm::Close) => -1,
+                None | Some(Confirm::Close | Confirm::Erase) => -1,
             },
             menu_focus: optional_index(
                 shell
@@ -932,6 +939,7 @@ impl View {
             system_focus: system_button(home.system_focus),
             settings_open: shell.settings_open(),
             settings_place: settings_place(settings.place()),
+            reset_focus: reset_focus(settings.place()),
             settings_section: settings_section(settings.section()),
             settings_focus: optional_index(
                 shell
@@ -985,6 +993,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         None => ffi::Dialog::NoDialog,
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
+        Some(Confirm::Erase) => ffi::Dialog::EraseDialog,
     }
 }
 
@@ -1041,7 +1050,16 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
     match place {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
-        Place::Page(Page::About) => ffi::SettingsPlace::AtAbout,
+        Place::About => ffi::SettingsPlace::AtAbout,
+        Place::FactoryReset(_) => ffi::SettingsPlace::AtFactoryReset,
+    }
+}
+
+fn reset_focus(place: Place) -> i32 {
+    match place {
+        Place::FactoryReset(ResetButton::Back) => 0,
+        Place::FactoryReset(ResetButton::Erase) => 1,
+        Place::Sections | Place::Rows | Place::About => -1,
     }
 }
 
@@ -1063,6 +1081,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
+        SettingsRow::FactoryReset => ffi::SettingsRow::FactoryResetRow,
     }
 }
 
@@ -1102,6 +1121,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
         NoticeKind::PowerOffFailed => ffi::NoticeKind::PowerOffFailed,
+        NoticeKind::ResetFailed => ffi::NoticeKind::ResetFailed,
         NoticeKind::NowShowing(DisplayName::ThisScreen) => ffi::NoticeKind::NowOnThisScreen,
         NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
         NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,

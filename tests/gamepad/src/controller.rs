@@ -21,6 +21,7 @@ pub enum Press {
     A,
     Home,
     Down,
+    Right,
 }
 
 impl Press {
@@ -31,6 +32,9 @@ impl Press {
             Self::Home => InputEvent::new(EventType::KEY.0, KeyCode::BTN_MODE.0, value),
             Self::Down => {
                 InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_HAT0Y.0, value)
+            }
+            Self::Right => {
+                InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_HAT0X.0, value)
             }
         }
     }

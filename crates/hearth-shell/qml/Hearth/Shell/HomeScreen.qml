@@ -11,6 +11,9 @@ Rectangle {
     required property ShellController shell
     readonly property bool takesFocus: (shell.screen === Shell.Home || shell.screen === Shell.SettingsScreen) && showsFocus
     readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen
+    // The factory reset's stage takes the place of Settings.
+    readonly property bool stageOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
+    readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog && shell.powerFocus < 0
@@ -74,9 +77,28 @@ Rectangle {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        active: root.takesFocus && root.shell.settingsOpen
+        active: root.takesFocus && root.settingsOpen
         showsFocus: root.showsFocus
-        opacity: root.shell.settingsOpen ? 1 : 0
+        opacity: root.settingsOpen ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    FactoryResetStage {
+        id: stage
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.stageOpen
+        showsFocus: root.showsFocus
+        opacity: root.stageOpen ? 1 : 0
         visible: opacity > 0
 
         Behavior on opacity {
@@ -92,7 +114,7 @@ Rectangle {
         trailingHidden: root.shell.notices.length > 0
 
         UiText {
-            visible: !root.recentOpen
+            visible: !root.recentOpen && !root.stageOpen
             metrics: metrics
             textStyle: UiText.Title
             text: root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library")
@@ -105,6 +127,12 @@ Rectangle {
             textStyle: UiText.Label
             color: Tokens.textTertiary
             text: Strings.gameCount(root.shell.rowCount())
+        }
+
+        ControllerStatus {
+            visible: root.stageOpen && root.shell.players.length > 0
+            metrics: metrics
+            players: root.shell.players
         }
     }
 
@@ -143,7 +171,9 @@ Rectangle {
                 button: HintBar.Back,
                 label: qsTr("Back")
             };
-            if (root.shell.settingsOpen)
+            if (root.stageOpen)
+                return stage.hints;
+            if (root.settingsOpen)
                 return settings.hints;
             if (root.shell.libraryOpen) {
                 const game = root.shell.libraryFocus < root.shell.rowCount() ? root.shell.libraryFocus : -1;
@@ -164,6 +194,14 @@ Rectangle {
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
+    }
+
+    ResetDialog {
+        shell: root.shell
+        metrics: metrics
+        dialog: root.shell.homeDialog
+        focusIndex: root.shell.homeDialogFocus
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
     }
 
     PowerMenu {

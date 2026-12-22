@@ -19,6 +19,12 @@ const SHELL_READY: Event = shell("ready");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
 
+const UPDATE_BEING_WRITTEN: Event = Event {
+    identifier: "hearth-vm-write-update",
+    message: "update being written",
+    fields: &[],
+};
+
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
 /// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
@@ -72,6 +78,8 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Longer than any transition of the shell, so that a picture shows a screen at rest.
 const REST_TIME: Duration = Duration::from_secs(2);
+/// More than a list of the settings holds, so that Down as many times ends on its last item.
+const LIST_END: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Directory shared with the harness, which creates `captured-<name>` there once it has
@@ -155,6 +163,28 @@ impl Driver {
         self.wait(&[GAME_RESUMED, ENGINE_RESUMED, INPUT_TO_GAME])
     }
 
+    /// Starts writing the update on the USB drive to the slot that is not running.
+    pub fn write_update(&mut self) -> Result<()> {
+        user_unit(&["start", "--no-block", "hearth-vm-write-update.service"])?;
+        self.wait(&[UPDATE_BEING_WRITTEN])
+    }
+
+    /// From home: Settings, the last section, its last row, Factory reset, then the button
+    /// that erases, and once more in the dialog.
+    pub fn erase_everything(&mut self) -> Result<()> {
+        self.press_all(&[Press::Down, Press::A])?;
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.controller.press(Press::Right)?;
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::A, Press::Down, Press::A, Press::Right, Press::A])
+    }
+
+    fn press_all(&mut self, presses: &[Press]) -> Result<()> {
+        presses
+            .iter()
+            .try_for_each(|&press| self.controller.press(press))
+    }
+
     /// Has the harness take a picture of the screen, once at rest, under `name`.
     fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
@@ -185,20 +215,21 @@ impl Driver {
 
     /// Kills the shell as a crash would, and waits for its replacement.
     pub fn kill_shell(&mut self) -> Result<()> {
-        let status = Command::new("systemctl")
-            .args([
-                "--user",
-                "--machine=hearth@.host",
-                "kill",
-                "--signal=SIGKILL",
-                "hearth-shell.service",
-            ])
-            .status()
-            .context("running systemctl")?;
-        if !status.success() {
-            bail!("killing the shell failed with {status}");
-        }
+        user_unit(&["kill", "--signal=SIGKILL", "hearth-shell.service"])?;
         println!("shell killed");
         self.wait(&[SHELL_READY])
     }
+}
+
+/// Has the player's service manager do `command`.
+fn user_unit(command: &[&str]) -> Result<()> {
+    let status = Command::new("systemctl")
+        .args(["--user", "--machine=hearth@.host"])
+        .args(command)
+        .status()
+        .context("running systemctl")?;
+    if !status.success() {
+        bail!("systemctl {} failed with {status}", command.join(" "));
+    }
+    Ok(())
 }

@@ -1,0 +1,46 @@
+import QtQuick
+import Hearth.Design
+import Hearth.Shell
+
+// Settings > System > Factory reset: what it erases, before the dialog that
+// confirms it.
+StageTemplate {
+    id: root
+
+    readonly property string erase: qsTr("Erase everything")
+    readonly property var hints: {
+        const back = {
+            button: HintBar.Back,
+            label: qsTr("Back")
+        };
+        // A on Back reads the same as B.
+        return shell.resetFocus !== 1 ? [back] : [back,
+            {
+                button: HintBar.Accept,
+                label: erase
+            }
+        ];
+    }
+    // Whether the focused button is drawn focused.
+    required property bool showsFocus
+
+    title: qsTr("Factory reset")
+    body: {
+        const erased = qsTr("Erases every game, save, setting and controller pairing, then restarts the console as new.");
+        return shell.consoleVersion === "" ? erased : qsTr("%1 The system stays on version %2.").arg(erased).arg(shell.consoleVersion);
+    }
+
+    PillButton {
+        width: root.metrics.buttonStackWidth
+        metrics: root.metrics
+        focused: root.showsFocus && root.shell.resetFocus === 0
+        text: qsTr("Back")
+    }
+
+    PillButton {
+        width: root.metrics.buttonStackWidth
+        metrics: root.metrics
+        focused: root.showsFocus && root.shell.resetFocus === 1
+        text: root.erase
+    }
+}

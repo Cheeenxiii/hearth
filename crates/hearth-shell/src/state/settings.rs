@@ -42,6 +42,7 @@ pub enum SettingsRow {
     Vibration,
     ReducedMotion,
     About,
+    FactoryReset,
 }
 
 /// What the buttons do on a row.
@@ -51,18 +52,12 @@ pub enum RowKind {
     Value,
     /// A switches it.
     Toggle,
-    /// A opens a page.
-    Page(Page),
-}
-
-/// A page opened from a row, in place of the content column.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Page {
-    About,
+    /// A opens a page: the place it leads to.
+    Page(Place),
 }
 
 impl SettingsRow {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::InterfaceSize,
         Self::Picture,
         Self::Surround,
@@ -71,6 +66,7 @@ impl SettingsRow {
         Self::Vibration,
         Self::ReducedMotion,
         Self::About,
+        Self::FactoryReset,
     ];
 
     fn section(self) -> Section {
@@ -81,7 +77,7 @@ impl SettingsRow {
             | Self::FillScreen
             | Self::Screen => Section::Display,
             Self::Vibration => Section::Controllers,
-            Self::ReducedMotion | Self::About => Section::System,
+            Self::ReducedMotion | Self::About | Self::FactoryReset => Section::System,
         }
     }
 
@@ -89,7 +85,8 @@ impl SettingsRow {
         match self {
             Self::InterfaceSize | Self::Picture | Self::Surround | Self::Screen => RowKind::Value,
             Self::FillScreen | Self::Vibration | Self::ReducedMotion => RowKind::Toggle,
-            Self::About => RowKind::Page(Page::About),
+            Self::About => RowKind::Page(Place::About),
+            Self::FactoryReset => RowKind::Page(Place::FactoryReset(ResetButton::Back)),
         }
     }
 }
@@ -117,7 +114,7 @@ impl Preferences {
             SettingsRow::FillScreen => self.picture.fill_screen = !self.picture.fill_screen,
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
-            SettingsRow::Screen | SettingsRow::About => {}
+            SettingsRow::Screen | SettingsRow::About | SettingsRow::FactoryReset => {}
         }
     }
 }
@@ -135,8 +132,23 @@ pub enum Place {
     #[default]
     Sections,
     Rows,
-    /// On a page, over the row that opened it.
-    Page(Page),
+    /// On the page, in place of the content column, which takes no focus.
+    About,
+    /// On the stage, in place of the whole screen, which explains the reset.
+    FactoryReset(ResetButton),
+}
+
+/// The buttons of the factory reset's stage, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResetButton {
+    /// The safe choice, focused when the stage opens.
+    Back,
+    /// Asks to confirm.
+    Erase,
+}
+
+impl ResetButton {
+    pub(super) const ALL: [Self; 2] = [Self::Back, Self::Erase];
 }
 
 /// The Settings screen, from its opening until it is left.
