@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use cxx::UniquePtr;
-use hearth_games::{ButtonMarks, Engines, SystemId};
-use hearth_library::{DriveContents, Game, Interrupt};
+use hearth_games::{ButtonMarks, Engines, ProfileId, SystemId};
+use hearth_library::{DriveContents, Game, Interrupt, Play};
 use hearth_shell::audio;
 use hearth_shell::clock::{self, Date, Time};
 use hearth_shell::controller::{Services, ShellController};
@@ -48,7 +48,7 @@ fn engines() -> Result<Engines, Box<dyn Error>> {
     Ok(Engines::load(dir.path())?)
 }
 
-/// Game `index` of the console: long names, then short ones, the first played.
+/// Game `index` of the console: long names, then short ones.
 fn game(index: usize) -> Result<Game, Box<dyn Error>> {
     let title = match index {
         0 => GAME.to_owned(),
@@ -64,11 +64,17 @@ fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         cover: None,
         size: 734_003_200,
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+    })
+}
+
+/// The history of game `index`: the first two were played.
+fn play(index: usize) -> Play {
+    Play {
         favourite: false,
         play_time: Duration::from_secs(1234 * 3600 + 56 * 60),
         last_played: (index < 2)
             .then(|| SystemTime::UNIX_EPOCH + Duration::from_secs(1_726_000_000 - index as u64)),
-    })
+    }
 }
 
 /// What the scan of a drive with long file names finds: games, one of them on the
@@ -115,12 +121,18 @@ impl Console {
         scale: UiScale,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
-        let games = (0..games).map(game).collect::<Result<_, _>>()?;
+        let games = (0..games).map(game).collect::<Result<Vec<_>, _>>()?;
+        let ids = games.iter().map(|game| game.id);
+        let history = ids.enumerate().map(|(index, id)| (id, play(index)));
+        let history = history.collect();
         let mut settings = Settings::default();
         settings.preferences.ui_scale = scale;
         // Lists are at their place at once.
         settings.preferences.reduced_motion = true;
-        let mut shell = Shell::new(Library::playable(games, &engines()?), settings);
+        let mut shell = Shell::new(
+            Library::playable(ProfileId::generate(), games, history, &engines()?),
+            settings,
+        );
         shell.set_language(language());
         prepare(&mut shell);
         // Nothing carries the effects out.
