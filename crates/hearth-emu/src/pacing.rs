@@ -20,6 +20,9 @@ const SMOOTHING: f64 = 0.05;
 /// Intervals in a row that disagree with the estimate before it is
 /// started over: the output's rate changed.
 const REJECTS_BEFORE_RESEED: u32 = 30;
+/// Largest relative difference between two intervals in a row that are taken
+/// for the display's refresh, to start an estimate from them.
+const AGREEMENT: f64 = 0.25;
 
 #[derive(Debug)]
 pub struct Pacing {
@@ -28,6 +31,8 @@ pub struct Pacing {
     refresh: Option<f64>,
     /// Intervals in a row outside the estimate's plausible range.
     rejected: u32,
+    /// The interval before the latest one.
+    previous: Option<f64>,
     last_callback: Option<Instant>,
     /// Wall-clock origin and frames emitted since, when not locked.
     origin: Option<(Instant, u64)>,
@@ -39,6 +44,7 @@ impl Pacing {
             fps,
             refresh: None,
             rejected: 0,
+            previous: None,
             last_callback: None,
             origin: None,
         }
@@ -52,6 +58,7 @@ impl Pacing {
     /// Forgets timing across a pause.
     pub fn restart(&mut self) {
         self.last_callback = None;
+        self.previous = None;
         self.origin = None;
     }
 
@@ -91,23 +98,27 @@ impl Pacing {
         if interval <= 0.0 {
             return;
         }
+        let previous = self.previous.replace(interval);
         // A gap of several refreshes (the compositor withheld callbacks)
         // says nothing about the rate; many in a row mean it changed.
-        let plausible = self
-            .refresh
-            .is_none_or(|r| (r * 0.5..r * 1.5).contains(&interval));
-        if plausible {
-            self.rejected = 0;
-            self.refresh = Some(
-                self.refresh
-                    .map_or(interval, |r| r + (interval - r) * SMOOTHING),
-            );
-        } else {
-            self.rejected += 1;
-            if self.rejected >= REJECTS_BEFORE_RESEED {
+        if let Some(refresh) = self.refresh {
+            if (refresh * 0.5..refresh * 1.5).contains(&interval) {
                 self.rejected = 0;
-                self.refresh = Some(interval);
+                self.refresh = Some(refresh + (interval - refresh) * SMOOTHING);
+                return;
             }
+            self.rejected += 1;
+            if self.rejected < REJECTS_BEFORE_RESEED {
+                return;
+            }
+        }
+        // One interval alone may be a gap, as the first one is: the
+        // compositor sends no callback until the game is shown.
+        if let Some(previous) = previous
+            && (interval - previous).abs() <= AGREEMENT * previous
+        {
+            self.rejected = 0;
+            self.refresh = Some(f64::midpoint(previous, interval));
         }
     }
 
@@ -141,6 +152,18 @@ mod tests {
     fn a_game_boy_advance_on_a_60_hz_display_shows_one_frame_per_refresh() {
         let (due, pacing) = simulate(59.7275, 60.0, 600);
         assert!(due.iter().skip(30).all(|&d| d == 1), "{due:?}");
+        assert!((pacing.speed() - 60.0 / 59.7275).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_game_shown_long_after_its_first_frame_locks_from_the_third_refresh() {
+        let start = Instant::now();
+        let shown = start + Duration::from_millis(300);
+        let mut pacing = Pacing::new(59.7275);
+        pacing.frames_due(start);
+        for i in 0..3 {
+            pacing.frames_due(shown + refreshes(i, 60.0));
+        }
         assert!((pacing.speed() - 60.0 / 59.7275).abs() < 1e-3);
     }
 
