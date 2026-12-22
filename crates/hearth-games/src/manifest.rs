@@ -18,6 +18,8 @@ pub const ENGINES_DIR: &str = "/usr/share/hearth/engines";
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum SystemId {
     Gba,
+    Gb,
+    Gbc,
     Nes,
     Snes,
     Md,
@@ -27,8 +29,10 @@ pub enum SystemId {
 }
 
 impl SystemId {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Gba,
+        Self::Gb,
+        Self::Gbc,
         Self::Nes,
         Self::Snes,
         Self::Md,
@@ -41,6 +45,8 @@ impl SystemId {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Gba => "gba",
+            Self::Gb => "gb",
+            Self::Gbc => "gbc",
             Self::Nes => "nes",
             Self::Snes => "snes",
             Self::Md => "md",
@@ -506,7 +512,7 @@ exec = [
 
     #[test]
     fn system_ids_round_trip() -> TestResult {
-        let expected = ["gba", "nes", "snes", "md", "ps1", "nds", "3ds"];
+        let expected = ["gba", "gb", "gbc", "nes", "snes", "md", "ps1", "nds", "3ds"];
         assert_eq!(SystemId::ALL.map(SystemId::as_str), expected);
         for system in SystemId::ALL {
             assert_eq!(system.as_str().parse::<SystemId>()?, system);
