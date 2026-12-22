@@ -273,6 +273,7 @@ pub mod ffi {
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
         #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
         #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
+        #[qproperty(bool, launch_cancellable, READ = launch_cancellable, NOTIFY = launch_cancellable_changed)]
         #[qproperty(Dialog, home_dialog, READ = home_dialog, NOTIFY = home_dialog_changed)]
         #[qproperty(i32, home_dialog_focus, READ = home_dialog_focus, NOTIFY = home_dialog_focus_changed)]
         #[qproperty(Dialog, menu_dialog, READ = menu_dialog, NOTIFY = menu_dialog_changed)]
@@ -336,6 +337,8 @@ pub mod ffi {
         fn save_error(self: &ShellController) -> SaveError;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
+        /// Whether B cancels the launch: once its spinner shows.
+        fn launch_cancellable(self: &ShellController) -> bool;
         /// The dialog over home, kept under the HOME menu.
         fn home_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
@@ -448,6 +451,8 @@ pub mod ffi {
         fn save_error_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn spinner_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn launch_cancellable_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn home_dialog_changed(self: Pin<&mut ShellController>);
         #[qsignal]

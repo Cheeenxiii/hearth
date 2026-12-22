@@ -121,7 +121,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 47] = [
+        let changes: [(bool, Notify); 48] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -163,6 +163,10 @@ impl ShellController {
             (
                 before.spinner_game != after.spinner_game,
                 Self::spinner_game_changed,
+            ),
+            (
+                before.launch_cancellable != after.launch_cancellable,
+                Self::launch_cancellable_changed,
             ),
             (
                 before.home_dialog != after.home_dialog,
@@ -574,6 +578,10 @@ impl ShellController {
         self.view.spinner_game
     }
 
+    pub(crate) fn launch_cancellable(&self) -> bool {
+        self.view.launch_cancellable
+    }
+
     pub(crate) fn home_dialog(&self) -> ffi::Dialog {
         self.view.home_dialog
     }
@@ -814,6 +822,7 @@ struct View {
     session_game: i32,
     save_error: ffi::SaveError,
     spinner_game: i32,
+    launch_cancellable: bool,
     home_dialog: ffi::Dialog,
     home_dialog_focus: i32,
     menu_dialog: ffi::Dialog,
@@ -936,6 +945,7 @@ impl View {
             session_game: optional_index(shell.session_game()),
             save_error: save_error(shell.save_error()),
             spinner_game: optional_index(shell.spinner_game()),
+            launch_cancellable: shell.launch_cancellable(),
             home_dialog: dialog_kind(home_dialog),
             home_dialog_focus: dialog_focus(home_dialog),
             menu_dialog: dialog_kind(menu_dialog),

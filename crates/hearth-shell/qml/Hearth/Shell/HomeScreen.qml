@@ -129,7 +129,7 @@ Rectangle {
     }
 
     HintBar {
-        visible: root.takesFocus
+        visible: root.takesFocus || root.shell.launchCancellable
         anchors.right: parent.right
         anchors.rightMargin: metrics.marginX
         metrics: metrics
@@ -143,6 +143,13 @@ Rectangle {
                 button: HintBar.Back,
                 label: qsTr("Back")
             };
+            if (root.shell.launchCancellable)
+                return [
+                    {
+                        button: HintBar.Back,
+                        label: qsTr("Cancel")
+                    }
+                ];
             if (root.shell.settingsOpen)
                 return settings.hints;
             if (root.shell.libraryOpen) {
