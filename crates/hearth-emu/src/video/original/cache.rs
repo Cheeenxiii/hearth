@@ -25,7 +25,7 @@ pub struct Cache {
     directory: Option<PathBuf>,
 }
 
-/// Everything the cost of a level depends on, as text.
+/// Everything the choice of a level depends on, as text.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Key(String);
 
