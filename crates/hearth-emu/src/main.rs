@@ -32,7 +32,7 @@ use crate::app::{App, Exit, Host};
 use crate::audio::Audio;
 use crate::control::{Control, State, Status};
 use crate::input::{Button, Gamepads, Layout};
-use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
+use crate::libretro::{Controller, Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Surround};
 
@@ -88,6 +88,11 @@ struct Cli {
     /// Let the left stick move the D-pad too.
     #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
     stick_moves_dpad: bool,
+
+    /// The libretro device connected for a player, in place of the core's
+    /// default; given again for the same player, the last one wins.
+    #[arg(long = "controller", value_name = "PLAYER=DEVICE")]
+    controllers: Vec<Controller>,
 
     /// The game file.
     content: PathBuf,
@@ -174,6 +179,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         )
     };
     let mut core: Core = library.load(&cli.content, data).status(STATUS_CONTENT)?;
+    core.connect(&cli.controllers);
     let (geometry, timing) = core.av_info();
     tracing::info!(
         width = geometry.width,
