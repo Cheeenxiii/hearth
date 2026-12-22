@@ -36,6 +36,37 @@ impl Edited {
     }
 }
 
+/// A row of the clock, or the button that leaves its step of the first boot.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ClockRow {
+    #[default]
+    TimeZone,
+    Date,
+    Time,
+    /// The hour cycle: left and right change it.
+    TimeFormat,
+    Next,
+}
+
+impl ClockRow {
+    pub const ALL: [Self; 5] = [
+        Self::TimeZone,
+        Self::Date,
+        Self::Time,
+        Self::TimeFormat,
+        Self::Next,
+    ];
+
+    /// What A edits on the row.
+    pub(super) fn edited(self) -> Option<Edited> {
+        match self {
+            Self::Date => Some(Edited::Date),
+            Self::Time => Some(Edited::Time),
+            Self::TimeZone | Self::TimeFormat | Self::Next => None,
+        }
+    }
+}
+
 /// A date or a time being edited, from the clock's when the editor opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Editor {
