@@ -4,7 +4,6 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -82,17 +81,13 @@ fn check(shell: &Path, files: &[PathBuf]) -> Result<()> {
 
 /// Brings `file` up to date with the strings of the sources.
 fn extract(shell: &Path, file: &Path) -> Result<()> {
-    // As the build does, the sources include the headers of `cpp` under the
-    // name of the crate.
-    let headers = tempfile::tempdir()?;
-    symlink(shell.join("cpp"), headers.path().join("hearth-shell"))?;
     let mut lupdate = Command::new(host_tool("lupdate")?);
     lupdate
         .current_dir(shell)
         .args(["-silent", "-no-obsolete", "-locations", "none"])
         .args(["-source-language", "en"])
-        .arg("-I")
-        .arg(headers.path())
+        // The headers are included from the crate's parent directory.
+        .args(["-I", ".."])
         .args(SOURCES);
     if file.file_stem().is_some_and(|name| name == SOURCE_LANGUAGE) {
         lupdate.arg("-pluralonly");
