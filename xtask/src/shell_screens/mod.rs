@@ -13,9 +13,10 @@
 //! (`ARCHITECTURE.md`) and no warning of the QML engine.
 //!
 //! The libraries with games have three profiles, and the other one lets the
-//! shell create its profile. With 3 games, the shell then plays one as
-//! another profile, chosen in "Who's playing?", so that the HOME menu and its
-//! dialogs show over a real game: `hearth-emu` with the test core of
+//! shell create its profile. With 3 games, the language of the system then
+//! changes to French, which the shell follows at once, and the shell plays one
+//! as another profile, chosen in "Who's playing?", so that the HOME menu and
+//! its dialogs show over a real game: `hearth-emu` with the test core of
 //! its level 2 scenarios, in a game unit that `hearth-games` starts on the
 //! systemd user manager of the session bus, as in the image. The manager
 //! must be systemd 257 or later, for `PrivatePIDs=`, allow unprivileged user
@@ -37,6 +38,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
+use hearth_test_localed::FakeLocaled;
 use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
@@ -53,8 +55,10 @@ const DISPLAY: &str = "HDMI-A-1";
 const DISPLAY_SIZE: &str = "1920x1080";
 /// The Wayland socket the compositor creates in `XDG_RUNTIME_DIR`.
 const SOCKET_NAME: &str = "wayland-hearth";
-/// The interface language of the captures; its date is the design's.
-const LOCALE: &str = "en_GB.UTF-8";
+/// The system locales of the captures: English, then French once a game plays,
+/// whose strings are longer.
+const ENGLISH: &str = "en_GB.UTF-8";
+const FRENCH: &str = "fr_FR.UTF-8";
 /// The libraries captured, by their number of games: empty slots only, a
 /// few games then empty slots, and the Library tile.
 const LIBRARIES: [usize; 3] = [0, 3, fixture::TITLES.len()];
@@ -138,6 +142,7 @@ pub fn run(args: &Args) -> Result<()> {
     plumber.add_device()?;
     plumber.add_device()?;
     let udisks = FakeUdisks::start(bus.address())?;
+    let localed = FakeLocaled::start(bus.address())?;
 
     let sizes = if args.sizes.is_empty() {
         &SIZES[..]
@@ -162,6 +167,7 @@ pub fn run(args: &Args) -> Result<()> {
                 out: &out.join(&library),
                 name: &size,
                 bus: &bus,
+                localed: &localed,
                 left_alone: (games, (width, height)) == LEFT_ALONE,
             };
             let mut found = session
@@ -196,6 +202,7 @@ struct Session<'a> {
     out: &'a Path,
     name: &'a str,
     bus: &'a SystemBus,
+    localed: &'a FakeLocaled,
     /// Whether to leave the shell alone until its display turns off.
     left_alone: bool,
 }
@@ -219,6 +226,7 @@ impl Session<'_> {
         engines: &Path,
         games: usize,
     ) -> Result<Vec<String>> {
+        self.localed.set_locale(ENGLISH)?;
         let library_tile = games > ROW_SLOTS;
         let tiles = ROW_SLOTS + usize::from(library_tile);
         let in_row = games.min(ROW_SLOTS);
@@ -276,8 +284,6 @@ impl Session<'_> {
                 .env("NOTIFY_SOCKET", &notify_path)
                 // Qt may log to the journal when its output is not a terminal.
                 .env("QT_FORCE_STDERR_LOGGING", "1")
-                .env("LC_ALL", LOCALE)
-                .env("LANG", LOCALE)
                 .env_remove("JOURNAL_STREAM")
                 .env_remove("WATCHDOG_USEC")
                 .env_remove("WATCHDOG_PID")
@@ -670,6 +676,27 @@ impl Session<'_> {
             for _ in 1..tiles {
                 press(plumber, "ui_left")?;
             }
+            capture(
+                "home-english",
+                STILL,
+                &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+                "home back on its first game",
+            )?;
+            self.localed.set_locale(FRENCH)?;
+            wait_until(
+                || {
+                    Ok(read_log(&shell_log)?.lines().any(|line| {
+                        line.contains("system locale") && line.contains("language=\"fr_FR\"")
+                    }))
+                },
+                "the shell to take the French locale",
+            )?;
+            capture(
+                "home-french",
+                STILL,
+                &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+                "home in French",
+            )?;
             press(plumber, "ui_accept")?;
             capture(
                 "who-plays",

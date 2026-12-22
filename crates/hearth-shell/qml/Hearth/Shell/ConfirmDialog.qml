@@ -17,8 +17,10 @@ DialogTemplate {
     readonly property string confirmation: {
         switch (kind) {
         case Shell.SwitchDialog:
+            //: A button: closes the open game, to play another.
             return qsTr("Close and play");
         case Shell.SwitchProfileDialog:
+            //: A button: closes the open game, for another profile to play.
             return qsTr("Close and switch");
         default:
             return qsTr("Close");
@@ -66,6 +68,7 @@ DialogTemplate {
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
+                //: %1 is the title of the open game.
                 text: qsTr("Close %1?").arg(root.gameName)
             }
 
@@ -76,6 +79,7 @@ DialogTemplate {
                 textStyle: UiText.Label
                 color: Tokens.textSecondary
                 elide: Text.ElideRight
+                //: Why the open game must close: %1 is the title of the other game.
                 text: root.shell.dialogTarget >= 0 ? qsTr("To play %1").arg(root.shell.titleName(root.shell.dialogTarget)) : ""
             }
         }

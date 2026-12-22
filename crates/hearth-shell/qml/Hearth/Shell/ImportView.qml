@@ -22,7 +22,8 @@ Item {
     // What the end of an import lists: nothing after a removal, where only
     // the drive matters.
     readonly property bool listsEnd: step === Shell.ImportDone && (shell.importAlready > 0 || shell.importFailures > 0)
-    readonly property string partlyImported: qsTr("%1 of %2 were imported.").arg(shell.importImported).arg(Strings.gameCount(shell.importGames))
+    //: %L1 is how many of the %Ln games are on the console.
+    readonly property string partlyImported: qsTr("%L1 of %Ln games were imported.", "", shell.importGames).arg(shell.importImported)
 
     readonly property var hints: {
         const back = {
@@ -44,7 +45,7 @@ Item {
             return accept(qsTr("Choose"));
         case Shell.ImportChoose:
             if (shell.importFocus < 0)
-                return accept(shell.importSelected > 0 ? qsTr("Import %1").arg(Strings.gameCount(shell.importSelected)) : qsTr("Import games"));
+                return accept(shell.importSelected > 0 ? qsTr("Import %Ln games", "", shell.importSelected) : qsTr("Import games"));
             return accept(shell.importIncluded[shell.importFocus] ? qsTr("Exclude") : qsTr("Include"));
         case Shell.ImportCopy:
             return accept(qsTr("Stop importing"));
@@ -64,11 +65,11 @@ Item {
         case Shell.ImportSeveralDrives:
             return qsTr("Choose a USB drive");
         case Shell.ImportChoose:
-            return shell.importNew === 0 ? qsTr("No new games") : shell.importNew === 1 ? qsTr("1 new game") : qsTr("%1 new games").arg(shell.importNew);
+            return shell.importNew === 0 ? qsTr("No new games") : qsTr("%Ln new games", "", shell.importNew);
         case Shell.ImportCopy:
             return qsTr("Importing games");
         case Shell.ImportDone:
-            return shell.importImported === 0 ? qsTr("No games imported") : qsTr("%1 imported").arg(Strings.gameCount(shell.importImported));
+            return shell.importImported === 0 ? qsTr("No games imported") : qsTr("%Ln games imported", "", shell.importImported);
         case Shell.ImportDriveRemoved:
             return qsTr("The USB drive was removed");
         case Shell.ImportStorageFull:
@@ -92,8 +93,10 @@ Item {
             return qsTr("Several USB drives are connected.");
         case Shell.ImportChoose:
             {
+                //: %1 is the name of the USB drive.
                 const choose = shell.importDrive !== "" ? qsTr("On the USB drive “%1”. Choose the games to copy to the console.").arg(shell.importDrive) : qsTr("Choose the games to copy from the USB drive to the console.");
                 const known = shell.importFreeBytes >= 0 && shell.importFits;
+                //: %1 is a size, such as "1.3 GB".
                 return known ? choose + "\n" + qsTr("Free space after import: %1").arg(Strings.size(shell.importFreeBytes - shell.importSelectedBytes)) : choose;
             }
         case Shell.ImportCopy:
@@ -120,6 +123,7 @@ Item {
         icon: root.needsDrive ? "download-simple" : ""
         title: root.title()
         body: root.body()
+        //: %1 and %2 are sizes, such as "1.3 GB".
         warning: root.step === Shell.ImportChoose && !root.shell.importFits ? qsTr("Not enough space: %1 needed, %2 free. Turn off some games.").arg(Strings.size(root.shell.importSelectedBytes)).arg(Strings.size(root.shell.importFreeBytes)) : ""
         action: root.needsDrive ? qsTr("How to prepare the drive") : root.ended && !root.listsEnd ? qsTr("Go to home") : ""
         actionFocused: root.showsFocus
@@ -177,7 +181,7 @@ Item {
                     font.features: {
                         "tnum": 1
                     }
-                    text: root.shell.importChecked === 1 ? qsTr("1 file checked") : qsTr("%1 files checked").arg(root.shell.importChecked)
+                    text: qsTr("%Ln files checked", "", root.shell.importChecked)
                 }
             }
         }
@@ -241,7 +245,8 @@ Item {
                     metrics: root.metrics
                     textStyle: UiText.Label
                     color: Tokens.textSecondary
-                    text: qsTr("Game %1 of %2").arg(root.shell.importIndex + 1).arg(root.shell.importGames)
+                    //: Which game is being copied: %L1 is its place among the %L2 games.
+                    text: qsTr("Game %L1 of %L2").arg(root.shell.importIndex + 1).arg(root.shell.importGames)
                 }
 
                 ProgressBar {
@@ -265,7 +270,8 @@ Item {
                         font.features: {
                             "tnum": 1
                         }
-                        text: qsTr("%1 % · %2 of %3").arg(Math.floor(100 * bar.share)).arg(Strings.size(root.shell.importCopiedBytes)).arg(Strings.size(root.shell.importTotalBytes))
+                        //: Progress of the copy: %L1 is a percentage, %2 the size copied and %3 the whole size.
+                        text: qsTr("%L1 % · %2 of %3").arg(Math.floor(100 * bar.share)).arg(Strings.size(root.shell.importCopiedBytes)).arg(Strings.size(root.shell.importTotalBytes))
                     }
 
                     UiText {
@@ -274,6 +280,7 @@ Item {
                         metrics: root.metrics
                         textStyle: UiText.Label
                         color: Tokens.textSecondary
+                        //: Time left; %1 is a length of time, such as "12 min".
                         text: qsTr("About %1").arg(Strings.duration(60 * Math.max(1, Math.round(root.shell.importRemainingSeconds / 60))))
                     }
                 }
@@ -366,6 +373,7 @@ Item {
 
                         width: list.width
                         metrics: root.metrics
+                        //: A file inside another: %1 is its name, %2 the archive's.
                         text: entry !== "" ? qsTr("%1 in %2").arg(entry).arg(file) : file
                         textElide: Text.ElideMiddle
                         value: Strings.importFailure(root.shell.failureReason(index))

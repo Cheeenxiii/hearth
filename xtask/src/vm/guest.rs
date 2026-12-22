@@ -279,6 +279,7 @@ Wants={device_unit}
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/timedatectl --no-ask-password set-timezone Europe/Paris
+ExecStart=/usr/bin/localectl --no-ask-password set-locale LANG=fr_FR.UTF-8
 {wait_for_the_mount}ExecStart={read_only}
 ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl unmount --no-user-interaction --block-device {drive}; do sleep 0.2; done'
 ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options rw 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'

@@ -40,6 +40,7 @@ use hearth_library::Play;
 
 use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
+use crate::language::Language;
 use crate::library::Library;
 use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
 use crate::settings::{Preferences, Settings};
@@ -244,6 +245,8 @@ pub enum Input {
     /// The brightness of the console's panel changed, in percent; none
     /// without a backlight.
     Brightness(Option<u8>),
+    /// The language of the system changed.
+    Language(Language),
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
     /// The compositor reported a change of the displays, or logind one of
@@ -750,6 +753,7 @@ pub struct Shell {
     sleep_available: bool,
     volume: Option<Volume>,
     brightness: Option<u8>,
+    language: Language,
     session: Option<Session>,
     /// Instance ids of the games that have mapped a toplevel.
     mapped: BTreeSet<String>,
@@ -806,6 +810,7 @@ impl Shell {
             sleep_available: false,
             volume: None,
             brightness: None,
+            language: Language::default(),
             session: None,
             mapped: BTreeSet::new(),
             foreground: None,
@@ -1232,6 +1237,14 @@ impl Shell {
         effects
     }
 
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
+    pub fn set_language(&mut self, language: Language) {
+        self.language = language;
+    }
+
     /// Whether the idle timers run: not while a game is in front or starting
     /// or the player waits for a change of profile, nor once the console shuts
     /// down. Asleep, a change that waits leaves the displays off.
@@ -1349,6 +1362,10 @@ impl Shell {
             }
             Input::ShuttingDown => self.shutting_down(),
             Input::ShutdownCancelled => self.shutdown_cancelled(),
+            Input::Language(language) => {
+                self.set_language(language);
+                Vec::new()
+            }
             Input::Volume(volume) => {
                 self.volume = volume;
                 Vec::new()
