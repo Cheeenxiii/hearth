@@ -120,6 +120,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Package fails its integrity check, or file truncated | "Damaged file" |
 | Package made by a newer Hearth | "Needs a newer Hearth" |
 | Not recognised as a game | "Not a recognised game" |
+| Nintendo 3DS game its console's keys still protect | "Encrypted game" |
 | Read error on the drive | "Couldn't be read" |
 | Storage filled during the copy | "Not enough space" |
 

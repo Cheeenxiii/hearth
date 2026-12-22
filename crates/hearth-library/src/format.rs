@@ -11,6 +11,10 @@ const EXTENSIONS: &[(&str, SystemId)] = &[
     ("smc", SystemId::Snes),
     ("md", SystemId::Md),
     ("gen", SystemId::Md),
+    ("3ds", SystemId::N3ds),
+    ("cci", SystemId::N3ds),
+    ("cxi", SystemId::N3ds),
+    ("3dsx", SystemId::N3ds),
 ];
 
 /// Extension of Hearth game packages.

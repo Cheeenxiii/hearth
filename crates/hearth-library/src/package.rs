@@ -16,6 +16,7 @@ use zip::read::{ArchiveOffset, Config};
 use zip::result::ZipError;
 
 use crate::cover::{ArtFormat, COVER_LIMIT, Cover, CoverAt, Images};
+use crate::encryption;
 use crate::format::{self, GameFormat};
 use crate::title;
 
@@ -54,6 +55,9 @@ pub(crate) enum PackageError {
     /// (encrypted, compressed with a method other than deflate, too many entries).
     #[error("not a recognised game")]
     NotRecognised,
+    /// A game that the keys of its console still protect.
+    #[error("encrypted game")]
+    Encrypted,
     /// The drive could not be read.
     #[error("unreadable")]
     Unreadable,
@@ -150,6 +154,7 @@ pub(crate) fn read_package(
     if game.format.system != system {
         return Err(PackageError::NotRecognised);
     }
+    check_encryption(archive, &game)?;
     let cover = match manifest.cover {
         None => None,
         Some(name) => {
@@ -228,6 +233,13 @@ fn entry(archive: &mut Archive, index: usize) -> Result<Entry, PackageError> {
         format,
         size: file.size(),
         name,
+    })
+}
+
+/// Checks that the game at `entry` is not encrypted, as [`encryption::check`] does.
+pub(crate) fn check_encryption(archive: &mut Archive, entry: &Entry) -> Result<(), PackageError> {
+    encryption::check(entry.format, || {
+        archive.by_index(entry.index).map_err(from_zip)
     })
 }
 

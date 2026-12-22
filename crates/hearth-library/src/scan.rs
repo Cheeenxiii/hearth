@@ -4,17 +4,19 @@
 //! known within seconds of the drive being mounted. Titles of raw files are cleaned file
 //! names; a package gives its own. A candidate whose file name and size match the source
 //! of a game installed earlier is marked as already on the console (a heuristic: the copy
-//! decides by game id). Covers are found by name, as [`crate::cover`] describes, and read
+//! decides by game id). A game its console's keys still protect is refused from its
+//! headers, before the player chooses it. Covers are found by name, as [`crate::cover`] describes, and read
 //! only when shown.
 
 use std::collections::HashSet;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use hearth_games::SystemId;
 use tracing::{debug, warn};
 
 use crate::cover::{Cover, CoverAt, Images};
+use crate::encryption;
 use crate::format::{self, GameFormat, PACKAGE_EXTENSION, ZIP_EXTENSION};
 use crate::interrupt::Interrupt;
 use crate::library::{Library, Result};
@@ -149,6 +151,8 @@ pub enum Reason {
     NeedsNewerHearth,
     /// "Not a recognised game".
     NotRecognised,
+    /// "Encrypted game": the keys of its console still protect it.
+    Encrypted,
     /// "Couldn't be read".
     Unreadable,
     /// "Not enough space".
@@ -161,6 +165,7 @@ impl From<PackageError> for Reason {
             PackageError::Damaged => Self::Damaged,
             PackageError::NeedsNewerHearth => Self::NeedsNewerHearth,
             PackageError::NotRecognised => Self::NotRecognised,
+            PackageError::Encrypted => Self::Encrypted,
             PackageError::Unreadable => Self::Unreadable,
         }
     }
@@ -310,7 +315,9 @@ fn examine(
         if !systems.contains(&format.system) {
             return;
         }
-        match fs::metadata(path) {
+        let metadata = encryption::check(format, || File::open(path).map_err(package::from_io))
+            .and_then(|()| fs::metadata(path).map_err(package::from_io));
+        match metadata {
             Ok(metadata) => contents.games.push(Candidate {
                 title: title::clean(format::stem(&name)),
                 size: metadata.len(),
@@ -321,7 +328,7 @@ fn examine(
                 },
                 cover: beside,
             }),
-            Err(_) => refuse(contents, Reason::Unreadable),
+            Err(error) => refuse(contents, error.into()),
         }
         return;
     }
@@ -362,6 +369,16 @@ fn examine(
     let games = package::games(&mut archive, systems);
     let alone = games.len() == 1;
     for (entry, cover) in games {
+        if let Err(error) = package::check_encryption(&mut archive, &entry) {
+            contents.refused.push(NotImported {
+                file: FileName {
+                    entry: Some(format::base_name(&entry.name).to_owned()),
+                    ..FileName::of(path)
+                },
+                reason: error.into(),
+            });
+            continue;
+        }
         contents.games.push(Candidate {
             title: title::clean(format::stem(&entry.name)),
             size: entry.size,
