@@ -4301,6 +4301,7 @@ fn the_time_left_shows_once_the_rate_is_steady() -> ImportResult {
     console.copy(&three_games()?);
     let progress = Report::Progress {
         copied: 100,
+        kept: 0,
         total: 400,
     };
     console.wait(4_000);
@@ -4309,6 +4310,16 @@ fn the_time_left_shows_once_the_rate_is_steady() -> ImportResult {
     console.wait(6_000);
     console.import(progress);
     assert_eq!(console.shell.import_remaining(), Some(30));
+    console.import(Report::Progress {
+        copied: 300,
+        kept: 200,
+        total: 400,
+    });
+    assert_eq!(
+        console.shell.import_remaining(),
+        Some(10),
+        "what was there before does not count in the rate"
+    );
     Ok(())
 }
 

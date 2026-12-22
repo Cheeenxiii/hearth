@@ -94,6 +94,14 @@ pub enum NoticeKind {
 }
 
 impl NoticeKind {
+    /// Whether it tells how an import ended.
+    fn is_import_result(&self) -> bool {
+        matches!(
+            self,
+            Self::ImportFinished { .. } | Self::RemovedDuringImport { .. }
+        )
+    }
+
     pub fn class(&self) -> Class {
         match self {
             Self::NowShowing(_)
@@ -266,9 +274,20 @@ impl Notices {
         self.shown.retain(|notice| notice.expires_ms > seen_ms);
     }
 
-    /// Withdraws the notices shown, as before sleep; those waiting stay.
-    pub fn withdraw(&mut self) {
-        self.shown.clear();
+    /// Withdraws the notices shown, as before sleep; those waiting stay. The
+    /// result of an import waits for the wake: with the lid closed, the
+    /// console sleeps as soon as the import ends.
+    pub fn withdraw(&mut self, now_ms: u64) {
+        let seen_ms = self.seen_ms(now_ms);
+        for Notice { kind, subject, .. } in self.shown.drain(..) {
+            if kind.is_import_result() {
+                self.waiting.push_back(Waiting {
+                    kind,
+                    subject,
+                    since_ms: seen_ms,
+                });
+            }
+        }
     }
 
     /// Shows waiting notices, oldest first, while there is room; none while
@@ -430,7 +449,7 @@ mod tests {
         for game in 0..4 {
             push(&mut notices, NoticeKind::Crashed, Subject::Game(game), 0);
         }
-        notices.withdraw();
+        notices.withdraw(0);
         assert_eq!(notices.next_expiry_ms(), None);
         notices.show_waiting(500);
         assert_eq!(subjects(&notices), [Subject::Game(3)]);
@@ -499,6 +518,35 @@ mod tests {
         notices.show_waiting(10 * INFO_MS);
         assert_eq!(subjects(&notices), [Subject::Displays]);
         assert_eq!(notices.next_expiry_ms(), Some(11 * INFO_MS));
+    }
+
+    #[test]
+    fn the_result_of_an_import_shows_again_after_a_sleep() {
+        let mut notices = Notices::default();
+        let result = NoticeKind::ImportFinished {
+            imported: 8,
+            not_imported: 0,
+        };
+        push(&mut notices, result.clone(), Subject::Import, 0);
+        push(&mut notices, moved(), Subject::Displays, 0);
+        notices.withdraw(100);
+        notices.set_hidden(true, 100);
+        assert!(notices.as_slice().is_empty());
+        notices.set_hidden(false, 10 * INFO_MS);
+        notices.show_waiting(10 * INFO_MS);
+        assert_eq!(subjects(&notices), [Subject::Import]);
+        assert_eq!(notices.as_slice()[0].kind, result);
+    }
+
+    #[test]
+    fn what_an_import_held_back_does_not_show_again_after_a_sleep() {
+        let mut notices = Notices::default();
+        push(&mut notices, NoticeKind::WaitForImport, Subject::Import, 0);
+        notices.withdraw(100);
+        notices.set_hidden(true, 100);
+        notices.set_hidden(false, 10 * INFO_MS);
+        notices.show_waiting(10 * INFO_MS);
+        assert!(notices.as_slice().is_empty());
     }
 
     #[test]

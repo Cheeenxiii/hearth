@@ -61,6 +61,7 @@ fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         system: SystemId::Ps1,
         title,
         content: PathBuf::from(format!("/library/games/{index}/game.chd")),
+        content_dir: None,
         cover: None,
         size: 734_003_200,
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),

@@ -2414,7 +2414,7 @@ impl Shell {
         self.release_all();
         self.sleep = Sleep::Asleep;
         self.idle.sleep();
-        self.notices.withdraw();
+        self.notices.withdraw(self.now_ms);
         effects.extend(self.display_changed(DisplayEvent::GoingToSleep));
         self.release_due = true;
         effects
@@ -2478,7 +2478,7 @@ impl Shell {
         });
         self.release_all();
         self.sleep = Sleep::Awake;
-        self.notices.withdraw();
+        self.notices.withdraw(self.now_ms);
         self.screen = Screen::ShuttingDown;
         let heading = match &self.awaited {
             Some(awaited) => Some(&awaited.foreground),

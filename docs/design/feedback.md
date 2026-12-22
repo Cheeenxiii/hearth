@@ -32,7 +32,7 @@ Durations are timers of the Rust state, counted from the moment the notice is on
 - A fourth notice removes the oldest info notice at once (fade, `durationFast`). If the three visible are warnings or failures, the new notice waits; a waiting info notice is dropped once its own duration has passed.
 - Each notice has a key: its kind and subject (a controller slot, a drive, a game, the battery). A notice whose key is visible replaces the text in place (cross-fade, `durationFast`), restarts the timer, and plays no sound. "Controller 2 disconnected" then "Controller 2 connected" therefore show as one notice.
 - For 5 s after the first home frame and after waking, controller connection notices are not shown: controllers reconnecting then are expected. The controllers at the bottom left of Home show them.
-- On sleep, every notice and the level indicator are withdrawn; deferred notices are kept. After a shell restart nothing is re-shown except the critical battery dialog, whose condition is evaluated again.
+- On sleep, every notice and the level indicator are withdrawn; deferred notices are kept, and the result of an import, when it was still shown, shows again after the wake: with the lid closed, the console sleeps as soon as the import ends. After a shell restart nothing is re-shown except the critical battery dialog, whose condition is evaluated again.
 
 ### Placement
 
