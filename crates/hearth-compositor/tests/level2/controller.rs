@@ -10,7 +10,7 @@ use crate::client::{Action, ButtonLabels, ShellEvent, SystemKey, WindowSpec};
 use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::scenario::{
-    DIM_FADE, GAME_A, capture_centre, connect_game, foreground_game, return_home, show_home,
+    GAME_A, capture_centre, connect_game, foreground_game, return_home, show_home,
     show_overlay, start_shell,
 };
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
@@ -464,7 +464,6 @@ fn an_overlay_is_withdrawn_when_a_connected_shell_destroys_its_object() -> anyho
 
     shell.destroy_shell()?;
     rig.wait_mode(GAME_MODE)?;
-    std::thread::sleep(DIM_FADE);
     capture_centre(&rig.compositor, "HDMI-A-1", opaque(GAME_A), 0)?;
     game.client
         .wait_toplevel(&window, "the game to be activated", |t| t.is_activated())
