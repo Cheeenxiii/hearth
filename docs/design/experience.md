@@ -45,7 +45,7 @@ Interface strings quoted here are the English source text; translations live wit
 | Playing | The game, nothing else | `Playing` |
 | HOME menu | The one menu of the console, opened with HOME or `quick` over any screen | `HomeMenu { entry }`: a T5 Panel over any screen; over a game it pauses the game |
 | Settings | Everything that persists | `Settings { section, entry }` |
-| First boot | Language, controller, date and time, first games | `FirstBoot { step }` (M5) |
+| First boot | Language, controller, date and time, first games | `FirstBoot { step }` (M8) |
 
 Notices (errors, controllers, battery) never take focus; see [Notices](#notices).
 
@@ -100,7 +100,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
    | Game block | The open game's art (`panelArt`), title, then two caption lines (`captionLine` high, `textSecondary`): "Played 12 h 40 min" and "Session 47 min" | A game is open (playing or suspended) |
    | Resume (focused first when a game is open), icon `play` | Back to the game | A game is open |
    | Home, icon `house` | Clears the stack to Home: home's recent row shows, with an open game left suspended and first | The menu is not over Home (`Home Recent`), whichever row is focused and whether a game is open or not; never during a launch, first boot or the installer ([navigation.md](navigation.md#ways-back-and-exceptions)) |
-   | Layout, icon `columns` | A value row: left and right cycle the layouts of [multi-screen.md](multi-screen.md#one-output) (M4) | Both screens of an open two-screen game share one output |
+   | Layout, icon `columns` | A value row: left and right cycle the layouts of [multi-screen.md](multi-screen.md#one-output) (M6) | Both screens of an open two-screen game share one output |
    | Close game, icon `x` | Opens the close dialog of [Close a game](#close-a-game) | A game is open |
    | Volume | Level row, icon `speaker-high` (`speaker-x` when muted), left and right in 5 % steps | Always |
    | Screen | A value row, icon `monitor` in every mode, whose value shows as text: left and right cycle External, This screen, Both, with no repeat while held; the value applies once it has rested for 1 s ([multi-screen.md](multi-screen.md#display-modes)) | `screen-choice`: an external display is connected, the device has a built-in panel and its lid is not closed |
@@ -127,7 +127,7 @@ From the HOME menu (Close game) or the game options panel on the suspended tile:
 
 A on another game while one is suspended opens the confirm dialog: "Close <title>?", "To play <title>", the same warning, Cancel (focused) and "Close and play". Confirming stops the suspended game, then starts the new one as in [Start a game](#start-a-game). One game runs at a time.
 
-### First boot (M5)
+### First boot (M8)
 
 Five steps on a T4 Stage, the first at the first screen after an installation or a factory reset; B goes back one step (nothing on Language, the first) and HOME opens the HOME menu, with no Sleep entry. Specified in [lifecycle.md](lifecycle.md#first-boot).
 
