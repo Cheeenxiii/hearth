@@ -7,9 +7,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Files, and directories with all they hold.
-const SOURCES: [&str; 4] = [
+const SOURCES: [&str; 5] = [
     "shaders",
     "src/video/original",
+    "src/video/pass.rs",
     "src/video/renderer.rs",
     "src/video/rendering.rs",
 ];

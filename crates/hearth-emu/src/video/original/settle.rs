@@ -8,9 +8,9 @@ use std::time::Duration;
 use super::Original;
 use super::Picture;
 use super::cache::{Cache, Key};
-use super::pass::Image;
 use super::timing::{self, Capabilities, Timing};
 use crate::libretro::PixelFormat;
+use crate::video::pass::Image;
 use crate::video::rendering::{self, Inputs, Kind, Level, State};
 
 /// Frames drawn, and timed, of each level that is measured. A level that
