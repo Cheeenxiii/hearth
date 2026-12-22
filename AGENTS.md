@@ -57,8 +57,8 @@ cargo xtask installer             # the installation medium, from the built imag
 
 The image workflow has two stages (ADR 0005):
 
-- A PR waits for the scenarios of what a player does and of the most likely failures, about ten minutes.
-- The others (long play, power cuts, faults, rollback, factory reset) run on main after each merge. A failure opens an issue and stops the image from being published. Whoever merged fixes it or reverts the change before anything else is merged.
+- A PR waits for the scenarios of what a player does and of the most likely failures.
+- The others (long play, power cuts, faults, rollback, factory reset) run on main; changes merged during a run are tested together in the next. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
 - A PR that changes the boot, the partitions, updates or a scenario of the second stage first runs the whole workflow by hand on its branch.
 - A new scenario joins the first stage only if no cheaper test can prove the same.
 

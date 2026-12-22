@@ -34,7 +34,7 @@ The harness acts from outside, by signals and systemd. Product binaries carry no
 Still unproven in the cloud: absolute performance, real GPU drivers, hardware suspend, speakers, Bluetooth. Unverified: hid-steam binding to a uhid device; software OpenGL without `/dev/dri` in an agent container for the headless engine.
 
 ## Amended (2026-12-22)
-Level 3 had grown to 22 scenarios in a row, 38 to 65 minutes on every PR. It becomes a two-stage pipeline, as [continuous integration practice](https://martinfowler.com/articles/continuousIntegration.html) recommends: a first stage of about ten minutes that a merge waits for, and a longer one after it.
+Level 3 had grown to 22 scenarios in a row, 38 to 65 minutes on every PR. It becomes a two-stage pipeline, as [continuous integration practice](https://martinfowler.com/articles/continuousIntegration.html) recommends: a first stage that a merge waits for, with ten minutes as the target, and a longer one after it.
 
 - **Before the merge:** two displays at once, a hung compositor, USB drives and time zone, a shell killed during play, fifty trips between the game and home, installation, update.
 - **After the merge, on main:** ten minutes of play, power cuts during updates, rollback, factory reset, crashes, failed boots, a damaged system, the controller recording, the game unit checks that level 2 also runs.

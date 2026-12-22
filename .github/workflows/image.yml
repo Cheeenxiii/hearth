@@ -73,6 +73,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ env.snapshot }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build image
@@ -337,7 +338,7 @@ jobs:
   publish:
     name: Publish the tested image
     if: ${{ github.event_name != 'pull_request' }}
-    needs: &scenarios [core, round-trips, install-update, faults, update-faults, play]
+    needs: [core, round-trips, install-update, faults, update-faults, play]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -360,7 +361,7 @@ jobs:
   report:
     name: Report the state of main
     if: ${{ !cancelled() && github.event_name == 'push' }}
-    needs: *scenarios
+    needs: [core, round-trips, install-update, faults, update-faults, play, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -373,20 +374,24 @@ jobs:
     steps:
       - name: Find the open issue
         run: |
-          number=$(gh issue list --state open --author 'app/github-actions' --limit 100 --json number,title \
+          number=$(gh api --method GET "repos/$GH_REPO/issues" -f state=open -f creator='github-actions[bot]' \
             --jq 'map(select(.title == env.TITLE)) | first | .number // empty')
           echo "ISSUE=$number" >> "$GITHUB_ENV"
 
       - name: Open an issue, or add to the open one
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'skipped') }}
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'skipped') || contains(needs.*.result, 'cancelled') }}
         run: |
-          body="$RUN fails at $GITHUB_SHA. Fix it or revert the change before merging anything else."
+          body="$RUN fails at $GITHUB_SHA. The cause is a change merged since the last run that passed: fix it or revert it before merging anything else."
           if [ -n "$ISSUE" ]; then
             gh issue comment "$ISSUE" --body "$body"
           else
             gh issue create --title "$TITLE" --body "$body"
           fi
 
+      # A run of an older commit, run again, says nothing of what main is now.
       - name: Close the issue
         if: ${{ env.ISSUE != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') && !contains(needs.*.result, 'cancelled') }}
-        run: gh issue close "$ISSUE" --comment "$RUN passes at $GITHUB_SHA."
+        run: |
+          if [ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA" ]; then
+            gh issue close "$ISSUE" --comment "$RUN passes at $GITHUB_SHA."
+          fi
