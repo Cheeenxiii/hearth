@@ -103,6 +103,20 @@ pub struct Variable {
     pub value: *const c_char,
 }
 
+/// `struct retro_controller_description`.
+#[repr(C)]
+pub struct ControllerDescription {
+    pub desc: *const c_char,
+    pub id: c_uint,
+}
+
+/// `struct retro_controller_info`: the controllers of one port.
+#[repr(C)]
+pub struct ControllerInfo {
+    pub types: *const ControllerDescription,
+    pub num_types: c_uint,
+}
+
 pub type EnvironmentFn = unsafe extern "C" fn(cmd: c_uint, data: *mut c_void) -> bool;
 pub type VideoRefreshFn =
     unsafe extern "C" fn(data: *const c_void, width: c_uint, height: c_uint, pitch: usize);

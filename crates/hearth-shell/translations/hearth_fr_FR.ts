@@ -82,6 +82,81 @@
     </message>
 </context>
 <context>
+    <name>GameDetails</name>
+    <message>
+        <source>Original platform</source>
+        <translation>Console d’origine</translation>
+    </message>
+    <message>
+        <source>Play time</source>
+        <translation>Temps de jeu</translation>
+    </message>
+    <message>
+        <source>Never played</source>
+        <translation>Jamais joué</translation>
+    </message>
+    <message>
+        <source>Last played</source>
+        <translation>Dernière partie</translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;, and %2 a time, such as &quot;20:15&quot;.</extracomment>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <extracomment>Above the day a game was added to the console.</extracomment>
+        <translation>Date d’ajout</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <extracomment>Above the space a game takes on the console.</extracomment>
+        <translation>Taille</translation>
+    </message>
+</context>
+<context>
+    <name>GameOptions</name>
+    <message>
+        <source>Game details</source>
+        <translation>Détails du jeu</translation>
+    </message>
+    <message>
+        <source>Close game</source>
+        <translation>Fermer le jeu</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Reprendre</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Jouer</translation>
+    </message>
+    <message>
+        <source>Never played</source>
+        <translation>Jamais joué</translation>
+    </message>
+    <message>
+        <source>Played %1</source>
+        <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
+        <translation>Temps de jeu&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Last played: %1</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
+        <translation>Dernière partie&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+</context>
+<context>
     <name>GameTile</name>
     <message>
         <source>Paused</source>
@@ -168,6 +243,15 @@
     <message>
         <source>Settings</source>
         <translation>Paramètres</translation>
+    </message>
+    <message>
+        <source>Game details</source>
+        <translation>Détails du jeu</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <extracomment>What a button does: opens the options of the focused game.</extracomment>
+        <translation>Options</translation>
     </message>
 </context>
 <context>
@@ -563,6 +647,57 @@
         <source>%1 stopped unexpectedly, and its latest progress couldn&apos;t be saved</source>
         <extracomment>%1 is the title of a game.</extracomment>
         <translation>%1 s’est arrêté de façon inattendue, et les derniers progrès n’ont pas pu être sauvegardés</translation>
+    </message>
+    <message>
+        <source>%1 KB</source>
+        <extracomment>A size in kilobytes, of 1000 bytes: &quot;384 KB&quot;.</extracomment>
+        <translation>%1&#xa0;ko</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <extracomment>A size in megabytes: &quot;36 MB&quot;.</extracomment>
+        <translation>%1&#xa0;Mo</translation>
+    </message>
+    <message>
+        <source>%1 GB</source>
+        <extracomment>A size in gigabytes: &quot;1.4 GB&quot;.</extracomment>
+        <translation>%1&#xa0;Go</translation>
+    </message>
+    <message>
+        <source>Game Boy Advance</source>
+        <translation>Game Boy Advance</translation>
+    </message>
+    <message>
+        <source>NES</source>
+        <translation>NES</translation>
+    </message>
+    <message>
+        <source>Super NES</source>
+        <translation>Super NES</translation>
+    </message>
+    <message>
+        <source>Mega Drive</source>
+        <translation>Mega Drive</translation>
+    </message>
+    <message>
+        <source>PlayStation</source>
+        <translation>PlayStation</translation>
+    </message>
+    <message>
+        <source>Nintendo DS</source>
+        <translation>Nintendo DS</translation>
+    </message>
+    <message>
+        <source>Nintendo 3DS</source>
+        <translation>Nintendo 3DS</translation>
+    </message>
+    <message>
+        <source>Game Boy</source>
+        <translation>Game Boy</translation>
+    </message>
+    <message>
+        <source>Game Boy Color</source>
+        <translation>Game Boy Color</translation>
     </message>
     <message>
         <source>Matching labels</source>

@@ -7,6 +7,7 @@
 #![allow(unsafe_code)]
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 use std::path::Path;
 use std::ptr;
@@ -14,6 +15,7 @@ use std::ptr;
 use anyhow::{Context as _, bail, ensure};
 use libloading::Library;
 
+use super::controllers::Controller;
 use super::environment::Environment;
 use super::ffi;
 use super::{Frame, Frontend, Geometry, Memory, PixelFormat, RumbleEffect, Timing};
@@ -40,6 +42,7 @@ struct Api {
     set_audio_sample_batch: unsafe extern "C" fn(ffi::AudioSampleBatchFn),
     set_input_poll: unsafe extern "C" fn(ffi::InputPollFn),
     set_input_state: unsafe extern "C" fn(ffi::InputStateFn),
+    set_controller_port_device: unsafe extern "C" fn(c_uint, c_uint),
     run: unsafe extern "C" fn(),
     load_game: unsafe extern "C" fn(*const ffi::GameInfo) -> bool,
     unload_game: unsafe extern "C" fn(),
@@ -201,6 +204,27 @@ impl Core {
         self.library.environment.pixel_format
     }
 
+    /// Connects `controllers`, the last one winning for each player. If the
+    /// core does not declare that one, this is logged and the player keeps the
+    /// core's own.
+    pub fn connect(&mut self, controllers: &[Controller]) {
+        let chosen: BTreeMap<_, _> = controllers.iter().map(|c| (c.port, c)).collect();
+        for &Controller { port, device } in chosen.into_values() {
+            if !self.library.environment.ports.accept(port, device) {
+                tracing::warn!(
+                    player = port + 1,
+                    device,
+                    "the core does not declare this controller for the player"
+                );
+                continue;
+            }
+            let set = self.library.api.set_controller_port_device;
+            // SAFETY: a game is loaded, and the core declares the device for
+            // the port.
+            self.library.call(None, || unsafe { set(port, device) });
+        }
+    }
+
     /// Runs one emulated frame, calling back into `frontend`.
     pub fn run(&mut self, frontend: &mut dyn Frontend) {
         let run = self.library.api.run;
@@ -270,6 +294,7 @@ impl Api {
             set_audio_sample_batch: symbol!("retro_set_audio_sample_batch"),
             set_input_poll: symbol!("retro_set_input_poll"),
             set_input_state: symbol!("retro_set_input_state"),
+            set_controller_port_device: symbol!("retro_set_controller_port_device"),
             run: symbol!("retro_run"),
             load_game: symbol!("retro_load_game"),
             unload_game: symbol!("retro_unload_game"),
