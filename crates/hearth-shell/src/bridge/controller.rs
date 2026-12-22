@@ -583,7 +583,7 @@ pub mod ffi {
         #[qproperty(f64, import_free_bytes, READ = import_free_bytes, NOTIFY = import_changed)]
         #[qproperty(bool, import_fits, READ = import_fits, NOTIFY = import_changed)]
         #[qproperty(i32, import_games, READ = import_games, NOTIFY = import_changed)]
-        #[qproperty(QString, import_title, READ = import_title, NOTIFY = import_changed)]
+        #[qproperty(i32, import_copying, READ = import_copying, NOTIFY = import_changed)]
         #[qproperty(i32, import_index, READ = import_index, NOTIFY = import_changed)]
         #[qproperty(f64, import_copied_bytes, READ = import_copied_bytes, NOTIFY = import_changed)]
         #[qproperty(f64, import_total_bytes, READ = import_total_bytes, NOTIFY = import_changed)]
@@ -776,7 +776,7 @@ pub mod ffi {
         fn import_free_bytes(self: &ShellController) -> f64;
         fn import_fits(self: &ShellController) -> bool;
         fn import_games(self: &ShellController) -> i32;
-        fn import_title(self: &ShellController) -> QString;
+        fn import_copying(self: &ShellController) -> i32;
         fn import_index(self: &ShellController) -> i32;
         fn import_copied_bytes(self: &ShellController) -> f64;
         fn import_total_bytes(self: &ShellController) -> f64;

@@ -12,7 +12,7 @@ Item {
     required property ShellController shell
     // Whether the screen has the focus, and its edges answer.
     property bool active: false
-    // A Phosphor name, over the title of an empty state.
+    // A Phosphor name, over the title of an empty state or of a failure.
     property string icon: ""
     required property string title
     property string body: ""
