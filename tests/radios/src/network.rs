@@ -1,0 +1,210 @@
+//! Wi-Fi from its first use: turned on, joined, left and forgotten.
+
+use std::pin::pin;
+use std::process;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use futures_util::future::{self, Either};
+use hearth_wireless::network::{
+    Command, Event, Failure, Link, Network, NetworkId, Passphrase, Security, Ssid, Wifi, serve,
+};
+
+use crate::service::Service;
+
+/// The networks of `hostapd.conf`, and the password they share.
+const WPA2: &str = "Hearth WPA2";
+const WPA3: &str = "Hearth WPA3";
+const HIDDEN: &str = "Hearth hidden";
+const PASSWORD: &str = "correct horse battery";
+/// A name that no network has.
+const NOWHERE: &str = "Hearth nowhere";
+/// NetworkManager joins a known network within seconds of finding it.
+const LONG_ENOUGH: Duration = Duration::from_secs(20);
+
+pub async fn check() -> Result<()> {
+    let (commands, received) = async_channel::unbounded();
+    let (reports, events) = async_channel::unbounded();
+    let client = serve(received, |event| {
+        let _ = reports.try_send(event);
+    });
+    let checks = join(Service::new(commands, events));
+    match future::select(pin!(checks), pin!(client)).await {
+        Either::Left((result, _)) => result,
+        Either::Right(_) => bail!("the network client stopped"),
+    }
+}
+
+async fn join(service: Service<Command, Event>) -> Result<()> {
+    wait_wifi(&service, "wifi-off-at-first", |wifi| !wifi.enabled).await?;
+    service.send(Command::SetWifi(true)).await?;
+    service.send(Command::Scan(true)).await?;
+    let secured = |name: &str| -> Result<NetworkId> {
+        Ok(NetworkId {
+            ssid: Ssid::new(name)?,
+            security: Security::Passphrase,
+        })
+    };
+    let (wpa2, wpa3) = (secured(WPA2)?, secured(WPA3)?);
+    wait_wifi(&service, "networks-found", |wifi| {
+        [&wpa2, &wpa3]
+            .iter()
+            .all(|id| find(wifi, id).is_some_and(|network| network.signal.is_some()))
+    })
+    .await?;
+
+    for (id, what) in [
+        (&wpa2, "wrong-wpa2-password-refused"),
+        (&wpa3, "wrong-wpa3-password-refused"),
+    ] {
+        service.send(join_with(id, "not the password")?).await?;
+        wait_wifi(&service, what, |wifi| {
+            wifi.failure.as_ref().is_some_and(|failure| {
+                failure.network == *id && failure.reason == Failure::WrongPassphrase
+            })
+        })
+        .await?;
+    }
+    service.send(join_with(&wpa2, PASSWORD)?).await?;
+    wait_wifi(&service, "wpa2-joined", |wifi| connected(wifi, &wpa2)).await?;
+
+    service.send(Command::Disconnect).await?;
+    wait_wifi(&service, "network-left", |wifi| wifi.connection.is_none()).await?;
+    service
+        .stays("network-left-for-good", LONG_ENOUGH, |event| {
+            wifi(event).is_none_or(|wifi| wifi.connection.is_some())
+        })
+        .await?;
+    // NetworkManager also stays off a network left until it restarts, whatever its profile
+    // says: the profile is what keeps the console off it after.
+    if autoconnect(WPA2)? {
+        bail!("the network left would be joined again after a restart");
+    }
+    println!("check=autoconnect-off");
+    service.send(join_known(&wpa2)).await?;
+    wait_wifi(&service, "left-network-joined", |wifi| {
+        connected(wifi, &wpa2)
+    })
+    .await?;
+
+    // The console goes back to the network it was on, with the password it had.
+    for (join, what) in [
+        (join_with(&wpa3, PASSWORD)?, "join-cancelled"),
+        (
+            join_with(&wpa2, "another password")?,
+            "new-password-cancelled",
+        ),
+    ] {
+        service.send(join).await?;
+        service.send(Command::CancelJoin).await?;
+        wait_wifi(&service, "join-under-way", |wifi| {
+            wifi.connection
+                .as_ref()
+                .is_none_or(|connection| connection.link == Link::Connecting)
+        })
+        .await?;
+        wait_wifi(&service, what, |wifi| {
+            connected(wifi, &wpa2)
+                && wifi.failure.is_none()
+                && find(wifi, &wpa3).is_none_or(|network| !network.known)
+        })
+        .await?;
+    }
+
+    service.send(join_with(&wpa3, PASSWORD)?).await?;
+    wait_wifi(&service, "wpa3-joined", |wifi| connected(wifi, &wpa3)).await?;
+
+    service.send(Command::Find(Ssid::new(NOWHERE)?)).await?;
+    found(&service, "unknown-name-not-found", None).await?;
+    let hidden = secured(HIDDEN)?;
+    service.send(Command::Find(hidden.ssid.clone())).await?;
+    found(&service, "hidden-found", Some(&hidden)).await?;
+    service.send(join_with(&hidden, PASSWORD)?).await?;
+    wait_wifi(&service, "hidden-joined", |wifi| connected(wifi, &hidden)).await?;
+
+    for id in [&wpa2, &wpa3, &hidden] {
+        service.send(Command::Forget(id.clone())).await?;
+    }
+    wait_wifi(&service, "networks-forgotten", |wifi| {
+        wifi.connection.is_none() && wifi.networks.iter().all(|network| !network.known)
+    })
+    .await?;
+    service.send(Command::Scan(false)).await?;
+    service.send(Command::SetWifi(false)).await?;
+    wait_wifi(&service, "wifi-off", |wifi| !wifi.enabled).await
+}
+
+fn join_with(network: &NetworkId, password: &str) -> Result<Command> {
+    Ok(Command::Join {
+        network: network.clone(),
+        passphrase: Some(Passphrase::new(password).context("test password")?),
+    })
+}
+
+/// Whether NetworkManager joins a known network by itself, as its own tool tells.
+fn autoconnect(name: &str) -> Result<bool> {
+    let output = process::Command::new("nmcli")
+        .args(["--get-values", "connection.autoconnect"])
+        .args(["connection", "show", "id", name])
+        .output()
+        .context("nmcli")?;
+    match output.stdout.trim_ascii() {
+        b"yes" => Ok(true),
+        b"no" => Ok(false),
+        _ => bail!("nmcli: {}", String::from_utf8_lossy(&output.stderr)),
+    }
+}
+
+/// Waits for the end of a search by name.
+async fn found(
+    service: &Service<Command, Event>,
+    what: &str,
+    expected: Option<&NetworkId>,
+) -> Result<()> {
+    let network = service
+        .wait(what, |event| match event {
+            Event::Found { network, .. } => Some(network.clone()),
+            _ => None,
+        })
+        .await?;
+    if network.as_ref() != expected {
+        bail!("{what}: found {network:?}");
+    }
+    Ok(())
+}
+
+fn join_known(network: &NetworkId) -> Command {
+    Command::Join {
+        network: network.clone(),
+        passphrase: None,
+    }
+}
+
+fn wifi(event: &Event) -> Option<&Wifi> {
+    match event {
+        Event::State(state) => state.as_ref()?.wifi.as_ref(),
+        _ => None,
+    }
+}
+
+fn find<'a>(wifi: &'a Wifi, id: &NetworkId) -> Option<&'a Network> {
+    wifi.networks.iter().find(|network| network.id == *id)
+}
+
+/// Joined and kept: NetworkManager will join it by itself from now on.
+fn connected(wifi: &Wifi, id: &NetworkId) -> bool {
+    find(wifi, id).is_some_and(|network| network.known)
+        && wifi.connection.as_ref().is_some_and(|connection| {
+            connection.network == *id && connection.link == Link::Connected
+        })
+}
+
+async fn wait_wifi(
+    service: &Service<Command, Event>,
+    what: &str,
+    holds: impl Fn(&Wifi) -> bool,
+) -> Result<()> {
+    service
+        .wait(what, |event| wifi(event).is_some_and(&holds).then_some(()))
+        .await
+}
