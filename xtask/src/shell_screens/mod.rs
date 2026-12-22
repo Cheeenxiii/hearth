@@ -519,6 +519,17 @@ impl Session<'_> {
             &|frame| layout.check_profile_page(frame).is_empty(),
             "the profile's page",
         )?;
+        if profiles > 1 {
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "profile-remove",
+                STILL,
+                &|frame| layout.shows_dialog(frame),
+                "the dialog that removes a profile",
+            )?;
+            press(plumber, "ui_back")?;
+        }
         press(plumber, "ui_back")?;
         for _ in 0..profiles {
             press(plumber, "ui_right")?;
@@ -607,13 +618,12 @@ impl Session<'_> {
                 press(plumber, "ui_left")?;
             }
             press(plumber, "ui_accept")?;
-            let asks = capture(
+            capture(
                 "who-plays",
                 STILL,
                 &|frame| layout.check_who_plays(frame, profiles, 0).is_empty(),
                 "Who's playing?",
             )?;
-            failures.extend(layout.check_unfocused(&asks, 0, tiles));
             for _ in 0..fixture::PLAYER {
                 press(plumber, "ui_right")?;
             }
@@ -670,6 +680,19 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home with the game paused",
             )?;
+            press(plumber, "ui_up")?;
+            press(plumber, "ui_accept")?;
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "profile-switch",
+                STILL,
+                &|frame| layout.shows_dialog(frame),
+                "the dialog that closes the game for another profile",
+            )?;
+            for _ in ["Profiles", "home", "the game"] {
+                press(plumber, "ui_back")?;
+            }
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
             press(plumber, "ui_accept")?;

@@ -25,7 +25,9 @@ Item {
     readonly property int focusedRow: Math.floor(shell.avatarFocus / columns)
     readonly property int lastFirst: Math.max(0, rows - shownRows)
     property int first: 0
-    property real scroll: first * step
+    // In rows: while the window has no size yet, a step has none either, and
+    // an animation would not leave that value.
+    property real scroll: first
 
     function followFocus() {
         const target = Math.min(Math.max(first, focusedRow + 2 - shownRows), focusedRow - 1);
@@ -43,6 +45,7 @@ Item {
         SpringAnimation {
             spring: Tokens.scrollSpring
             damping: Tokens.scrollDamping
+            epsilon: 0.001
         }
     }
 
@@ -56,7 +59,7 @@ Item {
 
         Grid {
             x: root.metrics.marginX
-            y: topFade.height - root.scroll
+            y: topFade.height - root.scroll * root.step
             columns: root.columns
             spacing: root.metrics.avatarGap
 
@@ -80,14 +83,14 @@ Item {
             id: topFade
 
             height: root.metrics.space4
-            opacity: Math.min(1, root.scroll / height)
+            opacity: Math.min(1, root.scroll * root.step / height)
         }
 
         Fade {
             anchors.bottom: parent.bottom
             height: root.metrics.hintFade
             rotation: 180
-            opacity: Math.min(1, (root.lastFirst * root.step - root.scroll) / height)
+            opacity: Math.min(1, (root.lastFirst - root.scroll) * root.step / height)
         }
     }
 
@@ -98,7 +101,7 @@ Item {
         metrics: root.metrics
         total: root.rows
         shown: root.shownRows
-        from: root.scroll / root.step
+        from: root.scroll
     }
 
     // From the background, at its top, to what scrolls under it.

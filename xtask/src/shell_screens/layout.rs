@@ -258,6 +258,11 @@ impl Home {
         units * self.unit
     }
 
+    /// The height of a line of text, which is a whole number of pixels.
+    fn line(&self, units: f64) -> f64 {
+        self.px(units).round()
+    }
+
     /// Whole tiles between the margins.
     fn fit(&self) -> usize {
         let room = self.width / self.unit - 2.0 * MARGIN_X + HOME_TILE_GAP;
@@ -799,7 +804,7 @@ impl Home {
         let gap = self.px(PROFILE_TILE_GAP);
         let row = tiles as f64 * (tile + gap) - gap;
         let disc = tile - 2.0 * self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
-        let height = disc + self.px(SPACE3 + 2.0 * LABEL_LINE);
+        let height = disc + self.px(SPACE3) + 2.0 * self.line(LABEL_LINE);
         let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
         let top = (self.px(CONTENT_TOP) + bottom - height) / 2.0;
         let left = (self.width - row) / 2.0;
@@ -816,8 +821,8 @@ impl Home {
         let gap = self.px(PROFILE_TILE_GAP);
         let row = profiles as f64 * (tile + gap) - gap;
         let card = (row - 2.0 * ring + 2.0 * padding).max(self.px(DIALOG_WIDTH));
-        let names = self.px(SPACE3 + 2.0 * LABEL_LINE);
-        let titles = self.px(TITLE_LINE + LABEL_LINE);
+        let names = self.px(SPACE3) + 2.0 * self.line(LABEL_LINE);
+        let titles = self.line(TITLE_LINE) + self.line(LABEL_LINE);
         let height = 2.0 * padding + titles + self.px(SPACE5) + tile - 2.0 * ring + names;
         let (left, top) = ((self.width - card) / 2.0, (self.height - height) / 2.0);
         let mut failures = Vec::new();
@@ -845,11 +850,23 @@ impl Home {
         failures
     }
 
+    /// Whether a confirm dialog shows in the middle of the screen.
+    pub fn shows_dialog(&self, frame: &Frame) -> bool {
+        let half = self.px(DIALOG_WIDTH / 2.0);
+        let middle = self.height / 2.0;
+        [(half - INSET, true), (half + INSET, false)]
+            .into_iter()
+            .flat_map(|(away, inside)| [(-away, inside), (away, inside)])
+            .all(|(away, inside)| {
+                frame.is(self.width / 2.0 + away, middle, BG_ELEVATED) == Some(inside)
+            })
+    }
+
     /// The page of a profile, its first row focused: the row's frame, and the
     /// picture on the right half.
     pub fn check_profile_page(&self, frame: &Frame) -> Vec<String> {
         let mut failures = Vec::new();
-        let row = self.px(CONTENT_TOP + TITLE_LINE + SPACE4);
+        let row = self.px(CONTENT_TOP + SPACE4) + self.line(TITLE_LINE);
         if self.framed(frame, self.px(MARGIN_X), row) != Some(true) {
             failures.push("the first row of the profile's page is not framed".to_owned());
         }

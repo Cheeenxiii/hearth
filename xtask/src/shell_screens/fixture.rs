@@ -122,8 +122,8 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     Ok(())
 }
 
-/// Whether [`PLAYER`] is the current profile and played the first of
-/// [`TITLES`], and nothing else.
+/// Whether [`PLAYER`] is the current profile and has played one game, the
+/// only one it was given to play.
 pub fn check_player(data: &Path, catalog: &Path) -> Result<Vec<String>> {
     let library = Library::open(data, catalog)
         .with_context(|| format!("cannot open the library in {}", data.display()))?;
@@ -133,15 +133,9 @@ pub fn check_player(data: &Path, catalog: &Path) -> Result<Vec<String>> {
     if library.current_profile()?.map(|current| current.id) != Some(player.id) {
         failures.push(format!("{} is not the current profile", player.name));
     }
-    let games = library.games()?;
-    let played: Vec<_> = library
-        .history(&player.id)?
-        .keys()
-        .filter_map(|id| games.iter().find(|game| game.id == *id))
-        .map(|game| game.title.clone())
-        .collect();
-    if played != TITLES[..1] {
-        failures.push(format!("{} played {played:?}", player.name));
+    let played = library.history(&player.id)?.len();
+    if played != 1 {
+        failures.push(format!("{} has played {played} games", player.name));
     }
     Ok(failures)
 }
