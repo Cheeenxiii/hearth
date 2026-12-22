@@ -42,11 +42,11 @@ use crate::logind::PowerCommand;
 use crate::settings::{LayoutChoice, UiScale};
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
-    self, ButtonsRow, Class, ClockRow, Configuration, Confirm, Connection, ControllerEvent,
-    Copying, Dialog, DialogButton, Display, DisplayEvent, DisplayName, Effect, GameButtons,
-    GameOption, GamePage, HomeView, Identity, ImportStep, Input, Light, LightChange, MenuEntry,
-    MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome, Page, Place, PowerRequest, Screen,
-    Section, SettingsRow, SettingsScreen, Shell, Subject, SystemButton,
+    self, ButtonsRow, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
+    DialogButton, Display, DisplayEvent, DisplayName, Edited, Effect, GameButtons, GameOption,
+    GamePage, HomeView, Identity, ImportStep, Input, Light, LightChange, MenuEntry, MenuOver,
+    Milestone, Mode, Notice, NoticeKind, Outcome, Place, PowerRequest, Screen, Section,
+    SettingsRow, SettingsScreen, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -1928,17 +1928,18 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
     match place {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
-        Place::Page(Page::Language) => ffi::SettingsPlace::AtLanguage,
-        Place::Page(Page::DateAndTime) => ffi::SettingsPlace::AtDateAndTime,
-        Place::Page(Page::About) => ffi::SettingsPlace::AtAbout,
+        Place::Language(_) => ffi::SettingsPlace::AtLanguage,
+        Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
+        Place::About => ffi::SettingsPlace::AtAbout,
     }
 }
 
 fn settings_page_focus(settings: &SettingsScreen) -> i32 {
     match settings.place() {
-        Place::Page(Page::Language) => language_index(settings.language()),
-        Place::Page(Page::DateAndTime) => i32::from(settings.clock_row() == ClockRow::Time),
-        Place::Sections | Place::Rows | Place::Page(Page::About) => -1,
+        Place::Language(language) => language_index(language),
+        Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
+        Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
+        Place::Sections | Place::Rows | Place::About => -1,
     }
 }
 

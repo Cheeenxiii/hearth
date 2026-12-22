@@ -56,12 +56,12 @@ use options::GameConditions;
 use settings::Conditions;
 use text_entry::{Arrangement, Reply, Request, TextEntry};
 
-pub use clock::{Edited, Editor, Field, ZoneLists};
+pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
 pub use controllers::{Connection, Controller, ControllerEvent, Controllers};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
-pub use first_boot::{ClockRow, FirstBoot, GamesButton, Step};
+pub use first_boot::{FirstBoot, GamesButton, Step};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
@@ -1555,7 +1555,8 @@ impl Shell {
         let choices_were_covered = !self.choices_in_front();
         let layers = self.layers();
         let mut effects = self.dispatch(input);
-        if choices_were_covered && self.choices_in_front() {
+        // Sleep closes a menu too, but waking shows the focus as it was.
+        if choices_were_covered && self.choices_in_front() && self.sleep != Sleep::Asleep {
             self.return_to_choices();
         }
         // What covers an editor ends it, and a time zone is chosen under a
@@ -2073,7 +2074,7 @@ impl Shell {
                     .settings_row()
                     .filter(|row| row.kind() != RowKind::Value)
                     .map_or(Accepts::Nothing, Accepts::Row),
-                Place::Page(_) => Accepts::Nothing,
+                Place::Language(_) | Place::DateAndTime(_) | Place::About => Accepts::Nothing,
             },
             Screen::Import { dialog: None } => self.import_accepts(),
             Screen::HomeMenu { dialog: None, .. } => match self.menu_entry() {
@@ -2795,36 +2796,37 @@ impl Shell {
                 Vec::new()
             }
             (Place::Rows, _) => self.act_settings_row(action, repeat),
-            (Place::Page(page), _) => self.act_settings_page(page, action, repeat),
             (Place::Sections, Act::Move(direction)) => self.boundary(Some(direction), repeat),
             (Place::Sections, Act::Home) => Vec::new(),
+            (Place::Language(_) | Place::DateAndTime(_) | Place::About, _) => {
+                self.act_settings_page(action, repeat)
+            }
         }
     }
 
     /// A language chosen applies at once, and its page closes.
-    fn act_settings_page(&mut self, page: Page, action: Act, repeat: bool) -> Vec<Effect> {
-        match (action, page) {
+    fn act_settings_page(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match (action, self.settings_screen.place()) {
             (Act::Move(direction), _) => {
-                if self.settings_screen.move_on_page(page, direction) {
+                if self.settings_screen.move_on_page(direction) {
                     Vec::new()
                 } else {
                     self.boundary(Some(direction), repeat)
                 }
             }
-            (Act::Accept, Page::Language) => {
+            (Act::Accept, Place::Language(language)) => {
                 self.settings_screen.place = Place::Rows;
                 self.stop_repeat();
-                let language = self.settings_screen.language();
                 self.chosen_language = Some(language);
                 vec![Effect::SetLanguage(language)]
             }
-            (Act::Accept, Page::DateAndTime) => vec![Effect::ReadClock],
+            (Act::Accept, Place::DateAndTime(_)) => vec![Effect::ReadClock],
             (Act::Back, _) => {
                 self.settings_screen.place = Place::Rows;
                 self.stop_repeat();
                 Vec::new()
             }
-            (Act::Accept, Page::About) | (Act::Home, _) => Vec::new(),
+            (Act::Accept | Act::Home, _) => Vec::new(),
         }
     }
 
@@ -2883,20 +2885,18 @@ impl Shell {
         }
     }
 
-    /// Whether the first boot or Settings shows, with no menu over it, on a
-    /// console awake.
+    /// Whether the first boot or Settings shows, with no menu over it.
     fn choices_in_front(&self) -> bool {
-        matches!(self.screen, Screen::FirstBoot | Screen::Settings)
-            && self.power_menu.is_none()
-            && self.sleep != Sleep::Asleep
+        matches!(self.screen, Screen::FirstBoot | Screen::Settings) && self.power_menu.is_none()
     }
 
-    /// The first boot or Settings shows again once a menu over it closes or
-    /// the console wakes: a list of choices focuses the current one, the rest
-    /// keeps its focus.
+    /// The first boot or Settings shows again once a menu over it closes: a
+    /// list of choices focuses the current one, the rest keeps its focus.
     fn return_to_choices(&mut self) {
         let language = self.language();
-        self.settings_screen.language = language;
+        if let Place::Language(focused) = &mut self.settings_screen.place {
+            *focused = language;
+        }
         if let Some(first_boot) = &mut self.first_boot {
             first_boot.focus_choices(language, self.preferences.ui_scale);
         }
@@ -2917,8 +2917,9 @@ impl Shell {
                     .settings_row()
                     .filter(|&row| row == SettingsRow::TimeZone)
                     .map(|_| ClockRow::TimeZone),
-                Place::Page(Page::DateAndTime) => Some(self.settings_screen.clock_row()),
-                Place::Sections | Place::Page(Page::Language | Page::About) => None,
+                Place::DateAndTime(Edited::Date) => Some(ClockRow::Date),
+                Place::DateAndTime(Edited::Time) => Some(ClockRow::Time),
+                Place::Sections | Place::Language(_) | Place::About => None,
             };
         }
         self.first_boot

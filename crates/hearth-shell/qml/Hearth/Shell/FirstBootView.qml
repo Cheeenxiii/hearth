@@ -109,13 +109,6 @@ Item {
         }
     }
 
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
-
     component Stage: StageTemplate {
         required property int stage
 
@@ -293,14 +286,19 @@ Item {
             CrossFade on opacity {}
         }
 
-        TimeZonePages {
+        Loader {
             x: root.metrics.marginX - root.metrics.rowPadding
             y: root.metrics.contentTop
             width: parent.width - root.metrics.marginX - x
             height: root.metrics.contentBottom - y
-            shell: root.shell
-            metrics: root.metrics
-            showsFocus: root.showsFocus
+            // Only the screen that shows builds the lists.
+            active: root.visible
+
+            sourceComponent: TimeZonePages {
+                shell: root.shell
+                metrics: root.metrics
+                showsFocus: root.showsFocus
+            }
         }
     }
 

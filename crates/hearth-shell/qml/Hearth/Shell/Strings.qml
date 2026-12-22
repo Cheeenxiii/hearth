@@ -42,7 +42,8 @@ QtObject {
             //: A size in gigabytes: "1.4 GB".
             qsTr("%1 GB"),
             //: A size in terabytes: "1.8 TB".
-            qsTr("%1 TB")];
+            qsTr("%1 TB")
+        ];
         let unit = 0;
         let value = Math.max(0.1, bytes / 1000);
         while (value >= 999.5 && unit < units.length - 1) {

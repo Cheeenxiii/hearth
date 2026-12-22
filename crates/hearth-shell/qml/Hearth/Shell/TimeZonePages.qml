@@ -21,12 +21,7 @@ Item {
         opacity: open ? 1 : 0
         visible: opacity > 0
 
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Tokens.durationSlow
-                easing.type: Tokens.easingMove
-            }
-        }
+        CrossFade on opacity {}
     }
 
     Page {

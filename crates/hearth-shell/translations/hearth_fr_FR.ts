@@ -213,7 +213,7 @@
     </message>
     <message>
         <source>Set the clock of the console. You can change it later in Settings.</source>
-        <translation>Réglez l’horloge de la console. Vous pourrez la changer plus tard dans Paramètres.</translation>
+        <translation>Réglez l’horloge de la console. Vous pourrez la régler à nouveau plus tard dans Paramètres.</translation>
     </message>
 </context>
 <context>

@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 
 use hearth_games::{ButtonLayout, Picture, Surround};
 
-use super::{ClockRow, Direction, step_in};
+use super::{Direction, Edited, step_in};
 use crate::language::Language;
 use crate::settings::{Preferences, ScreenOff, SleepAfter, UiScale};
 
 /// The rows of the page of the date and the time.
-const CLOCK_ROWS: [ClockRow; 2] = [ClockRow::Date, ClockRow::Time];
+pub(super) const CLOCK_ROWS: [Edited; 2] = [Edited::Date, Edited::Time];
 
 /// What the rows that do not always show depend on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,8 +198,11 @@ pub enum Place {
     #[default]
     Sections,
     Rows,
-    /// On a page, over the row that opened it.
-    Page(Page),
+    /// On the page of the languages, on one of them.
+    Language(Language),
+    /// On the page of the date and the time, on one of them.
+    DateAndTime(Edited),
+    About,
 }
 
 /// The Settings screen, from its opening until it is left.
@@ -209,10 +212,6 @@ pub struct SettingsScreen {
     pub(super) place: Place,
     /// The row focused last in each section visited.
     focused: BTreeMap<Section, SettingsRow>,
-    /// The focused language of its page.
-    pub(super) language: Language,
-    /// The focused row of the page of the date and the time.
-    clock_row: ClockRow,
 }
 
 impl SettingsScreen {
@@ -224,38 +223,31 @@ impl SettingsScreen {
         self.place
     }
 
-    pub fn language(&self) -> Language {
-        self.language
-    }
-
-    pub fn clock_row(&self) -> ClockRow {
-        self.clock_row
-    }
-
     /// Opens a page, on the `language` in use or its first row.
     pub(super) fn open(&mut self, page: Page, language: Language) {
-        self.place = Place::Page(page);
-        self.language = language;
-        self.clock_row = CLOCK_ROWS[0];
+        self.place = match page {
+            Page::Language => Place::Language(language),
+            Page::DateAndTime => Place::DateAndTime(CLOCK_ROWS[0]),
+            Page::About => Place::About,
+        };
     }
 
     /// Moves in a page; false at an end.
-    pub(super) fn move_on_page(&mut self, page: Page, direction: Direction) -> bool {
+    pub(super) fn move_on_page(&mut self, direction: Direction) -> bool {
         if matches!(direction, Direction::Left | Direction::Right) {
             return false;
         }
-        match page {
-            Page::Language => {
+        let moved = match self.place {
+            Place::Language(language) => {
                 let languages: Vec<_> = Language::all().collect();
-                step_in(&languages, Some(self.language), direction)
-                    .inspect(|&language| self.language = language)
-                    .is_some()
+                step_in(&languages, Some(language), direction).map(Place::Language)
             }
-            Page::DateAndTime => step_in(&CLOCK_ROWS, Some(self.clock_row), direction)
-                .inspect(|&row| self.clock_row = row)
-                .is_some(),
-            Page::About => false,
-        }
+            Place::DateAndTime(row) => {
+                step_in(&CLOCK_ROWS, Some(row), direction).map(Place::DateAndTime)
+            }
+            Place::Sections | Place::Rows | Place::About => None,
+        };
+        moved.inspect(|&place| self.place = place).is_some()
     }
 
     /// The rows of the section shown.

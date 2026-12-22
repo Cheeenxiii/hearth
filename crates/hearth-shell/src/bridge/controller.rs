@@ -399,7 +399,7 @@ pub mod ffi {
         GamesStep,
     }
 
-    /// The rows of the date and time step, and its button.
+    /// The rows of the clock, and the button of its step of the first boot.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum ClockRow {
@@ -779,8 +779,8 @@ pub mod ffi {
         /// The row of `settingsRows` that has the focus, or takes it when the
         /// focus enters the rows; -1 for none.
         fn settings_focus(self: &ShellController) -> i32;
-        /// The focused row of the page that shows, one of `languages` or the
-        /// date then the time; -1 on a page without rows and off the pages.
+        /// The focused row of the page that shows, one of `languages` or a
+        /// `ClockRow`; -1 on a page without rows and off the pages.
         fn settings_page_focus(self: &ShellController) -> i32;
         /// The "Interface size" setting.
         fn interface_size(self: &ShellController) -> InterfaceSize;

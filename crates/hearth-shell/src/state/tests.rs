@@ -3623,7 +3623,7 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
     console.open_section(Section::System);
     console.focus_setting(SettingsRow::About);
     console.press(Action::Accept);
-    let about = (Section::System, Place::Page(Page::About));
+    let about = (Section::System, Place::About);
     assert_eq!(console.place(), about);
     assert_eq!(
         console.press(Action::Left),
@@ -5714,21 +5714,20 @@ fn region_setting(row: SettingsRow) -> Result<Console, InvalidGameId> {
 #[test]
 fn a_language_chosen_in_settings_applies_and_closes_its_page() -> TestResult {
     let mut console = region_setting(SettingsRow::Language)?;
-    let page = (Section::Region, Place::Page(Page::Language));
+    let on = |language| (Section::Region, Place::Language(language));
     console.press(Action::Accept);
-    assert_eq!(console.place(), page);
+    assert_eq!(console.place(), on(Language::default()));
     assert_eq!(
         console.press(Action::Right),
         [Effect::Boundary(Some(Direction::Right))]
     );
     console.press(Action::Down);
-    assert_eq!(console.shell.settings_screen().language(), french());
+    assert_eq!(console.place(), on(french()));
     console.press(Action::Guide);
     console.press(Action::Back);
-    assert_eq!(console.place(), page);
     assert_eq!(
-        console.shell.settings_screen().language(),
-        Language::default(),
+        console.place(),
+        on(Language::default()),
         "the current one has the focus again"
     );
     console.press(Action::Down);
@@ -5741,9 +5740,22 @@ fn a_language_chosen_in_settings_applies_and_closes_its_page() -> TestResult {
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::Language));
 
     console.press(Action::Accept);
-    assert_eq!(console.shell.settings_screen().language(), french());
+    assert_eq!(console.place(), on(french()));
     assert_eq!(console.press(Action::Back), [], "B chooses nothing");
     assert_eq!(console.place(), (Section::Region, Place::Rows));
+    Ok(())
+}
+
+#[test]
+fn waking_keeps_the_focus_in_a_list_of_choices() -> TestResult {
+    let mut console = region_setting(SettingsRow::Language)?;
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    let focused = (Section::Region, Place::Language(french()));
+    assert_eq!(console.place(), focused);
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    assert_eq!(console.place(), focused);
     Ok(())
 }
 
@@ -5778,10 +5790,11 @@ fn a_time_zone_is_chosen_from_settings() -> Result<(), Box<dyn std::error::Error
 fn the_date_and_the_time_are_edited_from_settings() -> TestResult {
     let mut console = region_setting(SettingsRow::DateAndTime)?;
     console.press(Action::Accept);
-    let page = (Section::Region, Place::Page(Page::DateAndTime));
-    assert_eq!(console.place(), page);
+    let on = |edited| (Section::Region, Place::DateAndTime(edited));
+    assert_eq!(console.place(), on(Edited::Date));
     console.press(Action::Down);
-    assert_eq!(console.shell.settings_screen().clock_row(), ClockRow::Time);
+    let time = on(Edited::Time);
+    assert_eq!(console.place(), time);
     assert_eq!(console.press(Action::Accept), [Effect::ReadClock]);
     console.input(NOON);
     console.press(Action::Up);
@@ -5792,20 +5805,20 @@ fn the_date_and_the_time_are_edited_from_settings() -> TestResult {
             minute: 0
         }))]
     );
-    assert_eq!(console.place(), page);
+    assert_eq!(console.place(), time);
 
     console.press(Action::Accept);
     console.input(NOON);
     console.press(Action::Back);
     assert!(console.shell.editor().is_none());
-    assert_eq!(console.place(), page, "B ends the edition alone");
+    assert_eq!(console.place(), time, "B ends the edition alone");
 
     console.press(Action::Accept);
     console.input(NOON);
     console.press(Action::Guide);
     assert!(console.shell.editor().is_none(), "a menu ends the edition");
     console.press(Action::Back);
-    assert_eq!(console.shell.settings_screen().clock_row(), ClockRow::Time);
+    assert_eq!(console.place(), time);
     Ok(())
 }
 

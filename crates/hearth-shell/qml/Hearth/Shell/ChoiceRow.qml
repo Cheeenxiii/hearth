@@ -2,19 +2,30 @@ import QtQuick
 import Hearth.Design
 
 // A row of a list the player chooses from: a label, smaller under it what
-// tells it from its like, and on the right a value and a check, if any.
+// tells it from its like, and on the right a value and a check, if any. A
+// value too long to stand beside its label goes under it, where nothing else is.
 RowFrame {
     id: root
 
     // The player whose dot leads the row; 0 for none.
     property int player: 0
     property alias text: label.text
-    property alias detail: detail.text
-    property alias value: value.text
+    property string detail: ""
+    property string value: ""
     property bool checked: false
     property color checkColor: tint
 
+    readonly property real room: width - contentX - metrics.rowPadding - (checked ? metrics.chevronSize + trailing.spacing : 0)
+    readonly property bool stacked: value !== "" && detail === "" && label.implicitWidth + metrics.space3 + valueSize.advanceWidth > room
+
     leadingWidth: player > 0 ? metrics.iconRow : 0
+
+    TextMetrics {
+        id: valueSize
+
+        font: label.font
+        text: root.value
+    }
 
     PlayerDot {
         visible: root.player > 0
@@ -41,14 +52,13 @@ RowFrame {
         }
 
         UiText {
-            id: detail
-
             visible: text !== ""
             width: parent.width
             metrics: root.metrics
             textStyle: UiText.Caption
             elide: Text.ElideRight
-            color: Tokens.textSecondary
+            color: root.stacked && root.focused ? root.tint : Tokens.textSecondary
+            text: root.stacked ? root.value : root.detail
         }
     }
 
@@ -61,11 +71,11 @@ RowFrame {
         spacing: root.metrics.space2
 
         UiText {
-            id: value
-
+            visible: root.value !== "" && !root.stacked
             anchors.verticalCenter: parent.verticalCenter
             metrics: root.metrics
             color: root.focused ? root.tint : Tokens.textSecondary
+            text: root.value
         }
 
         Icon {

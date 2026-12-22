@@ -355,13 +355,18 @@ Item {
             }
         }
 
-        TimeZonePages {
+        Loader {
             y: root.metrics.contentTop
             width: parent.width
             height: root.contentBottom - y
-            shell: root.shell
-            metrics: root.metrics
-            showsFocus: root.showsFocus
+            // Only the screen that shows builds the lists.
+            active: root.visible
+
+            sourceComponent: TimeZonePages {
+                shell: root.shell
+                metrics: root.metrics
+                showsFocus: root.showsFocus
+            }
         }
 
         ChoicePage {
@@ -406,14 +411,14 @@ Item {
                     width: parent.width
                     shell: root.shell
                     metrics: root.metrics
-                    focused: root.inClock && root.shell.settingsPageFocus === 0 && root.showsFocus
+                    focused: root.inClock && root.shell.settingsPageFocus === Shell.DateRow && root.showsFocus
                 }
 
                 TimeRow {
                     width: parent.width
                     shell: root.shell
                     metrics: root.metrics
-                    focused: root.inClock && root.shell.settingsPageFocus === 1 && root.showsFocus
+                    focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
                 }
             }
         }
@@ -427,13 +432,6 @@ Item {
             visible: opacity > 0
 
             CrossFade on opacity {}
-        }
-    }
-
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
         }
     }
 

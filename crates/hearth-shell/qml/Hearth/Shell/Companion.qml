@@ -23,13 +23,6 @@ Rectangle {
 
     color: Tokens.bgBase
 
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
-
     // The time over what goes with it, moved every minute to spare the
     // panel.
     component ClockBlock: Column {

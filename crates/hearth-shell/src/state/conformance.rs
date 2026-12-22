@@ -38,6 +38,7 @@ use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, STORAGE_RESERVE,
 };
 
+use super::settings::CLOCK_ROWS;
 use super::*;
 use crate::clock::{City, Region, time_zones};
 use crate::drives::{Drive, DriveId};
@@ -936,15 +937,22 @@ impl Element {
         Self::listed("language", language.locale(), current)
     }
 
-    fn clock_row(row: ClockRow) -> Self {
-        let field = |name| Self {
+    fn edited(edited: Edited) -> Self {
+        let name = match edited {
+            Edited::Date => "Date",
+            Edited::Time => "Time",
+        };
+        Self {
             class: Some("field"),
             ..Self::named("row", name)
-        };
+        }
+    }
+
+    fn clock_row(row: ClockRow) -> Self {
         match row {
             ClockRow::TimeZone => Self::named("row", "Time zone"),
-            ClockRow::Date => field("Date"),
-            ClockRow::Time => field("Time"),
+            ClockRow::Date => Self::edited(Edited::Date),
+            ClockRow::Time => Self::edited(Edited::Time),
             ClockRow::TimeFormat => Self::named("row", "Time format"),
             ClockRow::Next => Self::named("button", "Next"),
         }
@@ -1195,24 +1203,22 @@ fn settings_view(shell: &Shell) -> View {
     }
     let screen = shell.settings_screen();
     let focus = match screen.place() {
-        Place::Page(Page::Language) => {
+        Place::Language(focused) => {
             let row = |language| Element::language(shell, language);
             return View {
                 node: LANGUAGE,
                 elements: Language::all().map(row).collect(),
-                focus: Some(row(screen.language())),
+                focus: Some(row(focused)),
             };
         }
-        Place::Page(Page::DateAndTime) => {
+        Place::DateAndTime(focused) => {
             return View {
                 node: DATE_AND_TIME,
-                elements: [ClockRow::Date, ClockRow::Time]
-                    .map(Element::clock_row)
-                    .into(),
-                focus: Some(Element::clock_row(screen.clock_row())),
+                elements: CLOCK_ROWS.map(Element::edited).into(),
+                focus: Some(Element::edited(focused)),
             };
         }
-        Place::Page(Page::About) => {
+        Place::About => {
             return View {
                 node: ABOUT,
                 elements: Vec::new(),
@@ -2611,13 +2617,7 @@ impl State {
         // multiply the states, and lead nowhere else.
         let settings_focus = self.shell.settings_open().then(|| {
             let row = self.shell.settings_row();
-            let page = (settings_screen.language(), settings_screen.clock_row());
-            (
-                settings_screen.section(),
-                settings_screen.place(),
-                row,
-                page,
-            )
+            (settings_screen.section(), settings_screen.place(), row)
         });
         settings_focus.hash(&mut hasher);
         let choices = (
@@ -2626,7 +2626,7 @@ impl State {
             (time_zone, chosen_zone),
         );
         // They tell which element of a list is the current one.
-        let choosing = settings_screen.place() == Place::Page(Page::Language)
+        let choosing = matches!(settings_screen.place(), Place::Language(_))
             || first_boot.is_some()
             || zone_lists.is_some();
         choosing.then_some(choices).hash(&mut hasher);
@@ -3516,8 +3516,8 @@ fn step(
             check_fresh(&node.fresh, &after)
         }
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
-        // Nothing changes underneath Idle.
-        Entered::Return if before.node == IDLE => check_return(
+        // Nothing changes underneath Idle or a sleep.
+        Entered::Return if before.node == IDLE || symbol == Symbol::Wake => check_return(
             "stable-id",
             &node.fresh,
             &after,
