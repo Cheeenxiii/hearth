@@ -1,7 +1,4 @@
-From 133a8966b8c2879998f422eee673d03a00ea1cb2 Mon Sep 17 00:00:00 2001
-From: Hearth contributors <noreply@anthropic.com>
-Date: Tue, 22 Dec 2026 08:25:07 +0000
-Subject: [PATCH] fix(evdev): report digital triggers as triggers
+fix(evdev): report digital triggers as triggers
 
 Controllers with digital triggers, such as the Switch Pro Controller, only
 have BTN_TL2 and BTN_TR2. The Xbox gamepad targets only have the ABS_Z and
@@ -9,9 +6,6 @@ ABS_RZ axes and never declare those buttons, so the kernel dropped the
 presses and the triggers did nothing in games. Report the button as the
 trigger it stands for, fully pressed or released, when the device has
 neither that axis nor another one that its capability map names for it.
----
- src/input/source/evdev/gamepad.rs | 144 +++++++++++++++++++++++++++++-
- 1 file changed, 141 insertions(+), 3 deletions(-)
 
 diff --git a/src/input/source/evdev/gamepad.rs b/src/input/source/evdev/gamepad.rs
 index ecb8c79..b3252fb 100644
@@ -221,6 +215,3 @@ index ecb8c79..b3252fb 100644
 +        assert!(translate_digital_trigger(&triggers, &event).is_none());
 +    }
 +}
--- 
-2.43.0
-

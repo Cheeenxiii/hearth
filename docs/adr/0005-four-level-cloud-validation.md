@@ -40,7 +40,7 @@ Level 3 had grown to 22 scenarios in a row, 38 to 65 minutes on every PR. It bec
 GitHub's merge queue would run the second stage on the exact result of the merge, but a repository owned by a user cannot have one. Draft PRs, which GitHub does not merge, and a required check do the same but for changes merged in between, which the run on main covers.
 
 - **On every push:** levels 1 and 2 without the shell captures.
-- **Before the merge,** once a PR is no longer a draft, on its last commit: the shell captures, two displays at once, a hung compositor, USB drives and time zone, a shell killed during play, fifty trips between the game and home, installation, update.
+- **Before the merge,** once a PR is no longer a draft, on its last commit: the shell captures, two displays at once, a hung compositor, USB drives and time zone, a shell killed during play, InputPlumber killed during play, fifty trips between the game and home, installation, update.
 - **After the merge, on main:** ten minutes of play, power cuts during updates, rollback, factory reset, crashes, failed boots, a damaged system, the controller recording, the game unit checks that level 2 also runs.
 - **Dropped:** the plain boots of the Steam Deck and of the 1080p TV, which other scenarios on the same twins decide as their first step, and that of a 720p TV, which only differed by a smaller 16:9 mode.
 

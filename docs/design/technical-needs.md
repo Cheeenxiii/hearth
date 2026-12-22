@@ -114,11 +114,11 @@ WirePlumber keeps one level per output device, and PipeWire's default sink chang
 
 ### Battery thresholds
 
-UPower's `WarningLevel` thresholds are set in `/etc/UPower/UPower.conf`: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: in the image; unverified, since the VM twins have no battery.
+UPower's `WarningLevel` thresholds are set in `/usr/lib/hearth/UPower.conf`, which a drop-in of its service names: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: in the image; unverified, since the VM twins have no battery.
 
 ### USB mounting
 
-udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: in the image: `/etc/udisks2/mount_options.conf` makes read-only the default and the only choice, and udisks2's own policy lets the session mount without a prompt; the level 3 services scenario mounts a USB drive from the session and checks that a writable mount is refused.
+udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the session user without a prompt, and reports `Drive.Removable` ([feedback.md](feedback.md#usb-drives)). State: in the image: `/usr/lib/hearth/mount_options.conf`, which `/etc/udisks2` links to, makes read-only the default and the only choice, and udisks2's own policy lets the session mount without a prompt; the level 3 services scenario mounts a USB drive from the session and checks that a writable mount is refused.
 
 ### Time and time zone
 
