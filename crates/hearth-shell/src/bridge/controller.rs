@@ -45,7 +45,7 @@ pub mod ffi {
     // signature; it only constructs the object.
     #[namespace = "hearth"]
     unsafe extern "C++" {
-        include!("hearth-shell/cpp/controller_factory.h");
+        include!("hearth-shell/controller_factory.h");
         #[rust_name = "new_shell_controller"]
         fn newShellController(setup: ShellSetup) -> UniquePtr<ShellController>;
     }
