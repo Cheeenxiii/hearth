@@ -257,27 +257,42 @@ ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 }
 
 /// User unit of the services scenario: does, as the shell will, what the player's session
-/// may do without a prompt, and checks that a USB drive cannot be mounted writable. It
-/// waits for udisks2 to know the drive, which it learns after udev. systemd would expand
-/// `$`, so the shell's own are written `$$`.
+/// may do without a prompt, and checks that a USB drive cannot be mounted writable. The
+/// shell mounts the drive as soon as it sees it: the unit checks that mount, then ends it,
+/// once the shell no longer reads the drive, to ask for its own. systemd would expand `$`,
+/// so the shell's own are written `$$`.
 fn services_unit() -> String {
     let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
+    let read_only = format!(
+        "/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec"
+    );
+    let wait_for_the_mount = wait_for_the_mount();
     format!(
         "\
 [Unit]
 Description=Use system services as the player's session (VM services scenario)
-After=hearth-compositor.service {device_unit}
-Requisite=hearth-compositor.service
+After=hearth-shell.service {device_unit}
+Requisite=hearth-shell.service
 Wants={device_unit}
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/timedatectl --no-ask-password set-timezone Europe/Paris
-ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
+{wait_for_the_mount}ExecStart={read_only}
+ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl unmount --no-user-interaction --block-device {drive}; do sleep 0.2; done'
 ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options rw 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'
 ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
-ExecStart=/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec
+ExecStart={read_only}
+"
+    )
+}
+
+/// Command of a user unit that waits until the shell mounted the USB drive.
+fn wait_for_the_mount() -> String {
+    format!(
+        "\
+ExecStart=/usr/bin/timeout 30 sh -c 'until findmnt --source LABEL={USB_DRIVE_LABEL} >/dev/null; do sleep 0.2; done'
 "
     )
 }
@@ -328,15 +343,13 @@ ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/sla
 const ON_TRIAL: &str =
     "/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
 
-/// Commands of a user unit that mount the USB drive and offer its update to the system, as
-/// the shell will.
-fn mount_update() -> String {
-    let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
+/// Commands of a user unit that offer to the system the update on the USB drive, which the
+/// shell mounted, as the shell will.
+fn offer_update() -> String {
+    let wait_for_the_mount = wait_for_the_mount();
     format!(
         "\
-ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
-ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
-ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
+{wait_for_the_mount}ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
 "
     )
 }
@@ -350,7 +363,7 @@ fn update_unit(scenario: Scenario) -> String {
         _ => ("", UPDATE_APPLIED),
     };
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
-    let mount_update = mount_update();
+    let offer_update = offer_update();
     format!(
         "\
 [Unit]
@@ -362,7 +375,7 @@ ConditionPathExists=!{done}
 
 [Service]
 Type=oneshot
-{mount_update}ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
+{offer_update}ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
 ExecStart=/usr/bin/updatectl --no-ask-password update
 ExecStart=/usr/bin/touch {UPDATE_APPLIED}
 ExecStart=/usr/bin/systemctl --no-ask-password reboot
@@ -377,7 +390,7 @@ const UPDATE_APPLIED: &str = "/var/lib/hearth/.vm-update-applied";
 /// factory reset, as the shell will, once the update writes to the free slot, then restarts.
 fn reset_unit() -> String {
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
-    let mount_update = mount_update();
+    let offer_update = offer_update();
     format!(
         "\
 [Unit]
@@ -390,7 +403,7 @@ ConditionPathExists=!/run/systemd/factory-reset-complete
 [Service]
 Type=oneshot
 TimeoutStartSec=90
-{mount_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; systemctl --no-ask-password start systemd-factory-reset-request.service'
+{offer_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; systemctl --no-ask-password start systemd-factory-reset-request.service'
 ExecStart=/usr/bin/systemctl --no-ask-password reboot
 "
     )
