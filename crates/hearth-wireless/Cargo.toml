@@ -17,6 +17,7 @@ tracing.workspace = true
 zbus = "6"
 
 [dev-dependencies]
+hearth-test-bluez = { path = "../hearth-test-bluez" }
 hearth-test-inputplumber = { path = "../hearth-test-inputplumber" }
 tempfile.workspace = true
 tracing-subscriber.workspace = true

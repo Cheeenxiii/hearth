@@ -379,7 +379,12 @@ HOME = [
            actions=[event("input", "pop",
                           effect="show the screen that was there; the press is swallowed and reaches no button. The "
                                  "power key is not such an input: its global event acts"),
-                    event("gamepad-found", "pop", effect="the no-controller state shows again and pairs it"),
+                    event("gamepad-found", "No-controller state", effect="the screen comes back, and the gamepad is paired"),
+                    event("no-controller",
+                          effect="nothing: controllers that turn themselves off light no screen; a gamepad in pairing "
+                                 "mode, or the power key where it asks for no sleep, shows the no-controller state"),
+                    event("power-key-short", "No-controller state",
+                          when="no-controller, not sleep-available, not write-in-progress"),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]

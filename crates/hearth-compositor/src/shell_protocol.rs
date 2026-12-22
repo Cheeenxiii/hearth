@@ -94,6 +94,9 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
         }
         shell.button_labels(protocol_labels(state.hearth.button_labels));
         state.hearth.bind_controllers(&shell);
+        for keyboard in state.hearth.keyboards.connected() {
+            shell.keyboard(keyboard.id, keyboard.syspath.clone());
+        }
         for (output, level) in state.hearth.unsettled_levels() {
             send_output_level_to(&shell, output, level);
         }

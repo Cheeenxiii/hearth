@@ -108,9 +108,20 @@ pub fn lookup(paths: &[String]) -> Facts {
     let chains: Vec<Vec<udev::Device>> = paths
         .iter()
         .filter_map(|path| udev_device(path))
-        .map(|device| std::iter::successors(Some(device), udev::Device::parent).collect())
+        .map(chain)
         .collect();
     describe(&chains)
+}
+
+/// The sysfs path of the device the driver of the input device `device` is
+/// bound to.
+pub fn driver_of(device: udev::Device) -> String {
+    driver_device(&chain(device))
+}
+
+/// A device, then its parents.
+fn chain(device: udev::Device) -> Vec<udev::Device> {
+    std::iter::successors(Some(device), udev::Device::parent).collect()
 }
 
 /// The facts read from the chains of the source devices, each a device
@@ -208,10 +219,10 @@ fn connection<N: Node>(chain: &[N]) -> ConnectionType {
 
 /// The udev device of the node at `path`, found by its subsystem and name
 /// rather than by the node itself, which InputPlumber may have moved.
-fn udev_device(path: &str) -> Option<udev::Device> {
+pub fn udev_device(path: &str) -> Option<udev::Device> {
     let (subsystem, sysname) = subsystem_sysname(path)?;
     udev::Device::from_subsystem_sysname(subsystem.to_owned(), sysname.to_owned())
-        .inspect_err(|error| tracing::debug!(path, %error, "no udev device for a controller node"))
+        .inspect_err(|error| tracing::debug!(path, %error, "no udev device for an input node"))
         .ok()
 }
 

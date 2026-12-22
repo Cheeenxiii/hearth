@@ -1,20 +1,18 @@
 //! The client against a fake BlueZ on a private bus.
 
-mod fake;
-
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
 use async_io::block_on;
+use hearth_test_bluez::{ADAPTER, FakeBluez, OTHER_ADAPTER, Script, path};
 use hearth_test_inputplumber::SystemBus;
 use tempfile::TempDir;
 use zbus::connection::Builder;
 
 use super::*;
 use crate::test_log::Log;
-use fake::{ADAPTER, FakeBluez, OTHER_ADAPTER, Script, path};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Long enough for what must not happen to happen.
@@ -192,7 +190,7 @@ fn a_search_reports_the_devices_of_use_in_order_until_it_stops() -> TestResult {
     assert_eq!(kinds, [Kind::Gamepad, Kind::Audio, Kind::Keyboard]);
     console.send(Command::StopSearch)?;
     console.wait_found(&[])?;
-    bluez.wait_for_call("StopDiscovery", "")
+    Ok(bluez.wait_for_call("StopDiscovery", "")?)
 }
 
 #[test]
@@ -438,7 +436,7 @@ fn the_adapter_is_pairable_only_for_a_search_or_a_pairing() -> TestResult {
     assert_eq!(bluez.count("Pairable", "false"), 1);
     bluez.type_code(PAD);
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
-    bluez.wait_pairable(None)
+    Ok(bluez.wait_pairable(None)?)
 }
 
 #[test]
@@ -552,7 +550,7 @@ fn an_adapter_that_does_not_work_makes_way_for_another() -> TestResult {
     console.wait_for(&Event::SearchFailed(Failure::Unavailable))?;
     bluez.add_adapter(OTHER_ADAPTER, true)?;
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
-    bluez.wait_pairable(Some(OTHER_ADAPTER))
+    Ok(bluez.wait_pairable(Some(OTHER_ADAPTER))?)
 }
 
 #[test]

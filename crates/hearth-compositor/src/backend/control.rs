@@ -14,6 +14,8 @@
 //! touch NAME motion ID X Y
 //! touch NAME up ID
 //! touch NAME cancel
+//! keyboard ID SYSPATH
+//! no-keyboard ID
 //! ```
 //!
 //! The reply is `ok` or `error MESSAGE`. A display connected without make,
@@ -31,6 +33,9 @@
 //! one finger, among those of every touch screen, from its `down` to its `up`.
 //! `cancel` takes back every touch of the touch screen, whose fingers are then
 //! up. Each `touch` command is one frame of the touch screen.
+//!
+//! `keyboard` connects a keyboard whose driver is bound to the device at
+//! SYSPATH, and `no-keyboard` disconnects it.
 
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -60,6 +65,8 @@ pub enum Command {
     AttachTouchScreen(String),
     DetachTouchScreen(String),
     Touch { output: String, action: TouchAction },
+    AttachKeyboard { id: String, syspath: String },
+    DetachKeyboard(String),
 }
 
 /// What happens on a touch screen. A finger is named by its id; its point is
@@ -95,6 +102,11 @@ impl Command {
                 output: name.to_owned(),
                 action: parse_touch(action, &mut words)?,
             },
+            (Some("keyboard"), Some(id), Some(syspath)) => Command::AttachKeyboard {
+                id: id.to_owned(),
+                syspath: syspath.to_owned(),
+            },
+            (Some("no-keyboard"), Some(id), None) => Command::DetachKeyboard(id.to_owned()),
             _ => anyhow::bail!("unknown command `{line}`"),
         };
         anyhow::ensure!(words.next().is_none(), "unexpected arguments in `{line}`");
@@ -274,6 +286,14 @@ fn execute(state: &mut State, line: &str) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Touch { output, action } => touch(state, &output, action),
+        Command::AttachKeyboard { id, syspath } => {
+            state.keyboard_added(&id, syspath);
+            Ok(())
+        }
+        Command::DetachKeyboard(id) => {
+            state.keyboard_removed(&id);
+            Ok(())
+        }
     }
 }
 
@@ -344,6 +364,17 @@ mod tests {
             Command::parse("no-touchscreen eDP-1")?,
             Command::DetachTouchScreen("eDP-1".into())
         );
+        assert_eq!(
+            Command::parse("keyboard kbd /sys/devices/kbd")?,
+            Command::AttachKeyboard {
+                id: "kbd".into(),
+                syspath: "/sys/devices/kbd".into()
+            }
+        );
+        assert_eq!(
+            Command::parse("no-keyboard kbd")?,
+            Command::DetachKeyboard("kbd".into())
+        );
         for (line, action) in [
             (
                 "touch eDP-1 down 0 0.25 1",
@@ -388,6 +419,8 @@ mod tests {
             "touch eDP-1 up",
             "touch eDP-1 up 0 0.5 0.5",
             "touch eDP-1 cancel 0",
+            "keyboard kbd",
+            "no-keyboard",
         ] {
             assert!(Command::parse(line).is_err(), "{line}");
         }

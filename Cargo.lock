@@ -1313,6 +1313,7 @@ dependencies = [
  "hearth-test-pipewire",
  "hearth-test-timedated",
  "hearth-test-udisks",
+ "hearth-wireless",
  "libc",
  "pipewire",
  "pkg-config",
@@ -1326,6 +1327,17 @@ dependencies = [
  "tracing",
  "tracing-journald",
  "tracing-subscriber",
+ "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-test-bluez"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "async-io",
+ "serde",
  "zbus 6.8.0",
 ]
 
@@ -1412,6 +1424,7 @@ dependencies = [
  "async-channel",
  "async-io",
  "futures-util",
+ "hearth-test-bluez",
  "hearth-test-inputplumber",
  "serde",
  "tempfile",
@@ -3452,6 +3465,7 @@ dependencies = [
  "goblin",
  "hearth-games",
  "hearth-library",
+ "hearth-test-bluez",
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-save",

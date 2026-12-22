@@ -46,12 +46,13 @@
       Global singleton. On bind, the compositor sends display for every
       connected display with the events of its object, output_configuration,
       primary_output, button_labels, controller for every controller with the
-      events of its object, then controllers_done, output_level for every
-      output whose level is not settled at 1, retained_frame for every output
-      that holds one, game_mapped for every mapped game, then foreground, so
-      that a shell restarted while a game runs recovers the current state. An
-      output the shell binds after the hearth_shell_v1 object is told its
-      primary_output, output_level and retained_frame when it binds it.
+      events of its object, then controllers_done, keyboard for every
+      keyboard, output_level for every output whose level is not settled at
+      1, retained_frame for every output that holds one, game_mapped for
+      every mapped game, then foreground, so that a shell restarted while a
+      game runs recovers the current state. An output the shell binds after
+      the hearth_shell_v1 object is told its primary_output, output_level and
+      retained_frame when it binds it.
 
       A client that decides which displays are enabled sends
       take_output_policy right after binding. While none has, the compositor
@@ -360,6 +361,26 @@
         once, after the last controller, also when there is none. It
         answers every set_player_order, also one that changed nothing.
       </description>
+    </event>
+
+    <event name="keyboard">
+      <description summary="a keyboard is connected">
+        Sent on bind for every keyboard, in connection order, and whenever
+        one connects. A keyboard is a device that has the keys to type with,
+        as udev finds; one that a program creates, as InputPlumber does, is
+        left out. A controller may bring one of its own, under the same
+        device. The device is the one the keyboard's kernel driver is bound
+        to, as in hearth_controller_v1.device. id is unique among the
+        keyboards the compositor has reported since it started and is never
+        reused.
+      </description>
+      <arg name="id" type="uint"/>
+      <arg name="syspath" type="string"/>
+    </event>
+
+    <event name="keyboard_removed">
+      <description summary="a keyboard is gone"/>
+      <arg name="id" type="uint"/>
     </event>
 
     <request name="set_player_order">

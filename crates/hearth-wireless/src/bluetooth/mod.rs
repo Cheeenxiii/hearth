@@ -38,9 +38,10 @@ const RECONNECT_AFTER: Duration = Duration::from_secs(1);
 /// Signals waiting to be read. A search in a busy place sends them in bursts.
 const SIGNAL_QUEUE: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
 
-/// A device, for as long as BlueZ knows it: the same on every adapter, and across a pairing.
+/// A device, for as long as BlueZ knows it, by the name BlueZ gives it: the same on every
+/// adapter, and across a pairing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct DeviceId(String);
+pub struct DeviceId(pub String);
 
 /// What a device is to the console. Other devices are not reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +90,7 @@ impl fmt::Debug for Code {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Command {
     /// Turns the adapter on and reports the devices found until [`Command::StopSearch`].
     StartSearch,

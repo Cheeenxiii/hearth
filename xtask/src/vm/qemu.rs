@@ -109,6 +109,8 @@ pub struct Config<'a> {
     pub usb_drive: Option<&'a Path>,
     /// Socket of an emulated Bluetooth adapter, plugged into the second serial port.
     pub bluetooth: Option<&'a Path>,
+    /// Whether the machine has a keyboard, on its PS/2 port.
+    pub keyboard: bool,
     pub dmi: Option<&'a Dmi>,
     pub guest_cid: u32,
     pub outputs: &'a [Output],
@@ -126,9 +128,14 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         (None, Accel::Kvm) => "host",
         (None, Accel::Tcg) => "max",
     };
+    let machine = if config.keyboard {
+        "q35"
+    } else {
+        "q35,i8042=off"
+    };
     let mut args: Vec<String> = [
         "-machine",
-        "q35",
+        machine,
         "-accel",
         config.accel.name(),
         "-cpu",
@@ -354,6 +361,7 @@ mod tests {
             payload: Some(Path::new("/out/payload")),
             usb_drive: None,
             bluetooth: None,
+            keyboard: true,
             dmi: Some(&dmi),
             guest_cid: 1234,
             outputs: &outputs,
@@ -445,6 +453,7 @@ mod tests {
             payload: None,
             usb_drive: None,
             bluetooth: None,
+            keyboard: true,
             dmi: None,
             guest_cid: 3,
             outputs: &[parse("Virtual-1=1280x800")],

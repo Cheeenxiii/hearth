@@ -2,8 +2,9 @@
 //! headless backend, captured at the output sizes the design targets, with
 //! geometric checks of home on the captures.
 //!
-//! A console starts for the first time, and goes through its first boot. Then,
-//! for each library (no game, 3 games, and more than the recent row holds)
+//! A console that has no controller asks for one, until two are connected.
+//! One starts for the first time, and goes through its first boot. Then, for
+//! each library (no game, 3 games, and more than the recent row holds)
 //! and each size, a fresh compositor drives one virtual output, beside which
 //! a display is connected for a while, and a fresh shell runs on it, against
 //! the library imported by `hearth-library` and two controllers of a fake
@@ -25,6 +26,7 @@ mod engine;
 mod first_boot;
 mod fixture;
 pub(crate) mod layout;
+mod no_controller;
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
@@ -140,9 +142,6 @@ pub fn run(args: &Args) -> Result<()> {
     let engine = Engine::install(&root, &bin, games_dir.path())?;
 
     let bus = SystemBus::start(work.path())?;
-    let mut plumber = FakeInputPlumber::start(&bus)?;
-    plumber.add_device()?;
-    plumber.add_device()?;
     let udisks = FakeUdisks::start(bus.address())?;
     let localed = FakeLocaled::start(bus.address())?;
     let timedated = FakeTimedated::start(bus.address())?;
@@ -187,6 +186,16 @@ pub fn run(args: &Args) -> Result<()> {
         Ok(())
     };
 
+    at_each_size(
+        "no-controller",
+        PLAYED_LIBRARY,
+        &|session, data, catalog| {
+            no_controller::capture_all(session, data, catalog, engine.manifests())
+        },
+    )?;
+    let mut plumber = FakeInputPlumber::start(&bus)?;
+    plumber.add_device()?;
+    plumber.add_device()?;
     at_each_size("first-boot", 0, &|session, data, catalog| {
         first_boot::capture_all(
             session,

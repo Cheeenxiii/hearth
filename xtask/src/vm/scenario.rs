@@ -103,6 +103,9 @@ const SHELL_IDENTIFIER: &str = "hearth-shell";
 /// The shell's `MESSAGE` when it reads the system locale, with the interface's language
 /// in `LANGUAGE`.
 const SYSTEM_LOCALE: &str = "system locale";
+/// The shell's `MESSAGE` when nothing drives it, then when something does again.
+const NO_CONTROLLER: &str = "no controller";
+const CONTROLLER_FOUND: &str = "controller or keyboard found";
 /// The language the services scenario chooses.
 const CHOSEN_LANGUAGE: &str = "fr_FR";
 const ENGINE_IDENTIFIER: &str = "hearth-emu";
@@ -209,9 +212,9 @@ pub enum Scenario {
     /// the language, which the shell follows, and mounts a USB drive without a prompt,
     /// read-only, after a writable mount is refused.
     Services,
-    /// The compositor boots as in `boot`, and over simulated radios the player's session
-    /// pairs a Bluetooth gamepad, which InputPlumber hands to the compositor, then joins and
-    /// forgets Wi-Fi networks.
+    /// The compositor boots as in `boot` on a machine without a keyboard. The shell misses a
+    /// controller, pairs a Bluetooth gamepad over a simulated radio and is driven by it at its
+    /// first press; over another one, the player's session joins and forgets Wi-Fi networks.
     Wireless,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
@@ -362,6 +365,8 @@ pub struct Observations {
     pub services: Option<bool>,
     /// The same for the wireless scenario's unit.
     pub wireless: Option<bool>,
+    /// Whether the shell last reported that nothing drives it, once it did.
+    pub controller_missing: Option<bool>,
     /// The language the shell last took from the system locale.
     pub language: Option<String>,
     /// The shell changed to the language the services scenario chose.
@@ -682,6 +687,8 @@ impl Observations {
             let before = self.language.replace(language.to_owned());
             self.language_followed |=
                 language == CHOSEN_LANGUAGE && before.is_some_and(|before| before != language);
+        } else if let Some(missing) = controller_missing(entry) {
+            self.controller_missing = Some(missing);
         } else if let Some(finished) = unit_end(INSTALL_UNIT, entry) {
             self.install.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
@@ -808,8 +815,8 @@ fn boot_and_unit(
 ///   compositor cannot set a controller's intercept mode.
 /// - Services passes once Boot passes, its unit finished and the shell took the language it
 ///   chose; it fails if the unit failed.
-/// - Wireless passes as Boot does, once its unit finished and the compositor also saw the
-///   gamepad connected.
+/// - Wireless passes as Boot does, once its unit finished and the shell, which missed a
+///   controller, is driven by one.
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
@@ -895,7 +902,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         }
         Scenario::Wireless => {
             match boot_and_unit(machine, observations, WIRELESS_UNIT, observations.wireless) {
-                Verdict::Passed if observations.controllers_connected <= machine.controllers => {
+                Verdict::Passed if observations.controller_missing != Some(false) => {
                     Verdict::Pending
                 }
                 verdict => verdict,
@@ -1435,13 +1442,29 @@ fn unit_end(unit: &str, entry: &Entry) -> Option<bool> {
 
 /// The language an entry reports that the shell took from the system locale.
 fn shell_language(entry: &Entry) -> Option<&str> {
-    if entry.text("_SYSTEMD_USER_UNIT")? != SHELL_UNIT
-        || entry.text("SYSLOG_IDENTIFIER")? != SHELL_IDENTIFIER
-        || entry.text("MESSAGE")? != SYSTEM_LOCALE
-    {
+    if shell_message(entry)? != SYSTEM_LOCALE {
         return None;
     }
     entry.text("LANGUAGE")
+}
+
+/// Whether an entry reports that nothing drives the shell, or that something does again.
+fn controller_missing(entry: &Entry) -> Option<bool> {
+    match shell_message(entry)? {
+        NO_CONTROLLER => Some(true),
+        CONTROLLER_FOUND => Some(false),
+        _ => None,
+    }
+}
+
+/// The message of an entry logged by the shell.
+fn shell_message(entry: &Entry) -> Option<&str> {
+    if entry.text("_SYSTEMD_USER_UNIT")? != SHELL_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != SHELL_IDENTIFIER
+    {
+        return None;
+    }
+    entry.text("MESSAGE")
 }
 
 /// The message of an entry logged by the game unit checks.
@@ -2309,7 +2332,7 @@ mod tests {
     }
 
     #[test]
-    fn wireless_also_needs_the_gamepad_in_the_compositor() {
+    fn wireless_also_needs_the_shell_to_find_its_first_controller() {
         let wireless = |entries: &[Entry]| {
             evaluate(Scenario::Wireless, machine(&outputs()), &observe(entries))
         };
@@ -2324,7 +2347,17 @@ mod tests {
         let mut entries = session();
         entries.push(unit(UNIT_STARTED_MESSAGE_ID, "done"));
         assert_eq!(wireless(&entries), Verdict::Pending);
+        let shell = |message: &str| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", SHELL_UNIT),
+                ("SYSLOG_IDENTIFIER", SHELL_IDENTIFIER),
+                ("MESSAGE", message),
+            ])
+        };
+        entries.push(shell(NO_CONTROLLER));
         entries.push(compositor(P1, CONTROLLER_CONNECTED));
+        assert_eq!(wireless(&entries), Verdict::Pending);
+        entries.push(shell(CONTROLLER_FOUND));
         assert_eq!(wireless(&entries), Verdict::Passed);
 
         let mut entries = session();

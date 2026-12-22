@@ -57,6 +57,7 @@ use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlob
 
 use crate::backend::{Backend, RenderOutcome};
 use crate::displays::{Description, DisplayDriver};
+use crate::input::keyboards::driver_of_keyboard;
 use crate::input::{self, ShellInput, SystemKey, UiAction};
 use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
@@ -795,8 +796,16 @@ fn input_event(state: &mut State, event: InputEvent<LibinputInputBackend>) {
             if device.has_capability(DeviceCapability::Touch) {
                 state.touch_screen_added(device.sysname(), device.output_name());
             }
+            if device.has_capability(DeviceCapability::Keyboard)
+                && let Some(syspath) = driver_of_keyboard(device.sysname())
+            {
+                state.keyboard_added(device.sysname(), syspath);
+            }
         }
-        InputEvent::DeviceRemoved { device } => state.touch_screen_removed(device.sysname()),
+        InputEvent::DeviceRemoved { device } => {
+            state.touch_screen_removed(device.sysname());
+            state.keyboard_removed(device.sysname());
+        }
         InputEvent::Keyboard { event } => keyboard_key(state, &event),
         InputEvent::TouchDown { event } => {
             let device = Event::device(&event);

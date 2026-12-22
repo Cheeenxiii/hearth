@@ -82,6 +82,13 @@ pub enum ShellEvent {
         event: ControllerEvent,
     },
     ControllersDone,
+    Keyboard {
+        id: u32,
+        syspath: String,
+    },
+    KeyboardRemoved {
+        id: u32,
+    },
 }
 
 /// What a controller object has been told.
@@ -1753,6 +1760,10 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
                 }
             }
             hearth_shell_v1::Event::ControllersDone => ShellEvent::ControllersDone,
+            hearth_shell_v1::Event::Keyboard { id, syspath } => {
+                ShellEvent::Keyboard { id, syspath }
+            }
+            hearth_shell_v1::Event::KeyboardRemoved { id } => ShellEvent::KeyboardRemoved { id },
             _ => return,
         };
         state.shell_events.push(event);

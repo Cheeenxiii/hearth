@@ -423,13 +423,12 @@ const LATE_NETWORK_DROPIN: &str = "\
 ExecStartPre=+/usr/bin/sh -c 'until [ -S /run/user/1000/wayland-hearth ]; do sleep 0.2; done'
 ";
 
-/// User unit of the wireless scenario: pairs the gamepad and joins the networks as the
-/// shell does.
+/// User unit of the wireless scenario: joins the networks as the shell will.
 fn wireless_unit() -> String {
     format!(
         "\
 [Unit]
-Description=Use the radios as the player's session (VM wireless scenario)
+Description=Join Wi-Fi networks as the player's session (VM wireless scenario)
 After=hearth-compositor.service
 Requisite=hearth-compositor.service
 

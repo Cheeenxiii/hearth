@@ -27,6 +27,7 @@ mod home;
 mod idle;
 mod import;
 mod levels;
+mod no_controller;
 mod notices;
 mod options;
 mod settings;
@@ -39,6 +40,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use hearth_games::{ButtonMarks, Exit, SaveError, SeenButtons};
+use hearth_wireless::bluetooth;
 
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
 use crate::drives::{Drive, DriveId};
@@ -49,6 +51,7 @@ use crate::settings::{HourCycle, Preferences, Settings};
 use displays::{DisplayEffect, Displays};
 use idle::Idle;
 use import::ImportAccept;
+use no_controller::NoController;
 use settings::Conditions;
 use text_entry::{Arrangement, Reply, Request, TextEntry};
 
@@ -62,6 +65,7 @@ pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::Volume;
+pub use no_controller::{CONNECT_MS, FAILED_MS, GRACE_MS, KeyboardEvent, PRESS_MS, Prompt};
 pub use notices::{
     Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
     Subject,
@@ -178,6 +182,8 @@ pub enum Input {
     /// the launch spinner, the waits for a game that ends, notice expiry and
     /// the idle timers.
     Tick,
+    /// Home has shown its first frame.
+    FirstFrame,
     /// The number of columns the view gives the library grid.
     LibraryColumns(usize),
     /// `hearth_shell_v1.foreground`; `None` is home.
@@ -271,6 +277,10 @@ pub enum Input {
     },
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
+    /// It reported a change of the keyboards.
+    Keyboard(KeyboardEvent),
+    /// BlueZ reported a change of the Bluetooth devices, or of a pairing.
+    Bluetooth(bluetooth::Event),
     /// The compositor reported a change of the displays, or logind one of
     /// the lid.
     Display(DisplayEvent),
@@ -380,6 +390,11 @@ pub enum Effect {
     StopImport,
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
+    Bluetooth(bluetooth::Command),
+    /// Maps the no-controller layer, an `overlay` toplevel over the HOME
+    /// menu.
+    MapNoController,
+    UnmapNoController,
     /// Maps the HOME menu, an `overlay` toplevel.
     MapMenu,
     /// The HOME menu leaves once its panel has slid out.
@@ -821,6 +836,10 @@ fn step_in<T: Copy + PartialEq>(list: &[T], focused: Option<T>, direction: Direc
     list.get(next).copied()
 }
 
+fn bluetooth_effects(commands: Vec<bluetooth::Command>) -> Vec<Effect> {
+    commands.into_iter().map(Effect::Bluetooth).collect()
+}
+
 /// What a game sees for each button of the controllers with some marks.
 pub type GameButtons = [(ButtonMarks, SeenButtons); ButtonMarks::ALL.len()];
 
@@ -886,6 +905,7 @@ pub struct Shell {
     notices: Notices,
     saves: Saves,
     controllers: Controllers,
+    no_controller: NoController,
     displays: Displays,
     held: Option<Held>,
     /// The first A before this time is swallowed.
@@ -938,6 +958,7 @@ impl Shell {
             notices: Notices::default(),
             saves: Saves::default(),
             controllers: Controllers::default(),
+            no_controller: NoController::default(),
             displays: Displays::new(settings.displays),
             held: None,
             accept_from_ms: None,
@@ -990,6 +1011,7 @@ impl Shell {
     /// over it.
     pub fn is_typing(&self) -> bool {
         self.asked_text.is_some()
+            && !self.no_controller.is_open()
             && self.power_menu.is_none()
             && matches!(
                 self.screen,
@@ -1404,6 +1426,19 @@ impl Shell {
         &self.controllers
     }
 
+    /// What the no-controller layer tells the player, while it is open.
+    pub fn no_controller(&self) -> Option<Prompt> {
+        self.no_controller
+            .is_open()
+            .then(|| self.no_controller.prompt())
+    }
+
+    /// Whether nothing drives the interface: it waits for the first press of
+    /// a controller, and a key comes from a keyboard that does not count.
+    pub fn awaits_controller(&self) -> bool {
+        self.no_controller.is_listening()
+    }
+
     /// When the main loop must send the next `Tick`, if ever.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         let spinner = match self.screen {
@@ -1441,6 +1476,9 @@ impl Shell {
             self.saves
                 .due_ms()
                 .filter(|_| self.screen == Screen::Playing && self.sleep != Sleep::Asleep),
+            self.no_controller
+                .next_deadline_ms()
+                .filter(|_| self.sleep != Sleep::Asleep),
             self.idle
                 .next_deadline_ms(&self.preferences, self.sleep_offered())
                 .filter(|_| self.sleep != Sleep::Asleep),
@@ -1468,6 +1506,7 @@ impl Shell {
         let first_boot_was_covered = !self.first_boot_in_front();
         let layers = self.layers();
         let mut effects = self.dispatch(input);
+        effects.extend(self.follow_controllers());
         if first_boot_was_covered && self.first_boot_in_front() {
             self.return_to_first_boot();
         }
@@ -1557,9 +1596,82 @@ impl Shell {
         effects
     }
 
+    /// Pairs any gamepad found while nothing drives the interface, under a
+    /// layer that takes every input. The layer does not light a screen that
+    /// idle has dimmed: a controller that turns itself off is not a player.
+    fn follow_controllers(&mut self) -> Vec<Effect> {
+        let listening = self.no_controller.is_alone()
+            && !self.recovering
+            && self.sleep != Sleep::Asleep
+            && self.screen != Screen::ShuttingDown;
+        let mut effects = bluetooth_effects(self.no_controller.listen(listening));
+        let open = listening && (self.no_controller.is_open() || !self.idle.is_idle());
+        let changed = self.no_controller.set_open(open);
+        if open {
+            // A game does not go on, nor start in front, without a player.
+            match &mut self.screen {
+                Screen::Playing => effects.extend(self.pause_to_menu()),
+                Screen::Launching { home_pressed, .. } => *home_pressed = false,
+                _ => {}
+            }
+        }
+        if changed {
+            effects.push(if open {
+                Effect::MapNoController
+            } else {
+                Effect::UnmapNoController
+            });
+        }
+        effects
+    }
+
+    /// Announces the controllers that came and went, but for those that come
+    /// back after the start or the wake, and one lost by a game.
+    fn controllers_changed(&mut self) {
+        let changes = self
+            .no_controller
+            .controllers_changed(self.controllers.as_slice(), self.now_ms);
+        if self.no_controller.in_grace() || self.sleep == Sleep::Asleep {
+            return;
+        }
+        if self.screen != Screen::Playing {
+            for number in changes.disconnected {
+                self.controller_notice(NoticeKind::ControllerDisconnected, number);
+            }
+        }
+        for number in changes.connected {
+            self.controller_notice(NoticeKind::ControllerConnected, number);
+        }
+    }
+
+    fn controller_notice(&mut self, kind: NoticeKind, number: u32) {
+        self.notices
+            .push(kind, Subject::Controller(number), self.now_ms);
+    }
+
+    /// A press while nothing drives the interface: the controller drives it
+    /// from now on, and the press does nothing else.
+    fn first_press(&mut self) -> Vec<Effect> {
+        self.idle.activity(self.now_ms);
+        let active = self.controllers.active();
+        let pressed = self
+            .controllers
+            .as_slice()
+            .iter()
+            .find(|controller| Some(controller.id) == active);
+        let Some(pressed) = pressed else {
+            return Vec::new();
+        };
+        let number = pressed.number;
+        let commands = self.no_controller.adopt(pressed);
+        self.controller_notice(NoticeKind::ControllerConnected, number);
+        bluetooth_effects(commands)
+    }
+
     /// Which layers are open: the options panel, the details page over it, a
-    /// dialog over home, the HOME menu, a dialog over it, and the power menu.
-    fn layers(&self) -> [bool; 6] {
+    /// dialog over home, the HOME menu, a dialog over it, the power menu, and
+    /// the no-controller layer.
+    fn layers(&self) -> [bool; 7] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. } | Screen::Import { dialog } => {
@@ -1584,6 +1696,7 @@ impl Shell {
             menu,
             over_menu,
             self.power_menu.is_some(),
+            self.no_controller.is_open(),
         ]
     }
 
@@ -1628,6 +1741,10 @@ impl Shell {
             Input::Typing(input) => self.typed(input),
             Input::PowerKey { pressed } => self.power_key(pressed),
             Input::Tick => self.tick(),
+            Input::FirstFrame => {
+                self.no_controller.first_frame(self.now_ms);
+                Vec::new()
+            }
             Input::LibraryColumns(columns) => {
                 self.home.columns = columns.max(1);
                 Vec::new()
@@ -1739,8 +1856,25 @@ impl Shell {
             }
             Input::GameLost => self.lost(),
             Input::Controller(event) => {
+                let done = event == ControllerEvent::Done;
                 self.controllers.apply(event);
+                if done {
+                    self.controllers_changed();
+                }
                 Vec::new()
+            }
+            Input::Keyboard(event) => {
+                self.no_controller.keyboard(event);
+                Vec::new()
+            }
+            Input::Bluetooth(event) => {
+                if self.no_controller.finds_gamepad(&event) {
+                    self.idle.activity(self.now_ms);
+                }
+                let commands = self.no_controller.bluetooth(event, self.now_ms);
+                self.no_controller
+                    .await_presses(self.controllers.as_slice(), self.now_ms);
+                bluetooth_effects(commands)
             }
             Input::Display(event) => self.display_changed(event),
             Input::Drives(drives) => self.drives_changed(drives),
@@ -1828,7 +1962,13 @@ impl Shell {
     }
 
     fn pressed(&mut self, action: Action) -> Vec<Effect> {
-        if self.swallowed() || self.idle.activity(self.now_ms) {
+        if self.swallowed() {
+            return Vec::new();
+        }
+        if self.no_controller.is_listening() {
+            return self.first_press();
+        }
+        if self.idle.activity(self.now_ms) {
             return Vec::new();
         }
         match action {
@@ -2007,6 +2147,10 @@ impl Shell {
             Vec::new()
         } else if self.sleep_offered() {
             vec![Effect::Request(PowerRequest::Sleep)]
+        } else if self.no_controller.is_listening() {
+            // No menu can be used: the key shows what the console waits for.
+            self.idle.activity(self.now_ms);
+            Vec::new()
         } else {
             self.power_key_menu()
         }
@@ -2215,6 +2359,7 @@ impl Shell {
         };
         self.release_due = false;
         self.idle.activity(self.now_ms);
+        self.no_controller.woke(self.now_ms);
         self.notices.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
@@ -2257,6 +2402,7 @@ impl Shell {
             self.tell_save_error();
         }
         let mut effects = self.closing_deadlines();
+        effects.extend(bluetooth_effects(self.no_controller.tick(self.now_ms)));
         let applied = self.displays.tick(self.now_ms);
         effects.extend(self.display_effects(applied));
         effects.extend(self.repeat());
