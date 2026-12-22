@@ -43,7 +43,7 @@ use crate::clock::{City, Region, time_zones};
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
-use crate::library::tests::library;
+use crate::library::tests::{library, library_with_buttons};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
@@ -51,9 +51,10 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 38] = [
+const IMPLEMENTED: [&str; 40] = [
     ABOUT,
     "Asleep",
+    CHOOSE_BUTTON,
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
     RESET,
@@ -64,6 +65,7 @@ const IMPLEMENTED: [&str; 38] = [
     FIRST_BOOT_CLOCK,
     FIRST_BOOT_SIZE,
     FIRST_BOOT_GAMES,
+    GAME_BUTTONS,
     GAME_DETAILS,
     GAME_OPTIONS,
     "HOME menu",
@@ -165,7 +167,7 @@ struct Plan {
     system_row: bool,
     /// Whether USB drives come and go.
     drives: bool,
-    /// Whether the walk presses ≡.
+    /// Whether the walk presses ≡; its games have buttons to place then.
     options: bool,
     /// The values of the idle timers.
     timers: (ScreenOff, SleepAfter),
@@ -590,6 +592,8 @@ const SHUTTING_DOWN: &str = "Shutting down";
 const SETTINGS: &str = "Settings";
 const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
+const GAME_BUTTONS: &str = "Game buttons";
+const CHOOSE_BUTTON: &str = "Choose a button";
 const IDLE: &str = "Idle";
 const ABOUT: &str = "About";
 const RESET: &str = "Factory reset (explain)";
@@ -636,6 +640,7 @@ struct Node {
     ends_with_game: bool,
     /// Whether an event that opens a node over it closes it first.
     ended_by_events: bool,
+    any_button: bool,
     /// The flow it is a state of, and the step it shows there.
     flow: Option<String>,
     step: Option<i64>,
@@ -768,6 +773,7 @@ impl Graph {
                     home_else: string(node, "home_else"),
                     ends_with_game: flag(node, "ends_with_game"),
                     ended_by_events: flag(node, "ended_by_events"),
+                    any_button: flag(node, "any_button"),
                     flow: string(node, "flow"),
                     step: node.get("step").and_then(toml::Value::as_integer),
                     fresh: required(entry, "fresh")?,
@@ -1089,20 +1095,44 @@ fn view(shell: &Shell) -> View {
     }
 }
 
-/// The options panel, or the details page over it.
+/// The options panel, or a page over it.
 fn options_view(shell: &Shell, options: &Options) -> View {
-    if options.details {
-        return View {
-            node: GAME_DETAILS,
-            elements: Vec::new(),
-            focus: None,
-        };
+    let without_focus = |node| View {
+        node,
+        elements: Vec::new(),
+        focus: None,
+    };
+    match options.page {
+        Some(GamePage::Details) => return without_focus(GAME_DETAILS),
+        Some(GamePage::Buttons(page)) if page.choosing().is_some() => {
+            return without_focus(CHOOSE_BUTTON);
+        }
+        Some(GamePage::Buttons(page)) => {
+            let row = |row| match row {
+                ButtonsRow::Layout => Element {
+                    class: Some("value"),
+                    ..Element::named("row", "Button layout")
+                },
+                ButtonsRow::Button(button) => Element::listed("game-button", button, false),
+            };
+            return View {
+                node: GAME_BUTTONS,
+                elements: shell
+                    .button_rows()
+                    .into_iter()
+                    .map(|(it, _)| row(it))
+                    .collect(),
+                focus: Some(row(page.focus)),
+            };
+        }
+        None => {}
     }
     let entry = |entry| {
         let name = match entry {
             GameOption::Play if shell.suspended_game() == Some(options.game) => "Resume",
             GameOption::Play => "Play",
             GameOption::Details => "Game details",
+            GameOption::Buttons => "Buttons",
             GameOption::Close => "Close game",
         };
         Element::named("entry", name)
@@ -1466,6 +1496,8 @@ struct Expect<'a> {
     open: Option<usize>,
     /// Whether the unit of `game` runs and is closing.
     closing: bool,
+    /// Whether the buttons of `game` can be moved.
+    buttons_placed: bool,
     /// The games of the library.
     games: usize,
     /// Whether an external display is connected beside the console's panel.
@@ -1586,6 +1618,7 @@ impl Expect<'_> {
             "game-suspended" => self.open.is_some() && self.open == self.game,
             "other-game-suspended" => self.open.is_some() && self.open != self.game,
             "game-closing" => self.closing,
+            "buttons-placed" => self.buttons_placed,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "toggled-on" => self.toggled,
@@ -1716,6 +1749,9 @@ impl Expect<'_> {
     /// A button that acts on the focused element, or on the whole node.
     fn press(&self, button: &str) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
+        if node.any_button {
+            return self.back();
+        }
         let edges = node.actions.iter().filter(|edge| {
             edge.button == button
                 && match &edge.on {
@@ -2450,6 +2486,9 @@ impl State {
             chosen_zone,
             chosen_language,
             import,
+            // They tell where buttons are in games, not where anything leads.
+            game_layouts: _,
+            marks: _,
             // They tell when the idle timers fire, and where the buttons of the
             // first boot lead: elsewhere a state is walked on with the first
             // values that reach it.
@@ -2505,6 +2544,17 @@ impl State {
         } = &mut screen
         {
             *at = 0;
+        }
+        if let Screen::Home {
+            options: Some(options),
+            ..
+        } = &mut screen
+            && let Some(GamePage::Buttons(page)) = &mut options.page
+        {
+            page.question = page.question.map(|question| ButtonQuestion {
+                until_ms: 0,
+                ..question
+            });
         }
         let mut session = session.clone();
         if let Some(session) = &mut session {
@@ -2592,6 +2642,7 @@ impl State {
                 .unit
                 .as_ref()
                 .is_some_and(|unit| unit.closing() && Some(unit.game) == game),
+            buttons_placed: game.is_some_and(|game| self.shell.library.buttons(game).is_some()),
             games: self.shell.library.len(),
             external: self.world.external == Some(true),
             panel: self.world.panel,
@@ -2898,6 +2949,7 @@ impl State {
                 let wait_over = self.shell.session.as_ref().is_some_and(|session| {
                     matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
                 });
+                let choosing = self.shell.choosing_for().is_some();
                 self.handle(Input::Tick);
                 let requested = self.world.request;
                 if !self.shell.request_pending() {
@@ -2910,6 +2962,8 @@ impl State {
                 } else if unanswered {
                     self.world.request = None;
                     Happening::Event(&["request-refused"])
+                } else if choosing && self.shell.choosing_for().is_none() {
+                    Happening::Event(&["wait-over"])
                 } else if spinner_due {
                     Happening::Event(&["one-second"])
                 } else if wait_over {
@@ -3186,7 +3240,11 @@ fn walk(
         settings.preferences.screen_off,
         settings.preferences.sleep_after,
     ) = plan.timers;
-    let library = library(plan.games).map_err(|error| error.to_string())?;
+    let library = if plan.options {
+        library_with_buttons(plan.games).map_err(|error| error.to_string())?
+    } else {
+        library(plan.games).map_err(|error| error.to_string())?
+    };
     let mut shell = Shell::new(library, settings);
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));

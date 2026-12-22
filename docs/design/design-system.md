@@ -204,7 +204,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | HOME menu: Sleep | `moon` |
 | HOME menu: Power | `power` |
 | Power menu: Sleep, Restart, Power off | `moon`, `arrow-clockwise`, `power` |
-| Game options: Favourite, Game details, Remove game | `star`, `info`, `trash` |
+| Game options: Favourite, Game details, Buttons, Remove game | `star`, `info`, `game-controller`, `trash` |
 | Settings > Language and region | `globe` |
 | Battery in five steps, charging | `battery-empty`, `battery-low`, `battery-medium`, `battery-high`, `battery-full`; `battery-charging` |
 | Volume, muted; Settings > Sound | `speaker-high`, `speaker-x` |

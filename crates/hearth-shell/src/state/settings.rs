@@ -149,7 +149,7 @@ impl Preferences {
     }
 }
 
-fn cycle<T: Copy + PartialEq>(value: &mut T, values: &[T], forward: bool) {
+pub(super) fn cycle<T: Copy + PartialEq>(value: &mut T, values: &[T], forward: bool) {
     if let Some(index) = values.iter().position(|other| other == value) {
         let step = if forward { 1 } else { values.len() - 1 };
         *value = values[(index + step) % values.len()];

@@ -20,7 +20,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 57] = [
+const QML_FILES: [&str; 61] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
@@ -55,6 +55,10 @@ const QML_FILES: [&str; 57] = [
     "qml/Hearth/Shell/Keyboard.qml",
     "qml/Hearth/Shell/KeyboardKey.qml",
     "qml/Hearth/Shell/KeyGlyph.qml",
+    "qml/Hearth/Shell/ControllerGlyph.qml",
+    "qml/Hearth/Shell/GameArt.qml",
+    "qml/Hearth/Shell/GameButtons.qml",
+    "qml/Hearth/Shell/ChooseButtonDialog.qml",
     "qml/Hearth/Shell/GameTile.qml",
     "qml/Hearth/Shell/LibraryTile.qml",
     "qml/Hearth/Shell/EmptySlot.qml",
