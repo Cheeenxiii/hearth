@@ -5,15 +5,17 @@
 //! Smithay handles the requests but offers version 1 of the global, and
 //! Proton's Wayland driver takes up version 2 only. Version 2 allows a
 //! decoration on a window that already has a buffer, which Smithay does not
-//! refuse, so only the global is Hearth's own.
+//! refuse, and on one whose earlier decoration was destroyed, which has to be
+//! told its mode again.
 //!
 //! [ADR 0032]: ../../../docs/adr/0032-windows-games-through-proton.md
 
 use smithay::reexports::wayland_server::{
     Client, DataInit, DisplayHandle, GlobalDispatch, New, delegate_dispatch,
 };
-use smithay::wayland::shell::xdg::ToplevelSurface;
+use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::decoration::{XdgDecorationHandler, XdgDecorationState};
+use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
 use wayland_protocols::xdg::decoration::zv1::server::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1;
 use wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::{
     Mode, ZxdgToplevelDecorationV1,
@@ -42,20 +44,31 @@ impl GlobalDispatch<ZxdgDecorationManagerV1, ()> for State {
 
 impl XdgDecorationHandler for State {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
-        toplevel.with_pending_state(|state| {
-            state.decoration_mode = Some(Mode::ServerSide);
+        with_states(toplevel.wl_surface(), |states| {
+            if let Some(data) = states.data_map.get::<XdgToplevelSurfaceData>()
+                && let Ok(mut data) = data.lock()
+            {
+                data.initial_decoration_configure_sent = false;
+            }
         });
-        if toplevel.is_initial_configure_sent() {
-            toplevel.send_configure();
-        }
+        decorate(&toplevel);
     }
 
     fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: Mode) {
-        self.new_decoration(toplevel);
+        decorate(&toplevel);
     }
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        self.new_decoration(toplevel);
+        decorate(&toplevel);
+    }
+}
+
+fn decorate(toplevel: &ToplevelSurface) {
+    toplevel.with_pending_state(|state| {
+        state.decoration_mode = Some(Mode::ServerSide);
+    });
+    if toplevel.is_initial_configure_sent() {
+        toplevel.send_configure();
     }
 }
 

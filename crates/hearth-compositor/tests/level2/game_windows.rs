@@ -107,12 +107,16 @@ fn windows_are_told_the_compositor_decorates_them() -> anyhow::Result<()> {
     decoration.destroy();
 
     let window = game.client.show(WindowSpec::opaque(GAME_A))?;
-    let decoration = game.client.request_client_side_decoration(&window)?;
-    game.client
-        .wait_toplevel(&window, "a window with a buffer to be told too", |t| {
-            t.decoration == Some(Mode::ServerSide)
-        })?;
-    decoration.destroy();
+    for time in ["first", "second"] {
+        let decoration = game.client.request_client_side_decoration(&window)?;
+        game.client.wait_toplevel(
+            &window,
+            &format!("the {time} decoration of a window with a buffer to be told"),
+            |t| t.decoration == Some(Mode::ServerSide),
+        )?;
+        decoration.destroy();
+        window.surface.commit();
+    }
     Ok(())
 }
 

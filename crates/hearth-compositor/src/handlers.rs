@@ -2,8 +2,8 @@
 //!
 //! The standard globals are the minimum a game needs: surfaces and their
 //! viewports, shared memory and dmabuf buffers, outputs, `xdg_shell`
-//! toplevels, and a seat with a keyboard. The seat never
-//! has a pointer, so no client can show a cursor. The shell also sees
+//! toplevels, and a seat with a keyboard. The seat never has a pointer, so no
+//! client can show a cursor. The shell also sees
 //! `wp_security_context_manager_v1`, through which it connects games.
 
 use smithay::backend::allocator::dmabuf::Dmabuf;

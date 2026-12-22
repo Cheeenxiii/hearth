@@ -121,7 +121,7 @@ pub struct ToplevelInfo {
     pub configured: bool,
     pub size: (i32, i32),
     pub states: Vec<xdg_toplevel::State>,
-    /// Who draws the decoration, once a decoration object was told.
+    /// Who draws the decoration, once the last decoration object was told.
     pub decoration: Option<zxdg_toplevel_decoration_v1::Mode>,
     /// Configure sequences received.
     pub configures: u32,
@@ -689,6 +689,7 @@ impl Client {
         &mut self,
         window: &Window,
     ) -> anyhow::Result<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1> {
+        self.state.toplevels[window.index].decoration = None;
         let qh = self.queue.handle();
         let manager: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1 =
             self.globals_list.bind(&qh, 2..=2, ())?;
