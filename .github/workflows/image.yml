@@ -102,11 +102,14 @@ jobs:
           if-no-files-found: error
 
   build:
-    name: Build image, update and test payload
+    # One job, so that the scenarios do not wait for a runner again.
+    name: Build the image and run what a player does
     needs: scope
     if: ${{ needs.scope.outputs.image == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
+    outputs:
+      vm-inputs: ${{ steps.vm-inputs.outputs.artifact-id }}
     container: &arch
       # Bootstraps pacman only; every tool then comes from the image's snapshot.
       image: archlinux:base-20261213.0.638843
@@ -120,7 +123,8 @@ jobs:
         with:
           packages: >-
             rustup gcc arm-none-eabi-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
-            qemu-img
+            qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
+            qemu-img edk2-ovmf
 
       # Caches are saved on main only, where every branch finds them: those of
       # the branches would evict them.
@@ -172,6 +176,7 @@ jobs:
           install -D --mode=0644 tests/gamepad/recordings/every-control.rec out/payload/every-control.rec
 
       - name: Build the payload of the scenarios that play
+        id: payload
         # Built against the image's Arch snapshot, so it runs on the image's libraries.
         run: |
           cargo build --package hearth-test-library --release --locked
@@ -181,50 +186,54 @@ jobs:
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
 
       - name: Pack the inputs of the VM jobs
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
           tar --create --sparse --file=out/vm-inputs.tar.zst --use-compress-program='zstd -T0' \
             out/image/prod/hearth.raw out/update out/payload target/debug/xtask
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload the inputs of the VM jobs
+        id: vm-inputs
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@v4
         with:
           name: vm-inputs
           path: out/vm-inputs.tar.zst
           compression-level: 0
           retention-days: 1
 
-  core:
-    name: "VM: displays, recovery and drives"
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container: *arch
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
       - name: Steam Deck docked to a 1080p TV
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-docked
 
       - name: Hung compositor and recovery
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario hang --label hang
 
       - name: The session sets the time zone and mounts a USB drive read-only
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario services --label services
 
       - name: The shell is killed during play and the game carries on
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario shell-killed --label shell-killed --payload out/payload --timeout 600
 
+      - name: Fifty trips from the game to home and back
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario round-trips --label round-trips --payload out/payload --timeout 900
+
+      - name: Installation from a USB drive to the internal disk
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --timeout 300
+
+      - name: Update from a USB drive
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --timeout 300
+
       - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: vm-results-core
+          name: vm-results-player
           path: &results |
             out/vm/*/summary.json
             out/vm/*/*.png
@@ -234,64 +243,12 @@ jobs:
             out/vm/*/guest/
           retention-days: 14
 
-  round-trips:
-    name: "VM: from the game to home and back"
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container: *arch
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
-      - name: Fifty trips from the game to home and back
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario round-trips --label round-trips --payload out/payload --timeout 900
-
-      - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: vm-results-round-trips
-          path: *results
-          retention-days: 14
-
-  install-update:
-    name: "VM: installation and update"
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container: *arch
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
-      - name: Installation from a USB drive to the internal disk
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --timeout 300
-
-      - name: Update from a USB drive
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --timeout 300
-
-      - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: vm-results-install-update
-          path: *results
-          retention-days: 14
-
   ready:
     # A draft's result has another name, so that it never stands for a passed run.
     # Runs by hand report too: GitHub reads a required check from the latest run.
     name: ${{ github.event.pull_request.draft && 'Not run on a draft' || 'Ready to merge' }}
     if: ${{ always() }}
-    needs: [scope, shell-screens, build, core, round-trips, install-update]
+    needs: [scope, shell-screens, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -305,10 +262,11 @@ jobs:
           test "$FAILED" = false
           test "$SKIPPED" = false || test "$IMAGE" = false
 
-  # What a PR does not wait for runs after the merge, and by hand on a branch.
+  # What a PR does not wait for runs after the merge, and by hand on a branch,
+  # whatever the scenarios of the build job say.
   faults:
     name: "VM: faults, controllers and game units"
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -362,7 +320,7 @@ jobs:
 
   update-faults:
     name: "VM: interrupted and refused updates, factory reset"
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 180 || 45 }}
@@ -397,7 +355,7 @@ jobs:
 
   play:
     name: "VM: ten minutes of play"
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -423,7 +381,7 @@ jobs:
   publish:
     name: Publish the tested image
     if: ${{ github.event_name != 'pull_request' }}
-    needs: [shell-screens, core, round-trips, install-update, faults, update-faults, play]
+    needs: [shell-screens, build, faults, update-faults, play]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -446,7 +404,7 @@ jobs:
   report:
     name: Report the state of main
     if: ${{ !cancelled() && github.event_name == 'push' }}
-    needs: [shell-screens, core, round-trips, install-update, faults, update-faults, play, publish]
+    needs: [shell-screens, build, faults, update-faults, play, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
