@@ -21,7 +21,15 @@ A press acts on press, except `guide`, which acts on release. Keyboard keys from
 
 ## Button glyphs
 
-Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. Until the shell knows the family ([open question 1](README.md#open-questions)), the generic set of Kenney Input Prompts is used. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
+Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. The family comes from `button_labels` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)):
+
+| Family | `accept` | `back` | Left and right |
+|---|---|---|---|
+| `xbox` | `xbox_button_a` | `xbox_button_b` | `xbox_dpad_horizontal_outline` |
+| `nintendo` | `xbox_button_b` | `xbox_button_a` | the same |
+| `position` (unknown), `playstation` | `switch_buttons_down_outline` | `switch_buttons_right_outline` | the same |
+
+A and B are the same drawing in every family of the set, so one file serves them all. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. PlayStation controllers use them until the set's PlayStation glyphs are vendored ([assets.md](assets.md)). First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
 
 ## Navigation repeat
 
