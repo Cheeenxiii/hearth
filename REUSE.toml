@@ -39,3 +39,10 @@ path = ["cores/mesen/patches/**", "cores/mesen-s/patches/**"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2014-2019 M. Bibaud", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Changes to BlastEm, whose licence they take.
+[[annotations]]
+path = "cores/blastem/patches/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2013-2026 Michael Pavone", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
