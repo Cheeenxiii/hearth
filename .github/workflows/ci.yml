@@ -114,6 +114,7 @@ jobs:
           - crates: all others
             qt: true
             test: --workspace --exclude hearth-emu
+            packages: fontconfig
     env:
       # Full debug info of the whole workspace outgrows the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -123,6 +124,13 @@ jobs:
         with:
           qt: ${{ matrix.qt }}
           cache-key: ${{ matrix.crates }}
+          packages: ${{ matrix.packages }}
+      # The shell's tests measure the text of the interface.
+      - if: ${{ matrix.qt }}
+        name: Install the interface typeface
+        run: |
+          image/fetch-typeface.sh ~/.local/share/fonts
+          fc-cache --force
       # The game host's harness runs the compositor binary of target/debug.
       - if: ${{ matrix.build }}
         run: cargo build --locked ${{ matrix.build }}

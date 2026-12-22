@@ -4,8 +4,7 @@ import Hearth.Design
 // A row of a list: a label, then what it holds, if anything: a value, which
 // left and right cycle unless told otherwise, a toggle, or the caret of the
 // page it opens, which may follow a value. A value too long to stand beside
-// its label goes under it,
-// smaller, in the same height.
+// its label goes under it, smaller, on as many lines as it takes.
 RowFrame {
     id: root
 
@@ -25,13 +24,21 @@ RowFrame {
     // What the label and the value share, the chevrons counted focused or
     // not, so that focus moves nothing.
     readonly property real room: width - contentX - metrics.rowPadding - (cycles ? chevronsWidth : 0) - (opensPage ? metrics.chevronSize + choice.spacing : 0) - toggleRoom
-    readonly property bool stacked: value !== "" && label.implicitWidth + metrics.rowPadding + Math.min(valueSize.advanceWidth, valueMaxWidth) > room
+    readonly property bool stacked: stacks(text, value)
 
-    TextMetrics {
-        id: valueSize
+    // Whether this row would put `value` under the label `text`.
+    function stacks(text: string, value: string): bool {
+        // A call does not make a binding follow the font.
+        void body.font;
+        return value !== "" && body.advanceWidth(text) + metrics.rowPadding + Math.min(body.advanceWidth(value), valueMaxWidth) > room;
+    }
+
+    textHeight: metrics.bodyLine + (stacked ? valueText.lineCount * metrics.captionLine : 0)
+
+    FontMetrics {
+        id: body
 
         font: label.font
-        text: root.value
     }
 
     UiText {
@@ -40,7 +47,7 @@ RowFrame {
         anchors.left: parent.left
         anchors.right: choice.visible && !root.stacked ? choice.left : parent.right
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: root.stacked ? -root.metrics.captionLine / 2 : 0
+        anchors.verticalCenterOffset: (root.metrics.bodyLine - root.textHeight) / 2
         anchors.leftMargin: root.contentX
         anchors.rightMargin: root.metrics.rowPadding + (root.stacked ? root.toggleRoom : 0)
         metrics: root.metrics
@@ -73,12 +80,16 @@ RowFrame {
         }
 
         UiText {
+            id: valueText
+
             visible: root.value !== ""
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: choice.valueOffset
             width: Math.min(implicitWidth, root.valueMaxWidth, root.room)
             metrics: root.metrics
             textStyle: root.stacked ? UiText.Caption : UiText.Body
+            horizontalAlignment: Text.AlignRight
+            wrapMode: root.stacked ? Text.Wrap : Text.NoWrap
             elide: Text.ElideRight
             color: choice.tint
             text: root.value

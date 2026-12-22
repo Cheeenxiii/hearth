@@ -200,8 +200,6 @@ Item {
                         metrics: metrics
                         textStyle: UiText.Label
                         wrapMode: Text.Wrap
-                        maximumLineCount: 3
-                        elide: Text.ElideRight
                         text: Strings.notice(slot.kind, slot.name, slot.count, slot.others)
                     }
                 }
