@@ -1,5 +1,8 @@
 name: Install from the image's Arch snapshot
-description: Installs packages from the Arch Linux Archive at the date image/mkosi.conf pins.
+description: >-
+  Installs packages from the Arch Linux Archive at the date image/mkosi.conf pins. Main
+  keeps the packages and their databases in a cache that every branch reads, so the
+  archive is only asked for what main has not used yet.
 
 inputs:
   packages:
@@ -21,12 +24,15 @@ runs:
     - id: cache
       uses: actions/cache/restore@v4
       with:
-        path: /var/cache/pacman/pkg
+        path: |
+          /var/cache/pacman/pkg
+          /var/lib/pacman/sync
         key: pacman-${{ env.snapshot }}-${{ steps.key.outputs.packages }}
 
     - shell: sh -e {0}
       env:
         PACKAGES: ${{ inputs.packages }}
+        CACHED: ${{ steps.cache.outputs.cache-hit }}
       # The archive stalls downloads at times, and pacman gives up on one after
       # ten seconds. The next attempt keeps the packages already downloaded.
       run: |
@@ -41,7 +47,8 @@ runs:
         echo "Server = https://archive.archlinux.org/repos/$snapshot/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
         pacman-key --init
         pacman-key --populate archlinux
-        download -Syy archlinux-keyring
+        [ "$CACHED" = true ] || download -Syy
+        download -S archlinux-keyring
         pacman --noconfirm -S archlinux-keyring
         download -Suu --needed $PACKAGES
         pacman --noconfirm -Suu --needed $PACKAGES
@@ -49,5 +56,7 @@ runs:
     - if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@v4
       with:
-        path: /var/cache/pacman/pkg
+        path: |
+          /var/cache/pacman/pkg
+          /var/lib/pacman/sync
         key: ${{ steps.cache.outputs.cache-primary-key }}
