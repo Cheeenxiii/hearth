@@ -80,7 +80,7 @@ The game host draws the picture, its rendering, the fill of the bars and "Fill t
 
 ### Save failure report
 
-The game host reports that a save could not be written, and why (no space or another cause), and retries at its next write ([feedback.md](feedback.md#storage)). State: `SaveError` in `org.hearth.Game1` (`""`, `"no-space"` or `"failed"`, announced with PropertiesChanged; [org.hearth.Game1.xml](../../protocols/dbus/org.hearth.Game1.xml)); status 7 of [engine-manifest.md](../../protocols/engine-manifest.md#exit-statuses) covers a game that ended with its save unwritten.
+The game host reports that a save could not be written, and why (no space or another cause), and retries at its next write and every 5 s while the game runs ([feedback.md](feedback.md#storage)). State: `SaveError` in `org.hearth.Game1` (`""`, `"no-space"` or `"failed"`, announced with PropertiesChanged; [org.hearth.Game1.xml](../../protocols/dbus/org.hearth.Game1.xml)); status 7 of [engine-manifest.md](../../protocols/engine-manifest.md#exit-statuses) covers a game that ended with its save unwritten.
 
 ### Rumble
 
