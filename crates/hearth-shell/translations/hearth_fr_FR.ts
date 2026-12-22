@@ -508,13 +508,17 @@
         <translation>Sur un ordinateur, formatez la clé en exFAT ou en FAT32.</translation>
     </message>
     <message>
-        <source>Copy your games anywhere on the drive: .hearth packages, or game files (%1). To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
-        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
-        <translation>Copiez vos jeux n’importe où sur la clé&#xa0;: des paquets .hearth ou des fichiers de jeu (%1). Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
-    </message>
-    <message>
         <source>Plug the drive into the console and choose Import.</source>
         <translation>Branchez la clé sur la console et choisissez Importer.</translation>
+    </message>
+    <message>
+        <source>To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
+        <translation>Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
+    </message>
+    <message>
+        <source>Copy your games anywhere on the drive: .hearth packages, or game files (%1).</source>
+        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
+        <translation>Copiez vos jeux n’importe où sur la clé&#xa0;: des paquets .hearth ou des fichiers de jeu (%1).</translation>
     </message>
 </context>
 <context>
@@ -1641,11 +1645,6 @@
         <translation>Redémarrer</translation>
     </message>
     <message>
-        <source>Install version %1</source>
-        <extracomment>%1 is the version of the system that the update brings.</extracomment>
-        <translation>Installer la version %1</translation>
-    </message>
-    <message>
         <source>Keep the USB drive connected until the update is ready.</source>
         <translation>Laissez la clé USB branchée jusqu’à ce que la mise à jour soit prête.</translation>
     </message>
@@ -1660,6 +1659,11 @@
     <message>
         <source>Plug in a USB drive that holds an update.</source>
         <translation>Branchez une clé USB qui contient une mise à jour.</translation>
+    </message>
+    <message>
+        <source>Install version</source>
+        <extracomment>The version of the system that the update brings follows.</extracomment>
+        <translation>Installer la version</translation>
     </message>
 </context>
 <context>

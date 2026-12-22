@@ -116,18 +116,28 @@ StageTemplate {
             text: qsTr("%L1 %").arg(Math.max(0, root.shell.updatePercent))
         }
 
-        Repeater {
-            model: root.labels
+        Column {
+            id: buttons
 
-            delegate: PillButton {
-                required property int index
-                required property string modelData
+            // As wide as the longest label asks.
+            readonly property real buttonWidth: Math.min(parent.width, Math.max(...Array.from(children).map(button => button.implicitWidth)))
 
-                width: root.metrics.buttonStackWidth
-                metrics: root.metrics
-                focused: root.showsFocus && index === root.shell.settingsPageFocus
-                held: root.shell.requestPending || root.step === Shell.UpdateStageReady && root.shell.writing && index === 0
-                text: modelData
+            spacing: parent.spacing
+
+            Repeater {
+                model: root.labels
+
+                delegate: PillButton {
+                    required property int index
+                    required property string modelData
+
+                    minWidth: root.metrics.buttonStackWidth
+                    width: buttons.buttonWidth
+                    metrics: root.metrics
+                    focused: root.showsFocus && index === root.shell.settingsPageFocus
+                    held: root.shell.requestPending || root.step === Shell.UpdateStageReady && root.shell.writing && index === 0
+                    text: modelData
+                }
             }
         }
     }
