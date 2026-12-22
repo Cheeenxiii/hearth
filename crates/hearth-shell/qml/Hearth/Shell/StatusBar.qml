@@ -2,7 +2,7 @@ import QtQuick
 import Hearth.Design
 
 // The top line of a screen: its own content on the left, the time on the
-// right, hidden while a notice covers it.
+// right, hidden while a notice or the level indicator covers it.
 Item {
     id: root
 

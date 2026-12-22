@@ -42,7 +42,7 @@ Button and axis events of a single controller, for the test page ([content.md](c
 
 ### Mute and brightness keys
 
-`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified).
+`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified). The shell acts on all of them and shows the level indicator, tested in its state; `cargo xtask shell-screens` presses a volume key of the fake InputPlumber.
 
 ### Output configuration
 

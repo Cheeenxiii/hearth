@@ -110,7 +110,7 @@ Rectangle {
 
     StatusBar {
         metrics: metrics
-        trailingHidden: root.shell.notices.length > 0
+        trailingHidden: root.shell.notices.length > 0 || root.shell.indicatorShown
 
         UiText {
             visible: !root.recentOpen

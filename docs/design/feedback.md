@@ -62,7 +62,11 @@ The interface changes these two values only in the [HOME menu](experience.md#the
 
 Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the status bar's right group (Wi-Fi, battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
 
-It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its Volume and Brightness rows show the value and move instead.
+It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its Volume and Brightness rows show the value and move instead, and the rows nudge at a limit.
+
+A notice that arrives while the indicator shows waits as for [room](#stacking-and-queueing), and shows for its full time once the indicator hides. The keys do nothing while the level they change does not exist (no audio output, no backlight), while the console sleeps and once it shuts down; a key pressed within 500 ms of waking is [swallowed](lifecycle.md#sleep-and-wake) like any other. The indicator is withdrawn when its level goes.
+
+State: implemented in the shell, for the volume, mute and brightness keys. To implement: the `toggle` and `boundary` sounds. Unverified: the keys of a real device, and in game those of a device InputPlumber manages, which reports only HOME and the quick button to the compositor while a game has the controller.
 
 ### Volume
 

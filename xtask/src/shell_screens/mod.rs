@@ -17,7 +17,8 @@
 //! its level 2 scenarios, in a game unit that `hearth-games` starts on the
 //! systemd user manager of the session bus, as in the image. The manager
 //! must be systemd 257 or later, for `PrivatePIDs=`, allow unprivileged user
-//! namespaces and run a PipeWire server.
+//! namespaces and run a PipeWire server with a default sink, whose volume the
+//! captures lower.
 
 mod engine;
 mod fixture;
@@ -169,9 +170,10 @@ impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
     /// system row and Settings, the recent row scrolled to its end, then, past the row's slots, the library
-    /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
-    /// moved to the display and back, and closed, with its options before it
-    /// is played and while it is paused; returns what the checks found.
+    /// and the HOME menu over it, and from `PLAYED_LIBRARY` the level
+    /// indicator, then a game played, moved to the display and back, and
+    /// closed, with its options before it is played and while it is paused;
+    /// returns what the checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -516,6 +518,22 @@ impl Session<'_> {
             for _ in 1..tiles {
                 press(plumber, "ui_left")?;
             }
+            press(plumber, "ui_volume_down")?;
+            capture(
+                "level-indicator",
+                MOVING,
+                &|frame| layout.shows_level_indicator(frame),
+                "the level indicator",
+            )?;
+            capture(
+                "home-from-level",
+                STILL,
+                &|frame| {
+                    layout.check_row(frame, 0, tiles).is_empty()
+                        && !layout.shows_level_indicator(frame)
+                },
+                "home after the level indicator",
+            )?;
             press(plumber, "ui_option")?;
             let options = capture(
                 "options",

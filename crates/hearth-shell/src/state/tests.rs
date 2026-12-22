@@ -3714,3 +3714,367 @@ fn a_held_direction_stops_when_a_layer_opens_or_closes() -> TestResult {
     assert_eq!(console.shell.home().library_focus, COLUMNS);
     Ok(())
 }
+
+const VOLUME_UP: LevelKey = LevelKey::Step {
+    level: Level::Volume,
+    up: true,
+};
+const VOLUME_DOWN: LevelKey = LevelKey::Step {
+    level: Level::Volume,
+    up: false,
+};
+const BRIGHTNESS_UP: LevelKey = LevelKey::Step {
+    level: Level::Brightness,
+    up: true,
+};
+
+fn heard(percent: u8) -> Volume {
+    Volume {
+        percent,
+        muted: false,
+    }
+}
+
+fn muted(percent: u8) -> Volume {
+    Volume {
+        percent,
+        muted: true,
+    }
+}
+
+impl Console {
+    /// What the sound server and the backlight answer to `effects`.
+    fn answer(&mut self, effects: &[Effect]) {
+        for effect in effects {
+            match effect {
+                Effect::SetVolume(volume) => self.input(Input::Volume(Some(*volume))),
+                Effect::SetBrightness(percent) => self.input(Input::Brightness(Some(*percent))),
+                _ => continue,
+            };
+        }
+    }
+
+    fn hold_level_key(&mut self, key: LevelKey) -> Vec<Effect> {
+        let effects = self.input(Input::LevelKey { key, pressed: true });
+        self.answer(&effects);
+        effects
+    }
+
+    fn release_level_key(&mut self, key: LevelKey) {
+        let released = self.input(Input::LevelKey {
+            key,
+            pressed: false,
+        });
+        assert_eq!(released, []);
+    }
+
+    /// A press of a level key and its release, answered.
+    fn press_level_key(&mut self, key: LevelKey) -> Vec<Effect> {
+        let effects = self.hold_level_key(key);
+        self.release_level_key(key);
+        effects
+    }
+
+    /// Lets `ms` pass with a level key held, every change answered; returns
+    /// the effects.
+    fn wait_answered(&mut self, ms: u64) -> Vec<Effect> {
+        let end = self.now + ms;
+        let mut effects = Vec::new();
+        while let Some(deadline) = self.shell.next_deadline_ms().filter(|&at| at <= end) {
+            let ticked = self.wait(deadline - self.now);
+            self.answer(&ticked);
+            effects.extend(ticked);
+        }
+        self.now = end;
+        effects
+    }
+}
+
+fn console_at(volume: Volume) -> Result<Console, InvalidGameId> {
+    let mut console = handheld(20)?;
+    console.input(Input::Volume(Some(volume)));
+    console.input(Input::Brightness(Some(50)));
+    Ok(console)
+}
+
+#[test]
+fn a_volume_key_shows_the_indicator_until_a_while_after_the_last_change() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    assert_eq!(
+        console.press_level_key(VOLUME_UP),
+        [Effect::SetVolume(heard(55)), Effect::MapNotices]
+    );
+    assert_eq!(console.shell.level_indicator(), Some(Level::Volume));
+    assert_eq!(console.wait(INDICATOR_MS - 1), []);
+    assert_eq!(
+        console.press_level_key(VOLUME_DOWN),
+        [Effect::SetVolume(heard(50))]
+    );
+    assert_eq!(console.wait(INDICATOR_MS - 1), []);
+    assert_eq!(console.shell.level_indicator(), Some(Level::Volume));
+    assert_eq!(console.wait(1), [Effect::UnmapNotices]);
+    assert_eq!(console.shell.level_indicator(), None);
+    assert_eq!(console.shell.next_deadline_ms(), None);
+    Ok(())
+}
+
+#[test]
+fn a_change_the_keys_did_not_make_shows_no_indicator() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    assert_eq!(console.input(Input::Volume(Some(heard(20)))), []);
+    assert_eq!(console.input(Input::Brightness(Some(20))), []);
+    assert_eq!(console.shell.level_indicator(), None);
+    Ok(())
+}
+
+#[test]
+fn a_held_volume_key_repeats_like_a_direction() -> TestResult {
+    let mut console = console_at(heard(0))?;
+    console.hold_level_key(VOLUME_UP);
+    assert_eq!(console.wait_answered(REPEAT_DELAY_MS - 1), []);
+    console.wait_answered(1080 - (REPEAT_DELAY_MS - 1));
+    // 400 to 960 every 80 ms (8 repeats), then 1040 and 1080.
+    assert_eq!(console.shell.volume(), Some(heard(5 * (1 + 8 + 2))));
+    console.release_level_key(VOLUME_UP);
+    assert_eq!(
+        console.wait_answered(INDICATOR_MS),
+        [Effect::UnmapNotices],
+        "the release stops it"
+    );
+    Ok(())
+}
+
+#[test]
+fn another_level_key_takes_over_the_repeat() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.hold_level_key(VOLUME_UP);
+    console.wait_answered(300);
+    console.hold_level_key(VOLUME_DOWN);
+    console.release_level_key(VOLUME_UP);
+    console.wait_answered(REPEAT_DELAY_MS);
+    assert_eq!(console.shell.volume(), Some(heard(45)));
+    console.hold_level_key(LevelKey::Mute);
+    assert_eq!(console.shell.volume(), Some(muted(45)));
+    assert_eq!(
+        console.wait_answered(INDICATOR_MS),
+        [Effect::UnmapNotices],
+        "mute does not repeat"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_and_a_held_volume_key_repeat_together() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.input(Input::Pressed(Action::Right));
+    console.hold_level_key(VOLUME_UP);
+    console.wait_answered(REPEAT_DELAY_MS);
+    assert_eq!(console.shell.home().recent_focus, 2);
+    assert_eq!(console.shell.volume(), Some(heard(60)));
+    Ok(())
+}
+
+#[test]
+fn a_press_at_the_limit_nudges_the_indicator_and_a_held_key_stops_there() -> TestResult {
+    let mut console = console_at(heard(95))?;
+    console.hold_level_key(VOLUME_UP);
+    assert_eq!(console.shell.volume(), Some(heard(100)));
+    assert_eq!(
+        console.wait_answered(INDICATOR_MS),
+        [Effect::UnmapNotices],
+        "reaching the limit is silent, and does not keep the indicator"
+    );
+    console.release_level_key(VOLUME_UP);
+    assert_eq!(
+        console.hold_level_key(VOLUME_UP),
+        [Effect::LevelBoundary(Direction::Right), Effect::MapNotices]
+    );
+    assert_eq!(console.wait_answered(INDICATOR_MS), [Effect::UnmapNotices]);
+    console.input(Input::Volume(Some(heard(0))));
+    assert_eq!(
+        console.press_level_key(VOLUME_DOWN)[0],
+        Effect::LevelBoundary(Direction::Left)
+    );
+    Ok(())
+}
+
+#[test]
+fn mute_keeps_the_level() -> TestResult {
+    let mut console = console_at(heard(40))?;
+    console.press_level_key(LevelKey::Mute);
+    assert_eq!(console.shell.volume(), Some(muted(40)));
+    assert_eq!(console.shell.level_indicator(), Some(Level::Volume));
+    console.press_level_key(VOLUME_DOWN);
+    assert_eq!(console.shell.volume(), Some(muted(35)));
+    console.press_level_key(LevelKey::Mute);
+    assert_eq!(console.shell.volume(), Some(heard(35)));
+    console.press_level_key(LevelKey::Mute);
+    console.press_level_key(VOLUME_UP);
+    assert_eq!(console.shell.volume(), Some(heard(40)));
+    Ok(())
+}
+
+#[test]
+fn a_change_of_the_other_level_takes_the_indicator() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.press_level_key(VOLUME_UP);
+    console.wait(1000);
+    assert_eq!(
+        console.press_level_key(BRIGHTNESS_UP),
+        [Effect::SetBrightness(55)]
+    );
+    assert_eq!(console.shell.level_indicator(), Some(Level::Brightness));
+    assert_eq!(console.wait(INDICATOR_MS - 1), []);
+    assert_eq!(console.wait(1), [Effect::UnmapNotices]);
+    Ok(())
+}
+
+#[test]
+fn a_level_key_does_nothing_without_its_level() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.press_level_key(VOLUME_UP);
+    assert_eq!(
+        console.input(Input::Volume(None)),
+        [Effect::UnmapNotices],
+        "the output went"
+    );
+    assert_eq!(console.hold_level_key(VOLUME_UP), []);
+    assert_eq!(console.press_level_key(LevelKey::Mute), []);
+    console.dock();
+    assert_eq!(
+        console.hold_level_key(BRIGHTNESS_UP),
+        [],
+        "the panel is off"
+    );
+    assert_eq!(console.shell.next_deadline_ms(), None);
+    Ok(())
+}
+
+#[test]
+fn a_volume_key_acts_during_play_without_a_pause() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.play(0, UNIT);
+    console.hold_level_key(VOLUME_UP);
+    assert_eq!(console.shell.level_indicator(), Some(Level::Volume));
+    assert_eq!(
+        console.wait_answered(REPEAT_DELAY_MS),
+        [Effect::SetVolume(heard(60))]
+    );
+    assert_eq!(*console.screen(), Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn a_volume_key_acts_during_a_launch() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.press(Action::Accept);
+    console.press_level_key(VOLUME_UP);
+    assert_eq!(console.shell.level_indicator(), Some(Level::Volume));
+    assert!(matches!(console.screen(), Screen::Launching { .. }));
+    Ok(())
+}
+
+#[test]
+fn the_rows_of_the_home_menu_stand_for_the_indicator() -> TestResult {
+    let mut console = console_at(heard(90))?;
+    console.press_level_key(VOLUME_UP);
+    assert_eq!(
+        console.press(Action::Guide),
+        [Effect::MapMenu, Effect::ReadConsole, Effect::UnmapNotices],
+        "the indicator goes as the menu opens"
+    );
+    assert_eq!(
+        console.press_level_key(VOLUME_UP),
+        [Effect::SetVolume(heard(100))]
+    );
+    assert_eq!(
+        console.press_level_key(VOLUME_UP),
+        [Effect::LevelBoundary(Direction::Right)]
+    );
+    assert_eq!(console.shell.level_indicator(), None);
+    console.press(Action::Back);
+    assert_eq!(console.shell.level_indicator(), None);
+    Ok(())
+}
+
+#[test]
+fn a_held_volume_key_goes_on_as_the_home_menu_opens() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.hold_level_key(VOLUME_UP);
+    console.press(Action::Guide);
+    console.wait_answered(REPEAT_DELAY_MS);
+    assert_eq!(console.shell.volume(), Some(heard(60)));
+    Ok(())
+}
+
+#[test]
+fn the_time_of_a_notice_runs_under_the_indicator() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.play(0, UNIT);
+    console.end(Exit::GpuFailed);
+    console.wait(FAILURE_MS - 1000);
+    assert_eq!(
+        console.press_level_key(VOLUME_UP),
+        [Effect::SetVolume(heard(55))],
+        "the layer is mapped already"
+    );
+    assert_eq!(console.wait(1000), [], "the indicator still shows");
+    assert_eq!(console.notices(), []);
+    assert_eq!(
+        console.wait(INDICATOR_MS - 1000),
+        [Effect::UnmapNotices],
+        "then nothing does"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_notice_that_arrives_under_the_indicator_shows_after_it_for_its_full_time() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.play(0, UNIT);
+    console.press_level_key(VOLUME_UP);
+    console.end(Exit::GpuFailed);
+    assert_eq!(console.notices(), []);
+    assert_eq!(console.wait(INDICATOR_MS), []);
+    assert_eq!(console.notices(), [(NoticeKind::DisplayFailed, 0)]);
+    assert_eq!(
+        console.shell.next_deadline_ms(),
+        Some(console.now + FAILURE_MS)
+    );
+    Ok(())
+}
+
+#[test]
+fn sleep_withdraws_the_indicator_and_the_level_keys_wait_for_the_wake() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.hold_level_key(VOLUME_UP);
+    let asleep = console.input(Input::GoingToSleep);
+    assert!(asleep.contains(&Effect::UnmapNotices));
+    assert_eq!(console.shell.level_indicator(), None);
+    assert_eq!(console.shell.next_deadline_ms(), None, "nothing repeats");
+    assert_eq!(console.press_level_key(VOLUME_UP), []);
+    console.now += 10_000;
+    console.input(Input::Woke);
+    console.now += 300;
+    assert_eq!(
+        console.press_level_key(VOLUME_UP),
+        [],
+        "the press that woke the console"
+    );
+    assert_eq!(
+        console.press_level_key(VOLUME_UP),
+        [Effect::SetVolume(heard(60)), Effect::MapNotices]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_shutdown_withdraws_the_indicator_and_ends_the_level_keys() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.hold_level_key(VOLUME_UP);
+    assert!(shut_down(&mut console).contains(&Effect::UnmapNotices));
+    assert_eq!(console.shell.next_deadline_ms(), None);
+    assert_eq!(console.press_level_key(VOLUME_DOWN), []);
+    assert_eq!(console.shell.level_indicator(), None);
+    Ok(())
+}

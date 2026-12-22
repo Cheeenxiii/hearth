@@ -5,8 +5,9 @@ import Hearth.Design
 import Hearth.Shell
 
 // Notices, top right of the primary output, newest on top, all as wide as the
-// widest. The window never takes focus. A notice that goes fades out; once
-// the last one has, `cleared` lets the host hide the window.
+// widest, and the level indicator, which replaces them while it shows. The
+// window never takes focus. A notice that goes fades out, as the indicator
+// does; once nothing shows, `cleared` lets the host hide the window.
 Item {
     id: root
 
@@ -46,6 +47,11 @@ Item {
         });
     }
 
+    function clearIfEmpty() {
+        if (shown.count === 0 && indicator.opacity === 0)
+            root.cleared();
+    }
+
     Component.onCompleted: sync()
 
     Connections {
@@ -54,7 +60,55 @@ Item {
         function onNoticesChanged() {
             root.sync();
         }
+
+        function onLevelBoundaryReached(direction) {
+            nudge.play(direction);
+        }
     }
+
+    states: State {
+        name: "level"
+        when: root.shell.indicatorShown
+
+        PropertyChanges {
+            indicator.opacity: 1
+            list.opacity: 0
+        }
+    }
+    transitions: [
+        Transition {
+            to: "level"
+
+            NumberAnimation {
+                property: "opacity"
+                duration: Tokens.durationFast
+                easing.type: Tokens.easingEnter
+            }
+        },
+        Transition {
+            from: "level"
+
+            SequentialAnimation {
+                ParallelAnimation {
+                    NumberAnimation {
+                        target: indicator
+                        property: "opacity"
+                        duration: Tokens.durationBase
+                        easing.type: Tokens.easingExit
+                    }
+                    NumberAnimation {
+                        target: list
+                        property: "opacity"
+                        duration: Tokens.durationBase
+                        easing.type: Tokens.easingEnter
+                    }
+                }
+                ScriptAction {
+                    script: root.clearIfEmpty()
+                }
+            }
+        }
+    ]
 
     Metrics {
         id: metrics
@@ -108,14 +162,12 @@ Item {
                 NumberAnimation {
                     property: "opacity"
                     to: 0
-                    duration: Tokens.durationBase
+                    // Under the level indicator it goes unseen.
+                    duration: root.state === "level" ? 0 : Tokens.durationBase
                     easing.type: Tokens.easingExit
                 }
                 ScriptAction {
-                    script: {
-                        if (shown.count === 0)
-                            root.cleared();
-                    }
+                    script: root.clearIfEmpty()
                 }
             }
         }
@@ -179,6 +231,29 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    LevelIndicator {
+        id: indicator
+
+        readonly property bool ofVolume: root.shell.indicatorLevel === Shell.VolumeLevel
+
+        x: root.width - metrics.marginX - width
+        y: metrics.marginTop
+        opacity: 0
+        metrics: metrics
+        level: ofVolume ? root.shell.volume : root.shell.brightness
+        muted: ofVolume && root.shell.muted
+        icon: {
+            if (!ofVolume)
+                return "sun";
+            return muted || level <= 0 ? "speaker-x" : "speaker-high";
+        }
+        transform: Nudge {
+            id: nudge
+
+            metrics: metrics
         }
     }
 }

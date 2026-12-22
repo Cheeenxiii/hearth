@@ -5,7 +5,7 @@
 //! Keyboards that InputPlumber does not manage reach the focused shell
 //! window as ordinary key events and navigate the same way.
 
-use crate::state::{Action, Input};
+use crate::state::{Action, Input, Level, LevelKey};
 
 pub use crate::bridge::input::{DisplayInfo, Key, ShellAction, SystemKey};
 
@@ -47,19 +47,20 @@ pub fn from_key(key: Key) -> Option<Action> {
     }
 }
 
-/// The input for a system key; `None` for the volume and brightness keys,
-/// which need the audio and backlight backends, and for values the protocol
-/// does not define.
+/// The input for a system key; `None` for values the protocol does not
+/// define.
 pub fn from_system_key(key: SystemKey, pressed: bool) -> Option<Input> {
-    match key {
-        SystemKey::Power => Some(Input::PowerKey { pressed }),
-        SystemKey::VolumeUp
-        | SystemKey::VolumeDown
-        | SystemKey::Mute
-        | SystemKey::BrightnessUp
-        | SystemKey::BrightnessDown => None,
-        _ => None,
-    }
+    let step = |level, up| LevelKey::Step { level, up };
+    let key = match key {
+        SystemKey::Power => return Some(Input::PowerKey { pressed }),
+        SystemKey::VolumeUp => step(Level::Volume, true),
+        SystemKey::VolumeDown => step(Level::Volume, false),
+        SystemKey::Mute => LevelKey::Mute,
+        SystemKey::BrightnessUp => step(Level::Brightness, true),
+        SystemKey::BrightnessDown => step(Level::Brightness, false),
+        _ => return None,
+    };
+    Some(Input::LevelKey { key, pressed })
 }
 
 /// CLOCK_MONOTONIC in milliseconds, the clock of the protocol's `time`
@@ -154,19 +155,25 @@ mod tests {
     }
 
     #[test]
-    fn only_the_power_key_reaches_the_state() {
+    fn every_system_key_reaches_the_state() {
         assert_eq!(
             from_system_key(SystemKey::Power, true),
             Some(Input::PowerKey { pressed: true })
         );
-        for key in [
-            SystemKey::VolumeUp,
-            SystemKey::VolumeDown,
-            SystemKey::Mute,
-            SystemKey::BrightnessUp,
-            SystemKey::BrightnessDown,
+        let step = |level, up| LevelKey::Step { level, up };
+        for (system_key, key) in [
+            (SystemKey::VolumeUp, step(Level::Volume, true)),
+            (SystemKey::VolumeDown, step(Level::Volume, false)),
+            (SystemKey::Mute, LevelKey::Mute),
+            (SystemKey::BrightnessUp, step(Level::Brightness, true)),
+            (SystemKey::BrightnessDown, step(Level::Brightness, false)),
         ] {
-            assert_eq!(from_system_key(key, true), None);
+            for pressed in [true, false] {
+                assert_eq!(
+                    from_system_key(system_key, pressed),
+                    Some(Input::LevelKey { key, pressed })
+                );
+            }
         }
         assert_eq!(from_system_key(SystemKey { repr: 99 }, true), None);
     }

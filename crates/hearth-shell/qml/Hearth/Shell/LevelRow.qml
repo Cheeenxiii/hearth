@@ -56,6 +56,6 @@ RowFrame {
         }
         horizontalAlignment: Text.AlignRight
         color: root.focused ? Tokens.textPrimary : Tokens.textSecondary
-        text: root.adjustable ? root.muted ? Strings.muted : root.level : ""
+        text: Strings.level(root.level, root.muted)
     }
 }

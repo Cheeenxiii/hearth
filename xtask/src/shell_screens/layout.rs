@@ -22,6 +22,8 @@ const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
 /// focused row inside its frame.
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
+/// `accent`, the fill of a track.
+const ACCENT: [u8; 3] = [0xf2, 0xf3, 0xf5];
 /// `focusFill`, a focused system button.
 const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
 
@@ -113,6 +115,13 @@ pub const SETTINGS_SECTIONS: usize = 3;
 pub const DISPLAY_ROWS: usize = 4;
 /// What the largest interface size multiplies every size by.
 const LARGER: f64 = 1.3;
+
+/// `noticeHeight`, `levelIndicatorWidth`, `sliderTrack`, `sliderValueWidth`:
+/// the level indicator.
+const NOTICE_HEIGHT: f64 = 80.0;
+const LEVEL_INDICATOR_WIDTH: f64 = 480.0;
+const SLIDER_TRACK: f64 = 8.0;
+const SLIDER_VALUE_WIDTH: f64 = 112.0;
 
 /// The groups of the HOME menu over a game, on a console that cannot sleep:
 /// Resume, Home and Close game, then Volume, then Power.
@@ -721,6 +730,43 @@ impl Home {
             }
             _ => vec!["the library has a focus ring under a layer".to_owned()],
         }
+    }
+
+    /// Whether the level indicator shows, whole, a level that is neither 0
+    /// nor 100: its bar over the status bar's right group, with its icon, its
+    /// track filled from the left, and its value.
+    pub fn shows_level_indicator(&self, frame: &Frame) -> bool {
+        let right = self.width - self.px(MARGIN_X);
+        let left = right - self.px(LEVEL_INDICATOR_WIDTH);
+        let top = self.px(MARGIN_TOP);
+        let bottom = top + self.px(NOTICE_HEIGHT);
+        let middle = (top + bottom) / 2.0;
+        let icon = left + self.px(SPACE4);
+        let track = icon + self.px(ICON_SIZE + SPACE3);
+        let value = right - self.px(SPACE4 + SLIDER_VALUE_WIDTH);
+        let round = self.px(SLIDER_TRACK / 2.0);
+        frame.is_background(left - INSET, middle) == Some(true)
+            && frame.is_background(right + INSET, middle) == Some(true)
+            && frame.is_background((left + right) / 2.0, bottom + INSET) == Some(true)
+            && frame.is(left + INSET, middle, BG_ELEVATED) == Some(true)
+            && frame.is(right - INSET, middle, BG_ELEVATED) == Some(true)
+            && frame.differs_in(
+                icon,
+                top + INSET,
+                icon + self.px(ICON_SIZE),
+                bottom - INSET,
+                BG_ELEVATED,
+            )
+            && frame.is(track + round, middle, ACCENT) == Some(true)
+            && frame.is(value - round, middle, ACCENT) == Some(false)
+            && frame.is(value - round, middle, BG_ELEVATED) == Some(false)
+            && frame.differs_in(
+                value + INSET,
+                top + INSET,
+                right - self.px(SPACE4),
+                bottom - INSET,
+                BG_ELEVATED,
+            )
     }
 
     /// The HOME menu's panel above its header, where every screen under it

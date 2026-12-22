@@ -5,7 +5,12 @@ import Hearth.Shell
 
 // Interface strings built from state values.
 QtObject {
-    readonly property string muted: qsTr("Muted")
+    // In percent; empty while there is nothing to adjust.
+    function level(percent, muted) {
+        if (percent < 0)
+            return "";
+        return muted ? qsTr("Muted") : String(percent);
+    }
 
     function gameCount(count) {
         return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);

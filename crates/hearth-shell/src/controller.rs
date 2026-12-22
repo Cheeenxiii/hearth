@@ -33,9 +33,9 @@ use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, GameOption, HomeView, Identity, Input, MenuEntry, MenuOver,
-    Milestone, Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen, Section, SettingsRow,
-    Shell, Subject, SystemButton,
+    DisplayEvent, DisplayName, Effect, GameOption, HomeView, Identity, Input, Level, MenuEntry,
+    MenuOver, Milestone, Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen, Section,
+    SettingsRow, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -120,7 +120,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 49] = [
+        let changes: [(bool, Notify); 51] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -249,6 +249,14 @@ impl ShellController {
                 Self::display_mode_changed,
             ),
             (before.notices != after.notices, Self::notices_changed),
+            (
+                before.indicator_level != after.indicator_level,
+                Self::indicator_level_changed,
+            ),
+            (
+                before.indicator_shown != after.indicator_shown,
+                Self::indicator_shown_changed,
+            ),
             (before.players != after.players, Self::players_changed),
             (
                 before.system_focus != after.system_focus,
@@ -344,6 +352,9 @@ impl ShellController {
             Effect::UnmapNotices => return self.notices_requested(false),
             Effect::TitleChanged { game } => return self.title_changed(index(game)),
             Effect::Boundary(direction) => return self.boundary_reached(ffi_direction(direction)),
+            Effect::LevelBoundary(direction) => {
+                return self.level_boundary_reached(ffi_direction(Some(direction)));
+            }
             Effect::Milestone(milestone) => return self.log_milestone(milestone),
         };
         if let Err(error) = self.services.supervisor.try_send(command) {
@@ -704,6 +715,14 @@ impl ShellController {
         notices
     }
 
+    pub(crate) fn indicator_level(&self) -> ffi::Level {
+        self.view.indicator_level
+    }
+
+    pub(crate) fn indicator_shown(&self) -> bool {
+        self.view.indicator_shown
+    }
+
     pub(crate) fn players(&self) -> QList<i32> {
         let mut players = QList::default();
         for &player in &self.view.players {
@@ -863,6 +882,8 @@ struct View {
     screen_choice: ffi::DisplayMode,
     display_mode: ffi::DisplayMode,
     notices: Vec<NoticeView>,
+    indicator_level: ffi::Level,
+    indicator_shown: bool,
     players: Vec<i32>,
     system_focus: ffi::SystemButton,
     settings_open: bool,
@@ -1031,6 +1052,11 @@ impl View {
                 .iter()
                 .map(|notice| NoticeView::of(notice, shell.library()))
                 .collect(),
+            indicator_level: match shell.level_indicator() {
+                None | Some(Level::Volume) => ffi::Level::VolumeLevel,
+                Some(Level::Brightness) => ffi::Level::BrightnessLevel,
+            },
+            indicator_shown: shell.level_indicator().is_some(),
             players: shell
                 .players()
                 .iter()
@@ -1056,9 +1082,9 @@ impl View {
         }
     }
 
-    /// This view as it follows `before`: what a menu or an options panel
-    /// that closes shows stands until the next one opens, since it is still
-    /// fading out.
+    /// This view as it follows `before`: what a menu, an options panel or
+    /// the level indicator shows stands from its end until the next one,
+    /// since it is still fading out.
     fn after(mut self, before: &Self) -> Self {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
@@ -1069,6 +1095,9 @@ impl View {
             self.option_entries.clone_from(&before.option_entries);
             self.option_focus = before.option_focus;
             self.option_title.clone_from(&before.option_title);
+        }
+        if !self.indicator_shown {
+            self.indicator_level = before.indicator_level;
         }
         self
     }
@@ -1278,7 +1307,7 @@ mod tests {
     use super::*;
     use crate::library::tests::library;
     use crate::settings::{Settings, UiScale};
-    use crate::state::Action;
+    use crate::state::{Action, INDICATOR_MS, LevelKey};
 
     const UNIT: &str = "hearth-game-1.service";
 
@@ -1468,6 +1497,49 @@ mod tests {
         press(&mut shell, Action::Guide);
         let reopened = View::of(&shell).after(&closed);
         assert_eq!((reopened.menu_entries.len(), reopened.menu_focus), (2, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn the_level_of_the_indicator_stands_while_it_fades_out() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(3)?, Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        let connected = DisplayEvent::Connected(Display {
+            id: 1,
+            connector: "eDP-1".into(),
+            built_in: true,
+            identity: None,
+        });
+        let configured = DisplayEvent::Configured {
+            serial: 0,
+            configuration: Configuration {
+                enabled: vec![1],
+                primary: Some(1),
+            },
+        };
+        shell.handle(0, Input::Display(DisplayEvent::LidClosed(false)));
+        shell.handle(0, Input::Display(connected));
+        shell.handle(0, Input::Display(configured));
+        shell.handle(0, Input::Brightness(Some(50)));
+        let key = LevelKey::Step {
+            level: Level::Brightness,
+            up: true,
+        };
+        shell.handle(0, Input::LevelKey { key, pressed: true });
+        shell.handle(
+            0,
+            Input::LevelKey {
+                key,
+                pressed: false,
+            },
+        );
+        let shown = View::of(&shell);
+        assert!(shown.indicator_shown);
+        assert!(shown.indicator_level == ffi::Level::BrightnessLevel);
+        shell.handle(INDICATOR_MS, Input::Tick);
+        let hidden = View::of(&shell).after(&shown);
+        assert!(!hidden.indicator_shown);
+        assert!(hidden.indicator_level == ffi::Level::BrightnessLevel);
         Ok(())
     }
 
