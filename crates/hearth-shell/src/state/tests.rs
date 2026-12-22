@@ -1351,7 +1351,7 @@ fn a_crash_promises_the_last_save_only_if_it_was_written() -> TestResult {
 
 #[test]
 fn a_save_that_fails_before_a_recovered_game_is_adopted_is_told_then() -> TestResult {
-    let mut shell = Shell::new(library(10)?, Settings::default());
+    let mut shell = opened(library(10)?, Settings::default());
     shell.handle(0, recovered(false));
     shell.handle(0, Input::GameMapped(UNIT.into()));
     shell.handle(0, Input::SaveError(Some(SaveError::NoSpace)));
@@ -2153,7 +2153,7 @@ fn a_restarted_shell_tells_why_the_game_ended_without_it() -> TestResult {
         ),
         (Exit::Normal, None),
     ] {
-        let mut shell = Shell::new(library(10)?, Settings::default());
+        let mut shell = opened(library(10)?, Settings::default());
         shell.handle(0, Input::EndedUnwatched { game: 4, exit });
         let kinds = shell.notices().iter().map(|notice| notice.kind.clone());
         assert_eq!(kinds.collect::<Vec<_>>(), Vec::from_iter(told));

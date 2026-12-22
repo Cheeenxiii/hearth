@@ -27,8 +27,8 @@ use crate::windows::ClientKind;
 /// Colour of the dimming layer; its opacity comes from the layout.
 const DIM: Color32F = Color32F::new(0.0, 0.0, 0.0, 1.0);
 
-/// The design system's `bgBase` (`#14110f`): the compositor's image.
-pub const BG_BASE: Color32F = Color32F::new(20.0 / 255.0, 17.0 / 255.0, 15.0 / 255.0, 1.0);
+/// The design system's `bgBase` (`#101113`): the compositor's image.
+pub const BG_BASE: Color32F = Color32F::new(16.0 / 255.0, 17.0 / 255.0, 19.0 / 255.0, 1.0);
 
 render_elements! {
     pub OutputRenderElements<R> where R: ImportAll + ImportMem;
@@ -166,15 +166,10 @@ mod tests {
 
     #[test]
     fn the_compositor_image_is_bg_base() {
-        let channel = |value: f32| (value * 255.0).round() as u8;
-        assert_eq!(
-            [
-                channel(BG_BASE.r()),
-                channel(BG_BASE.g()),
-                channel(BG_BASE.b())
-            ],
-            [0x14, 0x11, 0x0f]
-        );
+        let [r, g, b] =
+            [BG_BASE.r(), BG_BASE.g(), BG_BASE.b()].map(|value| (value * 255.0).round() as u8);
+        let token = format!("property color bgBase: \"#{r:02x}{g:02x}{b:02x}\"");
+        assert!(include_str!("../../hearth-design/qml/Tokens.qml").contains(&token));
         assert_eq!(BG_BASE.a(), 1.0);
     }
 }
