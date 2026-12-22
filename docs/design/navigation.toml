@@ -36,7 +36,6 @@ event = "prepare-for-sleep"
 phases = ["shell"]
 when = "not write-in-progress"
 target = "Asleep"
-over = "home-menu-if-playing"
 closes_layers = true
 effect = "logind starts sleep, whoever asked: a Sleep choice, the power key, the sleep timer, the lid"
 
@@ -68,15 +67,13 @@ effect = "request sleep from logind"
 event = "no-controller"
 phases = ["shell", "first-boot", "installer"]
 target = "No-controller state"
-over = "home-menu-if-playing"
 effect = "never within 5 s of the shell's first frame or of waking"
 
 [[global_event]]
 event = "controller-lost"
 phases = ["shell"]
-when = "playing"
+when = "game-in-front"
 target = "Controller lost"
-over = "home-menu-if-playing"
 
 [[global_event]]
 event = "suspended-game-ended"
@@ -92,7 +89,6 @@ effect = "a suspended game that the player closed is still open: nothing moves, 
 event = "battery-critical"
 phases = ["shell", "first-boot", "installer"]
 target = "Battery critical"
-over = "home-menu-if-playing"
 
 [[global_event]]
 event = "drive-removed"
@@ -614,7 +610,7 @@ ends_with_game = true
 [[node.action]]
 button = "A"
 on = "button:Close"
-when = "game-paused"
+when = "game-in-front"
 target = "Home Recent"
 effect = "stop the game"
 hint = "Close"
@@ -622,7 +618,7 @@ clears_stack = true
 [[node.action]]
 button = "A"
 on = "button:Close"
-when = "not game-paused"
+when = "not game-in-front"
 target = "pop-layers"
 effect = "stop the game"
 hint = "Close"
@@ -732,7 +728,7 @@ kind = "layer"
 template = "T5"
 phase = ["shell", "first-boot", "installer"]
 spec = "experience.md#the-home-menu"
-entry.fresh = "fixed:entry:Resume|entry:Home|row:Volume"
+entry.fresh = "fixed:row:Volume"
 entry.return = "opener"
 back = "pop"
 back_hint = "Close"
@@ -745,13 +741,6 @@ when = "sleep-available, not write-in-progress, not request-pending"
 effect = "request sleep from logind"
 request = "sleep"
 hint = "Choose"
-[[node.action]]
-button = "A"
-on = "entry:Resume"
-when = "game-open, not request-pending"
-target = "Playing"
-hint = "Choose"
-clears_stack = true
 [[node.action]]
 button = "A"
 on = "entry:Home"
@@ -776,7 +765,7 @@ hint = "Choose"
 button = "left-right"
 on = "row:Screen"
 when = "screen-choice, not request-pending"
-effect = "cycle External, This screen, Both, with no repeat while held; applied once the value has rested for 1 s, with no dialog and no pause"
+effect = "cycle External, This screen, Both, with no repeat while held; applied once the value has rested for 1 s, with no dialog"
 hint = "Adjust"
 [[node.action]]
 button = "left-right"
@@ -855,7 +844,7 @@ home_reason = "Any input wakes the console and is swallowed."
 [[node.action]]
 button = "event:wake"
 target = "pop"
-effect = "show what the sleep left, focus as it was; the quick menu takes its fresh focus"
+effect = "show what the sleep left, focus as it was; a game in front goes on"
 hint = ""
 
 [[node]]
@@ -2768,6 +2757,7 @@ entry.return = "stable-id"
 back = "pop"
 home = "clear"
 menu = "close-all"
+menu_else = "open"
 ends_with_game = true
 [[node.action]]
 button = "A"
@@ -2783,7 +2773,7 @@ hint = ""
 [[node.action]]
 button = "event:controller-reconnected"
 target = "pop"
-effect = "the quick menu stays, focus as it was; notice"
+effect = "the place under it shows, focus as it was; notice"
 hint = ""
 
 [[node]]
@@ -2818,14 +2808,14 @@ hint = "Power off"
 [[node.action]]
 button = "A"
 on = "button:Keep playing"
-when = "game-paused, not write-in-progress, not request-pending"
+when = "game-in-front, not write-in-progress, not request-pending"
 target = "Playing"
 hint = "Keep playing"
 clears_stack = true
 [[node.action]]
 button = "A"
 on = "button:Close"
-when = "not game-paused, not write-in-progress, not request-pending"
+when = "not game-in-front, not write-in-progress, not request-pending"
 target = "pop"
 hint = "Close"
 [[node.action]]

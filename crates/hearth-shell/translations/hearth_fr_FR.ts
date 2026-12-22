@@ -312,10 +312,6 @@
 <context>
     <name>HomeMenu</name>
     <message>
-        <source>Resume</source>
-        <translation>Reprendre</translation>
-    </message>
-    <message>
         <source>Home</source>
         <extracomment>The console&apos;s first screen.</extracomment>
         <translation>Accueil</translation>

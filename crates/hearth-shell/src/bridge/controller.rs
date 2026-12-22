@@ -172,12 +172,11 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum MenuEntry {
-        Resume,
-        ReturnHome,
-        CloseGame,
         VolumeRow,
         ScreenRow,
         BrightnessRow,
+        ReturnHome,
+        CloseGame,
         SleepEntry,
         PowerEntry,
     }

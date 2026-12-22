@@ -1759,12 +1759,11 @@ fn dialog_focus(dialog: Option<Dialog>) -> i32 {
 
 fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
     match entry {
-        MenuEntry::Resume => ffi::MenuEntry::Resume,
-        MenuEntry::Home => ffi::MenuEntry::ReturnHome,
-        MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Volume => ffi::MenuEntry::VolumeRow,
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
+        MenuEntry::Home => ffi::MenuEntry::ReturnHome,
+        MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
         MenuEntry::Power => ffi::MenuEntry::PowerEntry,
     }
@@ -2167,10 +2166,9 @@ mod tests {
         assert!(
             menu.menu_entries
                 == [
-                    ffi::MenuEntry::Resume,
+                    ffi::MenuEntry::VolumeRow,
                     ffi::MenuEntry::ReturnHome,
                     ffi::MenuEntry::CloseGame,
-                    ffi::MenuEntry::VolumeRow,
                     ffi::MenuEntry::PowerEntry,
                 ]
         );
@@ -2227,7 +2225,7 @@ mod tests {
         press(&mut shell, Action::Quick);
         assert!(
             View::of(&shell).menu_entries[..2]
-                == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame],
+                == [ffi::MenuEntry::VolumeRow, ffi::MenuEntry::CloseGame],
             "no Home entry over the recent row"
         );
         press(&mut shell, Action::Back);
@@ -2240,7 +2238,7 @@ mod tests {
         assert!(menu.home_dialog == ffi::Dialog::SwitchDialog);
         assert_eq!((menu.home_dialog_focus, menu.dialog_target), (1, 1));
         assert!(menu.menu_dialog == ffi::Dialog::NoDialog);
-        assert!(menu.menu_entries[..2] == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame]);
+        assert!(menu.menu_entries[..2] == [ffi::MenuEntry::VolumeRow, ffi::MenuEntry::CloseGame]);
         assert_eq!(menu.menu_focus, 0);
         Ok(())
     }
@@ -2256,12 +2254,14 @@ mod tests {
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
-        assert!(menu.menu_entries[0] == ffi::MenuEntry::ReturnHome);
+        assert!(menu.menu_entries[1] == ffi::MenuEntry::ReturnHome);
+        press(&mut shell, Action::Down);
+        let menu = View::of(&shell);
         press(&mut shell, Action::Accept);
         let closed = View::of(&shell).after(&menu);
         assert!(closed.screen == ffi::Screen::Home);
         assert!(closed.menu_entries == menu.menu_entries);
-        assert_eq!(closed.menu_focus, 0);
+        assert_eq!(closed.menu_focus, 1);
 
         press(&mut shell, Action::Quick);
         let reopened = View::of(&shell).after(&closed);

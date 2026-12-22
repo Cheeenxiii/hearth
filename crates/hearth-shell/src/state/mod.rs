@@ -406,8 +406,7 @@ pub enum Milestone {
     HomeShown,
     /// The launched game comes to the front for the first time.
     GameLaunched { game: usize },
-    /// The suspended game resumes in front, from home or from the HOME
-    /// menu.
+    /// The suspended game resumes in front, from home or after a sleep.
     GameResumed { game: usize },
 }
 
@@ -415,15 +414,14 @@ pub enum Milestone {
 /// ([`Shell::menu_entries`]), in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MenuEntry {
-    Resume,
-    Home,
-    CloseGame,
     /// Left and right change it.
     Volume,
     /// Which screens are on: left and right change it.
     Screen,
     /// Of the console's panel: left and right change it.
     Brightness,
+    Home,
+    CloseGame,
     Sleep,
     /// Opens the power menu.
     Power,
@@ -554,7 +552,7 @@ struct AskedText {
 /// What the HOME menu opened over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuOver {
-    /// The game in front, paused while the menu shows.
+    /// The game in front, which goes on without the controllers.
     Game,
     /// Home, with what was open over it, which the menu gives back when it
     /// closes.
@@ -1231,12 +1229,11 @@ impl Shell {
             MenuOver::FirstBoot | MenuOver::Launching(_) => false,
         };
         [
-            (MenuEntry::Resume, game_open),
-            (MenuEntry::Home, leads_home),
-            (MenuEntry::CloseGame, game_open),
             (MenuEntry::Volume, true),
             (MenuEntry::Screen, self.displays.mode().is_some()),
             (MenuEntry::Brightness, self.brightness().is_some()),
+            (MenuEntry::Home, leads_home),
+            (MenuEntry::CloseGame, game_open),
             (MenuEntry::Sleep, self.sleep_offered()),
             (MenuEntry::Power, !self.writing()),
         ]
@@ -1465,7 +1462,7 @@ impl Shell {
                 .and_then(|asked| asked.entry.next_deadline_ms()),
             self.saves
                 .due_ms()
-                .filter(|_| self.screen == Screen::Playing && self.sleep != Sleep::Asleep),
+                .filter(|_| self.screen.shows_the_game() && self.sleep != Sleep::Asleep),
             self.idle
                 .next_deadline_ms(&self.preferences, self.sleep_offered())
                 .filter(|_| self.sleep != Sleep::Asleep),
@@ -2037,8 +2034,8 @@ impl Shell {
         }
     }
 
-    /// The power menu over whatever shows; a game in front pauses under the
-    /// HOME menu first.
+    /// The power menu over whatever shows; over a game in front, over the
+    /// HOME menu, which opens first.
     fn power_key_menu(&mut self) -> Vec<Effect> {
         if self.power_menu.is_some() {
             return Vec::new();
@@ -2046,10 +2043,9 @@ impl Shell {
         self.editor = None;
         self.open_power_menu();
         if self.screen == Screen::Playing {
-            self.pause_to_menu()
-        } else {
-            Vec::new()
+            self.screen = Screen::MENU_OVER_GAME;
         }
+        Vec::new()
     }
 
     fn open_power_menu(&mut self) {
@@ -2083,26 +2079,24 @@ impl Shell {
         self.notices.push(kind, Subject::Console, self.now_ms);
     }
 
-    /// logind is about to suspend, whatever asked for it. A game playing
-    /// is paused under the HOME menu, which greets the player on waking; a
-    /// launch is cancelled. Every layer closes, but the HOME menu over a
-    /// game. The shell then lets the system sleep.
+    /// logind is about to suspend, whatever asked for it. A game in front
+    /// pauses, until the wake; a launch is cancelled. Every layer closes. The
+    /// shell then lets the system sleep.
     fn going_to_sleep(&mut self) -> Vec<Effect> {
         let mut effects = match self.screen {
-            Screen::Playing => self.pause_to_menu(),
+            Screen::Playing
+            | Screen::HomeMenu {
+                over: MenuOver::Game,
+                ..
+            } => {
+                self.screen = Screen::Playing;
+                self.pause()
+            }
             Screen::Launching(_)
             | Screen::HomeMenu {
                 over: MenuOver::Launching(_),
                 ..
             } => self.cancel_launch(),
-            Screen::HomeMenu {
-                over: MenuOver::Game,
-                ..
-            } => {
-                self.dismiss_dialog();
-                self.menu_entry = None;
-                Vec::new()
-            }
             Screen::Home { options, .. }
             | Screen::HomeMenu {
                 over: MenuOver::Home { options, .. },
@@ -2187,7 +2181,11 @@ impl Shell {
     fn shutting_down(&mut self) -> Vec<Effect> {
         let mut effects = self.woke();
         effects.extend(match self.screen {
-            Screen::Playing => self.pause_to_menu(),
+            Screen::Playing
+            | Screen::HomeMenu {
+                over: MenuOver::Game,
+                ..
+            } => self.pause(),
             Screen::Launching(_)
             | Screen::HomeMenu {
                 over: MenuOver::Launching(_),
@@ -2227,7 +2225,8 @@ impl Shell {
         vec![Effect::TakeInhibitor]
     }
 
-    /// What was reported of the game while asleep acts now.
+    /// What was reported of the game while asleep acts now, then the game that
+    /// was in front goes on.
     fn woke(&mut self) -> Vec<Effect> {
         if self.sleep != Sleep::Asleep {
             return Vec::new();
@@ -2238,11 +2237,15 @@ impl Shell {
         self.release_due = false;
         self.idle.activity(self.now_ms);
         self.notices.woke(self.now_ms);
+        let was_playing = self.screen == Screen::Playing;
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());
         for report in std::mem::take(&mut self.asleep_reports) {
             effects.extend(self.dispatch(report));
+        }
+        if was_playing && self.screen == Screen::Playing {
+            effects.extend(self.resume());
         }
         effects
     }
@@ -2267,7 +2270,7 @@ impl Shell {
         if self.spinner_game().is_none() {
             self.spinner_shown = None;
         }
-        if self.screen == Screen::Playing && self.sleep != Sleep::Asleep {
+        if self.screen.shows_the_game() && self.sleep != Sleep::Asleep {
             self.tell_save_error();
         }
         let mut effects = self.closing_deadlines();
@@ -2410,7 +2413,7 @@ impl Shell {
     fn go_home(&mut self) -> Vec<Effect> {
         let in_front = self.screen.shows_the_game();
         let mut effects = self.answer_text(None);
-        if self.screen == Screen::Playing {
+        if in_front {
             effects.extend(self.pause());
         }
         self.enter_home(0);
@@ -2431,8 +2434,11 @@ impl Shell {
         self.power_menu = None;
         self.editor = None;
         let over = match self.screen {
-            Screen::HomeMenu { over, .. } => return self.close_menu(over),
-            Screen::Playing => return self.pause_to_menu(),
+            Screen::HomeMenu { over, .. } => {
+                self.close_menu(over);
+                return Vec::new();
+            }
+            Screen::Playing => MenuOver::Game,
             Screen::ShuttingDown => return Vec::new(),
             Screen::Home { options, dialog } => MenuOver::Home {
                 options,
@@ -2998,6 +3004,19 @@ impl Shell {
         effects
     }
 
+    /// The game that should play in front resumes, once it is there.
+    fn resume(&mut self) -> Vec<Effect> {
+        let mut then = vec![Effect::ResumeGame];
+        then.extend(self.resumed());
+        match &mut self.awaited {
+            Some(awaited) => {
+                awaited.effects = then;
+                Vec::new()
+            }
+            None => then,
+        }
+    }
+
     /// The open game resumes in front: its milestone. The wait before the
     /// player is told again of failing saves starts anew, since none was
     /// tried meanwhile.
@@ -3135,9 +3154,11 @@ impl Shell {
             }
             Act::Move(direction) => self.adjust(focused, direction, repeat),
             Act::Back | Act::Accept if self.request_pending() => Vec::new(),
-            Act::Back => self.close_menu(over),
+            Act::Back => {
+                self.close_menu(over);
+                Vec::new()
+            }
             Act::Accept => match focused {
-                Some(MenuEntry::Resume) => self.resume_from_menu(over),
                 Some(MenuEntry::Home) => self.go_home(),
                 Some(MenuEntry::CloseGame) => {
                     self.screen = Screen::HomeMenu {
@@ -3189,12 +3210,6 @@ impl Shell {
         }
     }
 
-    /// The menu opens over the game, which pauses.
-    fn pause_to_menu(&mut self) -> Vec<Effect> {
-        self.screen = Screen::MENU_OVER_GAME;
-        self.pause()
-    }
-
     /// Pauses the game in front. One shown but not yet resumed stays paused.
     fn pause(&mut self) -> Vec<Effect> {
         match &mut self.awaited {
@@ -3206,55 +3221,17 @@ impl Shell {
         }
     }
 
-    /// B, `quick` or a hold of HOME in the menu: the game under it resumes, or the
-    /// screen under it takes the focus back.
-    fn close_menu(&mut self, over: MenuOver) -> Vec<Effect> {
-        match over {
-            MenuOver::Game => {
-                self.screen = Screen::Playing;
-                let mut effects = vec![Effect::ResumeGame];
-                effects.extend(self.resumed());
-                effects
-            }
-            MenuOver::Home { options, dialog } => {
-                self.screen = Screen::Home { options, dialog };
-                Vec::new()
-            }
-            MenuOver::Settings => {
-                self.screen = Screen::Settings;
-                Vec::new()
-            }
-            MenuOver::FirstBoot => {
-                self.screen = Screen::FirstBoot;
-                Vec::new()
-            }
-            MenuOver::Import { dialog } => {
-                self.screen = Screen::Import { dialog };
-                Vec::new()
-            }
-            MenuOver::Launching(launch) => {
-                self.screen = Screen::Launching(launch);
-                Vec::new()
-            }
-        }
-    }
-
-    /// Over home, the game shows first and resumes once in front, and the
-    /// menu leaves when it is.
-    fn resume_from_menu(&mut self, over: MenuOver) -> Vec<Effect> {
-        match (over, self.shown_instance()) {
-            (MenuOver::Game, _) => self.close_menu(over),
-            (
-                MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Import { .. },
-                Some(instance),
-            ) => {
-                self.screen = Screen::Playing;
-                self.menu_until = Some(Some(instance.clone()));
-                self.resume_in_front(instance)
-            }
-            (MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Import { .. }, None)
-            | (MenuOver::FirstBoot | MenuOver::Launching(_), _) => Vec::new(),
-        }
+    /// B, `quick` or a hold of HOME in the menu: what is under it takes the
+    /// focus back.
+    fn close_menu(&mut self, over: MenuOver) {
+        self.screen = match over {
+            MenuOver::Game => Screen::Playing,
+            MenuOver::Home { options, dialog } => Screen::Home { options, dialog },
+            MenuOver::Settings => Screen::Settings,
+            MenuOver::FirstBoot => Screen::FirstBoot,
+            MenuOver::Import { dialog } => Screen::Import { dialog },
+            MenuOver::Launching(launch) => Screen::Launching(launch),
+        };
     }
 
     /// The suspended game's instance, while it has a toplevel to show.
@@ -3265,16 +3242,18 @@ impl Shell {
             .filter(|instance| self.mapped.contains(instance))
     }
 
-    /// Over the game, home shows first and the game is stopped once home is
-    /// in front, the row keeping its place focused; over another screen, that
-    /// screen stays as it was.
+    /// Over the game, which pauses, home shows first and the game is stopped
+    /// once home is in front, the row keeping its place focused; over another
+    /// screen, that screen stays as it was.
     fn close_from_menu(&mut self, over: MenuOver) -> Vec<Effect> {
         let stop = self.close_suspended();
         match over {
             MenuOver::Game => {
+                let mut effects = self.pause();
                 self.enter_home(0);
                 self.menu_until = Some(None);
-                self.show_home(stop)
+                effects.extend(self.show_home(stop));
+                effects
             }
             MenuOver::Home { options, .. } => {
                 self.screen = Screen::home(Self::without_layers(options));
@@ -3521,7 +3500,6 @@ impl Shell {
         effects.extend(self.first_shown());
         if menu_open || self.power_menu.is_some() {
             self.screen = Screen::MENU_OVER_GAME;
-            effects.push(Effect::PauseGame);
         } else {
             self.forget_held_home();
             self.screen = Screen::Playing;
@@ -3614,7 +3592,8 @@ impl Shell {
         match (in_front, paused) {
             (true, false) => self.screen = Screen::Playing,
             (true, true) => {
-                self.screen = Screen::MENU_OVER_GAME;
+                self.screen = Screen::Playing;
+                effects.extend(self.resume());
             }
             (false, true) => self.enter_home(0),
             (false, false) => {

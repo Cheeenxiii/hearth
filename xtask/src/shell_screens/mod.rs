@@ -44,7 +44,7 @@ use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+    CLOSE_GAME, DISPLAY_ROWS, Frame, HOME, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
 };
 use crate::{recreate_dir, repo_root, run_command};
 
@@ -88,6 +88,9 @@ pub(crate) const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
 /// in front (ADR 0023): every gamepad event reaches the shell.
 pub(crate) const SHELL_MODE: u32 = 3;
+/// `InterceptMode` it gives them while a game is: only HOME and the quick
+/// menu button reach the shell.
+const GAME_MODE: u32 = 1;
 /// The shell ignores A this soon after an event changed what it does, as the
 /// end of an import (`ACCEPT_SWALLOW_MS`).
 const ACCEPT_SWALLOW: Duration = Duration::from_millis(500);
@@ -691,14 +694,25 @@ impl Session<'_> {
             hold_home(plumber)?;
             let menu = capture(
                 "game-menu",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, 0),
                 "the HOME menu over the game",
             )?;
-            failures.extend(layout.check_menu_entries(&menu, 0));
+            plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+            capture(
+                "game-menu-later",
+                MOVING,
+                &|frame| layout.shows_menu_over_running_game(frame, &menu),
+                "the game to go on under the HOME menu",
+            )?;
+            press(plumber, "ui_quick")?;
+            plumber.wait_mode(CONTROLLER, GAME_MODE)?;
+            hold_home(plumber)?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             // A setting changed while the game is paused shows on its return.
-            press(plumber, "ui_down")?;
+            for _ in 0..HOME {
+                press(plumber, "ui_down")?;
+            }
             press(plumber, "ui_accept")?;
             capture(
                 "home-paused",
@@ -774,48 +788,44 @@ impl Session<'_> {
             hold_home(plumber)?;
             capture(
                 "game-menu-again",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, 0),
                 "the HOME menu over the stretched game",
             )?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             for _ in 0..POWER {
                 press(plumber, "ui_down")?;
             }
-            let last = capture(
+            capture(
                 "game-menu-last",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, POWER),
                 "the last entry of the HOME menu",
             )?;
-            failures.extend(layout.check_menu_entries(&last, POWER));
             press(plumber, "ui_accept")?;
-            let power = capture(
+            capture(
                 "game-power",
-                STILL,
+                MOVING,
                 &|frame| layout.shows_menu_dialog(frame),
                 "the power menu",
             )?;
-            failures.extend(layout.check_menu_unfocused(&power));
             press(plumber, "ui_back")?;
             for _ in CLOSE_GAME..POWER {
                 press(plumber, "ui_up")?;
             }
-            let entry = capture(
+            capture(
                 "game-menu-close",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, CLOSE_GAME),
                 "Close game in the HOME menu",
             )?;
-            failures.extend(layout.check_menu_entries(&entry, CLOSE_GAME));
             press(plumber, "ui_accept")?;
-            let close = capture(
+            capture(
                 "game-close",
-                STILL,
+                MOVING,
                 &|frame| layout.shows_menu_dialog(frame),
                 "the close dialog",
             )?;
-            failures.extend(layout.check_menu_unfocused(&close));
             press(plumber, "ui_right")?;
             press(plumber, "ui_accept")?;
             capture(

@@ -1066,12 +1066,11 @@ fn view(shell: &Shell) -> View {
         },
         Screen::HomeMenu { dialog: None, .. } => {
             let entry = |entry| match entry {
-                MenuEntry::Resume => Element::named("entry", "Resume"),
-                MenuEntry::Home => Element::named("entry", "Home"),
-                MenuEntry::CloseGame => Element::named("entry", "Close game"),
                 MenuEntry::Volume => Element::named("row", "Volume"),
                 MenuEntry::Screen => Element::named("row", "Screen"),
                 MenuEntry::Brightness => Element::named("row", "Brightness"),
+                MenuEntry::Home => Element::named("entry", "Home"),
+                MenuEntry::CloseGame => Element::named("entry", "Close game"),
                 MenuEntry::Sleep => Element::named("entry", "Sleep"),
                 MenuEntry::Power => Element::named("entry", "Power"),
             };
@@ -1560,11 +1559,7 @@ impl Expect<'_> {
             "launching" => self.on_stack(LAUNCHING) || self.on_stack(LAUNCHING_SPINNER),
             "playing" => self.top() == self.graph.playing,
             "game-open" => self.open.is_some(),
-            "game-paused" => {
-                self.open.is_some()
-                    && self.on_stack(&self.graph.playing)
-                    && self.top() != self.graph.playing
-            }
+            "game-in-front" => self.open.is_some() && self.on_stack(&self.graph.playing),
             "game-suspended" => self.open.is_some() && self.open == self.game,
             "other-game-suspended" => self.open.is_some() && self.open != self.game,
             "game-closing" => self.closing,
@@ -1643,16 +1638,12 @@ impl Expect<'_> {
         Ok(acting)
     }
 
-    /// Pops the layers on top, but the HOME menu over a paused game when
-    /// `keep_menu`.
-    fn close_layers(&self, stack: &mut Vec<Entry>, keep_menu: bool) {
-        while let Some(top) = stack.last() {
-            let paused_menu = top.node == self.graph.home_menu
-                && stack.len() >= 2
-                && stack[stack.len() - 2].node == self.graph.playing;
-            if !self.graph.is_layer(&top.node) || (keep_menu && paused_menu) {
-                break;
-            }
+    /// Pops the layers on top.
+    fn close_layers(&self, stack: &mut Vec<Entry>) {
+        while stack
+            .last()
+            .is_some_and(|top| self.graph.is_layer(&top.node))
+        {
             stack.pop();
         }
     }
@@ -1666,7 +1657,7 @@ impl Expect<'_> {
                 return self.with(stack, Entered::Return);
             }
             "pop-layers" => {
-                self.close_layers(&mut stack, false);
+                self.close_layers(&mut stack);
                 return self.with(stack, Entered::Return);
             }
             _ => {}
@@ -1683,7 +1674,7 @@ impl Expect<'_> {
         if edge.clears_stack {
             clear(&mut stack, &self.graph.root);
         } else if edge.closes_layers {
-            self.close_layers(&mut stack, target != self.graph.playing);
+            self.close_layers(&mut stack);
         }
         self.graph.show(&mut stack, target);
         self.with(stack, Entered::Fresh)
@@ -1899,7 +1890,7 @@ impl Expect<'_> {
             stack.push(Entry::new(&self.graph.home_menu));
         }
         if global.closes_layers {
-            self.close_layers(&mut stack, true);
+            self.close_layers(&mut stack);
         }
         stack.push(Entry::new(target));
         Ok(self.with(stack, Entered::Fresh))
@@ -1950,7 +1941,7 @@ impl Expect<'_> {
     fn replace(&self, position: usize, edge: &Edge) -> Result<Outcome, String> {
         let mut stack = self.stack[..position].to_vec();
         let kept: Vec<Entry> = if edge.closes_layers {
-            self.close_layers(&mut stack, true);
+            self.close_layers(&mut stack);
             Vec::new()
         } else {
             // What a node that stays opened stays with it.
@@ -1975,7 +1966,7 @@ impl Expect<'_> {
             }
         };
         if !kept.is_empty() {
-            // A game that maps under a layer pauses, under the HOME menu.
+            // A game that maps under a layer shows under the HOME menu.
             if stack
                 .last()
                 .is_some_and(|top| top.node == self.graph.playing)
@@ -3441,10 +3432,6 @@ fn step(
     let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu;
     match outcome.entered {
         Entered::Fresh => check_fresh(&node.fresh, &after),
-        // A HOME menu left by sleep shows as if opened anew.
-        Entered::Return if symbol == Symbol::Wake && after.node == graph.home_menu => {
-            check_fresh(&node.fresh, &after)
-        }
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
         // Nothing changes underneath Idle.
         Entered::Return if before.node == IDLE => check_return(

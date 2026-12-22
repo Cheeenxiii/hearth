@@ -196,17 +196,17 @@ impl Driver {
         Ok(())
     }
 
-    /// From the game to home through the menu, which a hold of HOME opens over the paused
+    /// From the game to home through the menu, which a hold of HOME opens over the running
     /// game, and back with A, with a picture of each screen on the way.
     pub fn round_trip_with_pictures(&mut self) -> Result<()> {
         self.capture("game")?;
         self.controller.hold(Press::Home)?;
-        self.wait(&[ENGINE_PAUSED, INPUT_TO_SHELL])?;
+        self.wait(&[INPUT_TO_SHELL])?;
         self.capture("home-menu")?;
-        // Down to Home in the menu.
+        // Down from Volume to Home.
         self.controller.press(Press::Down)?;
         self.controller.press(Press::A)?;
-        self.wait(&[HOME_SHOWN])?;
+        self.wait(&[ENGINE_PAUSED, HOME_SHOWN])?;
         self.capture("home")?;
         // The suspended game has the focus when home shows.
         self.controller.press(Press::A)?;
