@@ -35,6 +35,21 @@ pub enum ShellRole {
 #[derive(Debug, Default)]
 struct RoleCell(Cell<Option<ShellRole>>);
 
+/// Per-surface storage of the opacity of the black under an overlay.
+#[derive(Debug, Default)]
+struct DimCell(Cell<f32>);
+
+/// The opacity of the black under the overlay `surface`, 0 until the shell
+/// sets it.
+pub fn overlay_dim(surface: &WlSurface) -> f32 {
+    with_states(surface, |states| {
+        states
+            .data_map
+            .get::<DimCell>()
+            .map_or(0.0, |cell| cell.0.get())
+    })
+}
+
 /// The role of `surface`, if the shell gave it one.
 pub fn role(surface: &WlSurface) -> Option<ShellRole> {
     with_states(surface, |states| {
@@ -122,6 +137,20 @@ impl Dispatch<HearthShellV1, ()> for State {
                     }
                 };
                 set_role(state, shell, &surface, role);
+            }
+            hearth_shell_v1::Request::SetOverlayDim { surface, level } => {
+                if role(&surface) != Some(ShellRole::Overlay) {
+                    shell.post_error(
+                        hearth_shell_v1::Error::Role,
+                        "the surface does not have the overlay role",
+                    );
+                    return;
+                }
+                with_states(&surface, |states| {
+                    let cell = states.data_map.get_or_insert(DimCell::default);
+                    cell.0.set((level as f32).clamp(0.0, 1.0));
+                });
+                state.hearth.arrange();
             }
             hearth_shell_v1::Request::ShowHome => state.hearth.show_home(),
             hearth_shell_v1::Request::ShowGame { instance_id } => {

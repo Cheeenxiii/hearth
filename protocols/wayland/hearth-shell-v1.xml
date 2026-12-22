@@ -10,7 +10,8 @@
       home     home screen of that output; shown while home is in the
                foreground. Keyboard focus goes to the primary output's home.
       overlay  modal layer above the foreground while mapped. While one is
-               mapped, every output is dimmed under it, the game receives
+               mapped, every output is dimmed under it to the opacity of
+               set_overlay_dim, the game receives
                no input, and the shell has focus.
       notice   non-modal layer above everything (volume, toasts): no
                dimming, no input, no change of focus.
@@ -76,17 +77,20 @@
       the frame retained from an earlier shell if it holds one, else the
       compositor's own image, a solid fill of the design system's bgBase
       colour, as does any output without a retained frame. A retained frame
-      ends when a home toplevel of the next shell maps on its output, when
-      the output is disabled or disconnected, or when the GPU or its renderer
-      is lost.
-      The compositor draws nothing else.
+      ends once a home toplevel of the next shell has faded in on its output,
+      when the output is disabled or disconnected, or when the GPU or its
+      renderer is lost. The compositor draws nothing else.
+
+      The first home toplevel to map on an output that shows none fades in
+      over what the compositor shows there, its own image or a retained
+      frame, in the time of a foreground transition.
     </description>
 
     <enum name="error">
       <entry name="already_bound" value="0"
              summary="another hearth_shell_v1 object exists"/>
       <entry name="role" value="1"
-             summary="the surface already has a shell role, or has already attached a buffer"/>
+             summary="the surface already has a shell role, or has already attached a buffer, or lacks the role a request needs"/>
       <entry name="player_order" value="2"
              summary="the array of set_player_order is not a list of 32-bit ids"/>
       <entry name="output_ids" value="3"
@@ -113,6 +117,19 @@
       </description>
       <arg name="surface" type="object" interface="wl_surface"/>
       <arg name="role" type="uint" enum="role"/>
+    </request>
+
+    <request name="set_overlay_dim">
+      <description summary="how dark the outputs are under an overlay">
+        While this overlay is mapped and no other was mapped after it, every
+        output shows black at this opacity between the foreground and the
+        overlay, from 0 (none, the initial value) to 1. A level outside 0..1
+        is clamped to that range. It may change while the overlay is mapped;
+        every change is a fade. The surface must have the overlay role, else
+        the role error is posted.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="level" type="fixed"/>
     </request>
 
     <request name="show_home">

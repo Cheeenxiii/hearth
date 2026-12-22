@@ -13,6 +13,8 @@ Item {
     // Set by the host when it maps the window, and cleared when the menu
     // must go; the panel then fades out and `dismissed` follows.
     property bool mapped: false
+    // How dark the compositor makes the outputs under the window.
+    readonly property real dim: Tokens.scrimLight.a
     readonly property bool takesFocus: shell.screen === Shell.HomeMenu && shell.menuDialog === Shell.NoDialog
     readonly property bool screenFocused: shell.menuEntries[shell.menuFocus] === Shell.ScreenRow
     readonly property int game: shell.suspendedGame

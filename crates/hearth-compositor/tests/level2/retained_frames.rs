@@ -10,8 +10,8 @@ use crate::client::{Client, Fill, Role, ShellEvent, WindowSpec};
 use crate::expected::{self, Rect, opaque};
 use crate::harness::Compositor;
 use crate::scenario::{
-    DIM_FADE, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game, foreground_game,
-    show_home, show_overlay, start_shell,
+    BLEND_TOLERANCE, DIM_FADE, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game,
+    foreground_game, show_home, show_overlay, start_shell,
 };
 
 const OUTPUT: &str = "HDMI-A-1";
@@ -103,6 +103,49 @@ fn a_disconnected_shell_leaves_its_home_and_subsurface_until_a_new_home_maps() -
 
     shell.destroy_window(home)?;
     capture_centre(&compositor, OUTPUT, expected::BG_BASE, 0)?.check(expected::compositor_image)
+}
+
+/// Captures `OUTPUT` until its centre is between `from` and `to`, and
+/// checks that it is a blend of those two and nothing else.
+fn check_blend(compositor: &Compositor, from: [u8; 4], to: [u8; 4]) -> anyhow::Result<()> {
+    let frame = compositor.capture_until(OUTPUT, |f| {
+        !f.centre_pixel().is_some_and(|pixel| {
+            expected::near(pixel, from, BLEND_TOLERANCE)
+                || expected::near(pixel, to, BLEND_TOLERANCE)
+        })
+    })?;
+    let pixel = frame.centre_pixel().context("an empty capture")?;
+    let mix = |channel: usize, progress: f32| {
+        let (from, to) = (f32::from(from[channel]), f32::from(to[channel]));
+        (from + (to - from) * progress).round() as u8
+    };
+    let blend = (0..=100).any(|percent| {
+        let progress = percent as f32 / 100.0;
+        let want = [mix(0, progress), mix(1, progress), mix(2, progress), 255];
+        expected::near(pixel, want, BLEND_TOLERANCE)
+    });
+    ensure!(blend, "{pixel:?} is no blend of {from:?} and {to:?}");
+    Ok(())
+}
+
+#[test]
+fn the_first_home_fades_in_over_the_compositor_image_then_over_the_retained_frame()
+-> anyhow::Result<()> {
+    // Small, so that several captures fit in a fade.
+    let compositor = Compositor::start(&[&format!("{OUTPUT}:320x240")])?;
+    compositor.wait_first_frame(OUTPUT)?;
+    let mut shell = start_shell(&compositor)?;
+    shell.show(WindowSpec::new(Fill::OpaqueWithAlpha(HOME)).role(Role::Home))?;
+    check_blend(&compositor, expected::BG_BASE, opaque(HOME))?;
+    capture_centre(&compositor, OUTPUT, opaque(HOME), 0)?;
+
+    drop(shell);
+    compositor.wait_log("home frame retained")?;
+    let mut shell = start_shell(&compositor)?;
+    shell.show(WindowSpec::new(Fill::OpaqueWithAlpha(NEW_HOME)).role(Role::Home))?;
+    check_blend(&compositor, opaque(HOME), opaque(NEW_HOME))?;
+    capture_centre(&compositor, OUTPUT, opaque(NEW_HOME), 0)?;
+    compositor.wait_log("retained frame replaced")
 }
 
 #[test]

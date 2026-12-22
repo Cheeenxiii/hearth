@@ -15,8 +15,6 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use crate::retained::ToplevelId;
 use crate::stage::{Foreground, Stage};
 
-/// Opacity of the dimming layer under a mapped overlay.
-pub const OVERLAY_DIM: f32 = 0.6;
 /// Opacity of the dimming layer over the home of an output that a
 /// single-screen game leaves unused.
 pub const IDLE_OUTPUT_DIM: f32 = 0.6;
@@ -42,11 +40,13 @@ pub enum Role {
     Hidden,
 }
 
-/// A toplevel known to the layout: its role and whether it has a buffer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A toplevel known to the layout: its role, whether it has a buffer, and
+/// its opacity, below 1 while a home fades in.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub role: Role,
     pub mapped: bool,
+    pub opacity: f32,
 }
 
 /// A retained frame, as far as the layout is concerned: the toplevel whose
@@ -209,7 +209,7 @@ pub fn arrange(
                     ));
                 }
             }
-            let dim = stage.dim(now) * OVERLAY_DIM;
+            let dim = stage.dim(now);
             if dim > 0.0 {
                 layers.push(Layer::Dim { alpha: dim });
             }
@@ -302,7 +302,7 @@ fn windows_with(
             place(&e.role, outputs, dual).map(|p| Layer::Window {
                 window,
                 rect: p.rect,
-                alpha: 1.0,
+                alpha: e.opacity,
             })
         })
         .collect()
@@ -350,7 +350,11 @@ mod tests {
     }
 
     fn entry(role: Role) -> Entry {
-        Entry { role, mapped: true }
+        Entry {
+            role,
+            mapped: true,
+            opacity: 1.0,
+        }
     }
 
     fn game(screen: u32) -> Role {
@@ -447,7 +451,7 @@ mod tests {
     fn an_overlay_on_the_primary_dims_every_output() {
         let now = Instant::now();
         let mut stage = Stage::new(now);
-        stage.set_overlay_mapped(true, now);
+        stage.set_dim(0.3, now);
         let outputs = [size(1280, 800), size(1920, 1080)];
         let entries = [
             entry(Role::Home { output: 0 }),
@@ -461,16 +465,13 @@ mod tests {
             layers[0],
             vec![
                 window(0, rect(0, 0, 1280, 800)),
-                Layer::Dim { alpha: OVERLAY_DIM },
+                Layer::Dim { alpha: 0.3 },
                 window(2, rect(0, 0, 1280, 800)),
             ]
         );
         assert_eq!(
             layers[1],
-            vec![
-                window(1, rect(0, 0, 1920, 1080)),
-                Layer::Dim { alpha: OVERLAY_DIM },
-            ]
+            vec![window(1, rect(0, 0, 1920, 1080)), Layer::Dim { alpha: 0.3 },]
         );
     }
 
@@ -612,6 +613,32 @@ mod tests {
     }
 
     #[test]
+    fn a_home_that_fades_in_shows_what_was_there_through_it() {
+        let now = Instant::now();
+        let stage = Stage::new(now);
+        let full = rect(0, 0, 800, 600);
+        let frame = retained(0, full);
+        let entries = [Entry {
+            opacity: 0.5,
+            ..entry(Role::Home { output: 0 })
+        }];
+        let layers = arrange(
+            &[size(800, 600)],
+            &entries,
+            std::slice::from_ref(&frame),
+            &stage,
+            true,
+            now,
+        );
+        let home = Layer::Window {
+            window: 0,
+            rect: full,
+            alpha: 0.5,
+        };
+        assert_eq!(layers, vec![vec![retained_layer(&frame), home]]);
+    }
+
+    #[test]
     fn a_retained_frame_shows_dimmed_on_the_output_a_game_leaves_unused() {
         let now = Instant::now();
         let mut stage = Stage::new(now);
@@ -646,6 +673,7 @@ mod tests {
         let entries = [Entry {
             role: Role::Home { output: 0 },
             mapped: false,
+            opacity: 1.0,
         }];
         let layers = arrange(&[size(800, 600)], &entries, &[], &stage, true, now);
         assert_eq!(layers, vec![Vec::new()]);

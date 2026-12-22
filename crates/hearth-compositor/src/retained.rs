@@ -172,7 +172,7 @@ impl Hearth {
     }
 
     /// Ends the retained frames that a mapped home toplevel of a connected
-    /// client now covers on the same output.
+    /// client now covers on the same output, once it has faded in.
     pub fn end_replaced_retained_frames(&mut self) {
         if self.retained_frames.is_empty() || !self.shell_bound() {
             return;
@@ -181,7 +181,7 @@ impl Hearth {
         let shown: Vec<Output> = self
             .toplevels
             .iter()
-            .filter(|t| t.mapped && t.client_connected())
+            .filter(|t| t.mapped && !t.is_fading_in() && t.client_connected())
             .filter_map(|t| match self.role(t) {
                 Role::Home { output } => outputs.get(output).cloned(),
                 Role::StrayHome => outputs.first().cloned(),
