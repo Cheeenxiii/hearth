@@ -10,13 +10,14 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::{Core, LIBRARY_DIR, Recipe, linked};
+use super::{Core, LIBRARY_DIR, MULTITAPS_DIR, Recipe, linked};
 use crate::{recreate_dir, repo_root, run_command};
 
 #[derive(clap::Args)]
 pub struct Args {
     /// Directory the cores are installed under, laid out like the image:
-    /// `usr/lib/libretro`, `usr/share/licenses` and `usr/share/hearth/engines`.
+    /// `usr/lib/libretro`, `usr/share/licenses`, `usr/share/hearth/engines` and
+    /// `usr/share/hearth/multitaps`.
     #[arg(long, value_name = "DIR")]
     destdir: PathBuf,
     /// What the cores are built with, such as the system's name and version. A
@@ -202,8 +203,9 @@ fn step_command(
     Ok(command)
 }
 
-/// Copies the library and the licence files kept in `built`, and the engine
-/// manifest of `core`, under `destdir`.
+/// Copies the library and the licence files kept in `built`, the engine
+/// manifest and the list of multitap games, if there is one, of `core` under
+/// `destdir`.
 fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
     let library = built.join(LIBRARY);
     linked::check(&library)?;
@@ -221,13 +223,22 @@ fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
             0o644,
         )?;
     }
+    for file in &core.licenses {
+        let name = file.file_name().context("a licence file has no name")?;
+        copy(file, &licenses.join(name), 0o644)?;
+    }
     let (manifest, _) = &core.engine;
     let engines = destdir.join("usr/share/hearth/engines");
     copy(
         manifest,
         &engines.join(format!("{}.toml", core.name)),
         0o644,
-    )
+    )?;
+    if let Some(multitaps) = &core.multitaps {
+        let to = destdir.join(MULTITAPS_DIR.trim_start_matches('/'));
+        copy(multitaps, &to.join(format!("{}.toml", core.name)), 0o644)?;
+    }
+    Ok(())
 }
 
 fn copy(from: &Path, to: &Path, mode: u32) -> Result<()> {

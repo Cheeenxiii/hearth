@@ -1,0 +1,24 @@
+From 6adfc3c076404489023bba8e2c86813c582c3183 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:19:32 +0000
+Subject: [PATCH 2/2] Libretro: let the analog mode combo be disabled
+
+The buttons of the combo are ordinary buttons of the game: a player who
+holds them for the game changed the mode of the controller without a word.
+A frontend can now turn the combo off.
+---
+ src/libretro/libretro_core_options.h | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/libretro/libretro_core_options.h b/src/libretro/libretro_core_options.h
+index b96b983..0ab4d67 100644
+--- a/src/libretro/libretro_core_options.h
++++ b/src/libretro/libretro_core_options.h
+@@ -874,6 +874,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+    NULL,
+    "port",
+    {
++     {"0", "Disabled"},
+      {"1", "L1 + R1 + L3 + R3"},
+      {"2", "L1 + L2 + R1 + R2 + Start + Select"},
+      {"3", "L1 + R1 + Select"},
