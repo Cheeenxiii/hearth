@@ -360,7 +360,7 @@ Sounds with the same peak are not equally loud, so the peak is what gives each t
 
 Interface sounds follow the system volume and can be turned off in Settings > Sound. The sounds follow the controller. While a game has it, the interface is silent, notices included; while the HOME menu is open over a game the controller is the menu's, and its sounds play.
 
-An input makes one sound at most: that of a notice, before that of the press. A press that changes nothing is silent, and B or HOME at the edge of Home sounds as an edge. The HOME menu and the options of a game close with `panel close`, any other layer with `back`. HOME during a launch is silent. A sound asked for while the same one plays starts it again; different sounds mix. The stream is active only around a sound, so the output can go to sleep, and a sound that no output took within 500 ms is dropped.
+An input makes one sound at most: that of a notice, before that of the press. A press that changes nothing is silent, and B or HOME at the edge of Home sounds as an edge. The HOME menu and the options of a game close with `panel close`, any other layer with `back`. HOME during a launch is silent, unless it closes a layer over it. A sound asked for while the same one plays starts it again; different sounds mix. The stream is active only around a sound, so the output can go to sleep, and a sound that no output took within 500 ms is dropped.
 
 ## Accessibility
 

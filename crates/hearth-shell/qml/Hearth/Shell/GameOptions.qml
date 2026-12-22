@@ -44,6 +44,7 @@ Item {
         }
     }
 
+    enabled: open
     opacity: open ? 1 : 0
     visible: opacity > 0
 

@@ -4135,7 +4135,9 @@ fn a_button_with_nothing_to_copy_or_no_room_says_so() -> ImportResult {
     console.import(Report::FreeSpace(STORAGE_RESERVE + first));
     assert!(!console.shell.import().selection_fits());
     console.settle();
-    console.press(Action::Accept);
+    console.input(Input::Pressed(Action::Accept));
+    assert!(!console.shell.element_pressed());
+    console.input(Input::Released(Action::Accept));
     assert_eq!(console.kinds(), [NoticeKind::NotEnoughSpace]);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
@@ -4143,7 +4145,7 @@ fn a_button_with_nothing_to_copy_or_no_room_says_so() -> ImportResult {
     console.press(Action::Up);
     console.press(Action::Accept);
     console.press(Action::Up);
-    console.press(Action::Accept);
+    assert_eq!(console.sound(Action::Accept), None, "the notice changes");
     assert_eq!(
         console.kinds(),
         [NoticeKind::NothingSelected],

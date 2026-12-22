@@ -21,6 +21,7 @@ Item {
     default property alias content: column.data
 
     anchors.fill: parent
+    enabled: shown
     opacity: shown ? 1 : 0
     visible: opacity > 0
 

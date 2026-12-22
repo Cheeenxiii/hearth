@@ -126,6 +126,7 @@ Item {
         height: parent.height
         anchors.right: parent.right
         anchors.rightMargin: root.mapped || Motion.reduced ? 0 : -metrics.panelSlide
+        enabled: root.shell.screen === Shell.HomeMenu
         opacity: root.mapped ? 1 : 0
         color: Tokens.bgOverlay
 
