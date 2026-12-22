@@ -9,7 +9,6 @@
 
 mod cache;
 mod handheld;
-mod pass;
 mod settle;
 mod television;
 mod timing;
@@ -20,10 +19,9 @@ use anyhow::Context as _;
 
 pub use self::cache::Cache;
 use self::handheld::Lcd;
-pub use self::pass::Image;
-use self::pass::{Filter, Format, Pass, Target, Wrap};
 pub use self::settle::{Probe, Settled, settle};
 use self::television::Television;
+use super::pass::{Filter, Format, Image, Pass, Target, Wrap};
 use super::renderer::texel_function;
 use super::rendering::{Level, Rendering};
 use crate::libretro::PixelFormat;
