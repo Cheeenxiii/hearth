@@ -21,6 +21,12 @@ SPDX-FileCopyrightText = "Kenney (https://kenney.nl)"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
+path = "crates/hearth-shell/assets/vector-gamepads/**"
+precedence = "override"
+SPDX-FileCopyrightText = "TheHoodieGuy02 (https://opengameart.org/users/thehoodieguy02)"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
 path = ["image/inputplumber/patches/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "InputPlumber contributors"

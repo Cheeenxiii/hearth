@@ -78,7 +78,6 @@ class Node:
     home_hint: str | None = None
     editing: bool = False
     ended_by_events: bool = False
-    any_button: bool = False
     slots: bool = False
     ends_with_game: bool = False
     admits: list[str] | None = None
@@ -315,12 +314,13 @@ HOME = [
                    press("Y", "", "pop")]),
     screen("Game details", "T3", "content.md#game-details", ret="opener",
            actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing")]),
-    screen("Game buttons", "T3", "content.md#buttons-of-a-game", ret="opener",
+    screen("Game buttons", "T9", "content.md#buttons-of-a-game", ret="opener",
            actions=[press("left-right", "Adjust", on="row:value", effect="change the layout of the buttons"),
-                    accept("row:game-button", "Choose", "Choose a button")]),
-    layer("Choose a button", "T6", "content.md#buttons-of-a-game", "none", "none", home="replace",
-          ended_by_events=True, any_button=True,
-          actions=[event("wait-over", "pop", effect="5 s after it opened: nothing changes")]),
+                    press("Y", "Reset", when="values-changed", effect="follow the layout of Settings again"),
+                    accept("row:controller-button", "Choose", "Choose a button")]),
+    layer("Choose a button", "T6", "content.md#buttons-of-a-game", "current-value", back_hint="Cancel",
+          actions=[accept("row:game-button", "Choose", "pop",
+                          effect="the button does that in the game, and trades with the one that did")]),
     dialog("Remove game", "content.md#remove-a-game",
            accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games",
                   effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),
@@ -786,7 +786,7 @@ def node_lines(n):
         ("entry.fresh", n.fresh), ("entry.return", n.ret), ("back", n.back),
         ("back_reason", n.back_reason), ("back_hint", n.back_hint), ("back_inner", n.back_inner), ("home", n.home),
         ("home_else", n.home_else), ("home_reason", n.home_reason), ("home_hint", n.home_hint),
-        ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("any_button", n.any_button),
+        ("editing", n.editing), ("ended_by_events", n.ended_by_events),
         ("slots", n.slots), ("ends_with_game", n.ends_with_game), ("admits", n.admits)])
     for a in n.actions:
         lines += action_lines(a)

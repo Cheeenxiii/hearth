@@ -637,7 +637,6 @@ struct Node {
     ends_with_game: bool,
     /// Whether an event that opens a node over it closes it first.
     ended_by_events: bool,
-    any_button: bool,
     /// The flow it is a state of, and the step it shows there.
     flow: Option<String>,
     step: Option<i64>,
@@ -770,7 +769,6 @@ impl Graph {
                     home_else: string(node, "home_else"),
                     ends_with_game: flag(node, "ends_with_game"),
                     ended_by_events: flag(node, "ended_by_events"),
-                    any_button: flag(node, "any_button"),
                     flow: string(node, "flow"),
                     step: node.get("step").and_then(toml::Value::as_integer),
                     fresh: required(entry, "fresh")?,
@@ -1095,25 +1093,41 @@ fn options_view(shell: &Shell, options: &Options) -> View {
     };
     match options.page {
         Some(GamePage::Details) => return without_focus(GAME_DETAILS),
-        Some(GamePage::Buttons(page)) if page.choosing().is_some() => {
-            return without_focus(CHOOSE_BUTTON);
+        Some(GamePage::Buttons(ButtonsPage {
+            focus: ButtonsFocus::Button(position),
+            choice: Some(choice),
+        })) => {
+            let places = shell.placed_buttons();
+            let choices: Vec<_> = places.iter().flat_map(ButtonPlaces::iter).collect();
+            let row =
+                |&(button, place): &_| Element::listed("game-button", button, place == position);
+            return View {
+                node: CHOOSE_BUTTON,
+                elements: choices.iter().map(row).collect(),
+                focus: choices
+                    .iter()
+                    .find(|(button, _)| *button == choice.focus)
+                    .map(row),
+            };
         }
         Some(GamePage::Buttons(page)) => {
-            let row = |row| match row {
-                ButtonsRow::Layout => Element {
+            let element = |focus| match focus {
+                ButtonsFocus::Layout => Element {
                     class: Some("value"),
                     ..Element::named("row", "Button layout")
                 },
-                ButtonsRow::Button(button) => Element::listed("game-button", button, false),
+                ButtonsFocus::Button(position) => {
+                    Element::listed("controller-button", position, false)
+                }
             };
+            let buttons = ButtonsPage::positions().map(|(it, _)| ButtonsFocus::Button(it));
             return View {
                 node: GAME_BUTTONS,
-                elements: shell
-                    .button_rows()
-                    .into_iter()
-                    .map(|(it, _)| row(it))
+                elements: std::iter::once(ButtonsFocus::Layout)
+                    .chain(buttons)
+                    .map(element)
                     .collect(),
-                focus: Some(row(page.focus)),
+                focus: Some(element(page.focus)),
             };
         }
         None => {}
@@ -1473,6 +1487,8 @@ struct Expect<'a> {
     closing: bool,
     /// Whether the buttons of `game` can be moved.
     buttons_placed: bool,
+    /// Whether `game` has a layout of the buttons of its own.
+    values_changed: bool,
     /// The games of the library.
     games: usize,
     /// Whether an external display is connected beside the console's panel.
@@ -1594,6 +1610,7 @@ impl Expect<'_> {
             "other-game-suspended" => self.open.is_some() && self.open != self.game,
             "game-closing" => self.closing,
             "buttons-placed" => self.buttons_placed,
+            "values-changed" => self.values_changed,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "toggled-on" => self.toggled,
@@ -1724,9 +1741,6 @@ impl Expect<'_> {
     /// A button that acts on the focused element, or on the whole node.
     fn press(&self, button: &str) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
-        if node.any_button {
-            return self.back();
-        }
         let edges = node.actions.iter().filter(|edge| {
             edge.button == button
                 && match &edge.on {
@@ -1922,6 +1936,7 @@ impl Expect<'_> {
             (Happening::Press, Symbol::B) => self.back(),
             (Happening::Press, Symbol::Home) => self.home(),
             (Happening::Press, Symbol::Options) => self.press("option"),
+            (Happening::Press, Symbol::Reset) => self.press("Y"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
@@ -2314,6 +2329,8 @@ enum Symbol {
     Home,
     /// ≡.
     Options,
+    /// Y, where the shell takes it.
+    Reset,
     Move(Direction),
     Tick,
     Started,
@@ -2349,12 +2366,13 @@ enum Symbol {
     StorageFull,
 }
 
-const SYMBOLS: [Symbol; 33] = [
+const SYMBOLS: [Symbol; 34] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
     Symbol::Home,
     Symbol::Options,
+    Symbol::Reset,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Left),
@@ -2519,16 +2537,24 @@ impl State {
         {
             *at = 0;
         }
+        // The buttons of the controller lead alike on the page of a game's: it
+        // is walked on with the first one reached.
         if let Screen::Home {
             options: Some(options),
             ..
+        }
+        | Screen::HomeMenu {
+            over:
+                MenuOver::Home {
+                    options: Some(options),
+                    ..
+                },
+            ..
         } = &mut screen
             && let Some(GamePage::Buttons(page)) = &mut options.page
+            && let ButtonsFocus::Button(position) = &mut page.focus
         {
-            page.question = page.question.map(|question| ButtonQuestion {
-                until_ms: 0,
-                ..question
-            });
+            *position = Position::South;
         }
         let mut session = session.clone();
         if let Some(session) = &mut session {
@@ -2617,6 +2643,8 @@ impl State {
                 .as_ref()
                 .is_some_and(|unit| unit.closing() && Some(unit.game) == game),
             buttons_placed: game.is_some_and(|game| self.shell.library.buttons(game).is_some()),
+            values_changed: game
+                .is_some_and(|game| self.shell.layout_choice(game) != LayoutChoice::Console),
             games: self.shell.library.len(),
             external: self.world.external == Some(true),
             panel: self.world.panel,
@@ -2900,6 +2928,8 @@ impl State {
             Symbol::Home => self.press(Action::Guide),
             Symbol::Options if !self.world.options => return None,
             Symbol::Options => self.press(Action::Option),
+            Symbol::Reset if view(&self.shell).node != GAME_BUTTONS => return None,
+            Symbol::Reset => self.press(Action::Action),
             Symbol::Move(direction) => self.press(match direction {
                 Direction::Up => Action::Up,
                 Direction::Down => Action::Down,
@@ -2922,7 +2952,6 @@ impl State {
                 let wait_over = self.shell.session.as_ref().is_some_and(|session| {
                     matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
                 });
-                let choosing = self.shell.choosing_for().is_some();
                 self.handle(Input::Tick);
                 let requested = self.world.request;
                 if !self.shell.request_pending() {
@@ -2935,8 +2964,6 @@ impl State {
                 } else if unanswered {
                     self.world.request = None;
                     Happening::Event(&["request-refused"])
-                } else if choosing && self.shell.choosing_for().is_none() {
-                    Happening::Event(&["wait-over"])
                 } else if spinner_due {
                     Happening::Event(&["one-second"])
                 } else if wait_over {
@@ -3528,6 +3555,7 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
             }
         }
     }
+    untaken.remove(&(GAME_BUTTONS, "Y"));
     assert_eq!(untaken, BTreeSet::from(BUTTON_GAPS));
     let zones = Arc::new(time_zones(Language::default())?);
     let walks = std::thread::scope(|scope| {

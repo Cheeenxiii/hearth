@@ -44,8 +44,6 @@ pub enum UiAction {
     R1,
     L2,
     R2,
-    L3,
-    R3,
     Guide,
     Quick,
 }
@@ -71,9 +69,7 @@ impl UiAction {
             | UiAction::L1
             | UiAction::R1
             | UiAction::L2
-            | UiAction::R2
-            | UiAction::L3
-            | UiAction::R3 => true,
+            | UiAction::R2 => true,
             UiAction::Up
             | UiAction::Down
             | UiAction::Left

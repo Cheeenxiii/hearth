@@ -103,6 +103,8 @@ const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 /// `dialogWidth`.
 const DIALOG_WIDTH: f64 = 800.0;
+/// `choiceWidth`, the card of a list to choose from.
+const CHOICE_WIDTH: f64 = 640.0;
 /// `stepDot`, also the gap between two, and `stepDotActive`.
 const STEP_DOT: f64 = 12.0;
 const STEP_DOT_ACTIVE: f64 = 36.0;
@@ -826,37 +828,35 @@ impl Home {
 
     /// Whether the page of the buttons of a game shows, focus on its layout.
     pub fn shows_buttons(&self, frame: &Frame) -> bool {
-        self.shows_buttons_focused(frame, 0)
+        self.shows_button_rows(frame, BG_ELEVATED, BG_RAISED)
     }
 
-    /// Whether the page of the buttons of a game shows with focus on `row`:
-    /// the layout, then the buttons, `space4` apart from it, each with its
-    /// drawing at the right.
-    pub fn shows_buttons_focused(&self, frame: &Frame, row: usize) -> bool {
-        let right = self.width / 2.0 - self.px(ROW_PADDING);
-        (0..=2).all(|at| {
-            let gap = if at > 0 { SPACE4 } else { 0.0 };
-            let top = self.px(CONTENT_TOP + at as f64 * ROW_HEIGHT + gap);
-            let bottom = top + self.px(ROW_HEIGHT);
-            let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
-            let fill = if at == row { BG_ELEVATED } else { BG_BASE };
-            let left = self.px(MARGIN_X + RADIUS_MEDIUM);
-            frame.is(left, (top + bottom) / 2.0, fill) == Some(true)
-                && frame.differs_in(
-                    right - self.px(ICON_ROW),
-                    top + inside,
-                    right,
-                    bottom - inside,
-                    fill,
-                )
-        })
+    /// Whether the page of the buttons of a game shows, focus on its first
+    /// button.
+    pub fn shows_first_button_focused(&self, frame: &Frame) -> bool {
+        self.shows_button_rows(frame, BG_RAISED, BG_ELEVATED)
     }
 
-    /// Whether the choice of a button shows: its card over a page that its
-    /// scrim dims.
+    /// Whether the layout, centred, and the first button, at `marginX` and
+    /// `space4` under it, have these fills.
+    fn shows_button_rows(&self, frame: &Frame, layout: [u8; 3], button: [u8; 3]) -> bool {
+        let inside = self.px(RADIUS_MEDIUM);
+        let rows = [
+            ((self.width - self.px(DIALOG_WIDTH)) / 2.0, CONTENT_TOP),
+            (self.px(MARGIN_X), CONTENT_TOP + ROW_HEIGHT + SPACE4),
+        ];
+        rows.into_iter()
+            .zip([layout, button])
+            .all(|((left, top), fill)| {
+                frame.is(left + inside, self.px(top) + inside, fill) == Some(true)
+            })
+    }
+
+    /// Whether the list of what a button can do shows: its card over a page
+    /// that its scrim dims.
     pub fn shows_button_choice(&self, frame: &Frame) -> bool {
         let middle = self.height / 2.0;
-        let card = (self.width - self.px(DIALOG_WIDTH)) / 2.0;
+        let card = (self.width - self.px(CHOICE_WIDTH)) / 2.0;
         frame.colour(self.px(MARGIN_X) / 2.0, middle) == Some(under_scrim(BG_BASE))
             && frame.is(card + self.px(SPACE6) / 2.0, middle, BG_ELEVATED) == Some(true)
     }

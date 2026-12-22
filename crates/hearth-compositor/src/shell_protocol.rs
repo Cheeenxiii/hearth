@@ -509,8 +509,6 @@ fn protocol_action(action: UiAction) -> hearth_shell_v1::Action {
         UiAction::R1 => hearth_shell_v1::Action::R1,
         UiAction::L2 => hearth_shell_v1::Action::L2,
         UiAction::R2 => hearth_shell_v1::Action::R2,
-        UiAction::L3 => hearth_shell_v1::Action::L3,
-        UiAction::R3 => hearth_shell_v1::Action::R3,
         UiAction::Guide => hearth_shell_v1::Action::Guide,
         UiAction::Quick => hearth_shell_v1::Action::Quick,
     }

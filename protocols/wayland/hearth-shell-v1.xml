@@ -428,8 +428,6 @@
       <entry name="r2" value="13"/>
       <entry name="guide" value="14" summary="HOME"/>
       <entry name="quick" value="15" summary="secondary system button, where the device has one"/>
-      <entry name="l3" value="16" summary="left stick pressed"/>
-      <entry name="r3" value="17" summary="right stick pressed"/>
     </enum>
 
     <enum name="state">

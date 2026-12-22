@@ -247,6 +247,19 @@ pub mod ffi {
         StartButton,
     }
 
+    /// What a colour of the drawing of a controller stands for.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum DrawingTone {
+        NoTone,
+        WellTone,
+        CapTone,
+        BodyTone,
+        EdgeTone,
+        OutlineTone,
+        SignTone,
+    }
+
     /// The platform a game was made for.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -508,9 +521,11 @@ pub mod ffi {
         #[qproperty(QMap_QString_QVariant, option_title, READ = option_title, NOTIFY = option_title_changed)]
         #[qproperty(bool, buttons_open, READ = buttons_open, NOTIFY = buttons_page_changed)]
         #[qproperty(GameLayout, game_layout, READ = game_layout, NOTIFY = buttons_page_changed)]
-        #[qproperty(QList_QVariant, button_rows, READ = button_rows, NOTIFY = buttons_page_changed)]
+        #[qproperty(QList_QVariant, controller_buttons, READ = controller_buttons, NOTIFY = buttons_page_changed)]
         #[qproperty(i32, buttons_focus, READ = buttons_focus, NOTIFY = buttons_page_changed)]
         #[qproperty(bool, choosing_button, READ = choosing_button, NOTIFY = buttons_page_changed)]
+        #[qproperty(QList_QVariant, game_button_choices, READ = game_button_choices, NOTIFY = buttons_page_changed)]
+        #[qproperty(i32, button_choice_focus, READ = button_choice_focus, NOTIFY = buttons_page_changed)]
         #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
@@ -527,6 +542,7 @@ pub mod ffi {
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
+        #[qproperty(QMap_QString_QVariant, controller_drawing, READ = controller_drawing, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
         #[qproperty(bool, first_boot_open, READ = first_boot_open, NOTIFY = first_boot_open_changed)]
         #[qproperty(FirstBootStep, first_boot_step, READ = first_boot_step, NOTIFY = first_boot_step_changed)]
@@ -644,13 +660,19 @@ pub mod ffi {
         /// once it has closed, the rest tells what it showed last.
         fn buttons_open(self: &ShellController) -> bool;
         fn game_layout(self: &ShellController) -> GameLayout;
-        /// The buttons of the game's console, each `{ mark: GameButtonMark,
-        /// place: ControllerButton }`.
-        fn button_rows(self: &ShellController) -> QList_QVariant;
-        /// The focused button of `buttonRows`; -1 for the layout.
+        /// The buttons of the controller, each `{ place: ControllerButton, mark:
+        /// GameButtonMark, left: bool }`: what it does in the game, -1 for
+        /// nothing, and whether it is on the left of the drawing.
+        fn controller_buttons(self: &ShellController) -> QList_QVariant;
+        /// The focused button of `controllerButtons`; -1 for the layout.
         fn buttons_focus(self: &ShellController) -> i32;
-        /// Whether the player is asked where to put the focused button.
+        /// Whether the list of what the focused button can do is open.
         fn choosing_button(self: &ShellController) -> bool;
+        /// That list: the buttons of the game's console, each `{ mark:
+        /// GameButtonMark, place: ControllerButton }`.
+        fn game_button_choices(self: &ShellController) -> QList_QVariant;
+        /// The focused one of `gameButtonChoices`; -1 while the list is closed.
+        fn button_choice_focus(self: &ShellController) -> i32;
         /// Whether the HOME menu shows over the paused game.
         fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
@@ -686,6 +708,15 @@ pub mod ffi {
         /// The player numbers of the connected controllers, in order.
         fn players(self: &ShellController) -> QList_i32;
         fn button_labels(self: &ShellController) -> ButtonLabels;
+        /// The drawing of the controller with these labels, in units of its
+        /// own: `{ left, top, width, height: int, shapes: [{ button:
+        /// ControllerButton, path: string, fill: DrawingTone, stroke:
+        /// DrawingTone }], lines: [{ button: ControllerButton, x, y: int }],
+        /// leftTurn, rightTurn, directionsX, directionsY, faceX, faceY,
+        /// faceRadius, faceLineX, faceLineY: int }`. The button of a shape is
+        /// -1 for none, `lines` tells where the line of each button ends, and
+        /// the turns where those of the select and start buttons turn down.
+        fn controller_drawing(self: &ShellController) -> QMap_QString_QVariant;
         /// The focused button of home's system row; `NoButton` while the focus is
         /// elsewhere.
         fn system_focus(self: &ShellController) -> SystemButton;

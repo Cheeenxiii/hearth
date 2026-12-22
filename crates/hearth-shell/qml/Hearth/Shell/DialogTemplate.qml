@@ -17,7 +17,10 @@ Item {
     // the whole output when that part is too narrow.
     property real panelWidth: 0
     property bool panelAtLeft: false
-    readonly property bool fitsBesidePanel: width - panelWidth >= metrics.dialogWidth + 2 * metrics.space4
+    readonly property bool fitsBesidePanel: width - panelWidth >= cardWidth + 2 * metrics.space4
+    property real cardWidth: metrics.dialogWidth
+    // The content that fits above the hint bar.
+    readonly property real maxContentHeight: 2 * (metrics.contentBottom - height / 2) - 2 * metrics.space6
     default property alias content: column.data
 
     anchors.fill: parent
@@ -45,7 +48,7 @@ Item {
             restoreMode: Binding.RestoreNone
         }
 
-        width: root.metrics.dialogWidth
+        width: root.cardWidth
         height: column.implicitHeight + 2 * root.metrics.space6
         radius: root.metrics.radiusDialog
         color: Tokens.bgElevated

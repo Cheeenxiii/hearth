@@ -47,8 +47,6 @@ impl Input {
             "ui_r1" => UiAction::R1,
             "ui_l2" => UiAction::L2,
             "ui_r2" => UiAction::R2,
-            "ui_l3" => UiAction::L3,
-            "ui_r3" => UiAction::R3,
             GUIDE_EVENT => UiAction::Guide,
             "ui_quick" => UiAction::Quick,
             "ui_volume_up" => return Some(Input::SystemKey(SystemKey::VolumeUp)),
@@ -189,8 +187,6 @@ mod tests {
             ("ui_r1", UiAction::R1),
             ("ui_l2", UiAction::L2),
             ("ui_r2", UiAction::R2),
-            ("ui_l3", UiAction::L3),
-            ("ui_r3", UiAction::R3),
             ("ui_guide", UiAction::Guide),
             ("ui_quick", UiAction::Quick),
         ];
@@ -236,7 +232,15 @@ mod tests {
     #[test]
     fn unused_events_are_dropped() {
         let mut decoder = Decoder::default();
-        for name in ["ui_quick2", "ui_osk", "ui_touch", "none", "custom"] {
+        for name in [
+            "ui_l3",
+            "ui_r3",
+            "ui_quick2",
+            "ui_osk",
+            "ui_touch",
+            "none",
+            "custom",
+        ] {
             assert_eq!(decoder.decode("pad", name, 1.0, 7), None, "{name}");
         }
     }

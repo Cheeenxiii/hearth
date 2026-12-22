@@ -9,8 +9,8 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `accept` | A | Activate the focused element |
 | `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)) |
 | `option` | ≡ | Options of the focused game (game options panel); nothing elsewhere |
-| `action` | Y | The screen's single action: sort and filter in the library; nothing elsewhere |
-| `context`, `select`, `l3`, `r3` | | No effect, but for `context` in text entry, and for all of them where the player [chooses a button](content.md#buttons-of-a-game) |
+| `action` | Y | The screen's single action: sort and filter in the library, back to the layout of Settings for the [buttons of a game](content.md#buttons-of-a-game); nothing elsewhere |
+| `context`, `select` | | No effect, but for `context` in text entry |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | two glyphs, L2 and R2 | Previous, next jump: by letter or by page ([Button grammar](navigation.md#button-grammar)) |
@@ -41,7 +41,7 @@ The keys of the [on-screen keyboard](keyboard.md#controller) show the buttons th
 | `playstation` | `playstation_button_square` | `playstation_button_triangle` | `playstation_trigger_l1`, `playstation_trigger_r1` | `playstation_trigger_l2`, `playstation_trigger_r2` | `playstation5_button_options` |
 | `position` | `switch_buttons_left_outline` | `switch_buttons_up_outline` | as `playstation` | as `playstation` | `xbox_button_menu` |
 
-The page of the [buttons of a game](content.md#buttons-of-a-game) shows those of both tables, and these:
+The page of the [buttons of a game](content.md#buttons-of-a-game) shows those of both tables, `xbox_dpad` for the directions, and these:
 
 | Family | L3, R3 | `select` |
 |---|---|---|
