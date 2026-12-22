@@ -33,7 +33,7 @@ pub struct Probe<'a> {
     pub cache: &'a Cache,
 }
 
-/// The chain the game keeps for its lifetime.
+/// The chain the game keeps until what it was settled on changes.
 pub enum Settled {
     Television(Original, Level),
     Lcd(Original),
@@ -57,8 +57,8 @@ impl Settled {
 /// end of the ladder. A GPU that cannot be timed gets the fast level, and
 /// one without targets of floats the lightest. The level is remembered, and
 /// taken without measuring, until the GPU, its driver, the output, the
-/// game's picture or the game host's rendering sources change; a level that cannot be built is forgotten and measured
-/// again.
+/// game's picture or the game host's rendering sources change; a level that
+/// cannot be built is forgotten and measured again.
 ///
 /// The vertex array that draws a triangle from `gl_VertexID` must be bound.
 pub fn settle(

@@ -387,8 +387,8 @@ impl Dispatch<wl_surface::WlSurface, ()> for Events {
         _: &QueueHandle<Events>,
     ) {
         if let wl_surface::Event::Enter { output } = event {
-            let changed = events.outputs.enter(output.data::<u32>().copied());
-            events.screen_changed(changed);
+            events.outputs.enter(output.data::<u32>().copied());
+            events.queue.push_back(Event::ScreenChanged);
         }
     }
 }
