@@ -672,9 +672,11 @@ struct Session {
     /// Why the shell stopped a game the player did not close: the notice of
     /// its end.
     failed: Option<NoticeKind>,
-    /// Whether the game has come to the front once; it then leads the
-    /// recent row.
+    /// Whether the game has come to the front once.
     shown: bool,
+    /// Whether the game leads the recent row. It takes that place once it
+    /// covers home: a launch leaves the row as the player sees it.
+    leads: bool,
     /// The time played since the game started, up to its last pause.
     length: Duration,
     /// What the library's record does not count of it yet.
@@ -690,6 +692,7 @@ impl Session {
             stop_at: None,
             failed: None,
             shown: false,
+            leads: false,
             length: Duration::ZERO,
             unrecorded: Duration::ZERO,
         }
@@ -1284,13 +1287,13 @@ impl Shell {
         }
     }
 
-    /// The recent row: the open game once it has shown, then the others
-    /// by most recent activity.
+    /// The recent row: the open game once it leads, then the others by most
+    /// recent activity.
     pub fn recent(&self) -> RecentRow {
         let open = self
             .session
             .as_ref()
-            .filter(|session| session.shown)
+            .filter(|session| session.leads)
             .map(|session| session.game);
         let order = open.into_iter().chain(
             self.library
@@ -2361,7 +2364,7 @@ impl Shell {
         if self.first_boot.is_some() {
             self.screen = Screen::FirstBoot;
         } else {
-            self.enter_home(0);
+            self.enter_home();
         }
         vec![Effect::TakeInhibitor]
     }
@@ -3060,7 +3063,7 @@ impl Shell {
             first_boot.enter_next(next, language, self.preferences.ui_scale);
         } else {
             self.first_boot = None;
-            self.enter_home(0);
+            self.enter_home();
             if games_button == Some(GamesButton::Import) {
                 effects.extend(self.open_import());
             }
@@ -3482,6 +3485,7 @@ impl Shell {
     /// HOME during play: the menu opens over the game, which pauses. A game
     /// shown but not yet resumed stays paused.
     fn pause_to_menu(&mut self) -> Vec<Effect> {
+        self.arrange_home();
         self.screen = Screen::MENU_OVER_GAME;
         match &mut self.awaited {
             Some(awaited) if awaited.effects.contains(&Effect::ResumeGame) => {
@@ -3559,7 +3563,7 @@ impl Shell {
     /// game, the menu leaves once home is in front.
     fn menu_home(&mut self, over: MenuOver) -> Vec<Effect> {
         let mut effects = self.answer_text(None);
-        self.enter_home(0);
+        self.enter_home();
         match over {
             MenuOver::Game => {
                 self.menu_until = Some(None);
@@ -3581,7 +3585,7 @@ impl Shell {
         let stop = self.close_suspended();
         match over {
             MenuOver::Game => {
-                self.enter_home(0);
+                self.enter_home();
                 self.menu_until = Some(None);
                 self.show_home(stop)
             }
@@ -3615,9 +3619,18 @@ impl Shell {
         vec![Effect::StopGame]
     }
 
-    fn enter_home(&mut self, recent_focus: usize) {
+    fn enter_home(&mut self) {
         self.screen = Screen::HOME;
-        self.home.show_recent(recent_focus);
+        self.arrange_home();
+    }
+
+    /// Readies home as the player finds it after a game: the open game, if
+    /// it has shown, leads the recent row, whose first tile is focused.
+    fn arrange_home(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.leads = session.shown;
+        }
+        self.home.show_recent(0);
     }
 
     /// Holds `effects` until the compositor reports `foreground`. The
@@ -3717,7 +3730,7 @@ impl Shell {
         if launching {
             self.leave_launch();
         } else if self.screen.shows_the_game() {
-            self.home.show_recent(0);
+            self.arrange_home();
             self.screen = match self.screen {
                 Screen::HomeMenu { .. } => Screen::HomeMenu {
                     over: MenuOver::HOME,
@@ -3917,17 +3930,16 @@ impl Shell {
         if self.shown() {
             effects.push(Effect::GameShown);
         }
-        match (in_front, paused) {
-            (true, false) => self.screen = Screen::Playing,
-            (true, true) => {
-                self.screen = Screen::MENU_OVER_GAME;
-            }
-            (false, true) => self.enter_home(0),
+        self.arrange_home();
+        self.screen = match (in_front, paused) {
+            (true, false) => Screen::Playing,
+            (true, true) => Screen::MENU_OVER_GAME,
+            (false, true) => Screen::HOME,
             (false, false) => {
-                self.enter_home(0);
                 effects.push(Effect::PauseGame);
+                Screen::HOME
             }
-        }
+        };
         effects
     }
 

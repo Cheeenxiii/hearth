@@ -824,6 +824,30 @@ fn the_menu_list_moves_one_entry_at_a_time_without_wrapping() -> TestResult {
 }
 
 #[test]
+fn a_launch_leaves_the_row_until_home_opens_over_the_game() -> TestResult {
+    let mut console = Console::new(10)?;
+    let row = console.recent();
+    let game = row[5];
+    console.presses(Action::Right, 5);
+    console.press(Action::Accept);
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.input(Input::GameMapped(UNIT.into()));
+    console.input(Input::Foreground(Some(UNIT.into())));
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.recent(), row);
+    assert_eq!(console.shell.home().recent_focus, 5);
+    console.press(Action::Guide);
+    assert_eq!(console.recent()[0], game);
+    assert_eq!(console.shell.home().recent_focus, 0);
+    console.press(Action::Back);
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.recent()[0], game);
+    Ok(())
+}
+
+#[test]
 fn home_from_the_menu_unmaps_it_once_home_is_in_front() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(5, UNIT);

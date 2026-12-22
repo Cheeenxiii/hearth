@@ -632,7 +632,7 @@ impl Shell {
                     dialog: Some(Dialog::new(Confirm::StopImport)),
                 };
             }
-            ImportAccept::GoHome => self.enter_home(0),
+            ImportAccept::GoHome => self.enter_home(),
         }
         Vec::new()
     }
