@@ -27,7 +27,8 @@
  * tells which frame it was taken after.
  *
  * At frame SAVE_FRAME the core also writes CORE_FILE in the save directory
- * the frontend gives it, as cores that keep their own files do.
+ * the frontend gives it, as cores that keep their own files do, and
+ * UNLOAD_FILE, with the same bytes, as it unloads the game.
  */
 
 #include <math.h>
@@ -60,6 +61,7 @@
 #define BODY_SIZE (SAVE_SIZE - STAMP_SIZE)
 #define SAVE_FRAME 120
 #define CORE_FILE "core.sav"
+#define UNLOAD_FILE "unload.sav"
 #define COUNTER_BITS 24
 #define CELL_WIDTH 10
 #define CELL_HEIGHT 8
@@ -124,6 +126,7 @@ static bool loaded_save;
 static struct retro_rumble_interface rumble;
 static bool rumble_refused;
 static char core_file[4096];
+static char unload_file[4096];
 
 static uint8_t save_byte(size_t i) { return (uint8_t)(i * 7 + 1); }
 
@@ -133,6 +136,15 @@ static bool save_complete(void)
         if (save[i] != save_byte(i))
             return false;
     return true;
+}
+
+static void write_body(const char *path)
+{
+    FILE *file = fopen(path, "wb");
+    if (file) {
+        fwrite(save, 1, BODY_SIZE, file);
+        fclose(file);
+    }
 }
 
 static void fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t color)
@@ -221,6 +233,7 @@ bool retro_load_game(const struct retro_game_info *game)
     if (!environment(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble))
         rumble.set_rumble_state = NULL;
     snprintf(core_file, sizeof(core_file), "%s/%s", save_directory, CORE_FILE);
+    snprintf(unload_file, sizeof(unload_file), "%s/%s", save_directory, UNLOAD_FILE);
     fill(0, 0, WIDTH / 2, height / 2, 0xF800);
     fill(WIDTH / 2, 0, WIDTH / 2, height / 2, 0x07E0);
     fill(0, height / 2, WIDTH / 2, height / 2, 0x001F);
@@ -228,7 +241,7 @@ bool retro_load_game(const struct retro_game_info *game)
     return true;
 }
 
-void retro_unload_game(void) {}
+void retro_unload_game(void) { write_body(unload_file); }
 
 void retro_run(void)
 {
@@ -249,13 +262,8 @@ void retro_run(void)
     if (frames >= SAVE_FRAME)
         for (size_t i = 0; i < STAMP_SIZE; i++)
             save[BODY_SIZE + i] = (uint8_t)(frames >> (8 * i));
-    if (frames == SAVE_FRAME) {
-        FILE *file = fopen(core_file, "wb");
-        if (file) {
-            fwrite(save, 1, BODY_SIZE, file);
-            fclose(file);
-        }
-    }
+    if (frames == SAVE_FRAME)
+        write_body(core_file);
 
     for (unsigned bit = 0; bit < COUNTER_BITS; bit++)
         fill(bit * CELL_WIDTH, height - CELL_HEIGHT, CELL_WIDTH, CELL_HEIGHT,
