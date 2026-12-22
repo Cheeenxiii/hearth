@@ -26,7 +26,7 @@ Working rules for agents and humans.
 - No copied status files: progress lives in the forge's issues and milestones.
 - A new or changed string of the interface comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
-- Few agents in parallel, never two on the same component, one active milestone.
+- Few agents in parallel, never two on the same component, milestones overlap only where their work touches different components.
 - `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
 
@@ -54,6 +54,7 @@ Image and VM:
 cargo xtask image                 # CI only
 cargo xtask vm                    # level 3; CI only (no KVM in agent containers)
 cargo xtask update <version>      # an update for a USB drive, for the update scenarios; CI only
+cargo xtask installer             # the installation medium, from the built image
 ```
 
 ## Post-mortem rules

@@ -1,0 +1,16 @@
+ACTION=="remove", GOTO="hearth_system_disk_end"
+SUBSYSTEM!="block", GOTO="hearth_system_disk_end"
+
+# The disk that was booted. systemd's rules recognise it anew at each event; the
+# mark, made in the initrd, holds until the next start.
+ENV{DEVTYPE}=="disk", IMPORT{db}="HEARTH_SYSTEM_DISK"
+ENV{DEVTYPE}=="disk", ENV{ID_PART_GPT_AUTO_ROOT_DISK}=="1", ENV{HEARTH_SYSTEM_DISK}="1"
+ENV{DEVTYPE}=="disk", ENV{HEARTH_SYSTEM_DISK}=="1", OPTIONS+="db_persist"
+
+# /usr and its hash tree on that disk, also when another disk holds the same
+# version (ADR 0028). systemd's own links for them, /dev/disk/by-designator, are
+# absent during a factory reset.
+ENV{DEVTYPE}=="partition", ENV{ID_DISSECT_PART_DESIGNATOR}=="usr|usr-verity", \
+  SYMLINK+="hearth/$env{ID_DISSECT_PART_DESIGNATOR}"
+
+LABEL="hearth_system_disk_end"

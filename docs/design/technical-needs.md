@@ -58,7 +58,7 @@ A request through which the shell asks for a layout of a two-screen game on one 
 
 ### Idle signal during play
 
-During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, would report it, for example through `ext-idle-notify-v1` (unverified). It is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs during play ([lifecycle.md](lifecycle.md#idle)). State: decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md) (`ext-idle-notify-v1`, controller input counted in every intercept mode), implemented in M4.
+During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, would report it, for example through `ext-idle-notify-v1` (unverified). It is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs during play ([lifecycle.md](lifecycle.md#idle)). State: decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md) (`ext-idle-notify-v1`, controller input counted in every intercept mode), implemented in M6.
 
 ### HOME and quick button during a game
 
@@ -142,19 +142,19 @@ An update read from a USB drive is checked before it can be started, so that a d
 
 ### Factory reset request
 
-`hearth-factory-reset.service` requests a factory reset for the next boot (systemd 258's request, unverified in the pinned snapshot), after `hearth-update-prepare.service` ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)), so that systemd-repart re-creates the state partition (`FactoryReset=yes`) before it is mounted; the shell then calls logind `Reboot` ([lifecycle.md](lifecycle.md#factory-reset)). State: not written.
+systemd's `systemd-factory-reset-request.service` requests a factory reset for the next boot, after `hearth-update-prepare.service` ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)), so that systemd-repart re-creates the state partition (`FactoryReset=yes`) before it is mounted; the shell then calls logind `Reboot` ([lifecycle.md](lifecycle.md#factory-reset)). State: in the image; level 3 requests a reset from the player's session while an update is being written, and proves that the same version starts again without the player's data. To implement: the shell's side.
 
 ### Installation service
 
-`hearth-install@<disk>.service` runs systemd-repart over its Varlink interface `io.systemd.Repart`, with the image's install definitions: `CopyBlocks=auto` for `/usr` and its hash tree, `CopyFiles=` for the boot partition. It reports progress as JSON. The shell lists the disks through udisks2; disks smaller than the minimum and the boot drive are not offered ([lifecycle.md](lifecycle.md#installation)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md); not written. Open: how the chosen language reaches the new state partition, which the first boot creates, and how the shell receives the unit's progress.
+`hearth-install@<disk>.service` runs systemd-repart over its Varlink interface `io.systemd.Repart`, with the image's install definitions: `CopyBlocks=auto` for `/usr` and its hash tree, `CopyFiles=` for the boot partition and for the state that the shell leaves in `/run/hearth-install/state`, such as the chosen language. Its progress is in `/run/hearth-install/progress`, as JSON texts that each start with the byte 0x1E (RFC 7464); whether it succeeded is the unit's result. It refuses the disk the system runs from. The shell lists the disks through udisks2; disks smaller than the minimum and the boot drive are not offered ([lifecycle.md](lifecycle.md#installation)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image; level 3 installs from a USB drive as the player's session, on a disk that held the same version, and boots it. Neither the progress nor a failed write is covered yet. To implement: the shell's side.
 
 ### Installer detection
 
-The shell reads `LoaderDevicePartUUID` (readable by the session user, unverified) and udisks2's `Drive.Removable` to know that it runs from a USB drive ([lifecycle.md](lifecycle.md#installation)).
+The kernel command line holds `hearth.installer` when the installer profile of the kernel image started, which only the installation medium does by itself ([lifecycle.md](lifecycle.md#installation)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md), in the image; the shell does not read it yet.
 
 ### polkit rules
 
-For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-update-prepare.service` and `hearth-factory-reset.service`; `hearth-install@.service` on the installation medium only ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds the timedated and localed rules and the one for `hearth-update-prepare.service`; the others wait for their units.
+For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-update-prepare.service` and `systemd-factory-reset-request.service`; `hearth-install@.service`, which refuses to start outside the installer ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds all of them.
 
 ### Log size
 
