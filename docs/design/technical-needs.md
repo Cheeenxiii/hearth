@@ -78,6 +78,10 @@ The game host draws the picture, its rendering, the fill of the bars and "Fill t
 
 `hearth-emu` writes a save to a temporary file, then renames it, so that the last save is intact after a crash or a power cut ([experience.md](experience.md#notices), [lifecycle.md](lifecycle.md#power-off-and-restart)). State: decided in [ADR 0013](../adr/0013-game-saves.md) and stated in [engine-manifest.md](../../protocols/engine-manifest.md#saves): two generations, each written, synced and renamed into place; durable within 5 s of the game writing it and before `Pause()` returns.
 
+### Date and size of a save
+
+Game details tells when a game's save was last written, and its size ([content.md](content.md#game-details)). The save directory belongs to the engine, and the shell never reads inside it ([engine-manifest.md](../../protocols/engine-manifest.md#saves)), so the engine has to state both, for a game that is not running too. State: to design; the Save row is absent until then.
+
 ### Save failure report
 
 The game host reports that a save could not be written, and why (no space or another cause), and retries at its next write and every 5 s while the game runs ([feedback.md](feedback.md#storage)). State: `SaveError` in `org.hearth.Game1` (`""`, `"no-space"` or `"failed"`, announced with PropertiesChanged; [org.hearth.Game1.xml](../../protocols/dbus/org.hearth.Game1.xml)); status 7 of [engine-manifest.md](../../protocols/engine-manifest.md#exit-statuses) covers a game that ended with its save unwritten.

@@ -38,11 +38,13 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 14] = [
+const IMPLEMENTED: [&str; 16] = [
     ABOUT,
     "Asleep",
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
+    GAME_DETAILS,
+    GAME_OPTIONS,
     "HOME menu",
     HOME_LIBRARY,
     HOME_RECENT,
@@ -57,7 +59,10 @@ const IMPLEMENTED: [&str; 14] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 22] = [
+const GAPS: [(&str, &str); 25] = [
+    (GAME_DETAILS, "row:Remove game"),
+    (GAME_OPTIONS, "entry:Remove game"),
+    (GAME_OPTIONS, "row:toggle"),
     (HOME_RECENT, "button:Import"),
     ("HOME menu", "row:Layout"),
     (SETTINGS, "row:controller"),
@@ -106,13 +111,15 @@ struct Plan {
     can_sleep: bool,
     /// Whether the walk goes to home's system row, and to Settings from it.
     settings: bool,
+    /// Whether the walk presses ≡.
+    options: bool,
     /// The values of the idle timers.
     timers: (ScreenOff, SleepAfter),
 }
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 8] = [
+const PLANS: [Plan; 9] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
@@ -120,6 +127,7 @@ const PLANS: [Plan; 8] = [
         displays: false,
         can_sleep: true,
         settings: false,
+        options: false,
         timers: ATTENDED,
     },
     Plan {
@@ -146,6 +154,7 @@ const PLANS: [Plan; 8] = [
         displays: false,
         can_sleep: true,
         settings: false,
+        options: false,
         timers: ATTENDED,
     },
     Plan {
@@ -162,6 +171,7 @@ const PLANS: [Plan; 8] = [
         displays: true,
         can_sleep: true,
         settings: false,
+        options: false,
         timers: ATTENDED,
     },
     // The power key opens the power menu instead.
@@ -179,6 +189,7 @@ const PLANS: [Plan; 8] = [
         displays: false,
         can_sleep: false,
         settings: false,
+        options: false,
         timers: ATTENDED,
     },
     Plan {
@@ -199,6 +210,38 @@ const PLANS: [Plan; 8] = [
         displays: true,
         can_sleep: true,
         settings: true,
+        options: false,
+        timers: ATTENDED,
+    },
+    Plan {
+        games: ROW_SLOTS + 1,
+        starts: &[
+            Start {
+                path: &OPTIONS,
+                node: GAME_OPTIONS,
+                game_open: false,
+            },
+            Start {
+                path: &OPTIONS_SUSPENDED,
+                node: GAME_OPTIONS,
+                game_open: true,
+            },
+            Start {
+                path: &OPTIONS_OTHER_SUSPENDED,
+                node: GAME_OPTIONS,
+                game_open: true,
+            },
+            Start {
+                path: &LIBRARY_OPTIONS_SUSPENDED,
+                node: GAME_OPTIONS,
+                game_open: true,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        settings: false,
+        options: true,
         timers: ATTENDED,
     },
     // The console left alone, where it can sleep and where it cannot.
@@ -209,6 +252,7 @@ const PLANS: [Plan; 8] = [
         displays: false,
         can_sleep: true,
         settings: true,
+        options: false,
         timers: DEFAULT_TIMERS,
     },
     Plan {
@@ -218,6 +262,7 @@ const PLANS: [Plan; 8] = [
         displays: false,
         can_sleep: false,
         settings: true,
+        options: false,
         timers: DEFAULT_TIMERS,
     },
     // Asleep before its screen turns off.
@@ -228,6 +273,7 @@ const PLANS: [Plan; 8] = [
         displays: false,
         can_sleep: true,
         settings: false,
+        options: false,
         timers: (ScreenOff::Never, SleepAfter::TenMinutes),
     },
 ];
@@ -307,6 +353,14 @@ const SETTINGS_OPEN: [Symbol; 2] = [Symbol::Move(Direction::Down), Symbol::A];
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
 
+/// The options of the first game of the row, then of the second.
+const OPTIONS: [Symbol; 1] = [Symbol::Options];
+const OPTIONS_SUSPENDED: [Symbol; SUSPENDED.len() + 1] = then(SUSPENDED, OPTIONS);
+const OPTIONS_OTHER_SUSPENDED: [Symbol; SUSPENDED.len() + 2] =
+    then(SUSPENDED, [Symbol::Move(Direction::Right), Symbol::Options]);
+const LIBRARY_OPTIONS_SUSPENDED: [Symbol; LIBRARY_SUSPENDED.len() + 1] =
+    then(LIBRARY_SUSPENDED, OPTIONS);
+
 /// The path `second` after the path `first`; `LENGTH` is that of both.
 const fn then<const FIRST: usize, const SECOND: usize, const LENGTH: usize>(
     first: [Symbol; FIRST],
@@ -340,6 +394,8 @@ const CONFIRM_CLOSE: &str = "Confirm (close)";
 const POWER_MENU: &str = "Power menu";
 const SHUTTING_DOWN: &str = "Shutting down";
 const SETTINGS: &str = "Settings";
+const GAME_OPTIONS: &str = "Game options";
+const GAME_DETAILS: &str = "Game details";
 const IDLE: &str = "Idle";
 const ABOUT: &str = "About";
 
@@ -687,12 +743,20 @@ fn view(shell: &Shell) -> View {
         },
         Screen::Home {
             dialog: Some(shown),
+            ..
         }
         | Screen::HomeMenu {
             dialog: Some(shown),
             ..
         } => dialog(shown),
-        Screen::Home { dialog: None } => {
+        Screen::Home {
+            options: Some(options),
+            dialog: None,
+        } => options_view(shell, options),
+        Screen::Home {
+            options: None,
+            dialog: None,
+        } => {
             let (node, elements, focus) = home_elements(shell);
             View {
                 node,
@@ -734,6 +798,31 @@ fn view(shell: &Shell) -> View {
                 focus: shell.menu_entry().map(entry),
             }
         }
+    }
+}
+
+/// The options panel, or the details page over it.
+fn options_view(shell: &Shell, options: &Options) -> View {
+    if options.details {
+        return View {
+            node: GAME_DETAILS,
+            elements: Vec::new(),
+            focus: None,
+        };
+    }
+    let entry = |entry| {
+        let name = match entry {
+            GameOption::Play if shell.suspended_game() == Some(options.game) => "Resume",
+            GameOption::Play => "Play",
+            GameOption::Details => "Game details",
+            GameOption::Close => "Close game",
+        };
+        Element::named("entry", name)
+    };
+    View {
+        node: GAME_OPTIONS,
+        elements: shell.option_entries().into_iter().map(entry).collect(),
+        focus: Some(entry(options.focus)),
     }
 }
 
@@ -861,8 +950,12 @@ struct Expect<'a> {
     home_pending: bool,
     /// The focused element.
     focus: Option<&'a Element>,
+    /// The game of the options panel or of the focused tile.
+    game: Option<usize>,
     /// The game open, playing or suspended.
     open: Option<usize>,
+    /// Whether the unit of `game` runs and is closing.
+    closing: bool,
     /// The games of the library.
     games: usize,
     /// Whether an external display is connected beside the console's panel.
@@ -919,10 +1012,6 @@ impl Expect<'_> {
     }
 
     fn condition(&self, name: &str) -> Result<bool, String> {
-        let focused = |game: usize| {
-            self.focus
-                .is_some_and(|focus| focus.id == Element::game(game).id)
-        };
         Ok(match name {
             // The shell has no such phase and writes nothing, yet.
             "first-boot" | "installer" | "write-in-progress" => false,
@@ -942,8 +1031,9 @@ impl Expect<'_> {
                     && self.on_stack(&self.graph.playing)
                     && self.top() != self.graph.playing
             }
-            "game-suspended" => self.open.is_some_and(focused),
-            "other-game-suspended" => self.open.is_some_and(|open| !focused(open)),
+            "game-suspended" => self.open.is_some() && self.open == self.game,
+            "other-game-suspended" => self.open.is_some() && self.open != self.game,
+            "game-closing" => self.closing,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "toggled-on" => self.toggled,
@@ -1056,9 +1146,14 @@ impl Expect<'_> {
     /// A on the focused element: the A action that accepts it leads to its
     /// target, or into the section; with none, nothing changes.
     fn accept(&self) -> Result<Outcome, String> {
+        self.press("A")
+    }
+
+    /// A button that acts on the focused element, or on the whole node.
+    fn press(&self, button: &str) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
         let edges = node.actions.iter().filter(|edge| {
-            edge.button == "A"
+            edge.button == button
                 && match &edge.on {
                     None => true,
                     Some(on) => self.focus.is_some_and(|focus| focus.accepted_by(on)),
@@ -1219,6 +1314,7 @@ impl Expect<'_> {
             (Happening::Press, Symbol::A) => self.accept(),
             (Happening::Press, Symbol::B) => self.back(),
             (Happening::Press, Symbol::Home) => self.home(),
+            (Happening::Press, Symbol::Options) => self.press("option"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
@@ -1414,6 +1510,8 @@ struct World {
     can_sleep: bool,
     /// Whether the walk goes to home's system row, and to Settings from it.
     settings: bool,
+    /// Whether the walk presses ≡.
+    options: bool,
     /// What the shell asked of logind last, until it answers.
     request: Option<PowerRequest>,
     /// Whether the shell let the system go on while a game ran that it had
@@ -1527,6 +1625,8 @@ enum Symbol {
     A,
     B,
     Home,
+    /// ≡.
+    Options,
     Move(Direction),
     Tick,
     Started,
@@ -1554,10 +1654,11 @@ enum Symbol {
     Display,
 }
 
-const SYMBOLS: [Symbol; 24] = [
+const SYMBOLS: [Symbol; 25] = [
     Symbol::A,
     Symbol::B,
     Symbol::Home,
+    Symbol::Options,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Left),
@@ -1715,12 +1816,22 @@ impl State {
 
     /// What the graph allows from here, `view` being what the shell shows.
     fn expect<'a>(&'a self, graph: &'a Graph, view: &'a View) -> Expect<'a> {
+        let game = match self.shell.options() {
+            Some(options) => Some(options.game),
+            None => self.shell.focused_game(),
+        };
         Expect {
             graph,
             stack: &self.stack,
             home_pending: self.home_pending,
             focus: view.focus.as_ref(),
+            game,
             open: self.world.open(),
+            closing: self
+                .world
+                .unit
+                .as_ref()
+                .is_some_and(|unit| unit.closing() && Some(unit.game) == game),
             games: self.shell.library.len(),
             external: self.world.external == Some(true),
             panel: self.world.panel,
@@ -1871,6 +1982,8 @@ impl State {
             Symbol::A => self.press(Action::Accept),
             Symbol::B => self.press(Action::Back),
             Symbol::Home => self.press(Action::Guide),
+            Symbol::Options if !self.world.options => return None,
+            Symbol::Options => self.press(Action::Option),
             Symbol::Move(direction) => self.press(match direction {
                 Direction::Up => Action::Up,
                 Direction::Down => Action::Down,
@@ -2116,6 +2229,7 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
             panel: plan.displays,
             can_sleep: plan.can_sleep,
             settings: plan.settings,
+            options: plan.options,
             ..World::default()
         },
         home_pending: false,

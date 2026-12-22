@@ -144,6 +144,28 @@ fn a_game_is_shown_and_heard() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_multitap_is_connected_only_for_the_games_made_for_one() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let file = tempfile::NamedTempFile::new()?;
+    // The key is the SHA-1 of `test_core::CONTENT`.
+    std::fs::write(
+        &file,
+        "[[multitap]]\ndevices = [1, 513]\n\
+         games.227f601e8c1a555006115239cdc38e382e7bdf47 = \"Game\"\n",
+    )?;
+    let path = file.path().to_str().context("a path that is not UTF-8")?;
+    let connected = |content| -> anyhow::Result<bool> {
+        let game = session.launch_as("snes", content, &["--multitaps", path])?;
+        game.connect()?;
+        Ok(game.log().contains("multitap devices=[1, 513]"))
+    };
+    ensure!(connected(test_core::CONTENT)?);
+    ensure!(!connected(test_core::TALL_CONTENT)?);
+    Ok(())
+}
+
+#[test]
 fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
