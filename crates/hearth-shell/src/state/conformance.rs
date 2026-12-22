@@ -2201,8 +2201,13 @@ impl State {
     /// The drive that the state of the update or of the import reads, or
     /// copied from.
     fn read_drive(&self) -> Option<DriveId> {
-        if self.on_stack(UPDATE_FOUND) {
-            return Some(self.world.drives.as_ref()?.last()?.id);
+        if self.on_stack(UPDATE_FOUND)
+            && let Place::UpdateStage {
+                step: UpdateStep::Found(drive),
+                ..
+            } = self.shell.settings_screen().place()
+        {
+            return Some(drive);
         }
         if self.on_stack(UPDATE_APPLYING) {
             return self.world.updating;
