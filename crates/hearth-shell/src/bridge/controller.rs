@@ -65,6 +65,7 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Screen {
+        Starting,
         Home,
         Launching,
         Playing,
@@ -505,6 +506,12 @@ pub mod ffi {
         /// No `Input::Tick` is due.
         #[qsignal]
         fn tick_cancelled(self: Pin<&mut ShellController>);
+        /// `Effect::LoadScreens`.
+        #[qsignal]
+        fn library_opened(self: Pin<&mut ShellController>);
+        /// The library cannot be opened: the shell has nothing to offer.
+        #[qsignal]
+        fn start_failed(self: Pin<&mut ShellController>);
 
         /// The title of the game at a library row.
         #[qinvokable]
@@ -520,6 +527,12 @@ pub mod ffi {
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
+
+        /// The first screen is loaded, and can show.
+        fn screen_ready(self: Pin<&mut ShellController>);
+        /// The boot scene covers the primary output, now that the console
+        /// restarts or powers off.
+        fn scene_shown(self: Pin<&mut ShellController>);
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);

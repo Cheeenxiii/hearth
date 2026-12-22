@@ -26,7 +26,7 @@ mod levels;
 mod notices;
 mod settings;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -65,6 +65,10 @@ pub const CLOSING_WAIT_MS: u64 = 15_000;
 /// A menu waits this long for logind to refuse or announce what it was
 /// asked: longer than the calls to logind may take.
 pub const REQUEST_TIMEOUT_MS: u64 = 15_000;
+
+/// A restart or a power off goes on after this long when the boot scene is
+/// not reported to cover the primary output, as when none is on.
+pub const SCENE_WAIT_MS: u64 = 1000;
 
 /// A held direction repeats after `REPEAT_DELAY_MS`, then every
 /// `REPEAT_INTERVAL_MS`, and every `REPEAT_FAST_INTERVAL_MS` once held for
@@ -145,6 +149,14 @@ pub enum Input {
     /// The time given to [`Shell::handle`] has come; drives key repeat,
     /// the launch spinner, the waits for a game that ends and notice expiry.
     Tick,
+    /// On startup, once: the library is open, with these games.
+    LibraryOpened(Library),
+    /// The first screen is loaded, after [`Effect::LoadScreens`]: it replaces
+    /// the boot scene.
+    ScreenReady,
+    /// The boot scene of a console that restarts or powers off covers the
+    /// primary output.
+    SceneShown,
     /// The number of columns the view gives the library grid.
     LibraryColumns(usize),
     /// `hearth_shell_v1.foreground`; `None` is home.
@@ -269,6 +281,9 @@ pub enum Effect {
     SetVolume(Volume),
     /// In percent; an `Input::Brightness` answers it once it is in effect.
     SetBrightness(u8),
+    /// Loads the screens, behind the boot scene. `Input::ScreenReady`
+    /// answers it.
+    LoadScreens,
     ShowHome,
     ShowGame {
         instance: String,
@@ -301,8 +316,8 @@ pub enum Effect {
 /// contract").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Milestone {
-    /// The compositor reports home as the foreground, at startup or after
-    /// another foreground.
+    /// The compositor reports home as the foreground, once the first
+    /// screen is ready, at startup or after another foreground.
     HomeShown,
     /// The launched game comes to the front for the first time.
     GameLaunched { game: usize },
@@ -369,9 +384,21 @@ impl Dialog {
     }
 }
 
+/// How far the first screen is, on startup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstScreen {
+    Loading,
+    /// Loaded while the console shuts down, which it may still give up.
+    Ready,
+    Shown,
+}
+
 /// The one current-screen type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Screen {
+    /// The first screen is not ready yet: the boot scene shows, or the
+    /// picture a previous shell left, and nothing acts.
+    Starting,
     /// Home in front, with a confirm dialog over it or not.
     Home { dialog: Option<Dialog> },
     /// The Settings screen; [`Shell::settings_screen`] tells where in it.
@@ -442,8 +469,17 @@ impl Screen {
     fn dialog_mut(&mut self) -> Option<&mut Dialog> {
         match self {
             Self::Home { dialog } | Self::HomeMenu { dialog, .. } => dialog.as_mut(),
-            Self::Settings | Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
+            Self::Starting
+            | Self::Settings
+            | Self::Launching { .. }
+            | Self::Playing
+            | Self::ShuttingDown => None,
         }
+    }
+
+    /// Whether the console starts or stops: nothing acts and no layer shows.
+    fn is_boot_scene(&self) -> bool {
+        matches!(self, Self::Starting | Self::ShuttingDown)
     }
 
     /// Whether the game is in front, or under the HOME menu.
@@ -623,6 +659,10 @@ pub struct Shell {
     /// logind announced a sleep or a shutdown, and the shell has yet to let
     /// it go on.
     release_due: bool,
+    /// While the console shuts down, until the boot scene covers the
+    /// primary output: when the shell stops waiting for it.
+    scene_due_ms: Option<u64>,
+    first_screen: FirstScreen,
     sleep_available: bool,
     volume: Option<Volume>,
     brightness: Option<u8>,
@@ -663,17 +703,19 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(library: Library, settings: Settings) -> Self {
+    pub fn new(settings: Settings) -> Self {
         Self {
-            library,
+            library: Library::default(),
             home: Home::default(),
             settings_screen: SettingsScreen::default(),
             preferences: settings.preferences,
-            screen: Screen::HOME,
+            screen: Screen::Starting,
             menu_entry: None,
             power_menu: None,
             pending: None,
             release_due: false,
+            scene_due_ms: None,
+            first_screen: FirstScreen::Loading,
             sleep_available: false,
             volume: None,
             brightness: None,
@@ -965,6 +1007,7 @@ impl Shell {
             stop,
             wait,
             self.pending.map(|pending| pending.until_ms),
+            self.scene_due_ms,
             self.held.and_then(|held| held.next_ms),
             self.spinner_shown
                 .filter(|_| !self.launching_with_spinner())
@@ -985,6 +1028,7 @@ impl Shell {
                 input,
                 Input::Woke
                     | Input::ShutdownCancelled
+                    | Input::ScreenReady
                     | Input::Recovered(_)
                     | Input::Display(_)
                     | Input::SleepAvailable(_)
@@ -1022,8 +1066,9 @@ impl Shell {
             self.held = None;
         }
         // Notices that arrive while asleep wait for the wake, and show for
-        // their full time from then.
-        if self.sleep != Sleep::Asleep && self.screen != Screen::ShuttingDown {
+        // their full time from then; those that arrive while the console
+        // starts wait for the first screen.
+        if self.sleep != Sleep::Asleep && !self.screen.is_boot_scene() {
             self.notices.show_waiting(self.now_ms);
         }
         let notices_wanted = !self.notices.as_slice().is_empty();
@@ -1067,6 +1112,15 @@ impl Shell {
             Input::Released(action) => self.released(action),
             Input::PowerKey { pressed } => self.power_key(pressed),
             Input::Tick => self.tick(),
+            Input::LibraryOpened(library) => {
+                self.library = library;
+                vec![Effect::LoadScreens]
+            }
+            Input::ScreenReady => self.screen_ready(),
+            Input::SceneShown => {
+                self.scene_due_ms = None;
+                Vec::new()
+            }
             Input::LibraryColumns(columns) => {
                 self.home.columns = columns.max(1);
                 Vec::new()
@@ -1137,6 +1191,31 @@ impl Shell {
             }
             Input::Display(event) => self.display_changed(event),
         }
+    }
+
+    fn screen_ready(&mut self) -> Vec<Effect> {
+        self.first_screen = FirstScreen::Ready;
+        if self.screen == Screen::Starting {
+            self.show_first_screen()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Home, unless a previous shell left a game. A press begun before it
+    /// does not act on it.
+    fn show_first_screen(&mut self) -> Vec<Effect> {
+        self.first_screen = FirstScreen::Shown;
+        self.release_all();
+        self.enter_home(0);
+        let mut effects = Vec::new();
+        if self.foreground == Some(None) {
+            effects.push(Effect::Milestone(Milestone::HomeShown));
+        }
+        if self.sleep != Sleep::Asleep {
+            effects.extend(self.adopt());
+        }
+        effects
     }
 
     fn display_changed(&mut self, event: DisplayEvent) -> Vec<Effect> {
@@ -1283,7 +1362,10 @@ impl Shell {
                 }
                 Some(entry) => Accepts::Entry(entry),
             },
-            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => Accepts::Nothing,
+            Screen::Starting
+            | Screen::Launching { .. }
+            | Screen::Playing
+            | Screen::ShuttingDown => Accepts::Nothing,
         }
     }
 
@@ -1304,7 +1386,7 @@ impl Shell {
             Vec::new()
         } else if !std::mem::take(&mut self.power_pressed)
             || self.request_pending()
-            || self.screen == Screen::ShuttingDown
+            || self.screen.is_boot_scene()
         {
             Vec::new()
         } else if self.sleep_available {
@@ -1397,19 +1479,23 @@ impl Shell {
                 self.screen = Screen::Settings;
                 Vec::new()
             }
-            Screen::ShuttingDown => Vec::new(),
+            Screen::Starting | Screen::ShuttingDown => Vec::new(),
         };
         self.release_all();
         self.sleep = Sleep::Asleep;
         self.notices.withdraw();
         effects.extend(self.display_changed(DisplayEvent::GoingToSleep));
+        if self.recovered.is_some() {
+            effects.extend(self.recovered());
+        }
         self.release_due = true;
         effects
     }
 
     /// Lets a sleep or a shutdown go on, once no game can lose what it has
     /// not saved: the game a previous shell left is known and, before a
-    /// shutdown, home hides the open game, which is then stopped.
+    /// shutdown, home hides the open game, which is then stopped. A shutdown
+    /// also waits for the boot scene, the last picture the console shows.
     fn let_go(&mut self) -> Vec<Effect> {
         if !self.release_due || self.recovering {
             return Vec::new();
@@ -1424,6 +1510,9 @@ impl Shell {
                 if session.stopping.replace(AfterStop::Home).is_none() || left_to_end {
                     effects.push(Effect::StopGame);
                 }
+            }
+            if self.scene_due_ms.is_some() {
+                return effects;
             }
         }
         self.release_due = false;
@@ -1459,6 +1548,7 @@ impl Shell {
         self.sleep = Sleep::Awake;
         self.notices.withdraw();
         self.screen = Screen::ShuttingDown;
+        self.scene_due_ms = Some(self.now_ms + SCENE_WAIT_MS);
         let heading = match &self.awaited {
             Some(awaited) => Some(&awaited.foreground),
             None => self.foreground.as_ref(),
@@ -1468,6 +1558,7 @@ impl Shell {
             self.menu_until = self.menu_mapped.then_some(None);
             effects.extend(self.show_home(Vec::new()));
         }
+        effects.extend(self.adopt());
         self.release_due = true;
         effects
     }
@@ -1479,8 +1570,14 @@ impl Shell {
             return Vec::new();
         }
         self.release_due = false;
-        self.enter_home(0);
-        vec![Effect::TakeInhibitor]
+        self.scene_due_ms = None;
+        let mut effects = vec![Effect::TakeInhibitor];
+        match self.first_screen {
+            FirstScreen::Loading => self.screen = Screen::Starting,
+            FirstScreen::Ready => effects.extend(self.show_first_screen()),
+            FirstScreen::Shown => self.enter_home(0),
+        }
+        effects
     }
 
     /// What was reported of the game while asleep acts now.
@@ -1505,6 +1602,7 @@ impl Shell {
     fn tick(&mut self) -> Vec<Effect> {
         self.notices.expire(self.now_ms);
         let now_ms = self.now_ms;
+        self.scene_due_ms.take_if(|due| now_ms >= *due);
         if let Some(unanswered) = self.pending.take_if(|pending| now_ms >= pending.until_ms) {
             self.request_failed(unanswered.request);
         }
@@ -1598,7 +1696,7 @@ impl Shell {
             Screen::Settings => self.act_settings(action, repeat),
             Screen::Launching { .. } => self.act_launching(action),
             Screen::Playing if action == Act::Home => self.pause_to_menu(),
-            Screen::Playing | Screen::ShuttingDown => Vec::new(),
+            Screen::Starting | Screen::Playing | Screen::ShuttingDown => Vec::new(),
             Screen::HomeMenu { over, .. } => self.act_menu(over, action, repeat),
         }
     }
@@ -2222,7 +2320,7 @@ impl Shell {
         let home_shown = foreground.is_none() && self.foreground != Some(None);
         self.foreground = Some(foreground.clone());
         let mut effects = Vec::new();
-        if home_shown {
+        if home_shown && self.screen != Screen::Starting {
             effects.push(Effect::Milestone(Milestone::HomeShown));
         }
         effects.extend(self.adopt());
@@ -2320,7 +2418,8 @@ impl Shell {
                 over: MenuOver::Settings,
                 dialog,
             } => *dialog = None,
-            Screen::Settings
+            Screen::Starting
+            | Screen::Settings
             | Screen::Launching { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
@@ -2387,7 +2486,8 @@ impl Shell {
                 over: MenuOver::Launching { game },
                 ..
             } => (game, true),
-            Screen::Home { .. }
+            Screen::Starting
+            | Screen::Home { .. }
             | Screen::Settings
             | Screen::Playing
             | Screen::HomeMenu { .. }
@@ -2445,12 +2545,12 @@ impl Shell {
         }
     }
 
-    /// Rebuilds the state a previous shell left, once both the recovered
-    /// game and the foreground are known (`docs/design/experience.md`,
-    /// recovery table). The compositor sends `game_mapped` for every
+    /// Rebuilds the state a previous shell left, once the first screen is
+    /// ready and both the recovered game and the foreground are known
+    /// (`docs/design/experience.md`, recovery table). The compositor sends `game_mapped` for every
     /// mapped game before the first `foreground`.
     fn adopt(&mut self) -> Vec<Effect> {
-        if self.foreground.is_none() {
+        if self.foreground.is_none() || self.screen == Screen::Starting {
             return Vec::new();
         }
         let Some(RecoveredGame {
@@ -2544,7 +2644,8 @@ impl Shell {
                 over: MenuOver::Launching { game: launching },
                 ..
             } => launching == game,
-            Screen::Home { .. }
+            Screen::Starting
+            | Screen::Home { .. }
             | Screen::Settings
             | Screen::Playing
             | Screen::HomeMenu { .. }

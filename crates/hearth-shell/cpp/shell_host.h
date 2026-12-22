@@ -1,7 +1,11 @@
 #pragma once
 
+#include "hearth-shell/cpp/home_window.h"
+
 #include <QtCore/QObject>
+#include <QtCore/QStringList>
 #include <QtCore/QTimer>
+#include <QtCore/QVariantMap>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickView>
 
@@ -32,9 +36,9 @@ public:
     // Binds hearth_shell_v1 on Qt's own Wayland connection; false when the
     // platform is not Wayland or the compositor does not offer the global.
     bool bind();
-    // Loads the views and gives their windows a role. The home window shows
-    // once there is a primary output; readiness is reported once its first
-    // frame is swapped.
+    // Loads the boot scene, which shows once the compositor has told what the
+    // outputs hold; the first screen loads once the library is open.
+    // Readiness is reported once a frame with it is swapped.
     bool load();
     // Pings the service manager's watchdog every intervalMs.
     void startWatchdog(std::int32_t intervalMs);
@@ -49,7 +53,23 @@ private Q_SLOTS:
 private:
     friend class ShellProtocol;
 
-    bool prepare(QQuickView &view, const char *component, std::uint32_t role);
+    bool prepare(QQuickView &view, const char *component, std::uint32_t role,
+                 QVariantMap properties = {});
+    // A home window, on the primary output or beside it.
+    bool prepareHome(HomeWindow &window, bool primary);
+    // The library is open: loads the first screen and the layers.
+    void open();
+    // Ends the process at once, with an error. The windows are not
+    // destroyed, so the compositor retains what they show for the next shell.
+    [[noreturn]] void fail();
+    // Every event the compositor sends on bind has arrived; a game may be in
+    // front.
+    void described(bool gameInFront);
+    void homePrepared();
+    // Whether this window can show on this output: once the first screen is
+    // ready, when it is prepared; before that, only for the boot scene, which
+    // neither replaces a retained frame nor waits under a game.
+    bool isDue(const HomeWindow &window, const QString &output) const;
     void showHome();
     void setSecondaryOutputs(const QStringList &connectors);
     void placeCompanions();
@@ -59,18 +79,25 @@ private:
     ShellController &m_controller;
     std::unique_ptr<ShellProtocol> m_protocol;
     QQmlEngine m_engine;
-    QQuickView m_home;
+    HomeWindow m_home;
     // An overlay toplevel.
     QQuickView m_menu;
     QQuickView m_notices;
     // A home toplevel on every enabled output but the primary one.
-    std::map<QScreen *, std::unique_ptr<QQuickView>> m_companions;
+    std::map<QScreen *, std::unique_ptr<HomeWindow>> m_companions;
     // The connectors of those outputs.
     QStringList m_secondaryOutputs;
     QTimer m_tick;
     QTimer m_watchdog;
-    bool m_hasOutput = false;
+    // Connectors: the primary output, once there is one, and those that held
+    // a retained frame when the shell started.
+    QString m_primaryOutput;
+    QStringList m_retainedOutputs;
+    bool m_described = false;
+    bool m_gameInFront = false;
     bool m_loaded = false;
+    bool m_open = false;
+    bool m_firstScreenReady = false;
     // As last requested; the windows stay until the panel is out and the
     // last notice has faded.
     bool m_menuMapped = false;

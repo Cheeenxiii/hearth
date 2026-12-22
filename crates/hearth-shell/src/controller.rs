@@ -310,6 +310,7 @@ impl ShellController {
                 enabled,
                 primary,
             } => return self.displays_requested(serial, &enabled.into(), primary),
+            Effect::LoadScreens => return self.library_opened(),
             Effect::ShowHome => return self.home_requested(),
             Effect::ShowGame { instance } => {
                 return self.game_requested(&QString::from(instance.as_str()));
@@ -396,6 +397,15 @@ impl ShellController {
     pub(crate) fn set_library_columns(self: Pin<&mut Self>, columns: i32) {
         let columns = usize::try_from(columns).unwrap_or_default();
         self.handle_now(Input::LibraryColumns(columns));
+    }
+
+    pub(crate) fn screen_ready(self: Pin<&mut Self>) {
+        self.handle_now(Input::ScreenReady);
+    }
+
+    pub(crate) fn scene_shown(self: Pin<&mut Self>) {
+        info!("boot scene shown");
+        self.handle_now(Input::SceneShown);
     }
 
     pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
@@ -853,7 +863,8 @@ impl View {
                 over: MenuOver::Game | MenuOver::Settings | MenuOver::Launching { .. },
                 dialog,
             } => (None, dialog),
-            Screen::Settings
+            Screen::Starting
+            | Screen::Settings
             | Screen::Launching { .. }
             | Screen::Playing
             | Screen::ShuttingDown => (None, None),
@@ -868,6 +879,7 @@ impl View {
         let preferences = shell.preferences();
         Self {
             screen: match screen {
+                Screen::Starting => ffi::Screen::Starting,
                 Screen::Home { .. } => ffi::Screen::Home,
                 Screen::Settings => ffi::Screen::SettingsScreen,
                 Screen::Launching { .. } => ffi::Screen::Launching,
@@ -1145,6 +1157,7 @@ mod tests {
     use crate::library::tests::library;
     use crate::settings::{Settings, UiScale};
     use crate::state::Action;
+    use crate::state::tests::opened;
 
     const UNIT: &str = "hearth-game-1.service";
 
@@ -1155,7 +1168,7 @@ mod tests {
 
     #[test]
     fn the_view_follows_settings() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?, Settings::default());
+        let mut shell = opened(library(3)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         press(&mut shell, Action::Down);
         let button = View::of(&shell);
@@ -1192,7 +1205,7 @@ mod tests {
 
     #[test]
     fn the_view_follows_the_state() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?, Settings::default());
+        let mut shell = opened(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         let home = View::of(&shell);
@@ -1265,7 +1278,7 @@ mod tests {
 
     #[test]
     fn the_menu_over_home_keeps_the_dialog_under_it() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?, Settings::default());
+        let mut shell = opened(library(3)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         press(&mut shell, Action::Right);
@@ -1315,7 +1328,7 @@ mod tests {
 
     #[test]
     fn the_entries_of_a_menu_stand_while_it_fades_out() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?, Settings::default());
+        let mut shell = opened(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         for _ in 0..12 {

@@ -11,7 +11,8 @@ fn main() {
         .depend("QtQuick.Shapes")
         .qml_file(QmlFile::from("qml/Tokens.qml").singleton(true))
         .qml_file("qml/Metrics.qml")
-        .qml_file("qml/Icon.qml");
+        .qml_file("qml/Icon.qml")
+        .qml_file("qml/Wordmark.qml");
     CxxQtBuilder::new_qml_module(module)
         .qt_module("Quick")
         .file("src/bridge.rs")
