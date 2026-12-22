@@ -594,6 +594,13 @@ impl Session<'_> {
         capture("settings-language", STILL, &shows_list, "the languages")?;
         press(plumber, "ui_back")?;
         press(plumber, "ui_down")?;
+        capture(
+            "settings-keyboard",
+            STILL,
+            &|frame| layout.check_region_rows(frame, Some(1)).is_empty(),
+            "the row of the keyboard layout",
+        )?;
+        press(plumber, "ui_down")?;
         press(plumber, "ui_accept")?;
         capture(
             "settings-zone-regions",

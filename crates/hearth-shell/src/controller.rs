@@ -169,7 +169,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 80] = [
+        let changes: [(bool, Notify); 81] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -448,6 +448,10 @@ impl ShellController {
             (
                 before.buttons_in_games != after.buttons_in_games,
                 Self::buttons_in_games_changed,
+            ),
+            (
+                before.keyboard_layout != after.keyboard_layout,
+                Self::keyboard_layout_changed,
             ),
             (before.vibration != after.vibration, Self::vibration_changed),
             (
@@ -1351,6 +1355,10 @@ impl ShellController {
         self.view.buttons_in_games
     }
 
+    pub(crate) fn keyboard_layout(&self) -> QString {
+        self.view.keyboard_layout.into()
+    }
+
     pub(crate) fn vibration(&self) -> bool {
         self.view.vibration
     }
@@ -1486,6 +1494,7 @@ struct View {
     surround: ffi::Surround,
     fill_screen: bool,
     buttons_in_games: ffi::ButtonLayout,
+    keyboard_layout: &'static str,
     vibration: bool,
     reduced_motion: bool,
     /// What the open game, or the last one, sees for each button; none before
@@ -1850,6 +1859,7 @@ impl View {
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
             buttons_in_games: button_layout(preferences.buttons_in_games),
+            keyboard_layout: shell.arrangement().name(),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
             settings_rows: settings_rows.into_iter().map(settings_row).collect(),
@@ -2056,6 +2066,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::Language => ffi::SettingsRow::LanguageRow,
+        SettingsRow::KeyboardLayout => ffi::SettingsRow::KeyboardLayoutRow,
         SettingsRow::TimeZone => ffi::SettingsRow::ZoneRow,
         SettingsRow::DateAndTime => ffi::SettingsRow::DateAndTimeRow,
         SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,

@@ -1009,6 +1009,7 @@ impl Element {
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::Vibration => "Vibration",
                     SettingsRow::Language => "Language",
+                    SettingsRow::KeyboardLayout => "Keyboard layout",
                     SettingsRow::TimeZone => "Time zone",
                     SettingsRow::DateAndTime => "Date and time",
                     SettingsRow::TimeFormat => "Time format",

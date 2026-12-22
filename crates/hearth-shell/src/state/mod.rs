@@ -1056,10 +1056,22 @@ impl Shell {
 
     /// The arrangement of the letters: the language's, until the player
     /// chooses another.
-    fn arrangement(&self) -> Arrangement {
+    pub fn arrangement(&self) -> Arrangement {
         self.preferences
             .keyboard
-            .unwrap_or_else(|| Arrangement::of_locale(self.language().locale()))
+            .unwrap_or_else(|| self.arrangement_of_language())
+    }
+
+    fn arrangement_of_language(&self) -> Arrangement {
+        Arrangement::of_locale(self.language().locale())
+    }
+
+    /// Back on the language's arrangement, the keyboard follows the language
+    /// again.
+    fn arrange_keyboard(&mut self, arrangement: Arrangement) -> Vec<Effect> {
+        let chosen = arrangement != self.arrangement_of_language();
+        self.preferences.keyboard = chosen.then_some(arrangement);
+        vec![Effect::StoreSettings]
     }
 
     /// What text entry asks for, and its state, while it is open.
@@ -1087,11 +1099,7 @@ impl Shell {
         match asked.entry.handle(self.now_ms, input) {
             Reply::Nothing => Vec::new(),
             Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
-            Reply::Arranged(arrangement) => {
-                let of_language = Arrangement::of_locale(self.language().locale());
-                self.preferences.keyboard = (arrangement != of_language).then_some(arrangement);
-                vec![Effect::StoreSettings]
-            }
+            Reply::Arranged(arrangement) => self.arrange_keyboard(arrangement),
             Reply::Done(text) => self.answer_text(Some(text)),
             Reply::Cancelled => self.answer_text(None),
         }
@@ -3401,6 +3409,11 @@ impl Shell {
             Some(SettingsRow::Screen) => {
                 self.displays.step(forward, self.now_ms);
                 Vec::new()
+            }
+            Some(SettingsRow::KeyboardLayout) => {
+                let mut arrangement = self.arrangement();
+                settings::cycle(&mut arrangement, &Arrangement::ALL, forward);
+                self.arrange_keyboard(arrangement)
             }
             Some(SettingsRow::TimeFormat) => self.change_time_format(),
             Some(row) => {

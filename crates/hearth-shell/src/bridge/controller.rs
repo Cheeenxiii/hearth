@@ -130,6 +130,7 @@ pub mod ffi {
         ButtonsInGamesRow,
         VibrationRow,
         LanguageRow,
+        KeyboardLayoutRow,
         ZoneRow,
         DateAndTimeRow,
         HourCycleRow,
@@ -609,6 +610,7 @@ pub mod ffi {
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
         #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
+        #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
@@ -830,6 +832,8 @@ pub mod ffi {
         fn fill_screen(self: &ShellController) -> bool;
         /// Where a console's buttons are on the player's controller.
         fn buttons_in_games(self: &ShellController) -> ButtonLayout;
+        /// What players call the arrangement of the on-screen keyboard.
+        fn keyboard_layout(self: &ShellController) -> QString;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
@@ -1002,6 +1006,8 @@ pub mod ffi {
         fn fill_screen_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn buttons_in_games_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn keyboard_layout_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
