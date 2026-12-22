@@ -131,6 +131,9 @@ const CONTROLLERS: usize = 2;
 
 /// Pixels inside an edge where a sample no longer touches its antialiasing.
 const INSET: f64 = 3.0;
+/// Pixels over which an edge in a sharp cover may spread: it falls between
+/// two of the tile's pixels, themselves between two of the screen's.
+const COVER_EDGE: usize = 2;
 
 /// A capture, 8-bit RGBA.
 #[derive(Clone, PartialEq, Eq)]
@@ -407,7 +410,7 @@ impl Home {
     }
 
     /// The cover of the tile `tile`, in two halves of one colour each, fills
-    /// the tile to its edges, cropped.
+    /// the tile to its edges, cropped, and is sharp where they meet.
     pub fn check_cover(&self, frame: &Frame, tile: usize, halves: [[u8; 3]; 2]) -> Vec<String> {
         let left = self.tile_left(tile, 0) + INSET;
         let right = left + self.px(HOME_TILE) - 2.0 * INSET;
@@ -417,6 +420,15 @@ impl Home {
             if frame.is(x, y, half) != Some(true) {
                 failures.push(format!("the cover of tile {tile} is not at x = {x:.0}"));
             }
+        }
+        let blurred = (left as u32..right as u32)
+            .filter_map(|x| frame.colour(f64::from(x), y))
+            .filter(|colour| !halves.contains(colour))
+            .count();
+        if blurred > COVER_EDGE {
+            failures.push(format!(
+                "the cover of tile {tile} is blurred over {blurred} pixels"
+            ));
         }
         failures
     }

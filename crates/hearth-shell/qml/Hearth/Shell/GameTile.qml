@@ -25,8 +25,24 @@ Rectangle {
     Image {
         id: art
 
+        // The same for every tile of a window, so that they share one reading
+        // of a cover: twice the side of home's tiles in the screen's pixels.
+        // There, a cover up to twice as long as wide is still sharp once
+        // cropped.
+        readonly property int longest: Math.ceil(2 * root.metrics.homeTile * Screen.devicePixelRatio)
+        // Without a size, a cover would be read whole.
+        readonly property url wanted: longest > 0 ? root.cover : ""
+
+        // Read again at another size, a cover stays until the new reading is
+        // there; another game's goes at once.
+        onWantedChanged: {
+            source = "";
+            source = wanted;
+        }
+
         visible: false
-        source: root.cover
+        sourceSize: Qt.size(longest, longest)
+        retainWhileLoading: true
         asynchronous: true
         mipmap: true
     }
@@ -36,7 +52,7 @@ Rectangle {
     // transform scales it to cover the tile, and centres it.
     Shape {
         anchors.fill: parent
-        visible: art.status === Image.Ready
+        visible: art.implicitWidth > 0 && art.status !== Image.Error
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
