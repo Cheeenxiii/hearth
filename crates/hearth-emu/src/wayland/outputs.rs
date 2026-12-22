@@ -23,6 +23,8 @@ pub struct Outputs<P> {
 struct Output<P> {
     proxy: P,
     geometry: OutputGeometry,
+    /// Refreshes per second of the current mode, if it has a fixed rate.
+    refresh_rate: Option<f64>,
 }
 
 impl<P> Default for Outputs<P> {
@@ -39,13 +41,21 @@ impl<P> Outputs<P> {
     /// The output the game is shown on: the one its surface entered or, when
     /// the compositor has not said, the only one there is.
     pub fn screen(&self) -> Screen {
-        let output = match (self.entered, self.only()) {
-            (Some(name), _) => self.outputs.get(&name),
-            (None, only) => only,
-        };
-        output.map_or(Screen::UNKNOWN, |output| {
+        self.shown_on().map_or(Screen::UNKNOWN, |output| {
             Screen::from_output(&output.geometry)
         })
+    }
+
+    /// The refreshes per second of the output the game is shown on.
+    pub fn refresh_rate(&self) -> Option<f64> {
+        self.shown_on()?.refresh_rate
+    }
+
+    fn shown_on(&self) -> Option<&Output<P>> {
+        match self.entered {
+            Some(name) => self.outputs.get(&name),
+            None => self.only(),
+        }
     }
 
     fn only(&self) -> Option<&Output<P>> {
@@ -65,6 +75,7 @@ impl<P> Outputs<P> {
             Output {
                 proxy,
                 geometry: OutputGeometry::default(),
+                refresh_rate: None,
             },
         );
     }
@@ -75,12 +86,20 @@ impl<P> Outputs<P> {
             .map(|output| &mut output.geometry)
     }
 
+    /// The current mode of an output refreshes at `millihertz`; zero is no
+    /// fixed rate.
+    pub fn set_refresh(&mut self, name: u32, millihertz: i32) {
+        if let Some(output) = self.outputs.get_mut(&name) {
+            output.refresh_rate = (millihertz > 0).then(|| f64::from(millihertz) / 1000.0);
+        }
+    }
+
     /// The surface entered `output`, which is `None` when it is not one this
-    /// client bound. Always a change: it is how the game learns it is placed.
-    pub fn enter(&mut self, output: Option<u32>) -> bool {
+    /// client bound. The caller reports the screen, even one that is the same:
+    /// it is how the game learns it is placed.
+    pub fn enter(&mut self, output: Option<u32>) {
         self.entered = output;
         self.reported = Some(self.screen());
-        true
     }
 
     /// `name` is gone: returns what kept it bound. Whether the screen changed
@@ -160,16 +179,16 @@ mod tests {
     #[test]
     fn the_screen_is_the_output_the_game_entered() {
         let mut outputs = two_outputs();
-        assert!(outputs.enter(Some(BUILT_IN)));
+        outputs.enter(Some(BUILT_IN));
         assert_eq!(outputs.screen(), built_in());
-        assert!(outputs.enter(Some(EXTERNAL)));
+        outputs.enter(Some(EXTERNAL));
         assert_eq!(outputs.screen(), external());
     }
 
     #[test]
     fn an_output_that_is_not_bound_is_an_unknown_screen() {
         let mut outputs = two_outputs();
-        assert!(outputs.enter(None));
+        outputs.enter(None);
         assert_eq!(outputs.screen(), Screen::UNKNOWN);
     }
 
@@ -178,8 +197,8 @@ mod tests {
         // The compositor enters the new output after the old one is left;
         // the `leave` changes nothing here.
         let mut outputs = two_outputs();
-        assert!(outputs.enter(Some(BUILT_IN)));
-        assert!(outputs.enter(Some(EXTERNAL)));
+        outputs.enter(Some(BUILT_IN));
+        outputs.enter(Some(EXTERNAL));
         assert_eq!(outputs.screen(), external());
         assert!(!outputs.changed());
     }
@@ -221,5 +240,21 @@ mod tests {
         }
         assert!(outputs.changed());
         assert!(!outputs.changed());
+    }
+
+    #[test]
+    fn the_refresh_rate_is_that_of_the_output_the_game_is_on() {
+        let mut outputs = two_outputs();
+        outputs.enter(Some(BUILT_IN));
+        assert_eq!(outputs.refresh_rate(), None);
+        outputs.set_refresh(BUILT_IN, 90_000);
+        outputs.set_refresh(EXTERNAL, 59_940);
+        assert_eq!(outputs.refresh_rate(), Some(90.0));
+        outputs.enter(Some(EXTERNAL));
+        assert_eq!(outputs.refresh_rate(), Some(59.94));
+        outputs.set_refresh(EXTERNAL, 119_880);
+        assert_eq!(outputs.refresh_rate(), Some(119.88));
+        outputs.set_refresh(EXTERNAL, 0);
+        assert_eq!(outputs.refresh_rate(), None);
     }
 }

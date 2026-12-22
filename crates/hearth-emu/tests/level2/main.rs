@@ -989,6 +989,53 @@ fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<(
     Ok(())
 }
 
+/// The red of the cell that shows `bit` of the frame count.
+fn count_cell(frame: &Frame, bit: u32) -> u8 {
+    source(frame, bit * 10 + 5, 156)[0]
+}
+
+/// The red of the game's white and black, on whatever screen.
+fn white_and_black(frame: &Frame) -> (u8, u8) {
+    (source(frame, 180, 100)[0], count_cell(frame, 23))
+}
+
+/// The frame count on the slow pixels of the LCD, which have gone more than
+/// half of the way to the latest frame.
+fn count_on_the_lcd(frame: &Frame) -> u32 {
+    let (white, _) = white_and_black(frame);
+    (0..24)
+        .filter(|&bit| count_cell(frame, bit) > white / 2)
+        .map(|bit| 1 << bit)
+        .sum()
+}
+
+#[test]
+fn the_slow_pixels_of_the_lcd_follow_the_game_and_settle_when_it_is_paused() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with_options(&["--picture", "original"])?;
+    let client = game.connect()?;
+    let first = session.capture_until(|f| f.pixel(400, 300)[0] > 100)?;
+    let first = count_on_the_lcd(&first);
+    session.capture_until(|f| count_on_the_lcd(f) > first + 30)?;
+
+    client.pause()?;
+    client.set_surround("blurred")?;
+    let paused = session.capture_until(|f| f.pixel(LEFT / 2, 400) != BLACK)?;
+    // Whether one frame of the game or more passed between the last two that
+    // were drawn, one of the two lowest bits differs between them: its cell
+    // is between the two colours for as long as the game runs.
+    let (white, black) = white_and_black(&paused);
+    let cells = [0, 1].map(|bit| count_cell(&paused, bit));
+    ensure!(
+        cells
+            .iter()
+            .all(|cell| cell.abs_diff(white) <= 1 || cell.abs_diff(black) <= 1),
+        "the paused picture is not settled: {cells:?}, not {white} or {black}"
+    );
+    Ok(())
+}
+
 #[test]
 fn the_screen_is_settled_at_placement_and_again_only_when_its_inputs_change() -> anyhow::Result<()>
 {
