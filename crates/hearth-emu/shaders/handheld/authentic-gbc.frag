@@ -15,10 +15,11 @@
 
 // Port to GLSL ES 3.00 for hearth-emu of libretro/slang-shaders
 // handheld/shaders/authentic_gbc/authentic_gbc_fast.slang (v2.2, commit
-// 3f4b8a3570d77de3f954effe053f62e855350885), at its highest brightness. The
-// frame is read and made linear here, as in the single pass variant, and the
-// output's own subpixels are left out. Added: without `grid`, a game pixel is
-// a solid block.
+// 3f4b8a3570d77de3f954effe053f62e855350885), at its highest brightness and
+// without the output's own subpixels. The frame is made linear here instead of
+// in a pass of its own, by the square of to_lin_fast.slang. The pixels of the
+// frame's edge repeat outside it, where upstream reads black. Added: without
+// `grid`, a game pixel is a solid block.
 
 uniform sampler2D Source;
 // Whether the subpixels and the gaps between them are drawn.
@@ -44,7 +45,7 @@ vec3 overlap(vec3 start, vec3 end, float radius) {
 void main() {
     vec2 scale = OutputSize.xy * OriginalSize.zw;
     float narrow = min(scale.x, scale.y);
-    float radius = 0.5 * clamp(1.0 + 0.35 * SMOOTHING * narrow, 1.0, narrow);
+    float radius = 0.5 * clamp(1.0 + 0.35 * SMOOTHING * narrow, 1.0, max(narrow, 1.0));
 
     // The two game pixels nearest to the output pixel in each direction, as
     // the place of their first corners in output pixels.

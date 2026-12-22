@@ -539,6 +539,63 @@ fn a_game_boy_color_pixel_is_three_stripes() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// At two and a half output pixels each, a seam between game pixels falls in
+/// the middle of an output pixel, which mixes their light.
+#[test]
+fn game_boy_color_pixels_mix_their_light_at_a_seam() -> anyhow::Result<()> {
+    const SIZE: (u32, u32) = (512, 480);
+    const SEAM: u32 = 101;
+    const AT_SEAM: u32 = SEAM * 5 / 2;
+    let headless = Headless::new()?;
+    let mut chain = lcd(&headless, Handheld::GameBoyColor)?;
+    let look = Rendering::Lcd(Lcd { grid: false });
+
+    let corner = headless.frame_of(SIZE, |x, y| [if x < SEAM && y < SEAM { 255 } else { 0 }; 3])?;
+    let picture = headless.draw(&mut chain, corner, look)?;
+    let inside = 100;
+    for (x, y, light) in [
+        (inside, inside, 1.0),
+        (AT_SEAM, inside, 0.5),
+        (inside, AT_SEAM, 0.5),
+        (AT_SEAM, AT_SEAM, 0.25f32),
+    ] {
+        let (drawn, expected) = (picture.pixel(x, y)[1], 255.0 * light.sqrt());
+        assert!(
+            (drawn - expected).abs() <= 2.0,
+            "{x},{y}: {drawn} for {expected}"
+        );
+    }
+
+    let mut chain = lcd(&headless, Handheld::GameBoyColor)?;
+    let white = headless.frame_of(SIZE, |_, _| [255; 3])?;
+    let picture = headless.draw(&mut chain, white, look)?;
+    for (x, y) in [
+        (0, 0),
+        (PICTURE.0 - 1, 0),
+        (0, PICTURE.1 - 1),
+        (PICTURE.0 - 1, PICTURE.1 - 1),
+    ] {
+        assert_eq!(picture.pixel(x, y), [255.0; 3], "the corner {x},{y}");
+    }
+    Ok(())
+}
+
+/// The lower left corner of a subpixel is dark: a transistor covers it.
+#[test]
+fn a_game_boy_color_subpixel_has_a_notch() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    let frame = headless.frame(|_, _| [255, 255, 255])?;
+    let mut chain = lcd(&headless, Handheld::GameBoyColor)?;
+    let picture = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: true }))?;
+    // Green is in the middle of the game pixel, the first and last rows of
+    // which it covers alike but for the notch.
+    let green = |x, y| picture.pixel(COLUMNS.start + x, 600 + y)[1];
+    let (left, right) = (1, 3);
+    assert!(green(left, LINE - 1) < 0.8 * green(left, 0));
+    assert_eq!(green(right, LINE - 1), green(right, 0));
+    Ok(())
+}
+
 #[test]
 fn lcd_pixels_take_a_few_presents_to_change_when_the_frame_repeats() -> anyhow::Result<()> {
     let headless = Headless::new()?;

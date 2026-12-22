@@ -36,7 +36,8 @@ impl Lcd {
     /// The context is current.
     pub unsafe fn new(gl: &Rc<glow::Context>, handheld: Handheld) -> anyhow::Result<Lcd> {
         let (colors, grid) = match handheld {
-            // SameBoy already gives the colours of the console's screen.
+            // SameBoy corrects the colours itself, and its greys for the
+            // games of the Game Boy need no correction.
             Handheld::GameBoyColor => (
                 include_str!("../../../shaders/handheld/copy.frag"),
                 include_str!("../../../shaders/handheld/authentic-gbc.frag"),

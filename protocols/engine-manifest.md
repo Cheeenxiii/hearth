@@ -53,8 +53,8 @@ of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 
 With `original` the engine draws the screen the game's system was made for
 ([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
-systems `nes`, `snes`, `md` (a television), `gb`, `gbc` and `gba` (an LCD), and draws
-`soft` for the others. It settles that rendering once, from the output the
+systems `nes`, `snes`, `md` (a television), `gb`, `gbc` and `gba` (an LCD),
+and draws `soft` for the others. It settles that rendering once, from the output the
 compositor says the game is on and from a short measurement of the GPU,
 before it reports ready if the launch value is `original`, and at the first
 write of `original` otherwise; it keeps it until the game ends. The levels
