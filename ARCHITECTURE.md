@@ -83,7 +83,7 @@ Hearth ships no code that runs as root ([0008](docs/adr/0008-no-in-house-privile
 
 InputPlumber is the single owner of controllers and exposes a normalized virtual gamepad; its intercept mode withdraws input from the game while the overlay is shown ([0009](docs/adr/0009-inputplumber-and-standard-hardware-knowledge.md)). The compositor owns input focus for every device ([0011](docs/adr/0011-input-focus-in-the-compositor.md)): it sets InputPlumber's intercept mode from what is on screen and forwards HOME, navigation and system keys to the shell over `hearth-shell-v1`, whatever the game's state. The shell never opens an input device. Buttons follow their label, not their position; InputPlumber profiles apply that rule.
 
-No code or data file in Hearth names a machine. Hardware knowledge lives in the kernel (panel orientation quirks), udev hwdb (Hearth-specific properties matched by DMI), InputPlumber profiles and `modprobe.d`.
+No code or data file in Hearth names a machine. Hardware knowledge lives in the kernel (panel orientation quirks), udev hwdb (Hearth-specific properties, of a machine matched by DMI or of a controller matched by its bus, vendor and product), InputPlumber profiles and `modprobe.d`.
 
 ## Image (M0; verification, A/B and installation M2)
 
