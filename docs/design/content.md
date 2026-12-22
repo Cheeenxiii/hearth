@@ -378,7 +378,7 @@ The strongest access point of a network tells how it is joined. If it takes only
 | Other | "The network refused the connection or stopped answering." |
 
 - **Try again** joins again with the same password.
-- **The join ends with its dialog.** Cancel, B, HOME, Home or Resume in the quick menu and sleep all cancel it: nothing of it goes on behind another screen or a game. The quick menu over the dialog cancels nothing.
+- **The join ends with its dialog.** Cancel, B, HOME, Home in the quick menu and sleep all cancel it: nothing of it goes on behind another screen or a game. The quick menu over the dialog cancels nothing.
 - **A failed or cancelled join leaves no trace.** A new network does not become known, and a known one keeps its saved password until another one has worked, but is not joined by itself again before the next start or the next join. The console stays disconnected from the network it used before the join, which it joins again by itself when it is in range.
 - **Connected without use.** A network that lets the console in and leads nowhere, or that waits for a sign-in on a web page (hotels), reads "Connected": Hearth does not test what a network reaches.
 - Sound: `error` when a join fails, a wrong password included; none on success.
