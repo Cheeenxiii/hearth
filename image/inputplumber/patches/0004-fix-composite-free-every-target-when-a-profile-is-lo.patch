@@ -6,9 +6,6 @@ the button is held, its release is translated under the new profile and
 targets another capability, so the first one stays reserved and no other
 source can reach it any more. Loading a profile already clears the state of
 every target device; free their capabilities as well.
----
- src/input/composite_device/mod.rs | 3 +++
- 1 file changed, 3 insertions(+)
 
 diff --git a/src/input/composite_device/mod.rs b/src/input/composite_device/mod.rs
 index 2a2c0e7..72b01d4 100644
@@ -24,6 +21,3 @@ index 2a2c0e7..72b01d4 100644
  
          // Load the device profile
          self.device_profile = profile;
--- 
-2.43.0
-

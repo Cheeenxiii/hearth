@@ -168,19 +168,22 @@ impl Compositor {
         }
     }
 
-    /// Counts the datagrams carrying `state` received during `window`.
-    pub fn count_notifications(&self, state: &str, window: Duration) -> anyhow::Result<usize> {
+    /// The longest time without a datagram carrying `state` during `window`,
+    /// its start and its end included.
+    pub fn longest_silence(&self, state: &str, window: Duration) -> anyhow::Result<Duration> {
         let deadline = Instant::now() + window;
-        let mut count = 0;
+        let mut last = Instant::now();
+        let mut longest = Duration::ZERO;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Ok(count);
+                return Ok(longest.max(last.elapsed()));
             }
             if let Some(message) = self.next_notification(remaining)?
                 && message.lines().any(|line| line == state)
             {
-                count += 1;
+                longest = longest.max(last.elapsed());
+                last = Instant::now();
             }
         }
     }
