@@ -60,7 +60,7 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
 
 ## Games (M1; PC games M4; dual screen M6)
 
-A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). The shell starts, pauses, stops and recovers game units through the `hearth-games` library (M1). In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)). Everything inside a game's toplevel belongs to the engine: picture placement, scaling and what fills the bars, black by default or the game's own frame blurred; the shell passes the picture settings at launch and, for an open game, over `org.hearth.Game1` (M1, [0016](docs/adr/0016-game-host-draws-around-the-picture.md)).
+A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). The shell starts, pauses, stops and recovers game units through the `hearth-games` library (M1). Until M4 the only engine is `hearth-emu`; M4 adds an engine for Windows games, a program of its own whose path to the compositor that milestone's prototype decides. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)). Everything inside a game's toplevel belongs to the engine: picture placement, scaling and what fills the bars, black by default or the game's own frame blurred; the shell passes the picture settings at launch and, for an open game, over `org.hearth.Game1` (M1, [0016](docs/adr/0016-game-host-draws-around-the-picture.md)).
 
 Pause has two phases: cooperative (the host finishes the frame, corks and discards its audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). A host that does not acknowledge within 2 s gets the second phase only.
 
@@ -102,7 +102,7 @@ The harness acts from outside, through signals and systemd. Product binaries car
 
 ## Unproven until real hardware
 
-The one list of what the cloud cannot show. It is published with the beta, and an entry leaves it only through a session recorded in [`docs/hardware-log.md`](docs/hardware-log.md).
+The one list of what the cloud's four levels cannot show ([0005](docs/adr/0005-four-level-cloud-validation.md)). It is published with the beta. An entry leaves it only through a session recorded in [`docs/hardware-log.md`](docs/hardware-log.md), on a real machine or, for the entries marked so, on a rented one.
 
 - The picture on a real display: scan-out without tearing, the orientation of a handheld's panel, televisions that go to standby or are plugged in again.
 - Real sound: speakers, HDMI output, audio delay.
@@ -112,12 +112,13 @@ The one list of what the cloud cannot show. It is published with the beta, and a
 - Latency from a press to the picture, and the touch feel of the on-screen keyboard.
 - Boot on real PC firmware.
 - Heat, noise and battery life.
+- A real GPU driver, the frame rate of a 3D game and the cost of the picture filters (rented machine).
 
-A real GPU driver, the frame rate of a 3D game and the cost of the picture filters are unproven in the cloud as well, but need no console: from M4 they can be measured on a rented machine with a Mesa-supported GPU, running only reviewed code as a CI runner. Whether to rent one is the project owner's decision when M4 starts.
+A rented machine is a server with a Mesa-supported GPU that runs levels 1 and 2, on reviewed code only, as a CI runner; it has no display, speaker, battery or radio. Unverified: that such a runner can be set up and that its measurements hold for consoles. Whether to rent one is the project owner's decision when M4 starts.
 
 ## Milestones
 
-Each closes with a scenario passing in CI on the real image, with a controller alone. Milestones may overlap when their work does not touch the same components, as M2 and M3 do. The order puts the highest risk first, and settles what fixes a data format (profiles, games of several files) before the first release.
+From M1, each closes with a scenario passing in CI on the real image, driven by a controller alone unless it tests another input. Milestones may overlap when their work does not touch the same components, as M2 and M3 do. Among the milestones not started, the highest risk comes first, and what fixes a data format (profiles, games of several files) is settled before the first release.
 
 | Milestone | Content | Exit criterion |
 |---|---|---|
@@ -126,18 +127,18 @@ Each closes with a scenario passing in CI on the real image, with a controller a
 | M1 One game | libretro host with mGBA in a transient unit, two-phase pause, sound, input focus in the compositor with InputPlumber, Steam Deck twin | Ten minutes of replayed play; 50 home-to-game round trips; shell killed during play while the game continues; real power-off |
 | M2 Installable and updatable | dm-verity, signed UKI, A/B, installation, rollback | Update interrupted at 100 random instants: the VM always boots again, data intact |
 | M3 Library and import | Library, USB import (raw ROMs, `.hearth` packages), settings, NES, SNES, Mega Drive | In a VM without network: games imported, corrupt package rejected, cover art without restart, save restored |
-| M4 PC games, offline | An engine for Windows games shipped in the image; a game installed from a USB drive, launched, paused and closed like any other; no window, cursor or technical word of the engine on screen. Opens with a prototype that decides how such a game reaches the compositor, recorded in an ADR; measures the size of `/usr` against the slots of [0027](docs/adr/0027-verified-system-in-two-slots.md). First scope: games that read the controller themselves | In a VM without network: a Windows test program installed from a drive, played, resumed from the HOME menu, closed, and its save found again after a restart |
-| M5 Profiles, keyboard and touch | Player profiles with their own saves and play history; one on-screen keyboard for touch and controller; touch input | Two profiles each keep their own progress in one game; a name typed with a controller and by touch, with typing latency measured against a budget |
-| M6 Breadth and dual screen | PS1, DS, 3DS; games of several files; compositor dual-screen support exists since M0 | In a two-screen VM: ten minutes on both, second screen added and removed without a crash |
+| M4 PC games, offline | An engine for Windows games shipped in the image; a game installed from a USB drive, launched, paused and closed like any other; no window, cursor or technical word of the engine on screen. Opens with a prototype that decides how such a game reaches the compositor, recorded in an ADR; settles games of several files in the library ([0018](docs/adr/0018-game-library.md)). First scope: games that read the controller themselves | In a VM without network: a Windows test program of several files, which draws with Direct3D, plays sound and reads the controller, is installed from a drive, played, paused and resumed from the HOME menu, and closed; its save is found again after a restart; no capture shows a cursor or a second window; `/usr` stays under the 6 GiB of [0027](docs/adr/0027-verified-system-in-two-slots.md), or the slots are resized before any release |
+| M5 Profiles, keyboard and touch | Player profiles with their own saves and play history; one on-screen keyboard for touch and controller; touch input | Two profiles each keep their own save, play time and last play date in one game; a name typed with a controller and by touch, with typing latency within the budget the keyboard's ADR sets |
+| M6 Breadth and dual screen | PS1, DS, 3DS; compositor dual-screen support exists since M0 | In a two-screen VM: ten minutes of a two-screen game on both outputs, second output added and removed without a crash; a PS1 game of several discs imported and played |
 | M7 Network and wireless | Bluetooth controllers, Wi-Fi in Settings, online updates beside the USB drive, network time ([0020](docs/adr/0020-offline-first-and-player-engines.md)) | With simulated radios (unverified: that the kernel's virtual Bluetooth and Wi-Fi devices serve in the VM): a controller paired, a network joined, an update received online; then every earlier scenario passes again with the network cut |
-| M8 Developer mode and polish | Developer mode and player engines ([0020](docs/adr/0020-offline-first-and-player-engines.md)), first boot, storage on a second drive, translations, self-test drive | 72-hour VM endurance run with no crash or leak. This is the beta |
-| M9 Stores | After the beta: PC stores, Epic first, then Steam, each with its ADR | Set by each store's ADR |
+| M8 Developer mode and polish | Developer mode and player engines ([0020](docs/adr/0020-offline-first-and-player-engines.md)), first boot, storage on a second drive, translations, self-test drive | With a controller alone: first boot completed; a player engine installed from a drive runs its game, and is not loaded once developer mode is off; a game installed on a second drive and played. 72-hour VM endurance run with no crash and no growth of memory after the first hour (unverified: where a run of that length executes). This is the beta |
+| M9 Stores | After the beta: PC stores, Epic first, then Steam, each with its ADR | Deferred to each store's ADR |
 
 The beta is a console that installs and is used from end to end with a controller and without a network, for retro and PC games, with profiles and updates.
 
 Not scheduled: save states, LAN sync, achievements, album, graphical packaging tool, Wii U, ARM.
 
-Decision records written before this table keep its earlier numbering, in which M4 was today's M6 and M5 held Bluetooth (M7), first boot and the self-test drive (M8).
+Decision records written before this table keep its earlier numbering, in which M4 was today's M6 with touch (M5) and M5 held Bluetooth (M7), first boot and the self-test drive (M8).
 
 ## Open risks
 

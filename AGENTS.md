@@ -25,7 +25,7 @@ Working rules for agents and humans.
 - No line-count budgets. Structure prevents giant files, not a cap.
 - No copied status files: progress lives in the forge's issues and milestones.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
-- Few agents in parallel, never two on the same component, one active milestone.
+- Few agents in parallel, never two on the same component, milestones overlap only where their work touches different components.
 - `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
 
