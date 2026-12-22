@@ -86,8 +86,6 @@ fn extract(shell: &Path, file: &Path) -> Result<()> {
         .current_dir(shell)
         .args(["-silent", "-no-obsolete", "-locations", "none"])
         .args(["-source-language", "en"])
-        // The headers are included from the crate's parent directory.
-        .args(["-I", ".."])
         .args(SOURCES);
     if file.file_stem().is_some_and(|name| name == SOURCE_LANGUAGE) {
         lupdate.arg("-pluralonly");
