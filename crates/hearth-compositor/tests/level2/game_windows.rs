@@ -8,7 +8,7 @@ use crate::client::{Fill, WindowSpec};
 use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::scenario::{
-    GAME_A, GAME_B, check_boxes, connect_game, foreground_game, show_home, start_shell,
+    GAME_A, GAME_B, HOME, check_boxes, connect_game, foreground_game, show_home, start_shell,
 };
 
 const OUTPUT: &str = "HDMI-A-1";
@@ -300,4 +300,58 @@ fn a_popup_of_a_dialog_is_above_it_and_follows_its_place() -> anyhow::Result<()>
             (GAME_A, 1060..1260, 540..740),
         ],
     )
+}
+
+#[test]
+fn the_last_popup_opened_is_on_top_and_goes_with_its_parent() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    let menu = game
+        .client
+        .show_popup(&window, (100, 100, 200, 200), GAME_B)?;
+    let submenu = game
+        .client
+        .show_popup(&window, (250, 100, 200, 200), HOME)?;
+    let list = game
+        .client
+        .show_nested_popup(&submenu, (100, 100, 200, 200), GAME_B)?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(500, 350) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[
+            (GAME_A, 0..1920, 0..1080),
+            (GAME_B, 100..300, 100..300),
+            (HOME, 250..450, 100..300),
+            (GAME_B, 350..550, 200..400),
+        ],
+    )?;
+
+    game.client.close_popup(submenu)?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(500, 350) == opaque(GAME_A))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 100..300, 100..300)],
+    )?;
+    ensure!(game.client.popup(&list).dismissed);
+    ensure!(!game.client.popup(&menu).dismissed);
+    Ok(())
+}
+
+#[test]
+fn a_popup_that_is_its_own_parent_is_dismissed() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let popup = game.client.create_popup_of_itself();
+    popup.surface.commit();
+    game.client.roundtrip()?;
+    ensure!(game.client.popup(&popup).dismissed);
+    game.client.close_popup(popup)?;
+    shell.roundtrip()
 }

@@ -860,30 +860,65 @@ impl Client {
         rect: (i32, i32, i32, i32),
         rgb: [u8; 3],
     ) -> anyhow::Result<Popup> {
+        self.show_popup_on(&parent.xdg_surface, rect, rgb)
+    }
+
+    /// Shows a popup over another one, as `show_popup` does.
+    pub fn show_nested_popup(
+        &mut self,
+        parent: &Popup,
+        rect: (i32, i32, i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<Popup> {
+        self.show_popup_on(&parent.xdg_surface, rect, rgb)
+    }
+
+    fn show_popup_on(
+        &mut self,
+        parent: &xdg_surface::XdgSurface,
+        rect: (i32, i32, i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<Popup> {
+        let popup = self.create_popup(Some(parent), rect);
+        popup.surface.commit();
+        self.wait_for("the configure of the popup", |state| {
+            state.popups[popup.index.0].configured
+        })?;
+        let (_, _, width, height) = rect;
+        let buffer = self.buffer(width, height, Fill::Opaque(rgb))?;
+        popup.surface.attach(Some(&buffer), 0, 0);
+        popup.surface.damage_buffer(0, 0, width, height);
+        popup.surface.commit();
+        self.roundtrip()?;
+        Ok(popup)
+    }
+
+    /// Creates a popup that names itself as its parent.
+    pub fn create_popup_of_itself(&mut self) -> Popup {
+        self.create_popup(None, (0, 0, 10, 10))
+    }
+
+    /// Creates a popup of `parent`, or of itself without one.
+    fn create_popup(
+        &mut self,
+        parent: Option<&xdg_surface::XdgSurface>,
+        rect: (i32, i32, i32, i32),
+    ) -> Popup {
         let qh = self.queue.handle();
         let index = PopupIndex(self.state.popups.len());
         self.state.popups.push(PopupInfo::default());
         let surface = self.create_surface();
         let xdg_surface = self.globals.wm_base.get_xdg_surface(&surface, &qh, index);
         let positioner = self.positioner(rect);
-        let popup = xdg_surface.get_popup(Some(&parent.xdg_surface), &positioner, &qh, index);
+        let parent = parent.unwrap_or(&xdg_surface);
+        let popup = xdg_surface.get_popup(Some(parent), &positioner, &qh, index);
         positioner.destroy();
-        surface.commit();
-        self.wait_for("the configure of the popup", |state| {
-            state.popups[index.0].configured
-        })?;
-        let (_, _, width, height) = rect;
-        let buffer = self.buffer(width, height, Fill::Opaque(rgb))?;
-        surface.attach(Some(&buffer), 0, 0);
-        surface.damage_buffer(0, 0, width, height);
-        surface.commit();
-        self.roundtrip()?;
-        Ok(Popup {
+        Popup {
             surface,
             xdg_surface,
             popup,
             index,
-        })
+        }
     }
 
     /// Asks for the popup to be at `rect`, of the same size.

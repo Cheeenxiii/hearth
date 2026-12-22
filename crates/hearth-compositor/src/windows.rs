@@ -11,14 +11,14 @@ use std::time::Instant;
 
 use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
+use smithay::desktop::Window;
 use smithay::desktop::utils::output_update;
-use smithay::desktop::{PopupManager, Window};
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Point, Rectangle, Size};
+use smithay::utils::{Logical, Rectangle, Size};
 use smithay::wayland::compositor::{TraversalAction, with_surface_tree_downward};
 use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
@@ -26,6 +26,7 @@ use smithay::wayland::shell::xdg::ToplevelSurface;
 use crate::game_protocol;
 use crate::input::{ControllerFocus, InputSource, ShellInput, UiAction, monotonic_ms};
 use crate::layout::{self, Entry, Fit, Layer, Placement, Role};
+use crate::popups::Popup;
 use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
 use crate::stage::{DIM_FADE, Foreground, Request, TRANSITION, eased_progress};
@@ -64,6 +65,8 @@ pub struct Toplevel {
     pub id: ToplevelId,
     pub window: Window,
     pub kind: ClientKind,
+    /// Its popups, in the order they were opened.
+    pub popups: Vec<Popup>,
     /// Whether the client asked to be fullscreen.
     pub fullscreen: bool,
     /// The output asked for with `xdg_toplevel.set_fullscreen`.
@@ -140,6 +143,7 @@ impl Hearth {
             id,
             window: Window::new_wayland_window(surface),
             kind,
+            popups: Vec::new(),
             fullscreen: false,
             requested_output: None,
             configure_due: Cell::new(false),
@@ -554,6 +558,12 @@ impl Hearth {
         }
     }
 
+    /// Shows that the toplevel at `index` lost popups.
+    pub fn popups_changed(&mut self, index: usize) {
+        self.send_surface_outputs(index);
+        self.queue_redraw_showing(index);
+    }
+
     /// Puts the surfaces of the toplevel at `index`, where they overlap the
     /// output it is placed on, on that output and no other: its surfaces
     /// leave the other outputs first. Nothing is on an output while the
@@ -561,19 +571,8 @@ impl Hearth {
     /// to show it, and neither is a surface that left the tree.
     fn send_surface_outputs(&mut self, index: usize) {
         let toplevel = &self.toplevels[index];
-        let Some(root) = toplevel.surface() else {
-            return;
-        };
         let geometry = toplevel.window.geometry();
-        // The trees of the toplevel and its popups, each with where its root
-        // is on the root of the toplevel.
-        let trees: Vec<(WlSurface, Point<i32, Logical>)> = PopupManager::popups_for_surface(root)
-            .map(|(popup, at)| {
-                let origin = geometry.loc + at - popup.geometry().loc;
-                (popup.wl_surface().clone(), origin)
-            })
-            .chain([(root.clone(), Point::default())])
-            .collect();
+        let trees = toplevel.trees();
         let surfaces = trees
             .iter()
             .flat_map(|(root, _)| surface_tree(root))
@@ -592,7 +591,7 @@ impl Hearth {
         if let Some(placement) = shown
             && let Some(output) = self.layout_outputs().nth(placement.output)
         {
-            // The output, in the coordinates of the root of the toplevel.
+            // The output, in the coordinates of the toplevel's surface.
             let fit = self.fit(index, placement.rect);
             let to_surface = 1.0 / fit.scale;
             let region = Rectangle::new(
@@ -868,11 +867,12 @@ impl Hearth {
     }
 
     /// The toplevels `layers` show.
-    pub fn visible_windows<'a>(&'a self, layers: &'a [Layer]) -> impl Iterator<Item = &'a Window> {
+    pub fn visible_toplevels<'a>(
+        &'a self,
+        layers: &'a [Layer],
+    ) -> impl Iterator<Item = &'a Toplevel> {
         layers.iter().filter_map(|layer| match layer {
-            Layer::Window { window, alpha, .. } if *alpha > 0.0 => {
-                self.toplevels.get(*window).map(|t| &t.window)
-            }
+            Layer::Window { window, alpha, .. } if *alpha > 0.0 => self.toplevels.get(*window),
             Layer::Window { .. } | Layer::Retained { .. } | Layer::Dim { .. } => None,
         })
     }

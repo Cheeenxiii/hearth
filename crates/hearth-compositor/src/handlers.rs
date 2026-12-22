@@ -33,6 +33,7 @@ use smithay::{
 };
 
 use crate::accept::Resilient;
+use crate::popups;
 use crate::shell_protocol;
 use crate::state::{ClientState, State};
 use crate::windows::ClientKind;
@@ -146,7 +147,7 @@ impl XdgShellHandler for State {
         positioner: PositionerState,
         token: u32,
     ) {
-        self.hearth.reposition_popup(&surface, positioner, token);
+        popups::reposition(&surface, positioner, token);
     }
 }
 
