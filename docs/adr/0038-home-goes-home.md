@@ -14,7 +14,7 @@ InputPlumber 0.86.1, read in its source (`src/input/composite_device/mod.rs`, no
 
 ## Decision
 - **The shell tells the two apart**, with one constant (500 ms) and one timer of its state machine. A press released earlier goes home, on the release; one still held at 500 ms opens or closes the menu at that instant, and its release does nothing. `quick` opens and closes the menu on press. The compositor keeps forwarding `guide` and `quick` as they are.
-- **No release is made up during a hold.** In pass mode it writes the mode again 500 ms after the last HOME or quick button event, and never while one of them is held. A device that goes away releases what it held. A game that comes to the front takes the controllers, whose buttons are released for the shell: the shell forgets a HOME still held then, which would otherwise read as a short press and leave the game.
+- **No release is made up during a hold.** In pass mode it writes the mode again 500 ms after the last HOME or quick button event, and never while one of them is held; only a change of focus writes it sooner. A device that goes away releases what it held. A game that comes to the front with no menu over it takes the controllers, whose buttons are released for the shell: the shell forgets a HOME still held then, which would otherwise read as a short press and leave the game.
 - **One mechanism during a launch.** HOME never opens anything over a launch: it asks for the game to stay suspended behind home. The deferral of HOME before the spinner is gone.
 - **The graph has two rules per node** ([schema](../design/navigation.md#schema), version 15): `home` for the press, in the shell phase only, and `menu` for the hold and `quick`.
 
@@ -27,6 +27,7 @@ InputPlumber 0.86.1, read in its source (`src/input/composite_device/mod.rs`, no
 ## Consequences
 - An InputPlumber activation of several buttons that targets Guide or the quick button cannot carry a hold. The image sets none.
 - A game that takes the focus while HOME is held gets the physical release of a button whose press it never saw, on its virtual gamepad.
+- Focus going to a game writes the pass mode at once, held button or not, so that the game never waits for its controllers. HOME pressed while the menu slides out over a game (160 ms) and then held reads as a short press: home shows instead of the menu.
 - Level 2 covers the hold in pass mode against the fake InputPlumber, which makes up releases as the real one does. The timing on real controllers is unverified, and so is the quick button in pass mode (0012).
 
 ## What would change it

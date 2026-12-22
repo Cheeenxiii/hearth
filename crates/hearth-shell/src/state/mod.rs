@@ -1447,15 +1447,11 @@ impl Shell {
         if self.swallowed() || self.idle.activity(self.now_ms) {
             return Vec::new();
         }
-        if let Some(direction) = action.direction() {
-            self.held = Some(Held {
-                direction,
-                pressed_ms: self.now_ms,
-                next_ms: Some(self.now_ms + REPEAT_DELAY_MS),
-            });
-            return self.act(Act::Move(direction), false);
-        }
         match action {
+            Action::Up => self.pressed_direction(Direction::Up),
+            Action::Down => self.pressed_direction(Direction::Down),
+            Action::Left => self.pressed_direction(Direction::Left),
+            Action::Right => self.pressed_direction(Direction::Right),
             Action::Accept
                 if self
                     .accept_from_ms
@@ -1475,8 +1471,16 @@ impl Shell {
                 self.toggle_options();
                 Vec::new()
             }
-            Action::Up | Action::Down | Action::Left | Action::Right => Vec::new(),
         }
+    }
+
+    fn pressed_direction(&mut self, direction: Direction) -> Vec<Effect> {
+        self.held = Some(Held {
+            direction,
+            pressed_ms: self.now_ms,
+            next_ms: Some(self.now_ms + REPEAT_DELAY_MS),
+        });
+        self.act(Act::Move(direction), false)
     }
 
     fn released(&mut self, action: Action) -> Vec<Effect> {
@@ -2267,6 +2271,7 @@ impl Shell {
         if first.is_empty() {
             then.extend(self.resumed());
         }
+        self.forget_held_home();
         let mut effects = self.show_game(instance, then);
         effects.extend(first);
         effects
@@ -2284,19 +2289,22 @@ impl Shell {
     }
 
     /// Asks for a game to come to the front, and holds `then` until it is.
-    /// The controllers go to the game with it, so a HOME still held has no
-    /// release of its own: it is dropped.
     /// A menu waiting for another foreground waits for this one instead: the
     /// compositor may never report a foreground it was asked for and then
     /// left.
     fn show_game(&mut self, instance: String, then: Vec<Effect>) -> Vec<Effect> {
-        self.guide_pressed_ms = None;
         if self.menu_until.is_some() {
             self.menu_until = Some(Some(instance.clone()));
         }
         let mut effects = self.await_foreground(Some(instance.clone()), then);
         effects.push(Effect::ShowGame { instance });
         effects
+    }
+
+    /// The controllers go to the game, so a HOME still held has no release of
+    /// its own.
+    fn forget_held_home(&mut self) {
+        self.guide_pressed_ms = None;
     }
 
     /// Asks for home to come to the front, and holds `then` until it is.
@@ -2770,6 +2778,7 @@ impl Shell {
             self.screen = Screen::MENU_OVER_GAME;
             effects.push(Effect::PauseGame);
         } else {
+            self.forget_held_home();
             self.screen = Screen::Playing;
         }
         effects

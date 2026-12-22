@@ -4225,6 +4225,27 @@ fn a_game_that_comes_to_the_front_drops_a_held_home() -> TestResult {
 }
 
 #[test]
+fn a_game_that_starts_under_the_menu_keeps_a_held_home() -> TestResult {
+    let pressed_under_the_menu = || -> Result<Console, InvalidGameId> {
+        let mut console = launching(2)?;
+        console.press(Action::Quick);
+        console.input(Input::Pressed(Action::Guide));
+        console.input(Input::GameMapped(UNIT.into()));
+        assert_eq!(console.screen(), &Screen::MENU_OVER_GAME);
+        Ok(console)
+    };
+
+    let mut console = pressed_under_the_menu()?;
+    console.input(Input::Released(Action::Guide));
+    assert_eq!(console.screen(), &home());
+
+    let mut console = pressed_under_the_menu()?;
+    console.wait(HOME_HOLD_MS);
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
 fn a_sleep_drops_a_held_home() -> TestResult {
     let mut console = Console::new(20)?;
     console.presses(Action::Right, 2);
