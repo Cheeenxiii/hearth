@@ -172,9 +172,9 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
             sound::CHANNELS
         ),
     );
-    // A USB sound card plays evenly. QEMU's PCI ones play in steps of about 10 ms, for which
-    // PipeWire has settings that it uses in virtual machines only: a twin does not look like
-    // one, so a third of the sound was silent.
+    // On QEMU's PCI sound cards PipeWire needs a margin that it adds in virtual machines only.
+    // A twin does not look like one, and a third of the sound was silent; USB cards play
+    // without gaps.
     push("-device", "qemu-xhci,id=usb".to_owned());
     push("-device", "usb-audio,bus=usb.0,audiodev=audio0".to_owned());
     push(
