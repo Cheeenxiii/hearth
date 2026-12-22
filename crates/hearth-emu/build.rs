@@ -1,12 +1,18 @@
-//! Digests what the cost of a level of the original screen depends on, as
+//! Digests what the choice of a level of the original screen depends on, as
 //! `HEARTH_ORIGINAL_SCREEN_DIGEST`: the shaders, and the Rust that sets the
-//! passes and their scale factors (ADR 0024).
+//! passes, their scale factors and the rule that chooses (ADR 0024).
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-const SOURCES: [&str; 2] = ["shaders", "src/video/original"];
+/// Files, and directories with all they hold.
+const SOURCES: [&str; 4] = [
+    "shaders",
+    "src/video/original",
+    "src/video/renderer.rs",
+    "src/video/rendering.rs",
+];
 
 fn main() -> io::Result<()> {
     let mut files = Vec::new();
@@ -27,14 +33,13 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
-fn collect(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
-    for entry in fs::read_dir(directory)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            collect(&path, files)?;
-        } else {
-            files.push(path);
+fn collect(source: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
+    if source.is_dir() {
+        for entry in fs::read_dir(source)? {
+            collect(&entry?.path(), files)?;
         }
+    } else {
+        files.push(source.to_path_buf());
     }
     Ok(())
 }
