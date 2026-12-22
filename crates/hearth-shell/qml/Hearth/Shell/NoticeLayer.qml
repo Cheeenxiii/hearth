@@ -48,7 +48,7 @@ Item {
     }
 
     function clearIfEmpty() {
-        if (shown.count === 0 && indicator.opacity === 0)
+        if (shown.count === 0 && list.slots === 0 && indicator.opacity === 0)
             root.cleared();
     }
 
@@ -124,6 +124,10 @@ Item {
     ListView {
         id: list
 
+        // The notices on screen, those fading out included: the view destroys
+        // the delegate of a removed notice once its transition has ended.
+        property int slots: 0
+
         // Left of the HOME menu while it is open.
         readonly property real rightEdge: root.width - (root.shell.screen === Shell.HomeMenu ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
 
@@ -158,17 +162,12 @@ Item {
             }
         }
         remove: Transition {
-            SequentialAnimation {
-                NumberAnimation {
-                    property: "opacity"
-                    to: 0
-                    // Under the level indicator it goes unseen.
-                    duration: root.state === "level" ? 0 : Tokens.durationBase
-                    easing.type: Tokens.easingExit
-                }
-                ScriptAction {
-                    script: root.clearIfEmpty()
-                }
+            NumberAnimation {
+                property: "opacity"
+                to: 0
+                // Under the level indicator it goes unseen.
+                duration: root.state === "level" ? 0 : Tokens.durationBase
+                easing.type: Tokens.easingExit
             }
         }
         displaced: Transition {
@@ -192,6 +191,12 @@ Item {
 
             width: list.width
             height: notice.height
+
+            Component.onCompleted: ++list.slots
+            Component.onDestruction: {
+                --list.slots;
+                root.clearIfEmpty();
+            }
 
             Rectangle {
                 id: notice
@@ -243,8 +248,8 @@ Item {
         y: metrics.marginTop
         opacity: 0
         metrics: metrics
-        level: ofVolume ? root.shell.volume : root.shell.brightness
-        muted: ofVolume && root.shell.muted
+        level: root.shell.indicatorPercent
+        muted: root.shell.indicatorMuted
         icon: {
             if (!ofVolume)
                 return "sun";

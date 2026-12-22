@@ -120,7 +120,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 53] = [
+        let changes: [(bool, Notify); 55] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -252,6 +252,14 @@ impl ShellController {
             (
                 before.indicator_level != after.indicator_level,
                 Self::indicator_level_changed,
+            ),
+            (
+                before.indicator_percent != after.indicator_percent,
+                Self::indicator_percent_changed,
+            ),
+            (
+                before.indicator_muted != after.indicator_muted,
+                Self::indicator_muted_changed,
             ),
             (
                 before.indicator_shown != after.indicator_shown,
@@ -732,6 +740,14 @@ impl ShellController {
         self.view.indicator_level
     }
 
+    pub(crate) fn indicator_percent(&self) -> i32 {
+        self.view.indicator_percent
+    }
+
+    pub(crate) fn indicator_muted(&self) -> bool {
+        self.view.indicator_muted
+    }
+
     pub(crate) fn indicator_shown(&self) -> bool {
         self.view.indicator_shown
     }
@@ -904,6 +920,8 @@ struct View {
     display_mode: ffi::DisplayMode,
     notices: Vec<NoticeView>,
     indicator_level: ffi::Level,
+    indicator_percent: i32,
+    indicator_muted: bool,
     indicator_shown: bool,
     players: Vec<i32>,
     system_focus: ffi::SystemButton,
@@ -1005,6 +1023,13 @@ impl View {
         let settings = shell.settings_screen();
         let settings_rows = shell.settings_rows();
         let preferences = shell.preferences();
+        let percent = volume.map_or(-1, |volume| i32::from(volume.percent));
+        let muted = volume.is_some_and(|volume| volume.muted);
+        let brightness = shell.brightness().map_or(-1, i32::from);
+        let (indicator_level, indicator_percent, indicator_muted) = match shell.level_indicator() {
+            None | Some(Level::Volume) => (ffi::Level::VolumeLevel, percent, muted),
+            Some(Level::Brightness) => (ffi::Level::BrightnessLevel, brightness, false),
+        };
         Self {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
@@ -1063,9 +1088,9 @@ impl View {
                     .and_then(|focused| power_rows.iter().position(|&row| row == focused)),
             ),
             power_rows: power_rows.into_iter().map(power_row).collect(),
-            volume: volume.map_or(-1, |volume| i32::from(volume.percent)),
-            muted: volume.is_some_and(|volume| volume.muted),
-            brightness: shell.brightness().map_or(-1, i32::from),
+            volume: percent,
+            muted,
+            brightness,
             session_seconds: seconds(shell.session_length()),
             played_seconds: seconds(shell.play_time()),
             screen_choice: display_mode(shell.screen_choice()),
@@ -1075,10 +1100,9 @@ impl View {
                 .iter()
                 .map(|notice| NoticeView::of(notice, shell.library()))
                 .collect(),
-            indicator_level: match shell.level_indicator() {
-                None | Some(Level::Volume) => ffi::Level::VolumeLevel,
-                Some(Level::Brightness) => ffi::Level::BrightnessLevel,
-            },
+            indicator_level,
+            indicator_percent,
+            indicator_muted,
             indicator_shown: shell.level_indicator().is_some(),
             players: shell
                 .players()
@@ -1123,6 +1147,8 @@ impl View {
         }
         if !self.indicator_shown {
             self.indicator_level = before.indicator_level;
+            self.indicator_percent = before.indicator_percent;
+            self.indicator_muted = before.indicator_muted;
         }
         self
     }
@@ -1347,7 +1373,7 @@ mod tests {
     use super::*;
     use crate::library::tests::library;
     use crate::settings::{Settings, UiScale};
-    use crate::state::{Action, INDICATOR_MS, LevelKey};
+    use crate::state::{Action, INDICATOR_MS, LevelKey, Volume};
 
     const UNIT: &str = "hearth-game-1.service";
 
@@ -1584,6 +1610,29 @@ mod tests {
         let hidden = View::of(&shell).after(&shown);
         assert!(!hidden.indicator_shown);
         assert!(hidden.indicator_level == ffi::Level::BrightnessLevel);
+        assert_eq!(hidden.indicator_percent, 50);
+        Ok(())
+    }
+
+    #[test]
+    fn the_indicator_keeps_its_value_when_the_output_goes() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(3)?, Settings::default());
+        let volume = Volume {
+            percent: 40,
+            muted: true,
+        };
+        shell.handle(0, Input::Volume(Some(volume)));
+        let key = LevelKey::Mute;
+        shell.handle(0, Input::LevelKey { key, pressed: true });
+        let shown = View::of(&shell);
+        shell.handle(0, Input::Volume(None));
+        let hidden = View::of(&shell).after(&shown);
+        assert_eq!((hidden.volume, hidden.muted), (-1, false));
+        assert!(!hidden.indicator_shown);
+        assert_eq!(
+            (hidden.indicator_percent, hidden.indicator_muted),
+            (40, true)
+        );
         Ok(())
     }
 

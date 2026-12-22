@@ -1137,6 +1137,7 @@ impl Shell {
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
+        let indicator_shown = self.indicator.is_some();
         let layers = self.layers();
         let mut effects = self.dispatch(input);
         if !menu_was_open && self.menu_open() {
@@ -1183,6 +1184,9 @@ impl Shell {
             .filter(|indicator| indicator_shows && self.has_level(indicator.level));
         // Notices that arrive while asleep or under the level indicator wait
         // for the wake or for its end, and show for their full time from then.
+        if indicator_shown && self.indicator.is_none() {
+            self.notices.restart_waiting(self.now_ms);
+        }
         if overlays_show && self.indicator.is_none() {
             self.notices.show_waiting(self.now_ms);
         }
@@ -1349,6 +1353,14 @@ impl Shell {
         self.display_effects(effects)
     }
 
+    fn notify(&mut self, kind: NoticeKind, subject: Subject) {
+        if self.indicator.is_some() {
+            self.notices.push_hidden(kind, subject, self.now_ms);
+        } else {
+            self.notices.push(kind, subject, self.now_ms);
+        }
+    }
+
     /// Runs what the display policy decided: its notices here, the rest by
     /// the main loop.
     fn display_effects(&mut self, decided: Vec<DisplayEffect>) -> Vec<Effect> {
@@ -1365,13 +1377,11 @@ impl Shell {
                     primary,
                 }),
                 DisplayEffect::Moved(name) => {
-                    self.notices
-                        .push(NoticeKind::NowShowing(name), Subject::Displays, self.now_ms);
+                    self.notify(NoticeKind::NowShowing(name), Subject::Displays);
                 }
                 DisplayEffect::Returned => self.notices.remove(Subject::Displays),
                 DisplayEffect::Refused => {
-                    self.notices
-                        .push(NoticeKind::SwitchFailed, Subject::Displays, self.now_ms);
+                    self.notify(NoticeKind::SwitchFailed, Subject::Displays);
                 }
                 DisplayEffect::Remember => effects.push(Effect::StoreSettings),
             }
@@ -1645,7 +1655,7 @@ impl Shell {
             PowerRequest::Restart => NoticeKind::RestartFailed,
             PowerRequest::PowerOff => NoticeKind::PowerOffFailed,
         };
-        self.notices.push(kind, Subject::Console, self.now_ms);
+        self.notify(kind, Subject::Console);
     }
 
     /// logind is about to suspend, whatever asked for it. A game playing
@@ -1782,7 +1792,7 @@ impl Shell {
         };
         self.release_due = false;
         self.idle.activity(self.now_ms);
-        self.notices.woke(self.now_ms);
+        self.notices.restart_waiting(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());
@@ -1855,8 +1865,7 @@ impl Shell {
             && now_ms >= by
         {
             session.stopping = Some(AfterStop::Home);
-            self.notices
-                .push(NoticeKind::StartFailed, Subject::Game(game), now_ms);
+            self.notify(NoticeKind::StartFailed, Subject::Game(game));
             self.leave_launch();
             self.swallow_accept();
         }
@@ -2893,11 +2902,7 @@ impl Shell {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
             Some(AfterStop::Home) => Vec::new(),
             None => {
-                self.notices.push(
-                    NoticeKind::of_start(exit),
-                    Subject::Game(session.game),
-                    self.now_ms,
-                );
+                self.notify(NoticeKind::of_start(exit), Subject::Game(session.game));
                 if self.is_launching(session.game) {
                     self.leave_launch();
                 }
@@ -2953,8 +2958,7 @@ impl Shell {
             _ => exit.map_or(Some(NoticeKind::Crashed), NoticeKind::of),
         };
         if let Some(kind) = notice {
-            self.notices
-                .push(kind, Subject::Game(session.game), self.now_ms);
+            self.notify(kind, Subject::Game(session.game));
         }
         self.leave_game(launching);
         match session.stopping {
@@ -3002,8 +3006,7 @@ impl Shell {
         }
         let game = session.game;
         let after = session.stopping.take();
-        self.notices
-            .push(NoticeKind::CloseFailed, Subject::Game(game), self.now_ms);
+        self.notify(NoticeKind::CloseFailed, Subject::Game(game));
         if matches!(after, Some(AfterStop::Start { .. })) {
             self.leave_launch();
         }

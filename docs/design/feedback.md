@@ -60,19 +60,19 @@ The interface changes these two values only in the [HOME menu](experience.md#the
 
 ### Level indicator
 
-Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the status bar's right group (Wi-Fi, battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
+Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the status bar's right group (Wi-Fi, battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included (for the keys that [reach the shell there](technical-needs.md#volume-keys-during-a-game)), appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
 
 It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its Volume and Brightness rows show the value and move instead, and the rows nudge at a limit.
 
-A notice that arrives while the indicator shows waits as for [room](#stacking-and-queueing), and shows for its full time once the indicator hides. The keys do nothing while the level they change does not exist (no audio output, no backlight), while the console sleeps and once it shuts down; a key pressed within 500 ms of waking is [swallowed](lifecycle.md#sleep-and-wake) like any other. The indicator is withdrawn when its level goes.
+A notice that arrives while the indicator shows waits for the indicator to hide, then as for [room](#stacking-and-queueing), and shows for its full time. When it replaces a notice hidden under the indicator, that one is dropped and the new one waits in the same way. The keys do nothing while the level they change does not exist (no audio output, no backlight), while the console sleeps and once it shuts down; a key pressed within 500 ms of waking is [swallowed](lifecycle.md#sleep-and-wake) like any other, and so is one that lights a [dimmed or dark screen](lifecycle.md#idle). A level key belongs to no layer: held, it goes on repeating across a change of layer, where a direction stops. The indicator is withdrawn when its level goes.
 
-State: implemented in the shell, for the volume, mute and brightness keys. To implement: the `toggle` and `boundary` sounds. Unverified: the keys of a real device, and in game those of a device InputPlumber manages, which reports only HOME and the quick button to the compositor while a game has the controller.
+State: implemented in the shell, for the volume, mute and brightness keys. To implement: the `toggle` and `boundary` sounds. Missing: in game, the volume keys of a device InputPlumber manages ([Volume keys during a game](technical-needs.md#volume-keys-during-a-game)). Unverified: the keys of a real device.
 
 ### Volume
 
 | | |
 |---|---|
-| Source | `hearth_shell_v1.system_key` `volume_up`, `volume_down` (keyboards, TV remotes and device keys through libinput; devices InputPlumber manages through `ui_volume_up`, `ui_volume_down`) |
+| Source | `hearth_shell_v1.system_key` `volume_up`, `volume_down` (keyboards, TV remotes and device keys through libinput; devices InputPlumber manages through `ui_volume_up`, `ui_volume_down`, [not in game](technical-needs.md#volume-keys-during-a-game)) |
 | Owner | WirePlumber keeps the level of each output device; the shell sets the default sink's volume ([`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml)). Each output (speakers, headphones, TV, Bluetooth) keeps its own level. |
 | Steps | 5 % steps, 0 to 100, on the perceptual (cubic) scale WirePlumber exposes, unverified. A held key repeats as [navigation repeat](interaction.md#navigation-repeat) does. |
 | Limits | At 100 or 0 a further press nudges the indicator by `boundaryNudge` and plays `boundary` outside a game. |

@@ -64,6 +64,10 @@ During play the shell receives no input, so it cannot tell that the player is id
 
 Delivery of the device's quick button, which opens the HOME menu like HOME, and of the keyboard's Super key, to the shell while a game has focus ([interaction.md](interaction.md#actions)). State: `quick` reaches the shell in every state like `guide`, and Super is sent as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)); how InputPlumber delivers the quick button in pass mode is unverified until the image runs the Steam Deck controller twin.
 
+### Volume keys during a game
+
+The volume and mute keys of a device InputPlumber manages act while a game has the controller, as they do elsewhere ([feedback.md](feedback.md#level-indicator)). State: gap. During a game the compositor holds every device in intercept mode 1, in which InputPlumber reports only HOME and the quick button ([ADR 0011](../adr/0011-input-focus-in-the-compositor.md), `crates/hearth-compositor/src/input/actions.rs`), so `ui_volume_up`, `ui_volume_down` and `ui_volume_mute` do not reach the shell. Keys that arrive through libinput are not concerned: they reach the shell in every state. To decide: how InputPlumber reports these keys in mode 1, or leaves them to libinput. Unverified, as `crates/hearth-test-inputplumber` records: whether mode 3, which home and the HOME menu use, counts a gamepad's volume buttons as gamepad events, without which they do not reach the shell there either; that the Guide event which switches mode 1 to 2 itself reaches the compositor; that a Guide release in mode 1 switches the mode as a press does; and that a device starts in mode 0.
+
 ## Game host (hearth-emu, org.hearth.Game1)
 
 ### Picture settings

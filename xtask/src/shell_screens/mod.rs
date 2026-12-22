@@ -18,11 +18,12 @@
 //! systemd user manager of the session bus, as in the image. The manager
 //! must be systemd 257 or later, for `PrivatePIDs=`, allow unprivileged user
 //! namespaces and run a PipeWire server with a default sink, whose volume the
-//! captures lower.
+//! captures change, then restore.
 
 mod engine;
 mod fixture;
 mod layout;
+mod sink;
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
@@ -41,6 +42,7 @@ use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
     CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
 };
+use crate::shell_screens::sink::SinkVolume;
 use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
@@ -63,6 +65,10 @@ const LEFT_ALONE: (usize, (u32, u32)) = (0, (1280, 800));
 const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
+/// The volume of the default sink, in percent, before the captures lower it,
+/// and what one press of a volume key takes off it (feedback.md, "Volume").
+const VOLUME: u32 = 50;
+const VOLUME_STEP: u32 = 5;
 /// What a line of the shell's log holds when the QML engine warns.
 const QML_WARNINGS: [&str; 4] = ["qrc:/", "TypeError", "ReferenceError", "Binding loop"];
 
@@ -139,6 +145,7 @@ pub fn run(args: &Args) -> Result<()> {
     } else {
         &args.sizes
     };
+    let sink = SinkVolume::take()?;
     let mut failures = Vec::new();
     for games in LIBRARIES {
         let library = format!("{games}-games");
@@ -162,6 +169,7 @@ pub fn run(args: &Args) -> Result<()> {
                 out: &out.join(&library),
                 name: &size,
                 bus: &bus,
+                sink: &sink,
                 left_alone: (games, (width, height)) == LEFT_ALONE,
             };
             let mut found = session
@@ -189,6 +197,7 @@ struct Session<'a> {
     out: &'a Path,
     name: &'a str,
     bus: &'a SystemBus,
+    sink: &'a SinkVolume,
     /// Whether to leave the shell alone until its display turns off.
     left_alone: bool,
 }
@@ -214,6 +223,7 @@ impl Session<'_> {
         let tiles = ROW_SLOTS + usize::from(library_tile);
         let in_row = games.min(ROW_SLOTS);
         let (width, height) = self.name.split_once('x').context("size name")?;
+        self.sink.set(VOLUME)?;
         let control = self.runtime.join("control");
         // The user manager's: game units reach the compositor's sockets and
         // the manager's own there.
@@ -594,6 +604,11 @@ impl Session<'_> {
                 MOVING,
                 &|frame| layout.shows_level_indicator(frame),
                 "the level indicator",
+            )?;
+            let lowered = VOLUME - VOLUME_STEP;
+            wait_until(
+                || Ok(self.sink.read()? == lowered),
+                &format!("the volume key to take the sink from {VOLUME} % to {lowered} %"),
             )?;
             capture(
                 "home-from-level",

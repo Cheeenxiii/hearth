@@ -314,6 +314,8 @@ pub mod ffi {
         #[qproperty(DisplayMode, display_mode, READ = display_mode, NOTIFY = display_mode_changed)]
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
         #[qproperty(Level, indicator_level, READ = indicator_level, NOTIFY = indicator_level_changed)]
+        #[qproperty(i32, indicator_percent, READ = indicator_percent, NOTIFY = indicator_percent_changed)]
+        #[qproperty(bool, indicator_muted, READ = indicator_muted, NOTIFY = indicator_muted_changed)]
         #[qproperty(bool, indicator_shown, READ = indicator_shown, NOTIFY = indicator_shown_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
@@ -418,6 +420,10 @@ pub mod ffi {
         fn notices(self: &ShellController) -> QList_QVariant;
         /// The level of the indicator, or the one it last showed.
         fn indicator_level(self: &ShellController) -> Level;
+        /// The value of that level, negative while there is none.
+        fn indicator_percent(self: &ShellController) -> i32;
+        /// Whether the indicator shows the volume muted.
+        fn indicator_muted(self: &ShellController) -> bool;
         /// Whether the level indicator shows, in the place of the notices.
         fn indicator_shown(self: &ShellController) -> bool;
         /// The player numbers of the connected controllers, in order.
@@ -536,6 +542,10 @@ pub mod ffi {
         fn notices_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn indicator_level_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn indicator_percent_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn indicator_muted_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn indicator_shown_changed(self: Pin<&mut ShellController>);
         #[qsignal]

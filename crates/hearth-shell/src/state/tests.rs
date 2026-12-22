@@ -4061,6 +4061,45 @@ fn a_notice_that_arrives_under_the_indicator_shows_after_it_for_its_full_time() 
 }
 
 #[test]
+fn a_notice_replaced_under_the_indicator_shows_after_it_for_its_full_time() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    let refused = Input::RequestRefused(PowerRequest::Sleep);
+    console.input(refused.clone());
+    console.wait(1000);
+    console.press_level_key(VOLUME_UP);
+    console.input(refused);
+    assert_eq!(console.notices(), []);
+    console.wait(INDICATOR_MS);
+    assert_eq!(console.shell.notices().len(), 1);
+    assert_eq!(
+        console.shell.next_deadline_ms(),
+        Some(console.now + FAILURE_MS)
+    );
+    Ok(())
+}
+
+#[test]
+fn an_info_notice_outlasts_a_long_indicator_and_shows_for_its_full_time() -> TestResult {
+    let mut console = console_at(heard(50))?;
+    console.press_level_key(VOLUME_UP);
+    console.connect_television();
+    console.configured(1, &[TELEVISION], TELEVISION);
+    while console.now < 2 * INFO_MS {
+        console.press_level_key(LevelKey::Mute);
+        console.wait(INDICATOR_MS - 1);
+    }
+    assert_eq!(console.shell.notices(), []);
+    console.wait(1);
+    let kinds: Vec<_> = console.shell.notices().iter().map(|n| &n.kind).collect();
+    assert!(matches!(kinds[..], [NoticeKind::NowShowing(_)]));
+    assert_eq!(
+        console.shell.next_deadline_ms(),
+        Some(console.now + INFO_MS)
+    );
+    Ok(())
+}
+
+#[test]
 fn sleep_withdraws_the_indicator_and_the_level_keys_wait_for_the_wake() -> TestResult {
     let mut console = console_at(heard(50))?;
     console.hold_level_key(VOLUME_UP);

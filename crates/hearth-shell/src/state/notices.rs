@@ -118,7 +118,7 @@ pub struct Notice {
     expires_ms: u64,
 }
 
-/// A notice that waits for room, or for the wake.
+/// A notice that waits for room, or to be seen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Waiting {
     kind: NoticeKind,
@@ -133,8 +133,8 @@ struct Waiting {
 /// shown. It waits when all three are failures, and shows when one of them
 /// expires, its time counted from then; an info notice that has waited for
 /// its own duration is dropped. Pushed notices wait until
-/// [`Notices::show_waiting`], which the shell calls while the console is
-/// awake.
+/// [`Notices::show_waiting`], which the shell calls while the player can see
+/// them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notices {
     shown: Vec<Notice>,
@@ -142,6 +142,7 @@ pub struct Notices {
 }
 
 impl Notices {
+    /// Replaces the notice shown about `subject`, or waits.
     pub fn push(&mut self, kind: NoticeKind, subject: Subject, now_ms: u64) {
         if let Some(notice) = self
             .shown
@@ -152,15 +153,26 @@ impl Notices {
             notice.kind = kind;
             self.stack();
         } else {
-            let new = Waiting {
-                kind,
-                subject,
-                since_ms: now_ms,
-            };
-            match self.waiting.iter_mut().find(|w| w.subject == subject) {
-                Some(waiting) => *waiting = new,
-                None => self.waiting.push_back(new),
-            }
+            self.wait(kind, subject, now_ms);
+        }
+    }
+
+    /// As [`Notices::push`] while the notices are hidden: one replaced in
+    /// place could expire unseen, so the new one waits.
+    pub fn push_hidden(&mut self, kind: NoticeKind, subject: Subject, now_ms: u64) {
+        self.shown.retain(|notice| notice.subject != subject);
+        self.wait(kind, subject, now_ms);
+    }
+
+    fn wait(&mut self, kind: NoticeKind, subject: Subject, now_ms: u64) {
+        let new = Waiting {
+            kind,
+            subject,
+            since_ms: now_ms,
+        };
+        match self.waiting.iter_mut().find(|w| w.subject == subject) {
+            Some(waiting) => *waiting = new,
+            None => self.waiting.push_back(new),
         }
     }
 
@@ -175,8 +187,8 @@ impl Notices {
         self.shown.retain(|notice| notice.expires_ms > now_ms);
     }
 
-    /// Those that waited for the wake wait for room from now on.
-    pub fn woke(&mut self, now_ms: u64) {
+    /// Those that waited to be seen wait for room from now on.
+    pub fn restart_waiting(&mut self, now_ms: u64) {
         for waiting in &mut self.waiting {
             waiting.since_ms = now_ms;
         }
@@ -395,7 +407,7 @@ mod tests {
     fn an_info_notice_from_the_sleep_shows_at_the_wake() {
         let mut notices = Notices::default();
         notices.push(moved(), Subject::Displays, 0);
-        notices.woke(10 * INFO_MS);
+        notices.restart_waiting(10 * INFO_MS);
         notices.show_waiting(10 * INFO_MS);
         assert_eq!(subjects(&notices), [Subject::Displays]);
         assert_eq!(notices.next_expiry_ms(), Some(11 * INFO_MS));
