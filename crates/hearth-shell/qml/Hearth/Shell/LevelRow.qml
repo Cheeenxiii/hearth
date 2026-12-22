@@ -42,28 +42,16 @@ RowFrame {
         }
     }
 
-    TextMetrics {
-        id: widest
-
-        font: value.font
-        text: Strings.muted
-    }
-
-    UiText {
+    LevelValue {
         id: value
 
         anchors.right: parent.right
         anchors.rightMargin: root.metrics.rowPadding
         anchors.verticalCenter: parent.verticalCenter
-        // The same in every row, so that the tracks are as long.
-        width: Math.max(root.metrics.sliderValueWidth, Math.ceil(widest.advanceWidth))
         metrics: root.metrics
         textStyle: UiText.Body
-        font.features: {
-            "tnum": 1
-        }
-        horizontalAlignment: Text.AlignRight
         color: root.focused ? Tokens.textPrimary : Tokens.textSecondary
-        text: root.adjustable ? root.muted ? Strings.muted : root.level : ""
+        level: root.level
+        muted: root.muted
     }
 }

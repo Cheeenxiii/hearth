@@ -62,7 +62,7 @@ jobs:
           unrelated: \.md$
 
   shell-screens:
-    name: Shell captures (${{ matrix.outputs }})
+    name: Shell captures (${{ matrix.output }})
     needs: scope
     if: ${{ needs.scope.outputs.shell == 'true' }}
     # Its game unit has PrivatePIDs=, which needs systemd 257 or later.
@@ -72,12 +72,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - outputs: handheld and TV
-            artifact: shell-screens-handheld-tv
-            sizes: --size 1280x800 --size 1920x1080
-          - outputs: ultrawide and 4:3
-            artifact: shell-screens-ultrawide-4-3
-            sizes: --size 2560x1080 --size 1024x768
+          - output: handheld
+            size: 1280x800
+          - output: TV
+            size: 1920x1080
+          - output: ultrawide
+            size: 2560x1080
+          - output: "4:3"
+            size: 1024x768
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
@@ -98,6 +100,20 @@ jobs:
           timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           systemctl --user daemon-reload
+          # The runner has no sound card: the volume shown is this sink's.
+          mkdir -p ~/.config/pipewire/pipewire.conf.d
+          cat > ~/.config/pipewire/pipewire.conf.d/sink.conf <<'EOF'
+          context.objects = [
+            { factory = adapter
+              args = {
+                factory.name = support.null-audio-sink
+                node.name = "hearth-screens-sink"
+                media.class = Audio/Sink
+                audio.position = [ FL FR ]
+              }
+            }
+          ]
+          EOF
           systemctl --user start pipewire.service wireplumber.service
           # Game units see /home, /tmp, /var and /run replaced.
           sudo install -d --owner="$USER" /srv/hearth-shell-screens
@@ -105,9 +121,9 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          cargo xtask shell-screens --out target/shell-screens --games-dir /srv/hearth-shell-screens ${{ matrix.sizes }}
+          cargo xtask shell-screens --out target/shell-screens --games-dir /srv/hearth-shell-screens --size ${{ matrix.size }}
       - name: Type on the on-screen keyboard
-        run: cargo xtask text-entry --out target/shell-screens/text-entry ${{ matrix.sizes }}
+        run: cargo xtask text-entry --out target/shell-screens/text-entry --size ${{ matrix.size }}
       - name: Show the journal of the game units
         if: failure()
         run: |
@@ -117,7 +133,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ${{ matrix.artifact }}
+          name: shell-screens-${{ matrix.size }}
           path: target/shell-screens
           if-no-files-found: error
 

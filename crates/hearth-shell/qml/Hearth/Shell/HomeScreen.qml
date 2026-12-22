@@ -205,7 +205,7 @@ Rectangle {
 
     StatusBar {
         metrics: metrics
-        trailingHidden: root.shell.notices.length > 0
+        shell: root.shell
 
         ControllerStatus {
             visible: (root.stageOpen || root.shell.importOpen || root.shell.firstBootOpen) && root.shell.players.length > 0

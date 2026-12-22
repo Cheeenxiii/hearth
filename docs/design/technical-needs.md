@@ -46,7 +46,7 @@ Each controller shows its buttons to games as the chosen layout wants them, and 
 
 ### Mute and brightness keys
 
-`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified).
+`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); those of a device InputPlumber manages arrive through its virtual keyboard (unverified on a real device). The shell acts on all of them and shows the level indicator, tested in its state; `cargo xtask shell-screens` presses a volume key over home and over a game.
 
 ### Output configuration
 
@@ -67,6 +67,10 @@ During play the shell receives no input, so it cannot tell that the player is id
 ### HOME and quick button during a game
 
 Delivery of HOME with the real times of its press and of its release, which tell a press from a hold ([interaction.md](interaction.md#holding-home)), of the device's quick button, which opens the quick menu, and of the keyboard's Super key, to the shell while a game has focus. State: `quick` reaches the shell in every state like `guide`, and Super is sent as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)); the compositor writes no intercept mode while HOME is held in pass mode, since the write would make up its release ([ADR 0038](../adr/0038-home-goes-home.md)); the image's InputPlumber profile delivers the quick button in every intercept mode, unverified until the image runs the Steam Deck controller twin.
+
+### Volume keys of a managed device
+
+The volume keys of a device InputPlumber manages act at home and while a game has the controller ([feedback.md](feedback.md#level-indicator)). State: covered, from InputPlumber's source at the version the image builds. Its device configurations take these keys as keyboard events, which it writes to its virtual keyboard in the intercept modes 1 and 3; the compositor reads that keyboard through libinput like any other. A HOME press in a game switched the device to mode 2, where these events go to D-Bus instead: a key held across it was pressed on one side and released on the other. A patch in `image/inputplumber/patches` makes that switch go to mode 3, so that they have one path. Unverified on a real device.
 
 ## Game host (hearth-emu, org.hearth.Game1)
 

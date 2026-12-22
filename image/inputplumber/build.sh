@@ -3,8 +3,8 @@
 # Hearth's patches applied, and installs it into the image. Called by
 # third-party.sh.
 #
-# Patches. 0006 is Hearth's own, and 0008 says when it goes; the others are
-# dropped once an upstream release includes them:
+# Patches. 0006 and 0008 are Hearth's own, and 0009 says when it goes; the
+# others are dropped once an upstream release includes them:
 # - 0001: a target device stopped over D-Bus stays in its composite device, so
 #   the next suspend or GamepadOrder write leaves the device without a virtual
 #   gamepad.
@@ -23,7 +23,10 @@
 # - 0007: a D-pad reported as a hat axis that goes straight from one direction
 #   to the opposite one never releases the first, whose next press is then
 #   dropped.
-# - 0008: the `deck` target, a Steam Deck controller over USB, is removed,
+# - 0008: a Guide press in intercept mode 1 switches the device to mode 3, not 2,
+#   so that keyboard events stay on the virtual keyboard: a volume key held
+#   meanwhile has its press and its release on the same path (ADR 0011).
+# - 0009: the `deck` target, a Steam Deck controller over USB, is removed,
 #   because the crate it is built on, virtual-usb, has no licence. The Flydigi
 #   Vader 4 Pro, the only device that used it, gets `deck-uhid`, the same
 #   controller over UHID (unverified on that controller). Dropped once

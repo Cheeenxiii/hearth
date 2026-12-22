@@ -1009,6 +1009,7 @@ impl Element {
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::Vibration => "Vibration",
                     SettingsRow::Language => "Language",
+                    SettingsRow::KeyboardLayout => "Keyboard layout",
                     SettingsRow::TimeZone => "Time zone",
                     SettingsRow::DateAndTime => "Date and time",
                     SettingsRow::TimeFormat => "Time format",
@@ -2559,8 +2560,8 @@ impl State {
 
     /// A key that tells states apart, without the clock: every input of the
     /// walk but `Tick` and `Hold` happens at the same time, and `Tick` passes
-    /// the deadlines in turn. Notices, which the graph does not follow, are left
-    /// out too.
+    /// the deadlines in turn. The notices and the level indicator, which the
+    /// graph does not follow, are left out too.
     fn key(&self) -> u64 {
         let Shell {
             library,
@@ -2591,6 +2592,7 @@ impl State {
             sleep_available: _,
             volume: _,
             brightness: _,
+            indicator: _,
             language,
             session,
             mapped,
@@ -2607,6 +2609,7 @@ impl State {
             controllers,
             displays,
             held,
+            held_level_key: _,
             // Past, once `feed` returns.
             accept_from_ms: _,
             guide_pressed_ms,
