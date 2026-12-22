@@ -28,6 +28,8 @@ pub struct Settings {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Preferences {
     pub ui_scale: UiScale,
+    pub screen_off: ScreenOff,
+    pub sleep_after: SleepAfter,
     pub picture: PictureSettings,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
@@ -39,6 +41,8 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             ui_scale: UiScale::Standard,
+            screen_off: ScreenOff::FiveMinutes,
+            sleep_after: SleepAfter::ThirtyMinutes,
             picture: PictureSettings::default(),
             vibration: true,
             reduced_motion: false,
@@ -51,6 +55,8 @@ impl Default for Preferences {
 #[serde(rename_all = "kebab-case")]
 struct Stored {
     interface_size: UiScale,
+    screen_off_after: ScreenOff,
+    sleep_after: SleepAfter,
     picture: Picture,
     around_the_picture: Surround,
     fill_the_screen: bool,
@@ -116,6 +122,8 @@ impl Settings {
         let default = Preferences::default();
         let preferences = Preferences {
             ui_scale: reader.take("interface-size", default.ui_scale),
+            screen_off: reader.take("screen-off-after", default.screen_off),
+            sleep_after: reader.take("sleep-after", default.sleep_after),
             picture: PictureSettings {
                 picture: reader.take("picture", default.picture.picture),
                 surround: reader.take("around-the-picture", default.picture.surround),
@@ -140,12 +148,16 @@ impl Settings {
     pub fn store(&self, file: &Path) -> io::Result<()> {
         let Preferences {
             ui_scale,
+            screen_off,
+            sleep_after,
             picture,
             vibration,
             reduced_motion,
         } = self.preferences;
         let stored = Stored {
             interface_size: ui_scale,
+            screen_off_after: screen_off,
+            sleep_after,
             picture: picture.picture,
             around_the_picture: picture.surround,
             fill_the_screen: picture.fill_screen,
@@ -184,6 +196,70 @@ impl UiScale {
     }
 }
 
+/// The values of "Screen off after".
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScreenOff {
+    OneMinute,
+    TwoMinutes,
+    FiveMinutes,
+    TenMinutes,
+    ThirtyMinutes,
+    Never,
+}
+
+impl ScreenOff {
+    pub const ALL: [Self; 6] = [
+        Self::OneMinute,
+        Self::TwoMinutes,
+        Self::FiveMinutes,
+        Self::TenMinutes,
+        Self::ThirtyMinutes,
+        Self::Never,
+    ];
+
+    /// In minutes; none for never.
+    pub fn minutes(self) -> Option<u8> {
+        match self {
+            Self::OneMinute => Some(1),
+            Self::TwoMinutes => Some(2),
+            Self::FiveMinutes => Some(5),
+            Self::TenMinutes => Some(10),
+            Self::ThirtyMinutes => Some(30),
+            Self::Never => None,
+        }
+    }
+}
+
+/// The values of "Sleep after".
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SleepAfter {
+    TenMinutes,
+    ThirtyMinutes,
+    OneHour,
+    Never,
+}
+
+impl SleepAfter {
+    pub const ALL: [Self; 4] = [
+        Self::TenMinutes,
+        Self::ThirtyMinutes,
+        Self::OneHour,
+        Self::Never,
+    ];
+
+    /// In minutes; none for never.
+    pub fn minutes(self) -> Option<u8> {
+        match self {
+            Self::TenMinutes => Some(10),
+            Self::ThirtyMinutes => Some(30),
+            Self::OneHour => Some(60),
+            Self::Never => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +276,8 @@ mod tests {
 
         settings.preferences = Preferences {
             ui_scale: UiScale::Larger,
+            screen_off: ScreenOff::Never,
+            sleep_after: SleepAfter::OneHour,
             picture: PictureSettings {
                 picture: Picture::Original,
                 surround: Surround::Blurred,
@@ -238,6 +316,8 @@ mod tests {
             r#"
 later = "a setting of a newer version"
 interface-size = "large"
+screen-off-after = "two-minutes"
+sleep-after = "never"
 picture = "a picture of a newer version"
 around-the-picture = "blurred"
 fill-the-screen = true
@@ -262,6 +342,8 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
             settings.preferences,
             Preferences {
                 ui_scale: UiScale::Large,
+                screen_off: ScreenOff::TwoMinutes,
+                sleep_after: SleepAfter::Never,
                 picture: PictureSettings {
                     picture: Picture::Sharp,
                     surround: Surround::Blurred,

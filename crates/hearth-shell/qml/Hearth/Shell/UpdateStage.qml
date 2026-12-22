@@ -63,6 +63,8 @@ StageTemplate {
         case Shell.UpdateStageStopped:
             return Strings.updateEnd(shell.updateEnd);
         default:
+            if (shell.consoleVersion === "")
+                return qsTr("Version %1 is on the USB drive. Games, saves and settings are kept.").arg(version);
             return qsTr("Version %1 is on the USB drive. This console has version %2. Games, saves and settings are kept.").arg(version).arg(shell.consoleVersion);
         }
     }

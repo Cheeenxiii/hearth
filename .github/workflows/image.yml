@@ -1,24 +1,13 @@
+# What a merge waits for: the shell and the image, assembled and run. A draft PR
+# waits for nothing here: these jobs run once it is ready for review, on every
+# push from then on. Main runs the long scenarios as well.
 name: image
 
 on:
   push:
     branches: [main]
   pull_request:
-    paths:
-      - "image/**"
-      - "xtask/**"
-      - "crates/**"
-      - "cores/**"
-      - "protocols/**"
-      - "rust-toolchain.toml"
-      - "tests/twins/**"
-      - "tests/gamepad/**"
-      - "tests/library/**"
-      - "tests/roms/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/actions/**"
-      - ".github/workflows/image.yml"
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       cuts:
@@ -37,8 +26,85 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  scope:
+    name: Does it change the image?
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      image: ${{ steps.changes.outputs.related }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: changes
+        uses: ./.github/actions/changes
+        with:
+          unrelated: ^(docs|tools)/|\.md$|^\.github/workflows/ci\.yml$
+
+  shell-screens:
+    name: Shell captures (${{ matrix.outputs }})
+    needs: scope
+    if: ${{ needs.scope.outputs.image == 'true' }}
+    # Its game unit has PrivatePIDs=, which needs systemd 257 or later.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - outputs: handheld and TV
+            artifact: shell-screens-handheld-tv
+            sizes: --size 1280x800 --size 1920x1080
+          - outputs: ultrawide and 4:3
+            artifact: shell-screens-ultrawide-4-3
+            sizes: --size 2560x1080 --size 1024x768
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/workspace
+        with:
+          packages: libwayland-egl1 dbus-user-session fontconfig
+      - name: Install the interface typeface
+        run: |
+          image/fetch-typeface.sh ~/.local/share/fonts
+          fc-cache --force
+      # The shell starts a game on the systemd user manager, as in the image.
+      - name: Start a user service manager
+        run: |
+          # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          sudo loginctl enable-linger "$USER"
+          timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          systemctl --user daemon-reload
+          systemctl --user start pipewire.service wireplumber.service
+          # Game units see /home, /tmp and /run replaced.
+          sudo install -d --owner="$USER" /var/lib/hearth-shell-screens
+      - name: Capture the shell
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          cargo xtask shell-screens --out target/shell-screens --games-dir /var/lib/hearth-shell-screens ${{ matrix.sizes }}
+      - name: Show the journal of the game units
+        if: failure()
+        run: |
+          systemctl --version
+          journalctl --user --no-pager --since=-30min --unit='hearth-game-*'
+      - name: Upload the captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/shell-screens
+          if-no-files-found: error
+
   build:
     name: Build image, update and test payload
+    needs: scope
+    if: ${{ needs.scope.outputs.image == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container: &arch
@@ -214,7 +280,7 @@ jobs:
 
       - name: Update from a USB drive
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --timeout 300
+        run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --payload out/payload --timeout 300
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -223,6 +289,25 @@ jobs:
           name: vm-results-install-update
           path: *results
           retention-days: 14
+
+  ready:
+    # A draft's result has another name, so that it never stands for a passed run.
+    # Runs by hand report too: GitHub reads a required check from the latest run.
+    name: ${{ github.event.pull_request.draft && 'Not run on a draft' || 'Ready to merge' }}
+    if: ${{ always() }}
+    needs: [scope, shell-screens, build, core, round-trips, install-update]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Everything the change needs passed
+        if: ${{ !github.event.pull_request.draft }}
+        env:
+          IMAGE: ${{ needs.scope.outputs.image }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          SKIPPED: ${{ contains(needs.*.result, 'skipped') }}
+        run: |
+          test "$FAILED" = false
+          test "$SKIPPED" = false || test "$IMAGE" = false
 
   # What a PR does not wait for runs after the merge, and by hand on a branch.
   faults:
@@ -294,13 +379,13 @@ jobs:
 
       - name: An update whose shell cannot start is rolled back
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario rollback --label rollback --update out/update --timeout 600
+        run: target/debug/xtask vm --twin tv-1080p --scenario rollback --label rollback --update out/update --payload out/payload --timeout 600
 
       - name: Power cuts during an update
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           CUTS: ${{ inputs.cuts || 10 }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario power-cuts --label power-cuts --update out/update --cuts "$CUTS" --timeout 300
+        run: target/debug/xtask vm --twin tv-1080p --scenario power-cuts --label power-cuts --update out/update --payload out/payload --cuts "$CUTS" --timeout 300
 
       - name: Factory reset during an update
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -342,7 +427,7 @@ jobs:
   publish:
     name: Publish the tested image
     if: ${{ github.event_name != 'pull_request' }}
-    needs: [core, round-trips, install-update, faults, update-faults, play]
+    needs: [shell-screens, core, round-trips, install-update, faults, update-faults, play]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -365,7 +450,7 @@ jobs:
   report:
     name: Report the state of main
     if: ${{ !cancelled() && github.event_name == 'push' }}
-    needs: [core, round-trips, install-update, faults, update-faults, play, publish]
+    needs: [shell-screens, core, round-trips, install-update, faults, update-faults, play, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

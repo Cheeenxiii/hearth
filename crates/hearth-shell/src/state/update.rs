@@ -69,6 +69,16 @@ pub enum Progress {
     Stopped(Stop),
 }
 
+/// What a drive holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Held {
+    /// It is looked at.
+    Unknown,
+    Nothing,
+    Update(Update),
+    Untrusted,
+}
+
 /// A connected drive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Source {
@@ -76,7 +86,7 @@ struct Source {
     mounts: Vec<PathBuf>,
     /// Whether what it holds is announced.
     announce: bool,
-    update: Option<Update>,
+    held: Held,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -96,7 +106,10 @@ impl SystemUpdate {
         self.sources
             .iter()
             .rev()
-            .find_map(|source| source.update.as_ref())
+            .find_map(|source| match &source.held {
+                Held::Update(update) => Some(update),
+                _ => None,
+            })
     }
 
     /// The version offered, being applied or ready.
@@ -118,6 +131,17 @@ impl SystemUpdate {
 
     pub(super) fn applying(&self) -> bool {
         matches!(self.progress, Progress::Applying { .. })
+    }
+
+    /// Whether `drive` holds an update, damaged or not; none while it is
+    /// looked at.
+    pub(super) fn holds_one(&self, drive: DriveId) -> Option<bool> {
+        let source = self.sources.iter().find(|source| source.drive == drive);
+        match source?.held {
+            Held::Unknown => None,
+            Held::Nothing => Some(false),
+            Held::Update(_) | Held::Untrusted => Some(true),
+        }
     }
 
     fn source_mut(&mut self, drive: DriveId) -> Option<&mut Source> {
@@ -157,17 +181,20 @@ impl Shell {
                 .position(|source| source.drive == drive.id && source.mounts == drive.mounts)
                 .map(|index| before.remove(index));
             let source = known.unwrap_or_else(|| {
-                if !drive.mounts.is_empty() {
+                let held = if drive.mounts.is_empty() {
+                    Held::Nothing
+                } else {
                     effects.push(Effect::LookForUpdate {
                         drive: drive.id,
                         mounts: drive.mounts.clone(),
                     });
-                }
+                    Held::Unknown
+                };
                 Source {
                     drive: drive.id,
                     mounts: drive.mounts.clone(),
                     announce: drive.plugged_in,
-                    update: None,
+                    held,
                 }
             });
             self.update.sources.push(source);
@@ -187,20 +214,12 @@ impl Shell {
     pub(super) fn update_reported(&mut self, report: Report) {
         match report {
             Report::Found(update) => {
-                let kind = NoticeKind::UpdateFound(update.version.clone());
-                if let Some(source) = self.update.source_mut(update.drive) {
-                    source.update = Some(update);
-                    if std::mem::take(&mut source.announce) {
-                        self.announce_update(kind);
-                    }
-                }
+                let notice = NoticeKind::UpdateFound(update.version.clone());
+                self.looked(update.drive, Held::Update(update), Some(notice));
             }
+            Report::NotFound(drive) => self.looked(drive, Held::Nothing, None),
             Report::Untrusted(drive) => {
-                if let Some(source) = self.update.source_mut(drive)
-                    && std::mem::take(&mut source.announce)
-                {
-                    self.announce_update(NoticeKind::UpdateDamaged);
-                }
+                self.looked(drive, Held::Untrusted, Some(NoticeKind::UpdateDamaged));
             }
             Report::Applying {
                 version,
@@ -242,6 +261,20 @@ impl Shell {
             Report::Updated { version } => self.tell_update(NoticeKind::Updated(version)),
             Report::RolledBack { version } => self.tell_update(NoticeKind::RolledBack(version)),
         }
+    }
+
+    /// `drive` holds `held`, which `notice` tells of when it was plugged in.
+    fn looked(&mut self, drive: DriveId, held: Held, notice: Option<NoticeKind>) {
+        let Some(source) = self.update.source_mut(drive) else {
+            return;
+        };
+        source.held = held;
+        if std::mem::take(&mut source.announce)
+            && let Some(notice) = notice
+        {
+            self.announce_update(notice);
+        }
+        self.announce_scan(drive);
     }
 
     /// Tells of an update found, unless the screens of the update show it, or

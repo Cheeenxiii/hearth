@@ -106,6 +106,8 @@ pub struct Update {
 pub enum Report {
     /// The drive holds an update newer than the version that runs.
     Found(Update),
+    /// The drive holds no update for this console.
+    NotFound(DriveId),
     /// The drive holds updates that nothing vouches for.
     Untrusted(DriveId),
     /// The version is being written, this far in percent.
@@ -239,26 +241,11 @@ impl<R: Fn(Report)> Updates<R> {
         while let Ok(command) = commands.recv().await {
             match command {
                 Command::Look { drive, mounts } => {
-                    let Some(source) = mounts.into_iter().find(|mount| is_source(mount)) else {
-                        continue;
-                    };
-                    match self.look(&connect, &source).await {
-                        Ok(Some(version)) => {
-                            info!(version, "an update is on the USB drive");
-                            (self.report)(Report::Found(Update {
-                                drive,
-                                version,
-                                source,
-                            }));
-                        }
-                        Ok(None) => info!("no newer version is on the USB drive"),
-                        Err(error) => {
-                            warn!(%error, "cannot look for an update");
-                            if error.is_damage() {
-                                (self.report)(Report::Untrusted(drive));
-                            }
-                        }
-                    }
+                    let source = mounts.into_iter().find(|mount| is_source(mount));
+                    (self.report)(match source {
+                        Some(source) => self.found(&connect, drive, source).await,
+                        None => Report::NotFound(drive),
+                    });
                 }
                 Command::Apply(update) => match self.apply(&connect, &update).await {
                     Ok(version) => {
@@ -271,6 +258,37 @@ impl<R: Fn(Report)> Updates<R> {
                         (self.report)(Report::Stopped(error.failure()));
                     }
                 },
+            }
+        }
+    }
+
+    /// What `source`, on `drive`, holds for this console.
+    async fn found(
+        &self,
+        connect: &impl AsyncFn() -> zbus::Result<Connection>,
+        drive: DriveId,
+        source: PathBuf,
+    ) -> Report {
+        match self.look(connect, &source).await {
+            Ok(Some(version)) => {
+                info!(version, "an update is on the USB drive");
+                Report::Found(Update {
+                    drive,
+                    version,
+                    source,
+                })
+            }
+            Ok(None) => {
+                info!("no newer version is on the USB drive");
+                Report::NotFound(drive)
+            }
+            Err(error) => {
+                warn!(%error, "cannot look for an update");
+                if error.is_damage() {
+                    Report::Untrusted(drive)
+                } else {
+                    Report::NotFound(drive)
+                }
             }
         }
     }
@@ -305,6 +323,7 @@ impl<R: Fn(Report)> Updates<R> {
         // Named, a version would need an administrator: this is the newest one.
         let host = host(&bus).await?;
         let jobs = Jobs::follow(&bus).await?;
+        info!(version = update.version, "applying the update");
         let (version, id, job) = host.acquire("", 0).await?;
         record.version.clone_from(&version);
         self.remember(&record)?;
@@ -527,163 +546,25 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use hearth_test_inputplumber::SystemBus;
+    use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Writing};
     use zbus::connection::Builder;
-    use zbus::object_server::SignalEmitter;
 
     use super::*;
 
-    const TARGET: &str = "/org/freedesktop/sysupdate1/target/host";
-    const JOB: &str = "/org/freedesktop/sysupdate1/job/_1";
-    const UNIT_JOB: &str = "/org/freedesktop/systemd1/job/1";
-
     type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    fn path(path: &'static str) -> OwnedObjectPath {
-        zbus::ObjectPath::from_static_str_unchecked(path).into()
-    }
-
-    /// systemd's manager, whose units all succeed.
-    struct FakeSystemd;
-
-    #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
-    impl FakeSystemd {
-        fn subscribe(&self) {}
-
-        async fn start_unit(
-            &self,
-            name: String,
-            _mode: &str,
-            #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-        ) -> zbus::fdo::Result<OwnedObjectPath> {
-            assert_eq!(name, PREPARE);
-            Self::job_removed(&emitter, 1, path(UNIT_JOB), name, "done".into()).await?;
-            Ok(path(UNIT_JOB))
-        }
-
-        #[zbus(signal)]
-        async fn job_removed(
-            emitter: &SignalEmitter<'_>,
-            id: u32,
-            job: OwnedObjectPath,
-            unit: String,
-            result: String,
-        ) -> zbus::Result<()>;
-    }
-
-    /// What sysupdate does in a test.
-    #[derive(Clone, Default)]
-    struct Fake {
-        /// Newer than the version that runs; none on the drive.
-        newer: Option<&'static str>,
-        /// The error of a list that its signature does not match.
-        untrusted: bool,
-        /// The status with which the writing ends.
-        status: i32,
-        /// Whether the version is on the console, whole.
-        installed: bool,
-    }
-
-    struct FakeManager;
-
-    #[zbus::interface(name = "org.freedesktop.sysupdate1.Manager")]
-    impl FakeManager {
-        fn list_targets(&self) -> Vec<(String, String, OwnedObjectPath)> {
-            vec![("host".into(), "host".into(), path(TARGET))]
-        }
-
-        fn list_jobs(&self) -> Vec<(u64, String, u32, OwnedObjectPath)> {
-            Vec::new()
-        }
-
-        #[zbus(signal)]
-        async fn job_removed(
-            emitter: &SignalEmitter<'_>,
-            id: u64,
-            job: OwnedObjectPath,
-            status: i32,
-        ) -> zbus::Result<()>;
-    }
-
-    #[derive(zbus::DBusError, Debug)]
-    #[zbus(prefix = "System.Error")]
-    enum FakeError {
-        #[zbus(error)]
-        Bus(zbus::Error),
-        #[zbus(name = "EBADMSG")]
-        BadMessage(String),
-        #[zbus(name = "ENODATA")]
-        NoVersion(String),
-    }
-
-    struct FakeTarget(Fake);
-
-    impl FakeTarget {
-        async fn job(
-            &self,
-            emitter: &SignalEmitter<'_>,
-            status: i32,
-        ) -> Result<(String, u64, OwnedObjectPath), FakeError> {
-            let version = self
-                .0
-                .newer
-                .ok_or_else(|| FakeError::NoVersion("no update".into()))?;
-            let manager = SignalEmitter::new(emitter.connection(), "/org/freedesktop/sysupdate1")?;
-            FakeManager::job_removed(&manager, 6, path(JOB), -5).await?;
-            FakeManager::job_removed(&manager, 7, path(JOB), status).await?;
-            Ok((version.into(), 7, path(JOB)))
-        }
-    }
-
-    #[zbus::interface(name = "org.freedesktop.sysupdate1.Target")]
-    impl FakeTarget {
-        fn check_new(&self) -> Result<String, FakeError> {
-            if self.0.untrusted {
-                return Err(FakeError::BadMessage("bad signature".into()));
-            }
-            Ok(self.0.newer.unwrap_or_default().into())
-        }
-
-        fn describe(&self, version: &str, flags: u64) -> String {
-            assert_eq!(flags, OFFLINE);
-            let installed = self.0.installed;
-            format!(
-                r#"{{"version":"{version}","installed":{installed},"partial":false,"pending":false,"incomplete":false,"contents":[]}}"#
-            )
-        }
-
-        async fn acquire(
-            &self,
-            version: &str,
-            _flags: u64,
-            #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-        ) -> Result<(String, u64, OwnedObjectPath), FakeError> {
-            assert_eq!(version, "", "naming one needs an administrator");
-            self.job(&emitter, self.0.status).await
-        }
-
-        async fn install(
-            &self,
-            version: &str,
-            _flags: u64,
-            #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-        ) -> Result<(String, u64, OwnedObjectPath), FakeError> {
-            assert_eq!(version, "", "naming one needs an administrator");
-            self.job(&emitter, 0).await
-        }
-    }
 
     /// A console that runs version 1, its files in `dir`.
     struct Console {
         dir: tempfile::TempDir,
-        fake: Fake,
+        sysupdate: hearth_test_sysupdate::Updates,
     }
 
     impl Console {
-        fn new(fake: Fake) -> io::Result<Self> {
+        fn new(sysupdate: hearth_test_sysupdate::Updates) -> io::Result<Self> {
             let dir = tempfile::tempdir()?;
             fs::create_dir(dir.path().join("drive"))?;
             fs::write(dir.path().join("drive").join(MANIFEST), "")?;
-            Ok(Self { dir, fake })
+            Ok(Self { dir, sysupdate })
         }
 
         fn record(&self) -> PathBuf {
@@ -734,19 +615,9 @@ mod tests {
                 sender.try_send(command.clone())?;
             }
             drop(sender);
-            block_on(async {
-                let _system = Builder::address(bus.address())
-                    .name("org.freedesktop.systemd1")
-                    .name("org.freedesktop.sysupdate1")
-                    .serve_at("/org/freedesktop/systemd1", FakeSystemd)
-                    .serve_at("/org/freedesktop/sysupdate1", FakeManager)
-                    .serve_at(TARGET, FakeTarget(self.fake.clone()))
-                    .build()
-                    .await?;
-                let connect = async || Builder::address(bus.address()).build().await;
-                updates.serve(connect, receiver).await;
-                Ok::<_, zbus::Error>(())
-            })?;
+            let _sysupdate = FakeSysupdate::start(bus.address(), self.sysupdate.clone())?;
+            let connect = async || Builder::address(bus.address()).build().await;
+            block_on(updates.serve(connect, receiver));
             let reports = reports.lock().map_err(|error| error.to_string())?;
             Ok(reports.clone())
         }
@@ -761,9 +632,9 @@ mod tests {
 
     #[test]
     fn a_drive_with_a_newer_version_offers_it() -> TestResult {
-        let console = Console::new(Fake {
+        let console = Console::new(hearth_test_sysupdate::Updates {
             newer: Some("2"),
-            ..Fake::default()
+            ..Default::default()
         })?;
         let reports = console.run(&[look(&console)])?;
         assert_eq!(reports, [Report::Found(console.update())]);
@@ -774,21 +645,22 @@ mod tests {
 
     #[test]
     fn a_drive_without_a_newer_version_offers_nothing() -> TestResult {
-        let console = Console::new(Fake::default())?;
-        assert_eq!(console.run(&[look(&console)])?, []);
+        let console = Console::new(hearth_test_sysupdate::Updates::default())?;
+        let nothing = [Report::NotFound(DriveId(1))];
+        assert_eq!(console.run(&[look(&console)])?, nothing);
         let empty = Command::Look {
             drive: DriveId(1),
             mounts: vec![console.dir.path().into()],
         };
-        assert_eq!(console.run(&[empty])?, []);
+        assert_eq!(console.run(&[empty])?, nothing);
         Ok(())
     }
 
     #[test]
     fn updates_that_nothing_vouches_for_are_told() -> TestResult {
-        let console = Console::new(Fake {
+        let console = Console::new(hearth_test_sysupdate::Updates {
             untrusted: true,
-            ..Fake::default()
+            ..Default::default()
         })?;
         assert_eq!(
             console.run(&[look(&console)])?,
@@ -799,9 +671,9 @@ mod tests {
 
     #[test]
     fn an_update_applied_is_remembered_until_it_runs() -> TestResult {
-        let console = Console::new(Fake {
+        let console = Console::new(hearth_test_sysupdate::Updates {
             newer: Some("2"),
-            ..Fake::default()
+            ..Default::default()
         })?;
         let ready = Report::Ready {
             version: "2".into(),
@@ -814,11 +686,11 @@ mod tests {
 
     #[test]
     fn an_update_that_stops_leaves_no_record() -> TestResult {
-        for (status, failure) in [(-EBADMSG, Failure::Damaged), (1, Failure::NotWritten)] {
-            let console = Console::new(Fake {
+        for (status, failure) in [(DAMAGED, Failure::Damaged), (1, Failure::NotWritten)] {
+            let console = Console::new(hearth_test_sysupdate::Updates {
                 newer: Some("2"),
-                status,
-                ..Fake::default()
+                writing: Writing::Ends(status),
+                ..Default::default()
             })?;
             let reports = console.run(&[Command::Apply(console.update())])?;
             assert_eq!(reports.last(), Some(&Report::Stopped(failure)));
@@ -829,7 +701,7 @@ mod tests {
 
     #[test]
     fn the_next_boot_tells_what_became_of_the_update() -> TestResult {
-        let console = Console::new(Fake::default())?;
+        let console = Console::new(hearth_test_sysupdate::Updates::default())?;
         let version = |version: &str| version.to_owned();
         for (recorded, ready, expected) in [
             (
@@ -866,9 +738,9 @@ mod tests {
             ),
             (false, Report::Stopped(Failure::NotWritten)),
         ] {
-            let console = Console::new(Fake {
+            let console = Console::new(hearth_test_sysupdate::Updates {
                 installed,
-                ..Fake::default()
+                ..Default::default()
             })?;
             console.remember("2", "this", false)?;
             assert_eq!(console.run(&[])?.last(), Some(&expected));

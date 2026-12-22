@@ -1,0 +1,9 @@
+# Kenney Input Prompts
+
+`playstation_button_circle.svg`, `playstation_button_cross.svg`,
+`switch_buttons_down_outline.svg`, `switch_buttons_right_outline.svg`,
+`xbox_button_a.svg`, `xbox_button_b.svg` and
+`xbox_dpad_horizontal_outline.svg`: Kenney Input Prompts 1.5A, unmodified,
+from <https://kenney.nl/assets/input-prompts> (`kenney_input-prompts_1.5.zip`,
+SHA-256 `ac2fcf599080b0f3ba2d174c9474db6df1a0e96ff0662580e2da79a122ab78a1`).
+CC0-1.0: `License.txt` is the package's own, which the image installs.

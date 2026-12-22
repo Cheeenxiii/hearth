@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
+use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Updates, Writing};
 use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
@@ -56,14 +57,23 @@ const LOCALE: &str = "en_GB.UTF-8";
 /// The libraries captured, by their number of games: empty slots only, a
 /// few games then empty slots, and the Library tile.
 const LIBRARIES: [usize; 3] = [0, 3, fixture::TITLES.len()];
+/// The library and the size at which the shell is left alone until its
+/// display turns off: it takes a minute.
+const LEFT_ALONE: (usize, (u32, u32)) = (0, (1280, 800));
+/// The level of the dimmed picture, `idleDimLevel`.
+const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
 /// The library games are imported into, some of which it holds.
 const IMPORT_LIBRARY: usize = fixture::TITLES.len();
+/// The version of the update on a USB drive.
+const NEXT_VERSION: &str = "0.2.0";
 /// What a line of the shell's log holds when the QML engine warns.
 const QML_WARNINGS: [&str; 4] = ["qrc:/", "TypeError", "ReferenceError", "Binding loop"];
 
-const TIMEOUT: Duration = Duration::from_secs(30);
+/// Longer than the shell waits before it dims the picture, then turns the
+/// display off, with "Screen off after" at one minute.
+const TIMEOUT: Duration = Duration::from_secs(45);
 const POLL: Duration = Duration::from_millis(200);
 /// Identical captures in a row that make a still frame.
 const STILL: usize = 3;
@@ -129,6 +139,20 @@ pub fn run(args: &Args) -> Result<()> {
     plumber.add_device()?;
     plumber.add_device()?;
     let udisks = FakeUdisks::start(bus.address())?;
+    let sysupdate = FakeSysupdate::start(
+        bus.address(),
+        Updates {
+            newer: Some(NEXT_VERSION),
+            writing: Writing::Waits(42),
+            ..Updates::default()
+        },
+    )?;
+    let system = System {
+        bus,
+        plumber,
+        udisks,
+        sysupdate,
+    };
 
     let sizes = if args.sizes.is_empty() {
         &SIZES[..]
@@ -140,7 +164,7 @@ pub fn run(args: &Args) -> Result<()> {
         let library = format!("{games}-games");
         let catalog = games_dir.path().join(&library).join("catalog");
         fs::create_dir_all(out.join(&library))?;
-        for (width, height) in sizes {
+        for &(width, height) in sizes {
             let size = format!("{width}x{height}");
             let data = games_dir.path().join(&library).join(&size).join("data");
             fixture::create(&data, &catalog, games)?;
@@ -152,17 +176,11 @@ pub fn run(args: &Args) -> Result<()> {
                 runtime: &runtime,
                 out: &out.join(&library),
                 name: &size,
-                bus: &bus,
+                system: &system,
+                left_alone: (games, (width, height)) == LEFT_ALONE,
             };
             let mut found = session
-                .capture_all(
-                    &plumber,
-                    &udisks,
-                    &data,
-                    &catalog,
-                    engine.manifests(),
-                    games,
-                )
+                .capture_all(&data, &catalog, engine.manifests(), games)
                 .with_context(|| format!("{library} at {size}"))?;
             failures.extend(
                 found
@@ -185,25 +203,41 @@ struct Session<'a> {
     runtime: &'a Path,
     out: &'a Path,
     name: &'a str,
-    bus: &'a SystemBus,
+    system: &'a System,
+    /// Whether to leave the shell alone until its display turns off.
+    left_alone: bool,
+}
+
+/// The fake services of the system, and their bus.
+struct System {
+    bus: SystemBus,
+    plumber: FakeInputPlumber,
+    udisks: FakeUdisks,
+    sysupdate: FakeSysupdate,
 }
 
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
-    /// system row and Settings, the recent row scrolled to its end, then, past the row's slots, the library
-    /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
-    /// moved to the display and back, and closed, or into `IMPORT_LIBRARY`
-    /// an import from a USB drive; returns what the checks found.
+    /// system row and Settings, its picture dimmed and off when `left_alone`,
+    /// the recent row scrolled to its end, then, past the row's slots, the
+    /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
+    /// played, moved to the display and back, and closed, or into
+    /// `IMPORT_LIBRARY` an import from a USB drive, then an update of the system; returns what the checks
+    /// found.
     fn capture_all(
         &self,
-        plumber: &FakeInputPlumber,
-        udisks: &FakeUdisks,
         data: &Path,
         catalog: &Path,
         engines: &Path,
         games: usize,
     ) -> Result<Vec<String>> {
+        let System {
+            bus,
+            plumber,
+            udisks,
+            sysupdate,
+        } = self.system;
         let library_tile = games > ROW_SLOTS;
         let tiles = ROW_SLOTS + usize::from(library_tile);
         let in_row = games.min(ROW_SLOTS);
@@ -221,7 +255,7 @@ impl Session<'_> {
                 .arg("--control")
                 .arg(&control)
                 .env("XDG_RUNTIME_DIR", &user_runtime)
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
+                .env("DBUS_SYSTEM_BUS_ADDRESS", bus.address())
                 .env("RUST_LOG", "info")
                 .env_remove("WAYLAND_DISPLAY")
                 .env_remove("NOTIFY_SOCKET")
@@ -254,10 +288,12 @@ impl Session<'_> {
                 .arg(catalog)
                 .arg("--engines")
                 .arg(engines)
+                .arg("--updates")
+                .arg(self.runtime.join("updates"))
                 .env("XDG_RUNTIME_DIR", &user_runtime)
                 .env("WAYLAND_DISPLAY", SOCKET_NAME)
                 .env("QT_QPA_PLATFORM", "wayland")
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
+                .env("DBUS_SYSTEM_BUS_ADDRESS", bus.address())
                 .env("NOTIFY_SOCKET", &notify_path)
                 // Qt may log to the journal when its output is not a terminal.
                 .env("QT_FORCE_STDERR_LOGGING", "1")
@@ -424,6 +460,47 @@ impl Session<'_> {
             "the rows of Display",
         )?;
         failures.extend(layout.check_display_rows(&rows, Some(0)));
+        if self.left_alone {
+            press(plumber, "ui_down")?;
+            for _ in ["2 min", "1 min"] {
+                press(plumber, "ui_left")?;
+            }
+            let lit = capture(
+                "idle-lit",
+                STILL,
+                &|frame| layout.check_display_rows(frame, Some(1)).is_empty(),
+                "the Screen off after row",
+            )?;
+            capture(
+                "idle-dimmed",
+                STILL,
+                &|frame| frame.is_at_level(&lit, IDLE_DIM_LEVEL),
+                "the dimmed picture",
+            )?;
+            capture(
+                "idle-off",
+                STILL,
+                &|frame| frame.is_at_level(&lit, 0.0),
+                "the picture to go black",
+            )?;
+            wait_until(
+                || Ok(read_log(&self.log_path("compositor"))?.contains("output off")),
+                "the display to turn off",
+            )?;
+            // It only wakes the display: the value stays, which the next two
+            // presses bring to 5 min.
+            press(plumber, "ui_right")?;
+            capture(
+                "idle-woken",
+                STILL,
+                &|frame| frame.is_at_level(&lit, 1.0),
+                "the picture as it was",
+            )?;
+            for _ in ["2 min", "5 min"] {
+                press(plumber, "ui_right")?;
+            }
+            press(plumber, "ui_up")?;
+        }
         // The largest interface size, at which the rows may scroll.
         press(plumber, "ui_left")?;
         for _ in 1..DISPLAY_ROWS {
@@ -434,6 +511,7 @@ impl Session<'_> {
             || {
                 Ok(fs::read_to_string(&settings).is_ok_and(|text| {
                     text.contains("interface-size = \"larger\"")
+                        && text.contains("screen-off-after = \"five-minutes\"")
                         && text.contains("fill-the-screen = true")
                 }))
             },
@@ -468,7 +546,9 @@ impl Session<'_> {
             "the System section",
         )?;
         press(plumber, "ui_right")?;
-        press(plumber, "ui_down")?;
+        for _ in ["System update", "About"] {
+            press(plumber, "ui_down")?;
+        }
         press(plumber, "ui_accept")?;
         let about = capture(
             "settings-about",
@@ -728,6 +808,42 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home after the import",
             )?;
+
+            for button in ["ui_down", "ui_right", "ui_accept"] {
+                press(plumber, button)?;
+            }
+            for _ in 1..SETTINGS_SECTIONS {
+                press(plumber, "ui_down")?;
+            }
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            let page = |frame: &Frame| layout.shows_about(frame);
+            capture("update", STILL, &page, "System update without a drive")?;
+            udisks.plug(&FakeDrive {
+                name: "sdb",
+                bus: "usb",
+                label: "HEARTH",
+                size: 32_000_000_000,
+                mounts_at: Some(&fixture::update_drive(data)?),
+            })?;
+            let offers = |frame: &Frame| layout.shows_update(frame);
+            capture("update-page", STILL, &offers, "the version of the drive")?;
+            press(plumber, "ui_accept")?;
+            let choice = |frame: &Frame| layout.check_stage(frame, 0).is_empty();
+            let step = |frame: &Frame| layout.shows_stage(frame);
+            capture("update-found", STILL, &choice, "the update of the drive")?;
+            press(plumber, "ui_accept")?;
+            capture("update-applying", STILL, &step, "the update being applied")?;
+            sysupdate.end(DAMAGED)?;
+            capture("update-stopped", STILL, &step, "the update that stopped")?;
+            for _ in ["Close", "Install version", "Update"] {
+                press(plumber, "ui_accept")?;
+            }
+            capture("update-again", STILL, &step, "the update applied again")?;
+            sysupdate.end(0)?;
+            capture("update-ready", STILL, &choice, "the restart")?;
+            udisks.unplug("sdb")?;
         }
 
         if let Some(status) = shell.0.try_wait()? {

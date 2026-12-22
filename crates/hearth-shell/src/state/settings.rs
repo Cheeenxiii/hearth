@@ -7,7 +7,15 @@ use hearth_games::{Picture, Surround};
 
 use super::update::{UpdateButton, UpdateStep};
 use super::{Direction, step_in};
-use crate::settings::{Preferences, UiScale};
+use crate::settings::{Preferences, ScreenOff, SleepAfter, UiScale};
+
+/// What the rows that do not always show depend on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Conditions {
+    /// Whether there is a choice of screens.
+    pub(super) screen_choice: bool,
+    pub(super) can_sleep: bool,
+}
 
 /// A section of the navigation column, in its order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -21,12 +29,16 @@ pub enum Section {
 impl Section {
     pub const ALL: [Self; 3] = [Self::Display, Self::Controllers, Self::System];
 
-    /// Its rows; Screen among them while there is a `screen_choice`.
-    pub(super) fn rows(self, screen_choice: bool) -> Vec<SettingsRow> {
+    /// Its rows that show under the `conditions`.
+    pub(super) fn rows(self, conditions: Conditions) -> Vec<SettingsRow> {
         SettingsRow::ALL
             .into_iter()
             .filter(|row| row.section() == self)
-            .filter(|row| *row != SettingsRow::Screen || screen_choice)
+            .filter(|row| match row {
+                SettingsRow::Screen => conditions.screen_choice,
+                SettingsRow::SleepAfter => conditions.can_sleep,
+                _ => true,
+            })
             .collect()
     }
 }
@@ -35,6 +47,9 @@ impl Section {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SettingsRow {
     InterfaceSize,
+    ScreenOff,
+    /// Shows where the console can sleep.
+    SleepAfter,
     Picture,
     Surround,
     FillScreen,
@@ -59,8 +74,10 @@ pub enum RowKind {
 }
 
 impl SettingsRow {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 12] = [
         Self::InterfaceSize,
+        Self::ScreenOff,
+        Self::SleepAfter,
         Self::Picture,
         Self::Surround,
         Self::FillScreen,
@@ -75,6 +92,8 @@ impl SettingsRow {
     fn section(self) -> Section {
         match self {
             Self::InterfaceSize
+            | Self::ScreenOff
+            | Self::SleepAfter
             | Self::Picture
             | Self::Surround
             | Self::FillScreen
@@ -88,7 +107,12 @@ impl SettingsRow {
 
     pub fn kind(self) -> RowKind {
         match self {
-            Self::InterfaceSize | Self::Picture | Self::Surround | Self::Screen => RowKind::Value,
+            Self::InterfaceSize
+            | Self::ScreenOff
+            | Self::SleepAfter
+            | Self::Picture
+            | Self::Surround
+            | Self::Screen => RowKind::Value,
             Self::FillScreen | Self::Vibration | Self::ReducedMotion => RowKind::Toggle,
             Self::SystemUpdate => RowKind::Page(Place::Update),
             Self::About => RowKind::Page(Place::About),
@@ -107,6 +131,8 @@ impl Preferences {
                 &[UiScale::Standard, UiScale::Large, UiScale::Larger],
                 forward,
             ),
+            SettingsRow::ScreenOff => cycle(&mut self.screen_off, &ScreenOff::ALL, forward),
+            SettingsRow::SleepAfter => cycle(&mut self.sleep_after, &SleepAfter::ALL, forward),
             SettingsRow::Picture => cycle(
                 &mut self.picture.picture,
                 &[Picture::Sharp, Picture::Soft, Picture::Original],
@@ -187,15 +213,15 @@ impl SettingsScreen {
     }
 
     /// The rows of the section shown.
-    pub fn rows(&self, screen_choice: bool) -> Vec<SettingsRow> {
-        self.section.rows(screen_choice)
+    pub(super) fn rows(&self, conditions: Conditions) -> Vec<SettingsRow> {
+        self.section.rows(conditions)
     }
 
     /// The row focused last in the section shown, at first its first one.
     /// When that row does not show any more, the next one, or else the one
     /// before it.
-    pub fn row(&self, screen_choice: bool) -> Option<SettingsRow> {
-        let rows = self.rows(screen_choice);
+    pub(super) fn row(&self, conditions: Conditions) -> Option<SettingsRow> {
+        let rows = self.rows(conditions);
         let focused = self.focused.get(&self.section);
         rows.iter()
             .find(|&row| Some(row) >= focused)
@@ -205,8 +231,8 @@ impl SettingsScreen {
 
     /// Forgets a focused row that does not show any more, so that it does not
     /// take the focus back when it does again.
-    pub(super) fn settle_row(&mut self, screen_choice: bool) {
-        if let Some(row) = self.row(screen_choice)
+    pub(super) fn settle_row(&mut self, conditions: Conditions) {
+        if let Some(row) = self.row(conditions)
             && let Some(focused) = self.focused.get_mut(&self.section)
         {
             *focused = row;
@@ -221,16 +247,12 @@ impl SettingsScreen {
     }
 
     /// Moves up or down the section's rows; false at an end.
-    pub(super) fn move_row(&mut self, direction: Direction, screen_choice: bool) -> bool {
-        step_in(
-            &self.rows(screen_choice),
-            self.row(screen_choice),
-            direction,
-        )
-        .inspect(|&row| {
-            self.focused.insert(self.section, row);
-        })
-        .is_some()
+    pub(super) fn move_row(&mut self, direction: Direction, conditions: Conditions) -> bool {
+        step_in(&self.rows(conditions), self.row(conditions), direction)
+            .inspect(|&row| {
+                self.focused.insert(self.section, row);
+            })
+            .is_some()
     }
 }
 
@@ -238,12 +260,21 @@ impl SettingsScreen {
 mod tests {
     use super::*;
 
+    const ALL: Conditions = Conditions {
+        screen_choice: true,
+        can_sleep: true,
+    };
+    const FEW: Conditions = Conditions {
+        screen_choice: false,
+        can_sleep: false,
+    };
+
     #[test]
     fn rows_are_listed_by_section_in_their_order() {
         let mut screen = SettingsScreen::default();
         let mut listed = Vec::new();
         loop {
-            let rows = screen.rows(true);
+            let rows = screen.rows(ALL);
             assert!(!rows.is_empty(), "{:?} has a row", screen.section);
             listed.extend(rows);
             if !screen.move_section(Direction::Down) {
@@ -257,13 +288,13 @@ mod tests {
     #[test]
     fn each_section_keeps_its_row() {
         let mut screen = SettingsScreen::default();
-        assert_eq!(screen.row(false), Some(SettingsRow::InterfaceSize));
-        assert!(!screen.move_row(Direction::Up, false));
-        assert!(screen.move_row(Direction::Down, false));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::InterfaceSize));
+        assert!(!screen.move_row(Direction::Up, FEW));
+        assert!(screen.move_row(Direction::Down, FEW));
         assert!(screen.move_section(Direction::Down));
-        assert_eq!(screen.row(false), Some(SettingsRow::Vibration));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::Vibration));
         assert!(screen.move_section(Direction::Up));
-        assert_eq!(screen.row(false), Some(SettingsRow::Picture));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::ScreenOff));
         assert!(!screen.move_section(Direction::Up));
     }
 
@@ -287,11 +318,11 @@ mod tests {
     #[test]
     fn focus_leaves_the_screen_row_with_it() {
         let mut screen = SettingsScreen::default();
-        while screen.move_row(Direction::Down, true) {}
-        assert_eq!(screen.row(true), Some(SettingsRow::Screen));
-        screen.settle_row(false);
-        assert_eq!(screen.row(false), Some(SettingsRow::FillScreen));
-        screen.settle_row(true);
-        assert_eq!(screen.row(true), Some(SettingsRow::FillScreen));
+        while screen.move_row(Direction::Down, ALL) {}
+        assert_eq!(screen.row(ALL), Some(SettingsRow::Screen));
+        screen.settle_row(FEW);
+        assert_eq!(screen.row(FEW), Some(SettingsRow::FillScreen));
+        screen.settle_row(ALL);
+        assert_eq!(screen.row(ALL), Some(SettingsRow::FillScreen));
     }
 }

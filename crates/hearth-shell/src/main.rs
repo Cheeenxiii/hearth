@@ -43,6 +43,11 @@ struct Cli {
     /// Engine manifests.
     #[arg(long, value_name = "DIR", default_value = hearth_games::ENGINES_DIR)]
     engines: PathBuf,
+
+    /// Where the system looks for updates: a link that the shell makes to the
+    /// USB drive that holds one.
+    #[arg(long, value_name = "LINK", default_value = updates::SOURCE)]
+    updates: PathBuf,
 }
 
 fn main() -> ExitCode {
@@ -106,7 +111,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (ready, opened) = mpsc::sync_channel(1);
     let supervised = settings.clone();
     let update_files = updates::Files {
-        source: updates::SOURCE.into(),
+        source: cli.updates,
         record: paths.update.clone(),
     };
     let (imported_systems, importer_finds) = (systems.clone(), finds.clone());

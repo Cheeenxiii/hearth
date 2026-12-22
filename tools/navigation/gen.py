@@ -146,8 +146,10 @@ def language_jump():
 
 
 EVENTS = [
-    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
-    GlobalEvent("power-key-short", SETUP, target="Power menu", when="not sleep-available, not write-in-progress",
+    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress, not request-pending",
+                effect=REQUEST_SLEEP),
+    GlobalEvent("power-key-short", SETUP, target="Power menu",
+                when="not sleep-available, not write-in-progress, not request-pending",
                 over=MENU_IF_PLAYING),
     GlobalEvent("power-key-short", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
@@ -159,7 +161,9 @@ EVENTS = [
     GlobalEvent("shell-start-limit", SETUP, target="Failure",
                 effect="during play, deferred until HOME or the game's end; "
                        "the recovery client takes the shell's place"),
-    GlobalEvent("idle", SETUP, target="Idle", when="not playing"),
+    GlobalEvent("idle", SETUP, target="Idle", when="not playing, not launching"),
+    GlobalEvent("sleep-timer", [SHELL], when="sleep-available, not playing, not launching, not write-in-progress",
+                effect=REQUEST_SLEEP),
     GlobalEvent("no-controller", SETUP, target="No-controller state", over=MENU_IF_PLAYING,
                 effect="never within 5 s of the shell's first frame or of waking"),
     GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="playing", over=MENU_IF_PLAYING),
@@ -372,7 +376,6 @@ HOME = [
            actions=[event("input", "pop",
                           effect="show the screen that was there; the press is swallowed and reaches no button. The "
                                  "power key is not such an input: its global event acts"),
-                    event("sleep-timer", when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]
