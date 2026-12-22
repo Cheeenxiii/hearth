@@ -11,8 +11,8 @@
                foreground. Keyboard focus goes to the primary output's home.
       overlay  modal layer above the foreground while mapped. While one is
                mapped, every output is dimmed under it to the opacity of
-               set_overlay_dim, the game receives
-               no input, and the shell has focus.
+               set_overlay_dim, the game receives no input, and the shell
+               has focus.
       notice   non-modal layer above everything (volume, toasts): no
                dimming, no input, no change of focus.
 

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 /// Length of the cross-fade between two foregrounds.
 pub const TRANSITION: Duration = Duration::from_millis(250);
-/// Length of the dimming fade when an overlay appears or goes.
+/// Length of the fade of the dimming layer to another opacity.
 pub const DIM_FADE: Duration = Duration::from_millis(150);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -392,7 +392,7 @@ mod tests {
         let half = start + DIM_FADE + DIM_FADE / 2;
         assert!(stage.set_dim(0.0, start + DIM_FADE));
         let midway = stage.dim(half);
-        assert!(midway > 0.0 && midway < 1.0);
+        assert!(midway > 0.0 && midway < 0.6);
         assert!(stage.set_dim(0.6, half));
         assert!((stage.dim(half) - midway).abs() < 1e-6);
         stage.end_dim();

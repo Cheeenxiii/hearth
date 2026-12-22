@@ -133,7 +133,7 @@ impl Hearth {
     pub fn is_live_home(&self, toplevel: &Toplevel) -> bool {
         toplevel.kind == ClientKind::Shell
             && toplevel.mapped
-            && matches!(self.role(toplevel), Role::Home { .. } | Role::StrayHome)
+            && self.role(toplevel).home_output().is_some()
             && (!toplevel.client_connected() || self.shell_serves(toplevel))
     }
 
@@ -182,11 +182,7 @@ impl Hearth {
             .toplevels
             .iter()
             .filter(|t| t.mapped && !t.is_fading_in() && t.client_connected())
-            .filter_map(|t| match self.role(t) {
-                Role::Home { output } => outputs.get(output).cloned(),
-                Role::StrayHome => outputs.first().cloned(),
-                Role::Overlay | Role::Notice | Role::Game { .. } | Role::Hidden => None,
-            })
+            .filter_map(|t| outputs.get(self.role(t).home_output()?).cloned())
             .collect();
         self.retained_frames.retain(|frame| {
             let replaced = shown.contains(&frame.output);

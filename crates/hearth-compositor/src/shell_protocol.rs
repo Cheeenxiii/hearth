@@ -146,11 +146,14 @@ impl Dispatch<HearthShellV1, ()> for State {
                     );
                     return;
                 }
-                with_states(&surface, |states| {
+                let level = (level as f32).clamp(0.0, 1.0);
+                let before = with_states(&surface, |states| {
                     let cell = states.data_map.get_or_insert(DimCell::default);
-                    cell.0.set((level as f32).clamp(0.0, 1.0));
+                    cell.0.replace(level)
                 });
-                state.hearth.arrange();
+                if level != before {
+                    state.hearth.arrange();
+                }
             }
             hearth_shell_v1::Request::ShowHome => state.hearth.show_home(),
             hearth_shell_v1::Request::ShowGame { instance_id } => {

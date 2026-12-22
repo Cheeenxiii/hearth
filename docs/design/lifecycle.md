@@ -15,7 +15,7 @@ Rules that hold for every moment below:
 
 **Before the compositor.** The firmware's own logo cannot be removed and shows for as long as the firmware decides. systemd-boot shows no menu (`timeout 0`) and no text; the kernel and systemd print nothing (quiet, no status, no cursor). No program of the image draws until the compositor starts: the screen keeps the firmware's picture or, where the driver cannot keep it, is dark ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 
-**Standby fill.** The compositor's first frame on every output is a flat fill of `bgBase`, never black ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). It stays until the shell commits its first frame.
+**Standby fill.** The compositor's first frame on every output is a flat fill of `bgBase`, never black ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). The shell's first frame fades in over it.
 
 **Boot scene.** The shell's first frame is the boot scene, committed before the library or the first screen is loaded. The compositor cross-fades the standby fill to it. When the first screen is ready, the shell cross-fades to it itself. An output that already shows a retained frame (a shell restart, [Unrecoverable failure](#unrecoverable-failure)) skips the boot scene.
 
@@ -275,7 +275,7 @@ The installer ends with Power off rather than Restart because the running system
 
 Three cases, from most to least likely. In none of them is a log line, unit name or error code shown.
 
-**1. The shell cannot start** (M2). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell maps, and the game, if any, continues. When the unit reaches its start limit (4 starts in 60 s), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
+**1. The shell cannot start** (M2). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell's first frame has faded in over it, and the game, if any, continues. When the unit reaches its start limit (4 starts in 60 s), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
 
 While a game is being played, the recovery client shows nothing and the player keeps playing. On HOME, or when the game ends, it stops the game, which lets the engine write its save, then shows the screen.
 

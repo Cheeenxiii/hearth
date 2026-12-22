@@ -202,30 +202,22 @@ impl Hearth {
     }
 
     /// Starts the fade-in of the toplevel just mapped, the last one, when it
-    /// is the first home of its output: it fades in over the compositor's
-    /// image or the retained frame there.
+    /// is the home of an output where none has faded in yet: it fades in
+    /// over the compositor's image or the retained frame there.
     fn fade_in_first_home(&mut self) {
-        let entries = self.entries(Instant::now());
-        let Some((new, others)) = entries.split_last() else {
+        let Some((new, others)) = self.toplevels.split_last() else {
             return;
         };
-        let output = |role: &Role| match role {
-            Role::Home { output } => Some(*output),
-            Role::StrayHome => Some(0),
-            Role::Overlay | Role::Notice | Role::Game { .. } | Role::Hidden => None,
+        let Some(output) = self.role(new).home_output() else {
+            return;
         };
-        let home_of = output(&new.role);
-        if home_of.is_none()
-            || others
-                .iter()
-                .any(|e| e.mapped && output(&e.role) == home_of)
-        {
+        let shows_home = others
+            .iter()
+            .any(|t| t.mapped && !t.is_fading_in() && self.role(t).home_output() == Some(output));
+        if shows_home {
             return;
         }
-        let Some(toplevel) = self.toplevels.last_mut() else {
-            return;
-        };
-        let id = toplevel.id;
+        let id = new.id;
         let started = Instant::now();
         let timer =
             self.loop_handle
@@ -234,7 +226,11 @@ impl Hearth {
                     TimeoutAction::Drop
                 });
         match timer {
-            Ok(_) => toplevel.fade_in = Some(started),
+            Ok(_) => {
+                if let Some(toplevel) = self.toplevels.last_mut() {
+                    toplevel.fade_in = Some(started);
+                }
+            }
             Err(error) => tracing::error!(%error, "cannot time a fade-in; showing home at once"),
         }
     }
@@ -253,16 +249,13 @@ impl Hearth {
         }
     }
 
-    /// Redraws the outputs whose home fades in.
+    /// Redraws the outputs that show a home fading in.
     pub fn queue_redraw_fading_in(&mut self) {
-        let outputs: Vec<Output> = self
-            .toplevels
-            .iter()
-            .filter(|t| t.is_fading_in())
-            .filter_map(|t| self.layout_outputs().nth(t.placement?.output).cloned())
+        let fading: Vec<usize> = (0..self.toplevels.len())
+            .filter(|&index| self.toplevels[index].is_fading_in())
             .collect();
-        for output in &outputs {
-            self.queue_redraw(output);
+        for index in fading {
+            self.queue_redraw_showing(index);
         }
     }
 

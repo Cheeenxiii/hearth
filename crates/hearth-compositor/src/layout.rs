@@ -40,6 +40,17 @@ pub enum Role {
     Hidden,
 }
 
+impl Role {
+    /// The output this role is the home of, if it is one.
+    pub fn home_output(&self) -> Option<usize> {
+        match self {
+            Role::Home { output } => Some(*output),
+            Role::StrayHome => Some(0),
+            Role::Overlay | Role::Notice | Role::Game { .. } | Role::Hidden => None,
+        }
+    }
+}
+
 /// A toplevel known to the layout: its role, whether it has a buffer, and
 /// its opacity, below 1 while a home fades in.
 #[derive(Debug, Clone, PartialEq)]
