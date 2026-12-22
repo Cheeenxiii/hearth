@@ -64,13 +64,14 @@ enum StartError {
 type Ended = Pin<Box<dyn Future<Output = hearth_games::Result<Exit>> + Send>>;
 
 /// The play time of the current game's session, recorded in the library
-/// when the game ends if the game ever came to the front. Time spent paused
-/// does not count.
+/// each time the game stops running, paused or ended, if the game ever came
+/// to the front. Time spent paused does not count.
 #[derive(Debug)]
 struct Session {
     game: GameId,
     shown: bool,
-    played: Duration,
+    /// What the library does not hold yet, up to the last pause.
+    unrecorded: Option<Duration>,
     running_since: Option<Instant>,
 }
 
@@ -79,14 +80,14 @@ impl Session {
         Self {
             game,
             shown: false,
-            played: Duration::ZERO,
+            unrecorded: None,
             running_since: running.then(Instant::now),
         }
     }
 
     fn paused(&mut self) {
         if let Some(since) = self.running_since.take() {
-            self.played += since.elapsed();
+            *self.unrecorded.get_or_insert_default() += since.elapsed();
         }
     }
 
@@ -94,11 +95,10 @@ impl Session {
         self.running_since.get_or_insert_with(Instant::now);
     }
 
-    fn length(&self) -> Duration {
-        self.played
-            + self
-                .running_since
-                .map_or(Duration::ZERO, |since| since.elapsed())
+    /// The play time to record now, none for a game that never came to the
+    /// front or has not run since the last record.
+    fn take_unrecorded(&mut self) -> Option<Duration> {
+        self.unrecorded.take_if(|_| self.shown)
     }
 }
 
@@ -369,25 +369,37 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    /// The current game ended. A session that came to the front is recorded
-    /// in the library, whose new record reaches the state before the end.
+    /// The current game ended. The library's new record of it reaches the
+    /// state before the end.
     async fn ended(&mut self, input: Input) {
         self.current = None;
-        if let Some(session) = self.session.take().filter(|session| session.shown) {
-            let library = Arc::clone(&self.library);
-            let length = session.length();
-            let recorded = blocking::unblock(move || {
-                library.record_session(&session.game, SystemTime::now(), length)?;
-                library.game(&session.game)
-            })
-            .await;
-            match recorded {
-                Ok(Some(game)) => (self.report)(Input::Played(game)),
-                Ok(None) => {}
-                Err(error) => error!(%error, "cannot record the play session"),
-            }
-        }
+        self.record_play().await;
+        self.session = None;
         (self.report)(input);
+    }
+
+    /// The current game stopped running: records what it was played since
+    /// the last record and reports the library's new record.
+    async fn record_play(&mut self) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        session.paused();
+        let Some(length) = session.take_unrecorded() else {
+            return;
+        };
+        let library = Arc::clone(&self.library);
+        let game = session.game;
+        let recorded = blocking::unblock(move || {
+            library.record_session(&game, SystemTime::now(), length)?;
+            library.game(&game)
+        })
+        .await;
+        match recorded {
+            Ok(Some(game)) => (self.report)(Input::Played(game)),
+            Ok(None) => {}
+            Err(error) => error!(%error, "cannot record the play time"),
+        }
     }
 
     /// Pauses the current game; returns whether it ended instead, as a game
@@ -399,9 +411,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         match game.pause().await {
             Ok(save) => {
                 log_paused_save(game, save);
-                if let Some(session) = &mut self.session {
-                    session.paused();
-                }
+                self.record_play().await;
                 false
             }
             Err(hearth_games::Error::Ended(exit)) => {

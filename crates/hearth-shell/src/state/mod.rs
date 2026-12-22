@@ -215,8 +215,12 @@ pub enum Effect {
     /// whose stop failed; its end is reported as any other.
     KillGame,
     /// The open game came to the front for the first time: its session
-    /// counts as play, recorded in the library when it ends.
+    /// counts as play, recorded in the library at each pause and at its end.
     GameShown,
+    /// The library's record of a game changed: the title list shows it.
+    TitleChanged {
+        game: usize,
+    },
     /// logind `Suspend`, where logind can suspend. The shell pauses a game
     /// when logind announces the sleep, whoever asked for it.
     Suspend,
@@ -832,10 +836,12 @@ impl Shell {
                 self.recovered = recovered;
                 self.adopt()
             }
-            Input::Played(game) => {
-                self.library.update(game);
-                Vec::new()
-            }
+            Input::Played(game) => self
+                .library
+                .update(game)
+                .map(|game| Effect::TitleChanged { game })
+                .into_iter()
+                .collect(),
             Input::GameStarted { instance } => self.started(instance),
             Input::GameStartFailed(exit) => self.start_failed(exit),
             Input::GameEffectFailed => self.control_failed(),

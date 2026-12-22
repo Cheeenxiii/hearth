@@ -84,6 +84,10 @@ const PANEL_PADDING_X: f64 = 32.0;
 const PANEL_PADDING_Y: f64 = 40.0;
 /// `panelArt`, the height of the HOME menu's header over a game.
 const PANEL_ART: f64 = 96.0;
+/// `companionArt`.
+const COMPANION_ART: f64 = 420.0;
+/// `burnInShift`.
+const BURN_IN_SHIFT: f64 = 24.0;
 /// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of the
 /// HOME menu.
 const ROW_HEIGHT: f64 = 80.0;
@@ -532,6 +536,71 @@ impl Home {
             .into_iter()
             .zip(GAME_QUARTERS)
             .all(|((dx, dy), colour)| frame.is(x + dx, y + dy, colour) == Some(true))
+    }
+
+    /// Whether the companion shows a game: its art at `marginX`, centred,
+    /// and its title and details in the same height beside it.
+    pub fn shows_companion_game(&self, frame: &Frame) -> bool {
+        let (left, middle) = (self.px(MARGIN_X), self.height / 2.0);
+        let half = self.px(COMPANION_ART / 2.0);
+        let right = left + self.px(COMPANION_ART);
+        frame.is_background(left - INSET, middle) == Some(true)
+            && frame.is_background(left + INSET, middle) == Some(false)
+            && frame.is_background(right - INSET, middle) == Some(false)
+            && frame.is_background(right + INSET, middle) == Some(true)
+            && frame.is_background((left + right) / 2.0, middle - half - INSET) == Some(true)
+            && frame.is_background((left + right) / 2.0, middle - half + INSET) == Some(false)
+            && frame.draws_in(
+                right + INSET,
+                middle - half,
+                self.width - self.px(MARGIN_X),
+                middle + half,
+            )
+    }
+
+    /// Whether the companion shows the time and no game's art: text at the
+    /// middle of its left, on one flat colour, which the compositor dims
+    /// beside a game.
+    pub fn shows_companion_clock(&self, frame: &Frame) -> bool {
+        let Some(background) = frame.colour(INSET, INSET) else {
+            return false;
+        };
+        let art = self.px(COMPANION_ART / 2.0);
+        let (top, bottom) = (self.height / 2.0 - art, self.height / 2.0 + art);
+        let left = self.px(MARGIN_X) + INSET;
+        let right = self.width - self.px(MARGIN_X);
+        !frame.differs_in(left, top - INSET, right, top + INSET, background)
+            && !frame.differs_in(left, bottom - INSET, right, bottom + INSET, background)
+            && frame.differs_in(
+                left,
+                self.height / 2.0 - self.px(HEADING_LINE + BURN_IN_SHIFT),
+                left + art,
+                self.height / 2.0,
+                background,
+            )
+    }
+
+    /// The companion draws nothing in its margins: no status bar, no hints.
+    pub fn check_companion_margins(&self, frame: &Frame) -> Vec<String> {
+        let half = self.px(COMPANION_ART / 2.0) + INSET;
+        let middle = self.height / 2.0;
+        [
+            (0.0, 0.0, self.width, middle - half),
+            (0.0, middle + half, self.width, self.height),
+            (0.0, 0.0, self.px(MARGIN_X) - INSET, self.height),
+            (
+                self.width - self.px(MARGIN_X) + INSET,
+                0.0,
+                self.width,
+                self.height,
+            ),
+        ]
+        .into_iter()
+        .filter(|&(left, top, right, bottom)| frame.draws_in(left, top, right, bottom))
+        .map(|(left, top, right, bottom)| {
+            format!("the companion draws within ({left:.0}, {top:.0}) to ({right:.0}, {bottom:.0})")
+        })
+        .collect()
     }
 
     /// The HOME menu over a game: its entries follow the header, each with

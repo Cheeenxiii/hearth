@@ -10,8 +10,8 @@ class QSocketNotifier;
 
 namespace hearth {
 
-// The time and date of day, as the status bar and the HOME menu show them,
-// in the formats of the interface's locale. They are read again at every
+// The time and date of day, as the status bar, the HOME menu and the
+// companion show them, in the formats of the interface's locale. They are read again at every
 // minute of the wall clock and whenever the wall clock jumps: a change of
 // the clock, and a wake from sleep, which the kernel reports to a
 // cancel-on-set realtime timer. Neither waits for a monotonic timer, which
@@ -24,6 +24,7 @@ class WallClock : public QObject
     QML_SINGLETON
     Q_PROPERTY(QString time READ time NOTIFY changed)
     Q_PROPERTY(QString date READ date NOTIFY changed)
+    Q_PROPERTY(qint64 today READ today NOTIFY changed)
 
 public:
     explicit WallClock(QObject *parent = nullptr);
@@ -33,6 +34,13 @@ public:
     QString time() const { return m_time; }
     // Weekday, day and month, without the year: "Monday 21 December".
     QString date() const { return m_date; }
+    // The Julian day of the date.
+    qint64 today() const { return m_today; }
+
+    // The day of a moment, in milliseconds since the Unix epoch, as seen on
+    // the Julian day `today`: "Today", "Yesterday", the weekday up to a week
+    // back, then "3 November", with the year when it is not the current one.
+    Q_INVOKABLE QString day(qint64 moment, qint64 today) const;
 
 Q_SIGNALS:
     void changed();
@@ -49,6 +57,7 @@ private:
     QSocketNotifier *m_notifier = nullptr;
     QString m_time;
     QString m_date;
+    qint64 m_today = 0;
 };
 
 } // namespace hearth

@@ -8,6 +8,7 @@
 #include <QtCore/QLoggingCategory>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QKeyEvent>
+#include <QtGui/QScreen>
 #include <QtGui/QSurfaceFormat>
 #include <QtQml/QQmlError>
 #include <QtQuick/QQuickItem>
@@ -211,9 +212,16 @@ protected:
         for (std::uint32_t id : std::exchange(m_newDisplays, {})) {
             m_host.m_controller.displayConnected(m_displays.at(id)->info());
         }
-        const auto *ids = static_cast<const std::uint32_t *>(enabled->data);
-        m_host.m_controller.displaysConfigured(
-            serial, QList<std::uint32_t>(ids, ids + enabled->size / sizeof(std::uint32_t)), primary);
+        const auto *data = static_cast<const std::uint32_t *>(enabled->data);
+        const QList<std::uint32_t> ids(data, data + enabled->size / sizeof(std::uint32_t));
+        m_host.m_controller.displaysConfigured(serial, ids, primary);
+        QStringList secondary;
+        for (std::uint32_t id : ids) {
+            if (id != primary) {
+                secondary.append(m_displays.at(id)->info().connector);
+            }
+        }
+        m_host.setSecondaryOutputs(secondary);
     }
 
     void hearth_shell_v1_button_labels(std::uint32_t labels) override
@@ -378,8 +386,15 @@ bool ShellHost::load()
     // from the event loop.
     connect(&m_home, &QQuickWindow::frameSwapped, this, [] { notifyReady(); },
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    // A screen appears once its output is enabled, and goes with it, its
+    // companion before Qt would move it to another screen.
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, &ShellHost::placeCompanions,
+            Qt::QueuedConnection);
+    connect(qGuiApp, &QGuiApplication::screenRemoved, this,
+            [this](QScreen *screen) { m_companions.erase(screen); });
     m_loaded = true;
     showHome();
+    placeCompanions();
     return true;
 }
 
@@ -419,6 +434,36 @@ void ShellHost::showHome()
 {
     if (m_loaded && m_hasOutput) {
         m_home.show();
+    }
+}
+
+// Queued: showing a window can dispatch Wayland events.
+void ShellHost::setSecondaryOutputs(const QStringList &connectors)
+{
+    m_secondaryOutputs = connectors;
+    QMetaObject::invokeMethod(this, &ShellHost::placeCompanions, Qt::QueuedConnection);
+}
+
+void ShellHost::placeCompanions()
+{
+    if (!m_loaded) {
+        return;
+    }
+    std::erase_if(m_companions, [this](const auto &companion) {
+        return !m_secondaryOutputs.contains(companion.first->name());
+    });
+    for (QScreen *screen : QGuiApplication::screens()) {
+        if (!m_secondaryOutputs.contains(screen->name()) || m_companions.contains(screen)) {
+            continue;
+        }
+        auto companion = std::make_unique<QQuickView>(&m_engine, nullptr);
+        companion->setFlag(Qt::FramelessWindowHint);
+        companion->setScreen(screen);
+        if (prepare(*companion, "Companion", Protocol::role_home)) {
+            // Fullscreen names the output, which the companion stays on.
+            companion->showFullScreen();
+            m_companions.emplace(screen, std::move(companion));
+        }
     }
 }
 
