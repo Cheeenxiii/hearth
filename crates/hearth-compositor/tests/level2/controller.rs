@@ -333,6 +333,31 @@ fn a_guide_released_after_returning_home_reaches_the_shell() -> anyhow::Result<(
 }
 
 #[test]
+fn a_shell_is_not_told_the_release_of_a_press_before_it() -> anyhow::Result<()> {
+    let mut rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+    drop(shell);
+    rig.compositor.wait_log("shell gone")?;
+    rig.emit("ui_accept", 1.0)?;
+    // Found by the compositor after the press.
+    let later = rig.plumber.add_device()?;
+    rig.plumber.wait_mode(later, SHELL_MODE)?;
+
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    rig.emit("ui_accept", 0.0)?;
+    rig.press("ui_guide")?;
+    shell.wait_shell_event("guide", |event| *event == released(Action::Guide))?;
+    ensure!(
+        count(&shell, &released(Action::Accept)) == presses(&shell, Action::Accept),
+        "accept was released without a press"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_volume_key_held_across_a_focus_change_is_released() -> anyhow::Result<()> {
     let rig = Rig::start()?;
     let mut shell = start_shell(&rig.compositor)?;
