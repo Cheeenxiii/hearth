@@ -2,8 +2,9 @@
 # (xbox, playstation or nintendo), which button hints show (ADR 0012). A
 # controller without the property gets hints by button position.
 
-# The interfaces that the kernel's xpad driver takes: Xbox 360 wired and
-# wireless, Xbox One and later.
+# The interfaces that the kernel's xpad driver takes: the first Xbox, Xbox 360
+# wired and wireless, Xbox One and later.
+usb:v*p*d*dc*dsc*dp*ic58isc42ip00in*
 usb:v*p*d*dc*dsc*dp*icFFisc5Dip01in*
 usb:v*p*d*dc*dsc*dp*icFFisc5Dip81in*
 usb:v*p*d*dc*dsc*dp*icFFisc47ipD0in*
@@ -12,6 +13,11 @@ hid:b0005g*v0000045Ep*
 # Valve's controllers, built in or not.
 hid:b*g*v000028DEp*
  HEARTH_BUTTON_LABELS=xbox
+
+# 8BitDo: the same product identifies controllers with Xbox labels and with
+# Nintendo's, so none can be told. After the interfaces, to win over them.
+usb:v2DC8p*d*dc*dsc*dp*icFFisc*
+ HEARTH_BUTTON_LABELS=position
 
 # Sony.
 hid:b*g*v0000054Cp*
