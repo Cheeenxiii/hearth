@@ -382,7 +382,7 @@ The strongest access point of a network tells how it is joined. If it takes only
 
 | Result | What happens |
 |---|---|
-| Connected | The dialog and the network's page close; the network's row is focused and reads "Connected", and the Wi-Fi icon shows in the status area. No notice. The network becomes a known one, joined by itself from then on |
+| Connected | The dialog and the network's page close; the network's row is focused and reads "Connected", and the Wi-Fi icon shows on Home and in the HOME menu. No notice. The network becomes a known one, joined by itself from then on |
 | The name typed is found, and asks for a password | The text entry replaces the dialog, for its password. An open one is joined at once |
 | Wrong password | The text entry replaces the dialog, with the title "Wrong password for <name>" and the text typed |
 | Any other failure, or 60 s without a result | The dialog "Couldn't connect to <name>" replaces it: a body from the table below, buttons "Try again" (focused) and "Close" |

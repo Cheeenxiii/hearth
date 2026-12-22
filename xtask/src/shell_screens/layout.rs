@@ -243,15 +243,14 @@ impl Frame {
             .and_then(|pixel| pixel.try_into().ok())
     }
 
-    /// Whether the frame is `lit` shown at `level`, from 0 (black) to 1, but
-    /// for the clock, which may have moved on.
+    /// Whether the frame is `lit` shown at `level`, from 0 (black) to 1.
     pub fn is_at_level(&self, lit: &Self, level: f64) -> bool {
-        let pixels = self.pixels.chunks_exact(4).zip(lit.pixels.chunks_exact(4));
-        let differing = pixels.filter(|(shown, lit)| {
-            (shown.iter().zip(*lit).take(3))
-                .any(|(&shown, &lit)| (f64::from(shown) - f64::from(lit) * level).abs() > 2.0)
-        });
-        self.pixels.len() == lit.pixels.len() && differing.count() * 400 < self.pixels.len()
+        let mut pixels = self.pixels.chunks_exact(4).zip(lit.pixels.chunks_exact(4));
+        self.pixels.len() == lit.pixels.len()
+            && pixels.all(|(shown, lit)| {
+                (shown.iter().zip(lit).take(3))
+                    .all(|(&shown, &lit)| (f64::from(shown) - f64::from(lit) * level).abs() <= 2.0)
+            })
     }
 
     /// Whether the pixel at `(x, y)` is `colour`; `None` outside the frame.

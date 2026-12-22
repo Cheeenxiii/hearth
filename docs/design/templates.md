@@ -33,8 +33,8 @@ One full-screen moment sits outside the frame because nothing else is on screen:
 
 | Layer | Placement | Takes focus |
 |---|---|---|
-| Notice | Top right of the primary output, `marginTop` from the top and right edge at W − `marginX`, over the status bar's right group, which hides under it; while the HOME menu is open, left of the panel, right edge at W − `overlayPanelWidth` − `space4`; stacks downward `space2` apart, at most three, sharing the width of the widest. Replaced by the level indicator while it shows | No |
-| Level indicator | Top right of the primary output, `marginTop`: volume and brightness, hidden while the HOME menu is open. It sits over the status bar's right group, which hides under it, and replaces the notices while it shows | No |
+| Notice | Top right of the primary output, `marginTop` from the top and right edge at W − `marginX`, over the right group of Home's status bar, which hides under it; while the HOME menu is open, left of the panel, right edge at W − `overlayPanelWidth` − `space4`; stacks downward `space2` apart, at most three, sharing the width of the widest. Replaced by the level indicator while it shows | No |
+| Level indicator | Top right of the primary output, `marginTop`: volume and brightness, hidden while the HOME menu is open. It sits over the right group of Home's status bar, which hides under it, and replaces the notices while it shows | No |
 | No-controller state | Drawn by the shell in its overlay-role toplevel on the primary output, above panels and dialogs and below notices. A game in the foreground is paused under it. The compositor dims every output under it with `scrim` ([technical need](technical-needs.md#overlay-dim-level)). It is not a T4 screen: it uses T4's text column geometry ([feedback.md](feedback.md#no-controller)) | Yes |
 | Scrim | Under dialogs, and under game options and sort and filter | — |
 
