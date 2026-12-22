@@ -46,10 +46,10 @@ use crate::settings::{LayoutChoice, UiScale};
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
     self, ButtonsRow, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
-    DialogButton, Display, DisplayEvent, DisplayName, Effect, GameButtons, GameOption, GamePage,
-    HomeView, Identity, ImportStep, Input, KeyboardEvent, Light, LightChange, MenuEntry, MenuOver,
-    Milestone, Mode, Notice, NoticeKind, Outcome, Page, Place, PowerRequest, Prompt, Screen,
-    Section, SettingsRow, Shell, Subject, SystemButton,
+    DialogButton, Display, DisplayEvent, DisplayName, Edited, Effect, GameButtons, GameOption,
+    GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Light, LightChange, MenuEntry,
+    MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome, Place, PowerRequest, Prompt, Screen,
+    Section, SettingsRow, SettingsScreen, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -173,7 +173,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 75] = [
+        let changes: [(bool, Notify); 76] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -412,6 +412,10 @@ impl ShellController {
             (
                 before.settings_focus != after.settings_focus,
                 Self::settings_focus_changed,
+            ),
+            (
+                before.settings_page_focus != after.settings_page_focus,
+                Self::settings_page_focus_changed,
             ),
             (
                 before.interface_size != after.interface_size,
@@ -874,6 +878,10 @@ impl ShellController {
         self.view.screen
     }
 
+    pub(crate) fn language_index(&self) -> i32 {
+        language_index(self.view.language)
+    }
+
     pub(crate) fn language(&self) -> Language {
         self.view.language
     }
@@ -1313,6 +1321,10 @@ impl ShellController {
         self.view.settings_focus
     }
 
+    pub(crate) fn settings_page_focus(&self) -> i32 {
+        self.view.settings_page_focus
+    }
+
     pub(crate) fn interface_size(&self) -> ffi::InterfaceSize {
         self.view.interface_size
     }
@@ -1468,6 +1480,7 @@ struct View {
     settings_section: ffi::SettingsSection,
     settings_rows: Vec<ffi::SettingsRow>,
     settings_focus: i32,
+    settings_page_focus: i32,
     interface_size: ffi::InterfaceSize,
     ui_scale: f64,
     screen_off_minutes: i32,
@@ -1841,6 +1854,7 @@ impl View {
                     .settings_row()
                     .and_then(|focused| settings_rows.iter().position(|&row| row == focused)),
             ),
+            settings_page_focus: settings_page_focus(settings),
             interface_size: interface_size(preferences.ui_scale),
             ui_scale: preferences.ui_scale.factor(),
             screen_off_minutes: minutes(preferences.screen_off.minutes()),
@@ -2012,14 +2026,31 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
     match place {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
-        Place::Page(Page::About) => ffi::SettingsPlace::AtAbout,
+        Place::Language(_) => ffi::SettingsPlace::AtLanguage,
+        Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
+        Place::About => ffi::SettingsPlace::AtAbout,
     }
+}
+
+fn settings_page_focus(settings: &SettingsScreen) -> i32 {
+    match settings.place() {
+        Place::Language(language) => language_index(language),
+        Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
+        Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
+        Place::Sections | Place::Rows | Place::About => -1,
+    }
+}
+
+/// Its place in the list of the languages.
+pub fn language_index(language: Language) -> i32 {
+    optional_index(Language::all().position(|other| other == language))
 }
 
 fn settings_section(section: Section) -> ffi::SettingsSection {
     match section {
         Section::Display => ffi::SettingsSection::DisplaySection,
         Section::Controllers => ffi::SettingsSection::ControllersSection,
+        Section::Region => ffi::SettingsSection::RegionSection,
         Section::System => ffi::SettingsSection::SystemSection,
     }
 }
@@ -2035,6 +2066,10 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
+        SettingsRow::Language => ffi::SettingsRow::LanguageRow,
+        SettingsRow::TimeZone => ffi::SettingsRow::ZoneRow,
+        SettingsRow::DateAndTime => ffi::SettingsRow::DateAndTimeRow,
+        SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
     }

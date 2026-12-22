@@ -102,6 +102,8 @@ pub mod ffi {
     enum SettingsPlace {
         AtSections,
         AtRows,
+        AtLanguage,
+        AtDateAndTime,
         AtAbout,
     }
 
@@ -110,6 +112,7 @@ pub mod ffi {
     enum SettingsSection {
         DisplaySection,
         ControllersSection,
+        RegionSection,
         SystemSection,
     }
 
@@ -125,6 +128,10 @@ pub mod ffi {
         DisplayModeRow,
         ButtonsInGamesRow,
         VibrationRow,
+        LanguageRow,
+        ZoneRow,
+        DateAndTimeRow,
+        HourCycleRow,
         ReducedMotionRow,
         AboutRow,
     }
@@ -407,7 +414,7 @@ pub mod ffi {
         GamesStep,
     }
 
-    /// The rows of the date and time step, and its button.
+    /// The rows of the clock, and the button of its step of the first boot.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum ClockRow {
@@ -553,6 +560,7 @@ pub mod ffi {
         #[qproperty(i32, first_boot_steps, READ = first_boot_steps, CONSTANT)]
         #[qproperty(QList_i32, interface_sizes, READ = interface_sizes, CONSTANT)]
         #[qproperty(QStringList, languages, READ = languages, CONSTANT)]
+        #[qproperty(i32, language_index, READ = language_index, NOTIFY = language_changed)]
         #[qproperty(QList_QVariant, controllers, READ = controllers, NOTIFY = controllers_changed)]
         #[qproperty(QString, time_zone, READ = time_zone, NOTIFY = time_zone_changed)]
         #[qproperty(bool, twelve_hour, READ = twelve_hour, NOTIFY = twelve_hour_changed)]
@@ -568,6 +576,7 @@ pub mod ffi {
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
         #[qproperty(i32, settings_focus, READ = settings_focus, NOTIFY = settings_focus_changed)]
+        #[qproperty(i32, settings_page_focus, READ = settings_page_focus, NOTIFY = settings_page_focus_changed)]
         #[qproperty(bool, import_open, READ = import_open, NOTIFY = import_changed)]
         #[qproperty(ImportStep, import_step, READ = import_step, NOTIFY = import_changed)]
         #[qproperty(QList_QVariant, import_drives, READ = import_drives, NOTIFY = import_changed)]
@@ -726,6 +735,8 @@ pub mod ffi {
         fn interface_sizes(self: &ShellController) -> QList_i32;
         /// The languages of the interface, each in itself.
         fn languages(self: &ShellController) -> QStringList;
+        /// The one of `languages` in use.
+        fn language_index(self: &ShellController) -> i32;
         /// The connected controllers in the order of their players, each `{ player:
         /// int, name: string, connection: ControllerConnection, responds: bool }`:
         /// `responds` once it was checked in the first boot.
@@ -789,6 +800,9 @@ pub mod ffi {
         /// The row of `settingsRows` that has the focus, or takes it when the
         /// focus enters the rows; -1 for none.
         fn settings_focus(self: &ShellController) -> i32;
+        /// The focused row of the page that shows, one of `languages` or a
+        /// `ClockRow`; -1 on a page without rows and off the pages.
+        fn settings_page_focus(self: &ShellController) -> i32;
         /// The "Interface size" setting.
         fn interface_size(self: &ShellController) -> InterfaceSize;
         /// Its factor, the `uiScale` of every window's `Metrics`.
@@ -951,6 +965,8 @@ pub mod ffi {
         fn settings_rows_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn settings_page_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn interface_size_changed(self: Pin<&mut ShellController>);
         #[qsignal]

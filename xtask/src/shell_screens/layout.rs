@@ -22,7 +22,7 @@ const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
 /// focused row inside its frame.
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
-/// `focusFill`, a focused system button.
+/// `focusFill`: a focused system button, the part of a date being edited.
 pub const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
 
 // Sizes in design units, from design-system.md, "Sizes", except where noted.
@@ -116,8 +116,11 @@ const CONTENT_TOP: f64 = 132.0;
 const DESCRIPTION_BOTTOM: f64 = 100.0;
 /// The line of body type, that of a description.
 const BODY_LINE: f64 = 42.0;
-/// The sections of Settings: Display, Controllers and System.
-pub const SETTINGS_SECTIONS: usize = 3;
+/// The sections of Settings: Display, Controllers, Language and region and
+/// System.
+pub const SETTINGS_SECTIONS: usize = 4;
+/// The place of Language and region among them.
+pub const REGION_SECTION: usize = 2;
 /// The rows of Display on a console without a second display: Interface
 /// size, Screen off after, Picture, Around the picture and Fill the screen.
 pub const DISPLAY_ROWS: usize = 5;
@@ -689,6 +692,26 @@ impl Home {
         frame.draws_in(label, name, right, name + self.px(HEADING_LINE))
             && frame.draws_in(label, row, right, row + self.px(ROW_HEIGHT))
             && !frame.draws_in(left, name, label - INSET, row + self.px(ROW_HEIGHT))
+    }
+
+    /// Whether a page of Settings with a list under its name shows, its `row`th
+    /// row focused.
+    pub fn shows_settings_list(&self, frame: &Frame, row: usize) -> bool {
+        let (_, left) = self.settings_lefts();
+        let top = self.px(CONTENT_TOP + HEADING_LINE + SPACE4 + row as f64 * ROW_HEIGHT);
+        self.shows_settings(frame) && self.framed(frame, left, top) == Some(true)
+    }
+
+    /// Whether the first row of such a page is being edited: the part that
+    /// changes is filled, higher than its text.
+    pub fn edits_settings_list(&self, frame: &Frame) -> bool {
+        let (_, left) = self.settings_lefts();
+        let middle = CONTENT_TOP + HEADING_LINE + SPACE4 + ROW_HEIGHT / 2.0;
+        let over_the_text = self.px(middle - BODY_LINE / 2.0);
+        let right = self.width - self.px(MARGIN_X);
+        self.shows_settings_list(frame, 0)
+            && (left as usize + INSET as usize..(right - INSET) as usize)
+                .any(|x| frame.is(x as f64, over_the_text, FOCUS_FILL) == Some(true))
     }
 
     /// The controllers stand at the bottom left: the controller icon, then
