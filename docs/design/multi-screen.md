@@ -43,7 +43,7 @@ A companion view of the focused game: art (`companionArt`), "Paused" if suspende
 
 ## Secondary output during a one-screen game
 
-The compositor dims the secondary home. The shell shows one block, its left edge at `marginX`, in `textTertiary` on flat `bgBase`: the time (`companionClockSize`), then a heading line "Now playing: <title>", then "HOME opens the menu" in label type, in text because the glyph set has a HOME button for single brands only. To limit burn-in on OLED panels the block moves to a new position within `burnInShift` every minute. Blanking the output after a period without input needs an idle signal that only the compositor can give, since the shell receives no input during play ([open question 5](README.md#open-questions)).
+The compositor dims the secondary home. The shell shows one block, its left edge at `marginX`, in `textTertiary` on flat `bgBase`: the time (`companionClockSize`), then a heading line "Now playing: <title>", then "Hold HOME for the menu" in label type, in text because the glyph set has a HOME button for single brands only. To limit burn-in on OLED panels the block moves to a new position within `burnInShift` every minute. Blanking the output after a period without input needs an idle signal that only the compositor can give, since the shell receives no input during play ([open question 5](README.md#open-questions)).
 
 ## Two-screen game on two outputs
 

@@ -23,7 +23,7 @@ Dark only, and neutral: a console is used in dim rooms and next to game art, so 
 | `bgElevated` | `#222428` | Dialogs, notices, system buttons at rest, selected navigation row, focused row |
 | `bgOverlay` | `#18191c`, opaque | The HOME menu and other panels |
 | `scrim` | `#000000` at 60 % | Drawn by the shell behind dialogs and behind the panels it opens itself (game options, sort and filter); under the HOME menu the compositor dims with `scrimLight` instead, and under the no-controller state it dims with `scrim` ([technical need](technical-needs.md#overlay-dim-level)). The scrim and the surface colours alone separate a layer from what is under it: nothing in Hearth casts a shadow |
-| `scrimLight` | `#000000` at 30 % | The lighter dim the compositor draws over every output under the HOME menu, so that the paused game stays recognisable |
+| `scrimLight` | `#000000` at 30 % | The lighter dim the compositor draws over every output under the HOME menu, so that the game under it, which goes on, stays readable |
 | `stroke`, `strokeStrong` | white at 8 %, 16 % | Outlines, the T3 divider, slider tracks |
 | `textPrimary` | `#f2f3f5` | Text |
 | `textSecondary` | `#c3c6cc` | Values, secondary text |
@@ -107,7 +107,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 |---|---|---|
 | `space1` to `space7` | 4, 8, 16, 24, 32, 48, 64 | Spacing steps |
 | `marginX`, `marginTop`, `marginBottom` | 64, 40, 36 | Screen margins |
-| `radiusSmall`, `radiusMedium`, `radiusLarge`, `radiusDialog` | 8, 16, 22, 28 | Badges; rows and notices; tiles; dialogs and the system row's group |
+| `radiusSmall`, `radiusMedium`, `radiusLarge`, `radiusDialog` | 8, 16, 22, 28 | Badges; rows and notices; tiles; dialogs. A shape that wraps others follows their corners: its radius is theirs plus the padding, so round buttons sit in a pill |
 | `focusGap`, `focusRingWidth`, `focusFrameWidth` | 4, 5, 4 | Focus ring; frame inside the edge of a focused row |
 | `homeTile`, `homeTileGap` | 360, 28 | Home recent row; a focused tile keeps its size |
 | `homeRowGap`, `systemRowBottom` | 74, 146 | Home vertical rhythm, from the bottom: the recent row ends `homeRowGap` above the top of the system buttons, whose bottom is `systemRowBottom` from the bottom of the screen |
@@ -203,8 +203,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Network that asks for a password | `lock-simple` |
 | Display mode: External, This screen, Both | `monitor`, `device-tablet`, `devices` |
 | Settings; Settings > System | `gear-six` |
-| HOME menu: Resume; game options: Play | `play` |
-| HOME menu: Home | `house` |
+| Game options: Play, Resume | `play` |
 | HOME menu: Screen | `monitor` |
 | HOME menu: Layout | `columns` |
 | HOME menu: bottom row, left | the icon of the current display mode |
@@ -317,7 +316,7 @@ Every interface sound is a file of Kenney's [Interface Sounds](assets.md) pack, 
 | error | `error_008.wav` | 139 ms | −18 dB | A notice of failure appears |
 | boot | `confirmation_002.wav` | 562 ms | −14 dB | First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
 
-Interface sounds follow the system volume and can be turned off in Settings > Sound. No interface sound plays while a game is in the foreground; the HOME menu's sounds play over the paused game.
+Interface sounds follow the system volume and can be turned off in Settings > Sound. No interface sound plays while a game is in the foreground; the HOME menu's sounds play over the game's own.
 
 ## Accessibility
 

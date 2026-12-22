@@ -119,9 +119,9 @@ pub fn capture_all(
     presses(&["ui_down"; ROWS_TO_NEXT])?;
     capture("3-clock-larger")?;
     presses(&["ui_accept", "ui_accept"])?;
-    presses(&["ui_guide"])?;
+    presses(&["ui_quick"])?;
     capture("5-menu")?;
-    presses(&["ui_guide"])?;
+    presses(&["ui_quick"])?;
     udisks.plug(&FakeDrive {
         name: DRIVE,
         bus: "usb",

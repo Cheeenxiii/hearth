@@ -53,6 +53,8 @@ pub enum Command {
     Kill,
     /// The game came to the front: its session counts as play.
     Shown,
+    /// Reports how long the open game has been played.
+    ReadSession,
     /// Releases the inhibitor of sleep and shutdown: the system may go on.
     ReleaseInhibitor,
     /// Takes the inhibitor again.
@@ -123,8 +125,8 @@ impl Session {
         }
     }
 
-    /// What the session lasts if the game pauses now.
-    fn at_pause(&self) -> Input {
+    /// What the session lasts by now.
+    fn length(&self) -> Input {
         let running = self
             .running_since
             .map_or(Duration::ZERO, |since| since.elapsed());
@@ -363,6 +365,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 }
                 false
             }
+            Command::ReadSession => {
+                self.report_session();
+                false
+            }
             Command::Pause => self.pause().await,
             Command::Resume => self.resume().await,
             Command::ReleaseInhibitor => {
@@ -536,15 +542,19 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
+    fn report_session(&self) {
+        if let Some(session) = &self.session {
+            (self.report)(session.length());
+        }
+    }
+
     /// Pauses the current game; returns whether it ended instead, as a game
     /// that cannot write its save does. That end is reported like any other.
     async fn pause(&mut self) -> bool {
         let Some(game) = &self.current else {
             return false;
         };
-        if let Some(session) = &self.session {
-            (self.report)(session.at_pause());
-        }
+        self.report_session();
         match game.pause().await {
             Ok(save) => {
                 log_paused_save(game, save);

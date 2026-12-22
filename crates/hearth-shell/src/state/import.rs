@@ -594,7 +594,6 @@ impl Shell {
 
     pub(super) fn act_import(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         match action {
-            Act::Home => self.open_menu(),
             Act::Back => {
                 if !std::mem::take(&mut self.import.help) {
                     self.leave_import();
