@@ -15,6 +15,7 @@ RowFrame {
     property bool checked: false
     property color checkColor: tint
 
+    // What the label and the value share, beside the check.
     readonly property real room: width - contentX - metrics.rowPadding - (checked ? metrics.chevronSize + trailing.spacing : 0)
     readonly property bool stacked: value !== "" && detail === "" && label.implicitWidth + metrics.space3 + valueSize.advanceWidth > room
 
@@ -36,11 +37,9 @@ RowFrame {
     }
 
     Column {
-        anchors.left: parent.left
-        anchors.leftMargin: root.contentX
-        anchors.right: trailing.left
-        anchors.rightMargin: root.metrics.space3
+        x: root.contentX
         anchors.verticalCenter: parent.verticalCenter
+        width: root.room - (root.value !== "" && !root.stacked ? root.metrics.space3 + valueSize.advanceWidth : 0)
 
         UiText {
             id: label
