@@ -16,7 +16,9 @@ mod systemd;
 mod unit;
 
 pub use control::SaveError;
-pub use games::{Error, Game, GameEvent, GameState, Games, Launch, PausedSave, Recovered, Result};
+pub use games::{
+    Error, Game, GameEvent, GameSettings, GameState, Games, Launch, PausedSave, Recovered, Result,
+};
 pub use id::{GameId, InvalidGameId};
 pub use manifest::{
     ENGINES_DIR, Engine, Engines, ManifestError, Picture, PictureSettings, RefusedManifest,

@@ -98,7 +98,7 @@ Item {
             }
             NumberAnimation {
                 property: "y"
-                from: -metrics.space3
+                from: root.shell.reducedMotion ? 0 : -metrics.space3
                 duration: Tokens.durationBase
                 easing.type: Tokens.easingEnter
             }
@@ -122,7 +122,7 @@ Item {
         displaced: Transition {
             NumberAnimation {
                 property: "y"
-                duration: Tokens.durationBase
+                duration: root.shell.reducedMotion ? 0 : Tokens.durationBase
                 easing.type: Tokens.easingMove
             }
         }

@@ -5,48 +5,64 @@ use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use hearth_games::PictureSettings;
+use hearth_games::{Picture, PictureSettings, Surround};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use tracing::warn;
 
 use crate::state::{Key, Memory, Mode};
 
-/// Settings every game starts with, and the interface's.
-///
-/// The defaults are the ones `docs/design/content.md` and
-/// `docs/design/design-system.md` specify for a new console.
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// Everything the console keeps for the player beside games and saves.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Settings {
-    pub picture: PictureSettings,
-    /// Whether games may make controllers vibrate.
-    pub vibration: bool,
-    /// The "Interface size" setting.
-    pub ui_scale: UiScale,
+    pub preferences: Preferences,
     /// Which screens are on beside each external display.
     pub displays: Memory,
 }
 
-impl Default for Settings {
+/// The settings of the Settings screen, whatever is connected.
+///
+/// The defaults are the ones `docs/design/content.md` and
+/// `docs/design/design-system.md` specify for a new console.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Preferences {
+    pub ui_scale: UiScale,
+    pub screen_off: ScreenOff,
+    pub sleep_after: SleepAfter,
+    pub picture: PictureSettings,
+    /// Whether games may make controllers vibrate.
+    pub vibration: bool,
+    /// Whether the interface fades where it would move.
+    pub reduced_motion: bool,
+}
+
+impl Default for Preferences {
     fn default() -> Self {
         Self {
+            ui_scale: UiScale::Standard,
+            screen_off: ScreenOff::FiveMinutes,
+            sleep_after: SleepAfter::ThirtyMinutes,
             picture: PictureSettings::default(),
             vibration: true,
-            ui_scale: UiScale::Standard,
-            displays: Memory::new(),
+            reduced_motion: false,
         }
     }
 }
 
-/// The settings file: what the interface lets the player change so far. The
-/// other settings keep their defaults, and are not written. What a newer
-/// version wrote is ignored, and gone at the next change.
-#[derive(Serialize, Deserialize, Default)]
-#[serde(default)]
+/// The settings file, as it is written.
+#[derive(Serialize)]
+#[serde(rename_all = "kebab-case")]
 struct Stored {
-    /// Each read on its own, so that one this version cannot read does not
-    /// take the others with it.
-    displays: Vec<toml::Value>,
+    interface_size: UiScale,
+    screen_off_after: ScreenOff,
+    sleep_after: SleepAfter,
+    picture: Picture,
+    around_the_picture: Surround,
+    fill_the_screen: bool,
+    vibration: bool,
+    reduced_motion: bool,
+    displays: Vec<StoredDisplay>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -56,52 +72,106 @@ struct StoredDisplay {
     key: Key,
 }
 
-impl Settings {
-    /// The settings kept in `file`. The defaults replace a file that cannot
-    /// be read: the console must start.
-    pub fn load(file: &Path) -> Self {
-        let stored = match fs::read_to_string(file) {
-            Ok(text) => toml::from_str(&text).unwrap_or_else(|error| {
+/// The settings file, as it is read: each setting on its own, so that one
+/// this version cannot read does not take the others with it. What a newer
+/// version wrote is ignored, and gone at the next change.
+struct Reader<'a> {
+    file: &'a Path,
+    table: toml::Table,
+}
+
+impl<'a> Reader<'a> {
+    /// A file that cannot be read is empty: the console must start.
+    fn open(file: &'a Path) -> Self {
+        let table = match fs::read_to_string(file) {
+            Ok(text) => text.parse().unwrap_or_else(|error| {
                 warn!(file = %file.display(), %error, "the settings are damaged: using the defaults");
-                Stored::default()
+                toml::Table::new()
             }),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Stored::default(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => toml::Table::new(),
             Err(error) => {
                 warn!(file = %file.display(), %error, "cannot read the settings: using the defaults");
-                Stored::default()
+                toml::Table::new()
             }
         };
+        Self { file, table }
+    }
+
+    fn take<T: DeserializeOwned>(&mut self, setting: &str, default: T) -> T {
+        self.table
+            .remove(setting)
+            .and_then(|value| self.read(setting, value))
+            .unwrap_or(default)
+    }
+
+    fn read<T: DeserializeOwned>(&self, setting: &str, value: toml::Value) -> Option<T> {
+        value
+            .try_into()
+            .inspect_err(|error| {
+                warn!(file = %self.file.display(), setting, %error, "a setting is ignored");
+            })
+            .ok()
+    }
+}
+
+impl Settings {
+    /// The settings kept in `file`, the defaults standing for those it does
+    /// not hold.
+    pub fn load(file: &Path) -> Self {
+        let mut reader = Reader::open(file);
+        let default = Preferences::default();
+        let preferences = Preferences {
+            ui_scale: reader.take("interface-size", default.ui_scale),
+            screen_off: reader.take("screen-off-after", default.screen_off),
+            sleep_after: reader.take("sleep-after", default.sleep_after),
+            picture: PictureSettings {
+                picture: reader.take("picture", default.picture.picture),
+                surround: reader.take("around-the-picture", default.picture.surround),
+                fill_screen: reader.take("fill-the-screen", default.picture.fill_screen),
+            },
+            vibration: reader.take("vibration", default.vibration),
+            reduced_motion: reader.take("reduced-motion", default.reduced_motion),
+        };
+        let displays = reader
+            .take::<Vec<toml::Value>>("displays", Vec::new())
+            .into_iter()
+            .filter_map(|display| reader.read::<StoredDisplay>("displays", display))
+            .map(|display| (display.key, display.mode))
+            .collect();
         Self {
-            displays: stored
-                .displays
-                .into_iter()
-                .filter_map(|display| match display.try_into::<StoredDisplay>() {
-                    Ok(display) => Some((display.key, display.mode)),
-                    Err(error) => {
-                        warn!(file = %file.display(), %error, "a remembered display is ignored");
-                        None
-                    }
-                })
-                .collect(),
-            ..Self::default()
+            preferences,
+            displays,
         }
     }
 
     /// Replaces `file` in one step, so that a power cut leaves the settings
     /// from before or after.
     pub fn store(&self, file: &Path) -> io::Result<()> {
+        let Preferences {
+            ui_scale,
+            screen_off,
+            sleep_after,
+            picture,
+            vibration,
+            reduced_motion,
+        } = self.preferences;
         let stored = Stored {
+            interface_size: ui_scale,
+            screen_off_after: screen_off,
+            sleep_after,
+            picture: picture.picture,
+            around_the_picture: picture.surround,
+            fill_the_screen: picture.fill_screen,
+            vibration,
+            reduced_motion,
             displays: self
                 .displays
                 .iter()
-                .map(|(key, mode)| {
-                    toml::Value::try_from(StoredDisplay {
-                        mode: *mode,
-                        key: key.clone(),
-                    })
+                .map(|(key, mode)| StoredDisplay {
+                    mode: *mode,
+                    key: key.clone(),
                 })
-                .collect::<Result<_, _>>()
-                .map_err(io::Error::other)?,
+                .collect(),
         };
         let text = toml::to_string(&stored).map_err(io::Error::other)?;
         let dir = file.parent().ok_or(io::ErrorKind::InvalidInput)?;
@@ -115,7 +185,8 @@ impl Settings {
 
 /// The steps of "Interface size", each a factor on every size of the
 /// interface (`docs/design/design-system.md`, "Sizes").
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum UiScale {
     Standard,
     Large,
@@ -128,6 +199,70 @@ impl UiScale {
             Self::Standard => 1.0,
             Self::Large => 1.15,
             Self::Larger => 1.3,
+        }
+    }
+}
+
+/// The values of "Screen off after".
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScreenOff {
+    OneMinute,
+    TwoMinutes,
+    FiveMinutes,
+    TenMinutes,
+    ThirtyMinutes,
+    Never,
+}
+
+impl ScreenOff {
+    pub const ALL: [Self; 6] = [
+        Self::OneMinute,
+        Self::TwoMinutes,
+        Self::FiveMinutes,
+        Self::TenMinutes,
+        Self::ThirtyMinutes,
+        Self::Never,
+    ];
+
+    /// In minutes; none for never.
+    pub fn minutes(self) -> Option<u8> {
+        match self {
+            Self::OneMinute => Some(1),
+            Self::TwoMinutes => Some(2),
+            Self::FiveMinutes => Some(5),
+            Self::TenMinutes => Some(10),
+            Self::ThirtyMinutes => Some(30),
+            Self::Never => None,
+        }
+    }
+}
+
+/// The values of "Sleep after".
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SleepAfter {
+    TenMinutes,
+    ThirtyMinutes,
+    OneHour,
+    Never,
+}
+
+impl SleepAfter {
+    pub const ALL: [Self; 4] = [
+        Self::TenMinutes,
+        Self::ThirtyMinutes,
+        Self::OneHour,
+        Self::Never,
+    ];
+
+    /// In minutes; none for never.
+    pub fn minutes(self) -> Option<u8> {
+        match self {
+            Self::TenMinutes => Some(10),
+            Self::ThirtyMinutes => Some(30),
+            Self::OneHour => Some(60),
+            Self::Never => None,
         }
     }
 }
@@ -146,6 +281,18 @@ mod tests {
         let mut settings = Settings::load(&file);
         assert_eq!(settings, Settings::default(), "a new console");
 
+        settings.preferences = Preferences {
+            ui_scale: UiScale::Larger,
+            screen_off: ScreenOff::Never,
+            sleep_after: SleepAfter::OneHour,
+            picture: PictureSettings {
+                picture: Picture::Original,
+                surround: Surround::Blurred,
+                fill_screen: true,
+            },
+            vibration: false,
+            reduced_motion: true,
+        };
         settings.displays = vec![
             (
                 Key::Identity(Identity {
@@ -175,6 +322,14 @@ mod tests {
             &file,
             r#"
 later = "a setting of a newer version"
+interface-size = "large"
+screen-off-after = "two-minutes"
+sleep-after = "never"
+picture = "a picture of a newer version"
+around-the-picture = "blurred"
+fill-the-screen = true
+vibration = false
+reduced-motion = true
 
 [[displays]]
 mode = "external"
@@ -189,8 +344,24 @@ mode = "both"
 identity = { make = "Samsung", model = "S90", serial = "7" }
 "#,
         )?;
+        let settings = Settings::load(&file);
         assert_eq!(
-            Settings::load(&file).displays,
+            settings.preferences,
+            Preferences {
+                ui_scale: UiScale::Large,
+                screen_off: ScreenOff::TwoMinutes,
+                sleep_after: SleepAfter::Never,
+                picture: PictureSettings {
+                    picture: Picture::Sharp,
+                    surround: Surround::Blurred,
+                    fill_screen: true,
+                },
+                vibration: false,
+                reduced_motion: true,
+            }
+        );
+        assert_eq!(
+            settings.displays,
             [
                 (Key::Connector("DP-2".into()), Mode::External),
                 (
@@ -210,8 +381,10 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
     fn damaged_settings_give_way_to_the_defaults() -> TestResult {
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("settings.toml");
-        fs::write(&file, "displays = 3")?;
-        assert_eq!(Settings::load(&file), Settings::default());
+        for damaged in ["displays = 3", "interface-size ="] {
+            fs::write(&file, damaged)?;
+            assert_eq!(Settings::load(&file), Settings::default(), "{damaged}");
+        }
         Ok(())
     }
 }

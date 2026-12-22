@@ -14,7 +14,7 @@ After the shell's client disconnects, the compositor keeps showing, on each outp
 
 ### Output power and dimming
 
-A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims an output without a backlight it controls to `idleDimLevel`; for internal panels it lowers the backlight itself ([lifecycle.md](lifecycle.md#idle), [Backlight](#backlight)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
+A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims every output to `idleDimLevel` ([lifecycle.md](lifecycle.md#idle)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
 
 ### Overlay dim level
 
@@ -34,7 +34,7 @@ A request through which the shell sets the order of the players after the player
 
 ### Controller family
 
-The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); the udev lookup is unverified until level 3).
+The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)). The controller scenario checks it with a wired Xbox 360 controller; the other controllers are unverified. To check among them: a controller that InputPlumber reads through hidraw, whose udev record InputPlumber removes and adds again while it takes the controller, so that a lookup in between would find no labels.
 
 ### Raw input of one controller
 
@@ -68,7 +68,7 @@ Delivery of the device's quick button, which opens the HOME menu like HOME, and 
 
 ### Picture settings
 
-The game host draws the picture, its rendering, the fill of the bars and "Fill the screen" ([experience.md](experience.md#the-game-picture), [content.md](content.md#display)). State: decided by [ADR 0016](../adr/0016-game-host-draws-around-the-picture.md) and implemented in `hearth-emu` and `hearth-games`: the `{picture}`, `{surround}` and `{fill_screen}` placeholders of the engine manifest ([engine-manifest.md](../../protocols/engine-manifest.md)), the `Picture`, `Surround` and `FillScreen` properties of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml), and the blur pass with its design-system values, tested at level 2 (cost on a low-end GPU unverified). The value `original` is decided by [ADR 0024](../adr/0024-original-screen.md) and implemented for `nes`, `snes`, `md` and `gba` at the levels Reference, Fast and Lightest of its ladder (Full and HD are not ported yet); its thresholds and its look on real GPUs and panels are unverified until level 3 and a device. To implement: the shell's settings, which pass the values to `Launch`, and its resume sequence (thaw, write changed properties, `Resume()`, show).
+The game host draws the picture, its rendering, the fill of the bars and "Fill the screen" ([experience.md](experience.md#the-game-picture), [content.md](content.md#display)). State: decided by [ADR 0016](../adr/0016-game-host-draws-around-the-picture.md) and implemented in `hearth-emu` and `hearth-games`: the `{picture}`, `{surround}` and `{fill_screen}` placeholders of the engine manifest ([engine-manifest.md](../../protocols/engine-manifest.md)), the `Picture`, `Surround` and `FillScreen` properties of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml), and the blur pass with its design-system values, tested at level 2 (cost on a low-end GPU unverified). The value `original` is decided by [ADR 0024](../adr/0024-original-screen.md) and implemented for `nes`, `snes`, `md` and `gba` at the levels Reference, Fast and Lightest of its ladder (Full and HD are not ported yet); its thresholds and its look on real GPUs and panels are unverified until level 3 and a device. The shell's settings pass the values to `Launch`, and a change reaches an open game at once, still paused (thaw, write the properties, freeze).
 
 ### Atomic saves
 
@@ -80,7 +80,7 @@ The game host reports that a save could not be written, and why (no space or ano
 
 ### Rumble
 
-Vibration of the controller from the game, forwarded by the game host and InputPlumber ([content.md](content.md#controllers)). State: implemented in `hearth-emu` and `hearth-games`: libretro's rumble interface becomes one `FF_RUMBLE` effect on the player's virtual gamepad ([engine-input.md](../../protocols/engine-input.md)), silent while paused, when the setting is off and when the gamepad leaves; the `{vibration}` placeholder and the `Vibration` property of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml) carry the setting; the policy is tested without a device at level 1. Unverified until level 3: InputPlumber forwarding the effect from its virtual gamepad to the physical controller. To implement: the shell's setting, which passes the value to `Launch`.
+Vibration of the controller from the game, forwarded by the game host and InputPlumber ([content.md](content.md#controllers)). State: implemented in `hearth-emu` and `hearth-games`: libretro's rumble interface becomes one `FF_RUMBLE` effect on the player's virtual gamepad ([engine-input.md](../../protocols/engine-input.md)), silent while paused, when the setting is off and when the gamepad leaves; the `{vibration}` placeholder and the `Vibration` property of [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml) carry the setting; the policy is tested without a device at level 1. Unverified until level 3: InputPlumber forwarding the effect from its virtual gamepad to the physical controller. The shell's setting passes the value to `Launch`, and reaches an open game as the [picture settings](#picture-settings) do.
 
 ## System image and services
 
@@ -106,7 +106,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### Backlight
 
-The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness), [lifecycle.md](lifecycle.md#idle)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, implemented in the shell. The shell takes the backlight of sysfs the kernel ranks first (firmware, then platform, then raw) for that of the built-in panel; the match on a machine with several backlights, and the curve on real panels, are unverified.
+The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, implemented in the shell. The shell takes the backlight of sysfs the kernel ranks first (firmware, then platform, then raw) for that of the built-in panel; the match on a machine with several backlights, and the curve on real panels, are unverified.
 
 ### Audio levels and output kinds
 
@@ -134,7 +134,7 @@ BlueZ runs on the system bus; the shell registers one agent and drives discovery
 
 ### Update source
 
-systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: the transfer definitions, which read `/run/hearth/update`, a link that the player's session makes to the drive udisks2 mounted; level 3 proves an update from a USB drive that the player's session starts. `hearth-update-prepare.service` frees the slot of an interrupted or failed update; level 3 cuts the power at random instants of an update and proves that the console starts with the player's data and that a later attempt succeeds. An attempt after a rollback is not covered yet. To implement: the shell's side.
+systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: the transfer definitions, which read `/run/hearth/update`, a link that the player's session makes to the drive udisks2 mounted; level 3 proves an update from a USB drive that the player's session starts. `hearth-update-prepare.service` frees the slot of an interrupted or failed update; level 3 cuts the power at random instants of an update and proves that the console starts with the player's data and that a later attempt succeeds. `hearth-update-discard.service` removes at start an update whose kernel image a power cut left unusable; level 3 empties the kernel image of a first update and proves that a second one succeeds. An attempt after a rollback is not covered yet. To implement: the shell's side.
 
 ### Update authenticity
 

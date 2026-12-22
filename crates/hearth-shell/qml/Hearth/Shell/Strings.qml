@@ -32,6 +32,39 @@ QtObject {
         }
     }
 
+    function interfaceSize(size) {
+        switch (size) {
+        case Shell.LargeSize:
+            return qsTr("Large");
+        case Shell.LargerSize:
+            return qsTr("Larger");
+        default:
+            return qsTr("Standard");
+        }
+    }
+
+    // Of a delay before the console acts by itself; 0 is never.
+    function delay(minutes) {
+        if (minutes === 0)
+            return qsTr("Never");
+        return minutes < 60 ? qsTr("%1 min").arg(minutes) : qsTr("%1 h").arg(minutes / 60);
+    }
+
+    function picture(picture) {
+        switch (picture) {
+        case Shell.SoftPicture:
+            return qsTr("Soft");
+        case Shell.OriginalPicture:
+            return qsTr("Original screen");
+        default:
+            return qsTr("Sharp");
+        }
+    }
+
+    function surround(surround) {
+        return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
+    }
+
     // `name` is the game's title or the display's name.
     function notice(kind, name) {
         switch (kind) {

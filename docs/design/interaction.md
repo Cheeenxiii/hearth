@@ -21,10 +21,19 @@ A press acts on press, except `guide`, which acts on release. Keyboard keys from
 
 ## Button glyphs
 
-Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. Until the shell knows the family ([open question 1](README.md#open-questions)), the generic set of Kenney Input Prompts is used. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
+Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. The family comes from `button_labels` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)):
+
+| Family | `accept` | `back` | Left and right |
+|---|---|---|---|
+| `xbox` | `xbox_button_a` | `xbox_button_b` | `xbox_dpad_horizontal_outline` |
+| `nintendo` | `xbox_button_b` | `xbox_button_a` | the same |
+| `playstation` | `playstation_button_cross` | `playstation_button_circle` | the same |
+| `position` (unknown) | `switch_buttons_down_outline` | `switch_buttons_right_outline` | the same |
+
+A and B are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
 
 ## Navigation repeat
 
-A held direction moves once on press, again after 400 ms, then every 80 ms; after 1 s held, every 40 ms. These values are constants of the Rust shell, which owns repeat detection. The repeat stops on release or when another direction is pressed, which starts its own sequence. The value of the Screen row does not repeat ([multi-screen.md](multi-screen.md#display-modes)). Jumps (L2, R2) repeat with the same curve; tabs (L1, R1) do not repeat, so a held shoulder moves one tab. Scrolling during repeat follows a spring (`Tokens.scrollSpring`, `Tokens.scrollDamping`) so retargeting keeps velocity; moves are never queued beyond the current target.
+A held direction moves once on press, again after 400 ms, then every 80 ms; after 1 s held, every 40 ms. These values are constants of the Rust shell, which owns repeat detection. The repeat stops on release or when another direction is pressed, which starts its own sequence. Left and right on a row whose value cycles do not repeat, so that a held direction does not run past the values; those of a slider do. Jumps (L2, R2) repeat with the same curve; tabs (L1, R1) do not repeat, so a held shoulder moves one tab. Scrolling during repeat follows a spring (`Tokens.scrollSpring`, `Tokens.scrollDamping`) so retargeting keeps velocity; moves are never queued beyond the current target.
 
 The long press of HOME does not exist: `guide` acts on release. The power key is described in [experience.md](experience.md#power-key).

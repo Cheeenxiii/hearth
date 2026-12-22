@@ -14,7 +14,7 @@ Rectangle {
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
     // A library row, or -1.
     readonly property int focusedGame: {
-        if (playing)
+        if (playing || shell.settingsOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
             return shell.libraryFocus < shell.rowCount() ? shell.libraryFocus : -1;
@@ -108,7 +108,7 @@ Rectangle {
             text: qsTr("Now playing: %1").arg(title)
         }
 
-        // Until the button glyphs are vendored, a button is named in text.
+        // In text: Kenney Input Prompts has a HOME glyph for single brands only.
         UiText {
             metrics: metrics
             textStyle: UiText.Label
