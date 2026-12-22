@@ -48,7 +48,7 @@ ON_KINDS = {"game", "tile", "slot", "button", "entry", "row"}
 NAMELESS = {"game", "slot"}
 ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
 ROW_FAMILIES = {"controller", "drive", "game", "save", "language", "region", "city", "component", "size", "output",
-                "device-with-display", "keyboard", "gamepad", "audio-device"}
+                "network", "device-with-display", "keyboard", "gamepad", "audio-device"}
 LABEL = re.compile(r"^[A-Z]")
 TARGET_KEYWORDS = {"pop", "flow-opener", "pop-layers"}
 FIRST_INCOMPLETE = "first-incomplete-step:"
@@ -56,7 +56,7 @@ FIXED = "fixed:"
 HINT_IN = {"header"}
 OVER = {"current", "home-menu-if-playing"}
 GAME_OPEN = {"game-open", "game-paused", "game-suspended", "other-game-suspended", "playing"}
-IMPLIES = {"drive-with-games": {"drive-mounted"}}
+IMPLIES = {"drive-with-games": {"drive-mounted"}, "wifi-on": {"wifi-adapter"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # The values that navigation.md lists in a table, by the line that introduces the table.

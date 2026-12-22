@@ -44,7 +44,7 @@ Language models converge on the most frequent choices in their training data, so
 22. Is there filler or encouragement with no information ("Pick up where you left off", "Let's get started")?
 23. Is there marketing vocabulary (elevate, unleash, seamless, supercharge), "not X, it's Y", or a vague button label ("Continue" where "Close game" is meant)?
 24. Is there a made-up number or state (a status that never changes, an estimate with no source)?
-25. Are the unhappy states designed: empty, loading, error, offline, full storage?
+25. Are the unhappy states designed: empty, loading, error, full storage? Having no network is not one: does anything outside Settings > Network tell the player about it ([feedback.md](feedback.md#network))? That is a defect.
 
 ## Hearth rules
 

@@ -15,8 +15,8 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 | [multi-screen.md](multi-screen.md) | Display modes, hotplug, secondary outputs, two-screen games, layouts, the compositor contract |
 | [inventory.md](inventory.md) | Every visible and audible moment, with its template and the document that specifies it |
 | [lifecycle.md](lifecycle.md) | Boot, first boot, sleep, idle, power menu, update, factory reset, installation, failure screens |
-| [feedback.md](feedback.md) | Notices, volume and brightness, battery, controllers, Bluetooth, displays, USB drives, storage |
-| [content.md](content.md) | Game options, sort and filter, game details, import, removal, Settings pages, About |
+| [feedback.md](feedback.md) | Notices, volume and brightness, battery, controllers, Bluetooth, network, displays, USB drives, storage |
+| [content.md](content.md) | Game options, sort and filter, game details, import, removal, Settings pages, networks, About |
 | [technical-needs.md](technical-needs.md) | What the shell needs from the compositor, the game host, the system image and services, and the library, with the current state of each |
 | [review-checklist.md](review-checklist.md) | The review list every design change is checked against |
 
@@ -38,3 +38,4 @@ Each needs a decision outside the shell before the feature it blocks:
 10. **On-screen keyboard** (M5). Decided in [ADR 0035](../adr/0035-on-screen-keyboard.md) and designed in [keyboard.md](keyboard.md): the shell draws it, for touch and controller. No journey asks for text before it is built ([principle 7](experience.md#principles)). Still open: text in Windows programs that draw their own fields and read keys.
 11. **Games through Proton and a change of output.** Whether a game that does not handle a resize shows a wrong picture, stays on the old size or must restart is unverified ([multi-screen.md](multi-screen.md#open-questions)).
 12. **Machines that cannot drive two displays at once.** A change of display enables the new output before it disables the old one; whether any target machine refuses that is unverified ([multi-screen.md](multi-screen.md#open-questions)).
+13. **Network stack** (M7). Decided in [ADR 0036](../adr/0036-networkmanager-for-an-optional-network.md): NetworkManager with wpa_supplicant, off until the player sets it up.
