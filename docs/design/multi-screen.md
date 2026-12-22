@@ -51,7 +51,7 @@ Screen 0 on the primary output, screen 1 on the secondary, each scaled to fit. T
 
 ## One output
 
-A two-screen game alone on one output is shown side by side, as [`hearth-game-v1`](../../protocols/wayland/hearth-game-v1.xml) defines; scale and spacing are the compositor's. The HOME menu's "Layout" row (M4), a value row that left and right cycle, shows only while both screens share one output and offers, once the protocol carries it ([open question 2](README.md#open-questions)):
+A two-screen game alone on one output is shown side by side, as [`hearth-game-v1`](../../protocols/wayland/hearth-game-v1.xml) defines; scale and spacing are the compositor's. The HOME menu's "Layout" row (M6), a value row that left and right cycle, shows only while both screens share one output and offers, once the protocol carries it ([open question 2](README.md#open-questions)):
 
 | Layout | Description |
 |---|---|
