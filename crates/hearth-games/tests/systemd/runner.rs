@@ -246,6 +246,7 @@ pub fn run(player_data: PathBuf) -> anyhow::Result<bool> {
         run.failed_save().await;
         run.failed_start().await;
         run.abandoned_start().await;
+        run.cancelled_start().await;
         run.recovery().await;
         println!(
             "done passed={} failed={} blocked={}",
@@ -360,6 +361,14 @@ impl Run {
     }
 
     async fn start(&mut self, options: &[&str]) -> anyhow::Result<Game> {
+        self.start_unless(options, future::pending()).await
+    }
+
+    async fn start_unless(
+        &mut self,
+        options: &[&str],
+        cancelled: impl Future<Output = ()>,
+    ) -> anyhow::Result<Game> {
         let engine = self.engine(options)?;
         self.launches += 1;
         let save_dir = self
@@ -375,7 +384,7 @@ impl Run {
             picture: PictureSettings::default(),
             vibration: true,
         };
-        let game = self.games.start(launch).await?;
+        let game = self.games.start(launch, cancelled).await?;
         self.save_dirs.insert(game.unit().clone(), save_dir);
         Ok(game)
     }
@@ -758,6 +767,29 @@ impl Run {
         }
         .await;
         self.record("start-abandoned", outcome);
+        self.clean_up();
+    }
+
+    /// A cancelled start has stopped its unit once it returns: the next one follows at once.
+    async fn cancelled_start(&mut self) {
+        let outcome = async {
+            let cancelled = async {
+                async_io::Timer::after(Duration::from_secs(1)).await;
+            };
+            let options = ["--ready-delay-ms", "3000"];
+            match self.start_unless(&options, cancelled).await {
+                Ok(_) => return Err("the start finished before it was cancelled".to_owned()),
+                Err(error) => match error.downcast_ref() {
+                    Some(Error::Cancelled) => {}
+                    _ => return Err(fail(error)),
+                },
+            }
+            self.no_unit_left()?;
+            let game = self.start(&[]).await.map_err(fail)?;
+            self.stop_normally(&game).await
+        }
+        .await;
+        self.record("start-cancelled", outcome);
         self.clean_up();
     }
 

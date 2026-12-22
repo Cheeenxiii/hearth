@@ -19,7 +19,7 @@ use smithay::backend::renderer::{Color32F, ImportAll, ImportMem, Renderer};
 use smithay::output::Output;
 use smithay::utils::{Logical, Size};
 
-use crate::layout::{self, Layer};
+use crate::layout::Layer;
 use crate::retained::{RetainedElement, Snapshots};
 use crate::state::Hearth;
 use crate::windows::ClientKind;
@@ -84,7 +84,8 @@ impl CompositorImage {
 ///
 /// Outputs are never scaled: one logical pixel is one physical pixel. A
 /// toplevel is scaled only while its last frame is not of the size of its
-/// place, as after a change of output; that of a game is then on black.
+/// place, as after a change of output or for a game window that chose its own
+/// size. A game is on black wherever it does not cover its place.
 pub fn output_elements<R>(
     renderer: &mut R,
     hearth: &Hearth,
@@ -116,7 +117,7 @@ where
                     continue;
                 };
                 let geometry = toplevel.window.geometry();
-                let fit = layout::fit(geometry.size, *rect);
+                let fit = hearth.fit(*window, *rect);
                 let origin = fit.origin.to_physical(1);
                 elements.extend(
                     AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
@@ -130,7 +131,10 @@ where
                     .map(|element| RescaleRenderElement::from_element(element, origin, fit.scale))
                     .map(OutputRenderElements::Window),
                 );
-                if matches!(toplevel.kind, ClientKind::Game(_)) && geometry.size != rect.size {
+                if matches!(toplevel.kind, ClientKind::Game(_))
+                    && hearth.dialog_of(*window).is_none()
+                    && !(geometry.size == rect.size && toplevel.is_opaque())
+                {
                     elements.push(OutputRenderElements::Solid(SolidColorRenderElement::new(
                         toplevel.backdrop.clone(),
                         rect.to_physical(1),
