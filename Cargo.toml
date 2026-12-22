@@ -36,3 +36,13 @@ panic = "abort"
 [profile.release]
 debug = "line-tables-only"
 panic = "abort"
+
+# The tests write and read many captures of whole screens as PNG files.
+[profile.dev.package]
+adler2.opt-level = 3
+crc32fast.opt-level = 3
+fdeflate.opt-level = 3
+flate2.opt-level = 3
+miniz_oxide.opt-level = 3
+png.opt-level = 3
+simd-adler32.opt-level = 3
