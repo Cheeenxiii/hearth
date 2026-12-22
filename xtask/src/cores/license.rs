@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use spdx::{Expression, LicenseItem};
 
 /// The SPDX identifiers a core's licence expression may rely on.
-const ALLOWED: [&str; 20] = [
+const ALLOWED: [&str; 18] = [
     "GPL-3.0-only",
     "GPL-3.0-or-later",
     "AGPL-3.0-only",
@@ -24,8 +24,6 @@ const ALLOWED: [&str; 20] = [
     "Apache-2.0",
     "BSL-1.0",
     "BSD-1-Clause",
-    "OFL-1.1",
-    "0BSD",
 ];
 
 /// Code its authors dedicated to the public domain without a licence text,

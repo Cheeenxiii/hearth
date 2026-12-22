@@ -236,10 +236,10 @@ const TOUCH_ARM7: [u32; 35] = [
     0xE1D8_03B6, // 00c frame: ldrh r0, [r8, #0x36]      ; EXTKEYIN: bit 6 is clear while the pen is down
     0xE210_0040, // 010 ands r0, r0, #0x40
     0x1A00_0009, // 014 bne store
-    0xE3A0_00D4, // 018 mov r0, #0xd4                    ; touch chip: read X, 8 bits
+    0xE3A0_00D4, // 018 mov r0, #0xd4                    ; touch chip: read X, 12 bits, of which the first byte has 7
     0xEB00_000A, // 01c bl axis
     0xE1A0_4000, // 020 mov r4, r0
-    0xE3A0_0094, // 024 mov r0, #0x94                    ; touch chip: read Y, 8 bits
+    0xE3A0_0094, // 024 mov r0, #0x94                    ; touch chip: read Y, 12 bits, of which the first byte has 7
     0xEB00_0007, // 028 bl axis
     0xE1A0_0700, // 02c mov r0, r0, lsl #14              ; 32 lines of 512 bytes a row
     0xE080_0304, // 030 add r0, r0, r4, lsl #6           ; 32 pixels of 2 bytes a column
@@ -263,7 +263,7 @@ const TOUCH_ARM7: [u32; 35] = [
     0xE311_0080, // 078 tst r1, #0x80
     0x1AFF_FFFC, // 07c bne reply
     0xE1D8_0CB2, // 080 ldrh r0, [r8, #0xc2]
-    0xE1A0_0220, // 084 mov r0, r0, lsr #4               ; a cell is 16 of the 256 steps
+    0xE1A0_0220, // 084 mov r0, r0, lsr #4               ; a cell is 16 of the 128 steps
     0xE12F_FF1E, // 088 bx lr
 ];
 

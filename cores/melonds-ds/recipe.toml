@@ -5,7 +5,7 @@ commit = "f394adbacb5722ee97c1b37c8064da9a25818310"
 # code emitter (GPL-2.0-or-later), blip_buf (LGPL-2.1-or-later), libretro-common,
 # Teakra, GLM, fmt, yamc, date and parts of libslirp (MIT), the rest of libslirp
 # (BSD-3-Clause), FreeBIOS and xxHash (BSD-2-Clause), FatFs (BSD-1-Clause),
-# span-lite (BSL-1.0), libretro-common's Base64 (Zlib), tiny-AES and utf8.h
+# span-lite (BSL-1.0), libretro-common's Base64 (Zlib), tiny-AES
 # (Unlicense), and public-domain code: SHA-1 and MD5.
 #
 # FreeBIOS stands in for the console's BIOS and the core generates its firmware.
