@@ -3759,7 +3759,7 @@ fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
     let details = Some(Options {
         game: 0,
         focus: GameOption::Details,
-        details: true,
+        page: Some(GamePage::Details),
     });
     assert_eq!(console.shell.options(), details);
     console.press(Action::Option);
@@ -3780,7 +3780,7 @@ fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
         &Screen::home(Some(Options {
             game: 0,
             focus: GameOption::Details,
-            details: false
+            page: None
         }))
     );
     console.press(Action::Back);
@@ -3878,8 +3878,8 @@ fn the_options_stay_when_their_game_ends_by_itself() -> TestResult {
     );
     console.press(Action::Accept);
     assert_eq!(
-        console.shell.options().map(|options| options.details),
-        Some(false),
+        console.shell.options().map(|options| options.page),
+        Some(None),
         "a press meant for Close game does nothing"
     );
     Ok(())
@@ -5422,7 +5422,7 @@ fn text_entry_opens_over_the_details_of_a_game() -> TestResult {
         console
             .shell
             .options()
-            .is_some_and(|options| options.details)
+            .is_some_and(|options| options.page.is_some())
     );
     console.ask_name();
     console.press(Action::Back);
@@ -5482,6 +5482,203 @@ fn the_open_game_sees_the_buttons_of_the_chosen_layout() -> ImportResult {
         [unknown, playstation, nintendo],
         [in_place[0], in_place[2], in_place[3]]
     );
+    Ok(())
+}
+
+/// A console whose games have an A and a B to place, played with a
+/// controller marked as an Xbox one, on the page of the buttons of the first.
+fn on_the_buttons_page() -> Result<Console, Box<dyn std::error::Error>> {
+    let mut console = Console::new(0)?;
+    console.shell.library = library_with_buttons(20)?;
+    console.input(Input::Marks(ButtonMarks::Xbox));
+    console.press(Action::Option);
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    Ok(console)
+}
+
+impl Console {
+    /// Where A and B are, on the page of the buttons.
+    fn places(&self) -> Vec<Position> {
+        let rows = self.shell.button_rows();
+        rows.into_iter().filter_map(|(_, place)| place).collect()
+    }
+}
+
+#[test]
+fn the_buttons_of_a_game_follow_the_layout_chosen_for_it() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut console = on_the_buttons_page()?;
+    assert_eq!(console.places(), [Position::East, Position::South]);
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Console);
+
+    assert_eq!(console.press(Action::Left), [Effect::StoreSettings]);
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Matching);
+    assert_eq!(console.places(), [Position::South, Position::East]);
+    assert_eq!(console.shell.layout_choice(1), LayoutChoice::Console);
+
+    assert_eq!(console.press(Action::Right), [Effect::StoreSettings]);
+    assert_eq!(
+        console.shell.settings().game_layouts,
+        BTreeMap::new(),
+        "a game that follows the console's setting is not kept"
+    );
+    assert_eq!(console.press(Action::Accept), []);
+    console
+        .shell
+        .preferences
+        .change(SettingsRow::ButtonsInGames, true);
+    assert_eq!(console.places(), [Position::South, Position::East]);
+    assert_eq!(console.press(Action::Right), [Effect::StoreSettings]);
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Original);
+    assert_eq!(console.places(), [Position::East, Position::South]);
+    Ok(())
+}
+
+#[test]
+fn the_button_pressed_takes_the_one_of_the_game() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    console.press(Action::Down);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.shell.choosing_for(), Some(GameButton::A));
+    assert_eq!(console.press(Action::L1), [Effect::StoreSettings]);
+    assert_eq!(console.shell.choosing_for(), None);
+    assert_eq!(console.places(), [Position::L1, Position::South]);
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Custom);
+
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.press(Action::L1), [Effect::StoreSettings]);
+    assert_eq!(
+        console.places(),
+        [Position::South, Position::L1],
+        "the two trade places"
+    );
+
+    console.press(Action::Accept);
+    console.press(Action::Back);
+    assert_eq!(
+        console.places(),
+        [Position::South, Position::East],
+        "B is a button like another"
+    );
+
+    console.presses(Action::Up, 2);
+    console.press(Action::Left);
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Matching);
+    console.press(Action::Right);
+    assert_eq!(
+        (console.shell.layout_choice(0), console.places()),
+        (LayoutChoice::Custom, vec![Position::South, Position::East]),
+        "the player's own layout is kept"
+    );
+    let mut again = Shell::new(library_with_buttons(20)?, console.shell.settings());
+    again.handle(0, Input::Marks(ButtonMarks::Nintendo));
+    assert_eq!(again.layout_choice(0), LayoutChoice::Custom);
+    Ok(())
+}
+
+#[test]
+fn the_button_already_there_changes_nothing() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(console.shell.choosing_for(), None);
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Console);
+    Ok(())
+}
+
+#[test]
+fn another_controller_answers_for_the_places_shown() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    console.press(Action::Left);
+    assert_eq!(console.places(), [Position::South, Position::East]);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.input(Input::Marks(ButtonMarks::PlayStation));
+    console.press(Action::L1);
+    assert_eq!(console.places(), [Position::L1, Position::East]);
+    Ok(())
+}
+
+#[test]
+fn the_choice_of_a_button_ends_without_one() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    console.press(Action::Down);
+    let page = *console.screen();
+
+    console.press(Action::Accept);
+    assert_eq!(
+        console.press(Action::Left),
+        [Effect::Boundary(Some(Direction::Left))]
+    );
+    assert_eq!(console.wait(CHOOSE_BUTTON_MS - 1), []);
+    assert!(console.shell.choosing_for().is_some());
+    assert_eq!(console.wait(1), []);
+    assert_eq!(*console.screen(), page, "by itself, after a while");
+
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
+    console.press(Action::Guide);
+    assert_eq!(*console.screen(), page, "for the HOME menu");
+
+    console.press(Action::Accept);
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    assert_eq!(*console.screen(), page, "for a sleep");
+
+    console.press(Action::Accept);
+    console.ask_name();
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), page, "for a text to type");
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Console);
+    Ok(())
+}
+
+#[test]
+fn an_open_game_sees_its_own_layout_at_once() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    console.presses(Action::Back, 2);
+    console.suspend(0, UNIT);
+    console.press(Action::Option);
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::R2);
+    let seen = console.shell.game_buttons().ok_or("a game is open")?;
+    for (marks, seen) in seen {
+        let changed: Vec<_> = Position::ALL
+            .into_iter()
+            .zip(seen.0)
+            .filter(|&(position, seen)| seen != Some(position))
+            .collect();
+        assert_eq!(
+            changed,
+            [(Position::East, None), (Position::R2, Some(Position::East))],
+            "{marks:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn places_that_are_not_the_buttons_of_the_game_do_not_count()
+-> Result<(), Box<dyn std::error::Error>> {
+    let library = library_with_buttons(1)?;
+    let game = library.get(0).ok_or("a game")?.id;
+    let mut settings = attended();
+    settings.game_layouts.insert(
+        game,
+        GameLayout {
+            choice: LayoutChoice::Custom,
+            custom: Some(toml::from_str("a = \"south\"")?),
+        },
+    );
+    let shell = Shell::new(library, settings);
+    assert_eq!(shell.layout_choice(0), LayoutChoice::Console);
     Ok(())
 }
 

@@ -188,7 +188,63 @@ pub mod ffi {
     enum GameOption {
         PlayOption,
         DetailsOption,
+        ButtonsOption,
         CloseOption,
+    }
+
+    /// The layout of the buttons of one game.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum GameLayout {
+        ConsoleLayout,
+        OriginalGameLayout,
+        MatchingGameLayout,
+        CustomGameLayout,
+    }
+
+    /// A button of the console a game was made for, by the mark on it.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum GameButtonMark {
+        MarkA,
+        MarkB,
+        MarkC,
+        MarkX,
+        MarkY,
+        MarkZ,
+        MarkL,
+        MarkR,
+        MarkMode,
+        MarkCross,
+        MarkCircle,
+        MarkSquare,
+        MarkTriangle,
+        MarkL1,
+        MarkR1,
+        MarkL2,
+        MarkR2,
+        MarkL3,
+        MarkR3,
+        MarkSelect,
+        MarkStart,
+    }
+
+    /// A button of the player's controller, by its place.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ControllerButton {
+        BottomButton,
+        RightButton,
+        TopButton,
+        LeftButton,
+        L1Button,
+        R1Button,
+        L2Button,
+        R2Button,
+        L3Button,
+        R3Button,
+        SelectButton,
+        StartButton,
     }
 
     /// The platform a game was made for.
@@ -450,6 +506,11 @@ pub mod ffi {
         #[qproperty(QList_i32, option_entries, READ = option_entries, NOTIFY = option_entries_changed)]
         #[qproperty(i32, option_focus, READ = option_focus, NOTIFY = option_focus_changed)]
         #[qproperty(QMap_QString_QVariant, option_title, READ = option_title, NOTIFY = option_title_changed)]
+        #[qproperty(bool, buttons_open, READ = buttons_open, NOTIFY = buttons_page_changed)]
+        #[qproperty(GameLayout, game_layout, READ = game_layout, NOTIFY = buttons_page_changed)]
+        #[qproperty(QList_QVariant, button_rows, READ = button_rows, NOTIFY = buttons_page_changed)]
+        #[qproperty(i32, buttons_focus, READ = buttons_focus, NOTIFY = buttons_page_changed)]
+        #[qproperty(bool, choosing_button, READ = choosing_button, NOTIFY = buttons_page_changed)]
         #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
@@ -579,6 +640,17 @@ pub mod ffi {
         /// sizes in bytes and moments in milliseconds since the Unix epoch,
         /// without `lastPlayed` for a game never played.
         fn option_title(self: &ShellController) -> QMap_QString_QVariant;
+        /// Whether the page of the buttons of that game is open over the panel;
+        /// once it has closed, the rest tells what it showed last.
+        fn buttons_open(self: &ShellController) -> bool;
+        fn game_layout(self: &ShellController) -> GameLayout;
+        /// The buttons of the game's console, each `{ mark: GameButtonMark,
+        /// place: ControllerButton }`.
+        fn button_rows(self: &ShellController) -> QList_QVariant;
+        /// The focused button of `buttonRows`; -1 for the layout.
+        fn buttons_focus(self: &ShellController) -> i32;
+        /// Whether the player is asked where to put the focused button.
+        fn choosing_button(self: &ShellController) -> bool;
         /// Whether the HOME menu shows over the paused game.
         fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
@@ -776,6 +848,8 @@ pub mod ffi {
         fn option_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn option_title_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn buttons_page_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn menu_over_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
