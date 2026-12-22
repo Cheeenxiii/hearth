@@ -15,6 +15,7 @@ exec = [
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
+    "--stick-moves-dpad", "true",
     "{content}",
 ]
 ```
@@ -78,6 +79,25 @@ checks the options each time the core declares them (`SET_VARIABLES`) and when
 the core asks for an option it has not declared, so a core must declare its
 options before its first frame: later declarations are checked, but a core
 that asked earlier has already received its default.
+
+So is the place of the game's buttons on the player's controller. A core puts
+them on libretro's RetroPad, and `hearth-emu` presses the RetroPad button of
+the same position unless the manifest says otherwise:
+
+- `"--button", "<position>=<RetroPad button>"`, any number of times, the last
+  one for a position winning. Positions: `south`, `east`, `west`, `north`,
+  `l1`, `r1`, `l2`, `r2`, `l3`, `r3`, `select`, `start`. RetroPad buttons, in
+  the same order: `b`, `a`, `y`, `x`, `l`, `r`, `l2`, `r2`, `l3`, `r3`,
+  `select`, `start`; or `none`, for a position the console has no button for and
+  the core uses for something else. BlastEm's manifest uses it: its A, B, C are the left,
+  bottom and right face buttons, and X, Y, Z the left shoulder, the top face
+  button and the right shoulder, as
+  [Genesis Plus GX](https://docs.libretro.com/library/genesis_plus_gx/) places
+  them.
+- `"--stick-moves-dpad", "true"` (default `false`) lets the left stick move the
+  D-pad too, in eight directions, for the consoles whose controller has no
+  stick. A direction held on the D-pad wins over the stick. The
+  stick's own position is still reported to a core that asks for it.
 
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
