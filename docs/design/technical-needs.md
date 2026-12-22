@@ -106,11 +106,11 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### Backlight
 
-The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness), [lifecycle.md](lifecycle.md#idle)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, and matching a backlight to an output and the curve on real panels are unverified.
+The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness), [lifecycle.md](lifecycle.md#idle)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, implemented in the shell. The shell takes the backlight of sysfs the kernel ranks first (firmware, then platform, then raw) for that of the built-in panel; the match on a machine with several backlights, and the curve on real panels, are unverified.
 
 ### Audio levels and output kinds
 
-WirePlumber keeps one level per output device, and PipeWire's default sink changes tell the shell when headphones, a TV or a Bluetooth device appears ([feedback.md](feedback.md#volume)). Telling the kinds apart from node properties (`device.form-factor`, port type) is unverified.
+WirePlumber keeps one level per output device, and PipeWire's default sink changes tell the shell when headphones, a TV or a Bluetooth device appears ([feedback.md](feedback.md#volume)). State: the shell follows the default sink's level and changes it, through the card's route where the sink has one, tested against a private PipeWire graph whose sink has none; a route of a real card is unverified. Telling the kinds apart from node properties (`device.form-factor`, port type) is unverified.
 
 ### Battery thresholds
 

@@ -314,15 +314,22 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: header.width - metrics.panelArt - parent.spacing
 
-                    UiText {
+                    Item {
                         width: parent.width
-                        height: lineCount * metrics.headingLine
-                        metrics: metrics
-                        textStyle: UiText.Heading
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        text: root.gameName
+                        height: title.lineCount * metrics.headingLine
+
+                        UiText {
+                            id: title
+
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            metrics: metrics
+                            textStyle: UiText.Heading
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            text: root.gameName
+                        }
                     }
 
                     UiText {
