@@ -1,7 +1,4 @@
-From 985e85107372cf2daa45b90d314432833f3486de Mon Sep 17 00:00:00 2001
-From: Hearth contributors <noreply@anthropic.com>
-Date: Tue, 22 Dec 2026 07:30:02 +0000
-Subject: [PATCH] fix(composite): free every target when a profile is loaded
+fix(composite): free every target when a profile is loaded
 
 A button's press reserves its target capability for the button that sent it
 until that button releases the same target. When a profile is loaded while

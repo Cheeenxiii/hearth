@@ -247,6 +247,10 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario shell-killed --label shell-killed --payload out/payload --timeout 600
 
+      - name: InputPlumber is killed during play and the gamepad comes back
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario input-plumber-killed --label input-plumber-killed --payload out/payload --timeout 600
+
       - name: Fifty trips from the game to home and back
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario round-trips --label round-trips --payload out/payload --timeout 900

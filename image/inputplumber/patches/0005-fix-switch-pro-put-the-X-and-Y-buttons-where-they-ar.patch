@@ -1,7 +1,4 @@
-From 252d498cc1897e9f53e445c8202ca57f0b0d2048 Mon Sep 17 00:00:00 2001
-From: Hearth contributors <noreply@anthropic.com>
-Date: Tue, 22 Dec 2026 07:58:53 +0000
-Subject: [PATCH] fix(switch-pro): put the X and Y buttons where they are
+fix(switch-pro): put the X and Y buttons where they are
 
 The hid-nintendo driver reports BTN_NORTH for the top button and BTN_WEST
 for the left one, while North and West are the X and Y of an Xbox controller
