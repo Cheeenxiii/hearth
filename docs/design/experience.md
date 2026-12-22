@@ -10,7 +10,7 @@
 3. **One obvious action.** Every screen has at most one focused element, and A does the expected thing to it ([Focus on entry](navigation.md#focus-on-entry)).
 4. **Nothing waits for the user to understand the system.** No loading screen without progress, no error code, no dialog that asks a technical question.
 5. **Console, not desktop** ([AGENTS.md](../../AGENTS.md)): no cursor, no window, no black frame, and HOME always answers: a press goes home, a hold opens the [quick menu](#the-home-menu) (during first boot and the installer, which have no home, only the hold acts, and the menu has no Sleep, so the console can always be powered off); its exceptions are listed in [navigation.md](navigation.md#exceptions-to-home). The screen is black while [asleep](lifecycle.md#sleep-and-wake) and during a forced power off.
-6. **One place per setting.** Every setting can be changed in exactly one place in the interface. Any other place may only link to it, with a row that opens that page, and never shows its own control. The hardware keys (volume, brightness, power) are not places of the interface. The setup steps of [first boot](lifecycle.md#first-boot) and of the [installer](lifecycle.md#installation) set a value once, as the initial setup flow, and are not a second place. A status (battery, time and Wi-Fi in the status area) is not a setting. The one exception is the display mode, which has two places showing the same value, because switching display is a quick action as well as a setting ([ADR 0026](../adr/0026-display-switching-without-dialogs.md)). The places:
+6. **One place per setting.** Every setting can be changed in exactly one place in the interface. Any other place may only link to it, with a row that opens that page, and never shows its own control. The hardware keys (volume, brightness, power) are not places of the interface. The setup steps of [first boot](lifecycle.md#first-boot) and of the [installer](lifecycle.md#installation) set a value once, as the initial setup flow, and are not a second place. A status (battery, time and Wi-Fi in the status area) is not a setting. Two settings have two places that show the same value: the display mode, because switching display is a quick action as well as a setting ([ADR 0026](../adr/0026-display-switching-without-dialogs.md)), and the arrangement of the on-screen keyboard, because a player who meets the wrong letters changes them there, and one who prepares the console looks for it in Settings. The places:
 
    | Setting | Its one place |
    |---|---|
@@ -20,7 +20,7 @@
    | Interface size, screen off, sleep after, game picture, screen arrangement | Settings > Display |
    | Language, time zone, date and time, time format | Settings > Language and region |
    | Controllers: pairing, player order, test, button layout, vibration | Settings > Controllers |
-   | Arrangement of the on-screen keyboard | Its key on the keyboard |
+   | Arrangement of the on-screen keyboard | Its key on the keyboard and Settings > Language and region (Keyboard layout), the same setting |
    | Wi-Fi, known networks, wired connection | Settings > Network |
    | Power actions (sleep, restart, power off) | HOME menu (Sleep, and Power, whose menu lists Sleep, Restart and Power off), and the power key; dialogs that ask for one in context (critical battery, installer, end of an update or reset) keep their own buttons |
    | Layout of an open two-screen game | HOME menu (Layout) |

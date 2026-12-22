@@ -68,13 +68,13 @@ Together the pages hold every printable ASCII character.
 
 - Backspace, Left and Right repeat while held, with the curve of the navigation repeat. No other key repeats. Of several keys held, only the last pressed repeats or opens its forms.
 - A character that the request does not allow is greyed. Control characters, line breaks and the characters that change the direction of the text are never allowed.
-- **Arrangement of the letters.** At first the one that players of the interface's language know. The Arrangement key reads its name and goes to the next one; the letters change at once and the text stays. The console keeps the choice, for every text and every player, until the key returns to the language's own; the arrangement then follows the language again. All hold the same characters; the digits, the symbols and every other key stay where they are. The table above is QWERTY.
+- **Arrangement of the letters.** At first the one that players of the interface's language know. The Arrangement key reads its name and goes to the next one; the letters change at once and the text stays. The console keeps the choice, for every text and every player, until it is back on the language's own; the arrangement then follows the language again. Settings > Language and region > Keyboard layout is the same setting ([content.md](content.md#language-and-region)). All hold the same characters; the digits, the symbols and every other key stay where they are. The table above is QWERTY.
 
 | Arrangement | Languages | Row 2 | Row 3 | Row 4, after Shift |
 |---|---|---|---|---|
 | QWERTY | English, and every other but French | q w e r t y u i o p - _ | a s d f g h j k l ' @ / | z x c v b n m , . ! |
 | AZERTY | French | a z e r t y u i o p - _ | q s d f g h j k l m ' @ | w x c v b n / , . ! |
-| QWERTZ | None: chosen with the key | q w e r t z u i o p - _ | a s d f g h j k l ' @ / | y x c v b n m , . ! |
+| QWERTZ | None: chosen by the player | q w e r t z u i o p - _ | a s d f g h j k l ' @ / | y x c v b n m , . ! |
 
 ## Controller
 

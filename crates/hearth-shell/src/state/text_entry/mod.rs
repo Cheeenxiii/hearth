@@ -19,6 +19,7 @@ mod text;
 
 use std::fmt;
 
+use super::settings::cycle;
 use super::{Action, Direction, Repeat};
 use text::Text;
 
@@ -681,7 +682,7 @@ impl TextEntry {
                 Reply::Nothing
             }
             Key::Arrangement => {
-                self.arrangement = self.arrangement.next();
+                cycle(&mut self.arrangement, &Arrangement::ALL, true);
                 self.keys = keys::layout(self.arrangement, self.page, self.is_password());
                 Reply::Arranged(self.arrangement)
             }
