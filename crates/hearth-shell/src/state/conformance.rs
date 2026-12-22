@@ -2747,7 +2747,7 @@ impl State {
         let mut hasher = DefaultHasher::new();
         // The order of the games' last plays, not their times.
         let mut played: Vec<_> = (0..library.len())
-            .filter_map(|index| Some((library.get(index)?.last_played?, index)))
+            .filter_map(|index| Some((library.play(index).last_played?, index)))
             .collect();
         played.sort_unstable();
         for (_, index) in played {
@@ -3099,21 +3099,24 @@ impl State {
     /// that came to the front first.
     fn unit_ended(&mut self, unit: Unit, report: Input) {
         self.world.unit = None;
-        if let Some(record) = self
+        if let Some((game, play)) = self
             .shell
             .session
             .as_ref()
             .filter(|session| session.shown)
-            .and_then(|session| self.shell.library.get(session.game))
+            .and_then(|session| {
+                let library = &self.shell.library;
+                Some((library.get(session.game)?.id, library.play(session.game)))
+            })
         {
             self.sessions += 1;
-            let record = hearth_library::Game {
+            let play = Play {
                 last_played: Some(
                     SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + self.sessions),
                 ),
-                ..record.clone()
+                ..play
             };
-            self.handle(Input::Played(record));
+            self.handle(Input::Played { game, play });
         }
         self.handle(report);
         if unit.toplevel == Toplevel::Mapped {
