@@ -3,7 +3,7 @@
 //! holds, imported and played through `hearth-library` as the shell's own
 //! import and sessions would record them.
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -33,9 +33,11 @@ pub const TITLES: [&str; 16] = [
     "Pebble Run",
 ];
 
-/// The game whose title is markup, by its place in [`TITLES`] and in the
-/// recent row.
-pub const MARKUP: usize = 1;
+/// The game with a cover, by its place in [`TITLES`] and in the recent row.
+pub const COVERED: usize = 1;
+/// The colours of the two halves of its cover, twice as wide as high.
+pub const COVER_HALVES: [[u8; 3]; 2] = [[0xc0, 0x40, 0x40], [0x40, 0x40, 0xc0]];
+const COVER_SIZE: (u32, u32) = (2400, 1200);
 
 /// Games played, at most: the others are ordered by the date they were
 /// added.
@@ -60,6 +62,9 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
             drive.join(format!("{title}.gba")),
             format!("HEARTH-TEST shell screens {index}"),
         )?;
+        if index == COVERED {
+            write_cover(&drive.join(format!("{title}.png")))?;
+        }
     }
     let interrupt = Interrupt::new();
     let contents = library
@@ -90,5 +95,17 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         let ended = now - Duration::from_secs(hours * 3600);
         library.record_session(&game.id, ended, Duration::from_secs(hours * 1500))?;
     }
+    Ok(())
+}
+
+fn write_cover(path: &Path) -> Result<()> {
+    let (width, height) = COVER_SIZE;
+    let mut cover = png::Encoder::new(File::create(path)?, width, height);
+    cover.set_color(png::ColorType::Rgb);
+    let half = usize::try_from(width / 2)?;
+    let row = COVER_HALVES.map(|colour| colour.repeat(half)).concat();
+    cover
+        .write_header()?
+        .write_image_data(&row.repeat(usize::try_from(height)?))?;
     Ok(())
 }
