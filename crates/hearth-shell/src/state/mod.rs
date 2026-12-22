@@ -997,14 +997,18 @@ impl Shell {
     pub fn arrangement(&self) -> Arrangement {
         self.preferences
             .keyboard
-            .unwrap_or_else(|| Arrangement::of_locale(self.language().locale()))
+            .unwrap_or_else(|| self.arrangement_of_language())
+    }
+
+    fn arrangement_of_language(&self) -> Arrangement {
+        Arrangement::of_locale(self.language().locale())
     }
 
     /// Back on the language's arrangement, the keyboard follows the language
     /// again.
     fn arrange_keyboard(&mut self, arrangement: Arrangement) -> Vec<Effect> {
-        let of_language = Arrangement::of_locale(self.language().locale());
-        self.preferences.keyboard = (arrangement != of_language).then_some(arrangement);
+        let chosen = arrangement != self.arrangement_of_language();
+        self.preferences.keyboard = chosen.then_some(arrangement);
         vec![Effect::StoreSettings]
     }
 

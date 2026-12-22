@@ -564,7 +564,7 @@ impl Session<'_> {
         capture(
             "settings-keyboard",
             STILL,
-            &|frame| layout.focuses_settings_row(frame, 1),
+            &|frame| layout.check_region_rows(frame, Some(1)).is_empty(),
             "the row of the keyboard layout",
         )?;
         press(plumber, "ui_down")?;
