@@ -159,7 +159,7 @@ EVENTS = [
     GlobalEvent("shell-start-limit", SETUP, target="Failure",
                 effect="during play, deferred until HOME or the game's end; "
                        "the recovery client takes the shell's place"),
-    GlobalEvent("idle", SETUP, target="Idle", when="not playing"),
+    GlobalEvent("idle", SETUP, target="Idle", when="not playing, not launching"),
     GlobalEvent("no-controller", SETUP, target="No-controller state", over=MENU_IF_PLAYING,
                 effect="never within 5 s of the shell's first frame or of waking"),
     GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="playing", over=MENU_IF_PLAYING),

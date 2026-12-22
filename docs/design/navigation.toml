@@ -55,7 +55,7 @@ effect = "during play, deferred until HOME or the game's end; the recovery clien
 [[global_event]]
 event = "idle"
 phases = ["shell", "first-boot", "installer"]
-when = "not playing"
+when = "not playing, not launching"
 target = "Idle"
 
 [[global_event]]

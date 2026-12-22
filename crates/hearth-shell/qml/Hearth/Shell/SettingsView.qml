@@ -76,6 +76,10 @@ Item {
         switch (row) {
         case Shell.InterfaceSizeRow:
             return qsTr("Interface size");
+        case Shell.ScreenOffRow:
+            return qsTr("Screen off after");
+        case Shell.SleepAfterRow:
+            return qsTr("Sleep after");
         case Shell.PictureRow:
             return qsTr("Picture");
         case Shell.SurroundRow:
@@ -99,6 +103,10 @@ Item {
         switch (row) {
         case Shell.InterfaceSizeRow:
             return qsTr("Makes text and controls larger on all screens.");
+        case Shell.ScreenOffRow:
+            return qsTr("The screen dims, then turns off when the console isn't used. Any button wakes it.");
+        case Shell.SleepAfterRow:
+            return qsTr("The console goes to sleep when it isn't used. A paused game stays paused.");
         case Shell.PictureRow:
             return qsTr("Sharp keeps every pixel crisp. Soft smooths the picture. Original screen shows each game as it looked on its console's own screen.");
         case Shell.SurroundRow:
@@ -136,6 +144,10 @@ Item {
         switch (row) {
         case Shell.InterfaceSizeRow:
             return Strings.interfaceSize(shell.interfaceSize);
+        case Shell.ScreenOffRow:
+            return Strings.delay(shell.screenOffMinutes);
+        case Shell.SleepAfterRow:
+            return Strings.delay(shell.sleepMinutes);
         case Shell.PictureRow:
             return Strings.picture(shell.picture);
         case Shell.SurroundRow:

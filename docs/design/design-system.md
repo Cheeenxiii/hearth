@@ -232,7 +232,7 @@ Other values in `Tokens`:
 
 | Token | Value | Use |
 |---|---|---|
-| `idleDimLevel` | 0.3 | Picture or backlight level while idle-dimmed ([lifecycle.md](lifecycle.md#idle)) |
+| `idleDimLevel` | 0.3 | Picture level while idle-dimmed ([lifecycle.md](lifecycle.md#idle)) |
 | `spinnerPeriod` | 1000 ms | Spinner turn |
 | `keySaturation`, `keyLightness` | 0.32, 0.34 | Saturation and lightness of a game's key colour ([GameTile](#components)) |
 | `scrollSpring`, `scrollDamping` | 4.0, 0.45 | Scrolling spring |
