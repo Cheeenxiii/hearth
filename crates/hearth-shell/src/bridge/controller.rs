@@ -181,12 +181,10 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum MenuEntry {
-        Resume,
-        ReturnHome,
-        CloseGame,
         VolumeRow,
         ScreenRow,
         BrightnessRow,
+        CloseGame,
         SleepEntry,
         PowerEntry,
     }
@@ -669,7 +667,7 @@ pub mod ffi {
         fn buttons_focus(self: &ShellController) -> i32;
         /// Whether the player is asked where to put the focused button.
         fn choosing_button(self: &ShellController) -> bool;
-        /// Whether the HOME menu shows over the paused game.
+        /// Whether the HOME menu shows over the game in front.
         fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
         fn menu_entries(self: &ShellController) -> QList_i32;
@@ -690,8 +688,8 @@ pub mod ffi {
         fn muted(self: &ShellController) -> bool;
         /// In percent; -1 while no panel with a backlight is on.
         fn brightness(self: &ShellController) -> i32;
-        /// How long the open game has been played since it started, up to
-        /// its last pause.
+        /// How long the open game has been played since it started, as
+        /// read when the HOME menu last opened over it or it last paused.
         fn session_seconds(self: &ShellController) -> i32;
         /// How long the open game has been played in all, this session
         /// included.

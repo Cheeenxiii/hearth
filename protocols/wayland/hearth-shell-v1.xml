@@ -443,6 +443,12 @@
         overlay mapped), and for guide and quick in every state, including
         while a game is the foreground or hung. A keyboard's Super key is
         sent as guide in every state and reaches no client.
+
+        The shell tells a press of guide from a hold by the times of its
+        two events, so the compositor sends each when the button moves and
+        makes up no release while the button is held, unless the action
+        can no longer be followed (its device is gone, or the shell loses
+        focus).
       </description>
       <arg name="action" type="uint" enum="action"/>
       <arg name="state" type="uint" enum="state"/>
@@ -614,8 +620,8 @@
         is connected, because the controller's input also reaches its
         virtual gamepad meanwhile; otherwise ended is sent at once. One
         stream exists at a time: a second one is the input_active error.
-        The shell destroys the stream when it leaves the page, which it
-        does on guide.
+        The shell destroys the stream when it leaves the page or covers
+        it, which it does on guide and quick.
       </description>
       <arg name="input" type="new_id" interface="hearth_controller_input_v1"/>
     </request>

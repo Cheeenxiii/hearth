@@ -247,7 +247,7 @@ impl Console {
     /// Plays it, then leaves it for home.
     pub fn suspend(&mut self) {
         self.play();
-        self.presses(&[Action::Guide, Action::Down, Action::Accept]);
+        self.press(Action::Guide);
         self.input(Input::Foreground(None));
     }
 

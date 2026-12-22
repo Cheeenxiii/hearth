@@ -48,7 +48,7 @@ const NAMES: [&str; 6] = [GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE]
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
 /// The entries of the HOME menu over a game, on a console with every one.
-const MENU_ENTRIES: usize = 8;
+const MENU_ENTRIES: usize = 6;
 const PLAYSTATION_BUTTONS: usize = 12;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -343,7 +343,7 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.connect_display();
     console.play();
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     for entry in 0..MENU_ENTRIES {
         check.menu(
             &mut console,
@@ -362,8 +362,8 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
     check.menu(&mut console, "PowerMenu", "power menu");
     console.press(Action::Back);
     console.input(Input::SaveError(Some(SaveError::NoSpace)));
-    console.presses(&[Action::Up; 9]);
-    console.presses(&[Action::Down, Action::Down, Action::Accept]);
+    // Close game, above Sleep and Power.
+    console.presses(&[Action::Up, Action::Up, Action::Accept]);
     check.menu(
         &mut console,
         "ConfirmDialog",
@@ -604,7 +604,7 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         let mut console = Console::new(3, scale)?;
         console.input(Input::EndedUnwatched { game: 0, exit });
         notice(&mut console, &format!("notice of an unwatched {exit:?}"));
-        console.press(Action::Guide);
+        console.press(Action::Quick);
         notice(
             &mut console,
             &format!("the same beside the HOME menu, {exit:?}"),

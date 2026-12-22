@@ -50,11 +50,6 @@
         <translation>En cours&#xa0;: %1</translation>
     </message>
     <message>
-        <source>HOME opens the menu</source>
-        <extracomment>HOME is the name printed on the button; it stays in capitals.</extracomment>
-        <translation>HOME ouvre le menu</translation>
-    </message>
-    <message>
         <source>Never played</source>
         <translation>Jamais joué</translation>
     </message>
@@ -65,6 +60,11 @@
     <message>
         <source>Last played</source>
         <translation>Dernière partie</translation>
+    </message>
+    <message>
+        <source>Hold HOME for the menu</source>
+        <extracomment>HOME is the name printed on the button; it stays in capitals.</extracomment>
+        <translation>Maintenez HOME pour ouvrir le menu</translation>
     </message>
 </context>
 <context>
@@ -363,15 +363,6 @@
 </context>
 <context>
     <name>HomeMenu</name>
-    <message>
-        <source>Resume</source>
-        <translation>Reprendre</translation>
-    </message>
-    <message>
-        <source>Home</source>
-        <extracomment>The console&apos;s first screen.</extracomment>
-        <translation>Accueil</translation>
-    </message>
     <message>
         <source>Close game</source>
         <translation>Fermer le jeu</translation>

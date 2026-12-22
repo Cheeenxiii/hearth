@@ -79,7 +79,9 @@ type Properties = HashMap<String, OwnedValue>;
 
 /// Delay after a Guide event in pass mode before the modes are written again:
 /// in pass mode, InputPlumber switches a device to mode 2 by itself on this
-/// button, and does not announce it.
+/// button, and does not announce it. They are not written while
+/// it is held: InputPlumber reports a release for every input held when pass
+/// mode is written (ADR 0038).
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// Delay between attempts to reach a system bus that is not there.
@@ -1013,7 +1015,7 @@ impl Bridge {
             _ => None,
         };
         [
-            self.reassert_at,
+            self.reassert_due_at(),
             self.list_retry.at,
             self.order_retry.at,
             creation,
@@ -1024,11 +1026,17 @@ impl Bridge {
         .min()
     }
 
+    /// When the modes are written again, once Guide is released.
+    fn reassert_due_at(&self) -> Option<Instant> {
+        self.reassert_at.filter(|_| !self.decoder.holds_guide())
+    }
+
     /// Does the delayed actions whose time has come.
     fn act_on_due(&mut self, calls: &Calls) {
         let now = Instant::now();
         let is_due = |at: Instant| at <= now;
-        if self.reassert_at.take_if(|at| is_due(*at)).is_some() {
+        if self.reassert_due_at().is_some_and(is_due) {
+            self.reassert_at = None;
             self.apply_setups(calls);
         }
         let failed: Vec<OwnedObjectPath> = self

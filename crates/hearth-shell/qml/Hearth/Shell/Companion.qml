@@ -117,7 +117,7 @@ Rectangle {
             textStyle: UiText.Label
             color: Tokens.textTertiary
             //: HOME is the name printed on the button; it stays in capitals.
-            text: qsTr("HOME opens the menu")
+            text: qsTr("Hold HOME for the menu")
         }
     }
 
