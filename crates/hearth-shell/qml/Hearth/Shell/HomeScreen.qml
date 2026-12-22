@@ -152,10 +152,8 @@ Rectangle {
                 ];
             if (root.shell.settingsOpen)
                 return settings.hints;
-            if (root.shell.libraryOpen) {
-                const game = root.shell.libraryFocus < root.shell.rowCount() ? root.shell.libraryFocus : -1;
-                return game < 0 ? [back] : [back, root.playHint(game)];
-            }
+            if (root.shell.libraryOpen)
+                return [back, root.playHint(root.shell.libraryFocus)];
             if (recent.inSystemRow)
                 return [back, open];
             if (recent.focusedGame >= 0)
