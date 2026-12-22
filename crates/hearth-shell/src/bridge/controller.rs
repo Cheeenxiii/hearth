@@ -188,7 +188,6 @@ pub mod ffi {
         #[qproperty(Dialog, menu_dialog, READ = menu_dialog, NOTIFY = menu_dialog_changed)]
         #[qproperty(i32, menu_dialog_focus, READ = menu_dialog_focus, NOTIFY = menu_dialog_focus_changed)]
         #[qproperty(i32, dialog_target, READ = dialog_target, NOTIFY = dialog_target_changed)]
-        #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
         #[qproperty(bool, request_pending, READ = request_pending, NOTIFY = request_pending_changed)]
@@ -237,9 +236,6 @@ pub mod ffi {
         fn menu_dialog_focus(self: &ShellController) -> i32;
         /// The game a switch dialog would start; -1 for none.
         fn dialog_target(self: &ShellController) -> i32;
-        /// Whether the HOME menu shows over the paused game, which closing
-        /// it resumes.
-        fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
         fn menu_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
@@ -308,8 +304,6 @@ pub mod ffi {
         fn menu_dialog_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn dialog_target_changed(self: Pin<&mut ShellController>);
-        #[qsignal]
-        fn menu_over_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn menu_entries_changed(self: Pin<&mut ShellController>);
         #[qsignal]

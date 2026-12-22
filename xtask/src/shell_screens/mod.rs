@@ -13,7 +13,7 @@
 //! (`ARCHITECTURE.md`) and no warning of the QML engine.
 //!
 //! With 3 games, the shell then plays one, so that the HOME menu and its
-//! close dialog show over a real game: `hearth-emu` with the test core of
+//! dialogs show over a real game: `hearth-emu` with the test core of
 //! its level 2 scenarios, in a game unit that `hearth-games` starts on the
 //! systemd user manager of the session bus, as in the image. The manager
 //! must be systemd 257 or later, for `PrivatePIDs=`, allow unprivileged user
@@ -37,7 +37,7 @@ use anyhow::{Context, Result, bail};
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 
 use crate::shell_screens::engine::Engine;
-use crate::shell_screens::layout::{Frame, Home, MENU_ENTRIES, ROW_SLOTS};
+use crate::shell_screens::layout::{CLOSE_GAME, Frame, Home, POWER, ROW_SLOTS};
 use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
@@ -160,9 +160,9 @@ struct Session<'a> {
 
 impl Session<'_> {
     /// Captures home, home and the HOME menu's choice of screens while a
-    /// display is connected, the recent row scrolled to its end and the HOME
-    /// menu over it, then, past the row's slots, the library and the HOME
-    /// menu over it, and from `PLAYED_LIBRARY` a game played and closed;
+    /// display is connected, the HOME menu over home, the recent row scrolled
+    /// to its end, then, past the row's slots, the library and the HOME menu
+    /// over it, and from `PLAYED_LIBRARY` a game played and closed;
     /// returns what the checks found.
     fn capture_all(
         &self,
@@ -284,9 +284,9 @@ impl Session<'_> {
             .context("waiting for home on the display")?;
         plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
         press(plumber, "ui_guide")?;
-        // The Screen row, the menu's only entry without a game, goes from
-        // External to This screen and back. The compositor alone would leave
-        // both on.
+        press(plumber, "ui_down")?;
+        // The Screen row, under Volume, goes from External to This screen and
+        // back. The compositor alone would leave both on.
         for (output, off, screen, button) in [
             (DISPLAY, OUTPUT, "display-menu", "ui_right"),
             (OUTPUT, DISPLAY, "display-menu-panel", "ui_left"),
@@ -313,6 +313,22 @@ impl Session<'_> {
         await_capture(&control, OUTPUT, &path, STILL, &shows_home)
             .context("waiting for home back on the panel")?;
 
+        press(plumber, "ui_guide")?;
+        let under_menu = capture(
+            "home-menu",
+            STILL,
+            &|frame| layout.shows_menu(frame) && !layout.shows_home(frame),
+            "the HOME menu over home",
+        )?;
+        failures.extend(layout.check_unfocused(&under_menu, 0, tiles));
+        press(plumber, "ui_guide")?;
+        capture(
+            "home-again",
+            STILL,
+            &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+            "home after the HOME menu",
+        )?;
+
         for _ in 1..tiles {
             press(plumber, "ui_right")?;
         }
@@ -327,22 +343,6 @@ impl Session<'_> {
         let titled = library_tile || in_row == tiles;
         failures.extend(layout.check_title(&scrolled, tiles - 1, tiles, titled));
 
-        press(plumber, "ui_guide")?;
-        let under_menu = capture(
-            "home-menu",
-            STILL,
-            &|frame| layout.shows_menu(frame) && !layout.shows_home(frame),
-            "the HOME menu over home",
-        )?;
-        failures.extend(layout.check_unfocused(&under_menu, tiles - 1, tiles));
-        press(plumber, "ui_guide")?;
-        capture(
-            "home-again",
-            STILL,
-            &|frame| layout.check_row(frame, tiles - 1, tiles).is_empty(),
-            "home after the HOME menu",
-        )?;
-
         if library_tile {
             press(plumber, "ui_accept")?;
             capture(
@@ -350,6 +350,21 @@ impl Session<'_> {
                 STILL,
                 &|frame| layout.shows_library(frame),
                 "the library grid",
+            )?;
+            press(plumber, "ui_guide")?;
+            let menu = capture(
+                "menu",
+                STILL,
+                &|frame| layout.shows_menu(frame),
+                "the HOME menu",
+            )?;
+            failures.extend(layout.check_library_unfocused(&menu));
+            press(plumber, "ui_guide")?;
+            capture(
+                "library-again",
+                STILL,
+                &|frame| layout.shows_library(frame) && !layout.shows_menu(frame),
+                "the library after the HOME menu",
             )?;
             for _ in 1..layout.library_columns() {
                 press(plumber, "ui_right")?;
@@ -360,14 +375,6 @@ impl Session<'_> {
                 &|frame| layout.library_row_end_ringed(frame),
                 "focus at the end of the library's first row",
             )?;
-            press(plumber, "ui_guide")?;
-            let menu = capture(
-                "menu",
-                STILL,
-                &|frame| layout.shows_menu(frame),
-                "the HOME menu",
-            )?;
-            failures.extend(layout.check_library_unfocused(&menu));
         }
 
         contract.read(&notify, &shell_log)?;
@@ -397,7 +404,7 @@ impl Session<'_> {
             )?;
             failures.extend(layout.check_menu_entries(&menu, 0));
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
-            for _ in 1..MENU_ENTRIES {
+            for _ in 0..POWER {
                 press(plumber, "ui_down")?;
             }
             let last = capture(
@@ -406,12 +413,31 @@ impl Session<'_> {
                 &|frame| layout.shows_menu(frame),
                 "the last entry of the HOME menu",
             )?;
-            failures.extend(layout.check_menu_entries(&last, MENU_ENTRIES - 1));
+            failures.extend(layout.check_menu_entries(&last, POWER));
+            press(plumber, "ui_accept")?;
+            let power = capture(
+                "game-power",
+                STILL,
+                &|frame| layout.shows_menu_dialog(frame),
+                "the power menu",
+            )?;
+            failures.extend(layout.check_menu_unfocused(&power));
+            press(plumber, "ui_back")?;
+            for _ in CLOSE_GAME..POWER {
+                press(plumber, "ui_up")?;
+            }
+            let entry = capture(
+                "game-menu-close",
+                STILL,
+                &|frame| layout.shows_menu(frame),
+                "Close game in the HOME menu",
+            )?;
+            failures.extend(layout.check_menu_entries(&entry, CLOSE_GAME));
             press(plumber, "ui_accept")?;
             let close = capture(
                 "game-close",
                 STILL,
-                &|frame| layout.shows_menu(frame),
+                &|frame| layout.shows_menu_dialog(frame),
                 "the close dialog",
             )?;
             failures.extend(layout.check_menu_unfocused(&close));

@@ -68,7 +68,8 @@ Item {
     ListView {
         id: list
 
-        x: root.width - metrics.marginX - width
+        // Left of the HOME menu while it is open.
+        x: root.width - width - (root.shell.screen === Shell.HomeMenu ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
         y: metrics.marginTop
         width: {
             let widest = 0;

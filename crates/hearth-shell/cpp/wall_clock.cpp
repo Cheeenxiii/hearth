@@ -7,7 +7,6 @@
 
 #include <unicode/dtptngen.h>
 #include <unicode/locid.h>
-#include <unicode/smpdtfmt.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -21,59 +20,37 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcClock, "hearth.clock")
 
-// ICU skeletons: the fields wanted, which the locale orders and punctuates.
+// An ICU skeleton: the fields wanted, which the locale orders and punctuates.
 // "j" is the locale's preferred hour cycle.
 constexpr char timeSkeleton[] = "jmm";
-constexpr char dateSkeleton[] = "EEEEdMMMM";
 
-std::unique_ptr<icu::SimpleDateFormat> formatFor(icu::DateTimePatternGenerator &generator,
-                                                 const icu::Locale &locale, const char *skeleton)
+std::unique_ptr<icu::SimpleDateFormat> timeFormat()
 {
     UErrorCode status = U_ZERO_ERROR;
+    const QByteArray tag = QLocale().bcp47Name().toLatin1();
+    const icu::Locale locale = icu::Locale::forLanguageTag(tag.constData(), status);
+    const std::unique_ptr<icu::DateTimePatternGenerator> generator(
+        icu::DateTimePatternGenerator::createInstance(locale, status));
+    if (U_FAILURE(status)) {
+        qCCritical(lcClock) << "no time patterns for" << tag << u_errorName(status);
+        return nullptr;
+    }
     const icu::UnicodeString pattern =
-        generator.getBestPattern(icu::UnicodeString(skeleton, -1, US_INV), status);
+        generator->getBestPattern(icu::UnicodeString(timeSkeleton, -1, US_INV), status);
     auto format = std::make_unique<icu::SimpleDateFormat>(pattern, locale, status);
     if (U_FAILURE(status)) {
-        qCCritical(lcClock) << "no date format for" << skeleton << u_errorName(status);
+        qCCritical(lcClock) << "no time format for" << tag << u_errorName(status);
         return nullptr;
     }
     return format;
 }
 
-QString formatted(const icu::SimpleDateFormat *format, UDate now)
-{
-    if (!format) {
-        return QString();
-    }
-    icu::UnicodeString text;
-    format->format(now, text);
-    return QString(reinterpret_cast<const QChar *>(text.getBuffer()), text.length());
-}
-
 } // namespace
-
-struct WallClock::Formats
-{
-    std::unique_ptr<icu::SimpleDateFormat> time;
-    std::unique_ptr<icu::SimpleDateFormat> date;
-};
 
 WallClock::WallClock(QObject *parent)
     : QObject(parent)
-    , m_formats(std::make_unique<Formats>())
+    , m_format(timeFormat())
 {
-    UErrorCode status = U_ZERO_ERROR;
-    const QByteArray tag = QLocale().bcp47Name().toLatin1();
-    const icu::Locale locale = icu::Locale::forLanguageTag(tag.constData(), status);
-    std::unique_ptr<icu::DateTimePatternGenerator> generator(
-        icu::DateTimePatternGenerator::createInstance(locale, status));
-    if (U_FAILURE(status)) {
-        qCCritical(lcClock) << "no date patterns for" << tag << u_errorName(status);
-    } else {
-        m_formats->time = formatFor(*generator, locale, timeSkeleton);
-        m_formats->date = formatFor(*generator, locale, dateSkeleton);
-    }
-
     m_timer = timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC | TFD_NONBLOCK);
     if (m_timer < 0) {
         qCCritical(lcClock) << "cannot create the clock timer:" << qt_error_string(errno);
@@ -94,12 +71,14 @@ WallClock::~WallClock()
 
 void WallClock::read()
 {
-    const auto now = static_cast<UDate>(QDateTime::currentMSecsSinceEpoch());
-    QString time = formatted(m_formats->time.get(), now);
-    QString date = formatted(m_formats->date.get(), now);
-    if (time != m_time || date != m_date) {
+    if (!m_format) {
+        return;
+    }
+    icu::UnicodeString text;
+    m_format->format(static_cast<UDate>(QDateTime::currentMSecsSinceEpoch()), text);
+    QString time(reinterpret_cast<const QChar *>(text.getBuffer()), text.length());
+    if (time != m_time) {
         m_time = std::move(time);
-        m_date = std::move(date);
         Q_EMIT changed();
     }
 }

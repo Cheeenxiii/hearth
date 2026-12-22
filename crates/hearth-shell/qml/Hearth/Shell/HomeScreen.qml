@@ -3,16 +3,16 @@ import Hearth.Design
 import Hearth.Shell
 
 // The home window of the primary output: the recent row or the library,
-// and the dialog asking to close the suspended game. A launch stays on
-// home: the chosen tile keeps its place.
+// and the dialogs over them. A launch stays on home: the chosen tile keeps
+// its place.
 Rectangle {
     id: root
 
     required property ShellController shell
-    readonly property bool takesFocus: shell.screen === Shell.Home && shell.homeDialog === Shell.NoDialog
+    readonly property bool takesFocus: shell.screen === Shell.Home && showsFocus
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog
+    readonly property bool showsFocus: shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog && shell.powerFocus < 0
 
     // The primary hint on a game.
     function playHint(game) {
@@ -139,6 +139,27 @@ Rectangle {
         kind: Shell.SwitchDialog
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
-        active: root.shell.screen === Shell.Home
+        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
+    }
+
+    PowerMenu {
+        shell: root.shell
+        metrics: metrics
+        here: root.shell.screen !== Shell.HomeMenu
+    }
+
+    // The console restarts or powers off.
+    Rectangle {
+        anchors.fill: parent
+        opacity: root.shell.screen === Shell.ShuttingDown ? 1 : 0
+        visible: opacity > 0
+        color: Tokens.bgBase
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
     }
 }

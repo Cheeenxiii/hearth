@@ -116,7 +116,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 30] = [
+        let changes: [(bool, Notify); 29] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -173,10 +173,6 @@ impl ShellController {
             (
                 before.dialog_target != after.dialog_target,
                 Self::dialog_target_changed,
-            ),
-            (
-                before.menu_over_game != after.menu_over_game,
-                Self::menu_over_game_changed,
             ),
             (
                 before.menu_entries != after.menu_entries,
@@ -499,10 +495,6 @@ impl ShellController {
         self.view.dialog_target
     }
 
-    pub(crate) fn menu_over_game(&self) -> bool {
-        self.view.menu_over_game
-    }
-
     pub(crate) fn menu_entries(&self) -> QList<i32> {
         let mut entries = QList::default();
         for &entry in &self.view.menu_entries {
@@ -633,7 +625,6 @@ struct View {
     menu_dialog: ffi::Dialog,
     menu_dialog_focus: i32,
     dialog_target: i32,
-    menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
     request_pending: bool,
@@ -730,13 +721,6 @@ impl View {
                 Some(Confirm::Switch { to }) => index(to),
                 None | Some(Confirm::Close) => -1,
             },
-            menu_over_game: matches!(
-                screen,
-                Screen::HomeMenu {
-                    over: MenuOver::Game,
-                    ..
-                }
-            ),
             menu_focus: optional_index(
                 shell
                     .menu_entry()
@@ -947,7 +931,6 @@ mod tests {
         press(&mut shell, Action::Accept);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu);
-        assert!(menu.menu_over_game);
         assert!(menu.menu_dialog == ffi::Dialog::CloseDialog);
         assert!(menu.home_dialog == ffi::Dialog::NoDialog);
         assert!(
@@ -966,7 +949,6 @@ mod tests {
         shell.handle(0, Input::GameExited(Exit::GpuFailed));
         let ended = View::of(&shell);
         assert!(ended.screen == ffi::Screen::HomeMenu);
-        assert!(!ended.menu_over_game);
         assert!(ended.menu_dialog == ffi::Dialog::NoDialog);
         assert!(
             ended.notices
@@ -991,7 +973,6 @@ mod tests {
         press(&mut shell, Action::Guide);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu);
-        assert!(!menu.menu_over_game);
         assert_eq!((menu.menu_entries.len(), menu.menu_focus), (2, 0));
 
         press(&mut shell, Action::Back);

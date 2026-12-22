@@ -9,6 +9,16 @@ QtObject {
         return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
     }
 
+    function percent(value) {
+        return qsTr("%1%").arg(value);
+    }
+
+    function duration(minutes) {
+        const hours = Math.floor(minutes / 60);
+        const rest = minutes % 60;
+        return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(String(rest).padStart(2, "0")) : qsTr("%1 min").arg(rest);
+    }
+
     // Which screens are on beside an external display.
     function displayMode(mode) {
         switch (mode) {
@@ -44,6 +54,10 @@ QtObject {
             return qsTr("%1 couldn't be closed").arg(name);
         case Shell.SleepFailed:
             return qsTr("The console couldn't go to sleep");
+        case Shell.RestartFailed:
+            return qsTr("The console couldn't restart");
+        case Shell.PowerOffFailed:
+            return qsTr("The console couldn't power off");
         case Shell.NowOnThisScreen:
             return qsTr("Now showing on this screen");
         case Shell.NowOnExternalScreen:
