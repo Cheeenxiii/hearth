@@ -12,6 +12,7 @@ exec = [
     "--option", "mesen_overscan_down=8px",
     "--option", "mesen_hdpacks=disabled",
     "--option", "mesen_controllerturbospeed=Disabled",
+    "--stick-moves-dpad", "true",
     "{content}",
 ]
 
