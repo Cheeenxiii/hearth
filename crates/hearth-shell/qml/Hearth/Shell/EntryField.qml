@@ -11,6 +11,13 @@ Rectangle {
     required property TextEntryView entry
     required property string title
 
+    // A finger asks for the caret at a position of the text.
+    signal caretRequested(int position)
+
+    function nudge() {
+        push.play(Shell.InPlace);
+    }
+
     height: metrics.textFieldHeight
     radius: metrics.radiusMedium
     color: Tokens.bgRaised
@@ -18,17 +25,13 @@ Rectangle {
     border.width: Math.max(1, Math.round(metrics.focusFrameWidth / 2))
 
     transform: Nudge {
-        id: nudge
+        id: push
 
         metrics: root.metrics
     }
 
     Connections {
         target: root.entry
-
-        function onRefused() {
-            nudge.play(Shell.InPlace);
-        }
 
         function onCaretChanged() {
             line.placeCaret();
@@ -77,6 +80,6 @@ Rectangle {
     MultiPointTouchArea {
         anchors.fill: parent
         mouseEnabled: false
-        onPressed: points => root.entry.placeCaret(line.positionAt(points[0].x - line.x, line.height / 2))
+        onPressed: points => root.caretRequested(line.positionAt(points[0].x - line.x, line.height / 2))
     }
 }

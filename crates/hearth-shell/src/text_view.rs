@@ -1,0 +1,330 @@
+//! Text entry as QML reads it.
+//!
+//! [`TextEntryView`] publishes the state of `crate::state::text_entry`, and
+//! only what changed: a key press notifies the few properties it touches.
+
+use std::pin::Pin;
+
+use cxx::UniquePtr;
+use cxx_qt::CxxQtType;
+use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
+
+pub use crate::bridge::text_entry::TextEntryView;
+use crate::bridge::text_entry::ffi;
+use crate::state::TextSubject;
+use crate::state::text_entry::{Key, Page, Placed, Shift, TextEntry};
+
+/// What the properties show, as last published.
+#[derive(Clone, PartialEq)]
+pub struct TextEntryViewRust {
+    open: bool,
+    subject: ffi::Subject,
+    minimum: i32,
+    password: bool,
+    keys: Vec<KeyView>,
+    shift: ffi::Shift,
+    symbols: bool,
+    focus: i32,
+    pressed: Vec<i32>,
+    text: String,
+    caret: i32,
+    forms: Forms,
+    chosen: i32,
+    ready: bool,
+    empty: bool,
+    revealed: bool,
+    touch: bool,
+}
+
+#[derive(Clone, PartialEq)]
+struct KeyView {
+    placed: Placed,
+    /// What a character key types now.
+    label: Option<char>,
+    allowed: bool,
+}
+
+/// The open row of variants.
+#[derive(Clone, Default, PartialEq)]
+struct Forms {
+    row: i32,
+    column: i32,
+    forms: Vec<char>,
+}
+
+impl Default for TextEntryViewRust {
+    fn default() -> Self {
+        Self {
+            open: false,
+            subject: ffi::Subject::Name,
+            minimum: 0,
+            password: false,
+            keys: Vec::new(),
+            shift: ffi::Shift::ShiftOff,
+            symbols: false,
+            focus: -1,
+            pressed: Vec::new(),
+            text: String::new(),
+            caret: 0,
+            forms: Forms::default(),
+            chosen: 0,
+            ready: false,
+            empty: true,
+            revealed: false,
+            touch: false,
+        }
+    }
+}
+
+impl TextEntryViewRust {
+    fn of(subject: TextSubject, entry: &TextEntry) -> Self {
+        let text = entry.text();
+        let variants = entry.variants();
+        Self {
+            open: true,
+            subject: match subject {
+                TextSubject::Name => ffi::Subject::Name,
+                TextSubject::Password => ffi::Subject::Password,
+            },
+            minimum: index(entry.min_chars()),
+            password: entry.is_password(),
+            keys: entry
+                .keys()
+                .iter()
+                .map(|&placed| match placed.key {
+                    Key::Char(c) => KeyView {
+                        placed,
+                        label: Some(entry.cased(c)),
+                        allowed: entry.allows(c),
+                    },
+                    _ => KeyView {
+                        placed,
+                        label: None,
+                        allowed: true,
+                    },
+                })
+                .collect(),
+            shift: match entry.shift() {
+                Shift::Off => ffi::Shift::ShiftOff,
+                Shift::Once => ffi::Shift::ShiftOnce,
+                Shift::Lock => ffi::Shift::ShiftLock,
+            },
+            symbols: entry.page() == Page::Symbols,
+            focus: entry.focus().map_or(-1, index),
+            pressed: entry.pressed().into_iter().map(index).collect(),
+            caret: utf16_position(&text, entry.caret()),
+            text,
+            forms: variants.map_or_else(Forms::default, |variants| Forms {
+                row: i32::from(variants.row),
+                column: i32::from(variants.column),
+                forms: variants.forms.clone(),
+            }),
+            chosen: variants.map_or(0, |variants| index(variants.chosen)),
+            ready: entry.ready(),
+            empty: entry.is_empty(),
+            revealed: entry.revealed(),
+            touch: entry.touch_last(),
+        }
+    }
+}
+
+impl TextEntryView {
+    pub fn create() -> UniquePtr<Self> {
+        ffi::new_text_entry_view()
+    }
+
+    /// Notifies the properties that `entry` changes. Once it is closed, the
+    /// others stand: the screen is fading out.
+    pub fn publish(mut self: Pin<&mut Self>, entry: Option<(TextSubject, &TextEntry)>) {
+        let after = match entry {
+            Some((subject, entry)) => TextEntryViewRust::of(subject, entry),
+            None if self.open => TextEntryViewRust {
+                open: false,
+                ..self.rust().clone()
+            },
+            None => return,
+        };
+        let before = std::mem::replace(&mut *self.as_mut().rust_mut(), after);
+        let after = self.rust();
+        type Notify = fn(Pin<&mut TextEntryView>);
+        let changes: [(bool, Notify); 15] = [
+            (
+                before.subject != after.subject
+                    || before.minimum != after.minimum
+                    || before.password != after.password,
+                Self::subject_changed,
+            ),
+            (before.keys != after.keys, Self::keys_changed),
+            (before.shift != after.shift, Self::shift_changed),
+            (before.symbols != after.symbols, Self::symbols_changed),
+            (before.focus != after.focus, Self::focus_changed),
+            (before.pressed != after.pressed, Self::pressed_changed),
+            (before.text != after.text, Self::text_changed),
+            (before.caret != after.caret, Self::caret_changed),
+            (before.forms != after.forms, Self::variants_changed),
+            (before.chosen != after.chosen, Self::variants_chosen_changed),
+            (before.ready != after.ready, Self::ready_changed),
+            (before.empty != after.empty, Self::empty_changed),
+            (before.revealed != after.revealed, Self::revealed_changed),
+            (before.touch != after.touch, Self::touch_changed),
+            (before.open != after.open, Self::open_changed),
+        ];
+        for (changed, notify) in changes {
+            if changed {
+                notify(self.as_mut());
+            }
+        }
+    }
+
+    pub(crate) fn open(&self) -> bool {
+        self.open
+    }
+
+    pub(crate) fn subject(&self) -> ffi::Subject {
+        self.subject
+    }
+
+    pub(crate) fn keys(&self) -> QList<QVariant> {
+        let mut keys = QList::default();
+        for key in &self.keys {
+            let label = key.label.map(String::from).unwrap_or_default();
+            let mut map = QMap::<QMapPair_QString_QVariant>::default();
+            let mut insert = |name: &str, value: QVariant| map.insert(QString::from(name), value);
+            insert("kind", QVariant::from(&key_kind(key.placed.key).repr));
+            insert("label", QVariant::from(&QString::from(label.as_str())));
+            insert("row", QVariant::from(&i32::from(key.placed.row)));
+            insert("column", QVariant::from(&i32::from(key.placed.column)));
+            insert("columns", QVariant::from(&i32::from(key.placed.columns)));
+            insert("allowed", QVariant::from(&key.allowed));
+            keys.append(QVariant::from(&map));
+        }
+        keys
+    }
+
+    pub(crate) fn shift(&self) -> ffi::Shift {
+        self.shift
+    }
+
+    pub(crate) fn symbols(&self) -> bool {
+        self.symbols
+    }
+
+    pub(crate) fn focus(&self) -> i32 {
+        self.focus
+    }
+
+    pub(crate) fn pressed(&self) -> QList<i32> {
+        let mut pressed = QList::default();
+        for &key in &self.pressed {
+            pressed.append(key);
+        }
+        pressed
+    }
+
+    pub(crate) fn text(&self) -> QString {
+        QString::from(self.text.as_str())
+    }
+
+    pub(crate) fn caret(&self) -> i32 {
+        self.caret
+    }
+
+    pub(crate) fn variants(&self) -> QStringList {
+        let mut forms = QStringList::default();
+        for &form in &self.forms.forms {
+            forms.append(QString::from(String::from(form).as_str()));
+        }
+        forms
+    }
+
+    pub(crate) fn variants_row(&self) -> i32 {
+        self.forms.row
+    }
+
+    pub(crate) fn variants_column(&self) -> i32 {
+        self.forms.column
+    }
+
+    pub(crate) fn variants_chosen(&self) -> i32 {
+        self.chosen
+    }
+
+    pub(crate) fn ready(&self) -> bool {
+        self.ready
+    }
+
+    pub(crate) fn empty(&self) -> bool {
+        self.empty
+    }
+
+    pub(crate) fn minimum(&self) -> i32 {
+        self.minimum
+    }
+
+    pub(crate) fn password(&self) -> bool {
+        self.password
+    }
+
+    pub(crate) fn revealed(&self) -> bool {
+        self.revealed
+    }
+
+    pub(crate) fn touch(&self) -> bool {
+        self.touch
+    }
+}
+
+fn key_kind(key: Key) -> ffi::KeyKind {
+    match key {
+        Key::Char(_) => ffi::KeyKind::CharacterKey,
+        Key::Backspace => ffi::KeyKind::BackspaceKey,
+        Key::Shift => ffi::KeyKind::ShiftKey,
+        Key::Page => ffi::KeyKind::PageKey,
+        Key::Space => ffi::KeyKind::SpaceKey,
+        Key::Left => ffi::KeyKind::LeftKey,
+        Key::Right => ffi::KeyKind::RightKey,
+        Key::Done => ffi::KeyKind::DoneKey,
+        Key::Reveal => ffi::KeyKind::RevealKey,
+    }
+}
+
+/// The UTF-16 units, in which Qt counts, before the character at `index`.
+fn utf16_position(text: &str, index: usize) -> i32 {
+    self::index(text.chars().take(index).map(char::len_utf16).sum())
+}
+
+/// The character of `text` at a position in UTF-16 units, or their number
+/// past the end.
+pub(crate) fn char_index(text: &str, position: i32) -> usize {
+    let position = usize::try_from(position).unwrap_or_default();
+    text.chars()
+        .scan(0, |before, c| {
+            let start = *before;
+            *before += c.len_utf16();
+            Some(start)
+        })
+        .take_while(|&start| start < position)
+        .count()
+}
+
+/// A count or position as Qt's `int`; a line of text never comes near the
+/// limit.
+fn index(value: usize) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn positions_count_utf16_units_as_qt_does() {
+        let text = "a🎮é";
+        for (index, position) in [(0, 0), (1, 1), (2, 3), (3, 4)] {
+            assert_eq!(utf16_position(text, index), position);
+            assert_eq!(char_index(text, position), index);
+        }
+        assert_eq!(char_index(text, 9), 3);
+        assert_eq!(char_index(text, -1), 0);
+    }
+}

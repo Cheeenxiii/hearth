@@ -8,6 +8,7 @@ QtObject {
     readonly property string muted: qsTr("Muted")
     readonly property string cancel: qsTr("Cancel")
     readonly property string close: qsTr("Close")
+    readonly property string enterName: qsTr("Enter a name")
 
     function gameCount(count) {
         return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
@@ -34,15 +35,19 @@ QtObject {
         }
     }
 
+    function entryTitle(subject) {
+        return subject === TextEntryView.Password ? qsTr("Password") : qsTr("Name");
+    }
+
     // What a key of the on-screen keyboard reads when it is not a character.
     // Empty for a key that shows an icon.
     function keyWord(kind, symbols) {
         switch (kind) {
-        case Shell.PageKey:
+        case TextEntryView.PageKey:
             return symbols ? qsTr("abc") : qsTr("#+=");
-        case Shell.SpaceKey:
+        case TextEntryView.SpaceKey:
             return qsTr("Space");
-        case Shell.DoneKey:
+        case TextEntryView.DoneKey:
             return qsTr("Done");
         default:
             return "";
@@ -52,17 +57,17 @@ QtObject {
     // The spoken name of a key that is not a character.
     function keyName(kind, shift, symbols, revealed) {
         switch (kind) {
-        case Shell.BackspaceKey:
+        case TextEntryView.BackspaceKey:
             return qsTr("Backspace");
-        case Shell.ShiftKey:
-            return shift === Shell.ShiftLock ? qsTr("Shift, locked") : shift === Shell.ShiftOnce ? qsTr("Shift, on") : qsTr("Shift");
-        case Shell.PageKey:
+        case TextEntryView.ShiftKey:
+            return shift === TextEntryView.ShiftLock ? qsTr("Shift, locked") : shift === TextEntryView.ShiftOnce ? qsTr("Shift, on") : qsTr("Shift");
+        case TextEntryView.PageKey:
             return symbols ? qsTr("Letters") : qsTr("Symbols");
-        case Shell.LeftKey:
+        case TextEntryView.LeftKey:
             return qsTr("Caret left");
-        case Shell.RightKey:
+        case TextEntryView.RightKey:
             return qsTr("Caret right");
-        case Shell.RevealKey:
+        case TextEntryView.RevealKey:
             return revealed ? qsTr("Hide password") : qsTr("Show password");
         default:
             return keyWord(kind, symbols);

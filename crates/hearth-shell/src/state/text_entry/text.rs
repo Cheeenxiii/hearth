@@ -100,12 +100,19 @@ impl Text {
         self.chars.iter().map(|c| c.len_utf8()).sum()
     }
 
-    fn allows(&self, c: char) -> bool {
+    pub(super) fn allows(&self, c: char) -> bool {
         match self.charset {
-            // The line and paragraph separators are not control characters
-            // for Unicode, but the field is one line.
-            Charset::Any => !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'),
+            Charset::Any => !c.is_control() && !is_invisible_format(c),
             Charset::PrintableAscii => c == ' ' || c.is_ascii_graphic(),
         }
     }
+}
+
+/// Whether `c` breaks the line or changes the direction of the text around
+/// it, which Unicode does not count as control characters.
+fn is_invisible_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{061c}'
+    )
 }

@@ -14,25 +14,35 @@ Item {
     required property TextEntryView entry
     required property int buttonLabels
 
+    // A finger at a point of the keyboard, whose sides are 0 and 1.
+    signal touched(int finger, int phase, real x, real y)
+
     readonly property int columns: 12
     readonly property int rows: 5
     // The key that starts at each share, null where none does. A key keeps
     // its item when a page has more or fewer keys before it.
+    readonly property var keys: entry.keys
     readonly property var shares: {
         const shares = new Array(columns * rows).fill(null);
-        entry.keys.forEach((key, index) => {
+        keys.forEach((key, index) => {
             shares[key.row * columns + key.column] = {
                 index: index,
                 kind: key.kind,
                 label: key.label,
+                allowed: key.allowed,
                 columns: key.columns
             };
         });
         return shares;
     }
-    readonly property int focusedKey: entry.touch ? -1 : entry.focus
+    readonly property int focusedKey: entry.focus
     readonly property bool variantsOpen: entry.variants.length > 0
     readonly property real inset: Math.round(metrics.keyGap / 2)
+
+    // The focused key, or the form chosen, cannot move this way.
+    function nudge(direction) {
+        push.play(direction);
+    }
 
     function columnX(column: int): real {
         return Math.round(width * column / columns);
@@ -44,15 +54,15 @@ Item {
 
     function icon(kind: int): string {
         switch (kind) {
-        case Shell.BackspaceKey:
+        case TextEntryView.BackspaceKey:
             return "backspace";
-        case Shell.ShiftKey:
-            return entry.shift === Shell.ShiftLock ? "arrow-fat-line-up" : entry.shift === Shell.ShiftOnce ? "arrow-fat-up" : "arrow-fat-up-bold";
-        case Shell.LeftKey:
+        case TextEntryView.ShiftKey:
+            return entry.shift === TextEntryView.ShiftLock ? "arrow-fat-line-up" : entry.shift === TextEntryView.ShiftOnce ? "arrow-fat-up" : "arrow-fat-up-bold";
+        case TextEntryView.LeftKey:
             return "caret-left";
-        case Shell.RightKey:
+        case TextEntryView.RightKey:
             return "caret-right";
-        case Shell.RevealKey:
+        case TextEntryView.RevealKey:
             return entry.revealed ? "eye-slash" : "eye";
         default:
             return "";
@@ -83,17 +93,17 @@ Item {
                 height: root.rowY(row + 1) - root.inset - y
                 metrics: root.metrics
                 buttonLabels: root.buttonLabels
-                kind: share ? share.kind : Shell.CharacterKey
+                kind: share ? share.kind : TextEntryView.CharacterKey
                 character: share ? share.label : ""
                 icon: root.icon(kind)
                 word: Strings.keyWord(kind, root.entry.symbols)
-                ready: kind !== Shell.DoneKey || root.entry.ready
+                ready: kind === TextEntryView.DoneKey ? root.entry.ready : share === null || share.allowed
                 showsGlyph: !root.entry.touch
                 // A locked Shift stays down.
-                lit: visible && (position === root.focusedKey || root.entry.pressed.includes(position) || kind === Shell.ShiftKey && root.entry.shift === Shell.ShiftLock)
+                lit: visible && (position === root.focusedKey || root.entry.pressed.includes(position) || kind === TextEntryView.ShiftKey && root.entry.shift === TextEntryView.ShiftLock)
 
                 Accessible.role: Accessible.Button
-                Accessible.name: kind === Shell.CharacterKey ? character : Strings.keyName(kind, root.entry.shift, root.entry.symbols, root.entry.revealed)
+                Accessible.name: kind === TextEntryView.CharacterKey ? character : Strings.keyName(kind, root.entry.shift, root.entry.symbols, root.entry.revealed)
             }
         }
     }
@@ -134,7 +144,7 @@ Item {
     // The ring leaves while the focused key is held, which shows the press
     // on a key that focus has already lit.
     Item {
-        readonly property var key: root.focusedKey >= 0 ? root.entry.keys[root.focusedKey] : null
+        readonly property var key: root.focusedKey >= 0 ? root.keys[root.focusedKey] : null
         readonly property int column: root.variantsOpen ? root.entry.variantsColumn + root.entry.variantsChosen : key ? key.column : 0
         readonly property int columns: root.variantsOpen || !key ? 1 : key.columns
         readonly property int row: root.variantsOpen ? root.entry.variantsRow : key ? key.row : 0
@@ -144,6 +154,11 @@ Item {
         y: root.rowY(row) + root.inset
         width: root.columnX(column + columns) - root.inset - x
         height: root.rowY(row + 1) - root.inset - y
+        transform: Nudge {
+            id: push
+
+            metrics: root.metrics
+        }
 
         FocusRing {
             metrics: root.metrics
@@ -158,20 +173,16 @@ Item {
 
         readonly property real slop: root.metrics.space4
 
-        function acrossX(point) {
-            return Math.min(1, Math.max(0, (point.x - slop) / root.width));
-        }
-
-        function acrossY(point) {
-            return Math.min(1, Math.max(0, (point.y - slop) / root.height));
+        function forward(points, phase) {
+            points.forEach(point => root.touched(point.pointId, phase, (point.x - slop) / root.width, (point.y - slop) / root.height));
         }
 
         anchors.fill: parent
         anchors.margins: -slop
         mouseEnabled: false
-        onPressed: points => points.forEach(point => root.entry.touchPressed(point.pointId, acrossX(point), acrossY(point)))
-        onUpdated: points => points.forEach(point => root.entry.touchMoved(point.pointId, acrossX(point), acrossY(point)))
-        onReleased: points => points.forEach(point => root.entry.touchReleased(point.pointId, acrossX(point), acrossY(point)))
-        onCanceled: points => points.forEach(point => root.entry.touchCancelled(point.pointId))
+        onPressed: points => forward(points, Shell.TouchDown)
+        onUpdated: points => forward(points, Shell.TouchMoved)
+        onReleased: points => forward(points, Shell.TouchUp)
+        onCanceled: points => forward(points, Shell.TouchCancelled)
     }
 }

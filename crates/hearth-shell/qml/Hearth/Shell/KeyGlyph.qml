@@ -16,19 +16,19 @@ UiText {
         const nintendo = buttonLabels === Shell.Nintendo;
         const xbox = buttonLabels === Shell.Xbox;
         switch (kind) {
-        case Shell.BackspaceKey:
+        case TextEntryView.BackspaceKey:
             return playStation ? qsTr("Square") : nintendo ? "Y" : "X";
-        case Shell.SpaceKey:
+        case TextEntryView.SpaceKey:
             return playStation ? qsTr("Triangle") : nintendo ? "X" : "Y";
-        case Shell.LeftKey:
+        case TextEntryView.LeftKey:
             return nintendo ? "L" : xbox ? "LB" : "L1";
-        case Shell.RightKey:
+        case TextEntryView.RightKey:
             return nintendo ? "R" : xbox ? "RB" : "R1";
-        case Shell.ShiftKey:
+        case TextEntryView.ShiftKey:
             return nintendo ? "ZL" : xbox ? "LT" : "L2";
-        case Shell.PageKey:
+        case TextEntryView.PageKey:
             return nintendo ? "ZR" : xbox ? "RT" : "R2";
-        case Shell.DoneKey:
+        case TextEntryView.DoneKey:
             return nintendo ? "+" : playStation ? qsTr("Options") : qsTr("Menu");
         default:
             return "";

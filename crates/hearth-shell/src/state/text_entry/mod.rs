@@ -17,7 +17,7 @@ mod keys;
 mod tests;
 mod text;
 
-use super::{Direction, Repeat};
+use super::{Action, Direction, Repeat};
 use text::Text;
 
 pub use keys::{COLUMNS, Key, Page, Placed, ROWS};
@@ -64,7 +64,8 @@ pub enum Limit {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Charset {
-    /// All but control characters and line breaks.
+    /// All but control characters, line breaks and what changes the direction
+    /// of the text.
     Any,
     PrintableAscii,
 }
@@ -72,8 +73,9 @@ pub enum Charset {
 /// Something that happened, in the order it happened.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Input {
-    Pressed(Button),
-    Released(Button),
+    /// A button of a controller, HOME excepted.
+    Pressed(Action),
+    Released(Action),
     /// A finger on the keyboard, whose sides are 0 and 1. Outside it, the
     /// nearest key counts.
     Touch {
@@ -104,53 +106,17 @@ pub enum Input {
     Tick,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Button {
-    Accept,
-    Back,
-    Up,
-    Down,
-    Left,
-    Right,
-    /// Backspace.
-    Context,
-    /// Space.
-    Action,
-    /// Done.
-    Option,
-    /// Caret left.
-    L1,
-    /// Caret right.
-    R1,
-    /// Shift.
-    L2,
-    /// The other page.
-    R2,
-}
-
-impl Button {
-    fn direction(self) -> Option<Direction> {
-        match self {
-            Self::Up => Some(Direction::Up),
-            Self::Down => Some(Direction::Down),
-            Self::Left => Some(Direction::Left),
-            Self::Right => Some(Direction::Right),
-            _ => None,
-        }
-    }
-
-    /// The key that the button presses, wherever the focus is.
-    fn key(self) -> Option<Key> {
-        match self {
-            Self::Context => Some(Key::Backspace),
-            Self::Action => Some(Key::Space),
-            Self::Option => Some(Key::Done),
-            Self::L1 => Some(Key::Left),
-            Self::R1 => Some(Key::Right),
-            Self::L2 => Some(Key::Shift),
-            Self::R2 => Some(Key::Page),
-            _ => None,
-        }
+/// The key that a button presses, wherever the focus is.
+fn key_of(action: Action) -> Option<Key> {
+    match action {
+        Action::Context => Some(Key::Backspace),
+        Action::Action => Some(Key::Space),
+        Action::Option => Some(Key::Done),
+        Action::L1 => Some(Key::Left),
+        Action::R1 => Some(Key::Right),
+        Action::L2 => Some(Key::Shift),
+        Action::R2 => Some(Key::Page),
+        _ => None,
     }
 }
 
@@ -238,7 +204,7 @@ impl Variants {
 /// What holds a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Source {
-    Button(Button),
+    Button(Action),
     Finger(i32),
     Hardware(Edit),
 }
@@ -406,6 +372,20 @@ impl TextEntry {
         self.given_back().chars().count() >= self.min_chars
     }
 
+    /// The least number of characters Done waits for.
+    pub fn min_chars(&self) -> usize {
+        self.min_chars
+    }
+
+    pub fn is_password(&self) -> bool {
+        self.kind == Kind::Password
+    }
+
+    /// Whether the text may hold `c`, however long it is.
+    pub fn allows(&self, c: char) -> bool {
+        self.text.allows(c)
+    }
+
     /// Whether there is nothing to give back: a name of spaces is empty.
     pub fn is_empty(&self) -> bool {
         self.given_back().is_empty()
@@ -485,7 +465,7 @@ impl TextEntry {
         }
     }
 
-    fn press_button(&mut self, button: Button) -> Reply {
+    fn press_button(&mut self, button: Action) -> Reply {
         self.held = None;
         let focus_hidden = std::mem::replace(&mut self.touch_last, false);
         let source = Source::Button(button);
@@ -499,11 +479,11 @@ impl TextEntry {
         }
         if self.open.is_some() {
             return match button {
-                Button::Accept => {
+                Action::Accept => {
                     self.take_variant();
                     Reply::Nothing
                 }
-                Button::Back => {
+                Action::Back => {
                     self.open = None;
                     Reply::Nothing
                 }
@@ -511,14 +491,14 @@ impl TextEntry {
             };
         }
         let key = match button {
-            Button::Back => return Reply::Cancelled,
-            Button::Accept if focus_hidden => return Reply::Nothing,
-            Button::Accept => self.focus().map(|index| self.keys[index]),
+            Action::Back => return Reply::Cancelled,
+            Action::Accept if focus_hidden => return Reply::Nothing,
+            Action::Accept => self.focus().map(|index| self.keys[index]),
             _ => self
                 .keys
                 .iter()
                 .copied()
-                .find(|placed| Some(placed.key) == button.key()),
+                .find(|placed| Some(placed.key) == key_of(button)),
         };
         // The symbols have no Shift.
         key.map_or(Reply::Boundary(None), |key| self.press_key(source, key))

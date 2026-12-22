@@ -12,7 +12,7 @@ Rectangle {
     readonly property bool takesFocus: shell.screen === Shell.Home && showsFocus
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog && shell.powerFocus < 0
+    readonly property bool showsFocus: !shell.textEntry.open && shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog && shell.powerFocus < 0
 
     // The primary hint on a game.
     function playHint(game) {
@@ -131,6 +131,12 @@ Rectangle {
                 return [root.playHint(recent.focusedGame)];
             return recent.libraryFocused ? [open] : [];
         }
+    }
+
+    TextEntryScreen {
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
     }
 
     ConfirmDialog {

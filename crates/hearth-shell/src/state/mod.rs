@@ -35,6 +35,7 @@ use hearth_games::Exit;
 
 use crate::library::Library;
 use displays::{DisplayEffect, Displays};
+use text_entry::{Reply, Request, TextEntry};
 
 pub use controllers::{ControllerEvent, Controllers};
 pub use displays::{
@@ -73,7 +74,7 @@ pub const REPEAT_FAST_AFTER_MS: u64 = 1000;
 pub const REPEAT_FAST_INTERVAL_MS: u64 = 40;
 
 /// Controller actions the shell reacts to, from `hearth_shell_v1.action`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     Accept,
     Back,
@@ -85,6 +86,14 @@ pub enum Action {
     Guide,
     /// The device's quick button: HOME, acting on press.
     Quick,
+    /// The buttons that only type, in text entry.
+    Context,
+    Action,
+    Option,
+    L1,
+    R1,
+    L2,
+    R2,
 }
 
 impl Action {
@@ -94,21 +103,18 @@ impl Action {
             Self::Down => Some(Direction::Down),
             Self::Left => Some(Direction::Left),
             Self::Right => Some(Direction::Right),
-            Self::Accept | Self::Back | Self::Guide | Self::Quick => None,
+            _ => None,
         }
     }
 
-    /// What the action does once it acts; HOME and `quick` differ only in
-    /// when they act.
-    fn act(self) -> Act {
+    /// What the action does once it acts, outside text entry; HOME and
+    /// `quick` differ only in when they act.
+    fn act(self) -> Option<Act> {
         match self {
-            Self::Accept => Act::Accept,
-            Self::Back => Act::Back,
-            Self::Guide | Self::Quick => Act::Home,
-            Self::Up => Act::Move(Direction::Up),
-            Self::Down => Act::Move(Direction::Down),
-            Self::Left => Act::Move(Direction::Left),
-            Self::Right => Act::Move(Direction::Right),
+            Self::Accept => Some(Act::Accept),
+            Self::Back => Some(Act::Back),
+            Self::Guide | Self::Quick => Some(Act::Home),
+            _ => self.direction().map(Act::Move),
         }
     }
 }
@@ -131,10 +137,12 @@ pub enum Direction {
 }
 
 /// Something that happened, in the order it happened.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     Pressed(Action),
     Released(Action),
+    /// A finger, or a key of a hardware keyboard, on text entry.
+    Typing(text_entry::Input),
     /// `hearth_shell_v1.system_key` for the power key. Its long press
     /// belongs to logind, which powers off without the shell.
     PowerKey {
@@ -400,6 +408,25 @@ pub enum Spinner {
     Shown,
 }
 
+/// What text entry asks for, which the view words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextSubject {
+    Name,
+    Password,
+}
+
+/// What a screen does with the text it asked for; none when the player
+/// cancels.
+pub type TextAnswer = fn(&mut Shell, Option<String>) -> Vec<Effect>;
+
+/// The line of text a screen asks for.
+#[derive(Debug, Clone)]
+struct AskedText {
+    subject: TextSubject,
+    entry: TextEntry,
+    answer: TextAnswer,
+}
+
 /// What the HOME menu opened over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuOver {
@@ -610,6 +637,8 @@ pub struct Shell {
     library: Library,
     home: Home,
     screen: Screen,
+    /// Over home, and under every other layer.
+    asked_text: Option<AskedText>,
     /// The HOME menu's focused entry; none while the menu is closed or has
     /// no entry.
     menu_entry: Option<MenuEntry>,
@@ -668,6 +697,7 @@ impl Shell {
             library,
             home: Home::default(),
             screen: Screen::HOME,
+            asked_text: None,
             menu_entry: None,
             power_menu: None,
             pending: None,
@@ -706,6 +736,50 @@ impl Shell {
         &self.screen
     }
 
+    /// Opens text entry over home; `answer` gets the text.
+    pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
+        self.held = None;
+        self.asked_text = Some(AskedText {
+            subject,
+            entry: TextEntry::new(request),
+            answer,
+        });
+    }
+
+    /// What text entry asks for, and its state, while it is open.
+    pub fn text_entry(&self) -> Option<(TextSubject, &TextEntry)> {
+        self.asked_text
+            .as_ref()
+            .map(|asked| (asked.subject, &asked.entry))
+    }
+
+    /// Whether buttons, keys and fingers go to text entry: no other layer is
+    /// over it.
+    pub fn is_typing(&self) -> bool {
+        self.asked_text.is_some()
+            && self.power_menu.is_none()
+            && matches!(self.screen, Screen::Home { dialog: None })
+    }
+
+    fn type_text(&mut self, input: text_entry::Input) -> Vec<Effect> {
+        let Some(asked) = &mut self.asked_text else {
+            return Vec::new();
+        };
+        match asked.entry.handle(self.now_ms, input) {
+            Reply::Nothing => Vec::new(),
+            Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
+            Reply::Done(text) => self.answer_text(Some(text)),
+            Reply::Cancelled => self.answer_text(None),
+        }
+    }
+
+    fn answer_text(&mut self, text: Option<String>) -> Vec<Effect> {
+        match self.asked_text.take() {
+            Some(asked) => (asked.answer)(self, text),
+            None => Vec::new(),
+        }
+    }
+
     pub fn home(&self) -> &Home {
         &self.home
     }
@@ -738,7 +812,9 @@ impl Shell {
         let game_open = self.suspended_game().is_some();
         let leads_home = match over {
             MenuOver::Game => true,
-            MenuOver::Home { .. } => self.home.view != HomeView::Recent,
+            MenuOver::Home { .. } => {
+                self.home.view != HomeView::Recent || self.asked_text.is_some()
+            }
             MenuOver::Launching { .. } => false,
         };
         [
@@ -928,6 +1004,9 @@ impl Shell {
             spinner,
             self.displays.next_deadline_ms(),
             self.notices.next_expiry_ms(),
+            self.asked_text
+                .as_ref()
+                .and_then(|asked| asked.entry.next_deadline_ms()),
         ]
         .into_iter()
         .flatten()
@@ -977,6 +1056,10 @@ impl Shell {
         if !self.screen.takes_input() && self.power_menu.is_none() {
             self.held = None;
         }
+        // Nor are a button and a finger, once another layer takes them.
+        if !self.is_typing() || self.sleep == Sleep::Asleep {
+            effects.extend(self.type_text(text_entry::Input::ReleaseAll));
+        }
         // Notices that arrive while asleep wait for the wake, and show for
         // their full time from then.
         if self.sleep != Sleep::Asleep && self.screen != Screen::ShuttingDown {
@@ -1014,6 +1097,8 @@ impl Shell {
         match input {
             Input::Pressed(action) => self.pressed(action),
             Input::Released(action) => self.released(action),
+            Input::Typing(_) if self.swallowed() || !self.is_typing() => Vec::new(),
+            Input::Typing(input) => self.type_text(input),
             Input::PowerKey { pressed } => self.power_key(pressed),
             Input::Tick => self.tick(),
             Input::LibraryColumns(columns) => {
@@ -1156,13 +1241,18 @@ impl Shell {
             Action::Quick => return self.act(Act::Home, false),
             _ => {}
         }
+        if self.is_typing() {
+            return self.type_text(text_entry::Input::Pressed(action));
+        }
         if let Some(direction) = action.direction() {
             self.held = Some(Held {
                 direction,
                 repeat: Repeat::pressed(self.now_ms),
             });
         }
-        self.act(action.act(), false)
+        action
+            .act()
+            .map_or_else(Vec::new, |act| self.act(act, false))
     }
 
     fn released(&mut self, action: Action) -> Vec<Effect> {
@@ -1182,6 +1272,9 @@ impl Shell {
         {
             self.held = None;
         }
+        if self.is_typing() {
+            return self.type_text(text_entry::Input::Released(action));
+        }
         Vec::new()
     }
 
@@ -1200,6 +1293,7 @@ impl Shell {
                 dialog: Some(dialog),
                 ..
             } => Accepts::Button(dialog),
+            Screen::Home { dialog: None } if self.asked_text.is_some() => Accepts::Nothing,
             Screen::Home { dialog: None } => {
                 let focused = match self.home.view {
                     HomeView::Recent => self.recent().slot(self.home.recent_focus),
@@ -1463,6 +1557,7 @@ impl Shell {
         let applied = self.displays.tick(self.now_ms);
         effects.extend(self.display_effects(applied));
         effects.extend(self.repeat());
+        effects.extend(self.type_text(text_entry::Input::Tick));
         effects
     }
 
@@ -1985,14 +2080,13 @@ impl Shell {
     /// The game stays paused, first in the recent row and focused; over the
     /// game, the menu leaves once home is in front.
     fn menu_home(&mut self, over: MenuOver) -> Vec<Effect> {
+        let mut effects = self.answer_text(None);
         self.enter_home(0);
-        match over {
-            MenuOver::Game => {
-                self.menu_until = Some(None);
-                self.show_home(Vec::new())
-            }
-            MenuOver::Home { .. } | MenuOver::Launching { .. } => Vec::new(),
+        if over == MenuOver::Game {
+            self.menu_until = Some(None);
+            effects.extend(self.show_home(Vec::new()));
         }
+        effects
     }
 
     /// Over the game, home shows first and the game is stopped once home is

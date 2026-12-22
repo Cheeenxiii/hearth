@@ -113,6 +113,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .files([
             "src/bridge/input.rs",
             "src/bridge/controller.rs",
+            "src/bridge/text_entry.rs",
             "src/bridge/host.rs",
         ])
         .cpp_file("cpp/shell_host.h")

@@ -9,14 +9,7 @@ Rectangle {
 
     required property ShellController shell
     required property Metrics metrics
-    required property TextEntryView entry
-    // What is asked.
-    required property string title
-    // A line above the field.
-    property string message: ""
-    // Why an empty text cannot be given back; the least length says it
-    // when this is empty.
-    property string emptyText: ""
+    readonly property TextEntryView entry: shell.textEntry
 
     color: Tokens.bgBase
     opacity: entry.open ? 1 : 0
@@ -36,19 +29,8 @@ Rectangle {
         UiText {
             metrics: root.metrics
             textStyle: UiText.Title
-            text: root.title
+            text: Strings.entryTitle(root.entry.subject)
         }
-    }
-
-    UiText {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: field.top
-        anchors.bottomMargin: root.metrics.space3
-        width: Math.min(implicitWidth, keyboard.width)
-        metrics: root.metrics
-        textStyle: UiText.Label
-        elide: Text.ElideRight
-        text: root.message
     }
 
     EntryField {
@@ -61,7 +43,8 @@ Rectangle {
         width: Math.round(Math.min(root.metrics.textFieldWidth, keyboard.width - 2 * (cancel.width + root.metrics.space4)))
         metrics: root.metrics
         entry: root.entry
-        title: root.title
+        onCaretRequested: position => root.shell.placeTextCaret(position)
+        title: Strings.entryTitle(root.entry.subject)
     }
 
     UiText {
@@ -72,7 +55,7 @@ Rectangle {
         metrics: root.metrics
         textStyle: UiText.Label
         color: Tokens.textSecondary
-        text: root.entry.empty && root.emptyText !== "" ? root.emptyText : Strings.atLeast(root.entry.minimum)
+        text: root.entry.empty && !root.entry.password ? Strings.enterName : Strings.atLeast(root.entry.minimum)
     }
 
     PillButton {
@@ -91,7 +74,7 @@ Rectangle {
         MultiPointTouchArea {
             anchors.fill: parent
             mouseEnabled: false
-            onPressed: root.entry.cancel()
+            onPressed: root.shell.cancelText()
         }
     }
 
@@ -105,6 +88,7 @@ Rectangle {
         metrics: root.metrics
         entry: root.entry
         buttonLabels: root.shell.buttonLabels
+        onTouched: (finger, phase, x, y) => root.shell.touchKeyboard(finger, phase, x, y)
     }
 
     HintBar {
@@ -119,5 +103,17 @@ Rectangle {
                 label: root.entry.variants.length > 0 ? Strings.close : Strings.cancel
             }
         ]
+    }
+
+    Connections {
+        target: root.shell
+        enabled: root.entry.open
+
+        function onBoundaryReached(direction) {
+            if (direction === Shell.InPlace)
+                field.nudge();
+            else
+                keyboard.nudge(direction);
+        }
     }
 }

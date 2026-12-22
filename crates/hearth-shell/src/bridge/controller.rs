@@ -41,6 +41,13 @@ pub mod ffi {
         type Key = crate::bridge::input::Key;
     }
 
+    // SAFETY: the QObject of the text entry bridge, declared with its header.
+    #[namespace = "hearth"]
+    unsafe extern "C++" {
+        include!("hearth-shell/src/bridge/text_entry.cxxqt.h");
+        type TextEntryView = crate::bridge::text_entry::TextEntryView;
+    }
+
     // SAFETY: the factory is defined in cpp/shell_host.cpp with this
     // signature; it only constructs the object.
     #[namespace = "hearth"]
@@ -164,6 +171,16 @@ pub mod ffi {
         InPlace,
     }
 
+    /// What a finger does on the on-screen keyboard.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum TouchPhase {
+        TouchDown,
+        TouchMoved,
+        TouchUp,
+        TouchCancelled,
+    }
+
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
     // implemented in Rust in this file.
     #[auto_cxx_name]
@@ -205,6 +222,7 @@ pub mod ffi {
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
         #[qproperty(f64, ui_scale, READ = ui_scale, CONSTANT)]
+        #[qproperty(*mut TextEntryView, text_entry, READ = text_entry, CONSTANT)]
         type ShellController = super::ShellControllerRust;
 
         fn screen(self: &ShellController) -> Screen;
@@ -276,6 +294,8 @@ pub mod ffi {
         /// The "Interface size" setting, the `uiScale` of every window's
         /// `Metrics`.
         fn ui_scale(self: &ShellController) -> f64;
+        /// Text entry over home, and whether it is open.
+        fn text_entry(self: &ShellController) -> *mut TextEntryView;
 
         #[qsignal]
         fn screen_changed(self: Pin<&mut ShellController>);
@@ -385,10 +405,27 @@ pub mod ffi {
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
 
+        /// A finger on the on-screen keyboard, whose sides are 0 and 1.
+        #[qinvokable]
+        fn touch_keyboard(
+            self: Pin<&mut ShellController>,
+            finger: i32,
+            phase: TouchPhase,
+            x: f64,
+            y: f64,
+        );
+        /// A finger on the field of text entry: `position` counts UTF-16
+        /// units of the text shown.
+        #[qinvokable]
+        fn place_text_caret(self: Pin<&mut ShellController>, position: i32);
+        /// A finger on the Cancel button of text entry.
+        #[qinvokable]
+        fn cancel_text(self: Pin<&mut ShellController>);
+
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);
-        /// A key of a keyboard, without auto-repeat.
-        fn key(self: Pin<&mut ShellController>, key: Key, pressed: bool, time: u32);
+        /// A key of a keyboard, without auto-repeat, and the text it types.
+        fn key(self: Pin<&mut ShellController>, key: Key, text: &QString, pressed: bool, time: u32);
         /// `hearth_shell_v1.system_key`.
         fn system_key(self: Pin<&mut ShellController>, key: SystemKey, pressed: bool, time: u32);
         /// `hearth_shell_v1.foreground`.

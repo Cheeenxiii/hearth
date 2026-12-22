@@ -1,0 +1,94 @@
+//! The shell with text entry open over an empty home, to try the on-screen
+//! keyboard and measure it (`cargo xtask shell-screens`). It runs under
+//! `hearth-compositor`, prints the text entered, and has no library, games
+//! or system services.
+
+use anyhow::{Context, anyhow};
+use clap::Parser;
+use cxx_qt_lib::QGuiApplication;
+use hearth_shell::audio;
+use hearth_shell::bridge::host::Host;
+use hearth_shell::controller::{Services, ShellController};
+use hearth_shell::library::Library;
+use hearth_shell::settings::UiScale;
+use hearth_shell::state::text_entry::{Charset, Kind, Limit, Request};
+use hearth_shell::state::{Memory, Shell, TextSubject};
+use tracing_subscriber::EnvFilter;
+
+#[derive(Debug, Parser)]
+struct Cli {
+    /// Ask for a password rather than a name.
+    #[arg(long)]
+    password: bool,
+
+    /// The starting text.
+    #[arg(long, default_value = "")]
+    text: String,
+}
+
+fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::new("info"))
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .init();
+
+    let (subject, request) = if cli.password {
+        (
+            TextSubject::Password,
+            Request {
+                text: cli.text,
+                kind: Kind::Password,
+                min_chars: 8,
+                max: Limit::Chars(63),
+                charset: Charset::PrintableAscii,
+            },
+        )
+    } else {
+        (
+            TextSubject::Name,
+            Request {
+                text: cli.text,
+                kind: Kind::Name,
+                min_chars: 1,
+                max: Limit::Chars(16),
+                charset: Charset::Any,
+            },
+        )
+    };
+    let mut shell = Shell::new(Library::new(Vec::new()), Memory::new());
+    shell.ask_text(subject, request, |_, text| {
+        match text {
+            Some(text) => println!("entered {text}"),
+            None => println!("cancelled"),
+        }
+        Vec::new()
+    });
+
+    // What the shell asks of these services stays in the channels.
+    let (supervisor, _commands) = async_channel::unbounded();
+    let (power, _power_commands) = async_channel::unbounded();
+    let (volume, _volumes) = audio::channel();
+    let (brightness, _brightnesses) = async_channel::unbounded();
+    let services = Services {
+        supervisor,
+        power,
+        volume,
+        brightness,
+    };
+
+    hearth_shell::bridge::init();
+    let mut app = QGuiApplication::new();
+    let controller = ShellController::create(shell, services, UiScale::Standard);
+    let mut host = Host::bind(controller)?;
+    host.load()?;
+    match app
+        .as_mut()
+        .context("the Qt application could not be created")?
+        .exec()
+    {
+        0 => Ok(()),
+        code => Err(anyhow!("the event loop failed with {code}")),
+    }
+}

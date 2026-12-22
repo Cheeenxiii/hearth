@@ -11,7 +11,7 @@ Rectangle {
 
     required property Metrics metrics
     required property int buttonLabels
-    property int kind: Shell.CharacterKey
+    property int kind: TextEntryView.CharacterKey
     // The character; the other kinds draw `icon` or `word`.
     property string character: ""
     property string icon: ""
@@ -24,7 +24,7 @@ Rectangle {
     property color glyphTint: ready ? Tokens.textSecondary : Tokens.textDisabled
 
     radius: metrics.radiusMedium
-    color: kind === Shell.CharacterKey || kind === Shell.SpaceKey ? Tokens.bgElevated : Tokens.bgRaised
+    color: kind === TextEntryView.CharacterKey || kind === TextEntryView.SpaceKey ? Tokens.bgElevated : Tokens.bgRaised
 
     states: State {
         name: "lit"
@@ -46,7 +46,7 @@ Rectangle {
     }
 
     UiText {
-        visible: root.kind === Shell.CharacterKey
+        visible: root.kind === TextEntryView.CharacterKey
         anchors.centerIn: parent
         metrics: root.metrics
         textStyle: UiText.Heading
@@ -55,7 +55,7 @@ Rectangle {
     }
 
     Loader {
-        active: root.kind !== Shell.CharacterKey
+        active: root.kind !== TextEntryView.CharacterKey
         visible: active
         anchors.centerIn: parent
 
