@@ -71,3 +71,10 @@ path = "cores/swanstation/licenses/zstd.txt"
 precedence = "override"
 SPDX-FileCopyrightText = "Meta Platforms, Inc. and affiliates"
 SPDX-License-Identifier = "BSD-3-Clause"
+
+# Changes to BlastEm, whose licence they take.
+[[annotations]]
+path = "cores/blastem/patches/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2013-2026 Michael Pavone", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-3.0-or-later"

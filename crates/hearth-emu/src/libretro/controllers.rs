@@ -14,6 +14,16 @@ pub struct Controller {
     pub(super) device: c_uint,
 }
 
+impl Controller {
+    /// The libretro `devices` of the console's ports, from the first.
+    pub fn of_ports(devices: &[c_uint]) -> Vec<Controller> {
+        (0..)
+            .zip(devices)
+            .map(|(port, &device)| Controller { port, device })
+            .collect()
+    }
+}
+
 impl FromStr for Controller {
     type Err = String;
 
