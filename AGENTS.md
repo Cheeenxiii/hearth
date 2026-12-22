@@ -22,6 +22,7 @@ Working rules for agents and humans.
 - Short-lived branches, one PR per change, green CI required before merge.
 - Commit messages and PR texts carry no link to an agent's session. CI refuses them.
 - No `unwrap`/`expect` on external input (files, devices, packages, sockets, D-Bus, Wayland clients).
+- An action from another repository is named by the full commit of a release, with its version in a comment (`uses: actions/checkout@<commit> # v4.4.0`): a tag can be moved.
 - `unsafe` is confined to named modules; every block carries a `// SAFETY:` comment.
 - No test hooks in product binaries. The harness acts from outside: signals, systemd, virtual devices.
 - No line-count budgets. Structure prevents giant files, not a cap.
