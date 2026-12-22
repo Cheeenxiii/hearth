@@ -107,19 +107,34 @@ pub fn core_directory(save_dir: &Path) -> PathBuf {
 struct Seen {
     /// Each medium as of the last frame.
     media: Snapshot,
-    /// A change has not been committed yet.
+    /// A change the game made has not been committed yet.
     dirty: bool,
+    /// Nor has a change of a medium that changes by itself: it goes with the
+    /// next commit, and calls for none of its own but at a flush.
+    moved: bool,
 }
 
 impl Seen {
-    /// Records the media; returns whether they changed since the last frame.
+    /// Records the media; returns whether the game changed them since the
+    /// last frame.
     fn update(&mut self, media: Media<'_>) -> bool {
         let mut changed = false;
         for medium in Medium::ALL {
-            changed |= self.media.update(medium, media.get(medium));
+            let differs = self.media.update(medium, media.get(medium));
+            if medium.changes_by_itself() {
+                self.moved |= differs;
+            } else {
+                changed |= differs;
+            }
         }
         self.dirty |= changed;
         changed
+    }
+
+    /// The media as they are were handed to the writer, or need not be.
+    fn committed(&mut self) {
+        self.dirty = false;
+        self.moved = false;
     }
 }
 
@@ -183,7 +198,7 @@ impl SaveDirectory {
     pub fn start(self, media: Media<'_>, policy: Box<dyn CommitPolicy>) -> Saves {
         let mut seen = Seen::default();
         seen.update(media);
-        seen.dirty = false;
+        seen.committed();
         Saves {
             seen,
             policy,
@@ -225,7 +240,7 @@ impl Saves {
     /// returns once everything the game saved is on the storage.
     pub fn flush(&mut self, media: Media<'_>) -> anyhow::Result<()> {
         self.seen.update(media);
-        if self.seen.dirty {
+        if self.seen.dirty || self.seen.moved {
             self.commit();
         }
         self.sync()
@@ -240,7 +255,7 @@ impl Saves {
     }
 
     fn commit(&mut self) {
-        self.seen.dirty = false;
+        self.seen.committed();
         self.policy.committed();
         self.writer.send(Job::Commit(self.seen.media.clone()));
     }
@@ -381,6 +396,45 @@ mod tests {
         drop(saves);
         let directory = open(dir.path())?;
         assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&[9; 16][..]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_clock_is_committed_with_the_save_and_at_a_flush_only() -> anyhow::Result<()> {
+        fn at<'a>(save_ram: &'a [u8], rtc: &'a [u8]) -> Media<'a> {
+            Media {
+                save_ram: Some(save_ram),
+                rtc: Some(rtc),
+            }
+        }
+        let clock = |dir: &Path| -> anyhow::Result<Option<u8>> {
+            let directory = open(dir)?;
+            Ok(directory.loaded().get(Medium::Rtc).map(|rtc| rtc[0]))
+        };
+        let policy = || Box::new(SettleOrDeadline::new(60.0));
+
+        let dir = tempfile::tempdir()?;
+        let mut saves = open(dir.path())?.start(at(&[0; 16], &[0]), policy());
+        for second in 1..=60 {
+            for _ in 0..60 {
+                saves.frame(at(&[0; 16], &[second]));
+            }
+        }
+        drop(saves);
+        assert_eq!(clock(dir.path())?, None);
+
+        let mut saves = open(dir.path())?.start(at(&[0; 16], &[60]), policy());
+        for _ in 0..=30 {
+            saves.frame(at(&[1; 16], &[61]));
+        }
+        saves.frame(at(&[1; 16], &[62]));
+        drop(saves);
+        assert_eq!(clock(dir.path())?, Some(61));
+
+        let mut saves = open(dir.path())?.start(at(&[1; 16], &[62]), policy());
+        saves.flush(at(&[1; 16], &[63]))?;
+        drop(saves);
+        assert_eq!(clock(dir.path())?, Some(63));
         Ok(())
     }
 

@@ -108,6 +108,8 @@ and reads controllers as described in [engine input](engine-input.md).
 | Id | System | Screens | Milestone |
 |---|---|---|---|
 | `gba` | Game Boy Advance | 1 | M1 |
+| `gb` | Game Boy | 1 | M6 |
+| `gbc` | Game Boy Color | 1 | M6 |
 | `nes` | NES | 1 | M3 |
 | `snes` | Super NES | 1 | M3 |
 | `md` | Mega Drive / Genesis | 1 | M3 |

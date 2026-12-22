@@ -181,7 +181,7 @@ jobs:
             libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev \
             libegl-mesa0 libgl1-mesa-dri \
             pipewire pipewire-bin wireplumber dbus dbus-daemon \
-            g++ make cmake git python3
+            g++ make cmake git python3 bsdextrautils
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2

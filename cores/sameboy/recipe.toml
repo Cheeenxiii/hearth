@@ -1,0 +1,13 @@
+systems = ["gb", "gbc"]
+source = "https://github.com/LIJI32/SameBoy"
+# The tag v1.0.5-libretro: the release, with its boot ROMs assembled.
+commit = "90e2899574b7b63c59dce8a7276783426d52a068"
+# SameBoy is MIT, its own boot ROMs included. Assembling them takes RGBDS, which
+# Ubuntu does not package, so the build takes the ones of the tag: RGBDS 0.9.4
+# and 1.0.1 make the same bytes from the sources beside them.
+license = "MIT"
+build = [
+    ["make", "-C", "libretro", "BOOTROMS_DIR=../BootROMs/prebuilt", "-j{jobs}"],
+]
+output = "sameboy_libretro.so"
+license_files = ["LICENSE"]

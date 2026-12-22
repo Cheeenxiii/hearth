@@ -6,15 +6,16 @@
 use anyhow::{Context as _, ensure};
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode};
 
-use crate::games::{self, Region};
+use crate::games::{self, GameBoy, GameBoyBoard, Region};
 use crate::input::layout::{Button, Layout};
 use crate::input::pad::Mapper;
 use crate::libretro::Memory;
 use crate::machine::Machine;
-use crate::{BLASTEM, Core, MESEN, MESEN_S, MGBA, SERIAL, manifest_values};
+use crate::{BLASTEM, Core, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL, manifest_values};
 
-/// Frames for the game to start, its sound included.
-const START_FRAMES: usize = 60;
+/// Frames for the game to start, its sound included. A Game Boy first shows the
+/// logo of the cartridge for about two seconds.
+const START_FRAMES: usize = 180;
 /// Frames for a change of the controller to reach the game's battery RAM.
 const REACTION_FRAMES: usize = 6;
 /// The end of a stick's travel, which reports -32768 to 32767.
@@ -179,6 +180,45 @@ const GBA: Console = Console {
         (STICK_UP, 0x040),
         (STICK_DOWN, 0x080),
     ],
+};
+
+/// The two halves of the `P1` register, inverted: A, B, Select, Start from bit
+/// 0, then right, left, up, down.
+const GAME_BOY: Console = Console {
+    core: &SAMEBOY,
+    file_name: "game.gb",
+    rom: |_| game_boy(GameBoy::Original),
+    buttons: |ram, _| ram[0].into(),
+    players: 1,
+    controls: &[
+        (EAST, 0x01),
+        (SOUTH, 0x02),
+        (SELECT, 0x04),
+        (START, 0x08),
+        (RIGHT, 0x10),
+        (LEFT, 0x20),
+        (UP, 0x40),
+        (DOWN, 0x80),
+        (WEST, 0),
+        (NORTH, 0),
+        (L1, 0),
+        (R1, 0),
+        (L2, 0),
+        (R2, 0),
+        (L3, 0),
+        (R3, 0),
+        (STICK_RIGHT, 0x10),
+        (STICK_LEFT, 0x20),
+        (STICK_UP, 0x40),
+        (STICK_DOWN, 0x80),
+    ],
+};
+
+const GAME_BOY_COLOR: Console = Console {
+    core: &SAMEBOY_COLOR,
+    file_name: "game.gbc",
+    rom: |_| game_boy(GameBoy::Color),
+    ..GAME_BOY
 };
 
 /// The three reads of a six-button controller, inverted, one per byte: C, B,
@@ -353,6 +393,16 @@ fn gba_controls() -> anyhow::Result<()> {
 }
 
 #[test]
+fn game_boy_controls() -> anyhow::Result<()> {
+    check_controls(&GAME_BOY)
+}
+
+#[test]
+fn game_boy_color_controls() -> anyhow::Result<()> {
+    check_controls(&GAME_BOY_COLOR)
+}
+
+#[test]
 fn mega_drive_controls() -> anyhow::Result<()> {
     check_controls(&MD)
 }
@@ -373,6 +423,13 @@ fn snes_speed_and_sound() -> anyhow::Result<()> {
 #[test]
 fn gba_speed_and_sound() -> anyhow::Result<()> {
     check_speed_and_sound(&GBA, Region::America, 59.7)
+}
+
+/// The Game Boy has one speed everywhere.
+#[test]
+fn game_boy_speed_and_sound() -> anyhow::Result<()> {
+    check_speed_and_sound(&GAME_BOY, Region::America, 59.7)?;
+    check_speed_and_sound(&GAME_BOY_COLOR, Region::America, 59.7)
 }
 
 #[test]
@@ -575,6 +632,44 @@ fn gba() -> Vec<u8> {
         0xE5C2_1001, // strb r1, [r2, #1]
         0xEAFF_FFF9, // b    loop
     ])
+}
+
+/// Sound channel 1 plays 440 Hz; the first byte of the battery RAM is the
+/// inverted `P1` register, the buttons in its low half and the D-pad in its
+/// high one.
+fn game_boy(console: GameBoy) -> Vec<u8> {
+    let set = |register: u8, value: u8| [0x3E, value, 0xE0, register]; // ld a, value; ldh [register], a
+    #[rustfmt::skip]
+    let program = [
+        &[0xF3][..],         // di
+        &[0x3E, 0x0A],       // ld a, $0a
+        &[0xEA, 0x00, 0x00], // ld [$0000], a  ; the battery RAM on
+        &set(0x26, 0x80),    // NR52: sound on
+        &set(0x25, 0x11),    // NR51: channel 1, both sides
+        &set(0x24, 0x77),    // NR50: full volume
+        &set(0x10, 0x00),    // NR10: no sweep
+        &set(0x11, 0x80),    // NR11: square
+        &set(0x12, 0xF0),    // NR12: volume 15
+        &set(0x13, 0xD6),    // NR13
+        &set(0x14, 0x86),    // NR14: 440 Hz, start
+        &set(0x00, 0x20),    // loop: P1: the D-pad
+        &[0xF0, 0x00],       // ldh a, [$ff00]
+        &[0xF0, 0x00],       // ldh a, [$ff00] ; the lines have settled
+        &[0x2F],             // cpl
+        &[0xE6, 0x0F],       // and $0f
+        &[0xCB, 0x37],       // swap a
+        &[0x47],             // ld b, a
+        &set(0x00, 0x10),    // P1: the buttons
+        &[0xF0, 0x00],       // ldh a, [$ff00]
+        &[0xF0, 0x00],       // ldh a, [$ff00]
+        &[0x2F],             // cpl
+        &[0xE6, 0x0F],       // and $0f
+        &[0xB0],             // or b
+        &[0xEA, 0x00, 0xA0], // ld [$a000], a
+        &[0x18, 0xE0],       // jr loop
+    ]
+    .concat();
+    games::game_boy_rom(&program, console, GameBoyBoard::Mbc5)
 }
 
 /// The PSG plays 440 Hz; bytes `3 * port` to `3 * port + 2` of the battery RAM

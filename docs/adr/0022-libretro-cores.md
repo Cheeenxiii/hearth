@@ -25,12 +25,12 @@ One core per system. An engine manifest names the core of each system it runs; t
 | `snes` | Mesen-S | libretro/Mesen-S | GPL-3.0-or-later | none: coprocessor games run on its high-level emulation of the chips (per game, unverified) |
 | `gba` | mGBA | libretro/mgba | MPL-2.0 | none: mGBA's own BIOS replacement |
 | `md` | BlastEm | libretro/blastem | GPL-3.0-only | none |
+| `gb`, `gbc` | SameBoy | LIJI32/SameBoy | MIT | none: its own boot ROMs, free software |
 
 Later systems, each added with its system id, library rows and tests:
 
 | System | Core | Licence | Firmware |
 |---|---|---|---|
-| Game Boy, Game Boy Color | SameBoy | MIT | none: its own boot ROMs, free software |
 | Nintendo DS | melonDS DS | GPL-3.0-or-later | none: free BIOS replacements and a generated firmware; DSi mode excluded |
 | PlayStation | SwanStation | GPL-3.0-only | the player's BIOS; the PCSX-Redux OpenBIOS (MIT) once it passes the system's tests |
 | PlayStation 2 | LRPS2 | GPL-3.0-only | the player's BIOS, always |
@@ -56,7 +56,9 @@ Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.to
 - its build commands, and the options that leave out anything the licence rule refuses;
 - the path of the built library, the licence files installed beside it, and the files compiled in whose licence could not be checked (`unverified`).
 
-A core is changed only where it cannot do what this record asks of it. The changes are patches in `cores/<core>/patches/`, under the core's licence, applied in name order to the pinned source; one that no longer matches fails the build. Each states what it fixes, and is dropped once the pinned commit includes the fix. Mesen and Mesen-S have one each, for the saves of cartridges that keep them elsewhere than in plain battery RAM, each kind with a level 2 test.
+A core is changed only where it cannot do what this record asks of it. The changes are patches in `cores/<core>/patches/`, under the core's licence, applied in name order to the pinned source; one that no longer matches fails the build. Each states what it fixes, and is dropped once the pinned commit includes the fix. Mesen and Mesen-S have one each, for the saves of cartridges that keep them elsewhere than in plain battery RAM, each kind with a level 2 test. SameBoy has one: its save memory held a raw copy of its internal clock state for some cartridges and no clock for others, so the patch exposes the whole clock of each kind in the layout of SameBoy's own save files, and leaves out the opening of the Game Boy Color, which shows SameBoy's logo.
+
+SameBoy decides from the header of a game, not from its file's extension, which console runs it: a Game Boy Color for a game with colours, and a Game Boy, in greys, for the others. The opening of the Game Boy stays, because the logo that slides down is the cartridge's own. Its boot ROMs are the ones assembled in the release's tag, since Ubuntu has no RGBDS to assemble them with; assembled from the sources beside them, with RGBDS 0.9.4 and 1.0.1, they come out byte for byte the same.
 
 `cargo xtask cores` reads the recipes. `check` verifies every SPDX expression against the licence rule and runs in CI on every change; `build` fetches each source at its commit, applies the patches and builds it. The image's build script and the CI job that tests the cores run the same `build`, so level 2 tests the same sources, commits and options as the image. The image builds on Arch and CI on Ubuntu, so their toolchains differ and the libraries are not byte-identical. The image installs each core at `/usr/lib/libretro/<core>_libretro.so`, its licence files under `/usr/share/licenses/<core>/`, listed in the open-source licences of About, and its engine manifest at `/usr/share/hearth/engines/<core>.toml`. A core changes only by editing its recipe or its patches, and the tests of that core run on the change.
 
@@ -87,6 +89,7 @@ A core enters the image only with a level 2 test that runs it in `hearth-emu` wi
 - `build` refuses a core whose library dynamically links against anything but the C and C++ runtimes and the dynamic loader, so a library with a licence of its own cannot enter a core unlisted.
 - The host never tells a core what is plugged into its ports. Mesen connects what its game database or the header of a NES 2.0 file names, so NES games for four players see four controllers, and games for a light gun or a paddle get one that nothing drives. SNES and Mega Drive games see two controllers: the adapters for more are not connected, and BlastEm's libretro port reads two only.
 - Some rare media stay outside the core's save memory: in Mesen the flash of UNROM 512 and GTROM boards (homebrew), the disks of the Famicom Disk System, and the Turbo File and Battle Box accessories; in Mesen-S the clock of the SPC7110 (one game) and the memory pack of the cartridges with a slot for one (a few Japanese games). The cores write them to files only when the game closes, so a crash or a power cut loses the session's changes to them, and a pause does not keep them. Exposing them is left out to keep the patches small. The memory of the ST010 and ST011 (two games) is not exposed either: the high-level emulation Hearth uses does not run these chips. Flash would bring a problem of its own: its memory is the game's program, and a save of all of it would undo an update of the game.
+- Some Game Boy cartridges have parts nothing drives: the tilt sensor of two games, whose libretro port reads no accelerometer, and the lens of the Game Boy Camera. SameBoy does not run the TAMA5 board (one Japanese game). The link cable, the borders of the Super Game Boy and the palettes the Game Boy Color gives to Game Boy games are not offered.
 - The media of the GBA and the Mega Drive other than battery RAM, flash and EEPROM, go through the save memory of mGBA and BlastEm by their source code, but no test covers them yet (unverified).
 - Each later system brings its recipe, manifest, library rows and level 2 test together.
 
