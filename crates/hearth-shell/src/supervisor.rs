@@ -601,6 +601,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     game: title.id,
                     profile,
                     content: &title.content,
+                    content_dir: title.content_dir.as_deref(),
                     save_dir: &save_dir,
                     picture: self.settings.preferences.picture,
                     vibration: self.settings.preferences.vibration,

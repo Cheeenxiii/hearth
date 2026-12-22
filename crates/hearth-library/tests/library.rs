@@ -330,7 +330,7 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
         .import(&contents.games, &Interrupt::new(), |event| {
             events.push(match event {
                 ImportEvent::Copying { index, .. } => format!("copying {index}"),
-                ImportEvent::Progress { copied, total } => format!("{copied}/{total}"),
+                ImportEvent::Progress { copied, total, .. } => format!("{copied}/{total}"),
                 ImportEvent::Imported(game) => format!("imported {}", game.id),
             });
         });
@@ -899,6 +899,7 @@ fn opening_completes_an_import_interrupted_after_the_move() -> TestResult {
         fs::write(root.join("incoming/left-over"), b"x")?;
         Ok(())
     })?;
+    console.library.clear_leftovers()?;
     assert_eq!(console.titles()?, ["a"]);
     assert!(console.incoming_is_empty()?);
     Ok(())
@@ -916,6 +917,7 @@ fn opening_completes_a_removal_interrupted_after_the_move() -> TestResult {
         fs::rename(game, root.join("incoming/removed"))?;
         Ok(())
     })?;
+    console.library.clear_leftovers()?;
     assert_eq!(console.titles()?, ["a"]);
     assert_eq!(console.library.game(&b.id)?, None);
     assert!(console.incoming_is_empty()?);

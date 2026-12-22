@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS games (
     system TEXT NOT NULL,
     title TEXT NOT NULL,
     extension TEXT NOT NULL,
+    entry TEXT,
     cover TEXT,
     size INTEGER NOT NULL,
     added INTEGER NOT NULL,
@@ -37,6 +38,14 @@ CREATE TABLE IF NOT EXISTS sources (
     size INTEGER NOT NULL,
     game TEXT NOT NULL REFERENCES games (id),
     PRIMARY KEY (name, size)
+) STRICT;
+CREATE TABLE IF NOT EXISTS kept_files (
+    copy TEXT NOT NULL,
+    path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 BLOB NOT NULL,
+    sha1 BLOB NOT NULL,
+    PRIMARY KEY (copy, path)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS profiles (
     id TEXT PRIMARY KEY,
@@ -69,11 +78,15 @@ struct Table {
 const TABLES: &[Table] = &[
     Table {
         name: "games",
-        columns: "id, system, title, extension, cover, size, added, installed",
+        columns: "id, system, title, extension, entry, cover, size, added, installed",
     },
     Table {
         name: "sources",
         columns: "name, size, game",
+    },
+    Table {
+        name: "kept_files",
+        columns: "copy, path, size, sha256, sha1",
     },
     Table {
         name: "profiles",

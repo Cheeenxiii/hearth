@@ -88,6 +88,9 @@ pub struct Launch<'a> {
     pub profile: ProfileId,
     /// Absolute path of the content file.
     pub content: &'a Path,
+    /// Absolute directory of the files of a game of several, `content` among them. The game
+    /// sees all of it, and nothing of the console beside `content` when there is none.
+    pub content_dir: Option<&'a Path>,
     /// Absolute directory for the profile's saves of the game, which must exist.
     pub save_dir: &'a Path,
     /// The shell's picture settings, which the engine starts with.
@@ -176,6 +179,7 @@ impl Games {
             game,
             profile,
             content,
+            content_dir,
             save_dir,
             picture,
             vibration,
@@ -186,6 +190,11 @@ impl Games {
                 system,
             });
         }
+        let files = content_dir.unwrap_or(content);
+        if !content.starts_with(files) {
+            return Err(Error::InvalidPath(content.to_owned()));
+        }
+        let files = absolute_utf8(files)?;
         let content = absolute_utf8(content)?;
         let save_dir = absolute_utf8(save_dir)?;
 
@@ -216,7 +225,7 @@ impl Games {
             game,
             profile,
             engine: engine.id(),
-            content,
+            files,
             save_dir,
             paths,
         }

@@ -432,6 +432,7 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
         for copied in [0, 123_456_789, 734_003_200] {
             console.import(Report::Progress {
                 copied,
+                kept: 0,
                 total: 98_765_432_100,
             });
             console.input(Input::Tick);
