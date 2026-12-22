@@ -19,7 +19,7 @@ use smithay::backend::renderer::{Color32F, ImportAll, ImportMem, Renderer};
 use smithay::output::Output;
 use smithay::utils::{Logical, Size};
 
-use crate::layout::{self, Layer};
+use crate::layout::Layer;
 use crate::retained::{RetainedElement, Snapshots};
 use crate::state::Hearth;
 use crate::windows::ClientKind;
@@ -27,8 +27,8 @@ use crate::windows::ClientKind;
 /// Colour of the dimming layer; its opacity comes from the layout.
 const DIM: Color32F = Color32F::new(0.0, 0.0, 0.0, 1.0);
 
-/// The design system's `bgBase` (`#14110f`): the compositor's image.
-pub const BG_BASE: Color32F = Color32F::new(20.0 / 255.0, 17.0 / 255.0, 15.0 / 255.0, 1.0);
+/// The design system's `bgBase` (`#101113`): the compositor's image.
+pub const BG_BASE: Color32F = Color32F::new(16.0 / 255.0, 17.0 / 255.0, 19.0 / 255.0, 1.0);
 
 render_elements! {
     pub OutputRenderElements<R> where R: ImportAll + ImportMem;
@@ -84,7 +84,8 @@ impl CompositorImage {
 ///
 /// Outputs are never scaled: one logical pixel is one physical pixel. A
 /// toplevel is scaled only while its last frame is not of the size of its
-/// place, as after a change of output; that of a game is then on black.
+/// place, as after a change of output or for a game window that chose its own
+/// size. A game is on black wherever it does not cover its place.
 pub fn output_elements<R>(
     renderer: &mut R,
     hearth: &Hearth,
@@ -116,7 +117,7 @@ where
                     continue;
                 };
                 let geometry = toplevel.window.geometry();
-                let fit = layout::fit(geometry.size, *rect);
+                let fit = hearth.fit(*window, *rect);
                 let origin = fit.origin.to_physical(1);
                 elements.extend(
                     AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
@@ -130,7 +131,10 @@ where
                     .map(|element| RescaleRenderElement::from_element(element, origin, fit.scale))
                     .map(OutputRenderElements::Window),
                 );
-                if matches!(toplevel.kind, ClientKind::Game(_)) && geometry.size != rect.size {
+                if matches!(toplevel.kind, ClientKind::Game(_))
+                    && hearth.dialog_of(*window).is_none()
+                    && !(geometry.size == rect.size && toplevel.is_opaque())
+                {
                     elements.push(OutputRenderElements::Solid(SolidColorRenderElement::new(
                         toplevel.backdrop.clone(),
                         rect.to_physical(1),
@@ -162,15 +166,10 @@ mod tests {
 
     #[test]
     fn the_compositor_image_is_bg_base() {
-        let channel = |value: f32| (value * 255.0).round() as u8;
-        assert_eq!(
-            [
-                channel(BG_BASE.r()),
-                channel(BG_BASE.g()),
-                channel(BG_BASE.b())
-            ],
-            [0x14, 0x11, 0x0f]
-        );
+        let [r, g, b] =
+            [BG_BASE.r(), BG_BASE.g(), BG_BASE.b()].map(|value| (value * 255.0).round() as u8);
+        let token = format!("property color bgBase: \"#{r:02x}{g:02x}{b:02x}\"");
+        assert!(include_str!("../../hearth-design/qml/Tokens.qml").contains(&token));
         assert_eq!(BG_BASE.a(), 1.0);
     }
 }
