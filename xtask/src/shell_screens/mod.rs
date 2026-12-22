@@ -216,9 +216,9 @@ struct Session<'a> {
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, a game
-    /// whose title is markup, the system row and Settings, its picture dimmed
-    /// and off when `left_alone`, the recent row scrolled to its end, then,
-    /// past the row's slots, the library and the HOME menu over it, and from
+    /// with a cover, the system row and Settings, its picture dimmed and off
+    /// when `left_alone`, the recent row scrolled to its end, then, past the
+    /// row's slots, the library and the HOME menu over it, and from
     /// `PLAYED_LIBRARY` a game played, moved to the display and back, and
     /// closed, with its options before it is played and while it is paused, or
     /// into `IMPORT_LIBRARY` an import from a USB drive; returns what the
@@ -400,13 +400,14 @@ impl Session<'_> {
 
         if games == PLAYED_LIBRARY {
             press(plumber, "ui_right")?;
-            let titled = capture(
-                "home-markup",
+            let covered = capture(
+                "home-cover",
                 STILL,
-                &|frame| layout.check_row(frame, fixture::MARKUP, tiles).is_empty(),
-                "focus on the game whose title is markup",
+                &|frame| layout.check_row(frame, fixture::COVERED, tiles).is_empty(),
+                "focus on the game with a cover",
             )?;
-            failures.extend(layout.check_title(&titled, fixture::MARKUP, tiles, true));
+            failures.extend(layout.check_title(&covered, fixture::COVERED, tiles, true));
+            failures.extend(layout.check_cover(&covered, fixture::COVERED, fixture::COVER_HALVES));
             press(plumber, "ui_left")?;
         }
 

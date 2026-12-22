@@ -36,19 +36,22 @@ Rectangle {
         mipmap: true
     }
 
-    // The cover fills the tile's rounded rectangle. A fill item is drawn at its
-    // own size; the transform scales it to cover the tile, and centres it.
+    // The cover fills the tile's rounded rectangle. A fill item is laid from
+    // the shape's corner, one of its pixels on each of the screen's; the
+    // transform scales it to cover the tile, and centres it.
     Shape {
         anchors.fill: parent
         visible: art.status === Image.Ready
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            readonly property real fill: Math.max(root.width / Math.max(1, art.implicitWidth), root.height / Math.max(1, art.implicitHeight))
+            readonly property real coverWidth: Math.max(1, art.implicitWidth) / Screen.devicePixelRatio
+            readonly property real coverHeight: Math.max(1, art.implicitHeight) / Screen.devicePixelRatio
+            readonly property real fill: Math.max(root.width / coverWidth, root.height / coverHeight)
 
             strokeWidth: -1
             fillItem: art
-            fillTransform: PlanarTransform.fromAffineMatrix(fill, 0, 0, fill, (root.width - art.implicitWidth * fill) / 2, (root.height - art.implicitHeight * fill) / 2)
+            fillTransform: PlanarTransform.fromAffineMatrix(fill, 0, 0, fill, (root.width - coverWidth * fill) / 2, (root.height - coverHeight * fill) / 2)
 
             PathRectangle {
                 width: root.width

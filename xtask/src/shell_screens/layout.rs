@@ -423,6 +423,21 @@ impl Home {
         failures
     }
 
+    /// The cover of the tile `tile`, in two halves of one colour each, fills
+    /// the tile to its edges, cropped.
+    pub fn check_cover(&self, frame: &Frame, tile: usize, halves: [[u8; 3]; 2]) -> Vec<String> {
+        let left = self.tile_left(tile, 0) + INSET;
+        let right = left + self.px(HOME_TILE) - 2.0 * INSET;
+        let y = self.row_middle();
+        let mut failures = Vec::new();
+        for (x, half) in [left, right].into_iter().zip(halves) {
+            if frame.is(x, y, half) != Some(true) {
+                failures.push(format!("the cover of tile {tile} is not at x = {x:.0}"));
+            }
+        }
+        failures
+    }
+
     /// The top and bottom of the line of the titles over the tiles, whose
     /// bottom is `space3` above the focus ring.
     fn title_line(&self) -> (f64, f64) {
