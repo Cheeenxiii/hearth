@@ -147,7 +147,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/cores-build/built
-          key: cores-ubuntu-24.04-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/notice.rs') }}
+          key: cores-ubuntu-24.04-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/files.rs', 'xtask/src/licenses/notice.rs') }}
           restore-keys: cores-ubuntu-24.04-
       - name: Build the cores that changed
         run: cargo xtask cores build --toolchain ubuntu-24.04 --destdir target/cores

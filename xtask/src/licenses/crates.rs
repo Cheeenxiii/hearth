@@ -9,7 +9,8 @@ use std::process::Command;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
-use super::{copy, files_under, rule};
+use super::files::{copy, files_under};
+use super::rule;
 use crate::spawn_error;
 
 /// The crates that programs are built from, each with its licence texts.
@@ -23,9 +24,8 @@ pub struct Graph {
 pub struct Crate {
     /// Name and version, as in `serde-1.0.228`.
     id: String,
-    /// Where its texts are, and their paths there.
-    directory: PathBuf,
-    texts: Vec<PathBuf>,
+    /// Each text, and the path it is installed at in the crate's directory.
+    texts: Vec<(PathBuf, PathBuf)>,
 }
 
 /// `crates.toml`: the texts of the crates published without one.
@@ -128,30 +128,33 @@ impl Graph {
                 }
                 None => problems.push(format!("{id} declares no licence")),
             }
-            let texts = texts(directory)?;
             used.insert(*name);
-            let (directory, texts) = match (texts.is_empty(), supplied.get(name)) {
-                (false, None) => (directory, texts),
-                (true, Some(file)) => (supplements, vec![file.to_path_buf()]),
-                (true, None) => {
-                    problems.push(format!(
-                        "{id} is published without its licence text: add it to {}",
-                        path.display()
-                    ));
-                    continue;
+            let texts = texts(directory)?;
+            let mut installed: Vec<_> = texts
+                .iter()
+                .map(|text| (directory.join(text), text.clone()))
+                .collect();
+            match (texts.iter().any(|text| is_own(text)), supplied.get(name)) {
+                (true, None) => {}
+                (false, Some(file)) => {
+                    let from = supplements.join(file);
+                    if !from.is_file() {
+                        problems.push(format!("{} is missing", from.display()));
+                    }
+                    installed.push((from, file.to_path_buf()));
                 }
-                (false, Some(_)) => {
-                    problems.push(format!(
-                        "{id} is now published with its licence text: remove it from {}",
-                        path.display()
-                    ));
-                    continue;
-                }
-            };
+                (false, None) => problems.push(format!(
+                    "{id} is published without its licence text: add it to {}",
+                    path.display()
+                )),
+                (true, Some(_)) => problems.push(format!(
+                    "{id} is now published with its licence text: remove it from {}",
+                    path.display()
+                )),
+            }
             crates.push(Crate {
                 id,
-                directory: directory.to_owned(),
-                texts,
+                texts: installed,
             });
         }
         for name in supplied.keys().filter(|name| !used.contains(*name)) {
@@ -168,8 +171,8 @@ impl Graph {
     pub fn install(&self, licenses: &Path) -> Result<()> {
         for krate in &self.crates {
             let to = licenses.join("crates").join(&krate.id);
-            for text in &krate.texts {
-                copy(&krate.directory.join(text), &to.join(text), 0o644)?;
+            for (from, name) in &krate.texts {
+                copy(from, &to.join(name), 0o644)?;
             }
         }
         Ok(())
@@ -197,6 +200,13 @@ fn texts(directory: &Path) -> Result<Vec<PathBuf>> {
     let mut files = files_under(directory)?;
     files.retain(|file| is_text(file));
     Ok(files)
+}
+
+/// Whether a licence text is the crate's, and not that of code it bundles: it is
+/// at the crate's root, or in the `LICENSES` directory there.
+fn is_own(text: &Path) -> bool {
+    text.parent()
+        .is_some_and(|parent| parent == Path::new("") || parent == Path::new("LICENSES"))
 }
 
 /// Whether a file is a licence text or a notice, by its name.
@@ -272,7 +282,7 @@ bare v0.3.0
     }
 
     impl Fixture {
-        /// The packages of [`TREE`], of which `bare` has no licence text.
+        /// The packages of [`TREE`], of which `bare` only has the text of code it bundles.
         fn new() -> Result<Self> {
             let root = tempfile::tempdir()?;
             let mut packages = Vec::new();
@@ -280,8 +290,8 @@ bare v0.3.0
                 ("app", "0.1.0", None),
                 ("tool", "0.1.0", None),
                 ("full", "1.0.0", Some("LICENSE-MIT")),
-                ("macros", "2.0.0", Some("vendor/LICENSES/MIT.txt")),
-                ("bare", "0.3.0", None),
+                ("macros", "2.0.0", Some("LICENSES/MIT.txt")),
+                ("bare", "0.3.0", Some("vendor/LICENSE")),
                 ("unused", "1.0.0", None),
             ] {
                 let directory = root.path().join(name);
@@ -341,8 +351,9 @@ bare v0.3.0
             files_under(licenses.path())?,
             [
                 "crates/bare-0.3.0/bare.txt",
+                "crates/bare-0.3.0/vendor/LICENSE",
                 "crates/full-1.0.0/LICENSE-MIT",
-                "crates/macros-2.0.0/vendor/LICENSES/MIT.txt",
+                "crates/macros-2.0.0/LICENSES/MIT.txt",
             ]
             .map(PathBuf::from)
         );
@@ -353,6 +364,15 @@ bare v0.3.0
     fn a_crate_without_a_text_is_refused() -> Result<()> {
         let error = Fixture::new()?.error(&[]);
         assert!(error.contains("bare-0.3.0 is published without"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_listed_text_that_is_missing_is_refused() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fs::remove_file(fixture.root.path().join("bare.txt"))?;
+        let error = fixture.error(&["bare"]);
+        assert!(error.contains("bare.txt is missing"), "{error}");
         Ok(())
     }
 

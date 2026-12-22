@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::licenses::files_under;
+use crate::licenses::files::files_under;
 
 /// Every file under `source` that its objects are compiled from, headers
 /// included, sorted and relative to `source`. Fails when an object has no

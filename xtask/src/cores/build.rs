@@ -10,7 +10,8 @@ use std::process::Command;
 use anyhow::{Context, Result, bail, ensure};
 
 use super::{Core, LIBRARY_DIR, MULTITAPS_DIR, Recipe, compiled, linked};
-use crate::licenses::{copy, notice};
+use crate::licenses::files::copy;
+use crate::licenses::notice;
 use crate::{recreate_dir, repo_root, run_command};
 
 #[derive(clap::Args)]
@@ -67,6 +68,7 @@ fn inputs(toolchain: &str, recipe: &str, patches: &[PathBuf]) -> Result<Vec<u8>>
         toolchain.as_bytes().to_owned(),
         include_bytes!("build.rs").to_vec(),
         include_bytes!("compiled.rs").to_vec(),
+        include_bytes!("../licenses/files.rs").to_vec(),
         include_bytes!("../licenses/notice.rs").to_vec(),
         recipe.as_bytes().to_owned(),
     ];

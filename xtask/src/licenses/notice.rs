@@ -96,9 +96,14 @@ fn comments(source: &str) -> Vec<&str> {
     comments
 }
 
-/// Whether the character at `at` separates digits, as in `1'000`.
+/// Whether the character at `at` separates digits, as in `1'000`, rather than
+/// starts a character literal, as in `u8'0'`.
 fn is_digit_separator(source: &str, at: usize) -> bool {
-    source[at..].starts_with('\'') && source[..at].ends_with(|last: char| last.is_ascii_hexdigit())
+    source[at..].starts_with('\'') && {
+        let before = &source[..at];
+        let token = before.trim_end_matches(|part: char| part.is_alphanumeric() || part == '\'');
+        before[token.len()..].starts_with(|first: char| first.is_ascii_digit())
+    }
 }
 
 /// Whether `between` only goes to the next line.
@@ -143,7 +148,8 @@ mod tests {
     fn an_unclosed_comment_or_literal_does_not_hide_the_rest() {
         assert_eq!(comments("#error don't\n// a"), ["// a"]);
         assert_eq!(comments("// a\n/* b"), ["// a", "/* b"]);
-        assert_eq!(comments("int x = 1'000; /* a */"), ["/* a */"]);
+        assert_eq!(comments("int x = 0xf'000'0; /* a */"), ["/* a */"]);
+        assert_eq!(comments("int x = u8'\"'; /* a */"), ["/* a */"]);
     }
 
     #[test]

@@ -3,8 +3,8 @@
 # Hearth's patches applied, and installs it into the image. Called by
 # third-party.sh.
 #
-# Patches. 0006 is Hearth's own; the others are dropped once an upstream
-# release includes them:
+# Patches. 0006 is Hearth's own, and 0008 says when it goes; the others are
+# dropped once an upstream release includes them:
 # - 0001: a target device stopped over D-Bus stays in its composite device, so
 #   the next suspend or GamepadOrder write leaves the device without a virtual
 #   gamepad.
