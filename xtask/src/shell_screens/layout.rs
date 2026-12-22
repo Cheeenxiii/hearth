@@ -105,8 +105,8 @@ const BODY_LINE: f64 = 42.0;
 /// The sections of Settings: Display, Controllers and System.
 pub const SETTINGS_SECTIONS: usize = 3;
 /// The rows of Display on a console without a second display: Interface
-/// size, Picture, Around the picture and Fill the screen.
-pub const DISPLAY_ROWS: usize = 4;
+/// size, Screen off after, Picture, Around the picture and Fill the screen.
+pub const DISPLAY_ROWS: usize = 5;
 /// What the largest interface size multiplies every size by.
 const LARGER: f64 = 1.3;
 
@@ -176,6 +176,17 @@ impl Frame {
         self.pixels
             .get(index..index + 3)
             .and_then(|pixel| pixel.try_into().ok())
+    }
+
+    /// Whether the frame is `lit` shown at `level`, from 0 (black) to 1, but
+    /// for the clock, which may have moved on.
+    pub fn is_at_level(&self, lit: &Self, level: f64) -> bool {
+        let pixels = self.pixels.chunks_exact(4).zip(lit.pixels.chunks_exact(4));
+        let differing = pixels.filter(|(shown, lit)| {
+            (shown.iter().zip(*lit).take(3))
+                .any(|(&shown, &lit)| (f64::from(shown) - f64::from(lit) * level).abs() > 2.0)
+        });
+        self.pixels.len() == lit.pixels.len() && differing.count() * 400 < self.pixels.len()
     }
 
     /// Whether the pixel at `(x, y)` is `colour`; `None` outside the frame.
@@ -532,12 +543,13 @@ impl Home {
     }
 
     /// The top of each row of Display on a console without a second display:
-    /// Interface size level with the first section, then the header of "Game
-    /// picture" and its rows.
+    /// Interface size level with the first section, Screen off after, then the
+    /// header of "Game picture" and its rows.
     fn display_tops(&self) -> [f64; DISPLAY_ROWS] {
-        let picture = CONTENT_TOP + ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
+        let picture = CONTENT_TOP + 2.0 * ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
         [
             CONTENT_TOP,
+            CONTENT_TOP + ROW_HEIGHT,
             picture,
             picture + ROW_HEIGHT,
             picture + 2.0 * ROW_HEIGHT,
