@@ -55,12 +55,13 @@ cargo xtask update <version>      # an update for a USB drive, for the update sc
 cargo xtask installer             # the installation medium, from the built image
 ```
 
-The image workflow has two stages (ADR 0005):
+`main` is the unstable line, and only snapshots of it that pass every scenario are published (ADR 0033). CI has three stages:
 
-- A PR waits for the scenarios of what a player does and of the most likely failures.
-- The others (long play, power cuts, faults, rollback, factory reset) run on main; changes merged during a run are tested together in the next. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
-- A PR that changes the boot, the partitions, updates or a scenario of the second stage first runs the whole workflow by hand on its branch.
-- A new scenario joins the first stage only if no cheaper test can prove the same.
+1. **Every push:** `CI`, the fast checks; for documentation, only those that read it. A PR stays a draft while it is written and reviewed.
+2. **Before the merge:** `image`, once the review is done, `CI` is green and the PR is marked ready for review, and again on each push from then on: put fixes together in one push. It runs the shell captures, and builds the image and plays the scenarios of what a player does only if the PR changes how the image is built, started, installed, updated or tested, or how the compositor drives real displays (the paths are in `image.yml`), or is based on another PR. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
+3. **On main:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
+
+A PR that changes the boot, the partitions, updates or a scenario of the third stage, or that fixes a failed run on `main`, first runs the whole `image` workflow by hand on its branch. A new scenario joins the second stage only if no cheaper test can prove the same.
 
 ## Post-mortem rules
 

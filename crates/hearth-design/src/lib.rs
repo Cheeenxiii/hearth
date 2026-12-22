@@ -3,12 +3,15 @@
 //!
 //! `Tokens` is a singleton for colour, type families and motion; `Metrics`,
 //! created once per window, holds every size. `Icon` draws a vendored
-//! Phosphor icon, whose path data the `Icons` singleton serves; the
-//! `Avatars` singleton serves the pictures of the players' profiles.
+//! Phosphor icon and `ButtonGlyph` a vendored Kenney button glyph, whose path
+//! data the `Icons` and `Glyphs` singletons serve; the `Avatars` singleton
+//! serves the pictures of the players' profiles.
 
 pub mod avatars;
 pub mod bridge;
+pub mod glyphs;
 pub mod icons;
+mod svg;
 
 /// Registers the `Hearth.Design` module with Qt; called once, before Qt
 /// starts.

@@ -172,18 +172,22 @@ pub(crate) fn read_package(
 
 /// The game files of a ZIP archive that is not a package, for `systems`, each with the
 /// image beside it in the archive, if any. Entries under a system folder (`__MACOSX/`,
-/// hidden folders) or with a system name are skipped, as on the drive itself.
+/// hidden folders) or with a system name are skipped, as on the drive itself. Also
+/// whether the drive gave every entry: one that it failed to read is left out.
 pub(crate) fn games(
     archive: &mut Archive,
     systems: &[SystemId],
-) -> Result<Vec<(Entry, Option<Cover>)>, PackageError> {
+) -> (Vec<(Entry, Option<Cover>)>, bool) {
     let mut images = Images::default();
+    let mut read = true;
     let mut games = Vec::new();
     for index in 0..archive.len() {
         let file = match archive.by_index_raw(index).map_err(from_zip) {
             Ok(file) => file,
-            Err(PackageError::Unreadable) => return Err(PackageError::Unreadable),
-            Err(_) => continue,
+            Err(error) => {
+                read &= error != PackageError::Unreadable;
+                continue;
+            }
         };
         let Ok(name) = file.name().map(|name| name.into_owned()) else {
             continue;
@@ -215,7 +219,7 @@ pub(crate) fn games(
             (entry, cover)
         })
         .collect();
-    Ok(games)
+    (games, read)
 }
 
 /// Whether the archive holds a package manifest.

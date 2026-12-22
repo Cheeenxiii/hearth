@@ -13,10 +13,8 @@ use std::time::Instant;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use crate::retained::ToplevelId;
-use crate::stage::{Foreground, Stage};
+use crate::stage::{Crossfade, Foreground, Stage};
 
-/// Opacity of the dimming layer under a mapped overlay.
-pub const OVERLAY_DIM: f32 = 0.6;
 /// Opacity of the dimming layer over the home of an output that a
 /// single-screen game leaves unused.
 pub const IDLE_OUTPUT_DIM: f32 = 0.6;
@@ -42,11 +40,24 @@ pub enum Role {
     Hidden,
 }
 
-/// A toplevel known to the layout: its role and whether it has a buffer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl Role {
+    /// The output this role is the home of, if it is one.
+    pub fn home_output(&self) -> Option<usize> {
+        match self {
+            Role::Home { output } => Some(*output),
+            Role::StrayHome => Some(0),
+            Role::Overlay | Role::Notice | Role::Game { .. } | Role::Hidden => None,
+        }
+    }
+}
+
+/// A toplevel known to the layout: its role, whether it has a buffer, and
+/// its opacity, below 1 while a home fades in.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub role: Role,
     pub mapped: bool,
+    pub opacity: f32,
 }
 
 /// A retained frame, as far as the layout is concerned: the toplevel whose
@@ -95,8 +106,8 @@ pub struct Fit {
 }
 
 /// Fits a picture of `size` in `place`. One of another size, the last frame
-/// a client drew before its place changed, is scaled to the largest size
-/// that keeps its shape, and centred.
+/// a client drew before its place changed or a game window that chose its own
+/// size, is scaled to the largest size that keeps its shape, and centred.
 pub fn fit(size: Size<i32, Logical>, place: Rectangle<i32, Logical>) -> Fit {
     if size == place.size || size.is_empty() {
         return Fit {
@@ -108,6 +119,28 @@ pub fn fit(size: Size<i32, Logical>, place: Rectangle<i32, Logical>) -> Fit {
         f64::from(place.size.w) / f64::from(size.w),
         f64::from(place.size.h) / f64::from(size.h),
     );
+    centre(size, scale, place)
+}
+
+/// Fits a dialog of `size` over its main window, of size `main` in the same
+/// `place`: at the scale of that window, so that both read as one picture,
+/// or smaller if it would not fit.
+pub fn fit_dialog(
+    size: Size<i32, Logical>,
+    main: Size<i32, Logical>,
+    place: Rectangle<i32, Logical>,
+) -> Fit {
+    let main = fit(main, place);
+    let alone = fit(size, place);
+    if alone.scale < main.scale {
+        alone
+    } else {
+        centre(size, main.scale, place)
+    }
+}
+
+/// A picture of `size` at `scale` in the middle of `place`.
+fn centre(size: Size<i32, Logical>, scale: f64, place: Rectangle<i32, Logical>) -> Fit {
     let shown: Size<i32, Logical> = size.to_f64().upscale(scale).to_i32_round();
     let margin = place.size - shown;
     Fit {
@@ -162,6 +195,13 @@ pub fn home_role(entries: &[Entry], output: usize) -> Role {
     }
 }
 
+/// The output whose home the mapped toplevel at `index` is, if any.
+pub fn shown_home(entries: &[Entry], index: usize) -> Option<usize> {
+    let entry = entries.get(index).filter(|entry| entry.mapped)?;
+    let output = entry.role.home_output()?;
+    (entry.role == home_role(entries, output)).then_some(output)
+}
+
 /// The layers of every output, bottom to top, the compositor's image
 /// excluded. Shell toplevels are shown only while `shell_bound`; retained
 /// frames always are.
@@ -176,40 +216,14 @@ pub fn arrange(
     let crossfade = stage.crossfade(now);
     (0..outputs.len())
         .map(|output| {
-            let mut layers = Vec::new();
-            match &crossfade {
-                Some(fade) => {
-                    let from = foreground_layers(
-                        output,
-                        fade.from,
-                        outputs,
-                        entries,
-                        retained,
-                        shell_bound,
-                    );
-                    layers.extend(from);
-                    let to = foreground_layers(
-                        output,
-                        stage.foreground(),
-                        outputs,
-                        entries,
-                        retained,
-                        shell_bound,
-                    );
-                    layers.extend(to.into_iter().map(|layer| layer.faded(fade.progress)));
-                }
-                None => {
-                    layers.extend(foreground_layers(
-                        output,
-                        stage.foreground(),
-                        outputs,
-                        entries,
-                        retained,
-                        shell_bound,
-                    ));
-                }
-            }
-            let dim = stage.dim(now) * OVERLAY_DIM;
+            let shown = |foreground: &Foreground| {
+                foreground_layers(output, foreground, outputs, entries, retained, shell_bound)
+            };
+            let mut layers = match &crossfade {
+                Some(fade) => cross_fade(shown(fade.from), shown(stage.foreground()), fade),
+                None => shown(stage.foreground()),
+            };
+            let dim = stage.dim(now);
             if dim > 0.0 {
                 layers.push(Layer::Dim { alpha: dim });
             }
@@ -221,6 +235,21 @@ pub fn arrange(
             layers
         })
         .collect()
+}
+
+/// The layers of an output during `fade`, from those it showed to those it
+/// will show. Home is on top whether it comes or goes: it hides all under it,
+/// so the game it uncovers, whose windows and black are several layers, is
+/// opaque and looks as it does alone. An output without a home shows the new
+/// layers over the old ones.
+fn cross_fade(from: Vec<Layer>, to: Vec<Layer>, fade: &Crossfade<'_>) -> Vec<Layer> {
+    let (below, above, opacity) = if *fade.from == Foreground::Home && !from.is_empty() {
+        (to, from, 1.0 - fade.progress)
+    } else {
+        (from, to, fade.progress)
+    };
+    let above = above.into_iter().map(|layer| layer.faded(opacity));
+    below.into_iter().chain(above).collect()
 }
 
 /// What `foreground` shows on `output`.
@@ -302,7 +331,7 @@ fn windows_with(
             place(&e.role, outputs, dual).map(|p| Layer::Window {
                 window,
                 rect: p.rect,
-                alpha: 1.0,
+                alpha: e.opacity,
             })
         })
         .collect()
@@ -339,7 +368,7 @@ impl Layer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::TRANSITION;
+    use crate::stage::{TRANSITION, eased_progress};
 
     fn size(w: i32, h: i32) -> Size<i32, Logical> {
         Size::from((w, h))
@@ -349,8 +378,31 @@ mod tests {
         Rectangle::new((x, y).into(), (w, h).into())
     }
 
+    #[test]
+    fn a_stray_home_is_the_home_of_the_primary_output_only_without_its_own() {
+        let stray = entry(Role::StrayHome);
+        let own = entry(Role::Home { output: 0 });
+        let other = entry(Role::Home { output: 1 });
+        let entries = [stray.clone(), other.clone()];
+        assert_eq!(shown_home(&entries, 0), Some(0));
+        assert_eq!(shown_home(&entries, 1), Some(1));
+        let entries = [stray, own.clone(), other];
+        assert_eq!(shown_home(&entries, 0), None);
+        assert_eq!(shown_home(&entries, 1), Some(0));
+        let unmapped = Entry {
+            mapped: false,
+            ..own
+        };
+        assert_eq!(shown_home(&[unmapped], 0), None);
+        assert_eq!(shown_home(&[entry(Role::Overlay)], 0), None);
+    }
+
     fn entry(role: Role) -> Entry {
-        Entry { role, mapped: true }
+        Entry {
+            role,
+            mapped: true,
+            opacity: 1.0,
+        }
     }
 
     fn game(screen: u32) -> Role {
@@ -408,6 +460,37 @@ mod tests {
     }
 
     #[test]
+    fn a_dialog_is_centred_at_the_scale_of_its_main_window() {
+        let place = rect(0, 0, 1920, 1080);
+        assert_eq!(
+            fit_dialog(size(200, 100), size(960, 540), place),
+            Fit {
+                origin: (760, 440).into(),
+                scale: 2.0
+            }
+        );
+        assert_eq!(
+            fit_dialog(size(200, 100), size(1920, 1080), place),
+            Fit {
+                origin: (860, 490).into(),
+                scale: 1.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_dialog_too_large_for_its_place_is_reduced_to_fit() {
+        let place = rect(0, 0, 1920, 1080);
+        assert_eq!(
+            fit_dialog(size(1920, 1080), size(960, 540), place),
+            Fit {
+                origin: (0, 0).into(),
+                scale: 1.0
+            }
+        );
+    }
+
+    #[test]
     fn screens_go_to_their_outputs_or_side_by_side() {
         let two = [size(1280, 800), size(1920, 1080)];
         let one = [size(1280, 800)];
@@ -447,7 +530,7 @@ mod tests {
     fn an_overlay_on_the_primary_dims_every_output() {
         let now = Instant::now();
         let mut stage = Stage::new(now);
-        stage.set_overlay_mapped(true, now);
+        stage.set_dim(0.3, now);
         let outputs = [size(1280, 800), size(1920, 1080)];
         let entries = [
             entry(Role::Home { output: 0 }),
@@ -461,16 +544,13 @@ mod tests {
             layers[0],
             vec![
                 window(0, rect(0, 0, 1280, 800)),
-                Layer::Dim { alpha: OVERLAY_DIM },
+                Layer::Dim { alpha: 0.3 },
                 window(2, rect(0, 0, 1280, 800)),
             ]
         );
         assert_eq!(
             layers[1],
-            vec![
-                window(1, rect(0, 0, 1920, 1080)),
-                Layer::Dim { alpha: OVERLAY_DIM },
-            ]
+            vec![window(1, rect(0, 0, 1920, 1080)), Layer::Dim { alpha: 0.3 },]
         );
     }
 
@@ -525,38 +605,47 @@ mod tests {
         assert_eq!(layers[1], vec![window(2, rect(0, 0, 1920, 1080))]);
     }
 
+    /// The windows of the primary output, bottom to top, with their opacity.
+    fn windows(entries: &[Entry], stage: &Stage, now: Instant) -> Vec<(usize, f32)> {
+        arrange(&[size(1280, 800)], entries, &[], stage, true, now)[0]
+            .iter()
+            .map(|layer| match layer {
+                Layer::Window { window, alpha, .. } => (*window, *alpha),
+                other => panic!("unexpected layer {other:?}"),
+            })
+            .collect()
+    }
+
     #[test]
-    fn a_transition_draws_the_new_foreground_over_the_old() {
+    fn home_fades_over_the_opaque_game_both_ways() {
         let now = Instant::now();
+        let quarter = eased_progress(now, now + TRANSITION / 4, TRANSITION);
+        let mut stage = Stage::new(now);
+        let entries = [entry(Role::Home { output: 0 }), entry(game(0))];
+        stage.show_game("g", true, true, now);
+        assert_eq!(
+            windows(&entries, &stage, now + TRANSITION / 4),
+            [(1, 1.0), (0, 1.0 - quarter)]
+        );
+
+        stage.finish();
+        stage.show_home(now);
+        assert_eq!(
+            windows(&entries, &stage, now + TRANSITION / 4),
+            [(1, 1.0), (0, quarter)]
+        );
+    }
+
+    #[test]
+    fn a_game_fades_in_where_there_is_no_home() {
+        let now = Instant::now();
+        let quarter = eased_progress(now, now + TRANSITION / 4, TRANSITION);
         let mut stage = Stage::new(now);
         stage.show_game("g", true, true, now);
-        let entries = [entry(Role::Home { output: 0 }), entry(game(0))];
-        let layers = arrange(
-            &[size(1280, 800)],
-            &entries,
-            &[],
-            &stage,
-            true,
-            now + TRANSITION / 2,
+        assert_eq!(
+            windows(&[entry(game(0))], &stage, now + TRANSITION / 4),
+            [(0, quarter)]
         );
-        match layers[0].as_slice() {
-            [
-                Layer::Window {
-                    window: 0,
-                    alpha: from,
-                    ..
-                },
-                Layer::Window {
-                    window: 1,
-                    alpha: to,
-                    ..
-                },
-            ] => {
-                assert_eq!(*from, 1.0);
-                assert!(*to > 0.0 && *to < 1.0);
-            }
-            other => panic!("unexpected layers {other:?}"),
-        }
     }
 
     fn retained(output: usize, rect: Rectangle<i32, Logical>) -> Retained {
@@ -612,6 +701,32 @@ mod tests {
     }
 
     #[test]
+    fn a_home_that_fades_in_shows_what_was_there_through_it() {
+        let now = Instant::now();
+        let stage = Stage::new(now);
+        let full = rect(0, 0, 800, 600);
+        let frame = retained(0, full);
+        let entries = [Entry {
+            opacity: 0.5,
+            ..entry(Role::Home { output: 0 })
+        }];
+        let layers = arrange(
+            &[size(800, 600)],
+            &entries,
+            std::slice::from_ref(&frame),
+            &stage,
+            true,
+            now,
+        );
+        let home = Layer::Window {
+            window: 0,
+            rect: full,
+            alpha: 0.5,
+        };
+        assert_eq!(layers, vec![vec![retained_layer(&frame), home]]);
+    }
+
+    #[test]
     fn a_retained_frame_shows_dimmed_on_the_output_a_game_leaves_unused() {
         let now = Instant::now();
         let mut stage = Stage::new(now);
@@ -646,6 +761,7 @@ mod tests {
         let entries = [Entry {
             role: Role::Home { output: 0 },
             mapped: false,
+            opacity: 1.0,
         }];
         let layers = arrange(&[size(800, 600)], &entries, &[], &stage, true, now);
         assert_eq!(layers, vec![Vec::new()]);

@@ -1,0 +1,16 @@
+[Unit]
+Description=Discard an update that cannot be started
+# systemd-boot starts the newest version that it can read and that has attempts
+# left. A waiting update that is not the running version is therefore unusable:
+# the power was cut before all of its kernel image reached the boot partition.
+# systemd-sysupdate takes it for an installed one (ADR 0028).
+ConditionKernelCommandLine=!hearth.installer
+ConditionPathExistsGlob=/boot/EFI/Linux/hearth_*+[1-9]*.efi
+ConditionPathExistsGlob=!/boot/EFI/Linux/hearth_%A+*.efi
+RequiresMountsFor=/boot
+# In the transaction of the start, so before any update of this session.
+Before=hearth-update-prepare.service systemd-sysupdated.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/systemd/systemd-sysupdate --instances-max=1 vacuum

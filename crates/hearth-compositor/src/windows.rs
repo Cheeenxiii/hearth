@@ -5,6 +5,8 @@
 //! sandbox engine `org.hearth` and an instance id is that game; any other
 //! client is never shown.
 
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::time::Instant;
 
 use smithay::backend::renderer::element::Id;
@@ -23,10 +25,10 @@ use smithay::wayland::shell::xdg::ToplevelSurface;
 
 use crate::game_protocol;
 use crate::input::{ControllerFocus, InputSource, ShellInput, UiAction, monotonic_ms};
-use crate::layout::{self, Entry, Layer, Placement, Role};
+use crate::layout::{self, Entry, Fit, Layer, Placement, Role};
 use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
-use crate::stage::{DIM_FADE, Foreground, Request};
+use crate::stage::{DIM_FADE, Foreground, Request, TRANSITION, eased_progress};
 use crate::state::{Hearth, logical_size};
 
 /// Sandbox engine of the security contexts the shell creates for games.
@@ -62,12 +64,19 @@ pub struct Toplevel {
     pub id: ToplevelId,
     pub window: Window,
     pub kind: ClientKind,
+    /// Whether the client asked to be fullscreen.
+    pub fullscreen: bool,
     /// The output asked for with `xdg_toplevel.set_fullscreen`.
     pub requested_output: Option<Output>,
+    /// A request of the client asks for a configure, even one that changes
+    /// nothing.
+    configure_due: Cell<bool>,
     pub mapped: bool,
     /// Where the toplevel was last mapped in the sequence of all mappings;
     /// 0 for one that never was.
     pub mapping: u64,
+    /// When the toplevel began to fade in, while it does.
+    fade_in: Option<Instant>,
     /// Where the layout puts the toplevel, as of the last arrangement.
     pub placement: Option<Placement>,
     /// Identifies the black behind a game's picture across frames.
@@ -80,6 +89,35 @@ pub struct Toplevel {
 impl Toplevel {
     pub fn surface(&self) -> Option<&WlSurface> {
         self.window.toplevel().map(ToplevelSurface::wl_surface)
+    }
+
+    /// Whether the toplevel is a window of a game that chooses its own size.
+    fn is_windowed_game(&self) -> bool {
+        matches!(self.kind, ClientKind::Game(_)) && !self.fullscreen
+    }
+
+    /// Whether the toplevel's own surface hides everything behind the window.
+    pub fn is_opaque(&self) -> bool {
+        let geometry = self.window.geometry();
+        self.surface()
+            .and_then(|surface| {
+                with_renderer_surface_state(surface, |state| {
+                    state
+                        .opaque_regions()
+                        .is_some_and(|regions| regions.iter().any(|r| r.contains_rect(geometry)))
+                })
+            })
+            .unwrap_or(false)
+    }
+
+    /// Whether the toplevel is still fading in.
+    pub fn is_fading_in(&self) -> bool {
+        self.fade_in.is_some()
+    }
+
+    fn opacity(&self, now: Instant) -> f32 {
+        self.fade_in
+            .map_or(1.0, |started| eased_progress(started, now, TRANSITION))
     }
 
     /// Whether the client of the toplevel is still connected.
@@ -102,9 +140,12 @@ impl Hearth {
             id,
             window: Window::new_wayland_window(surface),
             kind,
+            fullscreen: false,
             requested_output: None,
+            configure_due: Cell::new(false),
             mapped: false,
             mapping: 0,
+            fade_in: None,
             placement: None,
             backdrop: Id::new(),
             surfaces: Vec::new(),
@@ -125,15 +166,36 @@ impl Hearth {
         self.arrange();
     }
 
-    pub fn request_fullscreen_output(&mut self, surface: &ToplevelSurface, output: Option<Output>) {
+    /// Follows a request of the client to be fullscreen, on `output` if it
+    /// names one, or to be so no more.
+    pub fn request_fullscreen(
+        &mut self,
+        surface: &ToplevelSurface,
+        fullscreen: bool,
+        output: Option<Output>,
+    ) {
         if let Some(toplevel) = self
             .toplevels
             .iter_mut()
             .find(|t| t.window.toplevel() == Some(surface))
         {
+            toplevel.fullscreen = fullscreen;
             toplevel.requested_output = output;
-            self.arrange();
         }
+        self.answer_state_request(surface);
+    }
+
+    /// Answers a request about the state of `surface`, which the layout may
+    /// leave as it is, with a configure.
+    pub fn answer_state_request(&mut self, surface: &ToplevelSurface) {
+        if let Some(toplevel) = self
+            .toplevels
+            .iter()
+            .find(|t| t.window.toplevel() == Some(surface))
+        {
+            toplevel.configure_due.set(true);
+        }
+        self.arrange();
     }
 
     /// Follows a commit on `surface`, in the tree of the toplevel surface
@@ -167,12 +229,14 @@ impl Hearth {
             return;
         }
         self.toplevels[index].mapped = mapped;
+        self.toplevels[index].fade_in = None;
         if mapped {
             let kind = self.toplevels[index].kind.clone();
             self.raise_mapped(index);
             if let ClientKind::Game(instance_id) = kind {
                 self.game_toplevel_mapped(&instance_id);
             }
+            self.fade_in_first_home();
         }
         self.arrange();
     }
@@ -180,10 +244,134 @@ impl Hearth {
     /// Puts the toplevel at `index`, which has just been mapped, above the
     /// toplevels mapped before it.
     fn raise_mapped(&mut self, index: usize) {
-        let mapping = self.next_mapping();
-        let mut toplevel = self.toplevels.remove(index);
-        toplevel.mapping = mapping;
-        self.toplevels.push(toplevel);
+        self.toplevels[index].mapping = self.next_mapping();
+        self.raise(index);
+    }
+
+    /// Puts the toplevel at `index` above all others, and the toplevels that
+    /// belong to it above it.
+    fn raise(&mut self, index: usize) {
+        let ranks: HashMap<ToplevelId, usize> = self
+            .toplevels
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| {
+                let distance = if i == index {
+                    0
+                } else {
+                    self.owners(i).position(|owner| owner == index)? + 1
+                };
+                Some((t.id, distance))
+            })
+            .collect();
+        self.toplevels.sort_by_key(|t| ranks.get(&t.id).copied());
+    }
+
+    /// Follows a change of the parent of a toplevel, which stays above the
+    /// toplevels it belongs to.
+    pub fn parent_changed(&mut self, surface: &ToplevelSurface) {
+        let index = self
+            .toplevels
+            .iter()
+            .position(|t| t.window.toplevel() == Some(surface));
+        if let Some(index) = index
+            && self.owners(index).any(|owner| owner > index)
+        {
+            self.raise(index);
+        }
+        self.arrange();
+    }
+
+    /// The toplevels that toplevel `index` belongs to, nearest first, as its
+    /// client says with `xdg_toplevel.set_parent`. Smithay refuses a circle.
+    fn owners(&self, index: usize) -> impl Iterator<Item = usize> {
+        let owner = |&index: &usize| {
+            let parent = self.toplevels[index].window.toplevel()?.parent()?;
+            self.toplevels
+                .iter()
+                .position(|t| t.surface() == Some(&parent))
+        };
+        std::iter::successors(owner(&index), owner)
+    }
+
+    /// The main window that toplevel `index` is a dialog of: the nearest
+    /// mapped one it belongs to that is no dialog itself. None for a
+    /// fullscreen window and for what is not a game's.
+    pub fn dialog_of(&self, index: usize) -> Option<usize> {
+        if !self.toplevels[index].is_windowed_game() {
+            return None;
+        }
+        self.owners(index)
+            .find(|&owner| self.toplevels[owner].mapped && self.dialog_of(owner).is_none())
+    }
+
+    /// How the picture of toplevel `index` is drawn in `place`.
+    pub fn fit(&self, index: usize, place: Rectangle<i32, Logical>) -> Fit {
+        let size = |index: usize| self.toplevels[index].window.geometry().size;
+        match self.dialog_of(index) {
+            Some(main) => layout::fit_dialog(size(index), size(main), place),
+            None => layout::fit(size(index), place),
+        }
+    }
+
+    /// Starts the fade-in of the toplevel just mapped, the last one, when it
+    /// is the home of an output where none has faded in yet: it fades in
+    /// over the compositor's image or the retained frame there.
+    fn fade_in_first_home(&mut self) {
+        let Some((new, others)) = self.toplevels.split_last() else {
+            return;
+        };
+        let started = Instant::now();
+        let entries = self.entries(started);
+        let Some(output) = layout::shown_home(&entries, others.len()) else {
+            return;
+        };
+        let before = &entries[..others.len()];
+        let shows_home = others.iter().enumerate().any(|(index, t)| {
+            !t.is_fading_in() && layout::shown_home(before, index) == Some(output)
+        });
+        if shows_home {
+            return;
+        }
+        let id = new.id;
+        let timer =
+            self.loop_handle
+                .insert_source(Timer::from_duration(TRANSITION), move |_, _, state| {
+                    state.hearth.end_fade_in(id, started);
+                    TimeoutAction::Drop
+                });
+        match timer {
+            Ok(_) => {
+                if let Some(toplevel) = self.toplevels.last_mut() {
+                    toplevel.fade_in = Some(started);
+                }
+            }
+            Err(error) => tracing::error!(%error, "cannot time a fade-in; showing home at once"),
+        }
+    }
+
+    /// Ends the fade-in of toplevel `id` that began at `started`, unless it
+    /// was unmapped since.
+    fn end_fade_in(&mut self, id: ToplevelId, started: Instant) {
+        if let Some(toplevel) = self
+            .toplevels
+            .iter_mut()
+            .find(|t| t.id == id && t.fade_in == Some(started))
+        {
+            toplevel.fade_in = None;
+            tracing::info!("home faded in");
+            self.arrange();
+        }
+    }
+
+    /// Redraws the outputs that show a home fading in.
+    pub fn queue_redraw_fading_in(&mut self) {
+        let fading: Vec<usize> = (0..self.toplevels.len())
+            .filter(|&index| self.toplevels[index].is_fading_in())
+            .collect();
+        for index in fading {
+            self.queue_redraw_showing(index);
+        }
     }
 
     pub fn game_connected(&mut self, instance_id: &str) {
@@ -309,7 +497,7 @@ impl Hearth {
     /// Ends the dimming fade and draws its last frame.
     fn end_dim(&mut self) {
         self.stage.end_dim();
-        tracing::info!(dimmed = self.stage.overlay_mapped(), "dimming fade ended");
+        tracing::info!(dimmed = self.stage.dim_target() > 0.0, "dimming fade ended");
         self.queue_redraw_all();
     }
 
@@ -324,13 +512,14 @@ impl Hearth {
         }
     }
 
-    /// The layout entry of every toplevel, in mapping order.
-    fn entries(&self) -> Vec<Entry> {
+    /// The layout entry of every toplevel at `now`, in mapping order.
+    pub fn entries(&self, now: Instant) -> Vec<Entry> {
         self.toplevels
             .iter()
             .map(|t| Entry {
                 role: self.role(t),
                 mapped: t.mapped,
+                opacity: t.opacity(now),
             })
             .collect()
     }
@@ -380,8 +569,8 @@ impl Hearth {
         let shown = toplevel.placement.filter(|_| {
             toplevel.mapped && (toplevel.kind != ClientKind::Shell || self.shell_bound())
         });
-        for (index, output) in self.layout_outputs().enumerate() {
-            if shown.is_none_or(|p| p.output != index) {
+        for (position, output) in self.layout_outputs().enumerate() {
+            if shown.is_none_or(|p| p.output != position) {
                 output_update(output, None, root);
             }
         }
@@ -390,7 +579,7 @@ impl Hearth {
         {
             // The output, in the coordinates of the root surface.
             let geometry = toplevel.window.geometry();
-            let fit = layout::fit(geometry.size, placement.rect);
+            let fit = self.fit(index, placement.rect);
             let to_surface = 1.0 / fit.scale;
             let region = Rectangle::new(
                 geometry.loc - fit.origin.to_f64().upscale(to_surface).to_i32_round(),
@@ -444,7 +633,7 @@ impl Hearth {
         };
         let mut layers = layout::arrange(
             &self.output_sizes(),
-            &self.entries(),
+            &self.entries(now),
             &self.retained_entries(),
             &self.stage,
             self.shell_bound(),
@@ -462,7 +651,8 @@ impl Hearth {
     pub fn arrange(&mut self) {
         self.end_replaced_retained_frames();
         let sizes = self.output_sizes();
-        let entries = self.entries();
+        let now = Instant::now();
+        let entries = self.entries(now);
         let foreground = self.stage.foreground().clone();
         let focus = self.focus_target(&entries, &foreground);
 
@@ -487,10 +677,16 @@ impl Hearth {
                 ClientKind::Game(id) if foreground != Foreground::Game(id.clone())
                     && self.games.get(id).is_some_and(|g| g.mapped)
             );
+            let configure_due = toplevel.configure_due.take();
             if let Some(surface) = toplevel.window.toplevel() {
                 surface.with_pending_state(|state| {
-                    state.size = size;
-                    state.states.set(xdg_toplevel::State::Fullscreen);
+                    if toplevel.is_windowed_game() {
+                        state.size = None;
+                        state.states.unset(xdg_toplevel::State::Fullscreen);
+                    } else {
+                        state.size = size;
+                        state.states.set(xdg_toplevel::State::Fullscreen);
+                    }
                     if focus == Some(index) {
                         state.states.set(xdg_toplevel::State::Activated);
                     } else {
@@ -502,7 +698,10 @@ impl Hearth {
                         state.states.unset(xdg_toplevel::State::Suspended);
                     }
                 });
-                if surface.is_initial_configure_sent() {
+                let configured = surface.is_initial_configure_sent();
+                if configured && configure_due {
+                    surface.send_configure();
+                } else if configured {
                     surface.send_pending_configure();
                 }
             }
@@ -511,12 +710,14 @@ impl Hearth {
             self.send_surface_outputs(index);
         }
 
-        let overlay_mapped =
-            self.shell_bound() && entries.iter().any(|e| e.mapped && e.role == Role::Overlay);
-        if self
-            .stage
-            .set_overlay_mapped(overlay_mapped, Instant::now())
-        {
+        let overlay = entries
+            .iter()
+            .rposition(|e| e.mapped && e.role == Role::Overlay)
+            .filter(|_| self.shell_bound())
+            .and_then(|index| self.toplevels[index].surface());
+        let overlay_mapped = overlay.is_some();
+        let dim = overlay.map_or(0.0, shell_protocol::overlay_dim);
+        if self.stage.set_dim(dim, now) {
             self.start_dim_timer();
         }
 
@@ -566,15 +767,19 @@ impl Hearth {
         self.controller_focus == ControllerFocus::Shell
     }
 
-    /// Forwards a controller action or system key to the shell. Action
-    /// presses reach it only while it has focus, except Guide and Quick,
-    /// which always do; a release reaches it only after its press did.
-    /// Controllers holding the same action count as one: the shell sees the
-    /// first press and the last release. `source` is the controller the
-    /// input comes from, when it comes from one: before an input that
+    /// Forwards a controller action or system key to the shell, if there is
+    /// one: the next shell is not told the release of an action pressed
+    /// before it. Action presses reach it only while it has focus, except
+    /// Guide and Quick, which always do; a release reaches it only after its
+    /// press did. Controllers holding the same action count as one: the shell
+    /// sees the first press and the last release. `source` is the controller
+    /// the input comes from, when it comes from one: before an input that
     /// reaches it, the shell is told of that controller's labels, and of the
     /// controller itself if it is not the one before.
     pub fn shell_input(&mut self, input: ShellInput, source: Option<InputSource>) {
+        if !self.shell_bound() {
+            return;
+        }
         let forward = match input {
             ShellInput::Action {
                 action,
@@ -652,14 +857,15 @@ impl Hearth {
 
     /// Redraws the outputs that show toplevel `index`.
     fn queue_redraw_showing(&mut self, index: usize) {
+        let now = Instant::now();
         let outputs: Vec<Output> = self.layout_outputs().cloned().collect();
         let layers = layout::arrange(
             &self.output_sizes(),
-            &self.entries(),
+            &self.entries(now),
             &self.retained_entries(),
             &self.stage,
             self.shell_bound(),
-            Instant::now(),
+            now,
         );
         for (output, layers) in outputs.iter().zip(layers) {
             let shown = layers

@@ -15,7 +15,7 @@ Rules that hold for every moment below:
 
 **Before the compositor.** The firmware's own logo cannot be removed and shows for as long as the firmware decides. systemd-boot shows no menu (`timeout 0`) and no text; the kernel and systemd print nothing (quiet, no status, no cursor). No program of the image draws until the compositor starts: the screen keeps the firmware's picture or, where the driver cannot keep it, is dark ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 
-**Standby fill.** The compositor's first frame on every output is a flat fill of `bgBase`, never black ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). It stays until the shell commits its first frame.
+**Standby fill.** The compositor's first frame on every output is a flat fill of `bgBase`, never black ([ADR 0015](../adr/0015-text-is-a-client-surface.md)). The shell's first frame fades in over it.
 
 **Boot scene.** The shell's first frame is the boot scene, committed before the library or the first screen is loaded. The compositor cross-fades the standby fill to it. When the first screen is ready, the shell cross-fades to it itself. An output that already shows a retained frame (a shell restart, [Unrecoverable failure](#unrecoverable-failure)) skips the boot scene.
 
@@ -117,7 +117,7 @@ Details:
 
 ## Idle
 
-**What counts as activity.** Any action or key the shell receives. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly and no idle timer runs: the console never dims or sleeps during play.
+**What counts as activity.** Any action or key the shell receives. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly, and while one launches, or a [change of profile](content.md#profiles) waits, the player waits for it: no idle timer runs, and the console never dims or sleeps then. The timers start anew once the wait is over.
 
 **Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are both in Settings > Display, with their values and defaults ([content.md](content.md#display)).
 
@@ -126,11 +126,11 @@ Details:
 | State | Enters when | On screen | Leaves on |
 |---|---|---|---|
 | Active | any input | normal | — |
-| Dimmed | 30 s before screen off | External outputs: the compositor dims the picture to `idleDimLevel`. Internal panels: the shell lowers the backlight to `idleDimLevel` of the current brightness through logind `SetBrightness`, and the compositor does not dim the picture. An output is never dimmed both ways. Nothing moves underneath | any input: restored in `durationFast`; the input is swallowed |
-| Screen off | the "Screen off after" delay | Outputs off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
+| Dimmed | 30 s before screen off | The compositor dims the picture of every output to `idleDimLevel` in `durationSlow`. The backlight stays as the player set it. Nothing moves underneath | any input: restored in `durationFast`; the input is swallowed |
+| Screen off | the "Screen off after" delay | Outputs fade to black in `durationSlow` and turn off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
 | Asleep | the "Sleep after" delay, counted from the last input | as [Sleep and wake](#sleep-and-wake) | wake |
 
-A notice that appears while dimmed or off does not wake the screen; a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not.
+A notice that appears while dimmed or off does not wake the screen; a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not; "Sleep after" then counts from the end of the write, if later than the last input, so that its result can be seen.
 
 **Two screens.** One idle state for the console: all outputs dim and turn off together. A display change while the screen is dimmed or off follows this state and does not wake it ([multi-screen.md](multi-screen.md#hotplug)). The shell brings every output that becomes enabled to the current state, Active included ([multi-screen.md](multi-screen.md#compositor-contract)). Blanking a secondary output during play is a separate question ([README.md open question 5](README.md#open-questions)).
 
@@ -144,7 +144,7 @@ A notice that appears while dimmed or off does not wake the screen; a system eve
 |---|---|
 | Title | "Power" |
 | Rows | "Sleep" (`moon`, focused), "Restart" (`arrow-clockwise`), "Power off" (`power`). Without sleep: "Restart" (focused), "Power off" |
-| Warning, a game open (paused or suspended) | A line in label type, `textSecondary`, under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." |
+| Warning, a game open (paused or suspended) | A line in label type, `textSecondary`, under the list: "Restarting or powering off closes <title>. Progress since the game's last save will be lost." (its last sentence changes while a save has failed, [feedback.md](feedback.md#storage)) |
 
 Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot, the installer, devices that cannot sleep), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
@@ -210,7 +210,7 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row, which opens Ready again (with its warning about an open game) and never restarts directly |
 | Stopped | Close, B | the screen that opened the update | |
 
-A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again.
+A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again. A power cut in the half minute or so after Ready can lose the update as well: the running version starts again and the drive offers the update again.
 
 **Rollback.** Automatic, at boot ([Boot](#boot)): no screen, the notice only. The shell's settings and library formats under `/var/lib/hearth/` stay readable by the previous version, because a rollback boots it on data the newer version wrote. A version that failed to start is offered again if the drive is inserted again; there is no manual rollback in v1.
 
@@ -278,7 +278,7 @@ The installer ends with Power off rather than Restart because the running system
 
 Three cases, from most to least likely. In none of them is a log line, unit name or error code shown.
 
-**1. The shell cannot start** (M2). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell maps, and the game, if any, continues. When the unit reaches its start limit (4 starts in 60 s), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
+**1. The shell cannot start** (M2). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell's first frame has faded in over it, and the game, if any, continues. When the unit reaches its start limit (4 starts in 60 s), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
 
 While a game is being played, the recovery client shows nothing and the player keeps playing. On HOME, or when the game ends, it stops the game, which lets the engine write its save, then shows the screen.
 

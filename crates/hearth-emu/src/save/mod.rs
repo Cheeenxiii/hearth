@@ -15,8 +15,10 @@ mod watcher;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use anyhow::Context as _;
 
@@ -123,6 +125,10 @@ impl Seen {
     }
 }
 
+/// How often a failed commit is tried again: the game may never write its
+/// save again, and room may come back.
+const RETRY: Duration = Duration::from_secs(5);
+
 enum Job {
     Commit(Snapshot),
     /// Makes every commit so far, and every file the core wrote, durable.
@@ -204,7 +210,7 @@ pub struct Saves {
 impl Saves {
     /// Why the last attempt to write the saves failed; `None` when every
     /// save so far is on the storage. A failed commit is retried with the
-    /// next commit or flush.
+    /// next commit or flush, and every [`RETRY`] until then.
     pub fn error(&self) -> Option<SaveError> {
         self.health.get()
     }
@@ -278,25 +284,40 @@ fn write(
     health: &Health,
     jobs: &mpsc::Receiver<Job>,
 ) {
-    // A failed commit is kept and retried with the next job, so the newest
-    // media always win and a flush reports the failure.
+    // A failed commit is kept and retried with the next job, or after a
+    // while without one, so the newest media always win and a flush reports
+    // the failure.
     let mut failed: Option<(Snapshot, anyhow::Error)> = None;
     // Why the files the core wrote may not be on the storage: kept until a
     // sync of them succeeds, whatever commits happen meanwhile.
     let mut unsynced: Option<SaveError> = None;
-    while let Ok(job) = jobs.recv() {
+    loop {
+        let job = if failed.is_some() {
+            jobs.recv_timeout(RETRY)
+        } else {
+            jobs.recv().map_err(RecvTimeoutError::from)
+        };
+        if let Ok(Job::Flush(_)) | Err(RecvTimeoutError::Timeout) = job
+            && let Some((snapshot, cause)) = failed.take()
+        {
+            failed = store.commit(&snapshot).err().map(|error| {
+                if SaveError::of(&error) != SaveError::of(&cause) {
+                    tracing::error!("still cannot commit the game's save: {error:#}");
+                }
+                (snapshot, error)
+            });
+        }
         let reply = match job {
-            Job::Commit(snapshot) => {
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => None,
+            Ok(Job::Commit(snapshot)) => {
                 failed = store.commit(&snapshot).err().map(|error| {
                     tracing::error!("cannot commit the game's save: {error:#}");
                     (snapshot, error)
                 });
                 None
             }
-            Job::Flush(done) => {
-                if let Some((snapshot, _)) = failed.take() {
-                    failed = store.commit(&snapshot).err().map(|error| (snapshot, error));
-                }
+            Ok(Job::Flush(done)) => {
                 let result = match &failed {
                     Some((_, error)) => Err(anyhow::anyhow!("{error:#}")),
                     None if watch.failed() => Err(anyhow::anyhow!(
@@ -326,6 +347,8 @@ fn state(commit: Option<&anyhow::Error>, unsynced: Option<SaveError>) -> Option<
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     fn media(save_ram: &[u8]) -> Media<'_> {
@@ -443,6 +466,24 @@ mod tests {
             changes += 1;
         }
         assert_eq!(changes, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_commit_is_retried_without_another_write_of_the_game() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut saves = start(open(dir.path())?, &[0; 16]);
+        std::fs::create_dir_all(dir.path().join("save.0/occupied"))?;
+        assert!(saves.flush(media(&[1; 16])).is_err());
+        std::fs::remove_dir_all(dir.path().join("save.0"))?;
+        let deadline = Instant::now() + 4 * RETRY;
+        while saves.error().is_some() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(saves.error(), None);
+        drop(saves);
+        let directory = open(dir.path())?;
+        assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&[1; 16][..]));
         Ok(())
     }
 }

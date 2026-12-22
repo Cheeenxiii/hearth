@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::time::SystemTime;
 
 use hearth_games::{GameId, ProfileId};
@@ -66,17 +67,27 @@ impl Library {
     }
 
     /// The saves of every profile, in no particular order. A game that was started but
-    /// never wrote a file has no save.
+    /// never wrote a file has no save, and one that cannot be read is logged and left out.
     pub fn saves(&self) -> Result<Vec<Save>> {
         let _saves = lock(&self.saves_lock);
         let mut saves = Vec::new();
         for profile in self.profiles()? {
-            for entry in entries(&self.profile_saves_dir(&profile.id))? {
+            let dir = self.profile_saves_dir(&profile.id);
+            let games = entries(&dir).unwrap_or_else(|error| {
+                error!(path = %dir.display(), %error, "cannot list the saves of a profile");
+                Vec::new()
+            });
+            for entry in games {
                 let Some(game) = game_of(&entry) else {
                     continue;
                 };
-                let Some((size, written)) = measure(&entry.path())? else {
-                    continue;
+                let (size, written) = match measure(&entry.path()) {
+                    Ok(Some(measured)) => measured,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        error!(path = %entry.path().display(), %error, "cannot measure a save");
+                        continue;
+                    }
                 };
                 let record: Option<(String, bool)> = self
                     .db()
@@ -136,10 +147,10 @@ impl Library {
         let removed_dir = self.saves_dir().join(REMOVED);
         let removed = removed_dir.join(removed_name);
         delete_dir(&removed)?;
-        match fs::rename(&dir, &removed) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            result => result?,
+        if !dir.try_exists()? {
+            return Ok(None);
         }
+        fs::rename(&dir, &removed)?;
         if let Err(error) = sync_dir(&removed_dir).and_then(|()| sync_dir(parent)) {
             fs::rename(&removed, &dir)?;
             return Err(error);
@@ -176,10 +187,7 @@ impl Library {
             if name == REMOVED {
                 continue;
             }
-            let Some(id) = name
-                .to_str()
-                .and_then(|name| name.parse::<ProfileId>().ok())
-            else {
+            let Some(id) = directory_name::<ProfileId>(&profile) else {
                 warn!(?name, "not the saves of a profile; left in place");
                 continue;
             };
@@ -204,8 +212,16 @@ impl Library {
     }
 }
 
-/// The game whose save directory `entry` is, by its name.
+/// The game whose save directory `entry` is.
 fn game_of(entry: &fs::DirEntry) -> Option<GameId> {
+    directory_name(entry)
+}
+
+/// The id that names `entry`, if it is a directory.
+fn directory_name<Id: FromStr>(entry: &fs::DirEntry) -> Option<Id> {
+    if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+        return None;
+    }
     entry.file_name().to_str()?.parse().ok()
 }
 

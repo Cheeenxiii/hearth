@@ -157,7 +157,8 @@ A system event applies to every node of its phases under one rule; no screen lis
 | The shell reaches its start limit (during play, deferred until HOME or the game's end) | Shell, first boot, installer | Failure ([lifecycle.md](lifecycle.md#unrecoverable-failure)) | Restart, Erase |
 | Power key, short press, sleep unavailable | Shell, first boot, installer | Power menu, without Sleep | B, a choice |
 | Power key, short press, a write in progress | Shell, installer | Notice "Wait until <operation> finishes" | Its duration |
-| Idle timer (not during play) | Shell, first boot, installer | Idle ([Idle](lifecycle.md#idle)) | Any input but the power key, swallowed; an event that opens a layer or a screen ([Idle and the no-controller state](#system-events)) |
+| Idle timer (not during play or a launch, nor while a change of profile waits) | Shell, first boot, installer | Idle ([Idle](lifecycle.md#idle)) | Any input but the power key, swallowed; an event that opens a layer or a screen ([Idle and the no-controller state](#system-events)) |
+| Sleep timer, sleep available (not during play, a launch or a write, nor while a change of profile waits) | Shell | Nothing: it requests sleep ([Power requests](#system-events)) | — |
 | No controller | Shell, first boot, installer | No-controller state ([feedback.md](feedback.md#no-controller)) | A controller or a keyboard connects |
 | Controller lost (during play only; elsewhere a notice) | Shell | Controller lost ([feedback.md](feedback.md#controller-lost-during-a-game)) | B, "Continue without it", the controller returning, the no-controller state replacing it, the game ending |
 | Battery critical | Shell, first boot, installer | Battery critical ([feedback.md](feedback.md#critical-battery)) | B, a choice, the charger, the end of the countdown |
@@ -361,6 +362,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `profiles-full` | The console has eight profiles or more, so none can be added |
 | `profile-current` | The profile of the focused tile is the current one |
 | `profile-in-game` | The profile of the page is the current one, and a game is starting, open or closing |
+| `profile-waiting` | A profile was chosen and is not the current one yet ([Profiles](content.md#profiles)) |
 | `request-pending` | A power request of this node waits for logind's answer: logind has neither refused it nor started it ([Power requests](#system-events)) |
 | `screen-choice` | At least one external display is connected, the device has a built-in panel and its lid is not closed: the player can choose the display mode, which applies to the external display in use ([multi-screen.md](multi-screen.md#display-modes)) |
 | `picture-moved` | A display change moved the picture to another display, and no Screen row or Screen arrangement choice made it ([multi-screen.md](multi-screen.md#hotplug)) |

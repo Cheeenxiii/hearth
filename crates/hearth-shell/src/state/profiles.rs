@@ -210,7 +210,6 @@ impl Profiles {
     }
 
     /// The profile chosen, while it waits to become the current one.
-    #[cfg(test)]
     pub(super) fn waiting(&self) -> Option<ProfileId> {
         self.chosen.map(|choice| choice.profile)
     }

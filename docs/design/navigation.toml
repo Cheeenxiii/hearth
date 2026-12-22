@@ -55,8 +55,14 @@ effect = "during play, deferred until HOME or the game's end; the recovery clien
 [[global_event]]
 event = "idle"
 phases = ["shell", "first-boot", "installer"]
-when = "not playing"
+when = "not playing, not launching, not profile-waiting"
 target = "Idle"
+
+[[global_event]]
+event = "sleep-timer"
+phases = ["shell"]
+when = "sleep-available, not playing, not launching, not profile-waiting, not write-in-progress"
+effect = "request sleep from logind"
 
 [[global_event]]
 event = "no-controller"
@@ -905,11 +911,6 @@ ended_by_events = true
 button = "event:input"
 target = "pop"
 effect = "show the screen that was there; the press is swallowed and reaches no button. The power key is not such an input: its global event acts"
-hint = ""
-[[node.action]]
-button = "event:sleep-timer"
-when = "sleep-available, not write-in-progress"
-effect = "request sleep from logind"
 hint = ""
 [[node.action]]
 button = "event:prepare-for-sleep"

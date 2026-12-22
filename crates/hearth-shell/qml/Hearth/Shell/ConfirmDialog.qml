@@ -88,7 +88,7 @@ DialogTemplate {
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
         text: {
-            const warning = qsTr("Progress since the game's last save will be lost.");
+            const warning = Strings.lostByClosing(root.shell.saveError, root.gameName);
             return root.kind === Shell.SwitchProfileDialog ? qsTr("Switching to %1 closes it.").arg(root.shell.chosenProfile.name) + " " + warning : warning;
         }
     }

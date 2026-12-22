@@ -257,27 +257,42 @@ ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 }
 
 /// User unit of the services scenario: does, as the shell will, what the player's session
-/// may do without a prompt, and checks that a USB drive cannot be mounted writable. It
-/// waits for udisks2 to know the drive, which it learns after udev. systemd would expand
-/// `$`, so the shell's own are written `$$`.
+/// may do without a prompt, and checks that a USB drive cannot be mounted writable. The
+/// shell mounts the drive as soon as it sees it: the unit checks that mount, then ends it,
+/// once the shell no longer reads the drive, to ask for its own. systemd would expand `$`,
+/// so the shell's own are written `$$`.
 fn services_unit() -> String {
     let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
+    let read_only = format!(
+        "/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec"
+    );
+    let wait_for_the_mount = wait_for_the_mount();
     format!(
         "\
 [Unit]
 Description=Use system services as the player's session (VM services scenario)
-After=hearth-compositor.service {device_unit}
-Requisite=hearth-compositor.service
+After=hearth-shell.service {device_unit}
+Requisite=hearth-shell.service
 Wants={device_unit}
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/timedatectl --no-ask-password set-timezone Europe/Paris
-ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
+{wait_for_the_mount}ExecStart={read_only}
+ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl unmount --no-user-interaction --block-device {drive}; do sleep 0.2; done'
 ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options rw 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'
 ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
-ExecStart=/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec
+ExecStart={read_only}
+"
+    )
+}
+
+/// Command of a user unit that waits until the shell mounted the USB drive.
+fn wait_for_the_mount() -> String {
+    format!(
+        "\
+ExecStart=/usr/bin/timeout 30 sh -c 'until findmnt --source LABEL={USB_DRIVE_LABEL} >/dev/null; do sleep 0.2; done'
 "
     )
 }
@@ -328,29 +343,28 @@ ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/sla
 const ON_TRIAL: &str =
     "/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
 
-/// Commands of a user unit that mount the USB drive and offer its update to the system, as
-/// the shell will.
-fn mount_update() -> String {
-    let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
+/// Commands of a user unit that offer to the system the update on the USB drive, which the
+/// shell mounted, as the shell will.
+fn offer_update() -> String {
+    let wait_for_the_mount = wait_for_the_mount();
     format!(
         "\
-ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
-ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
-ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
+{wait_for_the_mount}ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
 "
     )
 }
 
 /// User unit of the update scenarios: applies, as the shell will, the update on the USB
-/// drive, then restarts. It does so once, or, when the power is cut, in every boot until
-/// the new version starts.
+/// drive, then restarts. It does so once in rollback, and otherwise in every boot until the
+/// new version starts.
 fn update_unit(scenario: Scenario) -> String {
     let (after, done) = match scenario {
         Scenario::PowerCuts => (DATA_UNIT, ON_TRIAL),
-        _ => ("", UPDATE_APPLIED),
+        Scenario::Rollback => ("", UPDATE_APPLIED),
+        _ => ("", ON_TRIAL),
     };
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
-    let mount_update = mount_update();
+    let offer_update = offer_update();
     format!(
         "\
 [Unit]
@@ -362,7 +376,7 @@ ConditionPathExists=!{done}
 
 [Service]
 Type=oneshot
-{mount_update}ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
+{offer_update}ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
 ExecStart=/usr/bin/updatectl --no-ask-password update
 ExecStart=/usr/bin/touch {UPDATE_APPLIED}
 ExecStart=/usr/bin/systemctl --no-ask-password reboot
@@ -377,7 +391,7 @@ const UPDATE_APPLIED: &str = "/var/lib/hearth/.vm-update-applied";
 /// factory reset, as the shell will, once the update writes to the free slot, then restarts.
 fn reset_unit() -> String {
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
-    let mount_update = mount_update();
+    let offer_update = offer_update();
     format!(
         "\
 [Unit]
@@ -390,7 +404,7 @@ ConditionPathExists=!/run/systemd/factory-reset-complete
 [Service]
 Type=oneshot
 TimeoutStartSec=90
-{mount_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; systemctl --no-ask-password start systemd-factory-reset-request.service'
+{offer_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; systemctl --no-ask-password start systemd-factory-reset-request.service'
 ExecStart=/usr/bin/systemctl --no-ask-password reboot
 "
     )
@@ -431,6 +445,34 @@ ExecStart=/usr/bin/sh -c '. /usr/lib/os-release; echo $$IMAGE_VERSION'
 "
     )
 }
+
+/// System unit of the update scenario: empties the kernel image of the first update as the
+/// guest restarts, which is what a power cut right after the update leaves: systemd-sysupdate
+/// renames the file last, and Linux writes the size of a renamed file later on this file
+/// system.
+const LOSE_UPDATE_SERVICE: &str = "hearth-vm-lose-update.service";
+
+fn lose_update_unit() -> String {
+    format!(
+        "\
+[Unit]
+Description=Lose the first update (VM update scenario)
+ConditionPathExists=!/etc/initrd-release
+ConditionPathExists=!{UPDATE_LOST}
+# Not RequiresMountsFor=: the automount expires, and would stop this unit with it.
+After=boot.automount boot.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/bin/sh -c 'for kernel in /boot/EFI/Linux/hearth_*+3*.efi; do [ -s \"$$kernel\" ] && truncate --size=0 \"$$kernel\" && touch {UPDATE_LOST}; done'
+"
+    )
+}
+
+/// File that tells that the first update was lost.
+const UPDATE_LOST: &str = "/var/lib/hearth/.vm-update-lost";
 
 /// System unit of the rollback scenario: makes the shell fail to start while the version is
 /// on trial.
@@ -543,12 +585,17 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                     session_unit_tmpfiles(UPDATE_UNIT, &update_unit(scenario)),
                 ),
             ]);
-            if scenario == Scenario::Rollback {
-                credentials.push(Credential::new(
+            credentials.push(if scenario == Scenario::Rollback {
+                Credential::new(
                     format!("systemd.extra-unit.{BREAK_SHELL_SERVICE}"),
                     break_shell_unit(),
-                ));
-            }
+                )
+            } else {
+                Credential::new(
+                    format!("systemd.extra-unit.{LOSE_UPDATE_SERVICE}"),
+                    lose_update_unit(),
+                )
+            });
         }
         Scenario::PowerCuts => credentials.extend([
             Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
@@ -657,7 +704,13 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::SystemFailure => {
             let _ = write!(cmdline, " systemd.wants={FAILURE_UNIT}");
         }
-        Scenario::Update | Scenario::PowerCuts | Scenario::FactoryReset => {
+        Scenario::Update => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={VERSION_UNIT} systemd.wants={LOSE_UPDATE_SERVICE}"
+            );
+        }
+        Scenario::PowerCuts | Scenario::FactoryReset => {
             let _ = write!(cmdline, " systemd.wants={VERSION_UNIT}");
         }
         Scenario::Rollback => {

@@ -1,6 +1,7 @@
-//! The QML singletons that serve the vendored art, `Icons` the icons' path
-//! data (`crate::icons`) and `Avatars` the players' pictures
-//! (`crate::avatars`), and the crate's only unsafe code besides `init`.
+//! The QML singletons that serve the vendored art, `Icons` and `Glyphs` the
+//! path data of the icons (`crate::icons`) and button glyphs
+//! (`crate::glyphs`), `Avatars` the players' pictures (`crate::avatars`), and
+//! the crate's only unsafe code besides `init`.
 
 #![allow(unsafe_code)]
 
@@ -35,6 +36,25 @@ pub mod ffi {
         /// that is not vendored.
         #[qinvokable]
         fn path(self: &Icons, name: &QString) -> QString;
+
+        #[qobject]
+        #[qml_element]
+        #[qml_singleton]
+        #[qproperty(i32, margin, READ = margin, CONSTANT)]
+        #[qproperty(i32, drawing_size, READ = drawing_size, CONSTANT)]
+        type Glyphs = super::GlyphsRust;
+
+        /// The margin around every glyph's drawing.
+        fn margin(self: &Glyphs) -> i32;
+
+        /// The width and height of every glyph's drawing.
+        fn drawing_size(self: &Glyphs) -> i32;
+
+        /// The SVG path data of a Kenney glyph; empty for a glyph that is
+        /// not vendored.
+        #[qinvokable]
+        #[cxx_name = "path"]
+        fn glyph_path(self: &Glyphs, name: &QString) -> QString;
     }
 
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
@@ -59,7 +79,7 @@ pub mod ffi {
 
 use cxx_qt_lib::{QString, QStringList, QUrl};
 
-use crate::{avatars, icons};
+use crate::{avatars, glyphs, icons};
 
 #[derive(Default)]
 pub struct IconsRust;
@@ -71,6 +91,25 @@ impl ffi::Icons {
 
     fn path(&self, name: &QString) -> QString {
         icons::path(&name.to_string())
+            .map(QString::from)
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Default)]
+pub struct GlyphsRust;
+
+impl ffi::Glyphs {
+    fn margin(&self) -> i32 {
+        glyphs::MARGIN
+    }
+
+    fn drawing_size(&self) -> i32 {
+        glyphs::DRAWING_SIZE
+    }
+
+    fn glyph_path(&self, name: &QString) -> QString {
+        glyphs::path(&name.to_string())
             .map(QString::from)
             .unwrap_or_default()
     }

@@ -22,6 +22,7 @@ mod conformance;
 mod controllers;
 mod displays;
 mod home;
+mod idle;
 mod import;
 mod levels;
 mod notices;
@@ -34,7 +35,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hearth_games::{Exit, GameId, ProfileId};
+use hearth_games::{Exit, GameId, ProfileId, SaveError};
 use hearth_library::Play;
 
 use crate::drives::{Drive, DriveId};
@@ -43,17 +44,23 @@ use crate::library::Library;
 use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
 use crate::settings::{Preferences, Settings};
 use displays::{DisplayEffect, Displays};
+use idle::Idle;
 use import::ImportAccept;
 use profiles::{ProfilesAccept, WhoPlays};
+use settings::Conditions;
 
 pub use controllers::{ControllerEvent, Controllers};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
+pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::Volume;
-pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
+pub use notices::{
+    Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
+    Subject,
+};
 pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
 
@@ -159,7 +166,8 @@ pub enum Input {
         pressed: bool,
     },
     /// The time given to [`Shell::handle`] has come; drives key repeat,
-    /// the launch spinner, the waits for a game that ends and notice expiry.
+    /// the launch spinner, the waits for a game that ends, notice expiry and
+    /// the idle timers.
     Tick,
     /// The number of columns the view gives the library grid.
     LibraryColumns(usize),
@@ -177,6 +185,11 @@ pub enum Input {
     /// Arrives before or after the first `Foreground`; until it does, and
     /// until the game it names is adopted, no game is started.
     Recovered(Option<RecoveredGame>),
+    /// On startup, before `Recovered`: a game that ended while no shell ran.
+    EndedUnwatched {
+        game: usize,
+        exit: Exit,
+    },
     /// The profile's history of a game after a pause or the end of a session
     /// of it recorded its play time; arrives before the end is reported.
     Played {
@@ -195,6 +208,9 @@ pub enum Input {
         /// What the library's record does not count yet.
         unrecorded: Duration,
     },
+    /// Why the open game's last save failed, or none while its saves reach
+    /// the storage.
+    SaveError(Option<SaveError>),
     /// A `StartGame` failed; the exit status when the unit ran.
     GameStartFailed(Option<Exit>),
     /// A `PauseGame`, a `ResumeGame` or the settings of a `StoreSettings`
@@ -243,9 +259,10 @@ pub enum Input {
 }
 
 impl Input {
-    /// Whether the input tells what became of the open game or of the
-    /// foreground: such a report waits for the wake while asleep.
-    fn is_game_report(&self) -> bool {
+    /// Whether the input tells what became of the open game, of the
+    /// foreground or of the profiles: such a report waits for the wake while
+    /// asleep.
+    fn waits_for_wake(&self) -> bool {
         matches!(
             self,
             Self::Foreground(_)
@@ -253,11 +270,13 @@ impl Input {
                 | Self::GameGone(_)
                 | Self::Played { .. }
                 | Self::GameStarted { .. }
+                | Self::SaveError(_)
                 | Self::GameStartFailed(_)
                 | Self::GameEffectFailed
                 | Self::GameStopFailed
                 | Self::GameExited(_)
                 | Self::GameLost
+                | Self::Profile(_)
         )
     }
 }
@@ -314,6 +333,8 @@ pub enum Effect {
         enabled: Vec<u32>,
         primary: u32,
     },
+    /// `hearth_shell_v1.set_output_level`, on the output of a display.
+    LightDisplay(LightChange),
     /// [`Shell::settings`] changed: they are stored, and the open game takes
     /// those of games.
     StoreSettings,
@@ -586,6 +607,26 @@ impl Session {
     }
 }
 
+/// What became of the open game's saves; also of a recovered game that is
+/// still to be adopted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Saves {
+    /// Why the last one failed, or none while they reach the storage.
+    error: Option<SaveError>,
+    /// When the player was last told that one failed, or resumed the game
+    /// since.
+    told_ms: Option<u64>,
+}
+
+impl Saves {
+    /// When the player is next told that saves fail; none while they reach
+    /// the storage.
+    fn due_ms(&self) -> Option<u64> {
+        self.error?;
+        Some(self.told_ms.map_or(0, |told| told + SAVE_ERROR_EVERY_MS))
+    }
+}
+
 /// A request that a menu waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Pending {
@@ -730,6 +771,7 @@ pub struct Shell {
     /// The spinner on a launching tile, once shown.
     spinner_shown: Option<SpinnerShown>,
     notices: Notices,
+    saves: Saves,
     controllers: Controllers,
     displays: Displays,
     held: Option<Held>,
@@ -740,7 +782,8 @@ pub struct Shell {
     /// The power key acts on a release that follows its press.
     power_pressed: bool,
     sleep: Sleep,
-    /// The game reports that arrived while asleep, in order.
+    idle: Idle,
+    /// The reports that arrived while asleep and wait for the wake, in order.
     asleep_reports: Vec<Input>,
     now_ms: u64,
 }
@@ -774,6 +817,7 @@ impl Shell {
             notices_mapped: false,
             spinner_shown: None,
             notices: Notices::default(),
+            saves: Saves::default(),
             controllers: Controllers::default(),
             displays: Displays::new(settings.displays),
             held: None,
@@ -781,6 +825,7 @@ impl Shell {
             guide_pressed: false,
             power_pressed: false,
             sleep: Sleep::Awake,
+            idle: Idle::default(),
             asleep_reports: Vec::new(),
             now_ms: 0,
         }
@@ -816,13 +861,20 @@ impl Shell {
 
     /// The rows of the Settings section shown.
     pub fn settings_rows(&self) -> Vec<SettingsRow> {
-        self.settings_screen.rows(self.displays.mode().is_some())
+        self.settings_screen.rows(self.conditions())
     }
 
     /// The row of the Settings section shown that has the focus, or takes it
     /// when the focus enters the rows.
     pub fn settings_row(&self) -> Option<SettingsRow> {
-        self.settings_screen.row(self.displays.mode().is_some())
+        self.settings_screen.row(self.conditions())
+    }
+
+    fn conditions(&self) -> Conditions {
+        Conditions {
+            screen_choice: self.displays.mode().is_some(),
+            can_sleep: self.sleep_available,
+        }
     }
 
     pub fn preferences(&self) -> &Preferences {
@@ -1014,6 +1066,12 @@ impl Shell {
             .map(|session| session.game)
     }
 
+    /// Why the open game's last save failed, or none while its saves reach
+    /// the storage.
+    pub fn save_error(&self) -> Option<SaveError> {
+        self.saves.error
+    }
+
     /// The time played since the open game started, up to its last pause.
     pub fn session_length(&self) -> Duration {
         self.session
@@ -1069,6 +1127,12 @@ impl Shell {
             self.profiles.next_deadline_ms(),
             self.displays.next_deadline_ms(),
             self.notices.next_expiry_ms(),
+            self.saves
+                .due_ms()
+                .filter(|_| self.screen == Screen::Playing && self.sleep != Sleep::Asleep),
+            self.idle
+                .next_deadline_ms(&self.preferences, self.may_fall_asleep())
+                .filter(|_| self.sleep != Sleep::Asleep),
         ]
         .into_iter()
         .flatten()
@@ -1077,7 +1141,7 @@ impl Shell {
 
     pub fn handle(&mut self, now_ms: u64, input: Input) -> Vec<Effect> {
         self.now_ms = now_ms;
-        let accepted = (input.is_game_report()
+        let accepted = (input.waits_for_wake()
             || matches!(
                 input,
                 Input::Woke
@@ -1087,7 +1151,6 @@ impl Shell {
                     | Input::SleepAvailable(_)
                     | Input::Drives(_)
                     | Input::Import(_)
-                    | Input::Profile(_)
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
@@ -1157,10 +1220,38 @@ impl Shell {
         // shows again.
         let settings_in_front = self.screen == Screen::Settings && self.power_menu.is_none();
         if settings_in_front && self.sleep != Sleep::Asleep {
-            self.settings_screen
-                .settle_row(self.displays.mode().is_some());
+            self.settings_screen.settle_row(self.conditions());
         }
+        if self.can_idle() {
+            self.idle.run(self.now_ms);
+        } else {
+            self.idle.stop();
+        }
+        let lights = self.idle.light_displays(self.displays.enabled());
+        effects.extend(lights.into_iter().map(Effect::LightDisplay));
         effects
+    }
+
+    /// Whether the idle timers run: not while a game is in front or starting
+    /// or the player waits for a change of profile, nor once the console shuts
+    /// down. Asleep, a change that waits leaves the displays off.
+    fn can_idle(&self) -> bool {
+        if self.sleep != Sleep::Asleep && self.profiles.waiting().is_some() {
+            return false;
+        }
+        match self.screen {
+            Screen::Home { .. }
+            | Screen::Settings
+            | Screen::Import { .. }
+            | Screen::Profiles { .. } => true,
+            Screen::HomeMenu { over, .. } => !matches!(over, MenuOver::Launching { .. }),
+            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => false,
+        }
+    }
+
+    /// Whether the console left alone goes to sleep: not during a write.
+    fn may_fall_asleep(&self) -> bool {
+        self.sleep_available && !self.writing()
     }
 
     /// Whether the HOME menu or the power menu is open.
@@ -1169,7 +1260,7 @@ impl Shell {
     }
 
     fn dispatch(&mut self, input: Input) -> Vec<Effect> {
-        if self.sleep == Sleep::Asleep && input.is_game_report() {
+        if self.sleep == Sleep::Asleep && input.waits_for_wake() {
             // A game found on waking is adopted as the compositor has it.
             if let Input::GameMapped(instance) = &input {
                 self.mapped.insert(instance.clone());
@@ -1199,6 +1290,17 @@ impl Shell {
                 self.recovered = recovered;
                 self.recovered()
             }
+            Input::EndedUnwatched { game, exit } => {
+                // Whether its last save was written is not known.
+                let kind = match NoticeKind::of(exit) {
+                    Some(NoticeKind::Crashed) => Some(NoticeKind::CrashedUnwatched),
+                    kind => kind,
+                };
+                if let Some(kind) = kind {
+                    self.notices.push(kind, Subject::Game(game), self.now_ms);
+                }
+                Vec::new()
+            }
             Input::Played { game, play } => {
                 let Some(game) = self.library.set_play(game, play) else {
                     return Vec::new();
@@ -1214,6 +1316,11 @@ impl Shell {
                     session.length = length;
                     session.unrecorded = unrecorded;
                 }
+                Vec::new()
+            }
+            Input::SaveError(error) => {
+                self.saves.error = error;
+                self.tell_save_error();
                 Vec::new()
             }
             Input::GameStartFailed(exit) => self.start_failed(exit),
@@ -1341,7 +1448,7 @@ impl Shell {
     }
 
     fn pressed(&mut self, action: Action) -> Vec<Effect> {
-        if self.swallowed() {
+        if self.swallowed() || self.idle.activity(self.now_ms) {
             return Vec::new();
         }
         match action {
@@ -1373,6 +1480,9 @@ impl Shell {
     fn released(&mut self, action: Action) -> Vec<Effect> {
         if self.swallowed() {
             return Vec::new();
+        }
+        if self.idle.activity(self.now_ms) {
+            self.guide_pressed = false;
         }
         if action == Action::Guide {
             return if std::mem::take(&mut self.guide_pressed) {
@@ -1459,10 +1569,10 @@ impl Shell {
     }
 
     /// A short press asks for sleep, or opens the power menu where the
-    /// console cannot sleep. A long press is logind's: it powers
-    /// off before the key is released, and the sleep asked for then is
-    /// refused as already under way. While an import copies, a notice asks to
-    /// wait.
+    /// console cannot sleep; it does not light a console left alone by
+    /// itself. A long press is logind's: it powers off before the key is
+    /// released, and the sleep asked for then is refused as already under way.
+    /// While an import copies, a notice asks to wait.
     fn power_key(&mut self, pressed: bool) -> Vec<Effect> {
         if self.swallowed() {
             return Vec::new();
@@ -1504,6 +1614,7 @@ impl Shell {
     }
 
     fn open_power_menu(&mut self) {
+        self.idle.activity(self.now_ms);
         self.power_menu = self.power_rows().first().copied();
     }
 
@@ -1590,6 +1701,7 @@ impl Shell {
         };
         self.release_all();
         self.sleep = Sleep::Asleep;
+        self.idle.sleep();
         self.notices.withdraw();
         effects.extend(self.display_changed(DisplayEvent::GoingToSleep));
         self.release_due = true;
@@ -1681,6 +1793,7 @@ impl Shell {
             swallow_until_ms: self.now_ms + WAKE_SWALLOW_MS,
         };
         self.release_due = false;
+        self.idle.activity(self.now_ms);
         self.notices.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
@@ -1719,10 +1832,20 @@ impl Shell {
         if self.spinner_game().is_none() {
             self.spinner_shown = None;
         }
+        if self.screen == Screen::Playing && self.sleep != Sleep::Asleep {
+            self.tell_save_error();
+        }
         let mut effects = self.closing_deadlines();
         let applied = self.displays.tick(self.now_ms);
         effects.extend(self.display_effects(applied));
         effects.extend(self.repeat());
+        if self.sleep != Sleep::Asleep
+            && self
+                .idle
+                .tick(self.now_ms, &self.preferences, self.may_fall_asleep())
+        {
+            effects.push(Effect::Request(PowerRequest::Sleep));
+        }
         effects
     }
 
@@ -1950,8 +2073,8 @@ impl Shell {
         let row = self.settings_row();
         match (action, row.map(SettingsRow::kind)) {
             (Act::Move(direction @ (Direction::Up | Direction::Down)), _) => {
-                let screen_choice = self.displays.mode().is_some();
-                if self.settings_screen.move_row(direction, screen_choice) {
+                let conditions = self.conditions();
+                if self.settings_screen.move_row(direction, conditions) {
                     Vec::new()
                 } else {
                     self.boundary(Some(direction), repeat)
@@ -2077,8 +2200,13 @@ impl Shell {
         self.show_game(instance, then)
     }
 
-    /// The milestone of the open game resuming in front.
-    fn resumed(&self) -> Option<Effect> {
+    /// The open game resumes in front: its milestone. The wait before the
+    /// player is told again of failing saves starts anew, since none was
+    /// tried meanwhile.
+    fn resumed(&mut self) -> Option<Effect> {
+        if let Some(told) = &mut self.saves.told_ms {
+            *told = self.now_ms;
+        }
         self.session_game()
             .map(|game| Effect::Milestone(Milestone::GameResumed { game }))
     }
@@ -2736,6 +2864,7 @@ impl Shell {
         let mapped = self.mapped.contains(&instance);
         let in_front = self.foreground.as_ref() == Some(&Some(instance.clone()));
         self.session = Some(Session::new(game, Some(instance)));
+        self.tell_save_error();
         if self.screen == Screen::ShuttingDown {
             return self.adopt_to_stop(mapped, paused);
         }
@@ -2826,6 +2955,7 @@ impl Shell {
     /// for, or of its exit when it ended by itself.
     fn ended(&mut self, exit: Option<Exit>) -> Vec<Effect> {
         let focused = self.recent().slot(self.home.recent_focus);
+        let saves = std::mem::take(&mut self.saves);
         let Some(session) = self.session.take() else {
             // The game a previous shell left can end before the first
             // `Foreground` lets it be adopted: there is nothing to adopt.
@@ -2842,10 +2972,21 @@ impl Shell {
         if let Some(Slot::Game(_)) = focused {
             self.follow_in_row(focused);
         }
+        // Every other exit follows a last save that was written.
+        let unsaved = match exit {
+            Some(Exit::SaveFailed) => true,
+            Some(Exit::Crashed(_)) | None => saves.error.is_some(),
+            Some(_) => false,
+        };
         let notice = match (session.stopping, session.failed) {
-            (Some(_), failed) if session.stop_at.is_none() => failed,
+            (Some(_), failed) if session.stop_at.is_none() => {
+                failed.or(unsaved.then_some(NoticeKind::ClosedUnsaved))
+            }
             (None, _) if launching => Some(NoticeKind::of_start(exit)),
-            _ => exit.map_or(Some(NoticeKind::Crashed), NoticeKind::of),
+            _ => match exit.map_or(Some(NoticeKind::Crashed), NoticeKind::of) {
+                Some(NoticeKind::Crashed) if unsaved => Some(NoticeKind::CrashedUnsaved),
+                notice => notice,
+            },
         };
         if let Some(kind) = notice {
             self.notices
@@ -2855,6 +2996,22 @@ impl Shell {
         match session.stopping {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
             Some(AfterStop::Home) | None => self.change_profile(),
+        }
+    }
+
+    /// Tells the player that the open game could not save, unless they were
+    /// told less than [`SAVE_ERROR_EVERY_MS`] ago.
+    fn tell_save_error(&mut self) {
+        if let Some(session) = &self.session
+            && let Some(error) = self.saves.error
+            && self.saves.due_ms().is_some_and(|due| due <= self.now_ms)
+        {
+            self.saves.told_ms = Some(self.now_ms);
+            self.notices.push(
+                NoticeKind::NotSaved(error),
+                Subject::Game(session.game),
+                self.now_ms,
+            );
         }
     }
 
