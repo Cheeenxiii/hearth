@@ -9,8 +9,8 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::scenario::{
     DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
-    GAMES_CHECK_UNIT, Machine, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, UPDATE_UNIT,
-    VERSION_IDENTIFIER, VERSION_UNIT,
+    GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT, Machine, ROUND_TRIPS,
+    SERVICES_UNIT, SHELL_UNIT, Scenario, UPDATE_UNIT, VERSION_IDENTIFIER, VERSION_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -145,7 +145,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::DamagedSystem
         | Scenario::Update
         | Scenario::Rollback
-        | Scenario::PowerCuts => &[],
+        | Scenario::PowerCuts
+        | Scenario::Install => &[],
     }
 }
 
@@ -270,6 +271,48 @@ ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive}
 ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options rw 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'
 ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
 ExecStart=/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec
+"
+    )
+}
+
+/// File that the install scenario gives the installer, among the player's data.
+const INSTALLED_FILE: &str = ".vm-installed";
+
+/// User unit of the install scenario on the medium: the installer refuses the medium itself,
+/// then installs the system as the shell will, and the guest restarts.
+fn install_unit() -> String {
+    format!(
+        "\
+[Unit]
+Description=Install the system on the internal disk (VM install scenario)
+After=hearth-shell.service
+Requisite=hearth-shell.service
+ConditionKernelCommandLine=hearth.installer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sh -c 'test -b /dev/sda && test ! -e /dev/hearth/install/sda && ! systemctl --no-ask-password start hearth-install@sda.service'
+ExecStart=/usr/bin/touch /run/hearth-install/state/{INSTALLED_FILE}
+ExecStart=/usr/bin/systemctl --no-ask-password start {INSTALLER_UNIT}
+ExecStart=/usr/bin/systemctl --no-ask-password reboot
+"
+    )
+}
+
+/// User unit of the install scenario on the installed system: the player's session owns the
+/// file it gave the installer, and `/usr` with its hash tree comes from the internal disk
+/// although the USB drive holds the same.
+fn installed_unit() -> String {
+    format!(
+        "\
+[Unit]
+Description=Check the state of the installed system (VM install scenario)
+ConditionKernelCommandLine=!hearth.installer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/test -O /var/lib/hearth/{INSTALLED_FILE}
+ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/slaves/vda3
 "
     )
 }
@@ -475,6 +518,14 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 .concat(),
             ),
         ]),
+        Scenario::Install => credentials.push(Credential::new(
+            "tmpfiles.extra",
+            [
+                session_unit_tmpfiles(INSTALL_UNIT, &install_unit()),
+                session_unit_tmpfiles(INSTALLED_UNIT, &installed_unit()),
+            ]
+            .concat(),
+        )),
         Scenario::Controller => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
@@ -569,7 +620,8 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         | Scenario::EarlyCrash
         | Scenario::Hang
         | Scenario::DamagedSystem
-        | Scenario::Services => {}
+        | Scenario::Services
+        | Scenario::Install => {}
     }
     if outputs.iter().any(|output| output.built_in) {
         let _ = write!(cmdline, " systemd.wants={UDEV_CREDENTIALS_SERVICE}");

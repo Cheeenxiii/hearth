@@ -116,6 +116,14 @@ pub const ROUND_TRIPS: u32 = 50;
 const CONTROLLER_CONNECTED: &str = "controller connected";
 const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
 
+/// System unit that installs the system on the internal disk, as the guest names it.
+pub const INSTALLER_UNIT: &str = "hearth-install@vda.service";
+
+/// User units of the install scenario: on the medium, starts the installation; on the
+/// installed system, checks what the installation brought from the medium.
+pub const INSTALL_UNIT: &str = "hearth-vm-install.service";
+pub const INSTALLED_UNIT: &str = "hearth-vm-installed.service";
+
 /// User unit of the services scenario.
 pub const SERVICES_UNIT: &str = "hearth-vm-services.service";
 
@@ -157,6 +165,11 @@ pub enum Scenario {
     /// the installed version is back each time with the player's data and starts the update
     /// again, which in the end succeeds.
     PowerCuts,
+    /// The installation medium, on a USB drive, starts a session, which installs the system
+    /// on an internal disk that held the same version, and restarts; the internal disk then
+    /// boots as in `boot`, from its own system partition, with the state that the session
+    /// gave the installer.
+    Install,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
@@ -193,6 +206,7 @@ impl Scenario {
             Self::Update => "update",
             Self::Rollback => "rollback",
             Self::PowerCuts => "power-cuts",
+            Self::Install => "install",
             Self::Controller => "controller",
             Self::Services => "services",
             Self::Games => "games",
@@ -210,6 +224,16 @@ impl Scenario {
     /// Whether the scenario applies an update, which restarts the guest.
     pub fn updates(self) -> bool {
         matches!(self, Self::Update | Self::Rollback | Self::PowerCuts)
+    }
+
+    /// Whether a USB drive is plugged in.
+    pub fn uses_usb_drive(self) -> bool {
+        self.updates() || matches!(self, Self::Services | Self::Install)
+    }
+
+    /// Whether the guest restarts by itself.
+    pub fn restarts(self) -> bool {
+        self.updates() || self.ends_before_session() || self == Self::Install
     }
 
     /// Whether every boot of the scenario ends before the session, so that the guest
@@ -287,6 +311,9 @@ pub struct Observations {
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
+    /// The same for the install scenario's unit of each system.
+    pub install: Option<bool>,
+    pub installed: Option<bool>,
     /// The update scenarios' unit started to apply the update.
     pub update_started: bool,
     /// The update could not be applied.
@@ -434,6 +461,8 @@ pub struct Boot {
     pub refused: bool,
     /// What became of the player's data, in the power cuts scenario.
     pub data: Option<PlayerData>,
+    /// The system was installed on the internal disk.
+    pub installed: bool,
 }
 
 /// What the power cuts scenario's unit reports of the player's data in one boot.
@@ -558,6 +587,7 @@ impl Observations {
                         confirmed: false,
                         refused: false,
                         data: None,
+                        installed: false,
                     });
                     self.boots.len() - 1
                 }
@@ -572,6 +602,7 @@ impl Observations {
                 SystemEvent::Confirmed => boot.confirmed = true,
                 SystemEvent::Refused => boot.refused = true,
                 SystemEvent::Data(data) => boot.data = Some(data),
+                SystemEvent::Installed => boot.installed = true,
             }
         } else if let Some(message) = compositor_message(entry) {
             if message == CONTROLLER_CONNECTED {
@@ -584,8 +615,12 @@ impl Observations {
                 GamepadEvent::Done => self.gamepad.done = true,
                 GamepadEvent::Failed => self.gamepad.failed = true,
             }
-        } else if let Some(finished) = services_end(entry) {
+        } else if let Some(finished) = unit_end(SERVICES_UNIT, entry) {
             self.services.get_or_insert(finished);
+        } else if let Some(finished) = unit_end(INSTALL_UNIT, entry) {
+            self.install.get_or_insert(finished);
+        } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
+            self.installed.get_or_insert(finished);
         } else if update_started(entry) {
             self.update_started = true;
         } else if update_failed(entry) {
@@ -677,6 +712,9 @@ pub enum Verdict {
 /// - Power cuts passes once the installed version booted any number of times and the new
 ///   version once, ended its trial and passes as Boot does, with the player's data intact
 ///   in every boot after the first. It fails as Update does.
+/// - Install passes once the medium installed the system in the first boot, and the second
+///   passes as Boot does and has the state that the first gave the installer. It fails on a
+///   third boot, or if a unit of the scenario fails.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
 ///   the compositor saw a controller connected; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
@@ -727,6 +765,32 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 }
                 Verdict::Passed | Verdict::Pending => Verdict::Pending,
                 failed @ Verdict::Failed(_) => failed,
+            }
+        }
+        Scenario::Install => {
+            for (unit, end) in [
+                (INSTALL_UNIT, observations.install),
+                (INSTALLED_UNIT, observations.installed),
+            ] {
+                if end == Some(false) {
+                    return Verdict::Failed(format!("{unit} failed"));
+                }
+            }
+            match (
+                observations.boot_ids.as_slice(),
+                observations.boots.as_slice(),
+            ) {
+                ([] | [_], _) => Verdict::Pending,
+                ([medium, _], [boot]) if boot.installed && boot.id == *medium => {
+                    match session(machine, observations, &complete, 1) {
+                        Verdict::Passed if observations.installed.is_none() => Verdict::Pending,
+                        verdict => verdict,
+                    }
+                }
+                (boots, _) => Verdict::Failed(format!(
+                    "the guest booted {} without one installation in the first",
+                    times(boots.len() as u32)
+                )),
             }
         }
         Scenario::Services => match observations.services {
@@ -1100,6 +1164,7 @@ enum SystemEvent<'a> {
     Confirmed,
     Refused,
     Data(PlayerData),
+    Installed,
 }
 
 /// The boot id and event of an entry in which the kernel reports a block that dm-verity
@@ -1138,6 +1203,7 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
         FAILURE_UNIT if failed => SystemEvent::InjectedFailure,
         EMERGENCY_UNIT if started => SystemEvent::EmergencyMode,
         RESCUE_UNIT if started => SystemEvent::RescueMode,
+        INSTALLER_UNIT if started => SystemEvent::Installed,
         BLESS_UNIT if started => SystemEvent::Confirmed,
         CONFIRM_UNIT if failed => SystemEvent::Refused,
         _ => return None,
@@ -1209,10 +1275,10 @@ fn gamepad_event(entry: &Entry) -> Option<GamepadEvent> {
         .then_some(GamepadEvent::Failed)
 }
 
-/// Whether an entry reports that the user manager finished the services scenario's unit
-/// (`true`) or that the unit failed (`false`).
-fn services_end(entry: &Entry) -> Option<bool> {
-    if entry.text("USER_UNIT")? != SERVICES_UNIT {
+/// Whether an entry reports that the user manager finished the oneshot unit `unit` (`true`)
+/// or that the unit failed (`false`).
+fn unit_end(unit: &str, entry: &Entry) -> Option<bool> {
+    if entry.text("USER_UNIT")? != unit {
         return None;
     }
     match entry.text("MESSAGE_ID")? {
@@ -1918,6 +1984,52 @@ mod tests {
     }
 
     #[test]
+    fn install_passes_once_the_installed_system_has_a_session_and_its_state() {
+        let boot_entry = |boot_id: &str| entry(&[("_BOOT_ID", boot_id), ("MESSAGE", "kernel")]);
+        let written =
+            |boot_id: &str| system_unit("1", boot_id, INSTALLER_UNIT, UNIT_STARTED_MESSAGE_ID);
+        let check = |message_id| {
+            entry(&[
+                ("USER_UNIT", INSTALLED_UNIT),
+                ("MESSAGE_ID", message_id),
+                ("JOB_RESULT", "done"),
+            ])
+        };
+        let up = || vec![frame_1(P1), frame_2(P1), started(), shell_started()];
+        let install = |boots: Vec<Vec<Entry>>| {
+            evaluate(
+                Scenario::Install,
+                machine(&outputs()),
+                &observe(&boots.concat()),
+            )
+        };
+        // Skipped on the medium by its condition, the unit of the installed system is logged
+        // there as started too.
+        let medium = || {
+            let units = vec![check(UNIT_STARTED_MESSAGE_ID), written("a")];
+            [vec![boot_entry("a")], up(), units].concat()
+        };
+        let disk = || [vec![boot_entry("b")], up()].concat();
+        assert_eq!(install(vec![medium()]), Verdict::Pending);
+        assert_eq!(install(vec![medium(), disk()]), Verdict::Pending);
+        assert_eq!(
+            install(vec![medium(), disk(), vec![check(UNIT_STARTED_MESSAGE_ID)]]),
+            Verdict::Passed
+        );
+        assert!(matches!(
+            install(vec![medium(), disk(), vec![check(UNIT_FAILED_MESSAGE_ID)]]),
+            Verdict::Failed(reason) if reason.contains(INSTALLED_UNIT)
+        ));
+        for boots in [
+            vec![vec![boot_entry("a")], disk()],
+            vec![medium(), vec![written("b")]],
+            vec![medium(), disk(), vec![boot_entry("c")]],
+        ] {
+            assert!(matches!(install(boots), Verdict::Failed(_)));
+        }
+    }
+
+    #[test]
     fn services_passes_once_boot_passes_and_its_unit_finished() {
         let services = |entries: &[Entry]| {
             evaluate(Scenario::Services, machine(&outputs()), &observe(entries))
@@ -2156,6 +2268,7 @@ mod tests {
             confirmed,
             refused: false,
             data,
+            installed: false,
         };
         let (written, intact) = (Some(PlayerData::Written), Some(PlayerData::Intact));
         let first = boot("a", "1", written, false);

@@ -1,0 +1,5 @@
+# /usr and its hash tree on the disk that was booted, also when another disk
+# holds the same version (ADR 0028). systemd's own links for them,
+# /dev/disk/by-designator, are absent during a factory reset.
+ACTION!="remove", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", \
+  ENV{ID_DISSECT_PART_DESIGNATOR}=="usr|usr-verity", SYMLINK+="hearth/$env{ID_DISSECT_PART_DESIGNATOR}"

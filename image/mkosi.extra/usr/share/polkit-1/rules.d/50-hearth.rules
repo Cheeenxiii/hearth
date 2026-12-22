@@ -24,3 +24,14 @@ polkit.addRule(function (action, subject) {
         return polkit.Result.YES;
     }
 });
+
+// The installer writes the disk the player chose. The unit refuses to
+// start outside the installer, or on the disk it runs from (ADR 0028).
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.systemd1.manage-units" &&
+        /^hearth-install@[a-z0-9]+\.service$/.test(action.lookup("unit")) &&
+        action.lookup("verb") === "start" &&
+        subject.user === "hearth" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

@@ -244,7 +244,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 **Preparing and booting the drive.** The installer drive is prepared on a computer, outside the console: exception (a) of [principle 7](experience.md#principles). The console boots from it with the firmware's own boot key, which belongs to the firmware and not to Hearth (exception (b) of [principle 7](experience.md#principles)), so the documentation of each supported device names its key (there is no in-house hardware profile format, [ADR 0009](../adr/0009-inputplumber-and-standard-hardware-knowledge.md)). Steam Deck: hold Volume down and press Power to open the firmware's boot manager, then choose the drive (unverified: not confirmed against Valve's documentation). Once the installer runs, a controller is enough.
 
-**Trigger.** The console booted from a removable drive: the boot partition (`LoaderDevicePartUUID`) belongs to a drive that udisks2 reports as removable. The USB image is an installer only; it does not offer play. With no controller connected, the [no-controller state](feedback.md#no-controller) shows over the installer, whatever its state.
+**Trigger.** The console booted from the installation medium, which its kernel command line tells ([technical-needs.md](technical-needs.md#installer-detection)). The USB image is an installer only; it does not offer play. With no controller connected, the [no-controller state](feedback.md#no-controller) shows over the installer, whatever its state.
 
 **Flow**, T4 Stage on the primary output, status bar left: controllers; [StepDots](design-system.md#components) at the bottom left (three dots: language, install, done). Secondary outputs show the boot scene.
 

@@ -1,0 +1,12 @@
+# The disks that the installer may erase: whole disks, except the one the system
+# runs from (ADR 0028). systemd's rules mark that one each time they manage to
+# read it; the mark is kept until the next start.
+ACTION=="remove", GOTO="hearth_install_end"
+SUBSYSTEM!="block", GOTO="hearth_install_end"
+ENV{DEVTYPE}!="disk", GOTO="hearth_install_end"
+
+IMPORT{db}="HEARTH_SYSTEM_DISK"
+ENV{ID_PART_GPT_AUTO_ROOT_DISK}=="1", ENV{HEARTH_SYSTEM_DISK}="1"
+ENV{HEARTH_SYSTEM_DISK}!="1", ATTR{partscan}=="1", KERNEL!="loop*", SYMLINK+="hearth/install/%k"
+
+LABEL="hearth_install_end"

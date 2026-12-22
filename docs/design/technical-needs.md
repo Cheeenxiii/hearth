@@ -146,15 +146,15 @@ An update read from a USB drive is checked before it can be started, so that a d
 
 ### Installation service
 
-`hearth-install@<disk>.service` runs systemd-repart over its Varlink interface `io.systemd.Repart`, with the image's install definitions: `CopyBlocks=auto` for `/usr` and its hash tree, `CopyFiles=` for the boot partition. It reports progress as JSON. The shell lists the disks through udisks2; disks smaller than the minimum and the boot drive are not offered ([lifecycle.md](lifecycle.md#installation)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md); not written. Open: how the chosen language reaches the new state partition, which the first boot creates, and how the shell receives the unit's progress.
+`hearth-install@<disk>.service` runs systemd-repart over its Varlink interface `io.systemd.Repart`, with the image's install definitions: `CopyBlocks=auto` for `/usr` and its hash tree, `CopyFiles=` for the boot partition and for the state that the shell leaves in `/run/hearth-install/state`, such as the chosen language. Its progress is in `/run/hearth-install/progress`, as JSON texts that each start with the byte 0x1E (RFC 7464); whether it succeeded is the unit's result. It refuses the disk the system runs from. The shell lists the disks through udisks2; disks smaller than the minimum and the boot drive are not offered ([lifecycle.md](lifecycle.md#installation)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image; level 3 installs from a USB drive as the player's session, on a disk that held the same version, and boots it. Neither the progress nor a failed write is covered yet. To implement: the shell's side.
 
 ### Installer detection
 
-The shell reads `LoaderDevicePartUUID` (readable by the session user, unverified) and udisks2's `Drive.Removable` to know that it runs from a USB drive ([lifecycle.md](lifecycle.md#installation)).
+The kernel command line holds `hearth.installer` when the installer profile of the kernel image started, which only the installation medium does by itself ([lifecycle.md](lifecycle.md#installation)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md), in the image; the shell does not read it yet.
 
 ### polkit rules
 
-For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-update-prepare.service` and `hearth-factory-reset.service`; `hearth-install@.service` on the installation medium only ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds the timedated and localed rules and the one for `hearth-update-prepare.service`; the others wait for their units.
+For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-update-prepare.service` and `hearth-factory-reset.service`; `hearth-install@.service`, which refuses to start outside the installer ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds all of them but the one for `hearth-factory-reset.service`, which waits for its unit.
 
 ### Log size
 

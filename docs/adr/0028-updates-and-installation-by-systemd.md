@@ -1,6 +1,6 @@
 # 0028: systemd-sysupdate and systemd-repart write the disk, the shell drives them
 
-Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md), settles two choices of [0008](0008-no-in-house-privileged-code.md). Updates, their confirmation and rollback, and presets are in the image; installation is not built yet.
+Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md), settles two choices of [0008](0008-no-in-house-privileged-code.md). In the image; the shell's screens and the signatures are not built yet.
 
 ## Context
 Milestone 2 brings updates from a USB drive with automatic rollback, and installation to the internal disk ([lifecycle.md](../design/lifecycle.md#update)). Record 0008 allows no privileged code of our own and left the choice between systemd's services and template units around its tools. Record 0001 noted that systemd-sysupdate verifies a signature only on a downloaded source. The pinned snapshot has systemd 262.
@@ -17,9 +17,13 @@ Milestone 2 brings updates from a USB drive with automatic rollback, and install
 
 **Presets.** Before the first update ships, the image disables presets and enables each unit it needs with a static link (record 0019), so that an update changes which units run.
 
-**Installation.** `hearth-install@<disk>.service`, the template unit of record 0008, has [systemd-repart](https://www.freedesktop.org/software/systemd/man/latest/systemd-repart.html) erase the chosen disk and write three partitions: a boot partition with the same files as the medium's, and block copies of the running `/usr` and its hash tree. The first boot from that disk adds the second slot and the state partition, as on any new disk. The unit calls systemd-repart through its Varlink interface `io.systemd.Repart`, which reports progress as JSON but answers root only, hence the unit. The shell takes the list of disks from udisks2. A polkit rule lets the player's session start the unit on the installation medium only.
+**Installation.** `hearth-install@<disk>.service`, the template unit of record 0008, has [systemd-repart](https://www.freedesktop.org/software/systemd/man/latest/systemd-repart.html) erase the chosen disk and write all the partitions of record 0027: a boot partition with the boot loader and the running kernel image, block copies of the running `/usr` and its hash tree, the empty slot, and the state partition.
 
-**Installation medium.** The same image, started from a second profile of its kernel image whose root is in memory: it neither creates slots on the USB drive nor keeps state there, so a small drive is enough.
+- The unit calls systemd-repart through its Varlink interface `io.systemd.Repart`, which answers root only, hence the unit. The progress it reports goes to `/run/hearth-install/progress`, a sequence of JSON texts that the shell reads.
+- What the player chose on the medium, the language first, reaches the installed system as files: the shell writes them to `/run/hearth-install/state`, whose content systemd-repart copies to `/var/lib/hearth` in the new state partition.
+- The shell takes the list of disks from udisks2. A polkit rule lets the player's session start the unit, which refuses to start outside the installer, or on a disk that a udev rule of ours does not list: whole disks, except the one the system runs from. A disk that already holds the same version has the medium's partition identifiers for it, so the kernel command line names `/usr` and its hash tree by links that a second udev rule makes on the disk that was booted only. systemd recognises that disk by the identifier of its boot partition, which is therefore new on each medium and each installed disk.
+
+**Installation medium.** The same image, started from a second profile of its kernel image whose root is in memory: it neither creates slots on the USB drive nor keeps state there, so a small drive is enough. `cargo xtask installer` makes it by changing which profile the boot loader starts and the boot partition's identifier. An installed console's kernel image has that profile too; its boot menu, which needs a keyboard, can start it, and it then offers the other disks only.
 
 ## Alternatives rejected
 - `hearth-update@.service` around the command-line tool (the fallback of record 0008): progress and errors would be read from text.
