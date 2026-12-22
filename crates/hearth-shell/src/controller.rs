@@ -11,8 +11,7 @@
 //! no state of its own.
 
 use std::pin::Pin;
-use std::time::Duration;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use async_channel::Sender;
 use cxx::UniquePtr;

@@ -154,8 +154,8 @@ pub enum Input {
     /// Arrives before or after the first `Foreground`; until it does, and
     /// until the game it names is adopted, no game is started.
     Recovered(Option<RecoveredGame>),
-    /// The library's record of a game after a session of it ended; arrives
-    /// before the end is reported.
+    /// The library's record of a game after a pause or the end of a session of
+    /// it recorded its play time; arrives before the end is reported.
     Played(hearth_library::Game),
     /// A `StartGame` succeeded: the unit runs and its control socket is
     /// connected.
