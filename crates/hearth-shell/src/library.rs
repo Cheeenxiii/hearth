@@ -1,5 +1,6 @@
 //! The games the shell shows: the games of `hearth-library` that an
-//! installed engine runs, in title order, then by id.
+//! installed engine runs, in title order, then by id, and the history the
+//! current profile has of them.
 //!
 //! The state refers to a game by its index, which never changes while the
 //! shell runs: an import adds games after the others. The library lists them
@@ -8,14 +9,18 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
-use hearth_games::{ConsoleButtons, Engines, GameId, SystemId};
-use hearth_library::Game;
+use hearth_games::{ConsoleButtons, Engines, GameId, ProfileId, SystemId};
+use hearth_library::{Game, Play};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Library {
+    profile: ProfileId,
     games: Vec<Game>,
     /// The index of the game at each row.
     rows: Vec<usize>,
+    /// What the profile did with each game it played or marked, listed or
+    /// not: a game added later has its history here.
+    history: HashMap<GameId, Play>,
     /// The buttons of each system whose engine places them.
     buttons: HashMap<SystemId, ConsoleButtons>,
 }
@@ -25,18 +30,26 @@ fn title_order(game: &Game) -> (String, GameId) {
 }
 
 impl Library {
-    pub fn new(mut games: Vec<Game>) -> Self {
+    /// `games`, and the `history` of `profile`.
+    pub fn new(profile: ProfileId, mut games: Vec<Game>, history: HashMap<GameId, Play>) -> Self {
         games.sort_by_cached_key(title_order);
         let rows = (0..games.len()).collect();
         Self {
+            profile,
             games,
             rows,
+            history,
             buttons: HashMap::new(),
         }
     }
 
     /// The games of `games` that an engine of `engines` runs.
-    pub fn playable(mut games: Vec<Game>, engines: &Engines) -> Self {
+    pub fn playable(
+        profile: ProfileId,
+        mut games: Vec<Game>,
+        history: HashMap<GameId, Play>,
+        engines: &Engines,
+    ) -> Self {
         games.retain(|game| engines.for_system(game.system).is_some());
         let buttons = SystemId::ALL
             .into_iter()
@@ -47,8 +60,13 @@ impl Library {
             .collect();
         Self {
             buttons,
-            ..Self::new(games)
+            ..Self::new(profile, games, history)
         }
+    }
+
+    /// The profile whose history the library has, and which plays the games.
+    pub fn profile(&self) -> ProfileId {
+        self.profile
     }
 
     pub fn len(&self) -> usize {
@@ -61,6 +79,14 @@ impl Library {
 
     pub fn get(&self, index: usize) -> Option<&Game> {
         self.games.get(index)
+    }
+
+    /// The profile's history of the game at `index`.
+    pub fn play(&self, index: usize) -> Play {
+        self.get(index)
+            .and_then(|game| self.history.get(&game.id))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The buttons of the console of the game at `index`, if its engine
@@ -104,22 +130,24 @@ impl Library {
         Some(row)
     }
 
-    /// Replaces the record of a game already listed, as the library holds
-    /// it after play; its index, returned, and its row do not change.
-    pub fn update(&mut self, game: Game) -> Option<usize> {
-        let index = self.position(&game.id)?;
-        self.games[index] = game;
-        Some(index)
+    /// Replaces the profile's history of a game; returns the game's index if
+    /// it is listed.
+    pub fn set_play(&mut self, id: GameId, play: Play) -> Option<usize> {
+        self.history.insert(id, play);
+        self.position(&id)
     }
 
-    /// Every game, most recent activity first: its last play, or for a
-    /// game never played the time it was added. Equal times keep the
-    /// library's order.
+    /// Every game, most recent activity first: its last play or the
+    /// time it was added, whichever is later. Equal times keep the library's
+    /// order.
     pub fn by_activity(&self) -> Vec<usize> {
         let mut games = self.rows.clone();
         games.sort_by_key(|&index| {
-            let game = &self.games[index];
-            Reverse(game.last_played.unwrap_or(game.added))
+            Reverse(
+                self.play(index)
+                    .last_played
+                    .max(Some(self.games[index].added)),
+            )
         });
         games
     }
@@ -135,13 +163,17 @@ pub fn key_hue(id: &GameId) -> u16 {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::PathBuf;
+    use std::sync::LazyLock;
     use std::time::{Duration, SystemTime};
 
     use hearth_games::{InvalidGameId, SystemId};
 
     use super::*;
 
-    /// A GBA game titled and identified by `index`, never played.
+    /// The profile whose library the tests show.
+    pub(crate) static PLAYER: LazyLock<ProfileId> = LazyLock::new(ProfileId::generate);
+
+    /// A GBA game titled and identified by `index`.
     pub(crate) fn game(index: usize) -> Result<Game, InvalidGameId> {
         Ok(Game {
             id: format!("{index:064x}").parse()?,
@@ -151,21 +183,31 @@ pub(crate) mod tests {
             cover: None,
             size: 0,
             added: SystemTime::UNIX_EPOCH,
-            favourite: false,
-            play_time: Duration::ZERO,
-            last_played: None,
         })
     }
 
-    /// A library of `len` games, titled and identified by their index.
+    /// A library of `len` games never played, titled and identified by their
+    /// index.
     pub(crate) fn library(len: usize) -> Result<Library, InvalidGameId> {
-        Ok(Library::new((0..len).map(game).collect::<Result<_, _>>()?))
+        Ok(Library::new(
+            *PLAYER,
+            (0..len).map(game).collect::<Result<_, _>>()?,
+            HashMap::new(),
+        ))
     }
 
-    /// When game `index` was last played, `seconds` after the epoch.
-    pub(crate) fn played(index: usize, seconds: u64) -> Result<Game, InvalidGameId> {
-        Ok(Game {
+    /// The history of a game last played `seconds` after the epoch.
+    pub(crate) fn played(seconds: u64) -> Play {
+        Play {
             last_played: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)),
+            ..Play::default()
+        }
+    }
+
+    /// Game `index`, added `seconds` after the epoch.
+    pub(crate) fn added(index: usize, seconds: u64) -> Result<Game, InvalidGameId> {
+        Ok(Game {
+            added: SystemTime::UNIX_EPOCH + Duration::from_secs(seconds),
             ..game(index)?
         })
     }
@@ -180,11 +222,15 @@ pub(crate) mod tests {
 
     #[test]
     fn games_sort_by_title_whatever_the_case() -> Result<(), InvalidGameId> {
-        let library = Library::new(vec![
-            titled(0, "zelda")?,
-            titled(1, "Advance Wars")?,
-            titled(2, "Metroid")?,
-        ]);
+        let library = Library::new(
+            *PLAYER,
+            vec![
+                titled(0, "zelda")?,
+                titled(1, "Advance Wars")?,
+                titled(2, "Metroid")?,
+            ],
+            HashMap::new(),
+        );
         let titles: Vec<_> = (0..library.len())
             .filter_map(|index| library.get(index))
             .map(|game| game.title.as_str())
@@ -204,7 +250,12 @@ pub(crate) mod tests {
             system: SystemId::Nes,
             ..game(1)?
         };
-        let library = Library::playable(vec![game(0)?, nes], &Engines::load(engines.path())?);
+        let library = Library::playable(
+            *PLAYER,
+            vec![game(0)?, nes],
+            HashMap::new(),
+            &Engines::load(engines.path())?,
+        );
         assert_eq!(library.len(), 1);
         assert_eq!(library.position(&game(0)?.id), Some(0));
         Ok(())
@@ -220,7 +271,12 @@ pub(crate) mod tests {
              [buttons.gba.original]\na = \"east\"\nb = \"south\"\n",
         )?;
         let games = (0..len).map(game).collect::<Result<_, _>>()?;
-        Ok(Library::playable(games, &Engines::load(engines.path())?))
+        Ok(Library::playable(
+            *PLAYER,
+            games,
+            HashMap::new(),
+            &Engines::load(engines.path())?,
+        ))
     }
 
     #[test]
@@ -232,37 +288,35 @@ pub(crate) mod tests {
         Ok(())
     }
 
-    /// Game `index`, never played, added `seconds` after the epoch.
-    fn added(index: usize, seconds: u64) -> Result<Game, InvalidGameId> {
-        Ok(Game {
-            added: SystemTime::UNIX_EPOCH + Duration::from_secs(seconds),
-            ..game(index)?
-        })
-    }
-
     #[test]
-    fn games_come_by_last_play_or_by_date_added_and_updates_keep_positions()
+    fn games_come_by_last_play_or_by_date_added_and_play_keeps_positions()
     -> Result<(), InvalidGameId> {
-        let mut library = Library::new(vec![
-            played(0, 20)?,
-            added(1, 10)?,
-            played(2, 30)?,
-            added(3, 25)?,
-        ]);
+        let mut library = Library::new(
+            *PLAYER,
+            vec![game(0)?, added(1, 10)?, game(2)?, added(3, 25)?],
+            HashMap::from([(game(0)?.id, played(20)), (game(2)?.id, played(30))]),
+        );
         assert_eq!(
             library.by_activity(),
             [2, 3, 0, 1],
             "a game never played counts from the time it was added"
         );
-        assert_eq!(library.update(played(1, 40)?), Some(1));
-        assert_eq!(library.get(1), Some(&played(1, 40)?));
+        assert_eq!(library.set_play(game(3)?.id, played(0)), Some(3));
+        assert_eq!(library.by_activity(), [2, 3, 0, 1], "imported again");
+        assert_eq!(library.set_play(game(1)?.id, played(40)), Some(1));
+        assert_eq!(library.play(1), played(40));
+        assert_eq!(library.get(1), Some(&added(1, 10)?));
         assert_eq!(library.by_activity(), [1, 2, 3, 0]);
         Ok(())
     }
 
     #[test]
     fn a_game_added_takes_its_row_and_leaves_the_indexes() -> Result<(), InvalidGameId> {
-        let mut library = Library::new(vec![titled(0, "Advance Wars")?, titled(1, "Zelda")?]);
+        let mut library = Library::new(
+            *PLAYER,
+            vec![titled(0, "Advance Wars")?, titled(1, "Zelda")?],
+            HashMap::new(),
+        );
         let new = titled(2, "metroid")?;
         assert_eq!(library.row_to_add(&new), Some(1));
         assert_eq!(library.add(new.clone()), Some(1));
@@ -278,6 +332,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_game_added_has_the_history_the_profile_kept_of_it() -> Result<(), InvalidGameId> {
+        let mut library = Library::new(
+            *PLAYER,
+            vec![game(0)?],
+            HashMap::from([(game(1)?.id, played(20))]),
+        );
+        assert_eq!(library.play(0), Play::default());
+        assert_eq!(
+            library.set_play(game(2)?.id, played(30)),
+            None,
+            "not listed"
+        );
+        library.add(game(1)?);
+        library.add(game(2)?);
+        assert_eq!((library.play(1), library.play(2)), (played(20), played(30)));
+        assert_eq!(library.by_activity(), [2, 1, 0]);
+        Ok(())
+    }
+
+    #[test]
     fn games_with_the_same_activity_keep_title_order() -> Result<(), InvalidGameId> {
         assert_eq!(library(3)?.by_activity(), [0, 1, 2]);
 
@@ -285,7 +359,7 @@ pub(crate) mod tests {
         let mut reversed = games.clone();
         reversed.reverse();
         for listed in [games.clone(), reversed] {
-            let library = Library::new(listed.into());
+            let library = Library::new(*PLAYER, listed.into(), HashMap::new());
             assert_eq!(library.by_activity(), [0, 1]);
             assert_eq!(
                 [library.get(0), library.get(1)],

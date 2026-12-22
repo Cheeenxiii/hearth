@@ -18,6 +18,7 @@ pub mod language;
 pub mod library;
 pub mod logind;
 pub mod paths;
+pub mod profiles;
 pub mod service;
 pub mod settings;
 pub mod state;
