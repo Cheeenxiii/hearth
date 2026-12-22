@@ -17,7 +17,7 @@ The shell and the game are both Wayland clients of the compositor, which alone t
 
 ## Session (M0)
 
-Autologin opens a logind session through `PAMName=`; the session starts a user target, which orders `hearth-compositor.service` before `hearth-shell.service`. The compositor takes the seat through libseat and reads input devices other than controllers through libinput: keyboards (M0), touch (M4) and volume keys (M1). It applies panel orientation, read from the DRM connector, and output layout before accepting any client.
+Autologin opens a logind session through `PAMName=`; the session starts a user target, which orders `hearth-compositor.service` before `hearth-shell.service`. The compositor takes the seat through libseat and reads input devices other than controllers through libinput: keyboards (M0), touch (M5) and volume keys (M1). It applies panel orientation, read from the DRM connector, and output layout before accepting any client.
 
 ## Boot, power off and failure (M1, M2)
 
@@ -58,9 +58,9 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
 - **Sleep and power** (M1): the shell asks logind and acts only on its signals, whoever asked. A delay inhibitor of sleep and shutdown gives it the time to write an open game's save, and at a shutdown to stop the game; it is released after the game commands issued before it. The requests to logind do not wait behind those commands, and a menu stops waiting for an answer after a while.
 - **Settings** (M1): `/var/lib/hearth/settings.toml`, replaced in one step (written beside, synced, renamed). It holds the values of the Settings screen and the mode of each external display; a missing file gives the defaults, and so does each value that cannot be read.
 
-## Games (M1; dual screen M4)
+## Games (M1; PC games M4; dual screen M6)
 
-A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). The shell starts, pauses, stops and recovers game units through the `hearth-games` library (M1). In v1 the only engine is `hearth-emu`. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)). Everything inside a game's toplevel belongs to the engine: picture placement, scaling and what fills the bars, black by default or the game's own frame blurred; the shell passes the picture settings at launch and, for an open game, over `org.hearth.Game1` (M1, [0016](docs/adr/0016-game-host-draws-around-the-picture.md)).
+A game is a Wayland client running in a transient systemd unit ([0007](docs/adr/0007-games-as-transient-systemd-units.md)). It survives a shell crash; the restarted shell finds it again. A data manifest describes each engine's command ([engines and game units](protocols/engine-manifest.md)). The shell starts, pauses, stops and recovers game units through the `hearth-games` library (M1). Until M4 the only engine is `hearth-emu`; M4 adds an engine for Windows games, a program of its own whose path to the compositor that milestone's prototype decides. Dual-screen systems (DS, 3DS) produce one frame that the host crops into one toplevel per screen; the compositor places screens on outputs ([`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml)). Everything inside a game's toplevel belongs to the engine: picture placement, scaling and what fills the bars, black by default or the game's own frame blurred; the shell passes the picture settings at launch and, for an open game, over `org.hearth.Game1` (M1, [0016](docs/adr/0016-game-host-draws-around-the-picture.md)).
 
 Pause has two phases: cooperative (the host finishes the frame, corks and discards its audio, writes the save and acknowledges), then guaranteed (the unit's cgroup is frozen). A host that does not acknowledge within 2 s gets the second phase only.
 
@@ -74,7 +74,7 @@ The `hearth-library` crate keeps the games on the console under `/var/lib/hearth
 
 ## Privileges and IPC (M1-M3)
 
-Hearth ships no code that runs as root ([0008](docs/adr/0008-no-in-house-privileged-code.md)). udisks2 mounts USB drives read-only (M3); logind powers off and reboots (M1); systemd-sysupdate applies updates (M2); a template system unit runs systemd-repart to install to disk (M2, [0028](docs/adr/0028-updates-and-installation-by-systemd.md)); another exports logs (M5); polkit authorizes.
+Hearth ships no code that runs as root ([0008](docs/adr/0008-no-in-house-privileged-code.md)). udisks2 mounts USB drives read-only (M3); logind powers off and reboots (M1); systemd-sysupdate applies updates (M2); a template system unit runs systemd-repart to install to disk (M2, [0028](docs/adr/0028-updates-and-installation-by-systemd.md)); another exports logs (M8); polkit authorizes.
 
 - Compositor and shell (M1): the private Wayland protocol [`hearth-shell-v1`](protocols/wayland/hearth-shell-v1.xml) (foreground, controller actions and system keys); shell windows are `xdg_toplevel`s given a role (home, overlay, notice) through that protocol. Games connect through a `wp_security_context_v1` created by the shell and never see this global; they get [`hearth-game-v1`](protocols/wayland/hearth-game-v1.xml) (screen assignment). All interfaces are listed in [`protocols/`](protocols/README.md).
 - Shell, game host and system services (M1): D-Bus, through zbus. The game host serves [`org.hearth.Game1`](protocols/dbus/org.hearth.Game1.xml) over peer-to-peer D-Bus on a socket in its unit's runtime directory, since game units reach no bus; engines are described by [manifests](protocols/engine-manifest.md), which also define the game sandbox.
@@ -87,22 +87,38 @@ No code or data file in Hearth names a machine. Hardware knowledge lives in the 
 
 ## Image (M0; verification, A/B and installation M2)
 
-mkosi on a date-pinned Arch snapshot, built under `image/` (M0) ([0001](docs/adr/0001-mkosi-on-pinned-arch.md)). `/usr` is an erofs image verified by dm-verity, whose root hash is carried by the unified kernel image, to be signed, in one of two slots of fixed size ([0027](docs/adr/0027-verified-system-in-two-slots.md)) (M2). systemd-sysupdate writes slots A and B ([0028](docs/adr/0028-updates-and-installation-by-systemd.md)); systemd-boot counts boot attempts; an update is confirmed when the home screen shows its first frame, otherwise the previous slot boots (M2). The image carries `/usr` only; systemd-repart creates the empty slot and the root partition at first boot, and the root partition holds all state: `/etc`, built from `/usr`, and `/var` (M0). A factory reset formats it again ([0019](docs/adr/0019-usr-image-and-state-partition.md)). Player data lives under `/var/lib/hearth/`. Cores (M1, M3, M4) come from the pinned Arch repositories or from build recipes pinned to a commit in this repository; each passes a conformance suite in CI. There are two variants: production (no network stack until the first online feature; no feature requires one) and development (SSH, network) (M0). Online features are a bonus that nothing else depends on ([0020](docs/adr/0020-offline-first-and-player-engines.md)).
+mkosi on a date-pinned Arch snapshot, built under `image/` (M0) ([0001](docs/adr/0001-mkosi-on-pinned-arch.md)). `/usr` is an erofs image verified by dm-verity, whose root hash is carried by the unified kernel image, to be signed, in one of two slots of fixed size ([0027](docs/adr/0027-verified-system-in-two-slots.md)) (M2). systemd-sysupdate writes slots A and B ([0028](docs/adr/0028-updates-and-installation-by-systemd.md)); systemd-boot counts boot attempts; an update is confirmed when the home screen shows its first frame, otherwise the previous slot boots (M2). The image carries `/usr` only; systemd-repart creates the empty slot and the root partition at first boot, and the root partition holds all state: `/etc`, built from `/usr`, and `/var` (M0). A factory reset formats it again ([0019](docs/adr/0019-usr-image-and-state-partition.md)). Player data lives under `/var/lib/hearth/`. Cores (M1, M3, M6) come from the pinned Arch repositories or from build recipes pinned to a commit in this repository; each passes a conformance suite in CI. There are two variants: production (no network stack until the first online feature; no feature requires one) and development (SSH, network) (M0). Online features are a bonus that nothing else depends on ([0020](docs/adr/0020-offline-first-and-player-engines.md)).
 
 ## Test levels (M0)
 
-Four levels; the judge is the assembled product ([0005](docs/adr/0005-four-level-cloud-validation.md)). No milestone depends on a real machine.
+Four levels; the judge is the assembled product ([0005](docs/adr/0005-four-level-cloud-validation.md)). No milestone depends on a real machine, and none is expected to be available for a long time: what only one can show is listed under [Unproven until real hardware](#unproven-until-real-hardware).
 
 1. **Logic**: unit, property and fuzz tests; UI state on a virtual clock. Anywhere, in seconds.
 2. **Assembled product**: real binaries on the compositor's headless engine (virtual outputs of any size and orientation, hot-plug, exact frame capture), Pixman rendering, with the shell drawing through Mesa's pinned software OpenGL; replayed input from M1. Runs in an agent container.
 3. **Image in a VM**: the real image under QEMU (`cargo xtask vm`) with hardware twins from `tests/twins/` (DMI strings, panel; controllers M1: USB gadgets on the guest's dummy host controller, with a real controller's descriptors, replaying recordings) and injected faults as each milestone adds the feature (killed processes M0-M1, power loss during update M2, USB removal during import M3). Runs in CI.
-4. **Real hardware**: a self-test USB drive (M5), used exceptionally; results in [`docs/hardware-log.md`](docs/hardware-log.md).
+4. **Real hardware**: a self-test USB drive (M8), for the day a machine exists; results in [`docs/hardware-log.md`](docs/hardware-log.md).
 
 The harness acts from outside, through signals and systemd. Product binaries carry no test hooks.
 
+## Unproven until real hardware
+
+The one list of what levels 1 to 3 cannot show ([0005](docs/adr/0005-four-level-cloud-validation.md)). It is published with the beta. An entry leaves it only through a session recorded in [`docs/hardware-log.md`](docs/hardware-log.md), on a real machine or, for the entry marked so, on a rented one.
+
+- The picture on a real display: scan-out without tearing, the orientation of a handheld's panel, televisions that go to standby or are plugged in again.
+- Real sound: speakers, HDMI output, audio delay.
+- Sleep and wake, the lid, the power key, the battery, the backlight.
+- Real radios: pairing and range of Bluetooth controllers, Wi-Fi chips.
+- The built-in controls of handhelds, controllers without public descriptors, vibration.
+- Latency from a press to the picture, and the touch feel of the on-screen keyboard.
+- Boot on real PC firmware.
+- Heat, noise and battery life.
+- A real GPU driver, the frame rate of a 3D game and the cost of the picture filters (rented machine).
+
+A rented machine is a server with a Mesa-supported GPU that runs the level 2 binaries with the shell and the games drawing through its GPU instead of the pinned software renderer, on reviewed code only, as a CI runner; it has no display, speaker, battery or radio. Unverified: that such a runner can be set up and that its measurements hold for consoles. Whether to rent one is the project owner's decision when M4 starts.
+
 ## Milestones
 
-One active at a time; each closes with a scenario passing in CI on the real image.
+From M1, each closes with a scenario passing in CI on the real image, driven by a controller alone unless it tests another input. Milestones may overlap when their work does not touch the same components, as M2 and M3 do. Among the milestones not started, the highest risk comes first, and what fixes a data format (profiles, games of several files) is settled before the first release.
 
 | Milestone | Content | Exit criterion |
 |---|---|---|
@@ -111,11 +127,19 @@ One active at a time; each closes with a scenario passing in CI on the real imag
 | M1 One game | libretro host with mGBA in a transient unit, two-phase pause, sound, input focus in the compositor with InputPlumber, Steam Deck twin | Ten minutes of replayed play; 50 home-to-game round trips; shell killed during play while the game continues; real power-off |
 | M2 Installable and updatable | dm-verity, signed UKI, A/B, installation, rollback | Update interrupted at 100 random instants: the VM always boots again, data intact |
 | M3 Library and import | Library, USB import (raw ROMs, `.hearth` packages), settings, NES, SNES, Mega Drive | In a VM without network: games imported, corrupt package rejected, cover art without restart, save restored |
-| M4 Breadth and dual screen | PS1, DS, 3DS, touch; compositor dual-screen support exists since M0 | In a two-screen VM: ten minutes on both, second screen added and removed without a crash |
-| M5 Polish | Overlay polish, Bluetooth, first boot, self-test drive | 72-hour VM endurance run with no crash or leak |
+| M4 PC games, offline | An engine for Windows games shipped in the image; a game installed from a USB drive, launched, paused and closed like any other; no window, cursor or technical word of the engine on screen. Opens with a prototype that decides how such a game reaches the compositor, recorded in an ADR; settles games of several files in the library ([0018](docs/adr/0018-game-library.md)). First scope: games that read the controller themselves | In a VM without network: a Windows test program of several files, which draws with Direct3D, plays sound and reads the controller, is installed from a drive, played, paused and resumed from the HOME menu, and closed; its save is found again after a restart; no capture shows a cursor or a second window; `/usr` stays under the 6 GiB of [0027](docs/adr/0027-verified-system-in-two-slots.md), or the slots are resized before any release |
+| M5 Profiles, keyboard and touch | Player profiles with their own saves and play history; one on-screen keyboard for touch and controller; touch input | Two profiles each keep their own save, play time and last play date in one game; a name typed with a controller and by touch, with typing latency within the budget the keyboard's ADR sets |
+| M6 Breadth and dual screen | PS1, DS, 3DS; compositor dual-screen support exists since M0 | In a two-screen VM: ten minutes of a two-screen game on both outputs, second output added and removed without a crash; a PS1 game of several discs imported and played |
+| M7 Network and wireless | Bluetooth controllers, Wi-Fi in Settings, online updates beside the USB drive, network time ([0020](docs/adr/0020-offline-first-and-player-engines.md)) | With simulated radios (unverified: that the kernel's virtual Bluetooth and Wi-Fi devices serve in the VM): a controller paired, a network joined, an update received online; then every earlier scenario passes again with the network cut |
+| M8 Developer mode and polish | Developer mode and player engines ([0020](docs/adr/0020-offline-first-and-player-engines.md)), first boot, storage on a second drive, translations, self-test drive | With a controller alone: first boot completed; a player engine installed from a drive runs its game, and is not loaded once developer mode is off; a game installed on a second drive and played. 72-hour VM endurance run with no crash and no growth of memory after the first hour (unverified: where a run of that length executes). This is the beta |
+| M9 Stores | After the beta: PC stores, Epic first, then Steam, each with its ADR | Deferred to each store's ADR |
 
-Out of scope before beta: save states, PC stores, LAN sync, achievements, album, graphical packaging tool, Wii U, ARM.
+The beta is a console that installs and is used from end to end with a controller and without a network, for retro and PC games, with profiles and updates.
+
+Not scheduled: save states, LAN sync, achievements, album, graphical packaging tool, Wii U, ARM.
+
+Decision records written before this table keep its earlier numbering, in which M4 was today's M6 with touch (M5) and M5 held Bluetooth (M7), first boot and the self-test drive (M8).
 
 ## Open risks
 
-In order of risk, none tested yet: Smithay direct scan-out and synchronization on virtio-gpu and real GPUs; InputPlumber with generic external controllers beyond the wired Xbox 360 controller the VM plugs in, and its added latency; compositor session takeover from a user unit; maturity of the sysupdate D-Bus service in the snapshot's systemd; software OpenGL without `/dev/dri` for the headless engine and for the Qt Quick shell running on it; Qt Quick performance on a real GPU.
+In order of risk, none tested yet: how a Windows game reaches a compositor without X11 or a cursor, which the M4 prototype decides; Smithay direct scan-out and synchronization on virtio-gpu and real GPUs; InputPlumber with generic external controllers beyond the wired Xbox 360 controller the VM plugs in, and its added latency; compositor session takeover from a user unit; maturity of the sysupdate D-Bus service in the snapshot's systemd; software OpenGL without `/dev/dri` for the headless engine and for the Qt Quick shell running on it; Qt Quick performance on a real GPU.
