@@ -3,15 +3,17 @@ import Hearth.Design
 import Hearth.Shell
 
 // The home window of the primary output: the recent row, the library,
-// Settings, Import or the details of a game, and the panel and dialogs over
+// Settings, Import or a page of the options of a game, and the panel and dialogs over
 // them. A launch stays on home: the chosen tile keeps its place.
 Rectangle {
     id: root
 
     required property ShellController shell
     readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.ImportScreen].includes(shell.screen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.importOpen && !shell.detailsOpen
-    readonly property bool libraryOpen: shell.libraryOpen && !shell.detailsOpen
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.importOpen && !gamePageOpen
+    readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
+    // Whether a page of the options panel is open over home.
+    readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
@@ -127,6 +129,24 @@ Rectangle {
         }
     }
 
+    GameButtons {
+        id: gameButtons
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.buttonsOpen && !root.shell.choosingButton && !root.layered && !root.shell.textEntry.open
+        opacity: root.shell.buttonsOpen ? 1 : 0
+        visible: opacity > 0 && !textEntry.covers
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
     StatusBar {
         metrics: metrics
         trailingHidden: root.shell.notices.length > 0
@@ -144,6 +164,9 @@ Rectangle {
             text: {
                 if (root.shell.detailsOpen)
                     return qsTr("Game details");
+                if (root.shell.buttonsOpen)
+                    //: Where the buttons of a game are on the controller.
+                    return qsTr("Buttons");
                 return root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library");
             }
         }
@@ -179,7 +202,7 @@ Rectangle {
     }
 
     HintBar {
-        visible: root.takesFocus || details.active
+        visible: root.takesFocus || details.active || gameButtons.active
         anchors.right: parent.right
         anchors.rightMargin: metrics.marginX
         metrics: metrics
@@ -200,6 +223,8 @@ Rectangle {
             };
             if (root.shell.detailsOpen)
                 return [back];
+            if (root.shell.buttonsOpen)
+                return gameButtons.hints;
             if (root.shell.settingsOpen)
                 return settings.hints;
             if (root.shell.importOpen)
@@ -220,7 +245,7 @@ Rectangle {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        open: root.shell.optionsOpen && !root.shell.detailsOpen
+        open: root.shell.optionsOpen && !root.gamePageOpen
         showsFocus: !root.layered && !root.shell.textEntry.open
         visible: opacity > 0 && !textEntry.covers
     }
@@ -254,6 +279,12 @@ Rectangle {
         active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
         panelWidth: metrics.overlayPanelWidth
         panelAtLeft: true
+    }
+
+    ChooseButtonDialog {
+        shell: root.shell
+        metrics: metrics
+        active: !root.layered
     }
 
     StopImportDialog {

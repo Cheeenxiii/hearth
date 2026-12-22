@@ -50,6 +50,8 @@ static_assert(static_cast<std::uint32_t>(ShellAction::L2) == Protocol::action_l2
 static_assert(static_cast<std::uint32_t>(ShellAction::R2) == Protocol::action_r2);
 static_assert(static_cast<std::uint32_t>(ShellAction::Guide) == Protocol::action_guide);
 static_assert(static_cast<std::uint32_t>(ShellAction::Quick) == Protocol::action_quick);
+static_assert(static_cast<std::uint32_t>(ShellAction::L3) == Protocol::action_l3);
+static_assert(static_cast<std::uint32_t>(ShellAction::R3) == Protocol::action_r3);
 static_assert(static_cast<std::uint32_t>(SystemKey::VolumeUp) == Protocol::system_key_volume_up);
 static_assert(static_cast<std::uint32_t>(SystemKey::VolumeDown) == Protocol::system_key_volume_down);
 static_assert(static_cast<std::uint32_t>(SystemKey::Power) == Protocol::system_key_power);

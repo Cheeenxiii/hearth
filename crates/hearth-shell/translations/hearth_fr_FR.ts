@@ -31,6 +31,18 @@
     </message>
 </context>
 <context>
+    <name>ChooseButtonDialog</name>
+    <message>
+        <source>Press the button for %1</source>
+        <extracomment>%1 is a button of a game&apos;s own console, such as &quot;A&quot; or &quot;Start&quot;.</extracomment>
+        <translation>Appuyez sur le bouton pour %1</translation>
+    </message>
+    <message>
+        <source>If another one uses that button, the two trade places. Wait a moment to change nothing.</source>
+        <translation>Si un autre bouton s’y trouve déjà, les deux sont échangés. Attendez un instant pour ne rien changer.</translation>
+    </message>
+</context>
+<context>
     <name>Companion</name>
     <message>
         <source>Now playing: %1</source>
@@ -79,6 +91,40 @@
         <source>To play %1</source>
         <extracomment>Why the open game must close: %1 is the title of the other game.</extracomment>
         <translation>Pour lancer %1</translation>
+    </message>
+</context>
+<context>
+    <name>GameButtons</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <extracomment>What left and right do on a setting: they go through its choices.</extracomment>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <extracomment>The layout of the buttons of a game: the player&apos;s own.</extracomment>
+        <translation>Personnalisée</translation>
+    </message>
+    <message>
+        <source>Same as Settings</source>
+        <extracomment>The layout of the buttons of a game: the one chosen in Settings.</extracomment>
+        <translation>Comme dans les paramètres</translation>
+    </message>
+    <message>
+        <source>Button layout</source>
+        <translation>Disposition</translation>
+    </message>
+    <message>
+        <source>Choose which button of your controller presses it in this game.</source>
+        <translation>Choisissez le bouton de votre manette qui l’actionne dans ce jeu.</translation>
     </message>
 </context>
 <context>
@@ -154,6 +200,11 @@
     <message>
         <source>Choose</source>
         <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <extracomment>Where the buttons of a game are on the controller.</extracomment>
+        <translation>Boutons</translation>
     </message>
 </context>
 <context>
@@ -252,6 +303,11 @@
         <source>Options</source>
         <extracomment>What a button does: opens the options of the focused game.</extracomment>
         <translation>Options</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <extracomment>Where the buttons of a game are on the controller.</extracomment>
+        <translation>Boutons</translation>
     </message>
 </context>
 <context>
@@ -706,10 +762,6 @@
     <message>
         <source>Buttons in games</source>
         <translation>Boutons dans les jeux</translation>
-    </message>
-    <message>
-        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
-        <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
     </message>
 </context>
 <context>
@@ -1181,6 +1233,30 @@
     <message>
         <source>Not enough space on the console</source>
         <translation>Pas assez d’espace sur la console</translation>
+    </message>
+    <message>
+        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
+        <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
+    <message>
+        <source>Cross</source>
+        <extracomment>The button of a PlayStation controller marked with a cross.</extracomment>
+        <translation>Croix</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <extracomment>The button of a PlayStation controller marked with a circle.</extracomment>
+        <translation>Rond</translation>
+    </message>
+    <message>
+        <source>Square</source>
+        <extracomment>The button of a PlayStation controller marked with a square.</extracomment>
+        <translation>Carré</translation>
+    </message>
+    <message>
+        <source>Triangle</source>
+        <extracomment>The button of a PlayStation controller marked with a triangle.</extracomment>
+        <translation>Triangle</translation>
     </message>
 </context>
 <context>

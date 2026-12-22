@@ -1,11 +1,12 @@
 //! The console-wide settings: those the shell applies to games, and those
 //! of its own interface; and the file that keeps them.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use hearth_games::{ButtonLayout, Picture, PictureSettings, Surround};
+use hearth_games::{ButtonLayout, ButtonPlaces, GameId, Picture, PictureSettings, Surround};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
@@ -20,6 +21,37 @@ pub struct Settings {
     pub preferences: Preferences,
     /// Which screens are on beside each external display.
     pub displays: Memory,
+    /// The buttons of the games that do not follow the console's setting.
+    pub game_layouts: BTreeMap<GameId, GameLayout>,
+}
+
+/// Where the buttons of one game are.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct GameLayout {
+    #[serde(rename = "layout")]
+    pub choice: LayoutChoice,
+    /// The places the player chose, kept while another layout is in use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom: Option<ButtonPlaces>,
+}
+
+/// The values of "Button layout", for one game.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LayoutChoice {
+    /// The console's setting.
+    #[default]
+    Console,
+    Original,
+    Matching,
+    /// The player's own.
+    Custom,
+}
+
+impl LayoutChoice {
+    pub const ALL: [Self; 4] = [Self::Console, Self::Original, Self::Matching, Self::Custom];
+    /// Those there are before the player makes their own.
+    pub const PRESETS: [Self; 3] = [Self::Console, Self::Original, Self::Matching];
 }
 
 /// The settings of the Settings screen, whatever is connected.
@@ -73,6 +105,8 @@ struct Stored {
     #[serde(skip_serializing_if = "Option::is_none")]
     keyboard: Option<Arrangement>,
     displays: Vec<StoredDisplay>,
+    /// By game id.
+    game_buttons: BTreeMap<String, GameLayout>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -150,9 +184,24 @@ impl Settings {
             .filter_map(|display| reader.read::<StoredDisplay>("displays", display))
             .map(|display| (display.key, display.mode))
             .collect();
+        let game_layouts = reader
+            .take::<BTreeMap<String, toml::Value>>("game-buttons", BTreeMap::new())
+            .into_iter()
+            .filter_map(|(game, layout)| {
+                let layout = reader.read("game-buttons", layout)?;
+                match game.parse() {
+                    Ok(game) => Some((game, layout)),
+                    Err(error) => {
+                        warn!(file = %file.display(), %error, "the buttons of a game are ignored");
+                        None
+                    }
+                }
+            })
+            .collect();
         Self {
             preferences,
             displays,
+            game_layouts,
         }
     }
 
@@ -187,6 +236,11 @@ impl Settings {
                     mode: *mode,
                     key: key.clone(),
                 })
+                .collect(),
+            game_buttons: self
+                .game_layouts
+                .iter()
+                .map(|(game, layout)| (game.to_string(), layout.clone()))
                 .collect(),
         };
         let text = toml::to_string(&stored).map_err(io::Error::other)?;
@@ -322,6 +376,23 @@ mod tests {
             ),
             (Key::Connector("HDMI-A-1".into()), Mode::ThisScreen),
         ];
+        let custom = toml::from_str("a = \"south\"\nb = \"r1\"")?;
+        settings.game_layouts = BTreeMap::from([
+            (
+                GameId::from_digest([1; 32]),
+                GameLayout {
+                    choice: LayoutChoice::Matching,
+                    custom: None,
+                },
+            ),
+            (
+                GameId::from_digest([2; 32]),
+                GameLayout {
+                    choice: LayoutChoice::Custom,
+                    custom: Some(custom),
+                },
+            ),
+        ]);
         settings.store(&file)?;
         assert_eq!(Settings::load(&file), settings);
 
@@ -362,6 +433,16 @@ connector = "DP-3"
 [[displays]]
 mode = "both"
 identity = { make = "Samsung", model = "S90", serial = "7" }
+
+[game-buttons.0101010101010101010101010101010101010101010101010101010101010101]
+layout = "original"
+custom = { a = "l1", b = "east" }
+
+[game-buttons.0202020202020202020202020202020202020202020202020202020202020202]
+layout = "a layout of a newer version"
+
+[game-buttons.not-a-game]
+layout = "original"
 "#,
         )?;
         let settings = Settings::load(&file);
@@ -395,6 +476,17 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
                     Mode::Both
                 ),
             ]
+        );
+        let custom = toml::from_str("a = \"l1\"\nb = \"east\"")?;
+        assert_eq!(
+            settings.game_layouts,
+            BTreeMap::from([(
+                GameId::from_digest([1; 32]),
+                GameLayout {
+                    choice: LayoutChoice::Original,
+                    custom: Some(custom),
+                },
+            )])
         );
         Ok(())
     }
