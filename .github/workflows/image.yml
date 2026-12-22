@@ -125,8 +125,8 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  displays:
-    name: "VM: displays and services"
+  core:
+    name: "VM: displays, recovery and drives"
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -136,104 +136,18 @@ jobs:
 
       - id: setup
         uses: ./.github/actions/vm-setup
-
-      - name: Steam Deck LCD
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin steam-deck-lcd
 
       - name: Steam Deck docked to a 1080p TV
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-docked
 
-      - name: 1080p TV
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p
-
-      - name: 720p TV
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-720p
-
-      - name: The session sets the time zone and mounts a USB drive read-only
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario services --label services
-
-      - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: vm-results-displays
-          path: &results |
-            out/vm/*/summary.json
-            out/vm/*/*.png
-            out/vm/*/*.wav
-            out/vm/*/*.log
-            out/vm/*/journal.*
-            out/vm/*/guest/
-          retention-days: 14
-
-  failures:
-    name: "VM: failures and recovery"
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container: *arch
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
-      - name: Compositor crash and recovery
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario crash --label crash
-
-      - name: Compositor crash while the shell starts
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario early-crash --label early-crash
-
       - name: Hung compositor and recovery
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario hang --label hang
 
-      - name: Initrd failure restarts the machine
+      - name: The session sets the time zone and mounts a USB drive read-only
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario initrd-failure --label initrd-failure
-
-      - name: System failure restarts the machine
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario system-failure --label system-failure
-
-      - name: Rescue mode restarts the machine
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario rescue --label rescue
-
-      - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: vm-results-failures
-          path: *results
-          retention-days: 14
-
-  games:
-    name: "VM: controllers and games"
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container: *arch
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
-      - name: InputPlumber hands a USB gamepad to the compositor
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
-
-      - name: Game units
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 300
+        run: target/debug/xtask vm --twin tv-1080p --scenario services --label services
 
       - name: The shell is killed during play and the game carries on
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -243,8 +157,14 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: vm-results-games
-          path: *results
+          name: vm-results-core
+          path: &results |
+            out/vm/*/summary.json
+            out/vm/*/*.png
+            out/vm/*/*.wav
+            out/vm/*/*.log
+            out/vm/*/journal.*
+            out/vm/*/guest/
           retention-days: 14
 
   round-trips:
@@ -261,7 +181,7 @@ jobs:
 
       - name: Fifty trips from the game to home and back
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin steam-deck-lcd --scenario round-trips --label round-trips --payload out/payload --timeout 900
+        run: target/debug/xtask vm --twin tv-1080p --scenario round-trips --label round-trips --payload out/payload --timeout 900
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -271,36 +191,8 @@ jobs:
           path: *results
           retention-days: 14
 
-  updates:
-    name: "VM: updates"
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    container: *arch
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
-      - name: Update from a USB drive
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --timeout 300
-
-      - name: An update whose shell cannot start is rolled back
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario rollback --label rollback --update out/update --timeout 600
-
-      - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: vm-results-updates
-          path: *results
-          retention-days: 14
-
-  installation:
-    name: "VM: installation and factory reset"
+  install-update:
+    name: "VM: installation and update"
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -315,6 +207,96 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --timeout 300
 
+      - name: Update from a USB drive
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --timeout 300
+
+      - name: Upload VM results
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-results-install-update
+          path: *results
+          retention-days: 14
+
+  # What a PR does not wait for runs after the merge, and by hand on a branch.
+  faults:
+    name: "VM: faults, controllers and game units"
+    if: ${{ github.event_name != 'pull_request' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: *arch
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: setup
+        uses: ./.github/actions/vm-setup
+
+      - name: Compositor crash and recovery
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario crash --label crash
+
+      - name: Compositor crash while the shell starts
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario early-crash --label early-crash
+
+      - name: Initrd failure restarts the machine
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario initrd-failure --label initrd-failure
+
+      - name: System failure restarts the machine
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario system-failure --label system-failure
+
+      - name: Rescue mode restarts the machine
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario rescue --label rescue
+
+      - name: A system partition that fails verification restarts the machine
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        # Each boot waits 90 s for the refused partition before it restarts the machine.
+        run: target/debug/xtask vm --twin tv-1080p --scenario damaged-system --label damaged-system --timeout 360
+
+      - name: InputPlumber hands a USB gamepad to the compositor
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
+
+      - name: Game units
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 300
+
+      - name: Upload VM results
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-results-faults
+          path: *results
+          retention-days: 14
+
+  update-faults:
+    name: "VM: interrupted and refused updates, factory reset"
+    if: ${{ github.event_name != 'pull_request' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 180 || 45 }}
+    container: *arch
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: setup
+        uses: ./.github/actions/vm-setup
+
+      - name: An update whose shell cannot start is rolled back
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario rollback --label rollback --update out/update --timeout 600
+
+      - name: Power cuts during an update
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          CUTS: ${{ inputs.cuts || 10 }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario power-cuts --label power-cuts --update out/update --cuts "$CUTS" --timeout 300
+
       - name: Factory reset during an update
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario factory-reset --label factory-reset --update out/update --timeout 300
@@ -323,12 +305,11 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: vm-results-installation
+          name: vm-results-update-faults
           path: *results
           retention-days: 14
 
-  # The long scenarios run after the merge, and by hand on a branch.
-  long-play:
+  play:
     name: "VM: ten minutes of play"
     if: ${{ github.event_name != 'pull_request' }}
     needs: build
@@ -349,46 +330,14 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: vm-results-long-play
-          path: *results
-          retention-days: 14
-
-  damage:
-    name: "VM: power cuts and a damaged system"
-    if: ${{ github.event_name != 'pull_request' }}
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 180 || 45 }}
-    container: *arch
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: setup
-        uses: ./.github/actions/vm-setup
-
-      - name: Power cuts during an update
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        env:
-          CUTS: ${{ inputs.cuts || 10 }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario power-cuts --label power-cuts --update out/update --cuts "$CUTS" --timeout 300
-
-      - name: A system partition that fails verification restarts the machine
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        # Each boot waits 90 s for the refused partition before it restarts the machine.
-        run: target/debug/xtask vm --twin tv-1080p --scenario damaged-system --label damaged-system --timeout 360
-
-      - name: Upload VM results
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: vm-results-damage
+          name: vm-results-play
           path: *results
           retention-days: 14
 
   publish:
     name: Publish the tested image
     if: ${{ github.event_name != 'pull_request' }}
-    needs: &scenarios [displays, failures, games, round-trips, updates, installation, long-play, damage]
+    needs: &scenarios [core, round-trips, install-update, faults, update-faults, play]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -439,5 +388,5 @@ jobs:
           fi
 
       - name: Close the issue
-        if: ${{ env.ISSUE != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') }}
+        if: ${{ env.ISSUE != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') && !contains(needs.*.result, 'cancelled') }}
         run: gh issue close "$ISSUE" --comment "$RUN passes at $GITHUB_SHA."

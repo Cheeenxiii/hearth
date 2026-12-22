@@ -55,6 +55,13 @@ cargo xtask update <version>      # an update for a USB drive, for the update sc
 cargo xtask installer             # the installation medium, from the built image
 ```
 
+The image workflow has two stages (ADR 0005):
+
+- A PR waits for the scenarios of what a player does and of the most likely failures, about ten minutes.
+- The others (long play, power cuts, faults, rollback, factory reset) run on main after each merge. A failure opens an issue and stops the image from being published. Whoever merged fixes it or reverts the change before anything else is merged.
+- A PR that changes the boot, the partitions, updates or a scenario of the second stage first runs the whole workflow by hand on its branch.
+- A new scenario joins the first stage only if no cheaper test can prove the same.
+
 ## Post-mortem rules
 
 1. An effect test observes the real action (the machine powers off, the game starts), not a request posted to a fake.

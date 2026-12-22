@@ -87,11 +87,21 @@ jobs:
       - run: cargo xtask cores check
 
   shell-screens:
-    name: Shell captures at four output sizes
+    name: Shell captures (${{ matrix.outputs }})
     if: github.event_name != 'schedule'
     # Its game unit has PrivatePIDs=, which needs systemd 257 or later.
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - outputs: handheld and TV
+            artifact: shell-screens-handheld-tv
+            sizes: --size 1280x800 --size 1920x1080
+          - outputs: ultrawide and 4:3
+            artifact: shell-screens-ultrawide-4-3
+            sizes: --size 2560x1080 --size 1024x768
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
@@ -141,7 +151,7 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          cargo xtask shell-screens --out target/shell-screens --games-dir /var/lib/hearth-shell-screens
+          cargo xtask shell-screens --out target/shell-screens --games-dir /var/lib/hearth-shell-screens ${{ matrix.sizes }}
       - name: Show the journal of the game units
         if: failure()
         run: |
@@ -151,7 +161,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shell-screens
+          name: ${{ matrix.artifact }}
           path: target/shell-screens
           if-no-files-found: error
 
