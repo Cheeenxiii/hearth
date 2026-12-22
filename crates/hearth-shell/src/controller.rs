@@ -86,7 +86,7 @@ impl ShellController {
     /// changed and runs the effects in order.
     pub fn handle(mut self: Pin<&mut Self>, now_ms: u64, input: Input) {
         let effects = self.as_mut().rust_mut().shell.handle(now_ms, input);
-        let view = View::of(&self.shell);
+        let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
         self.as_mut().publish(&before);
         for effect in effects {
@@ -563,6 +563,16 @@ impl View {
                 .collect(),
         }
     }
+
+    /// This view as it follows `before`: the entries of a menu that closes
+    /// stand until the next one opens, since its panel is still fading out.
+    fn after(mut self, before: &Self) -> Self {
+        if self.screen != ffi::Screen::HomeMenu {
+            self.menu_entries.clone_from(&before.menu_entries);
+            self.menu_focus = before.menu_focus;
+        }
+        self
+    }
 }
 
 /// The game's cover as a local file URL; empty without one.
@@ -777,6 +787,30 @@ mod tests {
         assert!(menu.menu_dialog == ffi::Dialog::NoDialog);
         assert!(menu.menu_entries == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame]);
         assert_eq!(menu.menu_focus, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn the_entries_of_a_menu_stand_while_it_fades_out() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(20)?);
+        shell.handle(0, Input::Recovered(None));
+        shell.handle(0, Input::LibraryColumns(6));
+        for _ in 0..12 {
+            press(&mut shell, Action::Right);
+        }
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Guide);
+        let menu = View::of(&shell);
+        assert!(menu.menu_entries == [ffi::MenuEntry::ReturnHome]);
+        press(&mut shell, Action::Accept);
+        let closed = View::of(&shell).after(&menu);
+        assert!(closed.screen == ffi::Screen::Home);
+        assert!(closed.menu_entries == menu.menu_entries);
+        assert_eq!(closed.menu_focus, 0);
+
+        press(&mut shell, Action::Guide);
+        let reopened = View::of(&shell).after(&closed);
+        assert_eq!((reopened.menu_entries.len(), reopened.menu_focus), (0, -1));
         Ok(())
     }
 

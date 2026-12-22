@@ -8,18 +8,20 @@
 //! It follows the graph's navigation stack along, and checks every step
 //! against it: the node the shell shows exists; A, B and HOME lead where the
 //! node's actions, `back` and `home` say, an action counting only while its
-//! `when` holds; a system event leads where an `event:` action of a node on
+//! `when` holds; the entries, buttons, tiles and rows the shell shows are
+//! those the node's actions name while one of them holds, but for the
+//! [`GAPS`]; a system event leads where an `event:` action of a node on
 //! the stack or a global event says; and focus lands on the node's
 //! `entry.fresh` on a fresh entry, on its `entry.return` on a return, and
-//! stays where it was otherwise. Nodes the shell does not implement yet are
-//! never reached, and are not failures. An event the graph does not know is
-//! one.
+//! stays where it was otherwise. The walk reaches exactly the
+//! nodes the shell implements, [`IMPLEMENTED`]. An event the graph does not
+//! know is a failure.
 //!
 //! The walk stops at a number of inputs other than moves, which it takes
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, SystemTime};
 
@@ -32,15 +34,71 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 /// A walk that reaches more states than this has lost its bounds.
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
-/// The walks: a library, its start states as the inputs that lead to each
-/// from home, and the inputs other than moves from there. 3 games leave
-/// empty slots; one more than the slots brings the Library tile, and with it
-/// a library to launch, resume and switch games from.
-const WALKS: [(usize, &[&[Symbol]], usize); 2] = [
-    (3, &[&[]], 11),
+/// The nodes the walks reach.
+const IMPLEMENTED: [&str; 9] = [
+    "Asleep",
+    CONFIRM_CLOSE,
+    CONFIRM_SWITCH,
+    "HOME menu",
+    HOME_LIBRARY,
+    HOME_RECENT,
+    LAUNCHING,
+    LAUNCHING_SPINNER,
+    "Playing",
+];
+/// Elements of the implemented nodes that the shell does not show yet: a
+/// node and the `on` value of its actions. One that shows fails the walk
+/// until it leaves this list.
+const GAPS: [(&str, &str); 8] = [
+    (HOME_RECENT, "button:Import"),
+    (HOME_RECENT, "button:Settings"),
+    ("HOME menu", "entry:Sleep"),
+    ("HOME menu", "entry:Power"),
+    ("HOME menu", "row:Screen"),
+    ("HOME menu", "row:Volume"),
+    ("HOME menu", "row:Brightness"),
+    ("HOME menu", "row:Layout"),
+];
+
+/// Where a walk starts: the inputs that lead there from home, the node they
+/// end on and whether a game is open then.
+struct Start {
+    path: &'static [Symbol],
+    node: &'static str,
+    game_open: bool,
+}
+
+const AT_HOME: Start = Start {
+    path: &[],
+    node: HOME_RECENT,
+    game_open: false,
+};
+/// The walks: a library, its start states and the inputs other than moves
+/// from there. 3 games leave empty slots; one more than the slots brings the
+/// Library tile, and with it a library to launch, resume and switch games
+/// from.
+const WALKS: [(usize, &[Start], usize); 2] = [
+    (3, &[AT_HOME], 11),
     (
         ROW_SLOTS + 1,
-        &[&[], &SUSPENDED, &LIBRARY, &LIBRARY_SUSPENDED],
+        &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+            Start {
+                path: &LIBRARY,
+                node: HOME_LIBRARY,
+                game_open: false,
+            },
+            Start {
+                path: &LIBRARY_SUSPENDED,
+                node: HOME_LIBRARY,
+                game_open: true,
+            },
+        ],
         5,
     ),
 ];
@@ -74,6 +132,8 @@ const LIBRARY_SUSPENDED: [Symbol; SUSPENDED.len() + LIBRARY.len()] = {
     path
 };
 
+const HOME_RECENT: &str = "Home Recent";
+const HOME_LIBRARY: &str = "Home Library";
 const LAUNCHING: &str = "Launching";
 const LAUNCHING_SPINNER: &str = "Launching (spinner)";
 const CONFIRM_SWITCH: &str = "Confirm (switch)";
@@ -401,10 +461,10 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
                     Slot::Library => Element::named("tile", "Library"),
                 })
                 .collect();
-            ("Home Recent", elements, shell.home.recent_focus)
+            (HOME_RECENT, elements, shell.home.recent_focus)
         }
         HomeView::Library => (
-            "Home Library",
+            HOME_LIBRARY,
             (0..shell.library.len()).map(Element::game).collect(),
             shell.home.library_focus,
         ),
@@ -535,6 +595,45 @@ impl Expect<'_> {
             "more-than-row" => self.games > ROW_SLOTS,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
         })
+    }
+
+    /// Whether `view`, the node on top, shows the elements the graph names:
+    /// each named element of its actions while one of them holds, and no
+    /// other.
+    fn check_elements(&self, view: &View) -> Result<(), String> {
+        let node = self.graph.node(view.node)?;
+        let mut named = BTreeMap::new();
+        for edge in &node.actions {
+            let Some(on) = edge.on.as_deref().filter(|on| on.contains(':')) else {
+                continue;
+            };
+            let shows = named.entry(on).or_insert(false);
+            if !GAPS.contains(&(view.node, on)) {
+                *shows |= self.holds(&edge.when)?;
+            }
+        }
+        for (on, expected) in &named {
+            let shown = view.elements.iter().any(|element| element.id == *on);
+            if shown && GAPS.contains(&(view.node, on)) {
+                return Err(format!("the shell shows `{on}`: it is not a gap any more"));
+            }
+            if shown != *expected {
+                let (does, should) = if shown {
+                    ("shows", "does not")
+                } else {
+                    ("does not show", "does")
+                };
+                return Err(format!("the shell {does} `{on}`, the graph {should}"));
+            }
+        }
+        match view
+            .elements
+            .iter()
+            .find(|element| element.name.is_some() && !named.contains_key(element.id.as_str()))
+        {
+            Some(element) => Err(format!("the graph has no `{}` here", element.id)),
+            None => Ok(()),
+        }
     }
 
     /// The one action of `edges` whose `when` holds, if any.
@@ -820,10 +919,18 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
             _ => Err(format!("focus on {focus:?}, not on the safe choice")),
         };
     } else if let Some(alternatives) = rule.strip_prefix("fixed:") {
-        alternatives
+        let first = alternatives
             .split('|')
             .find_map(|on| view.elements.iter().find(|element| element.accepted_by(on)))
-            .map(|element| element.id.as_str())
+            .map(|element| element.id.as_str());
+        if first.is_none()
+            && !alternatives
+                .split('|')
+                .any(|on| GAPS.contains(&(view.node, on)))
+        {
+            return Err(format!("fresh entry `{rule}`: no such element shows"));
+        }
+        first
     } else {
         return Err(format!("the fresh rule `{rule}` is not walked yet"));
     };
@@ -1108,6 +1215,18 @@ impl State {
         self.stack.iter().any(|entry| entry.node == id)
     }
 
+    /// What the graph allows from here, `view` being what the shell shows.
+    fn expect<'a>(&'a self, graph: &'a Graph, view: &'a View) -> Expect<'a> {
+        Expect {
+            graph,
+            stack: &self.stack,
+            home_pending: self.home_pending,
+            focus: view.focus.as_ref(),
+            open: self.world.open(),
+            games: self.shell.library.len(),
+        }
+    }
+
     /// Hands `input` to the shell; the compositor reports at once the
     /// foreground the shell asks for.
     fn handle(&mut self, input: Input) {
@@ -1375,11 +1494,11 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
 }
 
 /// Walks every state reachable with a library of `games` from the states
-/// that `starts` lead to, in at most `depth` inputs other than moves.
+/// of `starts`, in at most `depth` inputs other than moves.
 fn walk(
     graph: &Graph,
     games: usize,
-    starts: &[&[Symbol]],
+    starts: &[Start],
     depth: usize,
 ) -> Result<Walk, InvalidGameId> {
     let mut shell = Shell::new(library(games)?);
@@ -1401,10 +1520,11 @@ fn walk(
         nodes: HashSet::from([first.node]),
         failures: Vec::new(),
     };
-    if let Err(error) = graph
-        .node(first.node)
-        .and_then(|node| check_fresh(&node.fresh, &first))
-    {
+    let checked = graph.node(first.node).and_then(|node| {
+        home.expect(graph, &first).check_elements(&first)?;
+        check_fresh(&node.fresh, &first)
+    });
+    if let Err(error) = checked {
         result.failures.push(format!("at start: {error}"));
     }
     let mut trace: Trace = vec![None];
@@ -1412,22 +1532,30 @@ fn walk(
     for start in starts {
         let mut state = home.clone();
         let mut index = 0;
-        for &symbol in *start {
+        let path = start.path;
+        for &symbol in path {
             match step(graph, &state, &view(&state.shell), symbol, &mut result) {
                 Ok(Some(next)) => state = next,
                 Ok(None) => {
                     result
                         .failures
-                        .push(format!("start {start:?}: no {symbol:?}"));
+                        .push(format!("start {path:?}: no {symbol:?}"));
                     break;
                 }
                 Err(error) => {
-                    result.failures.push(format!("start {start:?}: {error}"));
+                    result.failures.push(format!("start {path:?}: {error}"));
                     break;
                 }
             }
             trace.push(Some((index, symbol)));
             index = trace.len() - 1;
+        }
+        let at = view(&state.shell).node;
+        let game_open = state.world.open().is_some();
+        if (at, game_open) != (start.node, start.game_open) {
+            result.failures.push(format!(
+                "start {path:?}: on `{at}`, a game open: {game_open}"
+            ));
         }
         let key = state.key();
         queue.push_back((state, key, index, 0));
@@ -1492,14 +1620,7 @@ fn step(
     let Some(happening) = next.feed(symbol) else {
         return Ok(None);
     };
-    let expect = Expect {
-        graph,
-        stack: &state.stack,
-        home_pending: state.home_pending,
-        focus: before.focus.as_ref(),
-        open: state.world.open(),
-        games: state.shell.library.len(),
-    };
+    let expect = state.expect(graph, before);
     if expect.top() != before.node {
         return Err(format!(
             "the shell shows `{}`, the graph's stack `{}`",
@@ -1552,10 +1673,13 @@ fn step(
         }
     }
     .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;
-    top.focus = after.focus.map(|focus| focus.id);
+    top.focus = after.focus.as_ref().map(|focus| focus.id.clone());
     top.cleared = false;
     next.stack = stack;
     next.home_pending = outcome.home_pending;
+    next.expect(graph, &after)
+        .check_elements(&after)
+        .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;
     walk.nodes.insert(after.node);
     Ok(Some(next))
 }
@@ -1563,12 +1687,22 @@ fn step(
 #[test]
 fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
     let graph = Graph::parse(GRAPH)?;
-    let mut implemented = BTreeSet::new();
+    let mut reached = BTreeSet::new();
     let mut failures = Vec::new();
+    for (node, on) in GAPS {
+        if !graph
+            .node(node)?
+            .actions
+            .iter()
+            .any(|edge| edge.on.as_deref() == Some(on))
+        {
+            failures.push(format!("`{node}` has no `{on}` in the graph"));
+        }
+    }
     for (games, starts, depth) in WALKS {
         let walk = walk(&graph, games, starts, depth)?;
         println!("{games} games: {} states", walk.states);
-        implemented.extend(walk.nodes);
+        reached.extend(walk.nodes);
         failures.extend(
             walk.failures
                 .into_iter()
@@ -1577,10 +1711,11 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
     }
     println!(
         "{} of {} nodes implemented: {}",
-        implemented.len(),
+        reached.len(),
         graph.nodes.len(),
-        implemented.into_iter().collect::<Vec<_>>().join(", ")
+        reached.iter().copied().collect::<Vec<_>>().join(", ")
     );
+    assert_eq!(reached, BTreeSet::from(IMPLEMENTED));
     assert!(
         failures.is_empty(),
         "{} departures from the graph, the first:\n{}",
