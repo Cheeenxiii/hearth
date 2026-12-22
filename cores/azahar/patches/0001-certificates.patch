@@ -1,0 +1,67 @@
+Leave out the certificates of a retail console
+
+ENABLE_BUILTIN_CERTIFICATES=OFF leaves out the client certificate and private
+key that every console carries (ctr-common-1), and the certificates its system
+storage holds from the factory. The emulator then has them only from the
+player's own files, as with ENABLE_BUILTIN_KEYBLOB=OFF.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bee4155..c02466c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -163,2 +163,3 @@ option(ENABLE_DEVELOPER_OPTIONS "Enable functionality targeted at emulator devel
+ option(ENABLE_BUILTIN_KEYBLOB "Enable the inclusion of the default crypto keys blob" ON)
++option(ENABLE_BUILTIN_CERTIFICATES "Enable the inclusion of the certificates of a retail console" ON)
+ 
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index b5f1c39..6a90b25 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -188,2 +188,5 @@ if(ENABLE_BUILTIN_KEYBLOB)
+ endif()
++if(ENABLE_BUILTIN_CERTIFICATES)
++    add_compile_definitions(ENABLE_BUILTIN_CERTIFICATES)
++endif()
+ if(ENABLE_FFMPEG)
+diff --git a/src/core/hle/service/am/trust_chain.cpp b/src/core/hle/service/am/trust_chain.cpp
+index 31d92e5..e4de930 100644
+--- a/src/core/hle/service/am/trust_chain.cpp
++++ b/src/core/hle/service/am/trust_chain.cpp
+@@ -22,2 +22,3 @@ namespace {
+ 
++#ifdef ENABLE_BUILTIN_CERTIFICATES
+ // Retail (public) certificates that certs.db holds from the factory.
+@@ -194,2 +195,3 @@ constexpr std::array<u8, 0x300> cp0000000b{
+ };
++#endif
+ 
+@@ -326,2 +328,3 @@ std::string GetCertsDirectory() {
+ void EnsureDefaultCertificates() {
++#ifdef ENABLE_BUILTIN_CERTIFICATES
+     for (std::span<const u8> data :
+@@ -338,2 +341,3 @@ void EnsureDefaultCertificates() {
+     }
++#endif
+ }
+diff --git a/src/core/hle/service/http/http_c.cpp b/src/core/hle/service/http/http_c.cpp
+index 1240ccb..f28315c 100644
+--- a/src/core/hle/service/http/http_c.cpp
++++ b/src/core/hle/service/http/http_c.cpp
+@@ -36,4 +36,6 @@ namespace Service::HTTP {
+ 
++#ifdef ENABLE_BUILTIN_CERTIFICATES
+ #include "ctr-common-1-cert.h"
+ #include "ctr-common-1-key.h"
++#endif
+ 
+@@ -2311,2 +2313,3 @@ void HTTP_C::DecryptClCertA() {
+     if (file_result.Failed()) {
++#ifdef ENABLE_BUILTIN_CERTIFICATES
+         LOG_ERROR(Service_HTTP, "ClCertA file missing, using default");
+@@ -2318,2 +2321,6 @@ void HTTP_C::DecryptClCertA() {
+         memcpy(key_file_data.data(), ctr_common_1_key_bin, key_file_data.size());
++#else
++        LOG_ERROR(Service_HTTP, "ClCertA file missing");
++        return;
++#endif
+     } else {

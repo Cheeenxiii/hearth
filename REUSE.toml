@@ -32,3 +32,10 @@ path = ["cores/mesen/patches/**", "cores/mesen-s/patches/**"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2014-2019 M. Bibaud", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Changes to Azahar, whose newer files are under this licence.
+[[annotations]]
+path = ["cores/azahar/patches/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["Citra Emulator Project / Azahar Emulator Project", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
