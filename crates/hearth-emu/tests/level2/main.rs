@@ -671,7 +671,7 @@ const QUADRANT: std::ops::Range<u32> = 300..600;
 const QUADRANT_ROWS: std::ops::Range<u32> = 140..380;
 /// Lines of the game's picture and of the tall one.
 const GAME_LINES: u32 = 160;
-const TALL_LINES: u32 = 320;
+const TALL_LINES: u32 = 280;
 const SETTLED: &str = "original screen settled";
 
 fn red_along(frame: &Frame, y: u32) -> Vec<f32> {
@@ -900,7 +900,7 @@ fn the_television_draws_no_mask_when_a_line_is_under_three_pixels() -> anyhow::R
     let session = Session::start()?;
     let game = session.launch_as(NES, test_core::TALL_CONTENT, &["--picture", "original"])?;
     game.connect()?;
-    // 800 pixels for 320 lines: 2.5 a line.
+    // 800 pixels for 280 lines: 2.9 a line.
     ensure!(harness::OUTPUT_SIZE.1 < 3 * TALL_LINES);
     let frame = session.capture_until(has_scanlines)?;
     let flat = (140..150).all(|y| {
@@ -991,6 +991,32 @@ fn the_screen_is_settled_at_placement_and_again_only_when_its_inputs_change() ->
             && filled[1].built_in_panel
             && filled[1].subpixel == first[0].subpixel,
         "{filled:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_television_stays_as_it_is_when_the_game_doubles_its_pixels() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_as(NES, test_core::DOUBLED_CONTENT, &["--picture", "original"])?;
+    game.connect()?;
+    let before = session.capture_until(has_scanlines)?;
+    let first = settled_states(&game)?;
+    let doubled = session.capture_until(|frame| {
+        let [red, green, blue, ..] = frame.pixel(900, brightest_row(frame));
+        blue > red && blue > green
+    })?;
+    ensure!(
+        !dark_rows(&before).is_empty() && dark_rows(&doubled) == dark_rows(&before),
+        "dark rows start at {:?}, then at {:?}",
+        dark_rows(&before),
+        dark_rows(&doubled)
+    );
+    ensure!(
+        first.len() == 1 && settled_states(&game)? == first,
+        "{:?}",
+        settled_states(&game)?
     );
     Ok(())
 }

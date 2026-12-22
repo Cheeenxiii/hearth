@@ -18,6 +18,7 @@ Status: accepted (2026-12-21), amended by [0026](0026-display-switching-without-
 - **Keeping the last whole output frame**: freezes a foreground game, which must keep running.
 - **Fixed states (`on`, `dimmed`, `off`) with the dim level in the compositor**: a second copy of the `idleDimLevel` token.
 - **The shell dimming outputs by drawing black itself**: cannot cover a game, which the shell does not draw over without mapping an overlay, and an overlay changes focus.
+- **Dimming the built-in panel by its backlight**: it would save a little power for the 30 s before the output turns off, with a second way to dim, no fade, and a brightness left low for good when the shell crashes or the power is cut meanwhile.
 - **The compositor running the idle timers**: a second owner of the idle settings, which belong to the shell.
 
 ## Consequences
