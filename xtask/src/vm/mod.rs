@@ -317,11 +317,11 @@ struct Plan<'a> {
 }
 
 pub fn run(args: &Args) -> Result<()> {
-    let label = args.label.as_deref().or(args.twin.as_deref());
     let results = args.results.clone().unwrap_or_else(|| {
+        let label = args.label.clone().or_else(|| args.twin.clone());
         repo_root()
             .join("out/vm")
-            .join(label.unwrap_or(args.scenario.name()))
+            .join(label.unwrap_or_else(|| args.scenario.to_string()))
     });
     let results = std::path::absolute(&results)
         .with_context(|| format!("invalid results path {}", results.display()))?;
@@ -385,10 +385,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let needed = guest::payload_files(args.scenario);
     match &payload {
         None if !needed.is_empty() => {
-            bail!("the {} scenario needs --payload", args.scenario.name());
+            bail!("the {} scenario needs --payload", args.scenario);
         }
         Some(_) if needed.is_empty() => {
-            bail!("the {} scenario takes no payload", args.scenario.name());
+            bail!("the {} scenario takes no payload", args.scenario);
         }
         Some(payload) => {
             for file in needed {
@@ -403,7 +403,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     if args.update.is_some() != args.scenario.updates() {
         bail!(
             "the {} scenario {} --update",
-            args.scenario.name(),
+            args.scenario,
             if args.scenario.updates() {
                 "needs"
             } else {
@@ -842,11 +842,11 @@ fn report(summary: &Summary<'_>, excerpt: &Excerpt, results: &Path) -> Result<()
     }
     match &summary.failure {
         None => {
-            println!("{} scenario passed", summary.scenario.name());
+            println!("{} scenario passed", summary.scenario);
             Ok(())
         }
         Some(reason) => {
-            let scenario = summary.scenario.name();
+            let scenario = summary.scenario;
             eprintln!("{scenario} scenario failed: {reason}");
             print_excerpt(excerpt);
             print_console_tail(&results.join(SERIAL_LOG));

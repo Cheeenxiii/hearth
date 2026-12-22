@@ -6,6 +6,7 @@
 //! its replacement.
 
 use std::ffi::OsStr;
+use std::fmt;
 use std::path::Path;
 
 use clap::ValueEnum;
@@ -135,7 +136,7 @@ pub const GAMES_CHECK_UNIT: &str = "hearth-vm-games.service";
 pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Scenario {
     /// Every output shows a first frame at the expected size and the shell is ready.
     Boot,
@@ -198,31 +199,14 @@ pub enum Scenario {
     ShellKilled,
 }
 
-impl Scenario {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Boot => "boot",
-            Self::Crash => "crash",
-            Self::EarlyCrash => "early-crash",
-            Self::Hang => "hang",
-            Self::InitrdFailure => "initrd-failure",
-            Self::SystemFailure => "system-failure",
-            Self::Rescue => "rescue",
-            Self::DamagedSystem => "damaged-system",
-            Self::Update => "update",
-            Self::Rollback => "rollback",
-            Self::PowerCuts => "power-cuts",
-            Self::Install => "install",
-            Self::FactoryReset => "factory-reset",
-            Self::Controller => "controller",
-            Self::Services => "services",
-            Self::Games => "games",
-            Self::Play => "play",
-            Self::RoundTrips => "round-trips",
-            Self::ShellKilled => "shell-killed",
-        }
+impl fmt::Display for Scenario {
+    /// Writes the name it has in the evidence, which is also the one the command line takes.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(f)
     }
+}
 
+impl Scenario {
     /// Whether the scenario plays a game until the console powers off.
     pub fn plays(self) -> bool {
         matches!(self, Self::Play | Self::RoundTrips | Self::ShellKilled)
@@ -1361,6 +1345,7 @@ mod tests {
     use super::*;
     use crate::vm::journal::entry;
     use crate::vm::output::parse;
+    use clap::builder::PossibleValue;
 
     const P1: &str = "812";
     const P2: &str = "990";
@@ -1887,6 +1872,18 @@ mod tests {
             crash(&[shell_restarted(), shell_restarted()]),
             Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
         ));
+    }
+
+    #[test]
+    fn scenarios_have_one_name() {
+        for scenario in Scenario::value_variants() {
+            let option = scenario.to_possible_value();
+            assert_eq!(
+                option.as_ref().map(PossibleValue::get_name),
+                Some(scenario.to_string().as_str())
+            );
+        }
+        assert_eq!(Scenario::EarlyCrash.to_string(), "early-crash");
     }
 
     #[test]
