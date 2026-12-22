@@ -25,3 +25,17 @@ exec = [
 [saves.ps1]
 media = ["memory-card"]
 resume_points = false
+
+[buttons.ps1.original]
+cross = "south"
+circle = "east"
+square = "west"
+triangle = "north"
+l1 = "l1"
+r1 = "r1"
+l2 = "l2"
+r2 = "r2"
+l3 = "l3"
+r3 = "r3"
+select = "select"
+start = "start"

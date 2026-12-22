@@ -172,15 +172,17 @@ fn core_library() -> anyhow::Result<PathBuf> {
     Ok(library)
 }
 
-/// The values the core's engine manifest gives for `flag`: the ones the shell
-/// passes to the game host.
-fn manifest_values(flag: &str) -> anyhow::Result<Vec<String>> {
+fn manifest() -> anyhow::Result<Engine> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cores/swanstation/engine.toml");
     let manifest = std::fs::read_to_string(&path)
         .with_context(|| format!("failed to read {}", path.display()))?;
-    let engine =
-        Engine::parse("swanstation", &manifest).with_context(|| path.display().to_string())?;
-    Ok(engine
+    Engine::parse("swanstation", &manifest).with_context(|| path.display().to_string())
+}
+
+/// The values the core's engine manifest gives for `flag`: the ones the shell
+/// passes to the game host.
+fn manifest_values(flag: &str) -> anyhow::Result<Vec<String>> {
+    Ok(manifest()?
         .flag_values(flag)
         .into_iter()
         .map(str::to_owned)

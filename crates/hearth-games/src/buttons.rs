@@ -57,6 +57,16 @@ pub enum GameButton {
     L,
     R,
     Mode,
+    Cross,
+    Circle,
+    Square,
+    Triangle,
+    L1,
+    R1,
+    L2,
+    R2,
+    L3,
+    R3,
     Select,
     Start,
 }
@@ -77,8 +87,14 @@ impl ButtonMarks {
     /// Where the controller has a button with the mark of `button`.
     fn position(self, button: GameButton) -> Option<Position> {
         let [south, east, west, north] = match self {
-            Self::Unknown | Self::PlayStation => return None,
+            Self::Unknown => return None,
             Self::Xbox => [GameButton::A, GameButton::B, GameButton::X, GameButton::Y],
+            Self::PlayStation => [
+                GameButton::Cross,
+                GameButton::Circle,
+                GameButton::Square,
+                GameButton::Triangle,
+            ],
             Self::Nintendo => [GameButton::B, GameButton::A, GameButton::Y, GameButton::X],
         };
         [

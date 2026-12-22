@@ -170,7 +170,8 @@ z = "l1"
 | `original` | The position at which the engine reads each button, as `exec` places it. |
 | `matching` | Optional. Where the matching layout has the buttons whose mark no controller has, when it is not their original position. Those that controllers mark go to the button with the same mark and are not listed. |
 
-Buttons: `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `select`, `start`.
+Buttons: `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `cross`, `circle`,
+`square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`, `select`, `start`.
 Positions are those of `--button`. Two buttons at one position, in the original
 layout or in the matching one of a family of controllers, are an error. The
 D-pad and the sticks are not listed: they never move. `cargo xtask cores check`

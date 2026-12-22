@@ -1,13 +1,14 @@
 //! What the players hold and feel, with a game that shows what their
 //! controllers answer ([`pads`]), and what they see before a game starts.
 
-use anyhow::ensure;
+use anyhow::{Context, bail, ensure};
 use evdev::{AbsoluteAxisCode, EventType, InputEvent, KeyCode};
+use hearth_games::{GameButton, Position};
 
 use crate::console::{Console, PUSHED, TRIGGER_MAX};
 use crate::game::{self, Television};
 use crate::pads::{self, ANSWER, Knows, PLAYERS};
-use crate::{SERIAL, close};
+use crate::{SERIAL, close, manifest};
 
 /// Frames for the first picture of a game: the drive starts, the BIOS reads the
 /// disc, and one of the games writes to its memory card.
@@ -21,7 +22,7 @@ const DIGITAL: u8 = 0x41;
 const ANALOG: u8 = 0x73;
 
 /// A control of the player's controller, moved.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Control {
     Key(KeyCode),
     /// An axis moved to a value; at rest it is 0.
@@ -39,35 +40,60 @@ impl Control {
     }
 }
 
-const SELECT: Control = Control::Key(KeyCode::BTN_SELECT);
+const SOUTH: Control = Control::Key(KeyCode::BTN_SOUTH);
+const EAST: Control = Control::Key(KeyCode::BTN_EAST);
+/// The left and top face buttons, with the codes of an Xbox controller.
+const WEST: Control = Control::Key(KeyCode::BTN_NORTH);
+const NORTH: Control = Control::Key(KeyCode::BTN_WEST);
 const L1: Control = Control::Key(KeyCode::BTN_TL);
 const R1: Control = Control::Key(KeyCode::BTN_TR);
-const SOUTH: Control = Control::Key(KeyCode::BTN_SOUTH);
+const L2: Control = Control::Axis(AbsoluteAxisCode::ABS_Z, TRIGGER_MAX);
+const R2: Control = Control::Axis(AbsoluteAxisCode::ABS_RZ, TRIGGER_MAX);
+const L3: Control = Control::Key(KeyCode::BTN_THUMBL);
+const R3: Control = Control::Key(KeyCode::BTN_THUMBR);
+const SELECT: Control = Control::Key(KeyCode::BTN_SELECT);
+const START: Control = Control::Key(KeyCode::BTN_START);
 
 /// Every button of the player's controller, and its bit in the two bytes the
 /// game reads.
 const BUTTONS: [(Control, u16); 16] = [
     (SELECT, 0),
-    (Control::Key(KeyCode::BTN_THUMBL), 1),
-    (Control::Key(KeyCode::BTN_THUMBR), 2),
-    (Control::Key(KeyCode::BTN_START), 3),
+    (L3, 1),
+    (R3, 2),
+    (START, 3),
     (Control::Axis(AbsoluteAxisCode::ABS_HAT0Y, -1), UP),
     (Control::Axis(AbsoluteAxisCode::ABS_HAT0X, 1), RIGHT),
     (Control::Axis(AbsoluteAxisCode::ABS_HAT0Y, 1), DOWN),
     (Control::Axis(AbsoluteAxisCode::ABS_HAT0X, -1), LEFT),
-    (Control::Axis(AbsoluteAxisCode::ABS_Z, TRIGGER_MAX), 8),
-    (Control::Axis(AbsoluteAxisCode::ABS_RZ, TRIGGER_MAX), 9),
+    (L2, 8),
+    (R2, 9),
     (L1, 10),
     (R1, 11),
-    (Control::Key(KeyCode::BTN_NORTH), 12),
-    (Control::Key(KeyCode::BTN_EAST), 13),
+    (NORTH, 12),
+    (EAST, 13),
     (SOUTH, 14),
-    (Control::Key(KeyCode::BTN_WEST), 15),
+    (WEST, 15),
 ];
 const UP: u16 = 4;
 const RIGHT: u16 = 5;
 const DOWN: u16 = 6;
 const LEFT: u16 = 7;
+
+/// The marks on the console's own controller, and the bits of their buttons.
+const MARKS: [(GameButton, u16); 12] = [
+    (GameButton::Select, 0),
+    (GameButton::L3, 1),
+    (GameButton::R3, 2),
+    (GameButton::Start, 3),
+    (GameButton::L2, 8),
+    (GameButton::R2, 9),
+    (GameButton::L1, 10),
+    (GameButton::R1, 11),
+    (GameButton::Triangle, 12),
+    (GameButton::Circle, 13),
+    (GameButton::Cross, 14),
+    (GameButton::Square, 15),
+];
 
 /// The sticks: the axis and its byte in the answer.
 const AXES: [(AbsoluteAxisCode, usize); 4] = [
@@ -169,6 +195,48 @@ impl Running {
         self.hold(0, &[L1, R1, SELECT], false);
         Ok(())
     }
+}
+
+/// The control at a position of the player's controller.
+fn control_at(position: Position) -> Control {
+    match position {
+        Position::South => SOUTH,
+        Position::East => EAST,
+        Position::North => NORTH,
+        Position::West => WEST,
+        Position::L1 => L1,
+        Position::R1 => R1,
+        Position::L2 => L2,
+        Position::R2 => R2,
+        Position::L3 => L3,
+        Position::R3 => R3,
+        Position::Select => SELECT,
+        Position::Start => START,
+    }
+}
+
+/// The bits are those that the games of the other tests read.
+#[test]
+fn the_manifest_names_every_button_at_its_place() -> anyhow::Result<()> {
+    let engine = manifest()?;
+    let &[system] = engine.systems() else {
+        bail!("the engine runs {:?}", engine.systems());
+    };
+    let buttons = engine
+        .buttons(system)
+        .with_context(|| format!("no buttons of {system}"))?;
+    let placed: Vec<_> = buttons
+        .original()
+        .map(|(button, position)| {
+            let control = control_at(position);
+            let bit = BUTTONS.iter().find(|&&(other, _)| other == control);
+            (button, bit.map(|&(_, bit)| bit))
+        })
+        .collect();
+    let mut expected = MARKS.map(|(button, bit)| (button, Some(bit)));
+    expected.sort();
+    ensure!(placed == expected, "{placed:?}, not {expected:?}");
+    Ok(())
 }
 
 #[test]

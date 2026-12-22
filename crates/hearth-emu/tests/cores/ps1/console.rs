@@ -11,7 +11,7 @@ use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet};
 use crate::disc::{Disc, IMAGE_NAME};
 use crate::game::{BLACK, Rgb, WIDTH};
 use crate::input::layout::{Button, Layout};
-use crate::input::pad::Mapper;
+use crate::input::pad::{FaceCodes, Mapper};
 use crate::libretro::{
     Controller, Core, CoreLibrary, DEVICE_ANALOG, DEVICE_ID_ANALOG_X, DEVICE_ID_JOYPAD_MASK,
     DEVICE_INDEX_ANALOG_LEFT, DEVICE_JOYPAD, Environment, Frame, Frontend, Geometry,
@@ -203,6 +203,7 @@ fn controller() -> anyhow::Result<Mapper> {
     let axis = |axis, min, max| (axis, AbsInfo::new(0, min, max, 0, 0, 0));
     let stick = |code| axis(code, -PUSHED - 1, PUSHED);
     Ok(Mapper::from_snapshot(
+        FaceCodes::Xbox,
         Layout::new(&buttons, stick_moves_dpad),
         &AttributeSet::new(),
         &[
