@@ -15,7 +15,8 @@ use hearth_library::{ImportEnd, Interrupt, Library};
 /// played, the first most recently.
 pub const TITLES: [&str; 16] = [
     "Glass Lighthouse",
-    "Hollow Kettle",
+    // Markup, which shows as written.
+    "<small>",
     "Amber Orchard",
     "Copper Tide",
     "Dusk Meadow",
@@ -48,6 +49,10 @@ const NEW_TITLES: [&str; USB_GAMES - 2] = [
 ];
 const COVER_SIZE: (u32, u32) = (600, 400);
 const NEW_GAME_SIZE: u64 = 32 * 1024 * 1024;
+
+/// The game whose title is markup, by its place in [`TITLES`] and in the
+/// recent row.
+pub const MARKUP: usize = 1;
 
 /// Games played, at most: the others are ordered by the date they were
 /// added.
