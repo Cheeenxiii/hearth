@@ -2,7 +2,7 @@
 
 These are captures of the real interface at 1920x1080, drawn by Hearth's own compositor without a graphics card. The controller and the USB drive are simulated.
 
-The games are free homebrew. Hearth does not include them. Their pictures belong to their authors, under these licences:
+The games are free homebrew. Hearth does not include them. Their pictures, enlarged and cropped to squares for the covers, belong to their authors, under these licences:
 
 | Game | Author | Licence |
 |---|---|---|
@@ -11,7 +11,7 @@ The games are free homebrew. Hearth does not include them. Their pictures belong
 | [Attack on Voxelburg](https://github.com/MutantStargoat/voxelburg) | John Tsiombikas | GPL-3.0-or-later |
 | [Big2Small](https://github.com/mdsteele/big2small) | mdsteele | GPL-3.0-or-later |
 | [CrossConnect](https://github.com/QuinnPainter/CrossConnect) | Quinn Painter | MIT |
-| [Dawn Will Come](https://github.com/eishiya/DawnWillCome) | eishiya | CC-BY-4.0 |
+| [Dawn Will Come](https://github.com/eishiya/DawnWillCome) | H0lyhandgrenade and eishiya | CC-BY-4.0 |
 | [Galactic Quest](https://github.com/origamiscienceguy/Galactic_Quest) | origamiscienceguy | GPL-3.0-only |
 | [Geometrix](https://github.com/AntonioND/geometrix) | AntonioND | GPL-3.0-or-later |
 | [GRIMLIGHT](https://github.com/retroromrunner/grimlight) | retroromrunner | MIT |

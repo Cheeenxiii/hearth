@@ -31,7 +31,7 @@ The complete system is built and started by CI, in virtual machines. To do the s
 
 ```sh
 cargo xtask image   # build the system image
-cargo xtask vm      # start it and play a scenario
+cargo xtask vm      # start it and check that it boots
 ```
 
 ## Propose a change

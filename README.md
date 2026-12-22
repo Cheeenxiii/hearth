@@ -42,7 +42,7 @@ Classic games are its first library. They start from the home screen, pause when
 </table>
 
 - **Six systems so far:** NES, Super NES, Mega Drive, Game Boy, Game Boy Color and Game Boy Advance.
-- **A controller is enough,** from the first boot to the last setting. Button hints match the controller in your hands, and each game can have its own button layout.
+- **A controller is enough,** from the first boot to the last setting. Button hints match the Xbox, PlayStation or Nintendo controller in your hands, and each game can have its own button layout.
 - **Offline by design.** Everything works without a network. Going online will only ever be an extra.
 - **Hard to break.** The system is read-only and verified at startup, and a game that crashes does not take the console down with it.
 - **English and French,** with more languages to come.
@@ -51,14 +51,14 @@ Hearth comes without games: you bring your own.
 
 ## Project status
 
-| | |
+| Stage | What |
 |---|---|
-| **Works today,** in a virtual machine | First boot, home, library, USB import, settings, the six systems above, saves, several controllers, a second display |
+| **Works today,** in automated tests | First boot, home, library, USB import, settings, the six systems above, saves, several controllers, a second display |
 | **In progress** | Installing and updating from a USB drive, player profiles, Bluetooth controllers and Wi-Fi |
 | **Next** | Windows games, PlayStation, Nintendo DS and 3DS, on one or two screens |
 | **Later** | PC game stores, and more consoles |
 
-The target is any 64-bit PC, desktop or handheld, that starts with UEFI and has a graphics chip supported by Mesa. The [roadmap](ARCHITECTURE.md#milestones) says what each step must prove before it counts as done.
+The target is any PC with a 64-bit Intel or AMD processor, desktop or handheld, that starts with UEFI and has a graphics chip supported by Mesa. The [roadmap](ARCHITECTURE.md#milestones) says what each step must prove before it counts as done.
 
 ## Under the hood
 
@@ -68,6 +68,6 @@ Hearth is an image of Arch Linux with its own Wayland compositor, written in Rus
 
 ## License
 
-Hearth is free software under the [GPL-3.0-or-later](LICENSE). The cores, icons and typeface it includes keep their own licences, recorded in [`REUSE.toml`](REUSE.toml) and in the [core list](docs/adr/0022-libretro-cores.md). The games in the pictures are free homebrew, [credited here](docs/images/README.md).
+Hearth is free software under the [GPL-3.0-or-later](LICENSE). The [cores](docs/adr/0022-libretro-cores.md) and the [typeface, icons and button glyphs](docs/design/assets.md) it includes keep their own licences. The games in the pictures are free homebrew, [credited here](docs/images/README.md).
 
 Hearth is an independent project, not affiliated with any console maker. Product names belong to their owners.
