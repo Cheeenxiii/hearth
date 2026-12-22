@@ -149,7 +149,7 @@ One global setting group, Settings > Display > "Game picture" ([content.md](cont
 
 Notices are drawn on the notice layer, top right of the primary output, and never take focus. Anatomy, stacking, durations and sounds are specified in [feedback.md](feedback.md#notice-rules). Notices for game exits, also those found when the shell restarts, and the shell's other game events:
 
-A failure notice is shown only for an exit the shell did not request: a game the player closed or cancelled, even one systemd had to kill after `TimeoutStopSec`, ends silently, unless its save could not be written.
+A failure notice is shown only for an exit the shell did not request: a game the player closed or cancelled, even one systemd had to kill after `TimeoutStopSec`, ends silently, unless its save could not be written. A shell that restarts does not know what the player had asked of the one before, and tells every end it finds.
 
 | Event | Text | Duration |
 |---|---|---|

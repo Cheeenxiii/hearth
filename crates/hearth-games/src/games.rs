@@ -362,9 +362,13 @@ impl Games {
             return;
         };
         tracing::error!(%unit, "cannot stop the unit of a failed start, killing it: {error}");
-        let killed = self.0.manager.kill_unit(unit.as_str(), "all", KILL_SIGNAL);
-        if let Err(error) = ignore_unloaded(killed.await) {
-            tracing::error!(%unit, "cannot kill the unit of a failed start: {error}");
+        let ended = async {
+            let killed = self.0.manager.kill_unit(unit.as_str(), "all", KILL_SIGNAL);
+            ignore_unloaded(killed.await)?;
+            self.stop_and_release(unit).await
+        };
+        if let Err(error) = ended.await {
+            tracing::error!(%unit, "cannot end the unit of a failed start: {error}");
         }
     }
 
