@@ -121,7 +121,6 @@ struct Attempts {
 /// A gamepad that automatic pairing may take.
 struct Candidate {
     id: DeviceId,
-    path: OwnedObjectPath,
     passed_over: u32,
     attempts: u32,
     seen: Instant,
@@ -170,6 +169,9 @@ pub struct State {
     failed: HashSet<DeviceId>,
     pairing: Option<Pairing>,
     attempts: HashMap<DeviceId, Attempts>,
+    /// How often automatic pairing chose another gamepad while one waited. BlueZ may drop it
+    /// meanwhile: it keeps its turn for when it is found again.
+    passed_over: HashMap<DeviceId, u32>,
     /// When automatic pairing last chose among the gamepads found.
     compared_at: Option<Instant>,
     serial: u64,
@@ -196,6 +198,7 @@ impl State {
             failed: HashSet::new(),
             pairing: None,
             attempts: HashMap::new(),
+            passed_over: HashMap::new(),
             compared_at: None,
             serial: 0,
             reported: Reported::default(),
@@ -254,6 +257,7 @@ impl State {
             Command::StartAutomaticPairing => {
                 if !self.automatic_asked {
                     self.attempts.clear();
+                    self.passed_over.clear();
                 }
                 self.automatic_asked = true;
             }
@@ -799,12 +803,10 @@ impl State {
             .max_by_key(|candidate| (candidate.rssi, Reverse(candidate.seen)))
             .map(|candidate| candidate.id.clone());
         for candidate in &ready {
-            let objects = self.objects.as_mut();
-            if let Some(device) = objects.and_then(|it| it.device_mut(&candidate.path)) {
-                device.passed_over = match Some(&candidate.id) == nearest.as_ref() {
-                    true => 0,
-                    false => candidate.passed_over + 1,
-                };
+            if Some(&candidate.id) == nearest.as_ref() {
+                self.passed_over.remove(&candidate.id);
+            } else {
+                *self.passed_over.entry(candidate.id.clone()).or_default() += 1;
             }
         }
         if let Some(id) = nearest {
@@ -832,8 +834,7 @@ impl State {
                 Some(Candidate {
                     attempts: attempts.map_or(0, |attempts| attempts.count),
                     ready: attempts.map_or(seen, |attempts| attempts.again.max(seen)),
-                    passed_over: device.passed_over,
-                    path: id.path(adapter)?,
+                    passed_over: self.passed_over.get(&id).copied().unwrap_or_default(),
                     seen,
                     rssi: device.rssi,
                     id,
@@ -1055,6 +1056,19 @@ mod tests {
         Ok(())
     }
 
+    fn drop_device(state: &mut State, device: &str, now: Instant) -> TestResult {
+        let path = OwnedObjectPath::try_from(format!("/org/bluez/hci0/{device}"))?;
+        let signal = Message::signal(
+            "/",
+            "org.freedesktop.DBus.ObjectManager",
+            "InterfacesRemoved",
+        )
+        .sender(":1.1")
+        .build(&(path, vec![DEVICE]))?;
+        state.signal(Signal::read(&signal).ok_or("no signal")?, now);
+        Ok(())
+    }
+
     #[test]
     fn automatic_pairing_leaves_a_gamepad_that_is_not_in_pairing_mode() -> TestResult {
         let now = Instant::now();
@@ -1266,8 +1280,12 @@ mod tests {
 
     #[test]
     fn a_gamepad_has_its_turn_among_devices_that_change_address() -> TestResult {
-        // It fails once, or is always the farthest.
-        for (rssi, fails) in [(-30_i16, true), (-90, false)] {
+        // It fails once, or is always the farthest, even dropped by BlueZ during each pairing.
+        for (rssi, fails, dropped) in [
+            (-30_i16, true, false),
+            (-90, false, false),
+            (-90, false, true),
+        ] {
             let mut now = Instant::now();
             let mut gamepad = pad(false, 0b10);
             gamepad[3].1 = rssi.into();
@@ -1280,7 +1298,13 @@ mod tests {
                 state.tick(now);
                 tried.extend(started(&state.take_effects()).iter().map(|id| *id == PAD));
                 now += DELAYS.attempt;
+                if dropped {
+                    drop_device(&mut state, PAD, now)?;
+                }
                 state.paired(state.serial, Err(Failure::Refused), now);
+                if dropped {
+                    find(&mut state, PAD, rssi, now)?;
+                }
                 tried.extend(started(&state.take_effects()).iter().map(|id| *id == PAD));
             }
             let turns = tried.iter().filter(|gamepad| **gamepad).count();

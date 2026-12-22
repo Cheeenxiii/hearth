@@ -710,13 +710,23 @@ fn a_network_joined_over_wpa3_stays_so_with_another_password() -> Result {
     shell.join(&home, Some("old password"))?;
     shell.until_connected(&home)?;
 
-    // In range of an access point for WPA2 only, of one for both, then of none.
+    // In range of an access point for WPA2 only, it is joined neither with a new password nor
+    // with the one it has.
+    let calls = || manager.calls("AddAndActivateConnection2") + manager.calls("ActivateConnection");
+    let before = calls();
+    manager.clear_access_points()?;
+    shell.until_wifi(|wifi| wifi.networks.iter().all(|it| it.signal.is_none()))?;
+    manager.access_point("Home", 60, PSK)?;
+    shell.until_wifi(|wifi| wifi.networks.iter().any(|it| it.signal.is_some()))?;
+    for password in [Some("new password"), None] {
+        shell.join(&home, password)?;
+        assert_eq!(shell.until_refused()?, Refusal::LessProtected);
+    }
+    assert_eq!(calls(), before);
+
+    // In range of an access point for both, then of none.
     let key_management = || manager.setting::<String>("802-11-wireless-security", "key-mgmt");
-    for (new, security) in [
-        ("password 1", Some(PSK)),
-        ("password 2", Some(PSK | SAE)),
-        ("password 3", None),
-    ] {
+    for (new, security) in [("password 1", Some(PSK | SAE)), ("password 2", None)] {
         manager.clear_access_points()?;
         shell.until_wifi(|wifi| wifi.networks.iter().all(|it| it.signal.is_none()))?;
         if let Some(security) = security {

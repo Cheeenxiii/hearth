@@ -116,8 +116,6 @@ pub struct DeviceObject {
     last_in_pairing_mode: Option<Instant>,
     /// How long that search has seen it in pairing mode without a connection.
     pub pairing_mode_for: Duration,
-    /// How often automatic pairing chose another device while this one waited.
-    pub passed_over: u32,
 }
 
 impl DeviceObject {
@@ -170,7 +168,6 @@ impl DeviceObject {
         self.seen = seen;
         self.last_in_pairing_mode = None;
         self.pairing_mode_for = Duration::ZERO;
-        self.passed_over = 0;
     }
 
     /// Whether the search saw it in pairing mode. A classic device answers a search in no other
@@ -344,10 +341,6 @@ impl Objects {
 
     pub fn device(&self, path: &OwnedObjectPath) -> Option<&DeviceObject> {
         self.devices.get(path)
-    }
-
-    pub fn device_mut(&mut self, path: &OwnedObjectPath) -> Option<&mut DeviceObject> {
-        self.devices.get_mut(path)
     }
 
     /// Every pairing of a device that the console has a use for, by path: a device may have one

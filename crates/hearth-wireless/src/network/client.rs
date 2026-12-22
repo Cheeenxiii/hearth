@@ -1,5 +1,6 @@
 //! The client's loop: signals, commands, scans and reports.
 
+use std::convert::Infallible;
 use std::future;
 use std::io;
 use std::pin::{Pin, pin};
@@ -8,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
 use async_io::Timer;
-use futures_util::future::Either;
+use futures_util::future::{Either, select};
 use futures_util::stream::FuturesUnordered;
 use futures_util::{FutureExt, StreamExt};
 use tracing::{error, info};
@@ -26,6 +27,8 @@ use super::state::{Command, Event, Refusal, State};
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Between two attempts to reach the bus.
 const RECONNECT_AFTER: Duration = Duration::from_secs(1);
+/// Between two attempts to start NetworkManager.
+const START_EVERY: Duration = Duration::from_secs(60);
 /// How long changes are gathered before they are reported: they come in bursts.
 const REPORT_AFTER: Duration = Duration::from_millis(100);
 /// Between two scans while the page of the networks is open.
@@ -43,7 +46,7 @@ pub async fn serve(commands: Receiver<Command>, report: impl Fn(Event)) {
 
 async fn system() -> zbus::Result<Connection> {
     let bus = pin!(Builder::system().method_timeout(CALL_TIMEOUT).build());
-    match futures_util::future::select(bus, Timer::after(CALL_TIMEOUT)).await {
+    match select(bus, Timer::after(CALL_TIMEOUT)).await {
         Either::Left((bus, _)) => bus,
         Either::Right(_) => Err(io::Error::from(io::ErrorKind::TimedOut).into()),
     }
@@ -112,6 +115,23 @@ enum Wake {
     Command(Option<Command>),
 }
 
+/// Asks the bus to start NetworkManager until it does: nothing else does, so that no boot waits
+/// for it. Never ends: the owner of the name tells when it runs.
+async fn start(daemon: &DBusProxy<'_>, name: &WellKnownName<'_>) -> Infallible {
+    let mut failed = false;
+    loop {
+        match daemon.start_service_by_name(name.clone(), 0).await {
+            Ok(_) => future::pending().await,
+            Err(error) if !failed => {
+                error!(%error, "cannot start NetworkManager");
+                failed = true;
+            }
+            Err(_) => {}
+        }
+        Timer::after(START_EVERY).await;
+    }
+}
+
 struct Client<R> {
     commands: Receiver<Command>,
     report: R,
@@ -148,7 +168,7 @@ impl<R: Fn(Event)> Client<R> {
         let mut wait = pin!(wait);
         loop {
             let command = pin!(self.commands.recv());
-            match futures_util::future::select(&mut wait, command).await {
+            match select(&mut wait, command).await {
                 Either::Left((output, _)) => return Some(output),
                 Either::Right((Err(_), _)) => return None,
                 Either::Right((Ok(Command::Scan(on)), _)) => self.scanning = on,
@@ -166,20 +186,12 @@ impl<R: Fn(Event)> Client<R> {
         let mut owners = daemon
             .receive_name_owner_changed_with_args(&[(0, bus::NAME)])
             .await?;
-        let name = BusName::from(WellKnownName::from_static_str(bus::NAME)?);
-        let mut owner = match daemon.get_name_owner(name).await {
+        let name = WellKnownName::from_static_str(bus::NAME)?;
+        let mut owner = match daemon.get_name_owner(BusName::from(name.clone())).await {
             Ok(owner) => Some(owner),
             Err(fdo::Error::NameHasNoOwner(_)) => None,
             Err(error) => return Err(error.into()),
         };
-        if owner.is_none() {
-            // Nothing else starts NetworkManager, so that no boot waits for it. Its name on the
-            // bus tells when it has started: the answer may take minutes, and is not needed.
-            daemon
-                .inner()
-                .call_noreply("StartServiceByName", &(bus::NAME, 0_u32))
-                .await?;
-        }
         loop {
             info!(running = owner.is_some(), "NetworkManager");
             let next = match owner {
@@ -190,8 +202,9 @@ impl<R: Fn(Event)> Client<R> {
                 None => {
                     self.lost = false;
                     self.report(None);
-                    match self.idle(owners.next()).await {
-                        Some(next) => Some(next_owner(next)?),
+                    let start = pin!(start(&daemon, &name));
+                    match self.idle(select(owners.next(), start)).await {
+                        Some(Either::Left((next, _))) => Some(next_owner(next)?),
                         None => None,
                     }
                 }
