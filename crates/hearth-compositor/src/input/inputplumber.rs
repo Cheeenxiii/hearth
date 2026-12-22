@@ -46,7 +46,7 @@ use zbus::names::BusName;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, Message, MessageStream};
 
-use crate::input::actions::{Decoder, GUIDE_EVENT, QUICK_EVENT};
+use crate::input::actions::{Decoder, GUIDE_EVENT};
 use crate::input::controllers::ControllerInfo;
 use crate::input::raw::{RawDecoder, RawEvent};
 use crate::input::sources::{self, Facts};
@@ -71,9 +71,9 @@ const CAPABILITY_REPORT: &str = "InputCapabilityReport";
 /// The properties of one interface of an object, by name.
 type Properties = HashMap<String, OwnedValue>;
 
-/// Delay after a Guide or Quick event in pass mode before the modes are
-/// written again: in pass mode, InputPlumber switches a device to mode 2 by
-/// itself on these buttons, and does not announce it.
+/// Delay after a Guide event in pass mode before the modes are written again:
+/// in pass mode, InputPlumber switches a device to mode 2 by itself on this
+/// button, and does not announce it.
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// Delay between attempts to reach a system bus that is not there.
@@ -1652,7 +1652,7 @@ impl Bridge {
             self.focus,
             target.as_str(),
         );
-        if (event == GUIDE_EVENT || event == QUICK_EVENT) && target_mode == MODE_PASS {
+        if event == GUIDE_EVENT && target_mode == MODE_PASS {
             self.reassert_at = Some(Instant::now() + REASSERT_DELAY);
         }
         let owner = self

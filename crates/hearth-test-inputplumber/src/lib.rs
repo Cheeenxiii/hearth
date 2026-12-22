@@ -39,27 +39,21 @@
 //! gamepads were created in, so scenarios observe what the compositor asked
 //! of InputPlumber and what games would see.
 //!
-//! A controller's events reach its D-Bus target as InputPlumber's
-//! [usage documentation](https://inputplumber.readthedocs.io/en/latest/usage/)
-//! describes each intercept mode:
+//! A controller's events reach its D-Bus target as in `src/` of InputPlumber,
+//! by intercept mode:
 //!
-//! - `0`: nothing is intercepted, so nothing reaches the target; a debug
-//!   target receives the device's reports;
-//! - `1`: only Guide events are intercepted, and a Guide event switches
-//!   the device to mode `2` without any signal; a debug target receives the
-//!   device's reports. The fake treats Quick the
-//!   same way, as the image configures InputPlumber's intercept activation
-//!   for it (ADR 0012; unverified until the image runs the Steam Deck
-//!   controller twin);
+//! - `0`, in which a device starts: nothing is intercepted; a debug target
+//!   receives the device's reports;
+//! - `1`: only a Guide press is intercepted, and switches the device to mode
+//!   `2` without any signal; a debug target receives the device's reports;
 //! - `2`: every event is intercepted;
-//! - `3`: every gamepad event is intercepted.
+//! - `3`: every gamepad event is intercepted. The volume keys are keyboard
+//!   events, so they are not.
 //!
-//! The fake's controllers are gamepads only, so modes `2` and `3` deliver
-//! the same events. Unverified: that the Guide event which switches mode
-//! `1` to `2` itself reaches the target (ADR 0011 relies on it), that a
-//! Guide release in mode `1` switches the mode as a press does, and whether
-//! mode `3` counts a gamepad's volume buttons as gamepad events. A device
-//! starts in mode `0`, also unverified.
+//! Quick reaches the D-Bus target in every mode and changes none, as the
+//! image's default profile maps the quick button to a D-Bus event
+//! (ADR 0012). A switch to mode `0` or `1` releases what the D-Bus target
+//! reported pressed; the release that follows is then not reported again.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -165,26 +159,99 @@ impl Drop for SystemBus {
     }
 }
 
+/// The event of the Guide button, the only one mode `1` intercepts.
+const GUIDE: &str = "ui_guide";
+/// The event the image's default profile maps the quick button to.
+const QUICK: &str = "ui_quick";
+/// The events of keyboard keys, which mode `3` does not intercept.
+const KEYBOARD_EVENTS: [&str; 2] = ["ui_volume_up", "ui_volume_down"];
+
+/// Where an event of a controller goes.
+enum Route {
+    /// To the D-Bus target, which emits it.
+    Reported,
+    /// To the D-Bus target, which has reported this release already.
+    AlreadyReported,
+    /// To the virtual devices.
+    Passed,
+}
+
 /// The intercept mode of a device and every mode written to it.
 #[derive(Default)]
 struct ModeState {
     current: u32,
     writes: Vec<u32>,
+    /// The events the D-Bus target reported pressed.
+    held: BTreeSet<String>,
+    /// The events a mode switch released while their button was held.
+    released_early: BTreeSet<String>,
 }
 
 impl ModeState {
-    /// Whether an event reaches the D-Bus target in the current mode;
-    /// applies the switch a Guide or Quick event causes in mode `1`.
-    fn intercept(&mut self, event: &str) -> bool {
-        match self.current {
-            1 if event == "ui_guide" || event == "ui_quick" => {
+    /// Routes an event in the current mode; applies the switch a Guide press
+    /// causes in mode `1`.
+    fn route(&mut self, event: &str, value: f64) -> Route {
+        let pressed = value != 0.0;
+        if !pressed && self.released_early.remove(event) {
+            return Route::AlreadyReported;
+        }
+        let reported = match self.current {
+            _ if event == QUICK => true,
+            1 if event == GUIDE && pressed => {
                 self.current = 2;
                 true
             }
-            2 | 3 => true,
+            2 => true,
+            3 => !KEYBOARD_EVENTS.contains(&event),
             _ => false,
+        };
+        if !reported {
+            return Route::Passed;
         }
+        if pressed {
+            self.released_early.remove(event);
+            self.held.insert(event.to_owned());
+        } else {
+            self.held.remove(event);
+        }
+        Route::Reported
     }
+
+    /// Takes a mode written to the device; returns the events the D-Bus
+    /// target releases.
+    fn write(&mut self, mode: u32) -> Vec<String> {
+        self.writes.push(mode);
+        let switched = std::mem::replace(&mut self.current, mode) != mode;
+        if !switched || mode > 1 {
+            return Vec::new();
+        }
+        let released = std::mem::take(&mut self.held);
+        self.released_early.extend(released.iter().cloned());
+        released.into_iter().collect()
+    }
+
+    /// The device starts again, with nothing held.
+    fn reset(&mut self) {
+        self.current = 0;
+        self.held.clear();
+        self.released_early.clear();
+    }
+}
+
+/// Emits `event` from the D-Bus target of the device.
+fn emit_input_event(
+    connection: &Connection,
+    index: u32,
+    event: &str,
+    value: f64,
+) -> zbus::Result<()> {
+    connection.emit_signal(
+        None::<()>,
+        target_path(index),
+        DBUS_DEVICE,
+        "InputEvent",
+        &(event, value),
+    )
 }
 
 /// A debug target the manager created.
@@ -329,11 +396,17 @@ impl CompositeDevice {
     }
 
     #[zbus(property)]
-    fn set_intercept_mode(&mut self, mode: u32) {
+    fn set_intercept_mode(
+        &mut self,
+        mode: u32,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> zbus::Result<()> {
+        let connection = Connection::from(connection.clone());
         let mut state = self.shared.lock();
-        let state = state.modes.entry(self.index).or_default();
-        state.current = mode;
-        state.writes.push(mode);
+        for event in state.modes.entry(self.index).or_default().write(mode) {
+            emit_input_event(&connection, self.index, &event, 0.0)?;
+        }
+        Ok(())
     }
 }
 
@@ -970,10 +1043,11 @@ impl FakeInputPlumber {
         Ok(())
     }
 
-    /// The controller sends `event` with `value`. It is emitted as
-    /// `InputEvent(event, value)` from the controller's D-Bus target if its
-    /// intercept mode intercepts it, and goes to the virtual gamepad
-    /// otherwise, where nothing observes it.
+    /// The controller sends `event` with `value`: `1.0` pressed, `0.0`
+    /// released. It is emitted as `InputEvent(event, value)` from the
+    /// controller's D-Bus target if that is where its intercept mode routes
+    /// it, and goes to the virtual gamepad otherwise, where nothing observes
+    /// it.
     pub fn emit(&self, index: u32, event: &str, value: f64) -> anyhow::Result<()> {
         self.send(index, event, value).map(drop)
     }
@@ -991,22 +1065,17 @@ impl FakeInputPlumber {
         Ok(())
     }
 
-    /// Emits `event` if the controller's mode intercepts it; returns
-    /// whether it did.
+    /// Sends `event` where the controller's mode routes it; returns whether
+    /// that is its D-Bus target.
     fn send(&self, index: u32, event: &str, value: f64) -> anyhow::Result<bool> {
         let connection = self.connection()?;
         let mut state = self.shared.lock();
-        let intercepted = state.modes.entry(index).or_default().intercept(event);
-        if intercepted {
-            connection.emit_signal(
-                None::<()>,
-                target_path(index),
-                DBUS_DEVICE,
-                "InputEvent",
-                &(event, value),
-            )?;
+        match state.modes.entry(index).or_default().route(event, value) {
+            Route::Reported => emit_input_event(connection, index, event, value)?,
+            Route::AlreadyReported => {}
+            Route::Passed => return Ok(false),
         }
-        Ok(intercepted)
+        Ok(true)
     }
 
     /// The report of the controller's state, as its debug target emits it:
@@ -1348,7 +1417,7 @@ impl FakeInputPlumber {
         {
             let mut state = self.shared.lock();
             for mode in state.modes.values_mut() {
-                mode.current = 0;
+                mode.reset();
             }
             state.debug_targets.clear();
             state.leaving_debug_targets.clear();
@@ -1378,4 +1447,26 @@ fn serve_device(connection: &Connection, index: u32, shared: &Shared) -> anyhow:
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// The default profile the image gives InputPlumber.
+    const PROFILE: &str =
+        include_str!("../../../image/mkosi.extra/usr/share/inputplumber/profiles/default.yaml");
+
+    #[test]
+    fn the_image_profile_maps_the_quick_button_to_the_quick_event() {
+        let mapping = format!(
+            "    source_event:
+      gamepad:
+        button: QuickAccess
+    target_events:
+      - dbus: {}
+",
+            super::QUICK
+        );
+        assert_eq!(PROFILE.matches(&mapping).count(), 1);
+        assert_eq!(PROFILE.matches("button: QuickAccess\n").count(), 1);
+    }
 }

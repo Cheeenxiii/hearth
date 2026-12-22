@@ -17,12 +17,9 @@ const PRESS_THRESHOLD: f64 = 0.5;
 /// A pressed action whose value falls below this is released.
 const RELEASE_THRESHOLD: f64 = 0.3;
 
-/// The event names of the buttons InputPlumber reports in every intercept
-/// mode: Guide, and the quick button through the image's intercept
-/// activation (ADR 0012). In pass mode, either may switch its device to
-/// mode 2.
+/// The event name of the Guide button, the only one InputPlumber intercepts
+/// in pass mode, where its press switches the device to mode 2.
 pub const GUIDE_EVENT: &str = "ui_guide";
-pub const QUICK_EVENT: &str = "ui_quick";
 
 /// What an InputPlumber event name stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -49,7 +46,7 @@ impl Input {
             "ui_l2" => UiAction::L2,
             "ui_r2" => UiAction::R2,
             GUIDE_EVENT => UiAction::Guide,
-            QUICK_EVENT => UiAction::Quick,
+            "ui_quick" => UiAction::Quick,
             "ui_volume_up" => return Some(Input::SystemKey(SystemKey::VolumeUp)),
             "ui_volume_down" => return Some(Input::SystemKey(SystemKey::VolumeDown)),
             "ui_volume_mute" => return Some(Input::SystemKey(SystemKey::Mute)),

@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2026 The Hearth Authors
+# SPDX-FileCopyrightText: InputPlumber contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# InputPlumber's default profile, which it loads for every controller. This is
+# the one of the commit that image/inputplumber/build.sh pins, with the quick
+# button added; it takes its place, so compare the two when the pin changes.
+version: 1
+kind: DeviceProfile
+name: Default
+
+mapping:
+  # InputPlumber sends a `dbus` target event to the compositor in every
+  # intercept mode, and never to the virtual gamepad, so the quick button
+  # opens the HOME menu during a game too (ADR 0012).
+  - name: QuickAccess
+    source_event:
+      gamepad:
+        button: QuickAccess
+    target_events:
+      - dbus: ui_quick
+  - name: LeftTop
+    source_event:
+      gamepad:
+        button: LeftTop
+    target_events:
+      - gamepad:
+          button: LeftPaddle1
+  - name: RightTop
+    source_event:
+      gamepad:
+        button: RightTop
+    target_events:
+      - gamepad:
+          button: RightPaddle1
+  - name: Keyboard
+    source_event:
+      gamepad:
+        button: Keyboard
+    target_events:
+      - gamepad:
+          button: Guide
+      - gamepad:
+          button: North
+  - name: QuickAccess2
+    source_event:
+      gamepad:
+        button: QuickAccess2
+    target_events:
+      - gamepad:
+          button: Screenshot
+  - name: Left Dial Counter-clockwise
+    source_event:
+      gamepad:
+        dial:
+          name: LeftStickDial
+          direction: counter-clockwise
+    target_events:
+      - keyboard: KeyVolumeDown
+  - name: Left Dial Clockwise
+    source_event:
+      gamepad:
+        dial:
+          name: LeftStickDial
+          direction: clockwise
+    target_events:
+      - keyboard: KeyVolumeUp
+  - name: Right Dial Counter-clockwise
+    source_event:
+      gamepad:
+        dial:
+          name: RightStickDial
+          direction: counter-clockwise
+    target_events:
+      - keyboard: KeyBrightnessDown
+  - name: Right Dial Clockwise
+    source_event:
+      gamepad:
+        dial:
+          name: RightStickDial
+          direction: clockwise
+    target_events:
+      - keyboard: KeyBrightnessUp

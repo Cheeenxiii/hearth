@@ -21,7 +21,7 @@ const SHELL_MODE: u32 = 3;
 /// `InterceptMode` while a game has focus: events pass through to it.
 const GAME_MODE: u32 = 1;
 /// `InterceptMode` InputPlumber switches a device in `GAME_MODE` to when
-/// Guide or Quick is pressed.
+/// Guide is pressed.
 const CAPTURED_MODE: u32 = 2;
 /// How long the compositor waits after such a press before writing the
 /// mode its focus requires (ADR 0011).
@@ -333,39 +333,38 @@ fn a_guide_released_after_returning_home_reaches_the_shell() -> anyhow::Result<(
 }
 
 #[test]
-fn a_volume_key_held_across_a_focus_change_is_released() -> anyhow::Result<()> {
+fn a_mute_button_held_across_a_focus_change_is_released() -> anyhow::Result<()> {
     let rig = Rig::start()?;
     let mut shell = start_shell(&rig.compositor)?;
     show_home(&mut shell)?;
     rig.wait_mode(SHELL_MODE)?;
 
-    rig.emit("ui_volume_up", 1.0)?;
-    shell.wait_shell_event("volume up held at home", |event| {
+    rig.emit("ui_volume_mute", 1.0)?;
+    shell.wait_shell_event("mute held at home", |event| {
         *event
             == ShellEvent::SystemKey {
-                key: SystemKey::VolumeUp,
+                key: SystemKey::Mute,
                 pressed: true,
             }
     })?;
 
-    // In the game mode, InputPlumber no longer reports the key, so its
+    // In the game mode, InputPlumber no longer reports the button, so its
     // release would never come.
     let mut game = connect_game(&mut shell, "game-a")?;
     game.client.show(WindowSpec::opaque(GAME_A))?;
     foreground_game(&mut shell, "game-a")?;
     rig.wait_mode(GAME_MODE)?;
-    shell.wait_shell_event("volume up released", |event| {
+    shell.wait_shell_event("mute released", |event| {
         *event
             == ShellEvent::SystemKey {
-                key: SystemKey::VolumeUp,
+                key: SystemKey::Mute,
                 pressed: false,
             }
     })
 }
 
 #[test]
-fn quick_during_a_game_reaches_the_shell_and_gets_the_game_mode_written_back() -> anyhow::Result<()>
-{
+fn quick_during_a_game_reaches_the_shell_and_leaves_the_game_mode() -> anyhow::Result<()> {
     let rig = Rig::start()?;
     let mut shell = start_shell(&rig.compositor)?;
     show_home(&mut shell)?;
@@ -373,12 +372,10 @@ fn quick_during_a_game_reaches_the_shell_and_gets_the_game_mode_written_back() -
     game.client.show(WindowSpec::opaque(GAME_A))?;
     foreground_game(&mut shell, "game-a")?;
     rig.wait_mode(GAME_MODE)?;
-    let writes = rig.plumber.mode_writes(rig.controller).len();
 
-    let pressed_at = Instant::now();
     rig.press("ui_quick")?;
     ensure!(
-        rig.plumber.mode(rig.controller) == CAPTURED_MODE,
+        rig.plumber.mode(rig.controller) == GAME_MODE,
         "quick in pass mode left mode {}",
         rig.plumber.mode(rig.controller)
     );
@@ -386,32 +383,7 @@ fn quick_during_a_game_reaches_the_shell_and_gets_the_game_mode_written_back() -
         "quick pressed and released during the game",
         |event| *event == pressed(Action::Quick),
         |event| *event == released(Action::Quick),
-    )?;
-
-    rig.plumber.wait_writes(rig.controller, writes + 1)?;
-    ensure!(
-        pressed_at.elapsed() >= REASSERT_DELAY,
-        "the mode was written back {:?} after quick",
-        pressed_at.elapsed()
-    );
-    rig.wait_mode(GAME_MODE)?;
-
-    rig.press_unless_passed("ui_accept")?;
-    rig.press("ui_quick")?;
-    shell.wait_for("a second quick during the game", |state| {
-        state
-            .shell_events
-            .iter()
-            .filter(|event| **event == pressed(Action::Quick))
-            .count()
-            == 2
-    })?;
-    ensure!(
-        presses(&shell, Action::Accept) == 0,
-        "accept reached the shell during the game: {:?}",
-        shell.state.shell_events
-    );
-    Ok(())
+    )
 }
 
 /// The fake's controllers have no source devices, so their labels are

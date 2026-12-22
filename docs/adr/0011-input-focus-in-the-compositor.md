@@ -33,7 +33,8 @@ Only the compositor decides focus. The shell never opens an input device; engine
 - The compositor becomes a system-bus client. It sets one property and listens to one signal per device; it parses no content.
 - InputPlumber's shipped bus policy lets any local process reach it, and its property access goes through polkit; whether the session user may set `InterceptMode` by default is unverified, and the image ships a polkit rule if not. The compositor's main Wayland socket is likewise reachable by any process of the session user. Game units are therefore denied the buses and that socket by their sandbox ([engines and game units](../../protocols/engine-manifest.md#sandbox)), verified by a VM test in M1.
 - Menu navigation is digital: the compositor thresholds sticks and triggers.
-- Unverified, to settle in M1: how to route a quick-access button (Steam Deck "...") in mode `1`, where by default only Guide is intercepted (`SetInterceptActivation` may allow a second button or a chord); the latency of the intercepted path.
+- A quick-access button (Steam Deck "...") reaches the compositor in every mode through the image's InputPlumber profile (2026-12-22, [0012](0012-shell-protocol-input-and-outputs.md)); in mode `1` only a Guide press is intercepted, and only it switches the device to mode `2`.
+- Unverified, to settle in M1: the latency of the intercepted path.
 
 ## What would change it
 InputPlumber's intercept path proving unable to carry HOME reliably, or too slow for navigation. The fallback keeps the policy in the compositor and has it read controllers through its own source instead of InputPlumber's D-Bus target.
