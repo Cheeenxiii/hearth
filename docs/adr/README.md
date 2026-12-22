@@ -4,14 +4,14 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 
 | No. | Title | Status |
 |---|---|---|
-| [0001](0001-mkosi-on-pinned-arch.md) | mkosi on a pinned Arch base | accepted, amended |
+| [0001](0001-mkosi-on-pinned-arch.md) | mkosi on a pinned Arch base | accepted, amended, also by 0027 and 0028 |
 | [0002](0002-logind-session-labwc-kanshi.md) | logind session, labwc and kanshi | superseded by 0006 |
 | [0003](0003-femtovg-gpu-rendering.md) | GPU rendering with femtovg in M0 instead of Skia | superseded by 0010 |
 | [0004](0004-hardware-profiles-as-data.md) | Hardware profiles as data, selected by DMI | superseded by 0009 |
 | [0005](0005-four-level-cloud-validation.md) | Four-level cloud validation | accepted, amended |
 | [0006](0006-in-house-smithay-compositor.md) | In-house compositor on Smithay | accepted, amended by 0015 and 0016 |
 | [0007](0007-games-as-transient-systemd-units.md) | Games as transient systemd units, two-phase pause | accepted |
-| [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015 |
+| [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015 and 0028 |
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted |
 | [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted, amended by 0016 |
 | [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, extended by 0023 |
@@ -22,7 +22,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0016](0016-game-host-draws-around-the-picture.md) | The game host draws what surrounds the picture | accepted, amended by 0024 |
 | [0017](0017-shell-restart-and-output-power.md) | Retained frames across shell restarts, output power from the shell | accepted, amended by 0026 |
 | [0018](0018-game-library.md) | Game library: one database, games by id, titles from an open catalog, packages for art | accepted, amended by 0021 |
-| [0019](0019-usr-image-and-state-partition.md) | The image carries /usr; state lives on a root partition created at first boot | accepted |
+| [0019](0019-usr-image-and-state-partition.md) | The image carries /usr; state lives on a root partition created at first boot | accepted, amended by 0027 |
 | [0020](0020-offline-first-and-player-engines.md) | Offline first, online as a bonus; player engines in developer mode | accepted |
 | [0021](0021-game-visuals.md) | Game visuals: the package's cover, then an image beside the game, then the key-colour tile | accepted |
 | [0022](0022-libretro-cores.md) | One libretro core per system, built by Hearth from pinned sources | accepted |
@@ -30,3 +30,5 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0024](0024-original-screen.md) | "Original screen": the game host renders the screen each system was made for | accepted |
 | [0025](0025-navigation-graph-tooling.md) | Navigation graph tooling: Python for the generator and the static checker | accepted |
 | [0026](0026-display-switching-without-dialogs.md) | Display switching without dialogs | accepted |
+| [0027](0027-verified-system-in-two-slots.md) | The system is a verified image in one of two fixed slots | accepted |
+| [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted |

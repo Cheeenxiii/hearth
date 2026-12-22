@@ -41,7 +41,7 @@ Targets, all unverified: under 15 s from the power button to the first screen on
 
 The record is then cleared. The notice appears on whatever screen is first (home or first boot), on the primary output.
 
-**Confirming a boot** (M2). A new version boots on trial: systemd-boot counts attempts. When the shell shows the first frame of its first screen, which proves it can show one, it reports the boot as good, which ends the trial. Neither the boot scene, the recovery client nor the last-resort sentence confirms a boot. A trial boot that does not reach a first screen within 120 s restarts; after three failed attempts systemd-boot starts the previous version, which produces the second notice above. The player sees only the firmware's picture, a dark screen or the boot scene during these restarts, and nothing at all when the failure comes before the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
+**Confirming a boot** (M2). A new version boots on trial: systemd-boot counts attempts. When the shell shows the first frame of its first screen, which proves it can show one, its unit is ready, which ends the trial. Neither the boot scene, the recovery client nor the last-resort sentence confirms a boot. A trial boot that does not reach a first screen within 120 s restarts; after three failed attempts systemd-boot starts the previous version, which produces the second notice above. The player sees only the firmware's picture, a dark screen or the boot scene during these restarts, and nothing at all when the failure comes before the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 
 **Back, HOME.** No effect until the first screen; presses are not queued ([Exceptions to B](navigation.md#exceptions-to-b), [Exceptions to HOME](navigation.md#exceptions-to-home)). While a game is being played after the shell failed, HOME is what brings the failure screen up ([Unrecoverable failure](#unrecoverable-failure)).
 
@@ -219,7 +219,7 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 **Trigger.** Settings > System > "Factory reset", or the failure screen ([Unrecoverable failure](#unrecoverable-failure)).
 
-**Mechanism.** A factory reset empties `/var`: the shell requests it through a polkit-authorized system unit, then restarts; at the next boot systemd-repart re-creates the `/var` partition (`FactoryReset=yes`), and first boot runs. The system version does not change.
+**Mechanism.** A factory reset empties the state partition, `/etc` and `/var`: the shell requests it through a polkit-authorized system unit, then restarts; at the next boot systemd-repart re-creates the partition (`FactoryReset=yes`), and first boot runs. The system version does not change.
 
 **Screens.**
 
@@ -259,7 +259,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 | Done | "Installation complete" | "Power off the console, remove the USB drive, then turn the console on." | Button "Power off" (focused) | A Power off |
 | Failed | "Installation failed" | "The internal storage couldn't be written." | Buttons "Try again" (focused), "Power off"; with the battery low, "Try again" is greyed as "Install" in Choose | B Back, A Try again |
 
-**Mechanism.** Install starts `hearth-install@<disk>.service` (systemd-repart onto the chosen disk, copying the running version's partitions), authorized by polkit. The chosen language is copied to the new `/var` with first boot's step-1 record, so first boot on the internal storage starts at step 2 ([First boot](#first-boot)). Progress comes from the unit; without it the bar cannot be shown ([technical-needs.md](technical-needs.md#installation-unit)).
+**Mechanism.** Install starts `hearth-install@<disk>.service`, in which systemd-repart copies the running version onto the chosen disk, authorized by polkit ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)). The chosen language is copied to the new `/var` with first boot's step-1 record, so first boot on the internal storage starts at step 2 ([First boot](#first-boot)). Progress comes from the service; without it the bar cannot be shown ([technical-needs.md](technical-needs.md#installation-service)).
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 

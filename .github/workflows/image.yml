@@ -49,7 +49,7 @@ jobs:
           pacman-key --populate archlinux
           pacman -Syy --noconfirm archlinux-keyring
           pacman -Suu --noconfirm --needed \
-            rustup gcc arm-none-eabi-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs cpio kmod zstd \
+            rustup gcc arm-none-eabi-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd \
             qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu qemu-img edk2-ovmf
           echo "snapshot=$snapshot" >> "$GITHUB_ENV"
 
@@ -136,6 +136,11 @@ jobs:
       - name: "VM: rescue mode restarts the machine"
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo --locked xtask vm --twin tv-1080p --scenario rescue --label rescue
+
+      - name: "VM: a system partition that fails verification restarts the machine"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        # Each boot waits 90 s for the refused partition before it restarts the machine.
+        run: cargo --locked xtask vm --twin tv-1080p --scenario damaged-system --label damaged-system --timeout 360
 
       - name: "VM: InputPlumber hands a USB gamepad to the compositor"
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gamepad.outcome == 'success' }}

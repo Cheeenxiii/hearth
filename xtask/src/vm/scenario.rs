@@ -53,6 +53,10 @@ const RESCUE_UNIT: &str = "rescue.service";
 /// System unit that fails boot in the boot failure scenarios.
 pub const FAILURE_UNIT: &str = "hearth-vm-failure.service";
 
+/// Start and end of the kernel's message about a block whose hash dm-verity finds wrong.
+const VERITY_PREFIX: &str = "device-mapper: verity: ";
+const VERITY_CORRUPTED: &str = " is corrupted";
+
 /// Boots ending in emergency or rescue mode that a scenario needs to prove that the
 /// machine restarts.
 const RESTARTED_BOOTS: usize = 2;
@@ -112,6 +116,10 @@ pub enum Scenario {
     SystemFailure,
     /// Every boot is asked for rescue mode, which restarts the machine, without a session.
     Rescue,
+    /// One sector of the system partition differs from the built image, where only
+    /// dm-verity can tell; every boot enters emergency mode and restarts the machine,
+    /// without a session.
+    DamagedSystem,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
@@ -144,6 +152,7 @@ impl Scenario {
             Self::InitrdFailure => "initrd-failure",
             Self::SystemFailure => "system-failure",
             Self::Rescue => "rescue",
+            Self::DamagedSystem => "damaged-system",
             Self::Controller => "controller",
             Self::Services => "services",
             Self::Games => "games",
@@ -163,7 +172,7 @@ impl Scenario {
     pub fn ends_before_session(self) -> bool {
         matches!(
             self,
-            Self::InitrdFailure | Self::SystemFailure | Self::Rescue
+            Self::InitrdFailure | Self::SystemFailure | Self::Rescue | Self::DamagedSystem
         )
     }
 }
@@ -362,6 +371,8 @@ pub struct Boot {
     pub id: String,
     /// The boot failure scenarios' unit failed.
     pub injected_failure: bool,
+    /// dm-verity refused to read a block of the system partition.
+    pub damage_detected: bool,
     pub emergency_mode: bool,
     pub rescue_mode: bool,
 }
@@ -457,6 +468,7 @@ impl Observations {
                     self.boots.push(Boot {
                         id: boot_id.to_owned(),
                         injected_failure: false,
+                        damage_detected: false,
                         emergency_mode: false,
                         rescue_mode: false,
                     });
@@ -466,6 +478,7 @@ impl Observations {
             let boot = &mut self.boots[index];
             match event {
                 SystemEvent::InjectedFailure => boot.injected_failure = true,
+                SystemEvent::DamageDetected => boot.damage_detected = true,
                 SystemEvent::EmergencyMode => boot.emergency_mode = true,
                 SystemEvent::RescueMode => boot.rescue_mode = true,
             }
@@ -560,7 +573,8 @@ pub enum Verdict {
 ///   once: it was not ready yet when the compositor died.
 /// - Initrd and system failure pass once two boots each logged the failure of the
 ///   injected unit and entered emergency mode; rescue passes once two boots entered
-///   rescue mode. All three fail if a compositor process starts.
+///   rescue mode; damaged system passes once two boots each logged a block that dm-verity
+///   refused and entered emergency mode. All four fail if a compositor process starts.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
 ///   the compositor saw a controller connected; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
@@ -658,7 +672,10 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 other => other,
             }
         }
-        Scenario::InitrdFailure | Scenario::SystemFailure | Scenario::Rescue => {
+        Scenario::InitrdFailure
+        | Scenario::SystemFailure
+        | Scenario::Rescue
+        | Scenario::DamagedSystem => {
             if let Some(run) = observations.runs.first() {
                 return Verdict::Failed(format!(
                     "compositor process {} started: boot reached the session",
@@ -670,6 +687,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 .iter()
                 .filter(|boot| match scenario {
                     Scenario::Rescue => boot.rescue_mode,
+                    Scenario::DamagedSystem => boot.damage_detected && boot.emergency_mode,
                     _ => boot.injected_failure && boot.emergency_mode,
                 })
                 .count();
@@ -873,13 +891,20 @@ fn compositor_core_dump(entry: &Entry) -> Option<CoreDump> {
 #[derive(Debug, PartialEq, Eq)]
 enum SystemEvent {
     InjectedFailure,
+    DamageDetected,
     EmergencyMode,
     RescueMode,
 }
 
-/// The boot id and event of an entry in which the system manager reports that the
-/// injected unit failed, or that emergency or rescue mode started.
+/// The boot id and event of an entry in which the kernel reports a block that dm-verity
+/// refused, or the system manager reports that the injected unit failed, or that emergency
+/// or rescue mode started.
 fn system_event(entry: &Entry) -> Option<(&str, SystemEvent)> {
+    if entry.text("_TRANSPORT") == Some("kernel") {
+        let message = entry.text("MESSAGE")?;
+        return (message.starts_with(VERITY_PREFIX) && message.ends_with(VERITY_CORRUPTED))
+            .then_some((entry.text("_BOOT_ID")?, SystemEvent::DamageDetected));
+    }
     if entry.text("_PID")? != "1" {
         return None;
     }
@@ -1752,6 +1777,50 @@ mod tests {
             rescue_scenario(&[rescue("a"), rescue("b")]),
             Verdict::Passed
         );
+    }
+
+    #[test]
+    fn damaged_system_passes_once_two_boots_refused_it() {
+        let kernel = |boot_id: &str, message: &str| {
+            entry(&[
+                ("_TRANSPORT", "kernel"),
+                ("_BOOT_ID", boot_id),
+                ("MESSAGE", message),
+            ])
+        };
+        let refused = |boot_id: &str| {
+            kernel(
+                boot_id,
+                "device-mapper: verity: 254:3: data block 0 is corrupted",
+            )
+        };
+        let damaged = |entries: &[Entry]| {
+            evaluate(
+                Scenario::DamagedSystem,
+                machine(&outputs()),
+                &observe(entries),
+            )
+        };
+        assert_eq!(damaged(&[refused("a"), emergency("a")]), Verdict::Pending);
+        assert_eq!(
+            damaged(&[refused("a"), emergency("a"), refused("b"), emergency("b")]),
+            Verdict::Passed
+        );
+        let other = "device-mapper: verity: sha256 using shash \"sha256-ni\"";
+        assert_eq!(
+            damaged(&[
+                kernel("a", other),
+                emergency("a"),
+                kernel("b", other),
+                emergency("b")
+            ]),
+            Verdict::Pending,
+            "emergency mode for another reason"
+        );
+        assert!(matches!(
+            damaged(&[refused("a"), frame_1(P1)]),
+            Verdict::Failed(reason) if reason.contains("reached the session")
+        ));
     }
 
     #[test]

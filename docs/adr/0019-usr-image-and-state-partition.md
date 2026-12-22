@@ -1,6 +1,6 @@
 # 0019: The image carries /usr; state lives on a root partition created at first boot
 
-Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md)
+Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md), amended by [0027](0027-verified-system-in-two-slots.md)
 
 ## Context
 The amendment to 0001 kept a read-only root file system, a separate `/var` partition created by systemd-repart, and an `/etc` with no state. These three cannot hold together:

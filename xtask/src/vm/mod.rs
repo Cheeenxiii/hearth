@@ -53,8 +53,12 @@ const SERIAL_LOG: &str = "serial.log";
 /// before the journal reaches the host.
 const CONSOLE_TAIL_LINES: usize = 40;
 
-/// Virtual size of the disk overlay; systemd-repart creates the root partition in it on first boot.
-const DISK_SIZE: &str = "8G";
+/// Virtual size of the disk overlay, in which systemd-repart lays out the console's disk at
+/// first boot (ADR 0027): some 17 GiB of system, then the root partition.
+const DISK_SIZE: &str = "24G";
+
+/// GPT type of the x86-64 system partition (`usr-x86-64`).
+const SYSTEM_PARTITION_TYPE: &str = "8484680C-9521-48C6-9C11-B0720656F69E";
 
 /// Size in KiB of the services scenario's USB drive, a FAT file system.
 const USB_DRIVE_KIB: &str = "65536";
@@ -339,6 +343,9 @@ pub fn run(args: &Args) -> Result<()> {
             .arg(results.disk())
             .arg(DISK_SIZE),
     )?;
+    if args.scenario == Scenario::DamagedSystem {
+        damage_system(&image, &results.disk())?;
+    }
     let usb_drive = (args.scenario == Scenario::Services).then(|| results.usb_drive());
     if let Some(drive) = &usb_drive {
         run_command(
@@ -727,6 +734,41 @@ fn print_excerpt(excerpt: &Excerpt) {
     }
 }
 
+/// Overwrites, in the overlay `disk` of `image`, the first sector of the system partition.
+/// erofs ignores what that sector holds and leaves it out of its own checksum, so without
+/// dm-verity the system would start as usual.
+fn damage_system(image: &Path, disk: &Path) -> Result<()> {
+    let output = Command::new("sfdisk")
+        .arg("--json")
+        .arg(image)
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|err| spawn_error("sfdisk", err))?;
+    if !output.status.success() {
+        bail!("`sfdisk` failed with {}", output.status);
+    }
+    let offset = system_partition_offset(&output.stdout)
+        .with_context(|| format!("no system partition in {}", image.display()))?;
+    run_command(
+        Command::new("qemu-io")
+            .args(["-f", "qcow2", "-c"])
+            .arg(format!("write -P 0x5a {offset} 512"))
+            .arg(disk)
+            .stdout(Stdio::null()),
+    )
+}
+
+/// Offset in bytes of the system partition in the partition table `sfdisk --json` printed.
+fn system_partition_offset(table: &[u8]) -> Option<u64> {
+    let table: serde_json::Value = serde_json::from_slice(table).ok()?;
+    let table = &table["partitiontable"];
+    let partition = table["partitions"]
+        .as_array()?
+        .iter()
+        .find(|partition| partition["type"] == SYSTEM_PARTITION_TYPE)?;
+    Some(partition["start"].as_u64()? * table["sectorsize"].as_u64()?)
+}
+
 /// Prints the last lines of the guest's serial console to stderr.
 fn print_console_tail(path: &Path) {
     let console = match fs::read(path) {
@@ -751,6 +793,16 @@ fn print_console_tail(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_system_partition() {
+        let table = br#"{"partitiontable": {"label": "gpt", "sectorsize": 512, "partitions": [
+            {"start": 2048, "type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"},
+            {"start": 2361344, "type": "8484680C-9521-48C6-9C11-B0720656F69E"}
+        ]}}"#;
+        assert_eq!(system_partition_offset(table), Some(2_361_344 * 512));
+        assert_eq!(system_partition_offset(b"{}"), None);
+    }
 
     #[test]
     fn reads_png_dimensions() {
