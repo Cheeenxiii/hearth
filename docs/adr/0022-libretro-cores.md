@@ -25,13 +25,13 @@ One core per system. An engine manifest names the core of each system it runs; t
 | `snes` | Mesen-S | libretro/Mesen-S | GPL-3.0-or-later | none: coprocessor games run on its high-level emulation of the chips (per game, unverified) |
 | `gba` | mGBA | libretro/mgba | MPL-2.0 | none: mGBA's own BIOS replacement |
 | `md` | BlastEm | libretro/blastem | GPL-3.0-only | none |
+| `nds` | melonDS DS | JesseTG/melonds-ds | GPL-3.0-or-later | none: free BIOS replacements and a generated firmware; DSi mode excluded, and its keys left out of the build; a dump whose secure area is still encrypted is refused, as its key is in the console's BIOS |
 
 Later systems, each added with its system id, library rows and tests:
 
 | System | Core | Licence | Firmware |
 |---|---|---|---|
 | Game Boy, Game Boy Color | SameBoy | MIT | none: its own boot ROMs, free software |
-| Nintendo DS | melonDS DS | GPL-3.0-or-later | none: free BIOS replacements and a generated firmware; DSi mode excluded |
 | PlayStation | SwanStation | GPL-3.0-only | the player's BIOS; the PCSX-Redux OpenBIOS (MIT) once it passes the system's tests |
 | PlayStation 2 | LRPS2 | GPL-3.0-only | the player's BIOS, always |
 | PSP | PPSSPP | GPL-2.0-or-later | none |
@@ -56,7 +56,7 @@ Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.to
 - its build commands, and the options that leave out anything the licence rule refuses;
 - the path of the built library, the licence files installed beside it, and the files compiled in whose licence could not be checked (`unverified`).
 
-A core is changed only where it cannot do what this record asks of it. The changes are patches in `cores/<core>/patches/`, under the core's licence, applied in name order to the pinned source; one that no longer matches fails the build. Each states what it fixes, and is dropped once the pinned commit includes the fix. Mesen and Mesen-S have one each, for the saves of cartridges that keep them elsewhere than in plain battery RAM, each kind with a level 2 test.
+A core is changed only where it cannot do what this record asks of it. The changes are patches in `cores/<core>/patches/`, under the core's licence, applied in name order to the pinned source; one that no longer matches fails the build. Each states what it fixes, and is dropped once the pinned commit includes the fix. Mesen and Mesen-S have one each, for the saves of cartridges that keep them elsewhere than in plain battery RAM, each kind with a level 2 test. melonDS DS has two. One has its build patch melonDS, which it fetches itself, to leave out the constants of the DSi's keys, guarded by a macro nobody defines so that the patch does not repeat them, and an SD card driver for homebrew that comes as a binary without its source. The other removes the screen the core drew, with its name and advice about its settings, when a game cannot start: loading fails instead, and the shell explains it.
 
 `cargo xtask cores` reads the recipes. `check` verifies every SPDX expression against the licence rule and runs in CI on every change; `build` fetches each source at its commit, applies the patches and builds it. The image's build script and the CI job that tests the cores run the same `build`, so level 2 tests the same sources, commits and options as the image. The image builds on Arch and CI on Ubuntu, so their toolchains differ and the libraries are not byte-identical. The image installs each core at `/usr/lib/libretro/<core>_libretro.so`, its licence files under `/usr/share/licenses/<core>/`, listed in the open-source licences of About, and its engine manifest at `/usr/share/hearth/engines/<core>.toml`. A core changes only by editing its recipe or its patches, and the tests of that core run on the change.
 
