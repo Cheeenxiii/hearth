@@ -140,6 +140,13 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 if let Err(error) = audio {
                     error!(%error, "cannot follow the volume");
                 }
+                let library_left = Arc::clone(&store);
+                blocking::unblock(move || {
+                    if let Err(error) = library_left.clear_leftovers() {
+                        error!(%error, "cannot delete what a crash left in the library");
+                    }
+                })
+                .detach();
                 let importer = Importer::new(
                     Arc::clone(&store),
                     imported_systems,

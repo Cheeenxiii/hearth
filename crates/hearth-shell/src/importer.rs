@@ -74,9 +74,11 @@ pub enum Report {
     Copying {
         index: usize,
     },
-    /// `copied` of the import's `total` bytes are copied.
+    /// `copied` of the import's `total` bytes are copied, `kept` of which by
+    /// an earlier import that was cut short.
     Progress {
         copied: u64,
+        kept: u64,
         total: u64,
     },
     /// A game is in the library.
@@ -264,11 +266,19 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
             let finished = library.import(&candidates, &interrupt, |event| {
                 let event = match event {
                     ImportEvent::Copying { index, .. } => Report::Copying { index },
-                    ImportEvent::Progress { copied, total } => {
+                    ImportEvent::Progress {
+                        copied,
+                        kept,
+                        total,
+                    } => {
                         if copied < total && !throttle.ready() {
                             return;
                         }
-                        Report::Progress { copied, total }
+                        Report::Progress {
+                            copied,
+                            kept,
+                            total,
+                        }
                     }
                     ImportEvent::Imported(game) => Report::Imported(game.clone()),
                 };

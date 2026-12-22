@@ -163,7 +163,8 @@ pub(crate) struct UnitPlan<'a> {
     pub game: GameId,
     pub profile: ProfileId,
     pub engine: &'a str,
-    pub content: &'a str,
+    /// The game's file, or the directory of its files.
+    pub files: &'a str,
     pub save_dir: &'a str,
     pub paths: &'a RuntimePaths,
 }
@@ -239,7 +240,7 @@ impl UnitPlan<'_> {
                         .collect::<Vec<_>>(),
                 ),
             ),
-            ("BindReadOnlyPaths", Variant::from(vec![bind(self.content)])),
+            ("BindReadOnlyPaths", Variant::from(vec![bind(self.files)])),
             (
                 "BindPaths",
                 Variant::from(vec![
@@ -429,7 +430,7 @@ mod tests {
                 game: GAME.parse()?,
                 profile: PROFILE.parse()?,
                 engine: "hearth-emu",
-                content: &self.content,
+                files: &self.content,
                 save_dir: &self.save_dir,
                 paths: &self.paths,
             };

@@ -8,12 +8,11 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::fs::File;
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use crate::files::At;
 use crate::format;
-use crate::package::{self, Archive, PackageError};
+use crate::package::{Archive, PackageError};
 
 /// Largest cover image accepted, in bytes.
 pub(crate) const COVER_LIMIT: u64 = 8 * 1024 * 1024;
@@ -131,18 +130,10 @@ fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
 /// Where a candidate's cover is, and its format.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Cover {
-    pub at: CoverAt,
+    pub at: At,
     pub art: ArtFormat,
     /// Named by the candidate's package, so a cover that fails damages the package.
     pub declared: bool,
-}
-
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum CoverAt {
-    /// A file on the drive.
-    File(PathBuf),
-    /// An entry of the archive at the candidate's path.
-    Entry(usize),
 }
 
 impl Cover {
@@ -155,31 +146,12 @@ impl Cover {
         source: &Path,
         archive: Option<&mut Archive>,
     ) -> Result<Vec<u8>, PackageError> {
-        let bytes = match &self.at {
-            CoverAt::File(path) => read_limited(File::open(path).map_err(package::from_io)?)?,
-            CoverAt::Entry(index) => {
-                let mut opened = None;
-                let archive = match archive {
-                    Some(archive) => archive,
-                    None => opened.insert(package::open(source)?),
-                };
-                read_limited(archive.by_index(*index).map_err(package::from_zip)?)?
-            }
-        };
+        let bytes = self.at.read(source, archive, COVER_LIMIT + 1)?;
         if bytes.len() as u64 > COVER_LIMIT || !self.art.accepts(&bytes) {
             return Err(PackageError::Damaged);
         }
         Ok(bytes)
     }
-}
-
-fn read_limited(reader: impl Read) -> Result<Vec<u8>, PackageError> {
-    let mut bytes = Vec::new();
-    reader
-        .take(COVER_LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(package::from_io)?;
-    Ok(bytes)
 }
 
 /// The images of one folder, by lowercase name without extension, so that a game file

@@ -1,0 +1,57 @@
+# 0031: Games of several files: a directory per game, one id over its data, copies that resume
+
+Status: accepted (2026-12-22)
+
+## Context
+[ADR 0018](0018-game-library.md) stores a game as one file named by its SHA-256. PC games (M4) are directories of up to hundreds of gigabytes and tens of thousands of files, some of them laid down by an installer. PlayStation games (M6) are a `.cue` naming its tracks, sometimes over several discs. The id names the saves of every player ([ADR 0029](0029-player-profiles.md)) and the layout is on every console from the first release, so both are settled before it.
+
+Measured in a cloud container on ext4, with files of 16 KiB: 5,000 files took 1.2 s to write with a sync each and 0.18 s with one sync of the file system; deleting 50,000 took 5 s. The Wine prototype measured SHA-256 at 0.76 GB/s on one core, about a minute for 50 GB: affordable during a copy, not as a second pass over a drive.
+
+## Decision
+### Identity
+- **Data files make the id.** A file is either *data* or a *side file*, which describes the data or its layout (`.cue`, `.m3u`, `.sbi`). The id of a game with one data file is the SHA-256 of that file, so every id given so far stands, and a game keeps its id with or without a `.cue`. The id of a game with several is the SHA-256 of `hearth game 1\n` followed by the SHA-256 digests of its data files, as 32 bytes each, in ascending order, repeated digests included.
+- **Names are not in it.** Renaming a track or a folder on a computer keeps the saves.
+- **What the player brings, not what results.** A game laid down by an installer takes its id from the installer's files, all of them data: two runs of one installer may write different dates or paths.
+- **An id is given once.** A game that changes on the console, by an update or an added disc, keeps the id it was installed under. A set of discs that holds every data file of a game already known, as when disc 1 was imported alone first, is that game completed: it replaces the content and keeps the id. This applies to sets of discs only; a PC game that contains another is another game.
+
+### Storage
+- A game of one file stays `games/<game id>/game.<extension>`. Any other is `games/<game id>/content/<relative path>`, beside its `cover.<png|jpg>`. The database adds the column `entry`, the path below `content/` of the file the engine opens; it is empty for a game of one file.
+- `content/` is never written after the installation. The game's unit binds the whole of it read-only, and `{content}` is the absolute path of the entry. A game that writes beside its program gets an overlay whose upper layer is in the player's `{save_dir}`, set up by its engine (the prototype of PC games ran one without privileges inside a game's unit).
+- `content/` and `setup/` belong to the user the session runs as, like everything the library writes: an overlay over a directory of another user cannot be written to.
+- What an installer leaves outside the game's directory (registry, shared libraries) belongs to the game, not to a player: `games/<game id>/setup/`, written during the installation only and deleted with the game. Its content, and the arguments and working directory of a launch, are for the record of the PC engine.
+- Paths keep the case and spelling the game expects: those of its folder, or those its `.cue` or `.m3u` writes, whatever the case on the drive. A path that is absolute, leaves the folder, uses `\` or is not UTF-8, and two paths that differ only by case, make the game "Not a recognised game". A symbolic link or a special file is not a file of the game: the game lacks it. Of a folder copied whole, only what computers add is left out: `._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini`.
+
+### Finding the files
+A reader per format turns an entry file into the list of files the game needs, each with its path on the console and whether it is data, and the names it could not find. It sees a folder through one interface, whether on the drive or inside a ZIP archive, so an archive and a package hold games of several files with no change to package format 1: `game` names the entry. A game with a missing file is "Damaged file". A sheet names at most 99 files, the tracks of a disc. The scan reads the side files only and still hashes nothing; a candidate's size is that of all its files.
+
+### Copying and resuming
+- One game is staged at a time in `incoming/`, hashed while copied, then moved into `games/` in one rename, as for one file. A directory under `games/` is still always a whole game.
+- **Checkpoints.** Once 64 MiB are copied since the last one, at the end of a file, and when the copy ends, the file system is synced once (`syncfs`), then the files finished since are recorded in the database with their digests, under a key made of the paths, sizes and modification times of all the game's files. A sync per file would dominate the copy of a game of many small files.
+- **What resumes.** A copy cut short by a drive removed or that fails to read, a crash or a power cut is kept. When the player imports the same files again, those recorded are kept and the others copied. A file cut in the middle starts over. The bar starts from what is already there, which the time left does not count. Nothing asks the player to resume, and nothing resumes without them.
+- **What does not.** Stopping the import, a full storage and a file whose size changed discard the copy. One copy is kept at most: starting another game of several files discards it. An installer that is cut short starts over.
+- **It costs the player nothing.** The space of a kept copy counts as free, and an import that needs it deletes it first.
+
+### Deleting
+Removing a game moves its directory out of `games/` in one rename, as for one file, so it is never half there. Deleting the directory takes seconds for a game of many files, so `Library::open` no longer deletes what a crash left in `incoming/`: the shell clears it on a worker thread once Home is up, and a console with a half-deleted game starts as fast as any other. An import started meanwhile waits for it.
+
+### Space shown
+The size of a game is the sum of its files, everywhere: import list, details, storage. A cover is not counted, nor is a save, which the storage page lists apart. The check before a copy rounds each file up to the file system's block and keeps the 512 MB reserve, so a game of many small files is not accepted and then cut short.
+
+## Alternatives rejected
+- **The digest of a list of paths, sizes and digests**: a renamed folder loses its saves, and nothing the player sees explains it.
+- **The digest of the program alone** for PC games: games made with the same engine often ship the same program.
+- **An id drawn at random at import**: a game removed and imported again, or imported on a second console, would not find its save.
+- **One archive or disk image per game** (squashfs, EROFS): one file to hash and move, but it doubles the writes, mounting needs privileges or FUSE for each game, and an installer has to run before it anyway.
+- **One-file games in `content/` too**: one layout instead of two, but a directory and a column for each game that has no use for them, and games already imported to move.
+- **Resuming inside a file**: needs the state of the hash saved or the start read again, to win minutes on the largest files only.
+- **Resuming by itself when the drive returns**: a copy of an hour the player did not ask for again.
+
+## Consequences
+- The first reader is that of a `.cue` sheet, one disc. Sets of discs, `.sbi` files, PC game folders and installers bring their own with the engine that plays them; until a PlayStation engine is in the image, no player sees a game of several files.
+- `hearth-games` binds a directory or a file, and the [engine manifest](../../protocols/engine-manifest.md#game-ids) states the new id rule.
+- The same disc as a `.chd` and as a `.cue` has two ids, so two saves.
+- A portable PC game that wrote settings or logs in its own folder on a computer has another id than a clean copy.
+- A version rolled back to sees a game of several files as removed and leaves its directory; the next version finds it again.
+
+## What would change it
+Updates of installed games, which need a rule to replace part of `content/`; games on a second drive (M8), whose directories move whole; single files so large that starting one over is felt.

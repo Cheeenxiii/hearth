@@ -2,16 +2,27 @@
 
 use hearth_games::SystemId;
 
-/// File extensions of raw game files, lowercase, by system. An extension belongs to one
-/// system only; extensions several systems use (`bin`) are not recognised.
-const EXTENSIONS: &[(&str, SystemId)] = &[
-    ("gba", SystemId::Gba),
-    ("nes", SystemId::Nes),
-    ("sfc", SystemId::Snes),
-    ("smc", SystemId::Snes),
-    ("md", SystemId::Md),
-    ("gen", SystemId::Md),
+/// File extensions of raw game files, lowercase, by system, and how such a game is laid
+/// out. An extension belongs to one system only; extensions several systems use (`bin`) are
+/// not recognised.
+const EXTENSIONS: &[(&str, SystemId, Layout)] = &[
+    ("gba", SystemId::Gba, Layout::OneFile),
+    ("nes", SystemId::Nes, Layout::OneFile),
+    ("sfc", SystemId::Snes, Layout::OneFile),
+    ("smc", SystemId::Snes, Layout::OneFile),
+    ("md", SystemId::Md, Layout::OneFile),
+    ("gen", SystemId::Md, Layout::OneFile),
+    ("cue", SystemId::Ps1, Layout::Cue),
 ];
+
+/// How the files of a game are found from the one recognised.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Layout {
+    /// It is the whole game.
+    OneFile,
+    /// It is a sheet that names the tracks of a disc.
+    Cue,
+}
 
 /// Extension of Hearth game packages.
 pub const PACKAGE_EXTENSION: &str = "hearth";
@@ -24,6 +35,7 @@ pub(crate) const ZIP_EXTENSION: &str = "zip";
 pub(crate) struct GameFormat {
     pub system: SystemId,
     pub extension: &'static str,
+    pub layout: Layout,
 }
 
 /// The format of a game file from its name (a file name, or a ZIP entry name with `/` or
@@ -32,8 +44,12 @@ pub(crate) fn game_format(name: &str) -> Option<GameFormat> {
     let extension = extension_of(name)?;
     EXTENSIONS
         .iter()
-        .find(|(known, _)| *known == extension)
-        .map(|&(extension, system)| GameFormat { system, extension })
+        .find(|(known, ..)| *known == extension)
+        .map(|&(extension, system, layout)| GameFormat {
+            system,
+            extension,
+            layout,
+        })
 }
 
 /// Whether a folder or file name on a drive, or a component of a ZIP entry name, is
@@ -73,8 +89,8 @@ pub(crate) fn extension_of(name: &str) -> Option<String> {
 pub fn extensions(systems: &[SystemId]) -> Vec<&'static str> {
     EXTENSIONS
         .iter()
-        .filter(|(_, system)| systems.contains(system))
-        .map(|&(extension, _)| extension)
+        .filter(|(_, system, _)| systems.contains(system))
+        .map(|&(extension, ..)| extension)
         .collect()
 }
 
@@ -84,12 +100,12 @@ mod tests {
 
     #[test]
     fn every_extension_is_lowercase_and_unique() {
-        for (index, (extension, _)) in EXTENSIONS.iter().enumerate() {
+        for (index, (extension, ..)) in EXTENSIONS.iter().enumerate() {
             assert_eq!(*extension, extension.to_ascii_lowercase());
             assert!(
                 EXTENSIONS[index + 1..]
                     .iter()
-                    .all(|(other, _)| other != extension),
+                    .all(|(other, ..)| other != extension),
                 "{extension}"
             );
             assert_ne!(*extension, PACKAGE_EXTENSION);
@@ -141,6 +157,6 @@ mod tests {
             extensions(&[SystemId::Md, SystemId::Snes]),
             ["sfc", "smc", "md", "gen"]
         );
-        assert!(extensions(&[SystemId::Ps1]).is_empty());
+        assert_eq!(extensions(&[SystemId::Ps1]), ["cue"]);
     }
 }

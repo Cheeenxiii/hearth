@@ -62,6 +62,9 @@ pub struct Options {
     content: PathBuf,
 }
 
+/// A file of the probe's game, beside the one the engine is given.
+pub const TRACK: &str = "tracks/01.bin";
+
 pub fn run(options: Options) -> anyhow::Result<()> {
     write_report(&options)?;
     if let Some(status) = options.exit {
@@ -168,6 +171,18 @@ fn write_report(options: &Options) -> anyhow::Result<()> {
     check(
         "content-readable".to_owned(),
         reachable(fs::read(&options.content).map(drop)),
+    );
+    let content_dir = options.content.parent().unwrap_or(Path::new("/"));
+    check(
+        "content-files-readable".to_owned(),
+        reachable(fs::read(content_dir.join(TRACK)).map(drop)),
+    );
+    check(
+        "content-read-only".to_owned(),
+        match File::create(content_dir.join("written")) {
+            Ok(_) => Err("written".to_owned()),
+            Err(_) => Ok(()),
+        },
     );
     check(
         "display-reachable".to_owned(),
