@@ -9,7 +9,6 @@
 
 mod cache;
 mod handheld;
-mod pass;
 mod settle;
 mod television;
 mod timing;
@@ -20,10 +19,9 @@ use anyhow::Context as _;
 
 pub use self::cache::Cache;
 use self::handheld::Lcd;
-pub use self::pass::Image;
-use self::pass::{Filter, Format, Pass, Target, Wrap};
 pub use self::settle::{Probe, Settled, settle};
 use self::television::Television;
+use super::pass::{Filter, Format, Image, Pass, Target, Wrap};
 use super::renderer::texel_function;
 use super::rendering::{self, Handheld, Level, Rendering};
 use crate::libretro::PixelFormat;
@@ -106,6 +104,22 @@ impl Original {
         // SAFETY: the context is current on this thread.
         let lcd = unsafe { Lcd::new(gl, handheld)? };
         Original::new(gl, format, Chain::Lcd(Box::new(lcd)))
+    }
+
+    /// The game drew a frame, or kept the one it had for another.
+    pub fn frame_passed(&mut self) {
+        match &mut self.chain {
+            Chain::Lcd(lcd) => lcd.frame_passed(),
+            Chain::Television(_) => {}
+        }
+    }
+
+    /// The game is paused on its latest frame.
+    pub fn frame_stays(&mut self) {
+        match &mut self.chain {
+            Chain::Lcd(lcd) => lcd.frame_stays(),
+            Chain::Television(_) => {}
+        }
     }
 
     /// Draws the picture of `frame`, the core's texture, as the screen

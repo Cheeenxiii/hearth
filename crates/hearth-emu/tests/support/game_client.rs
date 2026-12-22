@@ -91,7 +91,7 @@ impl GameClient {
         zbus::block_on(self.proxy.save_error()).context("cannot read SaveError")
     }
 
-    /// Reads the `Picture` property: `"sharp"` or `"soft"`.
+    /// Reads the `Picture` property: `"sharp"`, `"soft"` or `"original"`.
     pub fn picture(&self) -> anyhow::Result<String> {
         zbus::block_on(self.proxy.picture()).context("cannot read Picture")
     }

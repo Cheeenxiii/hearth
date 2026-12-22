@@ -490,8 +490,11 @@ impl App {
 
     /// Runs the frames due.
     fn emulate(&mut self) {
+        self.pacing
+            .set_refresh_rate(self.wayland.events.refresh_rate());
         for _ in 0..self.pacing.frames_due(Instant::now()) {
             self.core.run(&mut self.host);
+            self.host.window.frame_passed();
             self.saves.frame(media(&self.core));
             if let Some(timing) = self.host.timing.take() {
                 self.pacing.set_fps(timing.fps);
@@ -536,6 +539,9 @@ impl App {
     /// none is pending. A callback that is pending fires after the compositor
     /// shows this commit or a later one, so it is not lost.
     fn present_again(&mut self) {
+        if self.state == State::Paused {
+            self.host.window.frame_stays();
+        }
         let paced = self.state == State::Running && !self.callback_pending;
         self.present(paced);
     }
