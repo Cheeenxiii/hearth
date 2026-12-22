@@ -56,12 +56,19 @@ const LOCALE: &str = "en_GB.UTF-8";
 /// The libraries captured, by their number of games: empty slots only, a
 /// few games then empty slots, and the Library tile.
 const LIBRARIES: [usize; 3] = [0, 3, fixture::TITLES.len()];
+/// The library and the size at which the shell is left alone until its
+/// display turns off: it takes a minute.
+const LEFT_ALONE: (usize, (u32, u32)) = (0, (1280, 800));
+/// The level of the dimmed picture, `idleDimLevel`.
+const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
 /// What a line of the shell's log holds when the QML engine warns.
 const QML_WARNINGS: [&str; 4] = ["qrc:/", "TypeError", "ReferenceError", "Binding loop"];
 
-const TIMEOUT: Duration = Duration::from_secs(30);
+/// Longer than the shell waits before it dims the picture, then turns the
+/// display off, with "Screen off after" at one minute.
+const TIMEOUT: Duration = Duration::from_secs(45);
 const POLL: Duration = Duration::from_millis(200);
 /// Identical captures in a row that make a still frame.
 const STILL: usize = 3;
@@ -85,6 +92,18 @@ pub struct Args {
     /// sandbox replaces.
     #[arg(long)]
     games_dir: PathBuf,
+    /// Output size to capture, one of those the design targets; repeat for more
+    /// [default: all of them].
+    #[arg(long = "size", value_name = "WIDTHxHEIGHT", value_parser = parse_size)]
+    sizes: Vec<(u32, u32)>,
+}
+
+fn parse_size(text: &str) -> Result<(u32, u32), String> {
+    let known = SIZES.map(|(width, height)| format!("{width}x{height}"));
+    match known.iter().position(|name| name == text) {
+        Some(index) => Ok(SIZES[index]),
+        None => Err(format!("the sizes are {}", known.join(", "))),
+    }
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -115,6 +134,11 @@ pub fn run(args: &Args) -> Result<()> {
     plumber.add_device()?;
     plumber.add_device()?;
 
+    let sizes = if args.sizes.is_empty() {
+        &SIZES[..]
+    } else {
+        &args.sizes
+    };
     let mut failures = Vec::new();
     for games in LIBRARIES {
         let library = format!("{games}-games");
@@ -122,7 +146,7 @@ pub fn run(args: &Args) -> Result<()> {
         let catalog = games_dir.path().join(&library).join("catalog");
         fixture::create(&data, &catalog, games)?;
         fs::create_dir_all(out.join(&library))?;
-        for (width, height) in SIZES {
+        for &(width, height) in sizes {
             let size = format!("{width}x{height}");
             let runtime = work.path().join(format!("run-{library}-{size}"));
             fs::create_dir(&runtime)?;
@@ -138,6 +162,7 @@ pub fn run(args: &Args) -> Result<()> {
                 out: &out.join(&library),
                 name: &size,
                 bus: &bus,
+                left_alone: (games, (width, height)) == LEFT_ALONE,
             };
             let mut found = session
                 .capture_all(&plumber, &data, &catalog, engine.manifests(), games)
@@ -164,13 +189,16 @@ struct Session<'a> {
     out: &'a Path,
     name: &'a str,
     bus: &'a SystemBus,
+    /// Whether to leave the shell alone until its display turns off.
+    left_alone: bool,
 }
 
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
-    /// system row and Settings, the recent row scrolled to its end, then, past the row's slots, the library
-    /// and the HOME menu over it, and from `PLAYED_LIBRARY` the level
+    /// system row and Settings, its picture dimmed and off when `left_alone`,
+    /// the recent row scrolled to its end, then, past the row's slots, the
+    /// library and the HOME menu over it, and from `PLAYED_LIBRARY` the level
     /// indicator, then a game played, moved to the display and back, and
     /// closed, with its options before it is played and while it is paused;
     /// returns what the checks found.
@@ -395,6 +423,47 @@ impl Session<'_> {
             "the rows of Display",
         )?;
         failures.extend(layout.check_display_rows(&rows, Some(0)));
+        if self.left_alone {
+            press(plumber, "ui_down")?;
+            for _ in ["2 min", "1 min"] {
+                press(plumber, "ui_left")?;
+            }
+            let lit = capture(
+                "idle-lit",
+                STILL,
+                &|frame| layout.check_display_rows(frame, Some(1)).is_empty(),
+                "the Screen off after row",
+            )?;
+            capture(
+                "idle-dimmed",
+                STILL,
+                &|frame| frame.is_at_level(&lit, IDLE_DIM_LEVEL),
+                "the dimmed picture",
+            )?;
+            capture(
+                "idle-off",
+                STILL,
+                &|frame| frame.is_at_level(&lit, 0.0),
+                "the picture to go black",
+            )?;
+            wait_until(
+                || Ok(read_log(&self.log_path("compositor"))?.contains("output off")),
+                "the display to turn off",
+            )?;
+            // It only wakes the display: the value stays, which the next two
+            // presses bring to 5 min.
+            press(plumber, "ui_right")?;
+            capture(
+                "idle-woken",
+                STILL,
+                &|frame| frame.is_at_level(&lit, 1.0),
+                "the picture as it was",
+            )?;
+            for _ in ["2 min", "5 min"] {
+                press(plumber, "ui_right")?;
+            }
+            press(plumber, "ui_up")?;
+        }
         // The largest interface size, at which the rows may scroll.
         press(plumber, "ui_left")?;
         for _ in 1..DISPLAY_ROWS {
@@ -405,6 +474,7 @@ impl Session<'_> {
             || {
                 Ok(fs::read_to_string(&settings).is_ok_and(|text| {
                     text.contains("interface-size = \"larger\"")
+                        && text.contains("screen-off-after = \"five-minutes\"")
                         && text.contains("fill-the-screen = true")
                 }))
             },

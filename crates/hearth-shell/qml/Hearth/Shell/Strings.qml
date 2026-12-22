@@ -84,6 +84,13 @@ QtObject {
         }
     }
 
+    // Of a delay before the console acts by itself; 0 is never.
+    function delay(minutes) {
+        if (minutes === 0)
+            return qsTr("Never");
+        return minutes < 60 ? qsTr("%1 min").arg(minutes) : qsTr("%1 h").arg(minutes / 60);
+    }
+
     function picture(picture) {
         switch (picture) {
         case Shell.SoftPicture:

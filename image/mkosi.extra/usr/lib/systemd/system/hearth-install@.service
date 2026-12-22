@@ -1,0 +1,16 @@
+[Unit]
+Description=Install the system on /dev/%I
+# Erases the disk: only ever in the installer, and never the disk it runs from
+# (ADR 0028).
+AssertKernelCommandLine=hearth.installer
+AssertPathExists=/dev/hearth/install/%I
+# systemd-repart skips the boot files without an error if they are missing.
+WantsMountsFor=/boot
+AssertPathExists=/boot/EFI/Linux/hearth_%A.efi
+
+[Service]
+Type=oneshot
+# The progress that systemd-repart reports, as a sequence of JSON texts.
+StandardOutput=truncate:/run/hearth-install/progress
+# The seed gives each installed disk identifiers of its own.
+ExecStart=/usr/bin/varlinkctl call --more --timeout=infinity /run/systemd/io.systemd.Repart io.systemd.Repart.Run '{"node":"/dev/%I","empty":"force","dryRun":false,"seed":"${INVOCATION_ID}","definitions":["/usr/lib/hearth/install.repart.d"]}'

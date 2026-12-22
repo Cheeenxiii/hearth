@@ -1,6 +1,6 @@
 # 0005: Four-level cloud validation
 
-Status: accepted (2026-12-21), amended (2026-12-21)
+Status: accepted (2026-12-21), amended (2026-12-21, 2026-12-22)
 
 ## Context
 In the earlier project every check depended on a machine and a person. The first session on the Deck found five defects that green tests had missed, often because they did not run the assembled product (post-mortem of the previous prototype: `research/m5/DECK-TEST-POSTMORTEM.md` in the hearth-old repository).
@@ -32,3 +32,15 @@ The rule is unchanged: the judge is the assembled product. What each level runs 
 The harness acts from outside, by signals and systemd. Product binaries carry no test hooks.
 
 Still unproven in the cloud: absolute performance, real GPU drivers, hardware suspend, speakers, Bluetooth. Unverified: hid-steam binding to a uhid device; software OpenGL without `/dev/dri` in an agent container for the headless engine.
+
+## Amended (2026-12-22)
+Level 3 had grown to 22 scenarios in a row, 38 to 65 minutes on every PR. It becomes a pipeline of stages, as [continuous integration practice](https://martinfowler.com/articles/continuousIntegration.html) recommends: fast checks on every push, scenarios that a merge waits for, with ten minutes as the target, and longer ones after it.
+
+GitHub's merge queue would run the second stage on the exact result of the merge, but a repository owned by a user cannot have one. Draft PRs, which GitHub does not merge, and a required check do the same but for changes merged in between, which the run on main covers.
+
+- **On every push:** levels 1 and 2 without the shell captures.
+- **Before the merge,** once a PR is no longer a draft, on its last commit: the shell captures, two displays at once, a hung compositor, USB drives and time zone, a shell killed during play, fifty trips between the game and home, installation, update.
+- **After the merge, on main:** ten minutes of play, power cuts during updates, rollback, factory reset, crashes, failed boots, a damaged system, the controller recording, the game unit checks that level 2 also runs.
+- **Dropped:** the plain boots of the Steam Deck and of the 1080p TV, which other scenarios on the same twins decide as their first step, and that of a 720p TV, which only differed by a smaller 16:9 mode.
+
+A regression that only the stage on main sees can reach main, but not a published image: publishing needs every scenario.

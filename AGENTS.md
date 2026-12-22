@@ -25,7 +25,7 @@ Working rules for agents and humans.
 - No line-count budgets. Structure prevents giant files, not a cap.
 - No copied status files: progress lives in the forge's issues and milestones.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
-- Few agents in parallel, never two on the same component, one active milestone.
+- Few agents in parallel, never two on the same component, milestones overlap only where their work touches different components.
 - `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
 
@@ -52,7 +52,16 @@ Image and VM:
 cargo xtask image                 # CI only
 cargo xtask vm                    # level 3; CI only (no KVM in agent containers)
 cargo xtask update <version>      # an update for a USB drive, for the update scenarios; CI only
+cargo xtask installer             # the installation medium, from the built image
 ```
+
+CI has three stages (ADR 0005):
+
+1. **Every push:** `CI`, the fast checks; for documentation, only those that read it. A PR stays a draft while it is written and reviewed.
+2. **Before the merge:** `image`, the shell captures and the scenarios of what a player does. It starts when the PR is marked ready for review, once the review is done and `CI` is green, and starts again on each push from then on: put fixes together in one push. It is skipped for documentation. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
+3. **On main:** the long scenarios (long play, power cuts, faults, rollback, factory reset). Changes merged during a run are tested together in the next. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
+
+A PR that changes the boot, the partitions, updates or a scenario of the third stage first runs the whole `image` workflow by hand on its branch. A new scenario joins the second stage only if no cheaper test can prove the same.
 
 ## Post-mortem rules
 

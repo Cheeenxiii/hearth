@@ -34,7 +34,7 @@ Records 0001 and 0019 settle that `/usr` is a read-only erofs image checked by d
 - A disk smaller than 21.25 GiB is refused by systemd-repart; `cargo xtask vm` gives its machine 24 GiB, sparse.
 - dm-verity checks a block when it is read. Damage that keeps `/usr` from being mounted restarts the machine, as every boot failure does, after systemd has waited 90 s for the partition; the level 3 scenario `damaged-system` covers this case. Damage elsewhere is a read error in the program that meets it.
 - A version that already started once and can no longer be mounted restarts forever. The screen for a console that cannot start ([lifecycle.md](../design/lifecycle.md#unrecoverable-failure)) does not cover it, since nothing can be read to draw one.
-- systemd-repart recognises a slot by its partition type, which systemd-sysupdate changes while it writes. After an interrupted update repart finds no slot B and no room for one: a boot goes on without it, but a factory reset would erase the state partition and not create it again. [0028](0028-updates-and-installation-by-systemd.md) closes this before updates ship.
+- systemd-repart recognises a slot by its partition type, which systemd-sysupdate changes while it writes. After an interrupted update repart finds no slot B and no room for one: a boot goes on without it, but a factory reset would add a third slot in the space of the state partition, or, on a disk too small for one, erase the state partition and not create it again. [0028](0028-updates-and-installation-by-systemd.md) closes this before updates ship.
 - The slots' creation was checked by hand on a virtual machine; the update scenarios of [0028](0028-updates-and-installation-by-systemd.md) will prove it at level 3.
 
 ## What would change it

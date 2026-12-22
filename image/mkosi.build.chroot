@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds the Hearth binaries inside the build overlay, against the image's own
-# libraries, with the toolchain pinned by rust-toolchain.toml, builds the
-# libretro cores from their pinned sources (ADR 0022) and InputPlumber, and
-# installs them, the game catalogs and the interface typeface into the image.
+# libraries, with the toolchain pinned by rust-toolchain.toml, and installs them,
+# the third-party software, the game catalogs and the interface typeface into the
+# image.
 set -eu
 
 export RUSTUP_HOME="$BUILDDIR/rustup"
@@ -20,9 +20,7 @@ for binary in hearth-compositor hearth-emu hearth-shell; do
     install -D --mode=0755 "$BUILDDIR/target/release/$binary" "$DESTDIR/usr/bin/$binary"
 done
 
-cargo run --locked --target-dir "$BUILDDIR/target" --package xtask -- cores build --destdir "$DESTDIR" --build-dir "$BUILDDIR/cores"
-
-"$SRCDIR/image/inputplumber/build.sh"
+"$SRCDIR/image/third-party.sh"
 
 # Game titles: the No-Intro catalogs of libretro-database (CC-BY-SA-4.0), at a
 # pinned commit, checked against their SHA-256 sums.
@@ -55,5 +53,6 @@ install -D --mode=0644 "$catalogs/LICENSE" "$DESTDIR/usr/share/licenses/libretro
 install -D --mode=0644 "$BUILDDIR/fonts/Manrope.ttf" "$DESTDIR/usr/share/fonts/manrope/Manrope.ttf"
 install -D --mode=0644 "$BUILDDIR/fonts/OFL.txt" "$DESTDIR/usr/share/licenses/manrope/OFL.txt"
 
-# The licence of the icons compiled into the shell.
+# The licences of the icons and button glyphs compiled into the shell.
 install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"
+install -D --mode=0644 crates/hearth-design/assets/kenney-input-prompts/License.txt "$DESTDIR/usr/share/licenses/kenney-input-prompts/License.txt"

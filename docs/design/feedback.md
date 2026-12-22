@@ -96,7 +96,7 @@ Telling the kinds apart from PipeWire node properties (`device.form-factor`, por
 | | |
 |---|---|
 | Source | Brightness keys where the device has them, as `system_key` `brightness_up`, `brightness_down` ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)); otherwise only the HOME menu changes it. |
-| Device | The backlight of the enabled built-in panel, primary or not, under `/sys/class/backlight/` (read). Without an enabled built-in panel that has a backlight, the keys do nothing and the Brightness row is hidden. Matching a backlight to a panel when there are several is unverified; several enabled built-in panels follow the same percentage (M4, unverified). |
+| Device | The backlight of the enabled built-in panel, primary or not, under `/sys/class/backlight/` (read). Without an enabled built-in panel that has a backlight, the keys do nothing and the Brightness row is hidden. Matching a backlight to a panel when there are several is unverified; several enabled built-in panels follow the same percentage (M6, unverified). |
 | Write | logind `org.freedesktop.login1.Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat without root. Restored at boot by `systemd-backlight@.service`. |
 | Steps | 5 % steps, 5 to 100: the panel is never turned off by brightness. Raw value `max(1, round(max_brightness × (p/100)²))`, unverified on real panels. Repeat as volume. |
 | Limits, sound | As volume. |
@@ -177,7 +177,7 @@ Outside Playing (home, settings, the HOME menu), a disconnection is a notice onl
 
 ## Bluetooth pairing
 
-M5. BlueZ on the system bus (`org.bluez`). The shell registers one agent at start (`AgentManager1.RegisterAgent` with capability `DisplayYesNo`, then `RequestDefaultAgent`).
+M7. BlueZ on the system bus (`org.bluez`). The shell registers one agent at start (`AgentManager1.RegisterAgent` with capability `DisplayYesNo`, then `RequestDefaultAgent`).
 
 Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboards) and Settings > Sound > "Pair headphones" (audio devices). Both rows are hidden when there is no adapter. Template: T4 Stage.
 
