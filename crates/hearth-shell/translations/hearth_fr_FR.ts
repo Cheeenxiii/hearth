@@ -105,10 +105,6 @@
         <translation>Fermer</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
         <source>Close %1?</source>
         <extracomment>%1 is the title of the open game.</extracomment>
         <translation>Fermer %1&#xa0;?</translation>
@@ -121,7 +117,7 @@
     <message>
         <source>Close and switch</source>
         <extracomment>A button: closes the open game, for another profile to play.</extracomment>
-        <translation>Fermer</translation>
+        <translation>Fermer et changer de profil</translation>
     </message>
     <message>
         <source>To switch to %1</source>
@@ -678,10 +674,6 @@
 <context>
     <name>RemoveProfileDialog</name>
     <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
         <source>Remove</source>
         <extracomment>A button: deletes the profile.</extracomment>
         <translation>Supprimer</translation>
@@ -843,12 +835,8 @@
 <context>
     <name>StopImportDialog</name>
     <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
         <source>Stop</source>
-        <extracomment>Stops the import.</extracomment>
+        <extracomment>A button: stops the import.</extracomment>
         <translation>Arrêter</translation>
     </message>
     <message>
@@ -1330,10 +1318,6 @@
 </context>
 <context>
     <name>WhoPlaysDialog</name>
-    <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
     <message>
         <source>Choose</source>
         <translation>Choisir</translation>

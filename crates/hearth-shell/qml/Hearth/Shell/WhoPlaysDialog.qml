@@ -16,7 +16,7 @@ DialogTemplate {
     hints: [
         {
             button: HintBar.Back,
-            label: qsTr("Cancel")
+            label: Strings.cancel
         },
         {
             button: HintBar.Accept,

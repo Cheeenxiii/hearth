@@ -3,20 +3,20 @@ import Hearth.Design
 import Hearth.Shell
 
 // Closing a game: to play another one, to change profile, or from its options
-// or the HOME menu. The safe button comes first and is focused when it opens.
-DialogTemplate {
+// or the HOME menu.
+QuestionDialog {
     id: root
 
     // The Shell.Dialog this window shows, and the one it has now.
     required property int kind
     required property int dialog
-    // 0 for the safe button, 1 for the other.
-    required property int focusIndex
     readonly property int game: shell.sessionGame
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
     // The game to play instead, over home; -1 for none.
     readonly property int target: shell.dialogTarget
-    readonly property string confirmation: {
+
+    shown: dialog === kind
+    confirmation: {
         switch (kind) {
         case Shell.SwitchDialog:
             //: A button: closes the open game, to play another.
@@ -27,21 +27,6 @@ DialogTemplate {
         default:
             return qsTr("Close");
         }
-    }
-
-    shown: dialog === kind
-    hints: {
-        const cancel = {
-            button: HintBar.Back,
-            label: qsTr("Cancel")
-        };
-        // A on Cancel reads the same as B.
-        return focusIndex === 0 ? [cancel] : [cancel,
-            {
-                button: HintBar.Accept,
-                label: confirmation
-            }
-        ];
     }
 
     DialogHeader {
@@ -94,30 +79,5 @@ DialogTemplate {
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
         text: Strings.lostByClosing(root.shell.saveError, root.gameName)
-    }
-
-    // From the body's x across the content width, shared by the two buttons
-    // (templates.md, T6).
-    Row {
-        id: buttons
-
-        readonly property real buttonWidth: (width - spacing) / 2
-
-        width: parent.width
-        spacing: root.metrics.space3
-
-        PillButton {
-            width: buttons.buttonWidth
-            metrics: root.metrics
-            focused: root.focusIndex === 0
-            text: qsTr("Cancel")
-        }
-
-        PillButton {
-            width: buttons.buttonWidth
-            metrics: root.metrics
-            focused: root.focusIndex === 1
-            text: root.confirmation
-        }
     }
 }

@@ -14,7 +14,10 @@ Rectangle {
     // Whether the button has nothing to do for now, and is greyed.
     property bool held: false
 
-    implicitWidth: Math.max(metrics.buttonMinWidth, label.implicitWidth + 2 * metrics.buttonPadding)
+    // What the whole label takes, on one line.
+    readonly property real labelWidth: label.implicitWidth + 2 * metrics.buttonPadding
+
+    implicitWidth: Math.max(metrics.buttonMinWidth, labelWidth)
     height: metrics.buttonHeight
     radius: height / 2
     color: focused && !held ? Tokens.focusFill : Tokens.stroke
