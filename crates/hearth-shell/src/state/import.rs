@@ -439,7 +439,7 @@ impl Import {
         }
         let ids: Vec<_> = self.drives().map(|drive| drive.id).collect();
         let games = self.games().len();
-        let visible = self.visible_lines.max(1);
+        let last = self.last_line();
         match &mut self.step {
             Some(Step::SeveralDrives { focus }) => step_in(&ids, Some(*focus), direction)
                 .inspect(|&drive| *focus = drive)
@@ -455,7 +455,6 @@ impl Import {
                 next.inspect(|&focus| choice.focus = focus).is_some()
             }
             Some(Step::Ended(outcome)) if outcome.end == End::Done => {
-                let last = outcome.not_imported.len().saturating_sub(visible);
                 let next = match direction {
                     Direction::Up => outcome.first_line.checked_sub(1),
                     _ => Some(outcome.first_line + 1).filter(|&line| line <= last),
@@ -463,6 +462,36 @@ impl Import {
                 next.inspect(|&line| outcome.first_line = line).is_some()
             }
             Some(Step::NoDrive | Step::Copy | Step::Ended(_)) | None => false,
+        }
+    }
+
+    /// Whether the list on screen is longer than the view shows at once.
+    pub fn has_pages(&self) -> bool {
+        !self.help && self.last_line() > 0
+    }
+
+    /// Scrolls the list on screen by a page; false at an end.
+    pub(super) fn turn_page(&mut self, direction: Direction) -> bool {
+        let (last, page) = (self.last_line(), self.visible_lines.max(1));
+        let Some(Step::Ended(outcome)) = &mut self.step else {
+            return false;
+        };
+        let next = match direction {
+            Direction::Up => outcome.first_line.saturating_sub(page),
+            _ => (outcome.first_line + page).min(last),
+        };
+        std::mem::replace(&mut outcome.first_line, next) != next
+    }
+
+    /// The first line that shows once the list on screen is scrolled to its
+    /// end.
+    fn last_line(&self) -> usize {
+        match &self.step {
+            Some(Step::Ended(outcome)) if outcome.end == End::Done => {
+                let lines = outcome.not_imported.len();
+                lines.saturating_sub(self.visible_lines.max(1))
+            }
+            _ => 0,
         }
     }
 
@@ -477,8 +506,8 @@ impl Import {
 
     pub(super) fn set_visible_lines(&mut self, lines: usize) {
         self.visible_lines = lines;
+        let last = self.last_line();
         if let Some(Step::Ended(outcome)) = &mut self.step {
-            let last = outcome.not_imported.len().saturating_sub(lines.max(1));
             outcome.first_line = outcome.first_line.min(last);
         }
     }

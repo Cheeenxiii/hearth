@@ -11,6 +11,16 @@ QtObject {
         return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
     }
 
+    // Of the games on the console, those that show.
+    function shownCount(shown, total) {
+        return qsTr("%1 of %2").arg(shown).arg(gameCount(total));
+    }
+
+    // Of a game, by its play time and whether it was ever played.
+    function played(seconds, ever) {
+        return ever ? qsTr("Played %1").arg(duration(seconds)) : qsTr("Never played");
+    }
+
     // Hours and minutes: "12 h 40 min", "1 h 02 min", "47 min".
     function duration(seconds) {
         const hours = Math.floor(seconds / 3600);

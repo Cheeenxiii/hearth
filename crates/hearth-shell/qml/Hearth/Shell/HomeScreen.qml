@@ -14,7 +14,7 @@ Rectangle {
     readonly property bool libraryOpen: shell.libraryOpen && !shell.detailsOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: !layered && !shell.optionsOpen
+    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.sortOpen
     // Whether a dialog or the HOME menu is over what the window shows.
     readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0
 
@@ -154,7 +154,7 @@ Rectangle {
             metrics: metrics
             textStyle: UiText.Label
             color: Tokens.textTertiary
-            text: Strings.gameCount(root.shell.gameCount)
+            text: root.shell.libraryFiltered ? Strings.shownCount(root.shell.libraryCount, root.shell.gameCount) : Strings.gameCount(root.shell.gameCount)
         }
     }
 
@@ -225,6 +225,14 @@ Rectangle {
         shell: root.shell
         metrics: metrics
         open: root.shell.optionsOpen && !root.shell.detailsOpen
+        showsFocus: !root.layered
+    }
+
+    SortPanel {
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        open: root.shell.sortOpen
         showsFocus: !root.layered
     }
 

@@ -174,6 +174,19 @@ pub mod ffi {
         RemoveOption,
     }
 
+    /// The rows of the library's panel.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SortRow {
+        SortByLastPlayed,
+        SortByName,
+        SortByPlayTime,
+        NeverPlayedOnly,
+        AllPlatforms,
+        OnePlatform,
+        ResetSort,
+    }
+
     /// The platform a game was made for.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -208,7 +221,7 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over home, its options panel or the HOME menu.
+    /// A confirm dialog, over home, an options panel or the HOME menu.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Dialog {
@@ -341,6 +354,12 @@ pub mod ffi {
         #[qproperty(Dialog, menu_dialog, READ = menu_dialog, NOTIFY = menu_dialog_changed)]
         #[qproperty(i32, menu_dialog_focus, READ = menu_dialog_focus, NOTIFY = menu_dialog_focus_changed)]
         #[qproperty(i32, dialog_target, READ = dialog_target, NOTIFY = dialog_target_changed)]
+        #[qproperty(i32, library_count, READ = library_count, NOTIFY = library_count_changed)]
+        #[qproperty(bool, library_filtered, READ = library_filtered, NOTIFY = library_filtered_changed)]
+        #[qproperty(QString, jump_letter, READ = jump_letter, NOTIFY = jump_letter_changed)]
+        #[qproperty(bool, sort_open, READ = sort_open, NOTIFY = sort_open_changed)]
+        #[qproperty(QList_QVariant, sort_rows, READ = sort_rows, NOTIFY = sort_rows_changed)]
+        #[qproperty(i32, sort_focus, READ = sort_focus, NOTIFY = sort_focus_changed)]
         #[qproperty(bool, options_open, READ = options_open, NOTIFY = options_open_changed)]
         #[qproperty(bool, details_open, READ = details_open, NOTIFY = details_open_changed)]
         #[qproperty(i32, options_game, READ = options_game, NOTIFY = options_game_changed)]
@@ -393,6 +412,7 @@ pub mod ffi {
         #[qproperty(i32, import_already, READ = import_already, NOTIFY = import_changed)]
         #[qproperty(i32, import_failures, READ = import_failures, NOTIFY = import_changed)]
         #[qproperty(i32, import_first_line, READ = import_first_line, NOTIFY = import_changed)]
+        #[qproperty(bool, import_paged, READ = import_paged, NOTIFY = import_changed)]
         #[qproperty(InterfaceSize, interface_size, READ = interface_size, NOTIFY = interface_size_changed)]
         #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
         #[qproperty(i32, screen_off_minutes, READ = screen_off_minutes, NOTIFY = screen_off_minutes_changed)]
@@ -444,6 +464,21 @@ pub mod ffi {
         fn menu_dialog_focus(self: &ShellController) -> i32;
         /// The game a switch dialog would start; -1 for none.
         fn dialog_target(self: &ShellController) -> i32;
+        /// The number of games the library shows, those that pass its filters.
+        fn library_count(self: &ShellController) -> i32;
+        /// Whether a filter of the library is on.
+        fn library_filtered(self: &ShellController) -> bool;
+        /// The letter a jump has just reached in the library; empty without
+        /// one.
+        fn jump_letter(self: &ShellController) -> QString;
+        /// Whether the panel of the library is open over it, under the HOME
+        /// menu or not.
+        fn sort_open(self: &ShellController) -> bool;
+        /// The rows of that panel, each `{ row: SortRow, chosen: bool }`, with
+        /// `system: System` for `OnePlatform`.
+        fn sort_rows(self: &ShellController) -> QList_QVariant;
+        /// The focused row of `sortRows`.
+        fn sort_focus(self: &ShellController) -> i32;
         /// Whether the options panel of a game is open over home, under the
         /// HOME menu or not.
         fn options_open(self: &ShellController) -> bool;
@@ -525,6 +560,8 @@ pub mod ffi {
         fn import_already(self: &ShellController) -> i32;
         fn import_failures(self: &ShellController) -> i32;
         fn import_first_line(self: &ShellController) -> i32;
+        /// Whether that list is longer than the view shows at once.
+        fn import_paged(self: &ShellController) -> bool;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
         /// The section whose rows show.
@@ -595,6 +632,18 @@ pub mod ffi {
         fn menu_dialog_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn dialog_target_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn library_count_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn library_filtered_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn jump_letter_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn sort_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn sort_rows_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn sort_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn options_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -720,9 +769,10 @@ pub mod ffi {
         /// game without one.
         #[qinvokable]
         fn title_cover(self: &ShellController, game: i32) -> QUrl;
-        /// The number of columns the view lays out in the library grid.
+        /// The columns the view lays out in the library grid, and the rows
+        /// that show whole at once.
         #[qinvokable]
-        fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
+        fn set_library_grid(self: Pin<&mut ShellController>, columns: i32, rows: i32);
         /// The title of a game found on the drive.
         #[qinvokable]
         fn found_title(self: &ShellController, found: i32) -> QString;
@@ -793,6 +843,10 @@ pub mod ffi {
         #[rust_name = "role_names"]
         fn roleNames(self: &ShellController) -> QHash_i32_QByteArray;
 
+        #[inherit]
+        fn begin_reset_model(self: Pin<&mut ShellController>);
+        #[inherit]
+        fn end_reset_model(self: Pin<&mut ShellController>);
         #[inherit]
         fn begin_insert_rows(
             self: Pin<&mut ShellController>,

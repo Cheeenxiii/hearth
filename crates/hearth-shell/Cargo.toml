@@ -32,6 +32,7 @@ toml.workspace = true
 tracing.workspace = true
 tracing-journald = "0.3"
 tracing-subscriber.workspace = true
+unicode-normalization = "0.1"
 zbus = "6"
 
 [build-dependencies]

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use tracing::warn;
 
-use crate::state::{Key, Memory, Mode};
+use crate::state::{Key, Memory, Mode, Sort};
 
 /// Everything the console keeps for the player beside games and saves.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -19,6 +19,8 @@ pub struct Settings {
     pub preferences: Preferences,
     /// Which screens are on beside each external display.
     pub displays: Memory,
+    /// The order of the library.
+    pub library_sort: Sort,
 }
 
 /// The settings of the Settings screen, whatever is connected.
@@ -62,6 +64,7 @@ struct Stored {
     fill_the_screen: bool,
     vibration: bool,
     reduced_motion: bool,
+    library_sort: Sort,
     displays: Vec<StoredDisplay>,
 }
 
@@ -141,6 +144,7 @@ impl Settings {
         Self {
             preferences,
             displays,
+            library_sort: reader.take("library-sort", Sort::default()),
         }
     }
 
@@ -164,6 +168,7 @@ impl Settings {
             fill_the_screen: picture.fill_screen,
             vibration,
             reduced_motion,
+            library_sort: self.library_sort,
             displays: self
                 .displays
                 .iter()
@@ -293,6 +298,7 @@ mod tests {
             vibration: false,
             reduced_motion: true,
         };
+        settings.library_sort = Sort::PlayTime;
         settings.displays = vec![
             (
                 Key::Identity(Identity {
@@ -330,6 +336,7 @@ around-the-picture = "blurred"
 fill-the-screen = true
 vibration = false
 reduced-motion = true
+library-sort = "name"
 
 [[displays]]
 mode = "external"
@@ -360,6 +367,7 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
                 reduced_motion: true,
             }
         );
+        assert_eq!(settings.library_sort, Sort::Name);
         assert_eq!(
             settings.displays,
             [

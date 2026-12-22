@@ -22,13 +22,10 @@ pub fn from_action(action: ShellAction) -> Option<Action> {
         ShellAction::Guide => Some(Action::Guide),
         ShellAction::Quick => Some(Action::Quick),
         ShellAction::Option => Some(Action::Option),
-        ShellAction::Context
-        | ShellAction::Action
-        | ShellAction::Select
-        | ShellAction::L1
-        | ShellAction::R1
-        | ShellAction::L2
-        | ShellAction::R2 => None,
+        ShellAction::Action => Some(Action::Screen),
+        ShellAction::L2 => Some(Action::L2),
+        ShellAction::R2 => Some(Action::R2),
+        ShellAction::Context | ShellAction::Select | ShellAction::L1 | ShellAction::R1 => None,
         _ => None,
     }
 }
@@ -182,14 +179,14 @@ mod tests {
         assert_eq!(from_action(ShellAction::Guide), Some(Action::Guide));
         assert_eq!(from_action(ShellAction::Quick), Some(Action::Quick));
         assert_eq!(from_action(ShellAction::Option), Some(Action::Option));
+        assert_eq!(from_action(ShellAction::Action), Some(Action::Screen));
+        assert_eq!(from_action(ShellAction::L2), Some(Action::L2));
+        assert_eq!(from_action(ShellAction::R2), Some(Action::R2));
         for ignored in [
             ShellAction::Context,
-            ShellAction::Action,
             ShellAction::Select,
             ShellAction::L1,
             ShellAction::R1,
-            ShellAction::L2,
-            ShellAction::R2,
         ] {
             assert_eq!(from_action(ignored), None);
         }

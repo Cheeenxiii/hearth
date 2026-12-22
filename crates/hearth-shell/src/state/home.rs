@@ -1,6 +1,7 @@
-//! Home: the recent row and the library grid, and the focus on each.
+//! Home: the recent row and the library, and the focus on each.
 
-use super::Direction;
+use super::{Direction, Grid};
+use crate::library::Library;
 
 /// Slots of the recent row: games first, then empty slots. Past this many
 /// games, the Library tile follows them.
@@ -86,13 +87,17 @@ pub struct Home {
     /// The button that takes the focus when it comes down to the row: the
     /// one that had it last.
     system_button: SystemButton,
-    /// A row of the library.
-    pub library_focus: usize,
-    /// Columns of the library grid, as the view lays it out.
-    pub columns: usize,
+    pub grid: Grid,
 }
 
 impl Home {
+    pub(super) fn new(grid: Grid) -> Self {
+        Self {
+            grid,
+            ..Self::default()
+        }
+    }
+
     /// Shows the recent row with `focus` focused.
     pub fn show_recent(&mut self, focus: usize) {
         self.view = HomeView::Recent;
@@ -100,11 +105,9 @@ impl Home {
         self.recent_focus = focus;
     }
 
-    /// Opens the library on its first tile: leaving it by B discards its
-    /// focus.
-    pub fn open_library(&mut self) {
+    pub(super) fn open_library(&mut self, library: &Library) {
         self.view = HomeView::Library;
-        self.library_focus = 0;
+        self.grid.open(library);
     }
 
     /// Moves along the recent row of `len` elements, down to the system row
@@ -143,33 +146,10 @@ impl Home {
         self.system_button = button;
     }
 
-    /// Moves in the grid of a library of `len` games; false at an edge. Up
-    /// and down keep the column; down from a column with no game in the last
-    /// row goes to the last game.
-    pub fn move_library(&mut self, direction: Direction, len: usize) -> bool {
-        let Some(last) = len.checked_sub(1) else {
-            return false;
-        };
-        let columns = self.columns.max(1);
-        let focus = self.library_focus;
-        let column = focus % columns;
-        let next = match direction {
-            Direction::Left if column > 0 => Some(focus - 1),
-            Direction::Right if column + 1 < columns && focus < last => Some(focus + 1),
-            Direction::Up => focus.checked_sub(columns),
-            Direction::Down if focus / columns < last / columns => {
-                Some((focus + columns).min(last))
-            }
-            _ => None,
-        };
-        next.inspect(|&focus| self.library_focus = focus).is_some()
-    }
-
-    /// Keeps both focuses on an existing element after the row or the
-    /// library changed length.
-    pub fn clamp(&mut self, row_len: usize, library_len: usize) {
-        self.recent_focus = self.recent_focus.min(row_len.saturating_sub(1));
-        self.library_focus = self.library_focus.min(library_len.saturating_sub(1));
+    /// Keeps the focus of the recent row on one of its `len` elements after
+    /// it changed length.
+    pub fn clamp(&mut self, len: usize) {
+        self.recent_focus = self.recent_focus.min(len.saturating_sub(1));
     }
 }
 
@@ -247,53 +227,5 @@ mod tests {
             Some(SystemButton::Settings),
             "the system row keeps its place too"
         );
-    }
-
-    #[test]
-    fn the_library_opens_on_its_first_tile() {
-        let mut home = Home {
-            library_focus: 5,
-            ..Home::default()
-        };
-        home.open_library();
-        assert_eq!((home.view, home.library_focus), (HomeView::Library, 0));
-    }
-
-    #[test]
-    fn the_grid_keeps_the_column_and_never_wraps() {
-        let mut home = Home {
-            columns: 6,
-            ..Home::default()
-        };
-        assert!(!home.move_library(Direction::Left, 14));
-        assert!(!home.move_library(Direction::Up, 14));
-        for _ in 0..5 {
-            assert!(home.move_library(Direction::Right, 14));
-        }
-        assert!(!home.move_library(Direction::Right, 14), "no wrap to row 2");
-        assert_eq!(home.library_focus, 5);
-        assert!(home.move_library(Direction::Down, 14));
-        assert_eq!(home.library_focus, 11);
-        assert!(home.move_library(Direction::Down, 14));
-        assert_eq!(
-            home.library_focus, 13,
-            "down onto a partial last row lands on its last game"
-        );
-        assert!(!home.move_library(Direction::Down, 14));
-        assert!(home.move_library(Direction::Up, 14));
-        assert_eq!(home.library_focus, 7);
-    }
-
-    #[test]
-    fn an_empty_library_has_no_focus_to_move() {
-        let mut home = Home::default();
-        for direction in [
-            Direction::Up,
-            Direction::Down,
-            Direction::Left,
-            Direction::Right,
-        ] {
-            assert!(!home.move_library(direction, 0));
-        }
     }
 }

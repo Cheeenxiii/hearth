@@ -16,7 +16,9 @@ Flickable {
     required property int focusIndex
     // Under the last row.
     property real endRoom: 0
-    property real scroll: 0
+    // Where the scroll settles.
+    property real target: 0
+    property real scroll: target
 
     function listEnd() {
         return places.length > 0 ? places[places.length - 1].top + metrics.rowHeight + endRoom : 0;
@@ -29,7 +31,7 @@ Flickable {
         const stopFor = end => (places.find(place => place.stop >= end - height) ?? places[last]).stop;
         const below = focusIndex < last ? places[focusIndex + 1].top + metrics.rowHeight : listEnd();
         const above = places[Math.max(0, focusIndex - 1)].stop;
-        scroll = Math.min(Math.max(scroll, stopFor(below)), stopFor(listEnd()), above);
+        target = Math.min(Math.max(target, stopFor(below)), stopFor(listEnd()), above);
     }
 
     onFocusIndexChanged: followFocus()
@@ -42,7 +44,7 @@ Flickable {
     contentY: scroll
 
     Behavior on scroll {
-        enabled: !root.shell.reducedMotion
+        enabled: root.visible && !root.shell.reducedMotion
 
         SpringAnimation {
             spring: Tokens.scrollSpring

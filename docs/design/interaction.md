@@ -23,14 +23,14 @@ A press acts on press, except `guide`, which acts on release. Keyboard keys from
 
 Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. The family comes from `button_labels` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)):
 
-| Family | `accept` | `back` | `option` | Left and right |
-|---|---|---|---|---|
-| `xbox` | `xbox_button_a` | `xbox_button_b` | `xbox_button_menu` | `xbox_dpad_horizontal_outline` |
-| `nintendo` | `xbox_button_b` | `xbox_button_a` | `switch_button_plus` | the same |
-| `playstation` | `playstation_button_cross` | `playstation_button_circle` | `playstation5_button_options` | the same |
-| `position` (unknown) | `switch_buttons_down_outline` | `switch_buttons_right_outline` | `xbox_button_menu` | the same |
+| Family | `accept` | `back` | `action` | `option` | `l2`, `r2` | Left and right |
+|---|---|---|---|---|---|---|
+| `xbox` | `xbox_button_a` | `xbox_button_b` | `xbox_button_y` | `xbox_button_menu` | `xbox_lt`, `xbox_rt` | `xbox_dpad_horizontal_outline` |
+| `nintendo` | `xbox_button_b` | `xbox_button_a` | `xbox_button_x` | `switch_button_plus` | `switch_button_zl`, `switch_button_zr` | the same |
+| `playstation` | `playstation_button_cross` | `playstation_button_circle` | `playstation_button_triangle` | `playstation5_button_options` | `playstation_trigger_l2`, `playstation_trigger_r2` | the same |
+| `position` (unknown) | `switch_buttons_down_outline` | `switch_buttons_right_outline` | `switch_buttons_up_outline` | `xbox_button_menu` | `playstation_trigger_l2`, `playstation_trigger_r2` | the same |
 
-A and B are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
+A, B and X are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. `action` is the north button (unverified on real controllers: the InputPlumber profile decides which button sends it). The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
 
 ## Navigation repeat
 

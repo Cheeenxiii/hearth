@@ -33,7 +33,7 @@ Focus starts on the first entry every time (Resume or Play). Resume clears the s
 
 ## Sort and filter
 
-T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3. Each section header repeats the chosen value of its rows ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled, with focus on its first row ("Last played") every time it opens. Y closes it, as the button that opened it.
+T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3. Each section header repeats the chosen value of its rows ("Sort by · Last played"); Filter is alone while its toggle is off, and "Filter · Never played" while it is on; a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled, with focus on its first row ("Last played") every time it opens. Y closes it, as the button that opened it.
 
 | Section | Rows | Control | Default |
 |---|---|---|---|
@@ -43,7 +43,9 @@ T5 Panel from the left, opened with Y in the library (screen action "Sort and fi
 | — | Reset (last, after the sections) | A restores the defaults; shown only when a value differs from its default | — |
 
 - The original platform section exists only when the library holds games of two platforms or more. It is the last section and the only place outside game details where platform names appear ([experience.md](experience.md#principles)). Names are the plain product names of the system table, translated where the product had a regional name (unverified: list of names and the regional rule, such as "Mega Drive" or "Genesis", needs a decision).
-- Changes apply at once; the grid updates behind the panel without moving the focused game if it is still shown, otherwise focus goes to the first tile.
+- Last played is the order of the [recent row](experience.md#home) without the suspended game first: a game never played counts from the time it was added. Play time puts the longest first. Name compares titles without case or accents, the titles that do not start with a letter first. Equal games are in the order of names.
+- Changes apply at once; the grid updates behind the panel without moving the focused game if it is still shown, otherwise focus goes to the first tile. While the panel stays open, the game that was focused when it opened has the focus back once it is shown again.
+- The library keeps its order while it is open: a session that ends meanwhile counts the next time it opens, so that no tile moves under the player. A game removed goes at once, and a game that comes takes its place in the order, the focus staying on its game.
 - The count "<n> games shown" is a caption line at the end of the list, after the last section and Reset.
 - The status bar count reads "<n> of <total> games" while a filter is active, "<total> games" otherwise.
 - The sort persists across restarts (shell settings). Filters reset when the player leaves the library.

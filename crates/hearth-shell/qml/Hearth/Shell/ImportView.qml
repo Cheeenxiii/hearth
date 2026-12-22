@@ -37,8 +37,16 @@ Item {
         ];
         if (needsDrive)
             return accept(qsTr("Open"));
-        if (ended)
-            return accept(qsTr("Go to home"));
+        if (ended) {
+            const leave = accept(qsTr("Go to home"));
+            return !shell.importPaged ? leave : [
+                {
+                    button: HintBar.Jump,
+                    label: qsTr("Page")
+                },
+                ...leave
+            ];
+        }
         switch (step) {
         case Shell.ImportSeveralDrives:
             return accept(qsTr("Choose"));

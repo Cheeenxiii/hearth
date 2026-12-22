@@ -8,7 +8,7 @@
 use crate::svg::attribute;
 
 /// The glyphs under their names in Kenney Input Prompts.
-const GLYPHS: [(&str, &str); 10] = [
+const GLYPHS: [(&str, &str); 20] = [
     (
         "playstation5_button_options",
         include_str!("../assets/kenney-input-prompts/playstation5_button_options.svg"),
@@ -22,8 +22,28 @@ const GLYPHS: [(&str, &str); 10] = [
         include_str!("../assets/kenney-input-prompts/playstation_button_cross.svg"),
     ),
     (
+        "playstation_button_triangle",
+        include_str!("../assets/kenney-input-prompts/playstation_button_triangle.svg"),
+    ),
+    (
+        "playstation_trigger_l2",
+        include_str!("../assets/kenney-input-prompts/playstation_trigger_l2.svg"),
+    ),
+    (
+        "playstation_trigger_r2",
+        include_str!("../assets/kenney-input-prompts/playstation_trigger_r2.svg"),
+    ),
+    (
         "switch_button_plus",
         include_str!("../assets/kenney-input-prompts/switch_button_plus.svg"),
+    ),
+    (
+        "switch_button_zl",
+        include_str!("../assets/kenney-input-prompts/switch_button_zl.svg"),
+    ),
+    (
+        "switch_button_zr",
+        include_str!("../assets/kenney-input-prompts/switch_button_zr.svg"),
     ),
     (
         "switch_buttons_down_outline",
@@ -32,6 +52,10 @@ const GLYPHS: [(&str, &str); 10] = [
     (
         "switch_buttons_right_outline",
         include_str!("../assets/kenney-input-prompts/switch_buttons_right_outline.svg"),
+    ),
+    (
+        "switch_buttons_up_outline",
+        include_str!("../assets/kenney-input-prompts/switch_buttons_up_outline.svg"),
     ),
     (
         "xbox_button_a",
@@ -46,8 +70,24 @@ const GLYPHS: [(&str, &str); 10] = [
         include_str!("../assets/kenney-input-prompts/xbox_button_menu.svg"),
     ),
     (
+        "xbox_button_x",
+        include_str!("../assets/kenney-input-prompts/xbox_button_x.svg"),
+    ),
+    (
+        "xbox_button_y",
+        include_str!("../assets/kenney-input-prompts/xbox_button_y.svg"),
+    ),
+    (
         "xbox_dpad_horizontal_outline",
         include_str!("../assets/kenney-input-prompts/xbox_dpad_horizontal_outline.svg"),
+    ),
+    (
+        "xbox_lt",
+        include_str!("../assets/kenney-input-prompts/xbox_lt.svg"),
+    ),
+    (
+        "xbox_rt",
+        include_str!("../assets/kenney-input-prompts/xbox_rt.svg"),
     ),
 ];
 

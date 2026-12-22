@@ -21,7 +21,8 @@
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of the HOME menu, home's system row with the Settings screen it
-//! opens, the USB drives with the Import screen, and the idle timers each
+//! opens, the USB drives with the Import screen, sort and filter, and the idle
+//! timers each
 //! have a walk of their own.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -30,7 +31,7 @@ use std::time::{Duration, SystemTime};
 
 use std::sync::Arc;
 
-use hearth_games::{Exit, InvalidGameId};
+use hearth_games::{Exit, InvalidGameId, SystemId};
 use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, STORAGE_RESERVE,
 };
@@ -39,7 +40,7 @@ use super::*;
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
-use crate::library::tests::library;
+use crate::library::tests::game;
 use crate::settings::{ScreenOff, SleepAfter};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
@@ -47,7 +48,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 29] = [
+const IMPLEMENTED: [&str; 30] = [
     ABOUT,
     "Asleep",
     CONFIRM_CLOSE,
@@ -76,6 +77,7 @@ const IMPLEMENTED: [&str; 29] = [
     REMOVE_GAME,
     SETTINGS,
     SHUTTING_DOWN,
+    SORT_AND_FILTER,
     STOP_IMPORTING,
 ];
 /// Elements of the implemented nodes that the shell does not show yet: a
@@ -135,13 +137,15 @@ struct Plan {
     drives: bool,
     /// Whether the walk presses ≡.
     options: bool,
+    /// Whether the walk presses Y, over a library of two systems.
+    sorts: bool,
     /// The values of the idle timers.
     timers: (ScreenOff, SleepAfter),
 }
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 12] = [
+const PLANS: [Plan; 13] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
@@ -151,6 +155,7 @@ const PLANS: [Plan; 12] = [
         system_row: false,
         drives: false,
         options: false,
+        sorts: false,
         timers: ATTENDED,
     },
     Plan {
@@ -179,6 +184,7 @@ const PLANS: [Plan; 12] = [
         system_row: false,
         drives: false,
         options: false,
+        sorts: false,
         timers: ATTENDED,
     },
     Plan {
@@ -197,6 +203,7 @@ const PLANS: [Plan; 12] = [
         system_row: false,
         drives: false,
         options: false,
+        sorts: false,
         timers: ATTENDED,
     },
     // The power key opens the power menu instead.
@@ -216,6 +223,7 @@ const PLANS: [Plan; 12] = [
         system_row: false,
         drives: false,
         options: false,
+        sorts: false,
         timers: ATTENDED,
     },
     Plan {
@@ -238,6 +246,7 @@ const PLANS: [Plan; 12] = [
         system_row: true,
         drives: false,
         options: false,
+        sorts: false,
         timers: ATTENDED,
     },
     Plan {
@@ -265,6 +274,7 @@ const PLANS: [Plan; 12] = [
         system_row: true,
         drives: true,
         options: false,
+        sorts: false,
         timers: ATTENDED,
     },
     Plan {
@@ -297,6 +307,7 @@ const PLANS: [Plan; 12] = [
         system_row: false,
         drives: false,
         options: true,
+        sorts: false,
         timers: ATTENDED,
     },
     // A removal leaves empty slots only, or a library.
@@ -320,6 +331,7 @@ const PLANS: [Plan; 12] = [
         system_row: false,
         drives: false,
         options: true,
+        sorts: false,
         timers: ATTENDED,
     },
     Plan {
@@ -342,6 +354,30 @@ const PLANS: [Plan; 12] = [
         system_row: false,
         drives: false,
         options: true,
+        sorts: false,
+        timers: ATTENDED,
+    },
+    Plan {
+        games: ROW_SLOTS + 1,
+        starts: &[
+            Start {
+                path: &LIBRARY_SORT,
+                node: SORT_AND_FILTER,
+                game_open: false,
+            },
+            Start {
+                path: &LIBRARY_SORT_SUSPENDED,
+                node: SORT_AND_FILTER,
+                game_open: true,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: false,
+        sorts: true,
         timers: ATTENDED,
     },
     // The console left alone, where it can sleep and where it cannot.
@@ -354,6 +390,7 @@ const PLANS: [Plan; 12] = [
         system_row: true,
         drives: false,
         options: false,
+        sorts: false,
         timers: DEFAULT_TIMERS,
     },
     Plan {
@@ -365,6 +402,7 @@ const PLANS: [Plan; 12] = [
         system_row: true,
         drives: false,
         options: false,
+        sorts: false,
         timers: DEFAULT_TIMERS,
     },
     // Asleep before its screen turns off.
@@ -377,6 +415,7 @@ const PLANS: [Plan; 12] = [
         system_row: false,
         drives: false,
         options: false,
+        sorts: false,
         timers: (ScreenOff::Never, SleepAfter::TenMinutes),
     },
 ];
@@ -495,6 +534,11 @@ const LIBRARY_DETAILS_OTHER_SUSPENDED: [Symbol; LIBRARY_SUSPENDED.len() + 4] = t
     ],
 );
 
+/// The sort and filter of the library.
+const SORT: [Symbol; 1] = [Symbol::Sort];
+const LIBRARY_SORT: [Symbol; LIBRARY.len() + 1] = then(LIBRARY, SORT);
+const LIBRARY_SORT_SUSPENDED: [Symbol; LIBRARY_SUSPENDED.len() + 1] = then(LIBRARY_SUSPENDED, SORT);
+
 /// The path `second` after the path `first`; `LENGTH` is that of both.
 const fn then<const FIRST: usize, const SECOND: usize, const LENGTH: usize>(
     first: [Symbol; FIRST],
@@ -528,6 +572,7 @@ const CONFIRM_CLOSE: &str = "Confirm (close)";
 const POWER_MENU: &str = "Power menu";
 const SHUTTING_DOWN: &str = "Shutting down";
 const SETTINGS: &str = "Settings";
+const SORT_AND_FILTER: &str = "Sort and filter";
 const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
 const REMOVE_GAME: &str = "Remove game";
@@ -785,7 +830,7 @@ impl Element {
     }
 
     /// A row of a list, which the graph names by its class.
-    fn listed(class: &'static str, id: u32) -> Self {
+    fn listed(class: &'static str, id: impl std::fmt::Display) -> Self {
         Self {
             kind: "row",
             name: None,
@@ -927,11 +972,19 @@ fn view(shell: &Shell) -> View {
             ..
         } => dialog(shown),
         Screen::Home {
-            options: Some(options),
+            panel: Some(Panel::Options(options)),
             dialog: None,
         } => options_view(shell, options),
         Screen::Home {
-            options: None,
+            panel: Some(Panel::Sort { focus, .. }),
+            dialog: None,
+        } => View {
+            node: SORT_AND_FILTER,
+            elements: sort_rows(shell),
+            focus: Some(sort_row(*focus)),
+        },
+        Screen::Home {
+            panel: None,
             dialog: None,
         } => {
             let (node, elements, focus) = home_elements(shell);
@@ -980,6 +1033,18 @@ fn view(shell: &Shell) -> View {
                 focus: shell.menu_entry().map(entry),
             }
         }
+    }
+}
+
+fn sort_rows(shell: &Shell) -> Vec<Element> {
+    shell.sort_rows().into_iter().map(sort_row).collect()
+}
+
+fn sort_row(row: SortRow) -> Element {
+    match row {
+        SortRow::Sort(_) | SortRow::System(_) => Element::listed("choice", format!("{row:?}")),
+        SortRow::NeverPlayed => Element::listed("toggle", 0),
+        SortRow::Reset => Element::named("row", "Reset"),
     }
 }
 
@@ -1108,7 +1173,7 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
             }));
             (HOME_RECENT, elements, focus)
         }
-        HomeView::Library => (HOME_LIBRARY, library_grid(shell), shell.home.library_focus),
+        HomeView::Library => (HOME_LIBRARY, library_grid(shell), shell.home.grid.focus()),
     }
 }
 
@@ -1131,17 +1196,18 @@ fn recent_row(shell: &Shell) -> Vec<Element> {
 }
 
 fn library_grid(shell: &Shell) -> Vec<Element> {
-    let rows = shell.library.rows().iter();
-    rows.map(|&game| Element::game(game)).collect()
+    let games = shell.home.grid.games().iter();
+    games.map(|&game| Element::game(game)).collect()
 }
 
-/// Where stable focus goes in the row or the grid of `node` when `gone`, which
+/// Where stable focus goes in the row, the grid or the panel of `node` when `gone`, which
 /// it held `before`, left it: to the element that took its place, or else to
 /// the last one. None for another node, whose stable focus is not walked.
 fn stable_focus(node: &str, before: &Shell, after: &Shell, gone: &str) -> Option<String> {
     let elements = match node {
         HOME_RECENT | LAUNCHING | LAUNCHING_SPINNER => recent_row,
         HOME_LIBRARY => library_grid,
+        SORT_AND_FILTER => sort_rows,
         _ => return None,
     };
     let place = elements(before)
@@ -1234,6 +1300,8 @@ struct Expect<'a> {
     copying: bool,
     /// The games turned on, and whether they fit.
     selection: (usize, bool),
+    /// Whether the library has another sort than the default, or a filter.
+    sorted: bool,
 }
 
 impl Expect<'_> {
@@ -1315,6 +1383,7 @@ impl Expect<'_> {
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "toggled-on" => self.toggled,
+            "values-changed" => self.sorted,
             // Settings shows no section without one.
             "section-has-focusable-row" => true,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
@@ -1598,6 +1667,7 @@ impl Expect<'_> {
             (Happening::Press, Symbol::B) => self.back(),
             (Happening::Press, Symbol::Home) => self.home(),
             (Happening::Press, Symbol::Options) => self.press("option"),
+            (Happening::Press, Symbol::Sort) => self.press("Y"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
@@ -1808,6 +1878,8 @@ struct World {
     system_row: bool,
     /// Whether the walk presses ≡.
     options: bool,
+    /// Whether the walk presses Y.
+    sorts: bool,
     /// The USB drives, in the order they were connected; none on a console
     /// that no drive is plugged into.
     drives: Option<Vec<WalkedDrive>>,
@@ -1968,7 +2040,11 @@ enum Symbol {
     Home,
     /// ≡.
     Options,
+    /// Y.
+    Sort,
     Move(Direction),
+    /// L2, or R2.
+    Jump(Direction),
     Tick,
     Started,
     Mapped,
@@ -2007,15 +2083,18 @@ enum Symbol {
     RemoveFailed,
 }
 
-const SYMBOLS: [Symbol; 34] = [
+const SYMBOLS: [Symbol; 37] = [
     Symbol::A,
     Symbol::B,
     Symbol::Home,
     Symbol::Options,
+    Symbol::Sort,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Left),
     Symbol::Move(Direction::Right),
+    Symbol::Jump(Direction::Up),
+    Symbol::Jump(Direction::Down),
     Symbol::Tick,
     Symbol::Started,
     Symbol::Mapped,
@@ -2112,6 +2191,7 @@ impl State {
             controllers,
             displays,
             held,
+            jump_letter,
             // Past, once `feed` returns.
             accept_from_ms: _,
             guide_pressed,
@@ -2164,7 +2244,8 @@ impl State {
         });
         settings_focus.hash(&mut hasher);
         (foreground, recovering, recovered, awaited).hash(&mut hasher);
-        (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
+        (menu_until, menu_mapped, controllers).hash(&mut hasher);
+        (held, jump_letter.is_some()).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
         (idle.light, idle.sleep_requested).hash(&mut hasher);
         (guide_pressed, power_pressed, power_menu).hash(&mut hasher);
@@ -2217,6 +2298,10 @@ impl State {
                 .is_some_and(|drive| Some(drive) == self.read_drive()),
             copying: self.world.copying.is_some(),
             selection: (import.selection().0, import.selection_fits()),
+            sorted: {
+                let grid = &self.shell.home.grid;
+                (grid.sort(), grid.filter()) != Default::default()
+            },
         }
     }
 
@@ -2234,6 +2319,9 @@ impl State {
     }
 
     fn toggled(&self) -> bool {
+        if self.shell.sort_row() == Some(SortRow::NeverPlayed) {
+            return self.shell.home.grid.filter().never_played;
+        }
         let import = self.shell.import();
         if let Some(game) = import.focused_game() {
             return import.is_included(game);
@@ -2435,6 +2523,10 @@ impl State {
             Symbol::Home => self.press(Action::Guide),
             Symbol::Options if !self.world.options => return None,
             Symbol::Options => self.press(Action::Option),
+            Symbol::Sort if !self.world.sorts => return None,
+            Symbol::Sort => self.press(Action::Screen),
+            Symbol::Jump(Direction::Up) => self.press(Action::L2),
+            Symbol::Jump(_) => self.press(Action::R2),
             Symbol::Move(direction) => self.press(match direction {
                 Direction::Up => Action::Up,
                 Direction::Down => Action::Down,
@@ -2725,6 +2817,18 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
     path
 }
 
+/// `len` games, of two systems in turn or of one.
+fn games(len: usize, two_systems: bool) -> Result<Library, InvalidGameId> {
+    let games = (0..len).map(|index| {
+        let mut game = game(index)?;
+        if two_systems && index % 2 == 1 {
+            game.system = SystemId::Nes;
+        }
+        Ok(game)
+    });
+    Ok(Library::new(games.collect::<Result<_, _>>()?))
+}
+
 /// Walks every state reachable as `plan` says; a drive with games holds
 /// `found`.
 fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidGameId> {
@@ -2733,8 +2837,13 @@ fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidG
         settings.preferences.screen_off,
         settings.preferences.sleep_after,
     ) = plan.timers;
-    let mut shell = Shell::new(library(plan.games)?, settings);
-    shell.handle(0, Input::LibraryColumns(COLUMNS));
+    let library = games(plan.games, plan.sorts)?;
+    let mut shell = Shell::new(library, settings);
+    let grid = Input::LibraryGrid {
+        columns: COLUMNS,
+        rows: 1,
+    };
+    shell.handle(0, grid);
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
     shell.handle(0, Input::SleepAvailable(plan.can_sleep));
@@ -2761,6 +2870,7 @@ fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidG
             can_sleep: plan.can_sleep,
             system_row: plan.system_row,
             options: plan.options,
+            sorts: plan.sorts,
             drives: plan.drives.then(Vec::new),
             ..World::default()
         },
@@ -2830,7 +2940,7 @@ fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidG
         }
         let before = view(&state.shell);
         for symbol in SYMBOLS {
-            let is_move = matches!(symbol, Symbol::Move(_));
+            let is_move = matches!(symbol, Symbol::Move(_) | Symbol::Jump(_));
             if inputs == plan.depth && !is_move {
                 continue;
             }
@@ -2947,9 +3057,26 @@ fn step(
         Entered::Same => before.focus.as_ref().map(|focus| focus.id.clone()),
         _ => top.focus.clone(),
     };
+    let jumps = |direction| {
+        let button = if direction == Direction::Up {
+            "L2"
+        } else {
+            "R2"
+        };
+        node.actions.iter().any(|edge| edge.button == button)
+    };
+    let hidden = |id: &str| {
+        let mut listed = next.shell.library.rows().iter();
+        before.node == SORT_AND_FILTER
+            && after.node == HOME_LIBRARY
+            && listed.any(|&game| Element::game(game).id == id)
+    };
     // A HOME menu that loses its focused entry with the game shows as if
     // opened anew.
     let gone = if matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu {
+        Gone::Fresh
+    } else if stored.as_deref().is_some_and(hidden) {
+        // A filter hides the game that had the focus.
         Gone::Fresh
     } else {
         let gone = stored.as_deref();
@@ -2968,6 +3095,7 @@ fn step(
         }
         Entered::Moved => check_moved(before, &after),
         Entered::Same if matches!(symbol, Symbol::Move(_)) => Ok(()),
+        Entered::Same if matches!(symbol, Symbol::Jump(direction) if jumps(direction)) => Ok(()),
         Entered::Same => check_return("stable-id", &node.fresh, &after, stored.as_deref(), &gone),
     }
     .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;

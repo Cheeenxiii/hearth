@@ -1,7 +1,7 @@
-//! The options panel of a game, and the details page it opens
+//! The panels over home: the options of a game, with the details page they open
 //! (`docs/design/content.md`, "Game options" and "Game details").
 
-use super::{Direction, step_in};
+use super::{Direction, SortRow, step_in};
 
 /// An entry of the panel, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -13,6 +13,18 @@ pub enum GameOption {
     Close,
     /// Shows while no unit of the game runs.
     Remove,
+}
+
+/// A panel over home; one at a time is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Panel {
+    Options(Options),
+    /// "Sort and filter", over the library.
+    Sort {
+        focus: SortRow,
+        /// The game that had the focus of the library when the panel opened.
+        opener: Option<usize>,
+    },
 }
 
 /// The panel of `game`, from its opening until it closes.

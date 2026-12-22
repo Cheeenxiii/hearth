@@ -2,8 +2,8 @@ import QtQuick
 import Hearth.Design
 
 // A row of a list: a label, then what it holds, if anything: a value, which
-// left and right cycle unless told otherwise, a toggle, or the caret of the
-// page it opens. A value too long to stand beside its label goes under it,
+// left and right cycle unless told otherwise, a toggle, the check of the
+// choice made in a list, or the caret of the page it opens. A value too long to stand beside its label goes under it,
 // smaller, in the same height.
 RowFrame {
     id: root
@@ -18,6 +18,7 @@ RowFrame {
     property bool toggles: false
     // Whether the toggle is on.
     property bool on: false
+    property bool checked: false
     property bool opensPage: false
     readonly property real chevronsWidth: 2 * (metrics.chevronSize + choice.spacing) - metrics.chevronOffset
     readonly property real toggleRoom: toggles ? metrics.toggleWidth + choice.spacing : 0
@@ -55,7 +56,7 @@ RowFrame {
         readonly property real valueOffset: root.stacked ? root.metrics.bodyLine / 2 : 0
         readonly property color tint: root.focused || root.held ? root.tint : Tokens.textSecondary
 
-        visible: root.value !== "" || root.toggles || root.opensPage
+        visible: root.value !== "" || root.toggles || root.checked || root.opensPage
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         // The stroke of the last chevron ends where the values end.
@@ -88,6 +89,14 @@ RowFrame {
             anchors.verticalCenter: parent.verticalCenter
             metrics: root.metrics
             on: root.on
+        }
+
+        Icon {
+            visible: root.checked
+            anchors.verticalCenter: parent.verticalCenter
+            size: root.metrics.chevronSize
+            name: "check"
+            color: choice.tint
         }
 
         Icon {

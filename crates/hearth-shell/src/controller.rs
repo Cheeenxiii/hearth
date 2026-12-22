@@ -10,6 +10,7 @@
 //! The view reads read-only properties and the title list model, and holds
 //! no state of its own.
 
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -36,9 +37,10 @@ use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Copying, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, GameOption, HomeView, Identity, ImportStep, Input, Light,
-    LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome, Page, Place,
-    PowerRequest, Screen, Section, SettingsRow, Shell, Subject, SystemButton,
+    DisplayEvent, DisplayName, Effect, Filter, GameOption, Grid, HomeView, Identity, ImportStep,
+    Input, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome,
+    Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell, Sort, SortRow, Subject,
+    SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -99,7 +101,7 @@ impl ShellController {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
-                rows: shell.library().rows().to_vec(),
+                rows: shell.home().grid.games().to_vec(),
                 shell,
                 services,
                 button_labels: ffi::ButtonLabels::Position,
@@ -113,7 +115,7 @@ impl ShellController {
     /// changed and runs the effects in order.
     pub fn handle(mut self: Pin<&mut Self>, now_ms: u64, input: Input) {
         let effects = self.as_mut().rust_mut().shell.handle(now_ms, input);
-        if self.rows != self.shell.library().rows() {
+        if self.rows != self.shell.home().grid.games() {
             self.as_mut().publish_rows();
         }
         let view = View::of(&self.shell).after(&self.view);
@@ -131,10 +133,17 @@ impl ShellController {
     }
 
     /// Tells Qt's views of the rows that went, then of those that came, each
-    /// before and after it does; the others keep their order.
+    /// before and after it does; or that all of them changed, when the games
+    /// that stay are in another order.
     fn publish_rows(mut self: Pin<&mut Self>) {
         let list = ffi::QModelIndex::default();
-        let after = self.shell.library().rows().to_vec();
+        let after = self.shell.home().grid.games().to_vec();
+        if !keeps_order(&self.rows, &after) {
+            self.as_mut().begin_reset_model();
+            self.as_mut().rust_mut().rows = after;
+            self.as_mut().end_reset_model();
+            return;
+        }
         for row in (0..self.rows.len()).rev() {
             if !after.contains(&self.rows[row]) {
                 let at = index(row);
@@ -157,7 +166,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 54] = [
+        let changes: [(bool, Notify); 60] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -222,6 +231,24 @@ impl ShellController {
             (
                 before.dialog_target != after.dialog_target,
                 Self::dialog_target_changed,
+            ),
+            (
+                before.library_count != after.library_count,
+                Self::library_count_changed,
+            ),
+            (
+                before.library_filtered != after.library_filtered,
+                Self::library_filtered_changed,
+            ),
+            (
+                before.jump_letter != after.jump_letter,
+                Self::jump_letter_changed,
+            ),
+            (before.sort_open != after.sort_open, Self::sort_open_changed),
+            (before.sort_rows != after.sort_rows, Self::sort_rows_changed),
+            (
+                before.sort_focus != after.sort_focus,
+                Self::sort_focus_changed,
             ),
             (
                 before.options_open != after.options_open,
@@ -457,7 +484,7 @@ impl ShellController {
 
     /// Every role of the title of `game` may have changed.
     fn title_changed(self: Pin<&mut Self>, game: usize) {
-        let Some(row) = self.shell.library().row(game) else {
+        let Some(row) = self.rows.iter().position(|&shown| shown == game) else {
             return;
         };
         let title = self.index(index(row), 0, &ffi::QModelIndex::default());
@@ -512,9 +539,10 @@ impl ShellController {
             .and_then(|game| self.shell.library().get(game))
     }
 
-    pub(crate) fn set_library_columns(self: Pin<&mut Self>, columns: i32) {
+    pub(crate) fn set_library_grid(self: Pin<&mut Self>, columns: i32, rows: i32) {
         let columns = usize::try_from(columns).unwrap_or_default();
-        self.handle_now(Input::LibraryColumns(columns));
+        let rows = usize::try_from(rows).unwrap_or_default();
+        self.handle_now(Input::LibraryGrid { columns, rows });
     }
 
     pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
@@ -688,6 +716,41 @@ impl ShellController {
 
     pub(crate) fn dialog_target(&self) -> i32 {
         self.view.dialog_target
+    }
+
+    pub(crate) fn library_count(&self) -> i32 {
+        self.view.library_count
+    }
+
+    pub(crate) fn library_filtered(&self) -> bool {
+        self.view.library_filtered
+    }
+
+    pub(crate) fn jump_letter(&self) -> QString {
+        let letter = self.view.jump_letter.map(String::from);
+        QString::from(letter.unwrap_or_default().as_str())
+    }
+
+    pub(crate) fn sort_open(&self) -> bool {
+        self.view.sort_open
+    }
+
+    pub(crate) fn sort_rows(&self) -> QList<QVariant> {
+        let mut rows = QList::default();
+        for shown in &self.view.sort_rows {
+            let mut row = QMap::<QMapPair_QString_QVariant>::default();
+            row.insert(QString::from("row"), QVariant::from(&shown.row.repr));
+            row.insert(QString::from("chosen"), QVariant::from(&shown.chosen));
+            if let Some(system) = shown.system {
+                row.insert(QString::from("system"), QVariant::from(&system.repr));
+            }
+            rows.append(QVariant::from(&row));
+        }
+        rows
+    }
+
+    pub(crate) fn sort_focus(&self) -> i32 {
+        self.view.sort_focus
     }
 
     pub(crate) fn options_open(&self) -> bool {
@@ -910,6 +973,10 @@ impl ShellController {
 
     pub(crate) fn import_first_line(&self) -> i32 {
         self.view.import.first_line
+    }
+
+    pub(crate) fn import_paged(&self) -> bool {
+        self.view.import.paged
     }
 
     pub(crate) fn import_drives(&self) -> QList<QVariant> {
@@ -1152,6 +1219,12 @@ struct View {
     menu_dialog: ffi::Dialog,
     menu_dialog_focus: i32,
     dialog_target: i32,
+    library_count: i32,
+    library_filtered: bool,
+    jump_letter: Option<char>,
+    sort_open: bool,
+    sort_rows: Vec<SortRowView>,
+    sort_focus: i32,
     options_open: bool,
     details_open: bool,
     options_game: i32,
@@ -1189,6 +1262,34 @@ struct View {
     fill_screen: bool,
     vibration: bool,
     reduced_motion: bool,
+}
+
+/// A row of the library's panel.
+#[derive(Clone, Copy, PartialEq)]
+struct SortRowView {
+    row: ffi::SortRow,
+    /// Of the row of one platform.
+    system: Option<ffi::System>,
+    chosen: bool,
+}
+
+impl SortRowView {
+    fn of(row: SortRow, grid: &Grid) -> Self {
+        let (kind, of) = match row {
+            SortRow::Sort(Sort::LastPlayed) => (ffi::SortRow::SortByLastPlayed, None),
+            SortRow::Sort(Sort::Name) => (ffi::SortRow::SortByName, None),
+            SortRow::Sort(Sort::PlayTime) => (ffi::SortRow::SortByPlayTime, None),
+            SortRow::NeverPlayed => (ffi::SortRow::NeverPlayedOnly, None),
+            SortRow::System(None) => (ffi::SortRow::AllPlatforms, None),
+            SortRow::System(Some(of)) => (ffi::SortRow::OnePlatform, Some(system(of))),
+            SortRow::Reset => (ffi::SortRow::ResetSort, None),
+        };
+        Self {
+            row: kind,
+            system: of,
+            chosen: grid.is_chosen(row),
+        }
+    }
 }
 
 /// What the options panel and the details page tell of a game.
@@ -1245,6 +1346,7 @@ struct ImportView {
     already: i32,
     failures: Arc<[NotImported]>,
     first_line: i32,
+    paged: bool,
 }
 
 impl ImportView {
@@ -1296,6 +1398,7 @@ impl ImportView {
                 || Arc::from([]),
                 |outcome| Arc::clone(outcome.not_imported()),
             ),
+            paged: import.has_pages(),
             first_line: index(outcome.map_or(0, Outcome::first_line)),
         }
     }
@@ -1377,6 +1480,7 @@ impl View {
         let recent = shell.recent();
         let options = shell.options();
         let option_entries = shell.option_entries();
+        let sort_rows = shell.sort_rows();
         let menu_entries = shell.menu_entries();
         let power_rows = shell.power_rows();
         let volume = shell.volume();
@@ -1405,8 +1509,8 @@ impl View {
             recent_focus: index(home.recent_focus),
             recent_slots: index(recent.elements()),
             library_tile: recent.library_tile(),
-            library_focus: index(home.library_focus),
-            library_game: optional_index(shell.focused_in_library()),
+            library_focus: index(home.grid.focus()),
+            library_game: optional_index(home.grid.focused()),
             game_count: index(shell.library().len()),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
@@ -1419,6 +1523,19 @@ impl View {
                 Some(Confirm::Switch { to }) => index(to),
                 None | Some(Confirm::Close | Confirm::Remove { .. } | Confirm::StopImport) => -1,
             },
+            library_count: index(home.grid.games().len()),
+            library_filtered: home.grid.filter() != Filter::default(),
+            jump_letter: shell.jump_letter(),
+            sort_open: shell.sort_row().is_some(),
+            sort_focus: optional_index(
+                shell
+                    .sort_row()
+                    .and_then(|focused| sort_rows.iter().position(|&row| row == focused)),
+            ),
+            sort_rows: sort_rows
+                .into_iter()
+                .map(|row| SortRowView::of(row, &home.grid))
+                .collect(),
             options_open: options.is_some(),
             details_open: options.is_some_and(|options| options.details),
             options_game: optional_index(options.map(|options| options.game)),
@@ -1484,13 +1601,17 @@ impl View {
         }
     }
 
-    /// This view as it follows `before`: what a menu, an options panel or the
-    /// Import screen shows stands once it closes, until the next one opens,
-    /// since it is still fading out.
+    /// This view as it follows `before`: what a menu, a panel or the Import
+    /// screen shows stands once it closes, until the next one opens, since it
+    /// is still fading out.
     fn after(mut self, before: &Self) -> Self {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
+        }
+        if !self.sort_open {
+            self.sort_rows.clone_from(&before.sort_rows);
+            self.sort_focus = before.sort_focus;
         }
         if !self.options_open {
             self.options_game = before.options_game;
@@ -1506,6 +1627,12 @@ impl View {
         }
         self
     }
+}
+
+/// Whether the games that are in both lists have the same order in both.
+fn keeps_order(before: &[usize], after: &[usize]) -> bool {
+    let places: HashMap<_, _> = before.iter().zip(0_usize..).collect();
+    after.iter().filter_map(|game| places.get(game)).is_sorted()
 }
 
 /// The game's cover as a local file URL; empty without one.
@@ -1829,7 +1956,13 @@ mod tests {
     fn the_view_follows_the_state() -> Result<(), InvalidGameId> {
         let mut shell = Shell::new(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
-        shell.handle(0, Input::LibraryColumns(6));
+        shell.handle(
+            0,
+            Input::LibraryGrid {
+                columns: 6,
+                rows: 2,
+            },
+        );
         let home = View::of(&shell);
         assert!(home.screen == ffi::Screen::Home);
         assert!(!home.library_open);
@@ -1904,7 +2037,13 @@ mod tests {
     fn the_menu_over_home_keeps_the_dialog_under_it() -> Result<(), InvalidGameId> {
         let mut shell = Shell::new(library(3)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
-        shell.handle(0, Input::LibraryColumns(6));
+        shell.handle(
+            0,
+            Input::LibraryGrid {
+                columns: 6,
+                rows: 2,
+            },
+        );
         press(&mut shell, Action::Right);
         let home = View::of(&shell);
         assert_eq!(home.recent_slots, 12);
@@ -1954,7 +2093,13 @@ mod tests {
     fn the_entries_of_a_menu_stand_while_it_fades_out() -> Result<(), InvalidGameId> {
         let mut shell = Shell::new(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
-        shell.handle(0, Input::LibraryColumns(6));
+        shell.handle(
+            0,
+            Input::LibraryGrid {
+                columns: 6,
+                rows: 2,
+            },
+        );
         for _ in 0..12 {
             press(&mut shell, Action::Right);
         }
@@ -1994,6 +2139,38 @@ mod tests {
         assert_eq!((removed.library_focus, removed.game_count), (0, 13));
         assert!(removed.option_title == asks.option_title);
         assert_eq!(removed.recent_games[..2], [1, 2]);
+        Ok(())
+    }
+
+    #[test]
+    fn another_order_is_told_from_games_that_come_and_go() {
+        assert!(keeps_order(&[4, 2, 7], &[4, 7]));
+        assert!(keeps_order(&[4, 7], &[1, 4, 2, 7]));
+        assert!(keeps_order(&[4], &[2]));
+        assert!(!keeps_order(&[4, 2, 7], &[7, 4]));
+    }
+
+    #[test]
+    fn the_rows_of_the_library_panel_stand_while_it_fades_out() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(20)?, Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        for _ in 0..12 {
+            press(&mut shell, Action::Right);
+        }
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Screen);
+        for _ in 0..3 {
+            press(&mut shell, Action::Down);
+        }
+        press(&mut shell, Action::Accept);
+        let open = View::of(&shell);
+        assert!(open.sort_open && open.library_filtered);
+        assert_eq!((open.sort_rows.len(), open.sort_focus), (5, 3));
+        assert!(open.sort_rows[3].row == ffi::SortRow::NeverPlayedOnly && open.sort_rows[3].chosen);
+        press(&mut shell, Action::Back);
+        let closed = View::of(&shell).after(&open);
+        assert!(!closed.sort_open && closed.sort_rows == open.sort_rows);
+        assert_eq!(closed.sort_focus, 3);
         Ok(())
     }
 

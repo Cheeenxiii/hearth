@@ -21,6 +21,7 @@
 mod conformance;
 mod controllers;
 mod displays;
+mod grid;
 mod home;
 mod idle;
 mod import;
@@ -50,12 +51,13 @@ pub use controllers::{ControllerEvent, Controllers};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
+pub use grid::{Filter, Grid, Sort, SortRow};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS};
 pub use levels::Volume;
 pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
-pub use options::{GameOption, Options};
+pub use options::{GameOption, Options, Panel};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -78,7 +80,10 @@ pub const CLOSING_WAIT_MS: u64 = 15_000;
 /// asked: longer than the calls to logind may take.
 pub const REQUEST_TIMEOUT_MS: u64 = 15_000;
 
-/// A held direction repeats after `REPEAT_DELAY_MS`, then every
+/// The letter of a jump shows for this long.
+pub const JUMP_LETTER_MS: u64 = 600;
+
+/// A held direction or jump repeats after `REPEAT_DELAY_MS`, then every
 /// `REPEAT_INTERVAL_MS`, and every `REPEAT_FAST_INTERVAL_MS` once held for
 /// `REPEAT_FAST_AFTER_MS`.
 pub const REPEAT_DELAY_MS: u64 = 400;
@@ -101,30 +106,35 @@ pub enum Action {
     Quick,
     /// ≡: the options of the focused game.
     Option,
+    /// Y: the action of the screen, which only the library has.
+    Screen,
+    L2,
+    R2,
 }
 
 impl Action {
-    fn direction(self) -> Option<Direction> {
+    /// The motion the action starts, which repeats while it is held.
+    fn motion(self) -> Option<Motion> {
         match self {
-            Self::Up => Some(Direction::Up),
-            Self::Down => Some(Direction::Down),
-            Self::Left => Some(Direction::Left),
-            Self::Right => Some(Direction::Right),
-            Self::Accept | Self::Back | Self::Guide | Self::Quick | Self::Option => None,
+            Self::Up => Some(Motion::Move(Direction::Up)),
+            Self::Down => Some(Motion::Move(Direction::Down)),
+            Self::Left => Some(Motion::Move(Direction::Left)),
+            Self::Right => Some(Motion::Move(Direction::Right)),
+            Self::L2 => Some(Motion::Jump(Direction::Up)),
+            Self::R2 => Some(Motion::Jump(Direction::Down)),
+            Self::Accept | Self::Back | Self::Guide | Self::Quick | Self::Option | Self::Screen => {
+                None
+            }
         }
     }
+}
 
-    /// What the action does on every screen once it acts; none for ≡, which
-    /// belongs to home. HOME and `quick` differ only in when they act.
-    fn act(self) -> Option<Act> {
-        match self {
-            Self::Accept => Some(Act::Accept),
-            Self::Back => Some(Act::Back),
-            Self::Guide | Self::Quick => Some(Act::Home),
-            Self::Option => None,
-            Self::Up | Self::Down | Self::Left | Self::Right => self.direction().map(Act::Move),
-        }
-    }
+/// What repeats while its button is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Motion {
+    Move(Direction),
+    /// By letter or by page, up or down.
+    Jump(Direction),
 }
 
 /// A press, or a repeat of a held direction, as the screens act on it.
@@ -158,8 +168,12 @@ pub enum Input {
     /// the launch spinner, the waits for a game that ends, notice expiry and
     /// the idle timers.
     Tick,
-    /// The number of columns the view gives the library grid.
-    LibraryColumns(usize),
+    /// The columns the view gives the library grid, and the rows that show
+    /// whole at once.
+    LibraryGrid {
+        columns: usize,
+        rows: usize,
+    },
     /// `hearth_shell_v1.foreground`; `None` is home.
     Foreground(Option<String>),
     /// `hearth_shell_v1.game_mapped`.
@@ -427,10 +441,10 @@ impl Dialog {
 /// The one current-screen type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Screen {
-    /// Home in front, with the options panel of a game over it or not, and a
-    /// confirm dialog over them or not.
+    /// Home in front, with a panel over it or not, and a confirm dialog over
+    /// them or not.
     Home {
-        options: Option<Options>,
+        panel: Option<Panel>,
         dialog: Option<Dialog>,
     },
     /// The Settings screen; [`Shell::settings_screen`] tells where in it.
@@ -476,7 +490,7 @@ pub enum MenuOver {
     /// Home, with what was open over it, which the menu gives back when it
     /// closes.
     Home {
-        options: Option<Options>,
+        panel: Option<Panel>,
         dialog: Option<Dialog>,
     },
     Settings,
@@ -492,7 +506,7 @@ pub enum MenuOver {
 
 impl MenuOver {
     const HOME: Self = Self::Home {
-        options: None,
+        panel: None,
         dialog: None,
     };
 }
@@ -504,10 +518,10 @@ impl Screen {
         dialog: None,
     };
 
-    /// Home, with the options panel or without.
-    const fn home(options: Option<Options>) -> Self {
+    /// Home, with a panel or without.
+    const fn home(panel: Option<Panel>) -> Self {
         Self::Home {
-            options,
+            panel,
             dialog: None,
         }
     }
@@ -644,6 +658,7 @@ enum Accepts {
     },
     Library,
     Details,
+    Sort(SortRow),
     Close {
         game: usize,
     },
@@ -666,13 +681,19 @@ struct SpinnerShown {
     since_ms: u64,
 }
 
-/// A held direction and when it repeats next; never once it has reached
-/// an edge.
+/// A held motion and when it repeats next; never once it has reached an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Held {
-    direction: Direction,
+    motion: Motion,
     pressed_ms: u64,
     next_ms: Option<u64>,
+}
+
+/// The letter a jump reached, over the grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct JumpLetter {
+    letter: char,
+    until_ms: u64,
 }
 
 impl Held {
@@ -743,6 +764,7 @@ pub struct Shell {
     controllers: Controllers,
     displays: Displays,
     held: Option<Held>,
+    jump_letter: Option<JumpLetter>,
     /// The first A before this time is swallowed.
     accept_from_ms: Option<u64>,
     /// HOME acts on a release that follows its press.
@@ -758,9 +780,10 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(library: Library, settings: Settings) -> Self {
+        let home = Home::new(Grid::new(&library, settings.library_sort));
         Self {
             library,
-            home: Home::default(),
+            home,
             settings_screen: SettingsScreen::default(),
             import: Import::default(),
             preferences: settings.preferences,
@@ -786,6 +809,7 @@ impl Shell {
             controllers: Controllers::default(),
             displays: Displays::new(settings.displays),
             held: None,
+            jump_letter: None,
             accept_from_ms: None,
             guide_pressed: false,
             power_pressed: false,
@@ -808,28 +832,55 @@ impl Shell {
         &self.home
     }
 
-    /// The options panel of a game, under the HOME menu or not; none while it
-    /// is closed.
-    pub fn options(&self) -> Option<Options> {
+    /// The panel over home, under the HOME menu or not.
+    fn panel(&self) -> Option<Panel> {
         match self.screen {
-            Screen::Home { options, .. }
+            Screen::Home { panel, .. }
             | Screen::HomeMenu {
-                over: MenuOver::Home { options, .. },
+                over: MenuOver::Home { panel, .. },
                 ..
-            } => options,
+            } => panel,
             _ => None,
         }
     }
 
-    fn options_mut(&mut self) -> Option<&mut Options> {
+    fn panel_mut(&mut self) -> Option<&mut Panel> {
         match &mut self.screen {
-            Screen::Home { options, .. }
+            Screen::Home { panel, .. }
             | Screen::HomeMenu {
-                over: MenuOver::Home { options, .. },
+                over: MenuOver::Home { panel, .. },
                 ..
-            } => options.as_mut(),
+            } => panel.as_mut(),
             _ => None,
         }
+    }
+
+    /// The options panel of a game, under the HOME menu or not; none while it
+    /// is closed.
+    pub fn options(&self) -> Option<Options> {
+        match self.panel()? {
+            Panel::Options(options) => Some(options),
+            Panel::Sort { .. } => None,
+        }
+    }
+
+    /// The focused row of the library's panel, under the HOME menu or not;
+    /// none while it is closed.
+    pub fn sort_row(&self) -> Option<SortRow> {
+        match self.panel()? {
+            Panel::Sort { focus, .. } => Some(focus),
+            Panel::Options(_) => None,
+        }
+    }
+
+    /// The rows of the library's panel.
+    pub fn sort_rows(&self) -> Vec<SortRow> {
+        self.home.grid.panel_rows(&self.library)
+    }
+
+    /// The letter of a jump, while it shows.
+    pub fn jump_letter(&self) -> Option<char> {
+        self.jump_letter.map(|shown| shown.letter)
     }
 
     /// The entries of the options panel; none while it is closed.
@@ -856,8 +907,8 @@ impl Shell {
 
     /// The details page, which is a screen of its own, stays where the layers
     /// close; the panel, if it shows, closes with them.
-    fn without_layers(options: Option<Options>) -> Option<Options> {
-        options.filter(|options| options.details)
+    fn without_layers(panel: Option<Panel>) -> Option<Panel> {
+        panel.filter(|panel| matches!(panel, Panel::Options(options) if options.details))
     }
 
     /// What has the focus in the recent row or the library; none in the
@@ -866,7 +917,7 @@ impl Shell {
         match self.home.view {
             HomeView::Recent if self.home.system_focus.is_some() => None,
             HomeView::Recent => self.recent().slot(self.home.recent_focus),
-            HomeView::Library => self.focused_in_library().map(Slot::Game),
+            HomeView::Library => self.home.grid.focused().map(Slot::Game),
         }
     }
 
@@ -921,6 +972,7 @@ impl Shell {
         Settings {
             preferences: self.preferences,
             displays: self.displays.memory().clone(),
+            library_sort: self.home.grid.sort(),
         }
     }
 
@@ -952,8 +1004,8 @@ impl Shell {
         let game_open = self.suspended_game().is_some();
         let leads_home = match over {
             MenuOver::Game | MenuOver::Settings | MenuOver::Import { .. } => true,
-            MenuOver::Home { options, .. } => {
-                self.home.view != HomeView::Recent || options.is_some_and(|options| options.details)
+            MenuOver::Home { panel, .. } => {
+                self.home.view != HomeView::Recent || Self::without_layers(panel).is_some()
             }
             MenuOver::Launching { .. } => false,
         };
@@ -1146,6 +1198,7 @@ impl Shell {
             wait,
             self.pending.map(|pending| pending.until_ms),
             self.held.and_then(|held| held.next_ms),
+            self.jump_letter.map(|shown| shown.until_ms),
             self.spinner_shown
                 .filter(|_| !self.launching_with_spinner())
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
@@ -1183,12 +1236,12 @@ impl Shell {
             effects.push(Effect::ReadConsole);
         }
         effects.extend(self.let_go());
-        let entries = self.option_entries();
-        if let Some(options) = self.options_mut() {
-            options.settle(&entries);
-        }
+        self.settle_panel();
         if self.layers() != layers {
             self.held = None;
+        }
+        if !self.library_in_front() {
+            self.jump_letter = None;
         }
         // A mode that the Screen row shows applies at once when focus leaves
         // the row.
@@ -1232,8 +1285,7 @@ impl Shell {
                 Effect::UnmapNotices
             });
         }
-        self.home
-            .clamp(self.recent().elements(), self.library.len());
+        self.home.clamp(self.recent().elements());
         self.menu_entry = self.menu_entry();
         // Under a layer or asleep, the return gives focus back to a row that
         // shows again.
@@ -1251,11 +1303,32 @@ impl Shell {
         effects
     }
 
-    /// Which layers are open: the options panel, the details page over it, a
+    /// Whether the library shows, with nothing over it.
+    fn library_in_front(&self) -> bool {
+        self.home.view == HomeView::Library
+            && self.screen == Screen::HOME
+            && self.power_menu.is_none()
+    }
+
+    /// The focus of the panel leaves a row that it does not show any more.
+    fn settle_panel(&mut self) {
+        let entries = self.option_entries();
+        let rows = self.sort_rows();
+        match self.panel_mut() {
+            Some(Panel::Options(options)) => options.settle(&entries),
+            Some(Panel::Sort { focus, .. }) if !rows.contains(focus) => {
+                // Reset, the last row, hides once chosen.
+                *focus = rows.last().copied().unwrap_or(SortRow::FIRST);
+            }
+            Some(Panel::Sort { .. }) | None => {}
+        }
+    }
+
+    /// Which layers are open: a panel, the details page over it, a
     /// dialog over home or Import, the HOME menu, a dialog over it, and the
     /// power menu.
     fn layers(&self) -> [bool; 6] {
-        let options = self.options();
+        let panel = self.panel();
         let (over_screen, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. } | Screen::Import { dialog } => {
                 (dialog.is_some(), false, false)
@@ -1273,8 +1346,8 @@ impl Shell {
             _ => (false, false, false),
         };
         [
-            options.is_some(),
-            options.is_some_and(|options| options.details),
+            panel.is_some(),
+            Self::without_layers(panel).is_some(),
             over_screen,
             menu,
             over_menu,
@@ -1311,8 +1384,8 @@ impl Shell {
             Input::Released(action) => self.released(action),
             Input::PowerKey { pressed } => self.power_key(pressed),
             Input::Tick => self.tick(),
-            Input::LibraryColumns(columns) => {
-                self.home.columns = columns.max(1);
+            Input::LibraryGrid { columns, rows } => {
+                self.home.grid.lay_out(columns, rows);
                 Vec::new()
             }
             Input::Foreground(foreground) => self.foreground_changed(foreground),
@@ -1329,6 +1402,9 @@ impl Shell {
                 };
                 if let Some(session) = self.session.as_mut().filter(|open| open.game == game) {
                     session.unrecorded = Duration::ZERO;
+                }
+                if self.home.view != HomeView::Library {
+                    self.home.grid.refresh(&self.library);
                 }
                 vec![Effect::TitleChanged { game }]
             }
@@ -1398,13 +1474,10 @@ impl Shell {
     /// stays on the same game, in the recent row and in the library.
     fn add_game(&mut self, game: hearth_library::Game) {
         let in_row = self.recent().slot(self.home.recent_focus);
-        let Some(row) = self.library.add(game) else {
-            return;
-        };
-        if self.library.len() > 1 && row <= self.home.library_focus {
-            self.home.library_focus += 1;
+        if self.library.add(game) {
+            self.home.grid.refresh(&self.library);
+            self.follow_in_row(in_row);
         }
-        self.follow_in_row(in_row);
     }
 
     /// The player confirmed that `game` goes: the layers about it close, and it
@@ -1416,12 +1489,10 @@ impl Shell {
     fn remove_game(&mut self, game: usize) -> Vec<Effect> {
         let in_row = self.recent().slot(self.home.recent_focus);
         self.screen = Screen::HOME;
-        let Some(row) = self.library.remove(game) else {
+        if !self.library.remove(game) {
             return Vec::new();
-        };
-        if row < self.home.library_focus {
-            self.home.library_focus -= 1;
         }
+        self.home.grid.refresh(&self.library);
         self.follow_in_row(in_row);
         if !self.recent().library_tile() {
             self.home.view = HomeView::Recent;
@@ -1521,22 +1592,35 @@ impl Shell {
                 self.guide_pressed = true;
                 return Vec::new();
             }
-            Action::Quick => return self.act(Act::Home, false),
             _ => {}
         }
-        if let Some(direction) = action.direction() {
+        if let Some(motion) = action.motion() {
             self.held = Some(Held {
-                direction,
+                motion,
                 pressed_ms: self.now_ms,
                 next_ms: Some(self.now_ms + REPEAT_DELAY_MS),
             });
+            return self.act_motion(motion, false);
         }
-        match action.act() {
-            Some(act) => self.act(act, false),
-            None => {
+        match action {
+            Action::Accept => self.act(Act::Accept, false),
+            Action::Back => self.act(Act::Back, false),
+            Action::Quick => self.act(Act::Home, false),
+            Action::Option => {
                 self.toggle_options();
                 Vec::new()
             }
+            Action::Screen => {
+                self.toggle_sort();
+                Vec::new()
+            }
+            Action::Guide
+            | Action::Up
+            | Action::Down
+            | Action::Left
+            | Action::Right
+            | Action::L2
+            | Action::R2 => Vec::new(),
         }
     }
 
@@ -1556,7 +1640,7 @@ impl Shell {
         }
         if self
             .held
-            .is_some_and(|held| Some(held.direction) == action.direction())
+            .is_some_and(|held| Some(held.motion) == action.motion())
         {
             self.held = None;
         }
@@ -1583,7 +1667,11 @@ impl Shell {
                 ..
             } => Accepts::Button(dialog),
             Screen::Home {
-                options: Some(options),
+                panel: Some(Panel::Sort { focus, .. }),
+                dialog: None,
+            } => Accepts::Sort(focus),
+            Screen::Home {
+                panel: Some(Panel::Options(options)),
                 dialog: None,
             } => match options.focus {
                 _ if options.details => {
@@ -1602,7 +1690,7 @@ impl Shell {
                 GameOption::Remove => Accepts::Remove { game: options.game },
             },
             Screen::Home {
-                options: None,
+                panel: None,
                 dialog: None,
             } => {
                 if let (HomeView::Recent, Some(button)) = (self.home.view, self.home.system_focus) {
@@ -1634,11 +1722,6 @@ impl Shell {
             },
             Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => Accepts::Nothing,
         }
-    }
-
-    /// The game focused in the library.
-    pub fn focused_in_library(&self) -> Option<usize> {
-        self.library.rows().get(self.home.library_focus).copied()
     }
 
     fn swallow_accept(&mut self) {
@@ -1741,12 +1824,12 @@ impl Shell {
                 self.menu_entry = None;
                 Vec::new()
             }
-            Screen::Home { options, .. }
+            Screen::Home { panel, .. }
             | Screen::HomeMenu {
-                over: MenuOver::Home { options, .. },
+                over: MenuOver::Home { panel, .. },
                 ..
             } => {
-                self.screen = Screen::home(Self::without_layers(options));
+                self.screen = Screen::home(Self::without_layers(panel));
                 Vec::new()
             }
             Screen::Settings
@@ -1875,6 +1958,7 @@ impl Shell {
     fn tick(&mut self) -> Vec<Effect> {
         self.notices.expire(self.now_ms);
         let now_ms = self.now_ms;
+        self.jump_letter = self.jump_letter.filter(|shown| now_ms < shown.until_ms);
         if let Some(unanswered) = self.pending.take_if(|pending| now_ms >= pending.until_ms) {
             self.request_failed(unanswered.request);
         }
@@ -1943,7 +2027,7 @@ impl Shell {
         }
     }
 
-    /// Repeats a held direction at most once per tick: after a stall, the
+    /// Repeats a held motion at most once per tick: after a stall, the
     /// focus does not jump by the missed repeats.
     fn repeat(&mut self) -> Vec<Effect> {
         let Some(held) = self
@@ -1956,7 +2040,42 @@ impl Shell {
             next_ms: Some(self.now_ms + held.interval_at(self.now_ms)),
             ..held
         });
-        self.act(Act::Move(held.direction), true)
+        self.act_motion(held.motion, true)
+    }
+
+    /// Acts on the press of a motion, or on its repeat.
+    fn act_motion(&mut self, motion: Motion, repeat: bool) -> Vec<Effect> {
+        match motion {
+            Motion::Move(direction) => self.act(Act::Move(direction), repeat),
+            Motion::Jump(direction) => self.jump(direction, repeat),
+        }
+    }
+
+    /// Jumps in the library, and in the list of what was not imported; other
+    /// screens have nothing to jump in.
+    fn jump(&mut self, direction: Direction, repeat: bool) -> Vec<Effect> {
+        let moved = if self.library_in_front() {
+            let moved = self.home.grid.jump(direction, &self.library);
+            if let Some(letter) = self.home.grid.letter(&self.library).filter(|_| moved) {
+                self.jump_letter = Some(JumpLetter {
+                    letter,
+                    until_ms: self.now_ms + JUMP_LETTER_MS,
+                });
+            }
+            moved
+        } else if self.screen == (Screen::Import { dialog: None })
+            && self.power_menu.is_none()
+            && self.import.has_pages()
+        {
+            self.import.turn_page(direction)
+        } else {
+            return Vec::new();
+        };
+        if moved {
+            Vec::new()
+        } else {
+            self.boundary(Some(direction), repeat)
+        }
     }
 
     /// Acts on a press, or on a repeat of a held direction.
@@ -1970,9 +2089,13 @@ impl Shell {
         match self.screen {
             Screen::Home { .. } if action == Act::Home => self.open_menu(),
             Screen::Home {
-                options: Some(options),
+                panel: Some(Panel::Options(options)),
                 ..
             } => self.act_options(options, action, repeat),
+            Screen::Home {
+                panel: Some(Panel::Sort { focus, opener }),
+                ..
+            } => self.act_sort(focus, opener, action, repeat),
             Screen::Home { .. } => self.act_home(action, repeat),
             Screen::Settings => self.act_settings(action, repeat),
             Screen::Import { .. } => self.act_import(action, repeat),
@@ -2037,16 +2160,73 @@ impl Shell {
     /// ≡ opens the options panel of the focused game, and closes it.
     fn toggle_options(&mut self) {
         if let Screen::Home {
-            options,
+            panel,
             dialog: None,
         } = self.screen
             && self.power_menu.is_none()
         {
-            match options {
-                Some(options) if options.details => {}
-                Some(_) => self.screen = Screen::HOME,
-                None => self.screen = Screen::home(self.focused_game().map(Options::new)),
+            match panel {
+                Some(Panel::Options(options)) if !options.details => self.screen = Screen::HOME,
+                Some(_) => {}
+                None => {
+                    let options = self.focused_game().map(Options::new);
+                    self.screen = Screen::home(options.map(Panel::Options));
+                }
             }
+        }
+    }
+
+    /// Y opens "Sort and filter" over the library, and closes it.
+    fn toggle_sort(&mut self) {
+        if self.library_in_front() {
+            self.screen = Screen::home(Some(Panel::Sort {
+                focus: SortRow::FIRST,
+                opener: self.home.grid.focused(),
+            }));
+        } else if self.power_menu.is_none()
+            && matches!(
+                self.screen,
+                Screen::Home {
+                    panel: Some(Panel::Sort { .. }),
+                    ..
+                }
+            )
+        {
+            self.screen = Screen::HOME;
+        }
+    }
+
+    /// The panel of the library: each choice applies at once.
+    fn act_sort(
+        &mut self,
+        focus: SortRow,
+        opener: Option<usize>,
+        action: Act,
+        repeat: bool,
+    ) -> Vec<Effect> {
+        match action {
+            Act::Back => {
+                self.screen = Screen::HOME;
+                Vec::new()
+            }
+            Act::Move(direction @ (Direction::Up | Direction::Down)) => {
+                match step_in(&self.sort_rows(), Some(focus), direction) {
+                    Some(focus) => {
+                        self.screen = Screen::home(Some(Panel::Sort { focus, opener }));
+                        Vec::new()
+                    }
+                    None => self.boundary(Some(direction), repeat),
+                }
+            }
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Accept => {
+                if self.home.grid.choose(focus, opener, &self.library) {
+                    vec![Effect::StoreSettings]
+                } else {
+                    Vec::new()
+                }
+            }
+            Act::Home => Vec::new(),
         }
     }
 
@@ -2055,7 +2235,7 @@ impl Shell {
         match action {
             Act::Back if options.details => {
                 options.details = false;
-                self.screen = Screen::home(Some(options));
+                self.screen = Screen::home(Some(Panel::Options(options)));
                 Vec::new()
             }
             Act::Back => {
@@ -2064,7 +2244,7 @@ impl Shell {
             }
             Act::Move(direction @ (Direction::Up | Direction::Down)) if !options.details => {
                 if options.move_focus(direction, &self.option_entries()) {
-                    self.screen = Screen::home(Some(options));
+                    self.screen = Screen::home(Some(Panel::Options(options)));
                     Vec::new()
                 } else {
                     self.boundary(Some(direction), repeat)
@@ -2081,7 +2261,7 @@ impl Shell {
                 GameOption::Play => self.activate(options.game),
                 GameOption::Details => {
                     options.details = true;
-                    self.screen = Screen::home(Some(options));
+                    self.screen = Screen::home(Some(Panel::Options(options)));
                     Vec::new()
                 }
                 GameOption::Close => {
@@ -2101,7 +2281,7 @@ impl Shell {
     /// details page if they are open.
     fn ask(&mut self, confirm: Confirm) {
         self.screen = Screen::Home {
-            options: self.options(),
+            panel: self.panel(),
             dialog: Some(Dialog::new(confirm)),
         };
     }
@@ -2110,7 +2290,7 @@ impl Shell {
         if let Act::Move(direction) = action {
             let moved = match self.home.view {
                 HomeView::Recent => self.home.move_recent(direction, self.recent().elements()),
-                HomeView::Library => self.home.move_library(direction, self.library.len()),
+                HomeView::Library => self.home.grid.move_focus(direction),
             };
             return if moved {
                 Vec::new()
@@ -2127,14 +2307,14 @@ impl Shell {
             (HomeView::Recent, Act::Accept) => match self.recent().slot(self.home.recent_focus) {
                 Some(Slot::Game(game)) => self.activate(game),
                 Some(Slot::Library) => {
-                    self.home.open_library();
+                    self.home.open_library(&self.library);
                     Vec::new()
                 }
                 // Nothing acts on an empty slot, and no sound plays.
                 Some(Slot::Empty) | None => Vec::new(),
             },
             (HomeView::Recent, Act::Back) => self.boundary(None, false),
-            (HomeView::Library, Act::Accept) => match self.focused_in_library() {
+            (HomeView::Library, Act::Accept) => match self.home.grid.focused() {
                 Some(game) => self.activate(game),
                 None => Vec::new(),
             },
@@ -2556,7 +2736,7 @@ impl Shell {
     /// included.
     fn open_menu(&mut self) -> Vec<Effect> {
         let over = match self.screen {
-            Screen::Home { options, dialog } => MenuOver::Home { options, dialog },
+            Screen::Home { panel, dialog } => MenuOver::Home { panel, dialog },
             Screen::Import { dialog } => MenuOver::Import { dialog },
             _ => return Vec::new(),
         };
@@ -2587,8 +2767,8 @@ impl Shell {
                 effects.extend(self.resumed());
                 effects
             }
-            MenuOver::Home { options, dialog } => {
-                self.screen = Screen::Home { options, dialog };
+            MenuOver::Home { panel, dialog } => {
+                self.screen = Screen::Home { panel, dialog };
                 Vec::new()
             }
             MenuOver::Settings => {
@@ -2663,8 +2843,8 @@ impl Shell {
                 self.menu_until = Some(None);
                 self.show_home(stop)
             }
-            MenuOver::Home { options, .. } => {
-                self.screen = Screen::home(Self::without_layers(options));
+            MenuOver::Home { panel, .. } => {
+                self.screen = Screen::home(Self::without_layers(panel));
                 stop
             }
             MenuOver::Launching { .. } => stop,
