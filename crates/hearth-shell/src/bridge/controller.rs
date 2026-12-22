@@ -26,13 +26,15 @@ pub mod ffi {
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/qlist.h");
         type QList_i32 = cxx_qt_lib::QList<i32>;
+        type QList_u32 = cxx_qt_lib::QList<u32>;
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
     }
 
-    // SAFETY: the shared enums of the input bridge, declared with its header.
+    // SAFETY: the shared types of the input bridge, declared with its header.
     #[namespace = "hearth"]
     unsafe extern "C++" {
         include!("hearth-shell/src/bridge/input.cxx.h");
+        type DisplayInfo = crate::bridge::input::DisplayInfo;
         type ShellAction = crate::bridge::input::ShellAction;
         type SystemKey = crate::bridge::input::SystemKey;
         #[namespace = "Qt"]
@@ -76,6 +78,19 @@ pub mod ffi {
         Resume,
         ReturnHome,
         CloseGame,
+        ScreenRow,
+    }
+
+    /// Which screens are on beside an external display.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum DisplayMode {
+        /// There is no choice: no external display beside a panel of the
+        /// console's own.
+        NoChoice,
+        ExternalScreen,
+        ThisScreen,
+        BothScreens,
     }
 
     /// A confirm dialog, over home or over the HOME menu.
@@ -87,7 +102,7 @@ pub mod ffi {
         CloseDialog,
     }
 
-    /// What a notice says about its game.
+    /// What a notice says about its subject.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum NoticeKind {
@@ -100,6 +115,13 @@ pub mod ffi {
         Unresponsive,
         CloseFailed,
         SleepFailed,
+        /// The picture moved to the console's panel.
+        NowOnThisScreen,
+        /// It moved to a display that does not say its name.
+        NowOnExternalScreen,
+        /// It moved to the display named.
+        NowOnDisplay,
+        SwitchFailed,
     }
 
     /// `hearth_shell_v1.button_labels`: the labels printed on the face
@@ -153,6 +175,8 @@ pub mod ffi {
         #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
+        #[qproperty(DisplayMode, screen_choice, READ = screen_choice, NOTIFY = screen_choice_changed)]
+        #[qproperty(DisplayMode, display_mode, READ = display_mode, NOTIFY = display_mode_changed)]
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
@@ -196,8 +220,14 @@ pub mod ffi {
         fn menu_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
         fn menu_focus(self: &ShellController) -> i32;
-        /// Newest first, each `{ kind: NoticeKind, game: row }`; `game` is
-        /// -1 for a notice about the console, and identifies the notice.
+        /// The mode the Screen row of the HOME menu shows, before it
+        /// applies.
+        fn screen_choice(self: &ShellController) -> DisplayMode;
+        /// The mode the screens are in.
+        fn display_mode(self: &ShellController) -> DisplayMode;
+        /// As they stack, from the top, each `{ kind: NoticeKind, subject:
+        /// int, name: string }`: `subject` identifies the notice, and `name`
+        /// is the game's title or the display's name, empty without one.
         fn notices(self: &ShellController) -> QList_QVariant;
         /// The player numbers of the connected controllers, in order.
         fn players(self: &ShellController) -> QList_i32;
@@ -243,6 +273,10 @@ pub mod ffi {
         #[qsignal]
         fn menu_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn screen_choice_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn display_mode_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn notices_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn players_changed(self: Pin<&mut ShellController>);
@@ -264,6 +298,14 @@ pub mod ffi {
         /// `Effect::MapNotices` (true) and `Effect::UnmapNotices` (false).
         #[qsignal]
         fn notices_requested(self: Pin<&mut ShellController>, mapped: bool);
+        /// `Effect::ConfigureDisplays`.
+        #[qsignal]
+        fn displays_requested(
+            self: Pin<&mut ShellController>,
+            serial: u32,
+            enabled: &QList_u32,
+            primary: u32,
+        );
         /// The next `Input::Tick` is due in `delay_ms`.
         #[qsignal]
         fn tick_scheduled(self: Pin<&mut ShellController>, delay_ms: i32);
@@ -308,6 +350,17 @@ pub mod ffi {
         fn controller_removed(self: Pin<&mut ShellController>, id: u32);
         /// `hearth_shell_v1.controllers_done`.
         fn controllers_done(self: Pin<&mut ShellController>);
+        /// `hearth_shell_v1.display`, with the events of its object.
+        fn display_connected(self: Pin<&mut ShellController>, display: &DisplayInfo);
+        /// `hearth_display_v1.removed`.
+        fn display_removed(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_shell_v1.output_configuration`; `primary` is 0 for none.
+        fn displays_configured(
+            self: Pin<&mut ShellController>,
+            serial: u32,
+            enabled: &QList_u32,
+            primary: u32,
+        );
         /// The time announced by `tick_scheduled` has come.
         fn tick(self: Pin<&mut ShellController>);
 

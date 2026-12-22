@@ -7,16 +7,36 @@
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
 /// is only lines.
-const ICONS: [(&str, &str); 7] = [
+const ICONS: [(&str, &str); 12] = [
+    (
+        "caret-left",
+        include_str!("../assets/phosphor/caret-left-bold.svg"),
+    ),
+    (
+        "caret-right",
+        include_str!("../assets/phosphor/caret-right-bold.svg"),
+    ),
     (
         "circle-notch",
         include_str!("../assets/phosphor/circle-notch-bold.svg"),
+    ),
+    (
+        "device-tablet",
+        include_str!("../assets/phosphor/device-tablet-fill.svg"),
+    ),
+    (
+        "devices",
+        include_str!("../assets/phosphor/devices-fill.svg"),
     ),
     (
         "game-controller",
         include_str!("../assets/phosphor/game-controller-fill.svg"),
     ),
     ("house", include_str!("../assets/phosphor/house-fill.svg")),
+    (
+        "monitor",
+        include_str!("../assets/phosphor/monitor-fill.svg"),
+    ),
     ("play", include_str!("../assets/phosphor/play-fill.svg")),
     (
         "squares-four",

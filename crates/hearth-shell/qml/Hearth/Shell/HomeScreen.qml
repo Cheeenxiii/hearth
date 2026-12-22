@@ -88,14 +88,24 @@ Rectangle {
         }
     }
 
-    ControllerStatus {
-        visible: !root.shell.libraryOpen && root.shell.players.length > 0
+    Row {
+        visible: !root.shell.libraryOpen
         anchors.left: parent.left
         anchors.leftMargin: metrics.marginX
         anchors.bottom: parent.bottom
         anchors.bottomMargin: metrics.marginBottom
-        metrics: metrics
-        players: root.shell.players
+        spacing: metrics.space5
+
+        ControllerStatus {
+            visible: root.shell.players.length > 0
+            metrics: metrics
+            players: root.shell.players
+        }
+
+        DisplayModeIcon {
+            metrics: metrics
+            mode: root.shell.displayMode
+        }
     }
 
     HintBar {

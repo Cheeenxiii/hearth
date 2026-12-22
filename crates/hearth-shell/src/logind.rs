@@ -1,16 +1,18 @@
-//! Sleep through logind (`docs/design/lifecycle.md`, "Sleep and wake").
+//! Sleep through logind (`docs/design/lifecycle.md`, "Sleep and wake"), and
+//! the lid (`docs/design/multi-screen.md`, "Lid").
 //!
 //! The shell holds a delay inhibitor for sleep while the console is awake.
 //! `PrepareForSleep(true)` gives it the time to pause a game; it then
 //! releases the inhibitor and the system suspends. It takes a new one on
 //! `PrepareForSleep(false)`.
 
-use futures_util::StreamExt;
-use tracing::{error, info};
-use zbus::Connection;
-use zbus::OwnedFd;
+use futures_util::{StreamExt, future, stream};
+use tracing::{error, info, warn};
+use zbus::fdo::PropertiesProxy;
+use zbus::proxy::CacheProperties;
+use zbus::{Connection, OwnedFd};
 
-use crate::state::Input;
+use crate::state::{DisplayEvent, Input};
 
 const DESTINATION: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
@@ -96,6 +98,44 @@ async fn watch(report: &impl Fn(Input)) -> zbus::Result<()> {
         } else {
             Input::Woke
         });
+    }
+    Ok(())
+}
+
+/// Reports logind's `LidClosed`, now and at each change, until the bus
+/// connection ends. The lid counts as open when logind cannot tell at the
+/// start; after that, the last answer stays.
+pub async fn watch_lid(report: impl Fn(Input)) {
+    let lid = |closed| report(Input::Display(DisplayEvent::LidClosed(closed)));
+    if let Err(error) = follow_lid(&lid).await {
+        error!(%error, "cannot follow the lid: it counts as open");
+        lid(false);
+    }
+}
+
+async fn follow_lid(report: &impl Fn(bool)) -> zbus::Result<()> {
+    let bus = Connection::system().await?;
+    let manager: zbus::Proxy<'_> = zbus::proxy::Builder::new(&bus)
+        .destination(DESTINATION)
+        .path(PATH)
+        .interface(MANAGER)
+        .cache_properties(CacheProperties::No)
+        .build()
+        .await?;
+    let properties = PropertiesProxy::new(&bus, DESTINATION, PATH).await?;
+    let changed = properties.receive_properties_changed().await?;
+    // logind tells of no change when it starts again.
+    let started = manager.receive_owner_changed().await?;
+    let mut events = stream::select(
+        changed.map(|_| ()),
+        started.filter_map(|owner| future::ready(owner.map(|_| ()))),
+    );
+    report(manager.get_property("LidClosed").await?);
+    while events.next().await.is_some() {
+        match manager.get_property("LidClosed").await {
+            Ok(closed) => report(closed),
+            Err(error) => warn!(%error, "cannot read the lid: it counts as before"),
+        }
     }
     Ok(())
 }

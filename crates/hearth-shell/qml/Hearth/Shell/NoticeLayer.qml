@@ -15,30 +15,32 @@ Item {
     signal cleared
 
     // Brings the shown notices in line with the controller's, keyed by the
-    // game they are about (-1 for the console), so that a notice whose
-    // subject stays changes its text in place.
+    // subject, so that a notice whose subject stays changes its text in
+    // place.
     function sync() {
         const notices = shell.notices;
         for (let i = shown.count - 1; i >= 0; --i) {
-            if (!notices.some(notice => notice.game === shown.get(i).game))
+            if (!notices.some(notice => notice.subject === shown.get(i).subject))
                 shown.remove(i);
         }
         notices.forEach((notice, i) => {
             let at = -1;
             for (let j = 0; j < shown.count; ++j) {
-                if (shown.get(j).game === notice.game)
+                if (shown.get(j).subject === notice.subject)
                     at = j;
             }
             if (at < 0) {
                 shown.insert(i, {
-                    game: notice.game,
-                    kind: notice.kind
+                    subject: notice.subject,
+                    kind: notice.kind,
+                    name: notice.name
                 });
                 return;
             }
             if (at !== i)
                 shown.move(at, i, 1);
             shown.setProperty(i, "kind", notice.kind);
+            shown.setProperty(i, "name", notice.name);
         });
     }
 
@@ -123,8 +125,11 @@ Item {
         delegate: Item {
             id: slot
 
-            required property int game
             required property int kind
+            required property string name
+
+            readonly property bool aboutScreens: [Shell.NowOnThisScreen, Shell.NowOnExternalScreen, Shell.NowOnDisplay, Shell.SwitchFailed].includes(kind)
+            readonly property bool failure: !aboutScreens || kind === Shell.SwitchFailed
 
             readonly property real natural: Math.min(metrics.noticeMaxWidth, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
 
@@ -146,14 +151,13 @@ Item {
                     x: metrics.space4
                     spacing: metrics.space3
 
-                    // Every notice so far reports a failure: tone danger.
                     Icon {
                         id: icon
 
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
-                        name: "warning-circle"
-                        color: Tokens.danger
+                        name: slot.aboutScreens ? "monitor" : "warning-circle"
+                        color: slot.failure ? Tokens.danger : Tokens.textPrimary
                     }
 
                     UiText {
@@ -166,7 +170,7 @@ Item {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
-                        text: Strings.notice(slot.kind, slot.game >= 0 ? root.shell.titleName(slot.game) : "")
+                        text: Strings.notice(slot.kind, slot.name)
                     }
                 }
             }
