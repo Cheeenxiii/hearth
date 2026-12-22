@@ -42,6 +42,7 @@ cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
+cargo xtask text-entry   # the on-screen keyboard under the headless compositor, typed on and timed
 python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
 ```

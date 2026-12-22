@@ -480,7 +480,7 @@ fn only_variants_that_the_text_accepts_show() {
 fn shift_goes_from_once_to_lock_to_off() {
     let mut entry = text();
     entry.click(0, Action::L2);
-    assert_eq!((entry.shift(), entry.cased('é')), (Shift::Once, 'É'));
+    assert_eq!((entry.shift(), entry.face().label('é')), (Shift::Once, 'É'));
     entry.write(0, "1-a");
     assert_eq!((entry.text().as_str(), entry.shift()), ("1-A", Shift::Off));
     entry.tap(0, Key::Shift);
@@ -680,7 +680,9 @@ fn limits_count_characters_or_bytes() {
 #[test]
 fn characters_that_the_charset_refuses_are_not_typed() {
     let mut any = text();
-    for c in ['\n', '\t', '\u{7f}', '\u{85}', '\u{2028}'] {
+    for c in [
+        '\n', '\t', '\u{7f}', '\u{85}', '\u{2028}', '\u{200f}', '\u{202e}', '\u{2066}',
+    ] {
         assert_eq!(any.handle(0, Input::Typed(c)), EDGE, "{c:?}");
     }
     let mut ascii = TextEntry::new(Request {

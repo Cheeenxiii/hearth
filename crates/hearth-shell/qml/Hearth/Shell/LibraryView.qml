@@ -75,6 +75,8 @@ Item {
         }
 
         Behavior on scroll {
+            enabled: !root.shell.reducedMotion
+
             SpringAnimation {
                 spring: Tokens.scrollSpring
                 damping: Tokens.scrollDamping

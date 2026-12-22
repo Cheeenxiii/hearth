@@ -10,9 +10,9 @@ use hearth_shell::audio;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::library::Library;
-use hearth_shell::settings::UiScale;
+use hearth_shell::settings::Settings;
 use hearth_shell::state::text_entry::{Charset, Kind, Limit, Request};
-use hearth_shell::state::{Memory, Shell, TextSubject};
+use hearth_shell::state::{Shell, TextSubject};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
@@ -57,7 +57,7 @@ fn main() -> anyhow::Result<()> {
             },
         )
     };
-    let mut shell = Shell::new(Library::new(Vec::new()), Memory::new());
+    let mut shell = Shell::new(Library::new(Vec::new()), Settings::default());
     shell.ask_text(subject, request, |_, text| {
         match text {
             Some(text) => println!("entered {text}"),
@@ -80,7 +80,7 @@ fn main() -> anyhow::Result<()> {
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(shell, services, UiScale::Standard);
+    let controller = ShellController::create(shell, services);
     let mut host = Host::bind(controller)?;
     host.load()?;
     match app

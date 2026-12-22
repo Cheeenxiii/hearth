@@ -6,6 +6,7 @@ mod image;
 mod installer;
 mod shell_screens;
 mod test_rom;
+mod text_entry;
 mod update;
 mod vm;
 
@@ -40,6 +41,9 @@ enum Task {
     /// Capture the shell under the headless compositor at several output
     /// sizes and check home's layout.
     ShellScreens(shell_screens::Args),
+    /// Type on the on-screen keyboard under the headless compositor, by
+    /// touch and by controller, and measure its latency.
+    TextEntry(text_entry::Args),
 }
 
 fn main() -> ExitCode {
@@ -52,6 +56,7 @@ fn main() -> ExitCode {
         Task::TestRom => test_rom::run(),
         Task::Vm(args) => vm::run(&args),
         Task::ShellScreens(args) => shell_screens::run(&args),
+        Task::TextEntry(args) => text_entry::run(&args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

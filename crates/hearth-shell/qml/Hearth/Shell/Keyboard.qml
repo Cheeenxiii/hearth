@@ -19,22 +19,7 @@ Item {
 
     readonly property int columns: 12
     readonly property int rows: 5
-    // The key that starts at each share, null where none does. A key keeps
-    // its item when a page has more or fewer keys before it.
-    readonly property var keys: entry.keys
-    readonly property var shares: {
-        const shares = new Array(columns * rows).fill(null);
-        keys.forEach((key, index) => {
-            shares[key.row * columns + key.column] = {
-                index: index,
-                kind: key.kind,
-                label: key.label,
-                allowed: key.allowed,
-                columns: key.columns
-            };
-        });
-        return shares;
-    }
+    readonly property var keys: entry.faces[entry.face] ?? []
     readonly property int focusedKey: entry.focus
     readonly property bool variantsOpen: entry.variants.length > 0
     readonly property real inset: Math.round(metrics.keyGap / 2)
@@ -74,36 +59,47 @@ Item {
         anchors.fill: parent
         opacity: root.variantsOpen ? 1 - Tokens.scrim.a : 1
 
+        // Every face is ready, so that changing them delays no key.
         Repeater {
-            model: root.columns * root.rows
+            model: root.entry.faces
 
-            delegate: KeyboardKey {
-                id: key
+            delegate: Item {
+                id: face
 
                 required property int index
-                readonly property var share: root.shares[index]
-                readonly property int column: index % root.columns
-                readonly property int row: Math.floor(index / root.columns)
-                readonly property int position: share ? share.index : -1
+                required property var modelData
+                readonly property bool shown: index === root.entry.face
 
-                visible: share !== null
-                x: root.columnX(column) + root.inset
-                y: root.rowY(row) + root.inset
-                width: root.columnX(column + (share ? share.columns : 1)) - root.inset - x
-                height: root.rowY(row + 1) - root.inset - y
-                metrics: root.metrics
-                buttonLabels: root.buttonLabels
-                kind: share ? share.kind : TextEntryView.CharacterKey
-                character: share ? share.label : ""
-                icon: root.icon(kind)
-                word: Strings.keyWord(kind, root.entry.symbols)
-                ready: kind === TextEntryView.DoneKey ? root.entry.ready : share === null || share.allowed
-                showsGlyph: !root.entry.touch
-                // A locked Shift stays down.
-                lit: visible && (position === root.focusedKey || root.entry.pressed.includes(position) || kind === TextEntryView.ShiftKey && root.entry.shift === TextEntryView.ShiftLock)
+                anchors.fill: parent
+                opacity: shown ? 1 : 0
 
-                Accessible.role: Accessible.Button
-                Accessible.name: kind === TextEntryView.CharacterKey ? character : Strings.keyName(kind, root.entry.shift, root.entry.symbols, root.entry.revealed)
+                Repeater {
+                    model: face.modelData
+
+                    delegate: KeyboardKey {
+                        required property int index
+                        required property var modelData
+
+                        x: root.columnX(modelData.column) + root.inset
+                        y: root.rowY(modelData.row) + root.inset
+                        width: root.columnX(modelData.column + modelData.columns) - root.inset - x
+                        height: root.rowY(modelData.row + 1) - root.inset - y
+                        metrics: root.metrics
+                        buttonLabels: root.buttonLabels
+                        kind: modelData.kind
+                        character: modelData.label
+                        icon: root.icon(kind)
+                        word: Strings.keyWord(kind, face.index === TextEntryView.SymbolsFace)
+                        ready: kind === TextEntryView.DoneKey ? root.entry.ready : modelData.allowed
+                        showsGlyph: !root.entry.touch
+                        // A locked Shift stays down.
+                        lit: face.shown && (index === root.focusedKey || root.entry.pressed.includes(index) || kind === TextEntryView.ShiftKey && root.entry.shift === TextEntryView.ShiftLock)
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: kind === TextEntryView.CharacterKey ? character : Strings.keyName(kind, root.entry.shift, face.index === TextEntryView.SymbolsFace, root.entry.revealed)
+                        Accessible.ignored: !face.shown
+                    }
+                }
             }
         }
     }

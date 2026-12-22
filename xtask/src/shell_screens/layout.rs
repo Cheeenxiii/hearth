@@ -18,12 +18,16 @@ const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
 const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
 /// `focusRing`.
 const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
-/// `bgElevated`, the focused entry of the HOME menu inside its frame.
-const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
+/// `bgElevated`: a system button, the selected section of Settings, and a
+/// focused row inside its frame.
+pub const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
+
+/// `focusFill`, a focused system button.
+pub const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
 
 // Sizes in design units, from design-system.md, "Sizes", except where noted.
 /// `marginX`.
-const MARGIN_X: f64 = 64.0;
+pub const MARGIN_X: f64 = 64.0;
 /// `marginTop`.
 const MARGIN_TOP: f64 = 40.0;
 /// `marginBottom`.
@@ -40,8 +44,6 @@ const HOME_ROW_GAP: f64 = 74.0;
 const SYSTEM_ROW_BOTTOM: f64 = 146.0;
 /// `systemButton`.
 const SYSTEM_BUTTON: f64 = 96.0;
-/// `systemButtonGap`.
-const SYSTEM_BUTTON_GAP: f64 = 40.0;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
@@ -87,11 +89,26 @@ const COMPANION_ART: f64 = 420.0;
 /// `burnInShift`.
 const BURN_IN_SHIFT: f64 = 24.0;
 /// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of the
-/// HOME menu.
+/// HOME menu, a section or a row of Settings.
 const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
+
+/// `settingsNavWidth`, `contentTop`, `descriptionBottom`: the columns of
+/// Settings.
+const SETTINGS_NAV_WIDTH: f64 = 470.0;
+const CONTENT_TOP: f64 = 132.0;
+const DESCRIPTION_BOTTOM: f64 = 100.0;
+/// The line of body type, that of a description.
+const BODY_LINE: f64 = 42.0;
+/// The sections of Settings: Display, Controllers and System.
+pub const SETTINGS_SECTIONS: usize = 3;
+/// The rows of Display on a console without a second display: Interface
+/// size, Picture, Around the picture and Fill the screen.
+pub const DISPLAY_ROWS: usize = 4;
+/// What the largest interface size multiplies every size by.
+const LARGER: f64 = 1.3;
 
 /// The groups of the HOME menu over a game, on a console that cannot sleep:
 /// Resume, Home and Close game, then Volume, then Power.
@@ -146,7 +163,7 @@ impl Frame {
 
     /// The colour of the pixel at `(x, y)`, rounded down; `None` outside the
     /// frame.
-    fn colour(&self, x: f64, y: f64) -> Option<[u8; 3]> {
+    pub fn colour(&self, x: f64, y: f64) -> Option<[u8; 3]> {
         if x < 0.0 || y < 0.0 || x >= f64::from(self.width) || y >= f64::from(self.height) {
             return None;
         }
@@ -206,7 +223,16 @@ impl Home {
         }
     }
 
-    fn px(&self, units: f64) -> f64 {
+    /// The geometry at the largest interface size.
+    pub fn larger(frame: &Frame) -> Home {
+        let home = Home::new(frame);
+        Home {
+            unit: home.unit * LARGER,
+            ..home
+        }
+    }
+
+    pub fn px(&self, units: f64) -> f64 {
         units * self.unit
     }
 
@@ -430,18 +456,181 @@ impl Home {
         failures
     }
 
-    /// The system row has no button until Import and Settings have their
-    /// screens: nothing is drawn where its buttons and their labels go.
-    pub fn check_system_row_empty(&self, frame: &Frame) -> Vec<String> {
+    /// The system row: the Settings button on its shape, centred, with its
+    /// label under it only when `focused`, and nothing beside them.
+    pub fn check_system_row(&self, frame: &Frame, focused: bool) -> Vec<String> {
         let top = self.system_row_top();
-        let half = self.px(SYSTEM_BUTTON * 1.5 + SYSTEM_BUTTON_GAP);
+        let middle = top + self.px(SYSTEM_BUTTON / 2.0);
         let centre = self.width / 2.0;
-        let bottom = top + self.px(SYSTEM_BUTTON + SPACE4 + LABEL_LINE);
-        if frame.draws_in(centre - half, top, centre + half, bottom) {
-            vec!["the system row draws something".to_owned()]
-        } else {
-            Vec::new()
+        let button = centre - self.px(SYSTEM_BUTTON / 2.0);
+        let shape = button - self.px(SPACE3);
+        let mut failures = Vec::new();
+        let fill = if focused { FOCUS_FILL } else { BG_ELEVATED };
+        // Between the button's edge and its icon.
+        if frame.is(button + self.px(SPACE3), middle, fill) != Some(true) {
+            failures.push(format!("the Settings button is not as focused: {focused}"));
         }
+        if self.ringed(frame, button, middle) != Some(focused) {
+            failures.push(format!(
+                "the focus ring of the Settings button is not as focused: {focused}"
+            ));
+        }
+        if frame.is(shape + INSET, middle, BG_RAISED) != Some(true)
+            || frame.is_background(shape - INSET, middle) != Some(true)
+        {
+            failures.push(format!(
+                "the shape of the system row does not start at x = {shape:.0}"
+            ));
+        }
+        let label = top + self.px(SYSTEM_BUTTON + SPACE4);
+        if frame.draws_in(
+            button,
+            label,
+            2.0 * centre - button,
+            label + self.px(LABEL_LINE),
+        ) != focused
+        {
+            failures.push(format!(
+                "the Settings button's label is not as focused: {focused}"
+            ));
+        }
+        let beside = self.px(SYSTEM_BUTTON + SPACE3 + INSET);
+        for (left, right) in [
+            (shape - beside, shape - INSET),
+            (2.0 * centre - shape + INSET, 2.0 * centre - shape + beside),
+        ] {
+            if frame.draws_in(left, top, right, top + self.px(SYSTEM_BUTTON)) {
+                failures.push("something stands beside the system row".to_owned());
+            }
+        }
+        failures
+    }
+
+    /// The left edge of the Settings sections, and that of the rows.
+    fn settings_lefts(&self) -> (f64, f64) {
+        let sections = MARGIN_X - ROW_PADDING;
+        let rows = sections + SETTINGS_NAV_WIDTH + ROW_PADDING + SPACE5;
+        (self.px(sections), self.px(rows))
+    }
+
+    /// The top of each row of Display on a console without a second display:
+    /// Interface size level with the first section, then the header of "Game
+    /// picture" and its rows.
+    fn display_tops(&self) -> [f64; DISPLAY_ROWS] {
+        let picture = CONTENT_TOP + ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
+        [
+            CONTENT_TOP,
+            picture,
+            picture + ROW_HEIGHT,
+            picture + 2.0 * ROW_HEIGHT,
+        ]
+        .map(|top| self.px(top))
+    }
+
+    /// Whether the Settings screen shows, with no layer over it: one of its
+    /// sections is filled.
+    pub fn shows_settings(&self, frame: &Frame) -> bool {
+        (0..SETTINGS_SECTIONS).any(|section| self.section_fill(frame, section) == Some(true))
+    }
+
+    /// Whether a section is filled, as the selected one is.
+    fn section_fill(&self, frame: &Frame, section: usize) -> Option<bool> {
+        let (left, _) = self.settings_lefts();
+        let middle = self.px(CONTENT_TOP + (section as f64 + 0.5) * ROW_HEIGHT);
+        frame.is(left + self.px(RADIUS_MEDIUM), middle, BG_ELEVATED)
+    }
+
+    /// Whether a row that starts at `(left, top)` has the frame of focus,
+    /// between its corner and its label.
+    fn framed(&self, frame: &Frame, left: f64, top: f64) -> Option<bool> {
+        let edge = top + self.px(FOCUS_FRAME_WIDTH / 2.0);
+        frame.is(left + self.px(ROW_PADDING), edge, FOCUS_RING)
+    }
+
+    /// The sections, `selected` alone filled, and framed only when `focused`.
+    pub fn check_sections(&self, frame: &Frame, selected: usize, focused: bool) -> Vec<String> {
+        let (left, _) = self.settings_lefts();
+        let mut failures = Vec::new();
+        for section in 0..SETTINGS_SECTIONS {
+            let is_selected = section == selected;
+            if self.section_fill(frame, section) != Some(is_selected) {
+                failures.push(format!(
+                    "section {section} is not as {selected} is selected"
+                ));
+            }
+            let top = self.px(CONTENT_TOP + section as f64 * ROW_HEIGHT);
+            if self.framed(frame, left, top) != Some(is_selected && focused) {
+                failures.push(format!(
+                    "the frame of section {section} is not as focused: {focused}"
+                ));
+            }
+        }
+        failures
+    }
+
+    /// The rows of Display, in their places, `focused` alone framed, with
+    /// its description at the bottom of the column.
+    pub fn check_display_rows(&self, frame: &Frame, focused: Option<usize>) -> Vec<String> {
+        let (_, left) = self.settings_lefts();
+        let right = self.width - self.px(MARGIN_X);
+        let mut failures = Vec::new();
+        for (row, top) in self.display_tops().into_iter().enumerate() {
+            let is_focused = focused == Some(row);
+            if self.framed(frame, left, top) != Some(is_focused) {
+                failures.push(format!(
+                    "the frame of row {row} is not as focus on {focused:?}"
+                ));
+            }
+            let fill = if is_focused { BG_ELEVATED } else { BG_BASE };
+            let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
+            let (top, bottom) = (top + inside, top + self.px(ROW_HEIGHT) - inside);
+            let label = left + self.px(ROW_PADDING);
+            let end = right - self.px(ROW_PADDING);
+            if !frame.differs_in(label, top, label + self.px(ICON_ROW), bottom, fill) {
+                failures.push(format!("row {row} has no label"));
+            }
+            if !frame.differs_in(end - self.px(ICON_ROW), top, end, bottom, fill) {
+                failures.push(format!("row {row} shows no value"));
+            }
+        }
+        let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
+        let described = frame.draws_in(left, bottom - self.px(BODY_LINE), right, bottom);
+        if described != focused.is_some() {
+            failures.push(format!("the description is not as focus on {focused:?}"));
+        }
+        failures
+    }
+
+    /// Whether the last row of a column that may scroll has the focus: its
+    /// frame, whole, clear of its description.
+    pub fn check_last_row(&self, frame: &Frame) -> Vec<String> {
+        let (_, left) = self.settings_lefts();
+        let x = left + self.px(ROW_PADDING);
+        let end = self.height - self.px(DESCRIPTION_BOTTOM + BODY_LINE + SPACE4);
+        let edges: Vec<usize> = (0..self.height as usize)
+            .filter(|&y| frame.is(x, y as f64, FOCUS_RING) == Some(true))
+            .collect();
+        let (Some(&top), Some(&bottom)) = (edges.first(), edges.last()) else {
+            return vec!["no row has the focus".to_owned()];
+        };
+        let height = (bottom - top) as f64;
+        if (height - self.px(ROW_HEIGHT)).abs() > INSET || bottom as f64 > end {
+            return vec![format!("the last row, from {top} to {bottom}, is cut")];
+        }
+        Vec::new()
+    }
+
+    /// Whether About shows: its name at the top of the column, its first row
+    /// under it, and no focus.
+    pub fn shows_about(&self, frame: &Frame) -> bool {
+        let (_, left) = self.settings_lefts();
+        let label = left + self.px(ROW_PADDING);
+        let name = self.px(CONTENT_TOP);
+        let row = name + self.px(HEADING_LINE + SPACE4);
+        let right = self.width - self.px(MARGIN_X);
+        frame.draws_in(label, name, right, name + self.px(HEADING_LINE))
+            && frame.draws_in(label, row, right, row + self.px(ROW_HEIGHT))
+            && !frame.draws_in(left, name, label - INSET, row + self.px(ROW_HEIGHT))
     }
 
     /// The controllers stand at the bottom left: the controller icon, then
@@ -551,6 +740,21 @@ impl Home {
             .into_iter()
             .zip(GAME_QUARTERS)
             .all(|((dx, dy), colour)| frame.is(x + dx, y + dy, colour) == Some(true))
+    }
+
+    /// Whether the game's picture reaches the edges of the screen. The test
+    /// core draws a strip of bits under its quarters.
+    pub fn shows_the_game_stretched(&self, frame: &Frame) -> bool {
+        let (right, lower) = (self.width - INSET, self.height * 0.75);
+        [
+            (INSET, INSET),
+            (right, INSET),
+            (INSET, lower),
+            (right, lower),
+        ]
+        .into_iter()
+        .zip(GAME_QUARTERS)
+        .all(|((x, y), colour)| frame.is(x, y, colour) == Some(true))
     }
 
     /// Whether the companion shows a game: its art at `marginX`, centred,

@@ -35,6 +35,14 @@ pub mod ffi {
         Password,
     }
 
+    /// The faces of the keyboard, whose values are indexes in `faces`.
+    #[qenum(TextEntryView)]
+    enum Face {
+        LettersFace,
+        CapitalsFace,
+        SymbolsFace,
+    }
+
     #[qenum(TextEntryView)]
     enum KeyKind {
         CharacterKey,
@@ -65,9 +73,9 @@ pub mod ffi {
         #[qml_uncreatable]
         #[qproperty(bool, open, READ = open, NOTIFY = open_changed)]
         #[qproperty(Subject, subject, READ = subject, NOTIFY = subject_changed)]
-        #[qproperty(QList_QVariant, keys, READ = keys, NOTIFY = keys_changed)]
+        #[qproperty(QList_QVariant, faces, READ = faces, NOTIFY = faces_changed)]
+        #[qproperty(Face, face, READ = face, NOTIFY = face_changed)]
         #[qproperty(Shift, shift, READ = shift, NOTIFY = shift_changed)]
-        #[qproperty(bool, symbols, READ = symbols, NOTIFY = symbols_changed)]
         #[qproperty(i32, focus, READ = focus, NOTIFY = focus_changed)]
         #[qproperty(QList_i32, pressed, READ = pressed, NOTIFY = pressed_changed)]
         #[qproperty(QString, text, READ = text, NOTIFY = text_changed)]
@@ -86,17 +94,19 @@ pub mod ffi {
 
         fn open(self: &TextEntryView) -> bool;
         fn subject(self: &TextEntryView) -> Subject;
-        /// The keys, each `{ kind: KeyKind, label: string, row: int, column:
-        /// int, columns: int, allowed: bool }` on the twelve by five grid;
-        /// `label` is what a character key types now, and `allowed` whether
-        /// the text may hold it.
-        fn keys(self: &TextEntryView) -> QList_QVariant;
+        /// The faces of the keyboard: small letters, capitals, symbols. They
+        /// stay the same while text entry is open, so that a change of face
+        /// costs no more than showing another. A face is a list of keys, each
+        /// `{ kind: KeyKind, label: string, row: int, column: int, columns:
+        /// int, allowed: bool }` on the twelve by five grid; `allowed` tells
+        /// whether the text may hold the character.
+        fn faces(self: &TextEntryView) -> QList_QVariant;
+        /// The one that shows, an index in `faces`.
+        fn face(self: &TextEntryView) -> Face;
         fn shift(self: &TextEntryView) -> Shift;
-        /// Whether the symbols show rather than the letters.
-        fn symbols(self: &TextEntryView) -> bool;
-        /// An index in `keys`; -1 while a finger was the last to act.
+        /// An index in the keys of the face; -1 while a finger was the last to act.
         fn focus(self: &TextEntryView) -> i32;
-        /// The keys held, as indexes in `keys`.
+        /// The keys held, as indexes in the keys of the face.
         fn pressed(self: &TextEntryView) -> QList_i32;
         /// What the field shows: dots for what a password hides.
         fn text(self: &TextEntryView) -> QString;
@@ -125,11 +135,11 @@ pub mod ffi {
         #[qsignal]
         fn subject_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
-        fn keys_changed(self: Pin<&mut TextEntryView>);
+        fn faces_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
         fn shift_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
-        fn symbols_changed(self: Pin<&mut TextEntryView>);
+        fn face_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
         fn focus_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]

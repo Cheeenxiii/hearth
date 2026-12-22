@@ -14,9 +14,7 @@ pub(super) const START: (u8, u8) = (2, 4);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
-    /// Letters are in lower case: [`TextEntry::cased`] tells what they type.
-    ///
-    /// [`TextEntry::cased`]: super::TextEntry::cased
+    /// Letters are in lower case: [`Face::label`] tells what they type.
     Char(char),
     Backspace,
     Shift,
@@ -45,6 +43,33 @@ impl Placed {
     /// The column where the focus stands when it comes from the side.
     pub(super) fn middle(self) -> u8 {
         self.column + (self.columns - 1) / 2
+    }
+}
+
+/// What the keys read: a page, the letters in either case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Face {
+    Letters,
+    Capitals,
+    Symbols,
+}
+
+impl Face {
+    pub const ALL: [Self; 3] = [Self::Letters, Self::Capitals, Self::Symbols];
+
+    pub(super) fn page(self) -> Page {
+        match self {
+            Self::Letters | Self::Capitals => Page::Letters,
+            Self::Symbols => Page::Symbols,
+        }
+    }
+
+    /// What the key of a character reads.
+    pub fn label(self, c: char) -> char {
+        match self {
+            Self::Capitals => capital(c),
+            Self::Letters | Self::Symbols => c,
+        }
     }
 }
 

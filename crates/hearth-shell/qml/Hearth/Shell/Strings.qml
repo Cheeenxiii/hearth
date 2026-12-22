@@ -35,6 +35,32 @@ QtObject {
         }
     }
 
+    function interfaceSize(size) {
+        switch (size) {
+        case Shell.LargeSize:
+            return qsTr("Large");
+        case Shell.LargerSize:
+            return qsTr("Larger");
+        default:
+            return qsTr("Standard");
+        }
+    }
+
+    function picture(picture) {
+        switch (picture) {
+        case Shell.SoftPicture:
+            return qsTr("Soft");
+        case Shell.OriginalPicture:
+            return qsTr("Original screen");
+        default:
+            return qsTr("Sharp");
+        }
+    }
+
+    function surround(surround) {
+        return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
+    }
+
     function entryTitle(subject) {
         return subject === TextEntryView.Password ? qsTr("Password") : qsTr("Name");
     }

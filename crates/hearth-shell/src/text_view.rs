@@ -12,7 +12,7 @@ use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, Q
 pub use crate::bridge::text_entry::TextEntryView;
 use crate::bridge::text_entry::ffi;
 use crate::state::TextSubject;
-use crate::state::text_entry::{Key, Page, Placed, Shift, TextEntry};
+use crate::state::text_entry::{Face, Key, Placed, Shift, TextEntry};
 
 /// What the properties show, as last published.
 #[derive(Clone, PartialEq)]
@@ -21,9 +21,10 @@ pub struct TextEntryViewRust {
     subject: ffi::Subject,
     minimum: i32,
     password: bool,
-    keys: Vec<KeyView>,
+    /// The keys of each of [`Face::ALL`].
+    faces: Vec<Vec<KeyView>>,
+    face: ffi::Face,
     shift: ffi::Shift,
-    symbols: bool,
     focus: i32,
     pressed: Vec<i32>,
     text: String,
@@ -39,7 +40,7 @@ pub struct TextEntryViewRust {
 #[derive(Clone, PartialEq)]
 struct KeyView {
     placed: Placed,
-    /// What a character key types now.
+    /// What a character key reads.
     label: Option<char>,
     allowed: bool,
 }
@@ -59,9 +60,9 @@ impl Default for TextEntryViewRust {
             subject: ffi::Subject::Name,
             minimum: 0,
             password: false,
-            keys: Vec::new(),
+            faces: Vec::new(),
+            face: ffi::Face::LettersFace,
             shift: ffi::Shift::ShiftOff,
-            symbols: false,
             focus: -1,
             pressed: Vec::new(),
             text: String::new(),
@@ -88,28 +89,17 @@ impl TextEntryViewRust {
             },
             minimum: index(entry.min_chars()),
             password: entry.is_password(),
-            keys: entry
-                .keys()
-                .iter()
-                .map(|&placed| match placed.key {
-                    Key::Char(c) => KeyView {
-                        placed,
-                        label: Some(entry.cased(c)),
-                        allowed: entry.allows(c),
-                    },
-                    _ => KeyView {
-                        placed,
-                        label: None,
-                        allowed: true,
-                    },
-                })
-                .collect(),
+            faces: Face::ALL.map(|face| key_views(entry, face)).into(),
+            face: match entry.face() {
+                Face::Letters => ffi::Face::LettersFace,
+                Face::Capitals => ffi::Face::CapitalsFace,
+                Face::Symbols => ffi::Face::SymbolsFace,
+            },
             shift: match entry.shift() {
                 Shift::Off => ffi::Shift::ShiftOff,
                 Shift::Once => ffi::Shift::ShiftOnce,
                 Shift::Lock => ffi::Shift::ShiftLock,
             },
-            symbols: entry.page() == Page::Symbols,
             focus: entry.focus().map_or(-1, index),
             pressed: entry.pressed().into_iter().map(index).collect(),
             caret: utf16_position(&text, entry.caret()),
@@ -154,9 +144,9 @@ impl TextEntryView {
                     || before.password != after.password,
                 Self::subject_changed,
             ),
-            (before.keys != after.keys, Self::keys_changed),
+            (before.faces != after.faces, Self::faces_changed),
+            (before.face != after.face, Self::face_changed),
             (before.shift != after.shift, Self::shift_changed),
-            (before.symbols != after.symbols, Self::symbols_changed),
             (before.focus != after.focus, Self::focus_changed),
             (before.pressed != after.pressed, Self::pressed_changed),
             (before.text != after.text, Self::text_changed),
@@ -184,29 +174,20 @@ impl TextEntryView {
         self.subject
     }
 
-    pub(crate) fn keys(&self) -> QList<QVariant> {
-        let mut keys = QList::default();
-        for key in &self.keys {
-            let label = key.label.map(String::from).unwrap_or_default();
-            let mut map = QMap::<QMapPair_QString_QVariant>::default();
-            let mut insert = |name: &str, value: QVariant| map.insert(QString::from(name), value);
-            insert("kind", QVariant::from(&key_kind(key.placed.key).repr));
-            insert("label", QVariant::from(&QString::from(label.as_str())));
-            insert("row", QVariant::from(&i32::from(key.placed.row)));
-            insert("column", QVariant::from(&i32::from(key.placed.column)));
-            insert("columns", QVariant::from(&i32::from(key.placed.columns)));
-            insert("allowed", QVariant::from(&key.allowed));
-            keys.append(QVariant::from(&map));
+    pub(crate) fn faces(&self) -> QList<QVariant> {
+        let mut faces = QList::default();
+        for face in &self.faces {
+            faces.append(QVariant::from(&keys(face)));
         }
-        keys
+        faces
+    }
+
+    pub(crate) fn face(&self) -> ffi::Face {
+        self.face
     }
 
     pub(crate) fn shift(&self) -> ffi::Shift {
         self.shift
-    }
-
-    pub(crate) fn symbols(&self) -> bool {
-        self.symbols
     }
 
     pub(crate) fn focus(&self) -> i32 {
@@ -272,6 +253,42 @@ impl TextEntryView {
     pub(crate) fn touch(&self) -> bool {
         self.touch
     }
+}
+
+fn key_views(entry: &TextEntry, face: Face) -> Vec<KeyView> {
+    entry
+        .keys_of(face)
+        .into_iter()
+        .map(|placed| match placed.key {
+            Key::Char(c) => KeyView {
+                placed,
+                label: Some(face.label(c)),
+                allowed: entry.allows(c),
+            },
+            _ => KeyView {
+                placed,
+                label: None,
+                allowed: true,
+            },
+        })
+        .collect()
+}
+
+fn keys(face: &[KeyView]) -> QList<QVariant> {
+    let mut keys = QList::default();
+    for key in face {
+        let label = key.label.map(String::from).unwrap_or_default();
+        let mut map = QMap::<QMapPair_QString_QVariant>::default();
+        let mut insert = |name: &str, value: QVariant| map.insert(QString::from(name), value);
+        insert("kind", QVariant::from(&key_kind(key.placed.key).repr));
+        insert("label", QVariant::from(&QString::from(label.as_str())));
+        insert("row", QVariant::from(&i32::from(key.placed.row)));
+        insert("column", QVariant::from(&i32::from(key.placed.column)));
+        insert("columns", QVariant::from(&i32::from(key.placed.columns)));
+        insert("allowed", QVariant::from(&key.allowed));
+        keys.append(QVariant::from(&map));
+    }
+    keys
 }
 
 fn key_kind(key: Key) -> ffi::KeyKind {

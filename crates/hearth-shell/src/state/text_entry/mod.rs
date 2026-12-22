@@ -20,7 +20,7 @@ mod text;
 use super::{Action, Direction, Repeat};
 use text::Text;
 
-pub use keys::{COLUMNS, Key, Page, Placed, ROWS};
+pub use keys::{COLUMNS, Face, Key, Page, Placed, ROWS};
 
 /// The last character typed in a password shows for this long.
 pub const PASSWORD_REVEAL_MS: u64 = 1000;
@@ -312,12 +312,18 @@ impl TextEntry {
         self.shift
     }
 
-    /// What the key of a character types now: letters follow the shift.
-    pub fn cased(&self, c: char) -> char {
-        match self.shift {
-            Shift::Off => c,
-            Shift::Once | Shift::Lock => keys::capital(c),
+    /// The face that shows: letters follow the shift.
+    pub fn face(&self) -> Face {
+        match (self.page, self.shift) {
+            (Page::Symbols, _) => Face::Symbols,
+            (Page::Letters, Shift::Off) => Face::Letters,
+            (Page::Letters, Shift::Once | Shift::Lock) => Face::Capitals,
         }
+    }
+
+    /// The keys of a face, [`TextEntry::keys`] when it shows.
+    pub fn keys_of(&self, face: Face) -> Vec<Placed> {
+        keys::layout(face.page(), self.is_password())
     }
 
     /// The focused key, as an index in [`TextEntry::keys`]; none while touch
@@ -556,7 +562,7 @@ impl TextEntry {
         match placed.key {
             Key::Char(c) => {
                 let index = self.text.caret();
-                let typed = self.insert(self.cased(c));
+                let typed = self.insert(self.face().label(c));
                 if typed && !keys::forms(c).is_empty() {
                     let over = (placed.row, placed.column);
                     self.hold(

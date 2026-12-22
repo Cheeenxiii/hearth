@@ -24,6 +24,7 @@ mod displays;
 mod home;
 mod levels;
 mod notices;
+mod settings;
 #[cfg(test)]
 mod tests;
 pub mod text_entry;
@@ -34,6 +35,7 @@ use std::time::Duration;
 use hearth_games::Exit;
 
 use crate::library::Library;
+use crate::settings::{Preferences, Settings};
 use displays::{DisplayEffect, Displays};
 use text_entry::{Reply, Request, TextEntry};
 
@@ -41,9 +43,10 @@ pub use controllers::{ControllerEvent, Controllers};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
-pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot};
+pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use levels::Volume;
 pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
+pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -180,7 +183,8 @@ pub enum Input {
     },
     /// A `StartGame` failed; the exit status when the unit ran.
     GameStartFailed(Option<Exit>),
-    /// A `PauseGame` or `ResumeGame` failed: the game's state is unknown.
+    /// A `PauseGame`, a `ResumeGame` or the settings of a `StoreSettings`
+    /// failed: the game's state is unknown.
     GameEffectFailed,
     /// A `StopGame` failed: the unit may still be alive.
     GameStopFailed,
@@ -284,8 +288,9 @@ pub enum Effect {
         enabled: Vec<u32>,
         primary: u32,
     },
-    /// [`Shell::display_memory`] changed: it is stored.
-    StoreDisplays,
+    /// [`Shell::settings`] changed: they are stored, and the open game takes
+    /// those of games.
+    StoreSettings,
     /// Maps the HOME menu, an `overlay` toplevel.
     MapMenu,
     /// The HOME menu leaves once its panel has slid out.
@@ -378,6 +383,8 @@ impl Dialog {
 pub enum Screen {
     /// Home in front, with a confirm dialog over it or not.
     Home { dialog: Option<Dialog> },
+    /// The Settings screen; [`Shell::settings_screen`] tells where in it.
+    Settings,
     /// From the chosen game to its first frame.
     Launching {
         game: usize,
@@ -434,9 +441,14 @@ pub enum MenuOver {
     Game,
     /// Home, with the dialog it showed, which the menu gives back when it
     /// closes.
-    Home { dialog: Option<Dialog> },
+    Home {
+        dialog: Option<Dialog>,
+    },
+    Settings,
     /// A launch showing its spinner, which goes on under the menu.
-    Launching { game: usize },
+    Launching {
+        game: usize,
+    },
 }
 
 impl Screen {
@@ -449,13 +461,16 @@ impl Screen {
     /// Whether the shell receives controller actions other than HOME on
     /// this screen.
     fn takes_input(&self) -> bool {
-        matches!(self, Self::Home { .. } | Self::HomeMenu { .. })
+        matches!(
+            self,
+            Self::Home { .. } | Self::Settings | Self::HomeMenu { .. }
+        )
     }
 
     fn dialog_mut(&mut self) -> Option<&mut Dialog> {
         match self {
             Self::Home { dialog } | Self::HomeMenu { dialog, .. } => dialog.as_mut(),
-            Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
+            Self::Settings | Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
         }
     }
 
@@ -572,6 +587,9 @@ enum Accepts {
         open: Option<usize>,
     },
     Library,
+    System(SystemButton),
+    Section(Section),
+    Row(SettingsRow),
     Entry(MenuEntry),
     Button(Dialog),
     Power(PowerRequest),
@@ -636,8 +654,12 @@ fn step_in<T: Copy + PartialEq>(list: &[T], focused: Option<T>, direction: Direc
 pub struct Shell {
     library: Library,
     home: Home,
+    settings_screen: SettingsScreen,
+    /// The settings but for the memory of the displays, which `displays`
+    /// keeps.
+    preferences: Preferences,
     screen: Screen,
-    /// Over home, and under every other layer.
+    /// Over home and Settings, and under every other layer.
     asked_text: Option<AskedText>,
     /// The HOME menu's focused entry; none while the menu is closed or has
     /// no entry.
@@ -690,12 +712,12 @@ pub struct Shell {
 }
 
 impl Shell {
-    /// The shell of a console that keeps `display_memory` from its last
-    /// sessions.
-    pub fn new(library: Library, display_memory: Memory) -> Self {
+    pub fn new(library: Library, settings: Settings) -> Self {
         Self {
             library,
             home: Home::default(),
+            settings_screen: SettingsScreen::default(),
+            preferences: settings.preferences,
             screen: Screen::HOME,
             asked_text: None,
             menu_entry: None,
@@ -717,7 +739,7 @@ impl Shell {
             spinner_shown: None,
             notices: Notices::default(),
             controllers: Controllers::default(),
-            displays: Displays::new(display_memory),
+            displays: Displays::new(settings.displays),
             held: None,
             accept_from_ms: None,
             guide_pressed: false,
@@ -736,7 +758,7 @@ impl Shell {
         &self.screen
     }
 
-    /// Opens text entry over home; `answer` gets the text.
+    /// Opens text entry over home or Settings; `answer` gets the text.
     pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
         self.held = None;
         self.asked_text = Some(AskedText {
@@ -758,7 +780,10 @@ impl Shell {
     pub fn is_typing(&self) -> bool {
         self.asked_text.is_some()
             && self.power_menu.is_none()
-            && matches!(self.screen, Screen::Home { dialog: None })
+            && matches!(
+                self.screen,
+                Screen::Home { dialog: None } | Screen::Settings
+            )
     }
 
     fn type_text(&mut self, input: text_entry::Input) -> Vec<Effect> {
@@ -782,6 +807,45 @@ impl Shell {
 
     pub fn home(&self) -> &Home {
         &self.home
+    }
+
+    pub fn settings_screen(&self) -> &SettingsScreen {
+        &self.settings_screen
+    }
+
+    /// Whether the Settings screen shows, under the HOME menu or not.
+    pub fn settings_open(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Settings
+                | Screen::HomeMenu {
+                    over: MenuOver::Settings,
+                    ..
+                }
+        )
+    }
+
+    /// The rows of the Settings section shown.
+    pub fn settings_rows(&self) -> Vec<SettingsRow> {
+        self.settings_screen.rows(self.displays.mode().is_some())
+    }
+
+    /// The row of the Settings section shown that has the focus, or takes it
+    /// when the focus enters the rows.
+    pub fn settings_row(&self) -> Option<SettingsRow> {
+        self.settings_screen.row(self.displays.mode().is_some())
+    }
+
+    pub fn preferences(&self) -> &Preferences {
+        &self.preferences
+    }
+
+    /// Everything the settings file keeps.
+    pub fn settings(&self) -> Settings {
+        Settings {
+            preferences: self.preferences,
+            displays: self.displays.memory().clone(),
+        }
     }
 
     /// The recent row: the open game once it has shown, then the others
@@ -811,7 +875,7 @@ impl Shell {
         };
         let game_open = self.suspended_game().is_some();
         let leads_home = match over {
-            MenuOver::Game => true,
+            MenuOver::Game | MenuOver::Settings => true,
             MenuOver::Home { .. } => {
                 self.home.view != HomeView::Recent || self.asked_text.is_some()
             }
@@ -877,14 +941,22 @@ impl Shell {
         self.brightness.filter(|_| self.displays.panel_enabled())
     }
 
-    /// Whether the Screen row of the HOME menu has the focus.
+    /// Whether a Screen row, of the HOME menu or of Settings, has the focus.
     fn screen_row_focused(&self) -> bool {
         self.power_menu.is_none()
-            && matches!(self.screen, Screen::HomeMenu { dialog: None, .. })
-            && self.menu_entry() == Some(MenuEntry::Screen)
+            && match self.screen {
+                Screen::HomeMenu { dialog: None, .. } => {
+                    self.menu_entry() == Some(MenuEntry::Screen)
+                }
+                Screen::Settings => {
+                    self.settings_screen.place() == Place::Rows
+                        && self.settings_row() == Some(SettingsRow::Screen)
+                }
+                _ => false,
+            }
     }
 
-    /// The mode the Screen row shows, which applies once it has rested; none
+    /// The mode the Screen rows show, which applies once it has rested; none
     /// while there is no choice of screens.
     pub fn screen_choice(&self) -> Option<Mode> {
         self.displays.mode()
@@ -894,11 +966,6 @@ impl Shell {
     /// screens.
     pub fn display_mode(&self) -> Option<Mode> {
         self.displays.mode_in_effect()
-    }
-
-    /// The mode of each external display the console remembers.
-    pub fn display_memory(&self) -> &Memory {
-        self.displays.memory()
     }
 
     /// The game whose tile shows the spinner: a launch that takes long, and
@@ -1077,6 +1144,13 @@ impl Shell {
         self.home
             .clamp(self.recent().elements(), self.library.len());
         self.menu_entry = self.menu_entry();
+        // Under a layer or asleep, the return gives focus back to a row that
+        // shows again.
+        let settings_in_front = self.screen == Screen::Settings && self.power_menu.is_none();
+        if settings_in_front && self.sleep != Sleep::Asleep {
+            self.settings_screen
+                .settle_row(self.displays.mode().is_some());
+        }
         effects
     }
 
@@ -1202,7 +1276,7 @@ impl Shell {
                     self.notices
                         .push(NoticeKind::SwitchFailed, Subject::Displays, self.now_ms);
                 }
-                DisplayEffect::Remember => effects.push(Effect::StoreDisplays),
+                DisplayEffect::Remember => effects.push(Effect::StoreSettings),
             }
         }
         effects
@@ -1293,8 +1367,13 @@ impl Shell {
                 dialog: Some(dialog),
                 ..
             } => Accepts::Button(dialog),
-            Screen::Home { dialog: None } if self.asked_text.is_some() => Accepts::Nothing,
+            Screen::Home { dialog: None } | Screen::Settings if self.asked_text.is_some() => {
+                Accepts::Nothing
+            }
             Screen::Home { dialog: None } => {
+                if let (HomeView::Recent, Some(button)) = (self.home.view, self.home.system_focus) {
+                    return Accepts::System(button);
+                }
                 let focused = match self.home.view {
                     HomeView::Recent => self.recent().slot(self.home.recent_focus),
                     HomeView::Library => Some(Slot::Game(self.home.library_focus)),
@@ -1308,6 +1387,14 @@ impl Shell {
                     Some(Slot::Empty) | None => Accepts::Nothing,
                 }
             }
+            Screen::Settings => match self.settings_screen.place() {
+                Place::Sections => Accepts::Section(self.settings_screen.section()),
+                Place::Rows => self
+                    .settings_row()
+                    .filter(|row| row.kind() != RowKind::Value)
+                    .map_or(Accepts::Nothing, Accepts::Row),
+                Place::Page(_) => Accepts::Nothing,
+            },
             Screen::HomeMenu { dialog: None, .. } => match self.menu_entry() {
                 Some(MenuEntry::Volume | MenuEntry::Screen | MenuEntry::Brightness) | None => {
                     Accepts::Nothing
@@ -1418,6 +1505,14 @@ impl Shell {
                 ..
             } => {
                 self.screen = Screen::HOME;
+                Vec::new()
+            }
+            Screen::Settings
+            | Screen::HomeMenu {
+                over: MenuOver::Settings,
+                ..
+            } => {
+                self.screen = Screen::Settings;
                 Vec::new()
             }
             Screen::ShuttingDown => Vec::new(),
@@ -1615,6 +1710,7 @@ impl Shell {
         match self.screen {
             Screen::Home { .. } if action == Act::Home => self.open_menu_over_home(),
             Screen::Home { .. } => self.act_home(action, repeat),
+            Screen::Settings => self.act_settings(action, repeat),
             Screen::Launching { .. } => self.act_launching(action),
             Screen::Playing if action == Act::Home => self.pause_to_menu(),
             Screen::Playing | Screen::ShuttingDown => Vec::new(),
@@ -1684,6 +1780,15 @@ impl Shell {
             };
         }
         match (self.home.view, action) {
+            (HomeView::Recent, Act::Accept) if self.home.system_focus.is_some() => {
+                self.settings_screen = SettingsScreen::default();
+                self.screen = Screen::Settings;
+                Vec::new()
+            }
+            (HomeView::Recent, Act::Back) if self.home.system_focus.is_some() => {
+                self.home.system_focus = None;
+                Vec::new()
+            }
             (HomeView::Recent, Act::Accept) => match self.recent().slot(self.home.recent_focus) {
                 Some(Slot::Game(game)) => self.activate(game),
                 Some(Slot::Library) => {
@@ -1702,6 +1807,91 @@ impl Shell {
                 Vec::new()
             }
             _ => Vec::new(),
+        }
+    }
+
+    /// B goes up one place: from a page to the row that opened it, from the
+    /// rows to the sections, and from there to home.
+    fn act_settings(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match (self.settings_screen.place(), action) {
+            (_, Act::Home) => {
+                self.screen = Screen::HomeMenu {
+                    over: MenuOver::Settings,
+                    dialog: None,
+                };
+                Vec::new()
+            }
+            (Place::Sections, Act::Back) => {
+                self.screen = Screen::HOME;
+                Vec::new()
+            }
+            (Place::Sections, Act::Move(direction @ (Direction::Up | Direction::Down))) => {
+                if self.settings_screen.move_section(direction) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            (Place::Sections, Act::Accept | Act::Move(Direction::Right)) => {
+                self.settings_screen.place = Place::Rows;
+                self.stop_repeat();
+                Vec::new()
+            }
+            (Place::Rows, _) => self.act_settings_row(action, repeat),
+            (Place::Page(_), Act::Back) => {
+                self.settings_screen.place = Place::Rows;
+                Vec::new()
+            }
+            (Place::Page(_), Act::Accept) => Vec::new(),
+            (Place::Sections | Place::Page(_), Act::Move(direction)) => {
+                self.boundary(Some(direction), repeat)
+            }
+        }
+    }
+
+    fn act_settings_row(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        let row = self.settings_row();
+        match (action, row.map(SettingsRow::kind)) {
+            (Act::Move(direction @ (Direction::Up | Direction::Down)), _) => {
+                let screen_choice = self.displays.mode().is_some();
+                if self.settings_screen.move_row(direction, screen_choice) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            (Act::Move(direction), Some(RowKind::Value)) => {
+                self.change_setting(row, direction == Direction::Right)
+            }
+            (Act::Accept, Some(RowKind::Toggle)) => self.change_setting(row, true),
+            (Act::Accept, Some(RowKind::Page(page))) => {
+                self.settings_screen.place = Place::Page(page);
+                Vec::new()
+            }
+            (Act::Back | Act::Move(Direction::Left), _) => {
+                self.settings_screen.place = Place::Sections;
+                self.stop_repeat();
+                Vec::new()
+            }
+            (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
+            (Act::Accept | Act::Home, _) => Vec::new(),
+        }
+    }
+
+    /// Applies the next value of a row at once, but for the Screen row, whose
+    /// value rests first. A value that cycles changes once per press.
+    fn change_setting(&mut self, row: Option<SettingsRow>, forward: bool) -> Vec<Effect> {
+        self.stop_repeat();
+        match row {
+            Some(SettingsRow::Screen) => {
+                self.displays.step(forward, self.now_ms);
+                Vec::new()
+            }
+            Some(row) => {
+                self.preferences.change(row, forward);
+                vec![Effect::StoreSettings]
+            }
+            None => Vec::new(),
         }
     }
 
@@ -2044,6 +2234,10 @@ impl Shell {
                 self.screen = Screen::Home { dialog };
                 Vec::new()
             }
+            MenuOver::Settings => {
+                self.screen = Screen::Settings;
+                Vec::new()
+            }
             MenuOver::Launching { game } => {
                 self.screen = Screen::Launching {
                     game,
@@ -2060,12 +2254,13 @@ impl Shell {
     fn resume_from_menu(&mut self, over: MenuOver) -> Vec<Effect> {
         match (over, self.shown_instance()) {
             (MenuOver::Game, _) => self.close_menu(over),
-            (MenuOver::Home { .. }, Some(instance)) => {
+            (MenuOver::Home { .. } | MenuOver::Settings, Some(instance)) => {
                 self.screen = Screen::Playing;
                 self.menu_until = Some(Some(instance.clone()));
                 self.resume_in_front(instance)
             }
-            (MenuOver::Home { .. }, None) | (MenuOver::Launching { .. }, _) => Vec::new(),
+            (MenuOver::Home { .. } | MenuOver::Settings, None)
+            | (MenuOver::Launching { .. }, _) => Vec::new(),
         }
     }
 
@@ -2082,16 +2277,19 @@ impl Shell {
     fn menu_home(&mut self, over: MenuOver) -> Vec<Effect> {
         let mut effects = self.answer_text(None);
         self.enter_home(0);
-        if over == MenuOver::Game {
-            self.menu_until = Some(None);
-            effects.extend(self.show_home(Vec::new()));
+        match over {
+            MenuOver::Game => {
+                self.menu_until = Some(None);
+                effects.extend(self.show_home(Vec::new()));
+            }
+            MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Launching { .. } => {}
         }
         effects
     }
 
     /// Over the game, home shows first and the game is stopped once home is
-    /// in front, the row keeping its place focused; over home, home stays as
-    /// it was.
+    /// in front, the row keeping its place focused; over another screen, that
+    /// screen stays as it was.
     fn close_from_menu(&mut self, over: MenuOver) -> Vec<Effect> {
         if let Some(session) = &mut self.session {
             session.stopping = Some(AfterStop::Home);
@@ -2104,6 +2302,10 @@ impl Shell {
             }
             MenuOver::Home { .. } | MenuOver::Launching { .. } => {
                 self.screen = Screen::HOME;
+                vec![Effect::StopGame]
+            }
+            MenuOver::Settings => {
+                self.screen = Screen::Settings;
                 vec![Effect::StopGame]
             }
         }
@@ -2229,7 +2431,12 @@ impl Shell {
                 *under = None;
                 *dialog = None;
             }
-            Screen::Launching { .. }
+            Screen::HomeMenu {
+                over: MenuOver::Settings,
+                dialog,
+            } => *dialog = None,
+            Screen::Settings
+            | Screen::Launching { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
             | Screen::ShuttingDown => {}
@@ -2296,6 +2503,7 @@ impl Shell {
                 ..
             } => (game, true),
             Screen::Home { .. }
+            | Screen::Settings
             | Screen::Playing
             | Screen::HomeMenu { .. }
             | Screen::ShuttingDown => {
@@ -2452,6 +2660,7 @@ impl Shell {
                 ..
             } => launching == game,
             Screen::Home { .. }
+            | Screen::Settings
             | Screen::Playing
             | Screen::HomeMenu { .. }
             | Screen::ShuttingDown => false,
@@ -2509,8 +2718,8 @@ impl Shell {
         effects
     }
 
-    /// The game's state is unknown after a failed pause or resume: home
-    /// shows and the game is stopped.
+    /// The game's state is unknown after a failed pause, resume or change of
+    /// its settings: home shows and the game is stopped.
     fn control_failed(&mut self) -> Vec<Effect> {
         if self
             .session

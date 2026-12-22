@@ -4,24 +4,24 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Home's recent view, laid out from the bottom: the place of the system
-// row, whose buttons come with their screens, the recent row (the
-// suspended game first, then the other games, then empty slots or the
-// Library tile) and, above it, the title of the focused tile.
+// Home's recent view, laid out from the bottom: the system row, the recent
+// row (the suspended game first, then the other games, then empty slots or
+// the Library tile) and, above it, the title of the focused tile.
 Item {
     id: root
 
     required property ShellController shell
     required property Metrics metrics
-    // Whether the focused tile is drawn focused.
+    // Whether the focused tile or button is drawn focused.
     required property bool showsFocus
     // Whether the view has the focus, and its edges answer.
     property bool active: false
 
+    readonly property bool inSystemRow: shell.systemFocus !== Shell.NoButton
     readonly property int tiles: shell.recentSlots
     readonly property int focusIndex: shell.recentFocus
-    readonly property int focusedGame: focusIndex < shell.recentGames.length ? shell.recentGames[focusIndex] : -1
-    readonly property bool libraryFocused: shell.libraryTile && focusIndex === tiles - 1
+    readonly property int focusedGame: !inSystemRow && focusIndex < shell.recentGames.length ? shell.recentGames[focusIndex] : -1
+    readonly property bool libraryFocused: !inSystemRow && shell.libraryTile && focusIndex === tiles - 1
     readonly property real systemRowTop: height - metrics.systemRowBottom - metrics.systemButton
     readonly property real rowTop: systemRowTop - metrics.homeRowGap - metrics.homeTile
     readonly property real step: metrics.homeTile + metrics.homeTileGap
@@ -47,6 +47,8 @@ Item {
     onFitChanged: followFocus()
     onTilesChanged: followFocus()
     Behavior on scroll {
+        enabled: !root.shell.reducedMotion
+
         SpringAnimation {
             spring: Tokens.scrollSpring
             damping: Tokens.scrollDamping
@@ -70,7 +72,7 @@ Item {
                 id: slot
 
                 required property int index
-                readonly property bool focused: root.showsFocus && index === root.focusIndex
+                readonly property bool focused: root.showsFocus && !root.inSystemRow && index === root.focusIndex
                 readonly property int game: index < root.shell.recentGames.length ? root.shell.recentGames[index] : -1
                 readonly property bool library: root.shell.libraryTile && index === root.tiles - 1
 
@@ -124,12 +126,36 @@ Item {
         }
     }
 
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: root.systemRowTop - root.metrics.space3
+        width: settings.width + 2 * root.metrics.space3
+        height: settings.height + 2 * root.metrics.space3
+        radius: root.metrics.radiusDialog
+        color: Tokens.bgRaised
+        transform: Nudge {
+            id: systemNudge
+
+            metrics: root.metrics
+        }
+
+        SystemButton {
+            id: settings
+
+            anchors.centerIn: parent
+            metrics: root.metrics
+            icon: "gear-six"
+            text: qsTr("Settings")
+            focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
+        }
+    }
+
     Connections {
         target: root.shell
         enabled: root.active
 
         function onBoundaryReached(direction) {
-            rowNudge.play(direction);
+            (root.inSystemRow ? systemNudge : rowNudge).play(direction);
         }
     }
 }

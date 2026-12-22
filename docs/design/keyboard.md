@@ -51,8 +51,8 @@ The symbols page replaces rows 2 to 4, and its key then reads "abc":
 
 Together the pages hold every printable ASCII character.
 
-- **Shift** goes from off to one capital, to capitals until pressed again, to off. One capital ends with the next letter.
-- **Letter variants.** A letter held for the repeat delay ([Navigation repeat](interaction.md#navigation-repeat)) opens a row of its accented forms over it, itself first. It has typed the plain letter already; choosing a form replaces it. Where only printable ASCII is allowed, no letter has forms.
+- **Shift** goes from off to one capital, to capitals until pressed again, to off. One capital ends with the next letter. The key's arrow is outlined, then filled, then underlined on a key that stays lit. For a name the capital comes back when the text is empty again, unless Shift was turned off there. The symbols page has no Shift: L2 there is a boundary.
+- **Letter variants.** A letter held for the repeat delay ([Navigation repeat](interaction.md#navigation-repeat)) opens a row of its accented forms over it, itself first. It has typed the plain letter already; choosing a form replaces it. Where only printable ASCII is allowed, no letter has forms; a form that would break the length in bytes is left out. The forms keep the letter's case. The rest of the keyboard dims under them.
 
 | Letter | Forms |
 |---|---|
@@ -66,7 +66,8 @@ Together the pages hold every printable ASCII character.
 | u | ù û ü ú |
 | y | ÿ ý |
 
-- Backspace, Left and Right repeat while held, with the curve of the navigation repeat. No other key repeats.
+- Backspace, Left and Right repeat while held, with the curve of the navigation repeat. No other key repeats. Of several keys held, only the last pressed repeats or opens its forms.
+- A character that the request does not allow is greyed. Control characters, line breaks and the characters that change the direction of the text are never allowed.
 - Other arrangements (AZERTY, QWERTZ) are other tables of letters. They come with the setting that chooses one, beside the interface language.
 
 ## Controller
@@ -83,21 +84,21 @@ Together the pages hold every printable ASCII character.
 | ≡ (`option`) | Done |
 | B | Cancel |
 
-In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter.
+In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter; its hint then reads "Close". The other buttons are boundaries. Releasing the A that opened the row does nothing.
 
-The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph and the focused key shows what A types, so the hint bar holds B alone. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch.
+The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph and the focused key shows what A types, so the hint bar holds B alone. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch. After a touch, the first direction or A only brings the focused key back. The ring leaves while the focused key is held, which shows the press.
 
 ## Touch
 
 - The finger's position goes to the key under it, or the nearest one. The key is drawn pressed (`focusFill`, `textOnFocus`) without a transition, and fades back in `durationFast` when the finger lifts.
 - Several fingers type at once, each its own key, in the order they land.
-- A finger that slides changes nothing, except on a row of variants, where it chooses the form it is over; lifting takes it.
+- A finger that slides changes nothing, except on a row of variants, where it chooses the form it is over; lifting takes it. A finger that lands elsewhere closes the row and types.
 - A touch on the field puts the caret at the nearest character.
 - A cancelled touch ([ADR 0030](../adr/0030-on-screen-keyboard.md)) releases the key; what it typed stays.
 
 ## Keyboard with keys
 
-A connected keyboard types into the field: characters, Backspace, Delete, left and right for the caret, Home, End, Enter for Done and Escape for Cancel.
+A connected keyboard types into the field: characters, Backspace, Delete, left and right for the caret, Home, End, Enter for Done and Escape for Cancel, also over a row of variants. Letters keep the case that keyboard gives them. Up and down do nothing.
 
 ## Sizes
 
@@ -114,7 +115,16 @@ On a 7-inch 1280x800 panel a key's share is 11.6 by 9.1 mm. A fingertip needs ab
 | The touch reaches the shell | The shell submits the frame with the key and the character | One refresh, 16.7 ms at 60 Hz |
 | The touch reaches the compositor | That frame is on the output | Three refreshes, 50 ms at 60 Hz |
 
-The same holds for a controller's press. What a real touch panel, controller and display add is [unproven](../../ARCHITECTURE.md#unproven-until-real-hardware).
+The same holds for a controller's press. `cargo xtask text-entry` types by touch and by controller on the assembled compositor and shell, and measures both from the Wayland messages. CI has no graphics processor: the shell draws in software, which takes most of the time, so only the second budget is checked, for the median press at 1280x800. Measured on a 4-core cloud machine, median of 8 presses:
+
+| Output | Touch to submission | Touch to output |
+|---|---|---|
+| 1280x800 | 15.8 ms | 28.6 ms |
+| 1024x768 | 16.6 ms | 33.3 ms |
+| 1920x1080 | 21.9 ms | 25.3 ms |
+| 2560x1080 | 28.1 ms | 37.1 ms |
+
+The keyboard draws its three faces (small letters, capitals, symbols) once, when text entry first opens, and only shows another when Shift or Symbols is pressed: laying out the characters again took 40 ms. What a real touch panel, controller and display add is [unproven](../../ARCHITECTURE.md#unproven-until-real-hardware).
 
 ## Over a program
 
