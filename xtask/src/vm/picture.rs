@@ -3,8 +3,8 @@
 //! The measures are shares of the picture, not exact images: fonts, antialiasing and the
 //! clock vary between runs, and the test game's band changes colour at every frame.
 
-use std::fs::File;
-use std::io::BufReader;
+use std::fs::{self, File};
+use std::io::{BufReader, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -35,7 +35,23 @@ const BLACK: Colour = [0; 3];
 const PLACEHOLDER_TEXT: Colour = [0xaa; 3];
 const PLACEHOLDER_TEXT_SHARE: usize = 1;
 
+/// Share of the width and of the height, in percent and around the centre, that holds the
+/// word of the boot scene. It takes a seventh of the width and a twentieth of the height.
+const BOOT_WORD_AREA: usize = 30;
+
 type Colour = [u8; 3];
+
+/// What a picture of a start or of a power-off shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shown {
+    /// The output is off, or black.
+    Nothing,
+    /// The compositor's background alone.
+    Background,
+    /// The background and a word in the middle.
+    BootScene,
+    Screen,
+}
 
 /// What an output must show.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -111,6 +127,86 @@ impl Picture {
             orientation: output.panel_orientation.unwrap_or(PanelOrientation::Normal),
             pixels: data.as_chunks().0.to_vec(),
         })
+    }
+
+    /// Reads QEMU's screen dump of `output` in its default format. It has the size that the
+    /// firmware or the kernel has set.
+    pub fn read_ppm(path: &Path, output: &Output) -> Result<Self> {
+        let data = fs::read(path)?;
+        let mut parts = data.splitn(4, |byte| byte.is_ascii_whitespace());
+        let mut number = |what| -> Result<usize> {
+            let part = parts.next().with_context(|| format!("it has no {what}"))?;
+            Ok(std::str::from_utf8(part)?.trim_start_matches('P').parse()?)
+        };
+        let (format, width, height) = (number("format")?, number("width")?, number("height")?);
+        let pixels = parts
+            .next()
+            .and_then(|rest| rest.strip_prefix(b"255\n"))
+            .filter(|_| format == 6)
+            .context("it is not an 8-bit PPM file")?;
+        let (pixels, rest) = pixels.as_chunks();
+        ensure!(
+            rest.is_empty() && !pixels.is_empty() && pixels.len() == width * height,
+            "it is not {width}x{height}"
+        );
+        Ok(Self {
+            width,
+            height,
+            orientation: output.panel_orientation.unwrap_or(PanelOrientation::Normal),
+            pixels: pixels.to_vec(),
+        })
+    }
+
+    /// Writes the picture as a PNG file, as QEMU dumped it.
+    pub fn write_png(&self, file: impl Write) -> Result<()> {
+        let (width, height) = (u32::try_from(self.width)?, u32::try_from(self.height)?);
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(ColorType::Rgb);
+        encoder.set_depth(BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(self.pixels.as_flattened())?;
+        writer.finish()?;
+        Ok(())
+    }
+
+    /// Whether `other` cannot be told from the picture.
+    pub fn looks_like(&self, other: &Self) -> bool {
+        (self.width, self.height) == (other.width, other.height)
+            && self
+                .pixels
+                .iter()
+                .zip(&other.pixels)
+                .all(|(&a, &b)| !differ(a, b))
+    }
+
+    pub fn shown(&self) -> Shown {
+        let ground = self.pixels[0];
+        let is_central =
+            |at: usize, size: usize| (2 * at).abs_diff(size) * 100 <= size * BOOT_WORD_AREA;
+        let mut word = false;
+        for (index, &pixel) in self.pixels.iter().enumerate() {
+            if differ(pixel, ground) {
+                word = true;
+                if !is_central(index % self.width, self.width)
+                    || !is_central(index / self.width, self.height)
+                {
+                    return if self.is_placeholder() {
+                        Shown::Nothing
+                    } else {
+                        Shown::Screen
+                    };
+                }
+            }
+        }
+        match (word, differ(ground, BLACK)) {
+            (false, false) => Shown::Nothing,
+            (false, true) => Shown::Background,
+            (true, true) => Shown::BootScene,
+            // The placeholder's message is short enough on a large screen.
+            (true, false) if self.is_placeholder() => Shown::Nothing,
+            (true, false) => Shown::Screen,
+        }
     }
 
     /// Fails unless the picture shows `content`.
@@ -307,6 +403,39 @@ mod tests {
             accepted(&game(PLACEHOLDER_TEXT)),
             [Content::Screen, Content::Game]
         );
+    }
+
+    #[test]
+    fn tells_the_boot_scene_from_other_pictures() {
+        let word = [70, 48, 90, 52];
+        for (picture, shown) in [
+            (upright(BLACK, &[]), Shown::Nothing),
+            (placeholder(), Shown::Nothing),
+            (upright(HOME, &[]), Shown::Background),
+            (upright(HOME, &[(word, [0xff; 3])]), Shown::BootScene),
+            (upright(HOME, &[(word, PANEL)]), Shown::BootScene),
+            (upright(BLACK, &[(word, [0xff; 3])]), Shown::Screen),
+            (upright(BLACK, &[([0, 0, 9, 2], [0xff; 3])]), Shown::Screen),
+            (home(), Shown::Screen),
+        ] {
+            assert_eq!(picture.shown(), shown);
+        }
+    }
+
+    #[test]
+    fn reads_the_dumps_of_qemu() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("dump.ppm");
+        let output = parse("Virtual-1=1920x1080");
+        fs::write(&path, b"P6\n2 1\n255\n\x0a\x20\x30\x40\x50\x60")?;
+        let picture = Picture::read_ppm(&path, &output)?;
+        assert_eq!((picture.width, picture.height), (2, 1));
+        assert_eq!(picture.pixels, [[0x0a, 0x20, 0x30], [0x40, 0x50, 0x60]]);
+        assert!(picture.looks_like(&Picture::read_ppm(&path, &output)?));
+
+        fs::write(&path, b"P6\n2 1\n255\n\x0a\x20\x30")?;
+        assert!(Picture::read_ppm(&path, &output).is_err());
+        Ok(())
     }
 
     #[test]

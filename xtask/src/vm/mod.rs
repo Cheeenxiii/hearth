@@ -1,5 +1,6 @@
 //! `cargo xtask vm`: boots the disk image in QEMU and checks a scenario.
 
+mod film;
 mod guest;
 mod journal;
 mod output;
@@ -26,6 +27,7 @@ use clap::ValueEnum;
 use serde::Serialize;
 use serde_json::json;
 
+use self::film::Film;
 use self::output::Output;
 use self::picture::{Content, Picture};
 use self::power::PowerCuts;
@@ -39,6 +41,9 @@ use crate::disk::{self, BOOT_PARTITION, SYSTEM_PARTITION};
 use crate::{installer, recreate_dir, repo_root, run_command, spawn_error};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Longest time that QEMU takes to open its sockets.
+const QEMU_START_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// As `POLL_INTERVAL`, while an update is about to lose power.
 const POWER_CUT_POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -179,6 +184,16 @@ impl ResultsDir {
         self.0.join("qmp.sock")
     }
 
+    /// The connection of the film.
+    fn film_socket(&self) -> PathBuf {
+        self.0.join("film.sock")
+    }
+
+    /// The pictures of the film.
+    fn film(&self) -> PathBuf {
+        self.0.join("film")
+    }
+
     /// Directory shared with the guest over 9p.
     fn guest(&self) -> PathBuf {
         self.0.join("guest")
@@ -259,6 +274,10 @@ impl Vm {
     fn kill(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
+    }
+
+    fn is_running(&mut self) -> bool {
+        matches!(self.0.try_wait(), Ok(None))
     }
 
     /// Waits up to `timeout` for QEMU to exit and returns its status if it did.
@@ -471,6 +490,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         outputs: &outputs,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
+        films: args.scenario.films(),
         restarts: args.scenario.restarts(),
     });
     let log_path = results.qemu_log();
@@ -499,6 +519,16 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         timeout.as_secs(),
         results.0.display()
     );
+
+    let film = args
+        .scenario
+        .films()
+        .then(|| -> Result<Film> {
+            fs::create_dir(results.film())?;
+            let qmp = wait_for_film_socket(&mut vm, &results.film_socket())?;
+            Ok(Film::start(qmp, &outputs, &results.film()))
+        })
+        .transpose()?;
 
     let update_size = args.update.as_deref().map_or(Ok(0), dir_size)?;
     let mut power_cuts = PowerCuts::new(cuts, update_size);
@@ -537,6 +567,9 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 Ok(names) => screenshots.extend(names),
                 Err(err) => eprintln!("warning: {err:#}"),
             }
+            if let Some(film) = &film {
+                film.power_off();
+            }
             let result = power_off(&mut vm, &mut qmp, Duration::from_secs(shutdown_timeout));
             if result.is_err() {
                 // QEMU completes the sound file on the way out.
@@ -567,6 +600,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         (Verdict::Passed, Some(Ok(()))) => check_screenshots(args.scenario, results, &outputs)
             .err()
             .map(|err| format!("{err:#}"))
+            .or_else(|| {
+                let err = film?.check(&outputs).err()?;
+                Some(format!("{err:#}"))
+            })
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
                 let sound = sound.as_ref()?;
@@ -678,6 +715,17 @@ fn watch(
                 Verdict::Pending => settled_at = None,
                 failed @ Verdict::Failed(_) => return Ok((failed, observations)),
             }
+        }
+    }
+}
+
+/// Connects to the film's socket, which QEMU opens as it starts.
+fn wait_for_film_socket(vm: &mut Vm, socket: &Path) -> Result<Qmp> {
+    let deadline = Instant::now() + QEMU_START_TIMEOUT;
+    loop {
+        match Qmp::connect(socket) {
+            Err(_) if vm.is_running() && Instant::now() < deadline => sleep(POLL_INTERVAL / 10),
+            connected => return connected.context("the outputs cannot be filmed"),
         }
     }
 }

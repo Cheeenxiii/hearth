@@ -112,6 +112,8 @@ pub struct Config<'a> {
     pub outputs: &'a [Output],
     pub credentials: &'a [Credential],
     pub kernel_cmdline: &'a str,
+    /// Whether the outputs are filmed, on a QMP socket of their own.
+    pub films: bool,
     /// Whether the guest may restart; otherwise a restart ends QEMU.
     pub restarts: bool,
 }
@@ -207,6 +209,15 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
             escape(&results.qmp_socket().display().to_string())
         ),
     );
+    if config.films {
+        push(
+            "-qmp",
+            format!(
+                "unix:{},server=on,wait=off",
+                escape(&results.film_socket().display().to_string())
+            ),
+        );
+    }
     push(
         "-virtfs",
         format!(
@@ -346,6 +357,7 @@ mod tests {
             outputs: &outputs,
             credentials: &credentials,
             kernel_cmdline: "console=ttyS0 video=Virtual-1:panel_orientation=right_side_up",
+            films: false,
             restarts: false,
         });
 
@@ -436,6 +448,7 @@ mod tests {
             outputs: &[parse("Virtual-1=1280x800")],
             credentials: &[],
             kernel_cmdline: "",
+            films: false,
             restarts: true,
         });
         assert_eq!(
