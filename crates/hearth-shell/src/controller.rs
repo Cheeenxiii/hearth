@@ -21,14 +21,15 @@ use cxx_qt_lib::{
 };
 use tracing::{debug, error, info};
 
-use crate::input::{self, Key, ShellAction, SystemKey};
+use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
 use hearth_library::Game;
 
-use crate::library::key_hue;
+use crate::library::{Library, key_hue};
 use crate::settings::UiScale;
 use crate::state::{
-    self, Confirm, ControllerEvent, Dialog, DialogButton, Effect, HomeView, Input, MenuEntry,
-    MenuOver, Milestone, NoticeKind, Screen, Shell, Subject,
+    self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
+    DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone,
+    Mode, Notice, NoticeKind, Screen, Shell, Subject,
 };
 use crate::supervisor::Command;
 
@@ -104,7 +105,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 20] = [
+        let changes: [(bool, Notify); 22] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -174,6 +175,14 @@ impl ShellController {
                 before.menu_focus != after.menu_focus,
                 Self::menu_focus_changed,
             ),
+            (
+                before.screen_choice != after.screen_choice,
+                Self::screen_choice_changed,
+            ),
+            (
+                before.display_mode != after.display_mode,
+                Self::display_mode_changed,
+            ),
             (before.notices != after.notices, Self::notices_changed),
             (before.players != after.players, Self::players_changed),
         ];
@@ -201,6 +210,12 @@ impl ShellController {
             Effect::Suspend => Command::Suspend,
             Effect::AllowSleep => Command::AllowSleep,
             Effect::DelaySleep => Command::DelaySleep,
+            Effect::StoreDisplays => Command::StoreDisplays(self.shell.display_memory().clone()),
+            Effect::ConfigureDisplays {
+                serial,
+                enabled,
+                primary,
+            } => return self.displays_requested(serial, &enabled.into(), primary),
             Effect::ShowHome => return self.home_requested(),
             Effect::ShowGame { instance } => {
                 return self.game_requested(&QString::from(instance.as_str()));
@@ -335,6 +350,38 @@ impl ShellController {
         self.handle_now(Input::Controller(ControllerEvent::Done));
     }
 
+    pub(crate) fn display_connected(self: Pin<&mut Self>, display: &DisplayInfo) {
+        self.handle_now(Input::Display(DisplayEvent::Connected(Display {
+            id: display.id,
+            connector: display.connector.to_string(),
+            built_in: display.built_in,
+            identity: display.identified.then(|| Identity {
+                make: display.make.to_string(),
+                model: display.model.to_string(),
+                serial: display.serial.to_string(),
+            }),
+        })));
+    }
+
+    pub(crate) fn display_removed(self: Pin<&mut Self>, id: u32) {
+        self.handle_now(Input::Display(DisplayEvent::Removed(id)));
+    }
+
+    pub(crate) fn displays_configured(
+        self: Pin<&mut Self>,
+        serial: u32,
+        enabled: &QList<u32>,
+        primary: u32,
+    ) {
+        self.handle_now(Input::Display(DisplayEvent::Configured {
+            serial,
+            configuration: Configuration {
+                enabled: enabled.iter().copied().collect(),
+                primary: (primary != 0).then_some(primary),
+            },
+        }));
+    }
+
     pub(crate) fn tick(self: Pin<&mut Self>) {
         self.handle_now(Input::Tick);
     }
@@ -419,12 +466,25 @@ impl ShellController {
         self.view.menu_focus
     }
 
+    pub(crate) fn screen_choice(&self) -> ffi::DisplayMode {
+        self.view.screen_choice
+    }
+
+    pub(crate) fn display_mode(&self) -> ffi::DisplayMode {
+        self.view.display_mode
+    }
+
     pub(crate) fn notices(&self) -> QList<QVariant> {
         let mut notices = QList::default();
-        for &(kind, game) in &self.view.notices {
+        for shown in &self.view.notices {
             let mut notice = QMap::<QMapPair_QString_QVariant>::default();
-            notice.insert(QString::from("kind"), QVariant::from(&kind.repr));
-            notice.insert(QString::from("game"), QVariant::from(&game));
+            notice.insert(QString::from("kind"), QVariant::from(&shown.kind.repr));
+            notice.insert(QString::from("failure"), QVariant::from(&shown.failure));
+            notice.insert(QString::from("subject"), QVariant::from(&shown.subject));
+            notice.insert(
+                QString::from("name"),
+                QVariant::from(&QString::from(shown.name.as_str())),
+            );
             notices.append(QVariant::from(&notice));
         }
         notices
@@ -492,8 +552,42 @@ struct View {
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
-    notices: Vec<(ffi::NoticeKind, i32)>,
+    screen_choice: ffi::DisplayMode,
+    display_mode: ffi::DisplayMode,
+    notices: Vec<NoticeView>,
     players: Vec<i32>,
+}
+
+/// A notice as the view shows it; `subject` identifies it.
+#[derive(Clone, PartialEq)]
+struct NoticeView {
+    kind: ffi::NoticeKind,
+    failure: bool,
+    subject: i32,
+    name: String,
+}
+
+impl NoticeView {
+    fn of(notice: &Notice, library: &Library) -> Self {
+        let name = match (&notice.kind, notice.subject) {
+            (NoticeKind::NowShowing(DisplayName::Display(name)), _) => name.clone(),
+            (_, Subject::Game(game)) => library
+                .get(game)
+                .map(|game| game.title.clone())
+                .unwrap_or_default(),
+            (_, Subject::Console | Subject::Displays) => String::new(),
+        };
+        Self {
+            kind: notice_kind(&notice.kind),
+            failure: notice.kind.class() == Class::Failure,
+            subject: match notice.subject {
+                Subject::Game(game) => index(game),
+                Subject::Console => -1,
+                Subject::Displays => -2,
+            },
+            name,
+        }
+    }
 }
 
 impl View {
@@ -551,10 +645,12 @@ impl View {
                     .and_then(|focused| menu_entries.iter().position(|&entry| entry == focused)),
             ),
             menu_entries: menu_entries.into_iter().map(menu_entry).collect(),
+            screen_choice: display_mode(shell.screen_choice()),
+            display_mode: display_mode(shell.display_mode()),
             notices: shell
                 .notices()
                 .iter()
-                .map(|notice| (notice_kind(notice.kind), subject_game(notice.subject)))
+                .map(|notice| NoticeView::of(notice, shell.library()))
                 .collect(),
             players: shell
                 .players()
@@ -616,10 +712,20 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Resume => ffi::MenuEntry::Resume,
         MenuEntry::Home => ffi::MenuEntry::ReturnHome,
         MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
+        MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
     }
 }
 
-fn notice_kind(kind: NoticeKind) -> ffi::NoticeKind {
+fn display_mode(mode: Option<Mode>) -> ffi::DisplayMode {
+    match mode {
+        None => ffi::DisplayMode::NoChoice,
+        Some(Mode::External) => ffi::DisplayMode::ExternalScreen,
+        Some(Mode::ThisScreen) => ffi::DisplayMode::ThisScreen,
+        Some(Mode::Both) => ffi::DisplayMode::BothScreens,
+    }
+}
+
+fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
         NoticeKind::DisplayLost => ffi::NoticeKind::DisplayLost,
@@ -630,14 +736,10 @@ fn notice_kind(kind: NoticeKind) -> ffi::NoticeKind {
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
-    }
-}
-
-/// The game a notice is about; -1 for the console.
-fn subject_game(subject: Subject) -> i32 {
-    match subject {
-        Subject::Game(game) => index(game),
-        Subject::Console => -1,
+        NoticeKind::NowShowing(DisplayName::ThisScreen) => ffi::NoticeKind::NowOnThisScreen,
+        NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
+        NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,
+        NoticeKind::SwitchFailed => ffi::NoticeKind::SwitchFailed,
     }
 }
 
@@ -666,7 +768,7 @@ mod tests {
 
     use super::*;
     use crate::library::tests::library;
-    use crate::state::Action;
+    use crate::state::{Action, Memory};
 
     const UNIT: &str = "hearth-game-1.service";
 
@@ -677,7 +779,7 @@ mod tests {
 
     #[test]
     fn the_view_follows_the_state() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?);
+        let mut shell = Shell::new(library(20)?, Memory::new());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         let home = View::of(&shell);
@@ -736,13 +838,21 @@ mod tests {
         assert!(ended.screen == ffi::Screen::HomeMenu);
         assert!(!ended.menu_over_game);
         assert!(ended.menu_dialog == ffi::Dialog::NoDialog);
-        assert!(ended.notices == [(ffi::NoticeKind::DisplayFailed, 6)]);
+        assert!(
+            ended.notices
+                == [NoticeView {
+                    kind: ffi::NoticeKind::DisplayFailed,
+                    failure: true,
+                    subject: 6,
+                    name: "0006".into(),
+                }]
+        );
         Ok(())
     }
 
     #[test]
     fn the_menu_over_home_keeps_the_dialog_under_it() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?);
+        let mut shell = Shell::new(library(3)?, Memory::new());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         press(&mut shell, Action::Right);
@@ -792,7 +902,7 @@ mod tests {
 
     #[test]
     fn the_entries_of_a_menu_stand_while_it_fades_out() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?);
+        let mut shell = Shell::new(library(20)?, Memory::new());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         for _ in 0..12 {

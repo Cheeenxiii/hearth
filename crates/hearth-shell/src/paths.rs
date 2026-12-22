@@ -1,5 +1,5 @@
 //! Where the shell finds engines, the library and its catalog, and keeps
-//! saves.
+//! saves and settings.
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +20,8 @@ pub struct Paths {
     pub catalog: PathBuf,
     /// One directory of cartridge saves per game id.
     pub saves: PathBuf,
+    /// The console-wide settings the player changed.
+    pub settings: PathBuf,
 }
 
 impl Paths {
@@ -32,6 +34,7 @@ impl Paths {
             library: data.join("library"),
             catalog,
             saves: data.join("saves"),
+            settings: data.join("settings.toml"),
         }
     }
 

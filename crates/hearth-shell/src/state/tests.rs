@@ -29,7 +29,7 @@ struct Console {
 impl Console {
     fn new(len: usize) -> Result<Self, InvalidGameId> {
         let mut console = Self {
-            shell: Shell::new(library(len)?),
+            shell: Shell::new(library(len)?, Memory::new()),
             now: 0,
             shown: None,
             sessions: 0,
@@ -110,8 +110,8 @@ impl Console {
             .notices()
             .iter()
             .filter_map(|notice| match notice.subject {
-                Subject::Game(game) => Some((notice.kind, game)),
-                Subject::Console => None,
+                Subject::Game(game) => Some((notice.kind.clone(), game)),
+                Subject::Console | Subject::Displays => None,
             })
             .collect()
     }
@@ -255,11 +255,10 @@ fn a_game_added_last_comes_before_older_games_never_played() -> TestResult {
             ..game(index)?
         })
     };
-    let shell = Shell::new(Library::new(vec![
-        played(0, 50)?,
-        added(1, 60)?,
-        added(2, 10)?,
-    ]));
+    let shell = Shell::new(
+        Library::new(vec![played(0, 50)?, added(1, 60)?, added(2, 10)?]),
+        Memory::new(),
+    );
     assert_eq!(shell.recent().games(), [1, 0, 2]);
     Ok(())
 }
@@ -1190,9 +1189,9 @@ fn notices_last_six_seconds() -> TestResult {
     assert_eq!(console.notices().len(), 1, "a press does not dismiss it");
     assert_eq!(
         console.shell.next_deadline_ms(),
-        Some(console.now + NOTICE_MS)
+        Some(console.now + FAILURE_MS)
     );
-    console.wait(NOTICE_MS - 1);
+    console.wait(FAILURE_MS - 1);
     assert_eq!(console.notices().len(), 1);
     assert_eq!(console.wait(1), [Effect::UnmapNotices]);
     assert_eq!(console.notices(), []);
@@ -1826,7 +1825,7 @@ fn a_notice_that_arrives_while_asleep_shows_on_waking() -> TestResult {
     console.play(0, UNIT);
     console.input(Input::GoingToSleep);
     console.exit(Exit::Crashed(Termination::Unknown), UNIT);
-    console.wait(NOTICE_MS);
+    console.wait(FAILURE_MS);
     assert_eq!(console.notices(), [], "it waits for the wake");
     assert_eq!(console.shell.next_deadline_ms(), None);
     assert_eq!(
@@ -1836,7 +1835,7 @@ fn a_notice_that_arrives_while_asleep_shows_on_waking() -> TestResult {
     assert_eq!(console.notices(), [(NoticeKind::Crashed, 0)]);
     assert_eq!(
         console.shell.next_deadline_ms(),
-        Some(console.now + NOTICE_MS),
+        Some(console.now + FAILURE_MS),
         "its full time, from the wake"
     );
     Ok(())
@@ -1852,9 +1851,9 @@ fn a_refused_sleep_shows_its_notice() -> TestResult {
         .shell
         .notices()
         .iter()
-        .map(|notice| (notice.kind, notice.subject))
+        .map(|notice| (&notice.kind, notice.subject))
         .collect();
-    assert_eq!(notices, [(NoticeKind::SleepFailed, Subject::Console)]);
+    assert_eq!(notices, [(&NoticeKind::SleepFailed, Subject::Console)]);
     Ok(())
 }
 
@@ -1873,7 +1872,7 @@ fn a_held_direction_stops_when_focus_leaves_the_shell() -> TestResult {
 
 #[test]
 fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
-    let mut shell = Shell::new(library(10)?);
+    let mut shell = Shell::new(library(10)?, Memory::new());
     assert_eq!(
         shell.handle(
             100,
@@ -1915,7 +1914,7 @@ fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
 
 #[test]
 fn a_restarted_shell_watches_a_running_game_in_front() -> TestResult {
-    let mut shell = Shell::new(library(10)?);
+    let mut shell = Shell::new(library(10)?, Memory::new());
     shell.handle(0, Input::GameMapped(UNIT.into()));
     assert_eq!(shell.handle(0, Input::Foreground(Some(UNIT.into()))), []);
     assert_eq!(
@@ -1936,7 +1935,7 @@ fn a_restarted_shell_watches_a_running_game_in_front() -> TestResult {
 
 #[test]
 fn a_restarted_shell_maps_the_menu_over_a_paused_game_in_front() -> TestResult {
-    let mut shell = Shell::new(library(10)?);
+    let mut shell = Shell::new(library(10)?, Memory::new());
     shell.handle(
         0,
         Input::Recovered(Some(RecoveredGame {
@@ -1961,7 +1960,7 @@ fn a_restarted_shell_keeps_a_game_suspended_behind_home() -> TestResult {
         (true, vec![Effect::GameShown]),
         (false, vec![Effect::GameShown, Effect::PauseGame]),
     ] {
-        let mut shell = Shell::new(library(10)?);
+        let mut shell = Shell::new(library(10)?, Memory::new());
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(None));
         assert_eq!(
@@ -1995,7 +1994,7 @@ fn the_grid_follows_the_columns_the_view_lays_out() -> TestResult {
 
 #[test]
 fn no_game_starts_before_the_recovered_one_is_adopted() -> TestResult {
-    let mut shell = Shell::new(library(10)?);
+    let mut shell = Shell::new(library(10)?, Memory::new());
     shell.handle(
         0,
         Input::Recovered(Some(RecoveredGame {
@@ -2021,7 +2020,7 @@ fn a_recovered_game_that_ends_before_adoption_is_forgotten() -> TestResult {
         (Input::GameExited(Exit::Normal), None),
         (Input::GameLost, Some(UNIT.to_owned())),
     ] {
-        let mut shell = Shell::new(library(10)?);
+        let mut shell = Shell::new(library(10)?, Memory::new());
         shell.handle(
             0,
             Input::Recovered(Some(RecoveredGame {
@@ -2085,7 +2084,7 @@ fn an_entry_that_comes_back_does_not_take_the_focus_of_the_menu() -> TestResult 
 
 #[test]
 fn games_start_only_once_recovery_is_done() -> TestResult {
-    let mut shell = Shell::new(library(10)?);
+    let mut shell = Shell::new(library(10)?, Memory::new());
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Pressed(Action::Right));
     assert_eq!(shell.home().recent_focus, 1, "home answers at once");
@@ -2405,7 +2404,7 @@ fn a_resume_cancelled_before_the_game_is_in_front_has_no_milestone() -> TestResu
 #[test]
 fn an_adopted_game_is_neither_launched_nor_resumed() -> TestResult {
     let mut console = Console {
-        shell: Shell::new(library(10)?),
+        shell: Shell::new(library(10)?, Memory::new()),
         now: 0,
         shown: None,
         sessions: 0,
@@ -2420,5 +2419,288 @@ fn an_adopted_game_is_neither_launched_nor_resumed() -> TestResult {
     console.input(Input::Foreground(Some(UNIT.into())));
     assert_eq!(console.screen(), &Screen::Playing);
     assert_eq!(console.milestones(), []);
+    Ok(())
+}
+
+const PANEL: u32 = 1;
+const TELEVISION: u32 = 2;
+
+/// A console with a panel of its own, as at the start of the shell.
+fn handheld(len: usize) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(len)?;
+    console.input(Input::Display(DisplayEvent::LidClosed(false)));
+    console.input(Input::Display(DisplayEvent::Connected(Display {
+        id: PANEL,
+        connector: "eDP-1".into(),
+        built_in: true,
+        identity: None,
+    })));
+    assert_eq!(console.configured(0, &[PANEL], PANEL), []);
+    Ok(console)
+}
+
+impl Console {
+    /// `output_configuration`.
+    fn configured(&mut self, serial: u32, enabled: &[u32], primary: u32) -> Vec<Effect> {
+        self.input(Input::Display(DisplayEvent::Configured {
+            serial,
+            configuration: Configuration {
+                enabled: enabled.to_vec(),
+                primary: Some(primary),
+            },
+        }))
+    }
+
+    /// Connects the television, which the compositor leaves off.
+    fn connect_television(&mut self) -> Vec<Effect> {
+        self.input(Input::Display(DisplayEvent::Connected(Display {
+            id: TELEVISION,
+            connector: "HDMI-A-1".into(),
+            built_in: false,
+            identity: Some(Identity {
+                make: "Samsung".into(),
+                model: "S90".into(),
+                serial: String::new(),
+            }),
+        })));
+        self.configured(0, &[PANEL], PANEL)
+    }
+
+    /// The television shows the picture alone, and its notice is gone.
+    fn dock(&mut self) {
+        assert_eq!(
+            self.connect_television(),
+            [configure(1, &[TELEVISION], TELEVISION)]
+        );
+        assert_eq!(
+            self.configured(1, &[TELEVISION], TELEVISION),
+            [Effect::StoreDisplays, Effect::MapNotices]
+        );
+        assert_eq!(self.wait(INFO_MS), [Effect::UnmapNotices]);
+    }
+
+    fn display_notices(&self) -> Vec<&NoticeKind> {
+        self.shell
+            .notices()
+            .iter()
+            .filter(|notice| notice.subject == Subject::Displays)
+            .map(|notice| &notice.kind)
+            .collect()
+    }
+}
+
+fn configure(serial: u32, enabled: &[u32], primary: u32) -> Effect {
+    Effect::ConfigureDisplays {
+        serial,
+        enabled: enabled.to_vec(),
+        primary,
+    }
+}
+
+#[test]
+fn a_television_takes_the_picture_during_play_without_a_pause() -> TestResult {
+    let mut console = handheld(3)?;
+    console.press(Action::Accept);
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.input(Input::GameMapped(UNIT.into()));
+    console.input(Input::Foreground(Some(UNIT.into())));
+
+    assert_eq!(
+        console.connect_television(),
+        [configure(1, &[TELEVISION], TELEVISION)]
+    );
+    assert_eq!(
+        console.display_notices(),
+        [] as [&NoticeKind; 0],
+        "nothing is said before it is done"
+    );
+    assert_eq!(
+        console.configured(1, &[TELEVISION], TELEVISION),
+        [Effect::StoreDisplays, Effect::MapNotices]
+    );
+    assert_eq!(
+        console.display_notices(),
+        [&NoticeKind::NowShowing(DisplayName::Display(
+            "Samsung S90".into()
+        ))]
+    );
+    assert_eq!(*console.screen(), Screen::Playing);
+
+    console.input(Input::Display(DisplayEvent::Removed(TELEVISION)));
+    assert_eq!(console.configured(0, &[PANEL], PANEL), []);
+    assert_eq!(
+        console.display_notices(),
+        [&NoticeKind::NowShowing(DisplayName::ThisScreen)],
+        "the notice changes in place"
+    );
+    assert_eq!(*console.screen(), Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn the_screen_row_shows_only_while_there_is_a_choice() -> TestResult {
+    let mut console = handheld(3)?;
+    console.press(Action::Guide);
+    assert_eq!(console.shell.menu_entries(), []);
+    assert_eq!(console.shell.display_mode(), None);
+    console.connect_television();
+    assert_eq!(console.shell.menu_entries(), [MenuEntry::Screen]);
+    console.input(Input::Display(DisplayEvent::LidClosed(true)));
+    assert_eq!(console.shell.menu_entries(), []);
+    console.input(Input::Display(DisplayEvent::LidClosed(false)));
+    assert_eq!(console.shell.menu_entries(), [MenuEntry::Screen]);
+    Ok(())
+}
+
+#[test]
+fn a_mode_applies_once_the_screen_row_rests() -> TestResult {
+    let mut console = handheld(3)?;
+    console.dock();
+    console.press(Action::Guide);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Screen));
+
+    console.input(Input::Pressed(Action::Right));
+    assert_eq!(console.shell.screen_choice(), Some(Mode::ThisScreen));
+    assert_eq!(console.wait(displays::REST_MS - 1), []);
+    assert_eq!(
+        console.shell.screen_choice(),
+        Some(Mode::ThisScreen),
+        "a held direction does not repeat"
+    );
+    console.input(Input::Released(Action::Right));
+    console.press(Action::Right);
+    assert_eq!(console.shell.screen_choice(), Some(Mode::Both));
+    assert_eq!(
+        console.shell.display_mode(),
+        Some(Mode::External),
+        "nothing has applied yet"
+    );
+    assert_eq!(
+        console.wait(displays::REST_MS),
+        [configure(2, &[PANEL, TELEVISION], TELEVISION)]
+    );
+    assert_eq!(
+        console.configured(2, &[PANEL, TELEVISION], TELEVISION),
+        [Effect::StoreDisplays]
+    );
+    assert_eq!(console.shell.display_mode(), Some(Mode::Both));
+    assert_eq!(
+        console.display_notices(),
+        [] as [&NoticeKind; 0],
+        "the player chose it"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_mode_applies_at_once_when_the_menu_closes() -> TestResult {
+    let mut console = handheld(3)?;
+    console.dock();
+    console.press(Action::Guide);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Back),
+        [configure(2, &[PANEL], PANEL), Effect::UnmapMenu]
+    );
+    Ok(())
+}
+
+#[test]
+fn sleep_drops_a_mode_that_has_not_applied() -> TestResult {
+    let mut console = handheld(3)?;
+    console.dock();
+    console.press(Action::Guide);
+    console.press(Action::Right);
+    assert_eq!(
+        console.input(Input::GoingToSleep),
+        [Effect::AllowSleep, Effect::UnmapMenu]
+    );
+    assert_eq!(console.shell.screen_choice(), Some(Mode::External));
+    Ok(())
+}
+
+#[test]
+fn a_refused_mode_says_so_and_the_row_shows_the_one_in_effect() -> TestResult {
+    let mut console = handheld(3)?;
+    console.dock();
+    console.press(Action::Guide);
+    console.press(Action::Left);
+    console.wait(displays::REST_MS);
+    assert_eq!(
+        console.configured(2, &[TELEVISION], TELEVISION),
+        [Effect::MapNotices]
+    );
+    assert_eq!(console.display_notices(), [&NoticeKind::SwitchFailed]);
+    assert_eq!(console.shell.screen_choice(), Some(Mode::External));
+    Ok(())
+}
+
+#[test]
+fn a_television_that_blinks_on_waking_leaves_no_notice() -> TestResult {
+    let mut console = handheld(3)?;
+    console.dock();
+    console.input(Input::GoingToSleep);
+    console.input(Input::Display(DisplayEvent::Removed(TELEVISION)));
+    console.configured(0, &[PANEL], PANEL);
+    console.input(Input::Woke);
+    assert_eq!(
+        console.display_notices(),
+        [&NoticeKind::NowShowing(DisplayName::ThisScreen)]
+    );
+    assert_eq!(
+        console.connect_television(),
+        [
+            configure(2, &[TELEVISION], TELEVISION),
+            Effect::UnmapNotices
+        ]
+    );
+    assert_eq!(console.configured(2, &[TELEVISION], TELEVISION), []);
+    Ok(())
+}
+
+#[test]
+fn the_menu_focuses_the_row_before_a_screen_row_that_goes() -> TestResult {
+    let mut console = handheld(3)?;
+    console.press(Action::Accept);
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.input(Input::GameMapped(UNIT.into()));
+    console.input(Input::Foreground(Some(UNIT.into())));
+    console.connect_television();
+    console.configured(1, &[TELEVISION], TELEVISION);
+    console.press(Action::Guide);
+    console.presses(Action::Down, 3);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Screen));
+
+    console.input(Input::Display(DisplayEvent::Removed(TELEVISION)));
+    console.configured(0, &[PANEL], PANEL);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::CloseGame));
+    console.press(Action::Accept);
+    assert_eq!(
+        *console.screen(),
+        Screen::MENU_OVER_GAME,
+        "an A meant for the row that went does nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_display_that_takes_the_picture_during_sleep_is_told_at_the_wake() -> TestResult {
+    let mut console = handheld(1)?;
+    console.input(Input::GoingToSleep);
+    console.connect_television();
+    console.configured(1, &[TELEVISION], TELEVISION);
+    assert_eq!(console.display_notices(), [] as [&NoticeKind; 0]);
+    console.now += 10 * INFO_MS;
+    console.input(Input::Woke);
+    assert_eq!(
+        console.display_notices(),
+        [&NoticeKind::NowShowing(DisplayName::Display(
+            "Samsung S90".into()
+        ))]
+    );
     Ok(())
 }

@@ -85,7 +85,7 @@ fn init_logging() {
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
     let paths = Paths::new(cli.engines, cli.catalog, &cli.data_dir);
-    let settings = Settings::default();
+    let settings = Settings::load(&paths.settings);
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
 
@@ -93,6 +93,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     // waits for the Qt side before it recovers a game and serves commands.
     let (commands, receiver) = async_channel::unbounded::<Command>();
     let (ready, opened) = mpsc::sync_channel(1);
+    let supervised = settings.clone();
     let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
     let supervisor = thread::Builder::new()
         .name("supervisor".into())
@@ -121,14 +122,19 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         warn!("a report arrived after the shell closed");
                     }
                 };
-                let sleep_report = report.clone();
+                let follow_logind = future::join(
+                    logind::watch_sleep(report.clone()),
+                    logind::watch_lid(report.clone()),
+                );
                 let mut supervisor =
-                    Supervisor::new(games, store, engines, paths, settings, report);
-                supervisor.recover(&library).await;
-                // Sleep is followed for as long as the supervisor serves.
-                let served = Box::pin(supervisor.run(receiver));
-                if let Either::Right(((), served)) =
-                    future::select(served, Box::pin(logind::watch_sleep(sleep_report))).await
+                    Supervisor::new(games, store, engines, paths, supervised, report);
+                // logind is followed for as long as the supervisor serves.
+                let served = Box::pin(async move {
+                    supervisor.recover(&library).await;
+                    supervisor.run(receiver).await;
+                });
+                if let Either::Right((_, served)) =
+                    future::select(served, Box::pin(follow_logind)).await
                 {
                     served.await;
                 }
@@ -142,7 +148,9 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(Shell::new(library), commands, settings.ui_scale);
+    let ui_scale = settings.ui_scale;
+    let shell = Shell::new(library, settings.displays);
+    let controller = ShellController::create(shell, commands, ui_scale);
     let mut host = Host::bind(controller)?;
     let qt_thread = host
         .qt_thread()

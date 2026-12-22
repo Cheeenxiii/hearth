@@ -16,6 +16,7 @@
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 
 #include <map>
+#include <utility>
 
 #include "qwayland-hearth-shell-v1.h"
 
@@ -86,6 +87,48 @@ private:
     std::uint32_t m_id;
 };
 
+// One hearth_display_v1. The controller hears of it once its events are in,
+// as the output_configuration that follows them tells.
+class DisplayProxy : public QtWayland::hearth_display_v1
+{
+public:
+    DisplayProxy(ShellProtocol &protocol, ::hearth_display_v1 *object, std::uint32_t id)
+        : QtWayland::hearth_display_v1(object)
+        , m_protocol(protocol)
+        , m_info{ .id = id }
+    {
+    }
+
+    ~DisplayProxy() override { destroy(); }
+
+    DisplayProxy(const DisplayProxy &) = delete;
+    DisplayProxy &operator=(const DisplayProxy &) = delete;
+
+    const DisplayInfo &info() const { return m_info; }
+
+protected:
+    void hearth_display_v1_connector(const QString &name, std::uint32_t built_in) override
+    {
+        m_info.connector = name;
+        m_info.built_in = built_in != 0;
+    }
+
+    void hearth_display_v1_identity(const QString &make, const QString &model,
+                                    const QString &serial) override
+    {
+        m_info.identified = true;
+        m_info.make = make;
+        m_info.model = model;
+        m_info.serial = serial;
+    }
+
+    void hearth_display_v1_removed() override;
+
+private:
+    ShellProtocol &m_protocol;
+    DisplayInfo m_info;
+};
+
 // The hearth_shell_v1 object. Its events go to the controller, except the
 // output events, which are the host's.
 class ShellProtocol : public QWaylandClientExtensionTemplate<ShellProtocol, &Protocol::destroy>,
@@ -99,12 +142,25 @@ public:
     }
 
     // Binds the global from the registry Qt read when it connected, after
-    // Qt bound every wl_output announced there. The compositor decides which
-    // displays are enabled: the shell has no setting for it yet.
+    // Qt bound every wl_output announced there. The shell decides from then
+    // on which displays are enabled.
     bool bindGlobal()
     {
         initialize();
-        return isActive();
+        if (!isActive()) {
+            return false;
+        }
+        take_output_policy();
+        return true;
+    }
+
+    void configureOutputs(std::uint32_t serial, const QList<std::uint32_t> &enabled,
+                          std::uint32_t primary)
+    {
+        configure_outputs(serial,
+                          QByteArray(reinterpret_cast<const char *>(enabled.constData()),
+                                     enabled.size() * qsizetype(sizeof(std::uint32_t))),
+                          primary);
     }
 
 protected:
@@ -143,6 +199,23 @@ protected:
         m_host.m_controller.controllersDone();
     }
 
+    void hearth_shell_v1_display(::hearth_display_v1 *display, std::uint32_t id) override
+    {
+        m_newDisplays.append(id);
+        m_displays.insert_or_assign(id, std::make_unique<DisplayProxy>(*this, display, id));
+    }
+
+    void hearth_shell_v1_output_configuration(std::uint32_t serial, wl_array *enabled,
+                                              std::uint32_t primary) override
+    {
+        for (std::uint32_t id : std::exchange(m_newDisplays, {})) {
+            m_host.m_controller.displayConnected(m_displays.at(id)->info());
+        }
+        const auto *ids = static_cast<const std::uint32_t *>(enabled->data);
+        m_host.m_controller.displaysConfigured(
+            serial, QList<std::uint32_t>(ids, ids + enabled->size / sizeof(std::uint32_t)), primary);
+    }
+
     void hearth_shell_v1_button_labels(std::uint32_t labels) override
     {
         m_host.m_controller.setButtonLabels(static_cast<Shell::ButtonLabels>(labels));
@@ -170,6 +243,7 @@ protected:
 
 private:
     friend class ControllerProxy;
+    friend class DisplayProxy;
 
     // Called from the proxy's own event handler, which touches nothing of
     // the proxy after it returns.
@@ -177,6 +251,16 @@ private:
     {
         m_host.m_controller.controllerRemoved(id);
         m_controllers.erase(id);
+    }
+
+    // As controllerRemoved. A display the controller has not heard of is
+    // forgotten.
+    void displayRemoved(std::uint32_t id)
+    {
+        if (m_newDisplays.removeAll(id) == 0) {
+            m_host.m_controller.displayRemoved(id);
+        }
+        m_displays.erase(id);
     }
 
     static QString outputName(::wl_output *output)
@@ -188,6 +272,9 @@ private:
     ShellHost &m_host;
     // Destroyed before the shell object, which the base class destroys.
     std::map<std::uint32_t, std::unique_ptr<ControllerProxy>> m_controllers;
+    std::map<std::uint32_t, std::unique_ptr<DisplayProxy>> m_displays;
+    // Those the controller has not heard of, in connection order.
+    QList<std::uint32_t> m_newDisplays;
 };
 
 void ControllerProxy::hearth_controller_v1_player(std::uint32_t number)
@@ -198,6 +285,11 @@ void ControllerProxy::hearth_controller_v1_player(std::uint32_t number)
 void ControllerProxy::hearth_controller_v1_removed()
 {
     m_protocol.controllerRemoved(m_id);
+}
+
+void DisplayProxy::hearth_display_v1_removed()
+{
+    m_protocol.displayRemoved(m_info.id);
 }
 
 ShellHost::ShellHost(ShellController &controller)
@@ -262,6 +354,11 @@ bool ShellHost::bind()
     connect(&m_controller, &ShellController::menuRequested, this, &ShellHost::showMenu,
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::noticesRequested, this, &ShellHost::showNotices,
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::displaysRequested, this,
+            [this](std::uint32_t serial, const QList<std::uint32_t> &enabled, std::uint32_t primary) {
+                m_protocol->configureOutputs(serial, enabled, primary);
+            },
             Qt::QueuedConnection);
     return true;
 }

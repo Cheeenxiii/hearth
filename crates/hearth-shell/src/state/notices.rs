@@ -1,16 +1,36 @@
-//! Notices: one sentence about a game, shown for a fixed time without
-//! taking focus.
+//! Notices: one sentence about a game or the console, shown for a fixed time
+//! without taking focus.
 
 use std::collections::VecDeque;
 
 use hearth_games::Exit;
 
-/// How long a notice about a game shows.
-pub const NOTICE_MS: u64 = 6000;
+use super::displays::DisplayName;
+
+/// How long a notice shows, by its class.
+pub const INFO_MS: u64 = 3000;
+pub const FAILURE_MS: u64 = 6000;
 /// Notices shown at once.
 pub const MAX_NOTICES: usize = 3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// The classes of notices, in the order they stack
+/// (`docs/design/feedback.md`, "Classes, durations and sound").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Class {
+    Failure,
+    Info,
+}
+
+impl Class {
+    fn duration_ms(self) -> u64 {
+        match self {
+            Self::Failure => FAILURE_MS,
+            Self::Info => INFO_MS,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum NoticeKind {
     /// The game ended unexpectedly.
     Crashed,
@@ -30,9 +50,29 @@ pub enum NoticeKind {
     CloseFailed,
     /// logind could not put the console to sleep.
     SleepFailed,
+    /// The picture moved to another display.
+    NowShowing(DisplayName),
+    /// The compositor could not apply a choice of screens.
+    SwitchFailed,
 }
 
 impl NoticeKind {
+    pub fn class(&self) -> Class {
+        match self {
+            Self::NowShowing(_) => Class::Info,
+            Self::Crashed
+            | Self::DisplayLost
+            | Self::SaveFailed
+            | Self::ContentUnreadable
+            | Self::DisplayFailed
+            | Self::StartFailed
+            | Self::Unresponsive
+            | Self::CloseFailed
+            | Self::SleepFailed
+            | Self::SwitchFailed => Class::Failure,
+        }
+    }
+
     /// The notice for a game that ended without being asked to; none for a
     /// normal end.
     pub fn of(exit: Exit) -> Option<Self> {
@@ -61,25 +101,38 @@ pub enum Subject {
     Game(usize),
     /// The console itself.
     Console,
+    /// Which display shows the picture.
+    Displays,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub kind: NoticeKind,
     pub subject: Subject,
     expires_ms: u64,
 }
 
-/// The notices shown, newest first, and those waiting for room.
+/// A notice that waits for room, or for the wake.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Waiting {
+    kind: NoticeKind,
+    subject: Subject,
+    since_ms: u64,
+}
+
+/// The notices shown, failures first and then the newest, and those waiting
+/// for room.
 ///
-/// Every notice so far is of the failure class: a new one waits while
-/// three are shown, and shows when one of them expires, its time counted
-/// from then. Pushed notices wait until [`Notices::show_waiting`], which
-/// the shell calls while the console is awake.
+/// A new notice takes the place of the oldest info notice when three are
+/// shown. It waits when all three are failures, and shows when one of them
+/// expires, its time counted from then; an info notice that has waited for
+/// its own duration is dropped. Pushed notices wait until
+/// [`Notices::show_waiting`], which the shell calls while the console is
+/// awake.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notices {
     shown: Vec<Notice>,
-    waiting: VecDeque<(NoticeKind, Subject)>,
+    waiting: VecDeque<Waiting>,
 }
 
 impl Notices {
@@ -89,18 +142,38 @@ impl Notices {
             .iter_mut()
             .find(|notice| notice.subject == subject)
         {
+            notice.expires_ms = now_ms + kind.class().duration_ms();
             notice.kind = kind;
-            notice.expires_ms = now_ms + NOTICE_MS;
-        } else if let Some(waiting) = self.waiting.iter_mut().find(|(_, about)| *about == subject) {
-            waiting.0 = kind;
+            self.stack();
         } else {
-            self.waiting.push_back((kind, subject));
+            let new = Waiting {
+                kind,
+                subject,
+                since_ms: now_ms,
+            };
+            match self.waiting.iter_mut().find(|w| w.subject == subject) {
+                Some(waiting) => *waiting = new,
+                None => self.waiting.push_back(new),
+            }
         }
+    }
+
+    /// Withdraws the notice about `subject`, shown or waiting.
+    pub fn remove(&mut self, subject: Subject) {
+        self.shown.retain(|notice| notice.subject != subject);
+        self.waiting.retain(|waiting| waiting.subject != subject);
     }
 
     /// Removes the notices whose time is up.
     pub fn expire(&mut self, now_ms: u64) {
         self.shown.retain(|notice| notice.expires_ms > now_ms);
+    }
+
+    /// Those that waited for the wake wait for room from now on.
+    pub fn woke(&mut self, now_ms: u64) {
+        for waiting in &mut self.waiting {
+            waiting.since_ms = now_ms;
+        }
     }
 
     /// Withdraws the notices shown, as before sleep; those waiting stay.
@@ -110,19 +183,39 @@ impl Notices {
 
     /// Shows waiting notices, oldest first, while there is room.
     pub fn show_waiting(&mut self, now_ms: u64) {
-        while self.shown.len() < MAX_NOTICES {
-            let Some((kind, subject)) = self.waiting.pop_front() else {
+        self.waiting.retain(|waiting| match waiting.kind.class() {
+            Class::Failure => true,
+            Class::Info => now_ms < waiting.since_ms + INFO_MS,
+        });
+        while !self.waiting.is_empty() && self.make_room() {
+            let Some(Waiting { kind, subject, .. }) = self.waiting.pop_front() else {
                 return;
             };
             self.shown.insert(
                 0,
                 Notice {
+                    expires_ms: now_ms + kind.class().duration_ms(),
                     kind,
                     subject,
-                    expires_ms: now_ms + NOTICE_MS,
                 },
             );
+            self.stack();
         }
+    }
+
+    /// Whether one more notice can show, once the oldest info notice has
+    /// made room for it if need be.
+    fn make_room(&mut self) -> bool {
+        self.shown.len() < MAX_NOTICES
+            || self
+                .shown
+                .pop_if(|oldest| oldest.kind.class() == Class::Info)
+                .is_some()
+    }
+
+    /// Failures go above the others; each class keeps the newest first.
+    fn stack(&mut self) {
+        self.shown.sort_by_key(|notice| notice.kind.class());
     }
 
     pub fn next_expiry_ms(&self) -> Option<u64> {
@@ -176,15 +269,15 @@ mod tests {
             [Subject::Game(2), Subject::Game(1), Subject::Game(0)],
             "at most three, newest first; the fourth waits"
         );
-        assert_eq!(notices.next_expiry_ms(), Some(NOTICE_MS));
-        expire(&mut notices, NOTICE_MS);
+        assert_eq!(notices.next_expiry_ms(), Some(FAILURE_MS));
+        expire(&mut notices, FAILURE_MS);
         assert_eq!(
             subjects(&notices),
             [Subject::Game(3), Subject::Game(2), Subject::Game(1)]
         );
-        expire(&mut notices, 2000 + NOTICE_MS);
-        assert_eq!(notices.next_expiry_ms(), Some(2 * NOTICE_MS));
-        expire(&mut notices, 2 * NOTICE_MS);
+        expire(&mut notices, 2000 + FAILURE_MS);
+        assert_eq!(notices.next_expiry_ms(), Some(2 * FAILURE_MS));
+        expire(&mut notices, 2 * FAILURE_MS);
         assert_eq!(notices.next_expiry_ms(), None);
     }
 
@@ -206,11 +299,11 @@ mod tests {
         );
         assert_eq!(subjects(&notices), [Subject::Console, Subject::Game(4)]);
         assert_eq!(notices.as_slice()[1].kind, NoticeKind::StartFailed);
-        assert_eq!(notices.next_expiry_ms(), Some(1000 + NOTICE_MS));
-        expire(&mut notices, 1000 + NOTICE_MS);
+        assert_eq!(notices.next_expiry_ms(), Some(1000 + FAILURE_MS));
+        expire(&mut notices, 1000 + FAILURE_MS);
         assert_eq!(
             notices.next_expiry_ms(),
-            Some(2000 + NOTICE_MS),
+            Some(2000 + FAILURE_MS),
             "timer restarted"
         );
     }
@@ -223,7 +316,7 @@ mod tests {
         }
         push(&mut notices, NoticeKind::Crashed, Subject::Game(7), 0);
         push(&mut notices, NoticeKind::DisplayLost, Subject::Game(7), 0);
-        expire(&mut notices, NOTICE_MS);
+        expire(&mut notices, FAILURE_MS);
         assert_eq!(subjects(&notices), [Subject::Game(7)]);
         assert_eq!(notices.as_slice()[0].kind, NoticeKind::DisplayLost);
     }
@@ -238,6 +331,80 @@ mod tests {
         assert_eq!(notices.next_expiry_ms(), None);
         notices.show_waiting(500);
         assert_eq!(subjects(&notices), [Subject::Game(3)]);
+    }
+
+    fn moved() -> NoticeKind {
+        NoticeKind::NowShowing(DisplayName::External)
+    }
+
+    #[test]
+    fn failures_stack_above_an_info_notice_and_push_it_out() {
+        let mut notices = Notices::default();
+        for game in 0..2 {
+            push(&mut notices, NoticeKind::Crashed, Subject::Game(game), 0);
+        }
+        push(&mut notices, moved(), Subject::Displays, 0);
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(1), Subject::Game(0), Subject::Displays]
+        );
+        assert_eq!(notices.next_expiry_ms(), Some(INFO_MS));
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(2), 0);
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(2), Subject::Game(1), Subject::Game(0)]
+        );
+    }
+
+    #[test]
+    fn a_notice_that_becomes_a_failure_goes_above_the_others() {
+        let mut notices = Notices::default();
+        push(&mut notices, moved(), Subject::Game(0), 0);
+        push(&mut notices, moved(), Subject::Displays, 0);
+        assert_eq!(subjects(&notices), [Subject::Displays, Subject::Game(0)]);
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(0), 0);
+        assert_eq!(subjects(&notices), [Subject::Game(0), Subject::Displays]);
+    }
+
+    #[test]
+    fn a_waiting_info_notice_is_dropped_after_its_own_time() {
+        let mut notices = Notices::default();
+        for game in 0..3 {
+            push(&mut notices, NoticeKind::Crashed, Subject::Game(game), 0);
+        }
+        push(&mut notices, moved(), Subject::Displays, 1000);
+        expire(&mut notices, FAILURE_MS);
+        assert_eq!(subjects(&notices), []);
+
+        for game in 0..3 {
+            push(&mut notices, NoticeKind::Crashed, Subject::Game(game), 0);
+        }
+        push(&mut notices, moved(), Subject::Displays, FAILURE_MS - 1000);
+        expire(&mut notices, FAILURE_MS);
+        assert_eq!(subjects(&notices), [Subject::Displays]);
+        assert_eq!(notices.next_expiry_ms(), Some(FAILURE_MS + INFO_MS));
+    }
+
+    #[test]
+    fn an_info_notice_from_the_sleep_shows_at_the_wake() {
+        let mut notices = Notices::default();
+        notices.push(moved(), Subject::Displays, 0);
+        notices.woke(10 * INFO_MS);
+        notices.show_waiting(10 * INFO_MS);
+        assert_eq!(subjects(&notices), [Subject::Displays]);
+        assert_eq!(notices.next_expiry_ms(), Some(11 * INFO_MS));
+    }
+
+    #[test]
+    fn a_removed_notice_goes_shown_or_waiting() {
+        let mut notices = Notices::default();
+        push(&mut notices, moved(), Subject::Displays, 0);
+        notices.remove(Subject::Displays);
+        assert_eq!(subjects(&notices), []);
+        notices.push(moved(), Subject::Displays, 0);
+        notices.remove(Subject::Displays);
+        notices.show_waiting(0);
+        assert_eq!(subjects(&notices), []);
     }
 
     #[test]

@@ -53,6 +53,8 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
   - `game resumed`, field `game`, when the suspended game resumes in front, back from home (once the compositor reports it in front) or from the HOME menu.
 
   `game` is the game id, 64 hexadecimal digits. A game adopted after a shell restart logs neither game line, unless it was still launching: it logs `game launched` once its first toplevel maps. `cargo xtask shell-screens` checks that `READY=1` is sent once and that `ready` and `home shown` are logged once each by the time home shows.
+- **Displays** (M1, [0026](docs/adr/0026-display-switching-without-dialogs.md)): the shell takes the output policy as soon as it binds `hearth_shell_v1`, and asks for the configuration that the display mode, the memory of each external display and logind's `LidClosed` call for. A failed change leaves the compositor's configuration and says so. The secondary output has no home toplevel yet, so in the mode Both it shows a game's second screen or the compositor's solid fill.
+- **Settings** (M1): `/var/lib/hearth/settings.toml`, replaced in one step (written beside, synced, renamed). It holds what the interface lets the player change so far, the mode of each external display; a missing or damaged file gives the defaults.
 
 ## Games (M1; dual screen M4)
 

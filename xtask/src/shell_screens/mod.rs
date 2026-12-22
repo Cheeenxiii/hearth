@@ -159,11 +159,11 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Captures home, home on a display while one is connected, the recent
-    /// row scrolled to its end and the HOME menu over it, then, past the
-    /// row's slots, the library and the HOME menu over it, and from
-    /// `PLAYED_LIBRARY` a game played and closed; returns what the checks
-    /// found.
+    /// Captures home, home and the HOME menu's choice of screens while a
+    /// display is connected, the recent row scrolled to its end and the HOME
+    /// menu over it, then, past the row's slots, the library and the HOME
+    /// menu over it, and from `PLAYED_LIBRARY` a game played and closed;
+    /// returns what the checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -282,12 +282,49 @@ impl Session<'_> {
         };
         await_capture(&control, DISPLAY, &path, STILL, &shows_home)
             .context("waiting for home on the display")?;
+        plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+        press(plumber, "ui_guide")?;
+        // The Screen row, the menu's only entry without a game, goes from
+        // External to This screen and back. The compositor alone would leave
+        // both on. The shell stores each choice.
+        let settings = data.join("settings.toml");
+        for (output, off, mode, screen, button) in [
+            (DISPLAY, OUTPUT, "\"external\"", "display-menu", "ui_right"),
+            (
+                OUTPUT,
+                DISPLAY,
+                "\"this-screen\"",
+                "display-menu-panel",
+                "ui_left",
+            ),
+            (
+                DISPLAY,
+                OUTPUT,
+                "\"external\"",
+                "display-menu-back",
+                "ui_guide",
+            ),
+        ] {
+            let path = self.out.join(format!("{}-{screen}.png", self.name));
+            let shows_menu = |frame: &Frame| Home::new(frame).shows_menu(frame);
+            await_capture(&control, output, &path, STILL, &shows_menu)
+                .with_context(|| format!("waiting for the HOME menu on {output}"))?;
+            let unused = Path::new(&user_runtime).join("off.png");
+            wait_until(
+                || Ok(is_off(&reply(&control, &capture_line(off, &unused))?)),
+                &format!("{off} to be off"),
+            )?;
+            wait_until(
+                || Ok(fs::read_to_string(&settings).is_ok_and(|text| text.contains(mode))),
+                &format!("the mode {mode} to be stored"),
+            )?;
+            press(plumber, button)?;
+        }
         command(&control, &format!("disconnect {DISPLAY}"))?;
         let path = self.out.join(format!("{}-home-back.png", self.name));
         await_capture(&control, OUTPUT, &path, STILL, &shows_home)
             .context("waiting for home back on the panel")?;
 
-        plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
         for _ in 1..tiles {
             press(plumber, "ui_right")?;
         }
@@ -533,7 +570,17 @@ fn await_capture(
     let mut same = 0;
     loop {
         thread::sleep(POLL);
-        command(control, &format!("capture {output} {}", path.display()))?;
+        let capture = capture_line(output, path);
+        let answer = reply(control, &capture)?;
+        if answer != "ok" {
+            // An output exists, then has a frame, once the shell has turned
+            // its display on.
+            let dark = is_off(&answer) || answer.contains("has not shown a frame");
+            if !dark || Instant::now() > deadline {
+                bail!("`{capture}`: {answer}");
+            }
+            continue;
+        }
         let frame = Frame::read(path)?;
         same = match (ready(&frame), previous.as_ref() == Some(&frame)) {
             (true, true) => same + 1,
@@ -550,18 +597,34 @@ fn await_capture(
     }
 }
 
-/// Sends one command to the compositor's control socket.
+fn capture_line(output: &str, path: &Path) -> String {
+    format!("capture {output} {}", path.display())
+}
+
+/// Whether the reply to a capture says that the display is off, so that it
+/// has no output.
+fn is_off(reply: &str) -> bool {
+    reply.contains("no output named")
+}
+
+/// Sends one command, which must succeed, to the compositor's control
+/// socket.
 fn command(control: &Path, line: &str) -> Result<()> {
+    match reply(control, line)?.as_str() {
+        "ok" => Ok(()),
+        error => bail!("`{line}`: {error}"),
+    }
+}
+
+/// Sends one command to the compositor's control socket; returns its reply.
+fn reply(control: &Path, line: &str) -> Result<String> {
     let mut stream = UnixStream::connect(control)
         .with_context(|| format!("cannot connect to {}", control.display()))?;
     stream.set_read_timeout(Some(TIMEOUT))?;
     writeln!(stream, "{line}")?;
     let mut reply = String::new();
     BufReader::new(&stream).read_line(&mut reply)?;
-    if reply.trim() != "ok" {
-        bail!("`{line}`: {}", reply.trim());
-    }
-    Ok(())
+    Ok(reply.trim().to_owned())
 }
 
 fn wait_until(mut condition: impl FnMut() -> Result<bool>, what: &str) -> Result<()> {
