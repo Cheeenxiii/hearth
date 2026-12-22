@@ -99,6 +99,27 @@ the same position unless the manifest says otherwise:
   stick. A direction held on the D-pad wins over the stick. The
   stick's own position is still reported to a core that asks for it.
 
+And so are the controllers of the emulated console:
+
+- `"--controller", "<player>=<device>"`, any number of times, the last one for
+  a player winning, connects a controller other than the core's default. The
+  first player is 1; `<device>` is the number libretro gives the controller,
+  the core's own when it has several (`256 * (n + 1) + <base device>` for its
+  variant `n`). `hearth-emu` connects them once the game is loaded and before
+  its first frame. A controller the core does not declare for the player
+  (`SET_CONTROLLER_INFO`) is not connected, and logged as a warning that names
+  it, as an option is.
+
+SwanStation's manifest uses it for two DualShocks (device 261). A DualShock
+starts in digital mode, where it answers as the first PlayStation controller
+does, and a game that knows it switches it to analog mode. So a game for the
+first controller, which may ignore one in analog mode, works, and so does a
+game that switches the mode itself. In digital mode the core lets the left
+stick move the D-pad. A game that reads the sticks but expects the player to
+press the controller's Analog button is played with the D-pad: Hearth has no
+such button, and analog mode from the start would leave the older games without
+a controller.
+
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
 and reads controllers as described in [engine input](engine-input.md).

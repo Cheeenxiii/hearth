@@ -1,11 +1,13 @@
 //! libretro: the API between the host and a core.
 
+mod controllers;
 mod core;
 mod environment;
 mod ffi;
 
 use std::ffi::c_uint;
 
+pub use self::controllers::Controller;
 pub use self::core::{Core, CoreLibrary};
 pub use self::environment::{Environment, OptionOverride};
 pub use self::ffi::{
