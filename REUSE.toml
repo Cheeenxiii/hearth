@@ -21,10 +21,10 @@ SPDX-FileCopyrightText = "Kenney (https://kenney.nl)"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
-path = "crates/hearth-design/assets/uisfx-zen/**"
+path = "crates/hearth-design/assets/material-sounds/**"
 precedence = "override"
-SPDX-FileCopyrightText = "Yuki Capital"
-SPDX-License-Identifier = "CC0-1.0"
+SPDX-FileCopyrightText = "Google LLC (https://m2.material.io/design/sound/sound-resources.html)"
+SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
 path = ["image/inputplumber/patches/**"]

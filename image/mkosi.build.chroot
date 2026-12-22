@@ -69,4 +69,4 @@ install -D --mode=0644 "$BUILDDIR/fonts/OFL.txt" "$DESTDIR/usr/share/licenses/ma
 # The licences of the icons, button glyphs and sounds compiled into the shell.
 install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"
 install -D --mode=0644 crates/hearth-design/assets/kenney-input-prompts/License.txt "$DESTDIR/usr/share/licenses/kenney-input-prompts/License.txt"
-install -D --mode=0644 crates/hearth-design/assets/uisfx-zen/LICENSE-AUDIO "$DESTDIR/usr/share/licenses/uisfx-zen/LICENSE-AUDIO"
+install -D --mode=0644 --target-directory="$DESTDIR/usr/share/licenses/material-sounds" crates/hearth-design/assets/material-sounds/LICENSE crates/hearth-design/assets/material-sounds/README.md

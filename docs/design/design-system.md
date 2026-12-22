@@ -331,23 +331,25 @@ Other values in `Tokens`:
 
 ## Sound
 
-Every interface sound is a file of the Zen pack of [UI SFX](assets.md), decoded once to WAV (48 kHz, 16-bit), loaded in memory and played by the shell through one PipeWire stream, its loudest sample at the peak below; lengths are measured from those files. Each pairing is confirmed by listening when the shell first plays it, and a replacement comes from the same pack.
+Every interface sound is one of Google's [Material sound resources](assets.md), decoded once to WAV (48 kHz, 16-bit), loaded in memory and played by the shell through one PipeWire stream, its loudest sample at the peak below. The silence some files begin with is skipped, so that a sound answers the press at once. A replacement comes from the same set.
 
-Sounds with the same peak are not equally loud, so the peak is what gives each the loudness of its rank: that of its loudest 100 ms, weighted as in ITU-R BS.1770. The more often a sound plays, the quieter it is, and the rarest, the launch, stays 10 LU above the focus. The tests of the shell measure it. The levels lean towards quiet and are still to be judged by ear on real speakers.
+The sounds are cheerful and soft: short, rounded notes, most of them of one major chord, rising to accept, falling to go back, without shrill highs. A set that is dark, slides down or sounds minor makes the interface gloomy. The project owner chose this set by ear among four, played at equal loudness over the same film of the shell.
 
-| Sound | File | Length | Loudness | Peak | When |
+Sounds with the same peak are not equally loud, so the peak is what gives each the loudness of its rank: that of its loudest 100 ms, weighted as in ITU-R BS.1770. The more often a sound plays, the quieter it is, and the rarest, the launch, stays 10 LU above the focus. The tests of the shell measure it. The levels lean towards quiet and are still to be judged by ear on real speakers. A sound is heard for as long as it stays within 20 dB of its loudest.
+
+| Sound | File | Heard for | Loudness | Peak | When |
 |---|---|---|---|---|---|
-| move | `hover.wav` | 122 ms | −39 LUFS | −26.3 dB | Focus moves, left and right change a value, or a key of the keyboard is pressed; at most one per 50 ms during repeat |
-| boundary | `press.wav` | 155 ms | −36 LUFS | −24.7 dB | Edge reached |
-| accept | `select.wav` | 254 ms | −33 LUFS | −24.8 dB | A on any element |
-| back | `back.wav` | 269 ms | −33 LUFS | −23.6 dB | B |
-| tab | `focus.wav` | 207 ms | −36 LUFS | to set | L1, R1, L2, R2. Not implemented |
-| toggle | `toggle-on.wav` | 268 ms | −33 LUFS | −24.5 dB | A toggle switches, or a game to import is chosen or left out |
-| panel open, close | `open.wav`, `close.wav` | 327 ms, 303 ms | −33 LUFS | −26.4 dB, −25.7 dB | The HOME menu, the options of a game, and the power menu, which closes with `back` |
-| launch | `start.wav` | 401 ms | −29 LUFS | −20.3 dB | Launch begins |
-| notice | `notification.wav` | 458 ms | −30 LUFS | −22.9 dB | A notice of information or warning appears |
-| error | `error.wav` | 481 ms | −30 LUFS | −23.2 dB | A notice of failure appears |
-| boot | `complete.wav` | 637 ms | −27 LUFS | to set | Not implemented. First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
+| move | `navigation_forward-selection-minimal.wav` | 58 ms | −39 LUFS | −26.4 dB | Focus moves, left and right change a value, or a key of the keyboard is pressed; at most one per 50 ms during repeat |
+| boundary | `ui_tap-variant-01.wav` | 28 ms | −36 LUFS | −24.4 dB | Edge reached |
+| accept | `notification_simple-01.wav` | 131 ms | −33 LUFS | −25.7 dB | A on any element |
+| back | `navigation-cancel.wav` | 150 ms | −33 LUFS | −19.8 dB | B |
+| tab | `navigation_hover-tap.wav` | 22 ms | −36 LUFS | to set | L1, R1, L2, R2. Not implemented |
+| toggle | `state-change_confirm-up.wav` | 342 ms | −33 LUFS | −25.4 dB | A toggle switches, or a game to import is chosen or left out |
+| panel open, close | `ui_unlock.wav`, `ui_lock.wav` | 70 ms, 90 ms | −33 LUFS | −22.9 dB, −18.4 dB | The HOME menu, the options of a game, and the power menu, which closes with `back` |
+| launch | `hero_simple-celebration-03.wav` | 268 ms | −29 LUFS | −20.0 dB | Launch begins |
+| notice | `notification_simple-02.wav` | 360 ms | −30 LUFS | −21.4 dB | A notice of information or warning appears |
+| error | `alert_error-03.wav` | 112 ms | −30 LUFS | −19.3 dB | A notice of failure appears |
+| boot | `hero_decorative-celebration-01.wav` | 677 ms | −27 LUFS | to set | Not implemented. First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
 
 Interface sounds follow the system volume and can be turned off in Settings > Sound. The sounds follow the controller. While a game has it, the interface is silent, notices included; while the HOME menu is open over a game the controller is the menu's, and its sounds play.
 

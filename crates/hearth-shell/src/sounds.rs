@@ -33,9 +33,12 @@ const NODE_LATENCY: &str = "512/48000";
 /// The stream stays active this long after a sound was asked for: longer than
 /// [`STALE_AFTER`] and any sound together, and than the time between two
 /// moves.
-const ACTIVE_FOR: Duration = Duration::from_millis(1500);
+const ACTIVE_FOR: Duration = Duration::from_millis(2200);
 /// A sound that has waited this long for an output does not play any more.
 const STALE_AFTER: Duration = Duration::from_millis(500);
+/// A sound starts at its first sample this loud, relative to its peak: some
+/// files begin with a silence, which would delay the answer to a press.
+const AUDIBLE: f32 = 0.02;
 /// Sounds that wait for the output, at most.
 const QUEUE: usize = 16;
 
@@ -95,11 +98,16 @@ fn decode(sound: Sound) -> Result<Vec<Frame>> {
     for sample in &mut samples {
         *sample *= gain;
     }
-    match spec.channels {
-        1 => Ok(samples.into_iter().map(|sample| [sample; 2]).collect()),
-        2 => Ok(samples.as_chunks().0.to_vec()),
-        channels => Err(anyhow!("{channels} channels")),
-    }
+    let frames: Vec<Frame> = match spec.channels {
+        1 => samples.into_iter().map(|sample| [sample; 2]).collect(),
+        2 => samples.as_chunks().0.to_vec(),
+        channels => return Err(anyhow!("{channels} channels")),
+    };
+    let audible = AUDIBLE * gain * peak;
+    Ok(frames
+        .into_iter()
+        .skip_while(|frame| frame.iter().all(|sample| sample.abs() < audible))
+        .collect())
 }
 
 /// Serves the sounds asked for. The connection to the sound server, the one

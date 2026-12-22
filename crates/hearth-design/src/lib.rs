@@ -5,7 +5,7 @@
 //! created once per window, holds every size. `Icon` draws a vendored
 //! Phosphor icon and `ButtonGlyph` a vendored Kenney button glyph, whose path
 //! data the `Icons` and `Glyphs` singletons serve. [`sounds`] holds the vendored
-//! UI SFX interface sounds.
+//! interface sounds.
 
 pub mod bridge;
 pub mod glyphs;
