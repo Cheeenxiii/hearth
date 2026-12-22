@@ -24,7 +24,7 @@ use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
 use crate::unit::{ENV_ENGINE, ENV_GAME, PATTERN, RuntimePaths, UnitName, UnitPlan, is_apart};
 use crate::{Engine, Exit, GameId, PictureSettings, SystemId};
 
-/// Time a cooperative engine has to acknowledge `Pause` or `Resume`.
+/// Time a cooperative engine has to answer the shell.
 const COOPERATION_BUDGET: Duration = Duration::from_secs(2);
 
 /// `SIGKILL`, as `KillUnit` takes it.
@@ -580,6 +580,58 @@ impl UnitHandle {
     async fn frozen(&self) -> Result<bool> {
         Ok(is_frozen(&self.unit.freezer_state().await?))
     }
+
+    /// What the engine answers to `call` within the cooperation budget, if it does.
+    /// [`Error::Ended`] if the game ended instead.
+    async fn obeyed<T>(
+        &self,
+        method: &str,
+        call: impl Future<Output = zbus::Result<T>>,
+    ) -> Result<Option<T>> {
+        // A failed call still waits out the budget: an engine that is exiting answers
+        // nothing, and its exit status says more than the error.
+        let answer = pin!(async {
+            match call.await {
+                Ok(answer) => answer,
+                Err(error) => {
+                    tracing::warn!(unit = %self.name, "{method} failed: {error}");
+                    future::pending().await
+                }
+            }
+        });
+        let budget = async_io::Timer::after(COOPERATION_BUDGET);
+        let ended = pin!(self.ended());
+        match future::select(future::select(answer, budget), ended).await {
+            Either::Left((Either::Left((answer, _)), _)) => Ok(Some(answer)),
+            Either::Left((Either::Right(_), _)) => {
+                tracing::warn!(unit = %self.name, "{method} not acknowledged within {COOPERATION_BUDGET:?}");
+                Ok(None)
+            }
+            Either::Right((exit, _)) => Err(Error::Ended(exit?)),
+        }
+    }
+
+    async fn thaw(&self) -> Result<()> {
+        match self.manager.thaw_unit(self.name.as_str()).await {
+            Ok(()) => Ok(()),
+            Err(error) => Err(self.refused(error).await?),
+        }
+    }
+
+    async fn freeze(&self) -> Result<()> {
+        match self.manager.freeze_unit(self.name.as_str()).await {
+            Ok(()) => Ok(()),
+            Err(error) => Err(self.refused(error).await?),
+        }
+    }
+
+    /// Why systemd refused to freeze or thaw the unit: its end, when it has just ended.
+    async fn refused(&self, error: zbus::Error) -> Result<Error> {
+        Ok(match self.unit.active_state().await?.as_str() {
+            "inactive" | "failed" => Error::Ended(self.exit().await?),
+            _ => error.into(),
+        })
+    }
 }
 
 /// Freezer states that mean the unit's processes do not run, including the
@@ -640,6 +692,14 @@ pub enum GameEvent {
     Exited(Exit),
 }
 
+/// The settings that an open game takes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct GameSettings {
+    pub picture: PictureSettings,
+    /// Whether the game may make controllers vibrate.
+    pub vibration: bool,
+}
+
 /// A game unit and the engine's control connection. Clones share the unit.
 #[derive(Clone, Debug)]
 pub struct Game(Arc<GameInner>);
@@ -654,7 +714,7 @@ struct GameInner {
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
     /// cache, updated from signals on another task, does not guarantee.
     control: Game1Proxy<'static>,
-    /// Pause, resume and stop each read the freezer state, then act on it.
+    /// Pause, resume, configure and stop each read the freezer state, then act on it.
     operation: async_lock::Mutex<()>,
 }
 
@@ -739,66 +799,68 @@ impl Game {
         if unit.frozen().await? {
             return Ok(PausedSave::AlreadyPaused);
         }
-        // A failed call still waits out the budget: an engine that is exiting answers
-        // nothing, and its exit status says more than the error.
-        let acknowledged = async {
-            let save = async {
-                self.0
-                    .control
-                    .pause()
-                    .await
-                    .map_err(|error| ("Pause", error))?;
-                self.0
-                    .control
-                    .save_error()
-                    .await
-                    .map_err(|error| ("SaveError", error))
-            };
-            match save.await {
-                Ok(value) => match SaveError::from_property(&value) {
-                    None => PausedSave::Written,
-                    Some(error) => PausedSave::Unwritten(error),
-                },
-                Err((call, error)) => {
-                    tracing::warn!(unit = %unit.name, "{call} failed: {error}");
-                    future::pending().await
-                }
-            }
+        let control = &self.0.control;
+        let save = async {
+            control.pause().await?;
+            control.save_error().await
         };
-        let budget = async_io::Timer::after(COOPERATION_BUDGET);
-        let acknowledged = pin!(acknowledged);
-        let ended = pin!(unit.ended());
-        let cooperation = future::select(acknowledged, budget);
-        let save = match future::select(cooperation, ended).await {
-            Either::Left((Either::Left((save, _)), _)) => save,
-            Either::Left((Either::Right(_), _)) => {
-                tracing::warn!(unit = %unit.name, "Pause not acknowledged within {COOPERATION_BUDGET:?}");
-                PausedSave::Unanswered
-            }
-            Either::Right((exit, _)) => return Err(Error::Ended(exit?)),
+        let save = match unit.obeyed("Pause", save).await? {
+            Some(error) => match SaveError::from_property(&error) {
+                None => PausedSave::Written,
+                Some(error) => PausedSave::Unwritten(error),
+            },
+            None => PausedSave::Unanswered,
         };
-        if let Err(error) = unit.manager.freeze_unit(unit.name.as_str()).await {
-            // The engine ended just after the budget: report that, not the refused freeze.
-            if matches!(
-                unit.unit.active_state().await?.as_str(),
-                "inactive" | "failed"
-            ) {
-                return Err(Error::Ended(unit.exit().await?));
-            }
-            return Err(error.into());
-        }
+        unit.freeze().await?;
         Ok(save)
     }
 
-    /// Thaws the unit, then asks the engine to resume within 2 s.
-    pub async fn resume(&self) -> Result<()> {
+    /// Thaws the unit, then asks the engine to take the settings it is `owed`, if any, and
+    /// to resume, each within 2 s. Returns whether it took them. [`Error::Ended`] if the game
+    /// ended instead.
+    pub async fn resume(&self, owed: Option<GameSettings>) -> Result<bool> {
         let _operation = self.0.operation.lock().await;
         let unit = &self.0.unit;
         if unit.frozen().await? {
-            unit.manager.thaw_unit(unit.name.as_str()).await?;
+            unit.thaw().await?;
         }
-        cooperate("Resume", unit, self.0.control.resume()).await;
-        Ok(())
+        let taken = match owed {
+            Some(settings) => self.write(settings).await?,
+            None => true,
+        };
+        unit.obeyed("Resume", self.0.control.resume()).await?;
+        Ok(taken)
+    }
+
+    /// Gives the open game its settings within 2 s, and returns whether its engine took them.
+    /// A frozen unit is thawed for that time: a paused engine stays paused, and draws the
+    /// picture the game comes back with. [`Error::Ended`] if the game ended instead.
+    pub async fn configure(&self, settings: GameSettings) -> Result<bool> {
+        let _operation = self.0.operation.lock().await;
+        let unit = &self.0.unit;
+        let frozen = unit.frozen().await?;
+        if frozen {
+            unit.thaw().await?;
+        }
+        let taken = self.write(settings).await?;
+        if frozen {
+            unit.freeze().await?;
+        }
+        Ok(taken)
+    }
+
+    /// Writes the settings to the engine's properties; returns whether it took them all.
+    async fn write(&self, settings: GameSettings) -> Result<bool> {
+        let GameSettings { picture, vibration } = settings;
+        let control = &self.0.control;
+        let writes = async {
+            control.set_picture(picture.picture.as_str()).await?;
+            control.set_surround(picture.surround.as_str()).await?;
+            control.set_fill_screen(picture.fill_screen).await?;
+            control.set_vibration(vibration).await
+        };
+        let taken = self.0.unit.obeyed("Setting the properties", writes).await?;
+        Ok(taken.is_some())
     }
 
     /// Stops the unit and waits until it has ended. The engine gets SIGTERM and 5 s to
@@ -929,20 +991,6 @@ impl Game {
             },
         );
         Ok(stream::once(future::ready(Ok(GameEvent::State(state)))).chain(events))
-    }
-}
-
-/// Calls the engine within the cooperation budget; a late or failed answer is logged.
-async fn cooperate(method: &str, unit: &UnitHandle, call: impl Future<Output = zbus::Result<()>>) {
-    let budget = async_io::Timer::after(COOPERATION_BUDGET);
-    match future::select(pin!(call), budget).await {
-        Either::Left((Ok(()), _)) => {}
-        Either::Left((Err(error), _)) => {
-            tracing::warn!(unit = %unit.name, "{method} failed: {error}");
-        }
-        Either::Right(_) => {
-            tracing::warn!(unit = %unit.name, "{method} not acknowledged within {COOPERATION_BUDGET:?}");
-        }
     }
 }
 

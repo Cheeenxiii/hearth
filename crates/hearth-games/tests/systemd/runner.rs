@@ -14,12 +14,13 @@ use std::{env, process};
 use futures_util::future::{self, Either};
 use futures_util::{Stream, StreamExt};
 use hearth_games::{
-    Engine, Error, Exit, Game, GameEvent, GameId, GameState, Games, Launch, PausedSave,
-    PictureSettings, Recovered, SaveError, SystemId, Termination, UnitName,
+    Engine, Error, Exit, Game, GameEvent, GameId, GameSettings, GameState, Games, Launch,
+    PausedSave, Picture, PictureSettings, Recovered, SaveError, Surround, SystemId, Termination,
+    UnitName,
 };
 use zbus::{Connection, proxy};
 
-use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT};
+use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED};
 
 pub const ENGINE_ID: &str = "probe";
 
@@ -238,6 +239,7 @@ pub fn run(player_data: PathBuf) -> anyhow::Result<bool> {
             .tempdir_in(&player_data)?;
         let mut run = Run::new(player_data, root.path().to_owned(), Some(root), true).await?;
         run.cooperative().await;
+        run.configured().await;
         run.uncooperative().await;
         run.stubborn().await;
         run.killed().await;
@@ -575,7 +577,7 @@ impl Run {
         self.record("pause", paused);
 
         let resumed = async {
-            game.resume().await.map_err(fail)?;
+            game.resume(None).await.map_err(fail)?;
             self.expect_state(&game, GameState::Running).await?;
             wait_event(&mut events, GameEvent::State(GameState::Running)).await
         }
@@ -609,12 +611,57 @@ impl Run {
         fs::remove_file(&file).map_err(fail)
     }
 
+    /// A paused game takes the settings, and stays frozen; one that is owed settings takes
+    /// them as it resumes.
+    async fn configured(&mut self) {
+        let configured = async {
+            let game = self.start(&[]).await.map_err(fail)?;
+            let save_dir = self.save_dirs.get(game.unit()).cloned().unwrap_or_default();
+            self.pause_with(&game, PausedSave::Written).await?;
+            let picture = PictureSettings {
+                picture: Picture::Soft,
+                surround: Surround::Blurred,
+                fill_screen: true,
+            };
+            let settings = GameSettings {
+                picture,
+                vibration: true,
+            };
+            if !game.configure(settings).await.map_err(fail)? {
+                return Err("the engine did not take the settings".to_owned());
+            }
+            let expect_received = |expected: &str| {
+                let received =
+                    fs::read_to_string(save_dir.join(SETTINGS_RECEIVED)).map_err(fail)?;
+                if received != expected {
+                    return Err(format!("the engine received `{received}`"));
+                }
+                Ok(())
+            };
+            expect_received("soft blurred true true")?;
+            self.expect_state(&game, GameState::Frozen).await?;
+            let owed = GameSettings {
+                vibration: false,
+                ..settings
+            };
+            if !game.resume(Some(owed)).await.map_err(fail)? {
+                return Err("the engine did not take the settings it was owed".to_owned());
+            }
+            expect_received("soft blurred true false")?;
+            self.expect_state(&game, GameState::Running).await?;
+            self.stop_normally(&game).await
+        }
+        .await;
+        self.record("configure", configured);
+        self.clean_up();
+    }
+
     async fn uncooperative(&mut self) {
         let game = match self.start(&["--ignore-pause"]).await {
             Ok(game) => game,
             Err(error) => {
                 self.record("pause-forced", Err(fail(error)));
-                self.block(&["stop-frozen"]);
+                self.block(&["configure-unanswered", "stop-frozen"]);
                 return self.clean_up();
             }
         };
@@ -629,6 +676,20 @@ impl Run {
         }
         .await;
         self.record("pause-forced", forced);
+        // Its `Pause`, never answered, holds up the writes, as that of an engine busy with a
+        // slow save does.
+        let refused = async {
+            let settings = GameSettings {
+                picture: PictureSettings::default(),
+                vibration: true,
+            };
+            if game.configure(settings).await.map_err(fail)? {
+                return Err("an engine that does not answer took the settings".to_owned());
+            }
+            self.expect_state(&game, GameState::Frozen).await
+        }
+        .await;
+        self.record("configure-unanswered", refused);
         let stopped = self.stop_normally(&game).await;
         self.record("stop-frozen", stopped);
         self.clean_up();
@@ -716,7 +777,7 @@ impl Run {
             self.pause_with(&game, PausedSave::AlreadyPaused).await?;
             self.expect_state(&game, GameState::Frozen).await?;
             // The probe's saves succeed again once resumed, and the next pause writes one.
-            game.resume().await.map_err(fail)?;
+            game.resume(None).await.map_err(fail)?;
             self.pause_with(&game, PausedSave::Written).await?;
             wait_save(&mut events, None).await?;
             self.expect_state(&game, GameState::Frozen).await?;

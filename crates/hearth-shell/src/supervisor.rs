@@ -5,12 +5,12 @@
 //! D-Bus call never blocks the UI thread. Commands arrive in the order the
 //! state machine issued them, so the inhibitor goes after the pause or the
 //! stop issued before. A start is answered by `GameStarted` or
-//! `GameStartFailed`; a pause after the length of its session, by the game's
-//! exit if the game ended instead, otherwise, like a resume, by
-//! `GameEffectFailed` when it fails; a stop by the game's exit, or by
-//! `GameStopFailed`. A kill is answered by the game's exit alone.
-//! A stop that finds no game is not answered: the game already ended by
-//! itself, and that exit was reported. A game whose end can no longer be
+//! `GameStartFailed`; a pause by the length of its session; a stop by the
+//! game's exit, or by `GameStopFailed`. A kill is answered by the game's exit
+//! alone. A pause, a resume or a change of the settings is answered by
+//! `GameEffectFailed` when it fails, or by the game's exit if the game ended
+//! instead. A stop that finds no game is not answered: the game already ended
+//! by itself, and that exit was reported. A game whose end can no longer be
 //! watched is stopped, or killed if it cannot be, then reported as
 //! `GameLost`. Each time a game stops running, paused or ended, its play
 //! time is recorded and `Played` reports its new record in the library,
@@ -22,14 +22,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::future::{self, Either};
-use hearth_games::{Engines, Exit, Game, GameId, Games, Launch, PausedSave, Recovered, SystemId};
+use hearth_games::{
+    Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, Recovered, SystemId,
+};
 use tracing::{error, info, warn};
 
 use crate::library::Library;
 use crate::logind;
 use crate::paths::Paths;
 use crate::settings::Settings;
-use crate::state::{Input, Memory, RecoveredGame};
+use crate::state::{Input, RecoveredGame};
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -45,8 +47,8 @@ pub enum Command {
     ReleaseInhibitor,
     /// Takes the inhibitor again.
     TakeInhibitor,
-    /// Stores the mode of each external display.
-    StoreDisplays(Memory),
+    /// Stores the settings, and gives the open game those of games.
+    StoreSettings(Settings),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -135,6 +137,10 @@ pub struct Supervisor<R> {
     engines: Engines,
     paths: Paths,
     settings: Settings,
+    /// Whether the open game may lack the current settings, which it is then
+    /// given as it resumes: its engine did not take them, or a previous shell
+    /// started it.
+    settings_owed: bool,
     current: Option<Game>,
     session: Option<Session>,
     /// logind's delay inhibitor for sleep and shutdown, held while the console
@@ -158,6 +164,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             engines,
             paths,
             settings,
+            settings_owed: false,
             current: None,
             session: None,
             inhibitor: None,
@@ -220,6 +227,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         };
         self.session = Some(Session::new(game.id(), !paused));
         self.current = Some(game);
+        self.settings_owed = true;
         Some(recovered)
     }
 
@@ -270,6 +278,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     Ok(game) => {
                         let instance = game.unit().to_string();
                         self.session = Some(Session::new(game.id(), true));
+                        self.settings_owed = false;
                         self.current = Some(game);
                         Input::GameStarted { instance }
                     }
@@ -291,10 +300,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::Pause => self.pause().await,
-            Command::Resume => {
-                self.resume().await;
-                false
-            }
+            Command::Resume => self.resume().await,
             Command::ReleaseInhibitor => {
                 self.inhibitor = None;
                 false
@@ -303,15 +309,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.take_inhibitor().await;
                 false
             }
-            Command::StoreDisplays(displays) => {
-                self.settings.displays = displays;
-                let settings = self.settings.clone();
-                let file = self.paths.settings.clone();
-                if let Err(error) = blocking::unblock(move || settings.store(&file)).await {
-                    error!(%error, "cannot store the settings");
-                }
-                false
-            }
+            Command::StoreSettings(settings) => self.store(settings).await,
             Command::Kill => {
                 self.kill().await;
                 false
@@ -333,6 +331,49 @@ impl<R: Fn(Input)> Supervisor<R> {
                 }
             }
         }
+    }
+
+    /// Stores the settings and gives the open game its own; returns whether it
+    /// ended instead. A game that is owed settings gets them only as it
+    /// resumes, so that an engine that does not answer holds up nothing
+    /// meanwhile.
+    async fn store(&mut self, settings: Settings) -> bool {
+        let stored = settings.clone();
+        let file = self.paths.settings.clone();
+        if let Err(error) = blocking::unblock(move || stored.store(&file)).await {
+            error!(%error, "cannot store the settings");
+        }
+        let before = std::mem::replace(&mut self.settings, settings);
+        let changed = game_settings(&before) != game_settings(&self.settings);
+        changed && !self.settings_owed && self.configure().await
+    }
+
+    /// Gives the open game the settings; returns whether it ended instead.
+    async fn configure(&mut self) -> bool {
+        let Some(game) = &self.current else {
+            return false;
+        };
+        match game.configure(game_settings(&self.settings)).await {
+            Ok(taken) => {
+                self.settings_owed = !taken;
+                false
+            }
+            Err(error) => self.out_of_control(error).await,
+        }
+    }
+
+    /// The current game could not be paused, resumed or changed; returns
+    /// whether it is because it ended, which is then reported like any other
+    /// end.
+    async fn out_of_control(&mut self, error: hearth_games::Error) -> bool {
+        if let hearth_games::Error::Ended(exit) = error {
+            info!(?exit, "the game ended instead of answering");
+            self.ended(Input::GameExited(exit)).await;
+            return true;
+        }
+        error!(%error, "cannot control the game");
+        (self.report)(Input::GameEffectFailed);
+        false
     }
 
     /// Has systemd kill the game's unit, whose end is then reported like any
@@ -435,33 +476,26 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.record_play().await;
                 false
             }
-            Err(hearth_games::Error::Ended(exit)) => {
-                info!(unit = %game.unit(), ?exit, "the game ended instead of pausing");
-                self.ended(Input::GameExited(exit)).await;
-                true
-            }
-            Err(error) => {
-                error!(unit = %game.unit(), %error, "cannot pause the game");
-                (self.report)(Input::GameEffectFailed);
-                false
-            }
+            Err(error) => self.out_of_control(error).await,
         }
     }
 
-    async fn resume(&mut self) {
+    /// Resumes the current game, with the settings it has yet to take; returns
+    /// whether it ended instead.
+    async fn resume(&mut self) -> bool {
         let Some(game) = &self.current else {
-            return;
+            return false;
         };
-        match game.resume().await {
-            Ok(()) => {
+        let owed = self.settings_owed.then(|| game_settings(&self.settings));
+        match game.resume(owed).await {
+            Ok(taken) => {
+                self.settings_owed = !taken;
                 if let Some(session) = &mut self.session {
                     session.resumed();
                 }
+                false
             }
-            Err(error) => {
-                error!(unit = %game.unit(), %error, "cannot resume the game");
-                (self.report)(Input::GameEffectFailed);
-            }
+            Err(error) => self.out_of_control(error).await,
         }
     }
 
@@ -484,11 +518,19 @@ impl<R: Fn(Input)> Supervisor<R> {
                 game: title.id,
                 content: &title.content,
                 save_dir: &save_dir,
-                picture: self.settings.picture,
-                vibration: self.settings.vibration,
+                picture: self.settings.preferences.picture,
+                vibration: self.settings.preferences.vibration,
             })
             .await?;
         Ok(game)
+    }
+}
+
+/// Those of the settings that an open game takes.
+fn game_settings(settings: &Settings) -> GameSettings {
+    GameSettings {
+        picture: settings.preferences.picture,
+        vibration: settings.preferences.vibration,
     }
 }
 

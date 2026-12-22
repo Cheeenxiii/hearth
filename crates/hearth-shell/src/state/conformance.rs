@@ -20,7 +20,8 @@
 //! The walk stops at a number of inputs other than moves, which it takes
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
-//! rows of the HOME menu, have a walk of their own.
+//! rows of the HOME menu, and home's system row with the Settings screen
+//! it opens, each have a walk of their own.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -36,7 +37,8 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 11] = [
+const IMPLEMENTED: [&str; 13] = [
+    ABOUT,
     "Asleep",
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
@@ -47,15 +49,33 @@ const IMPLEMENTED: [&str; 11] = [
     LAUNCHING_SPINNER,
     "Playing",
     POWER_MENU,
+    SETTINGS,
     SHUTTING_DOWN,
 ];
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 3] = [
+const GAPS: [(&str, &str); 20] = [
     (HOME_RECENT, "button:Import"),
-    (HOME_RECENT, "button:Settings"),
     ("HOME menu", "row:Layout"),
+    (SETTINGS, "row:controller"),
+    (SETTINGS, "row:Button layout"),
+    (SETTINGS, "row:Change player order"),
+    (SETTINGS, "row:Pair a controller"),
+    (SETTINGS, "row:Pair headphones"),
+    (SETTINGS, "row:audio-device"),
+    (SETTINGS, "row:Screen arrangement"),
+    (SETTINGS, "row:How to prepare a USB drive"),
+    (SETTINGS, "row:Language"),
+    (SETTINGS, "row:Time zone"),
+    (SETTINGS, "row:Date and time"),
+    (SETTINGS, "row:System update"),
+    (SETTINGS, "row:Factory reset"),
+    (SETTINGS, "row:Games on the console"),
+    (SETTINGS, "row:Saves without a game"),
+    (SETTINGS, "row:Import games"),
+    (ABOUT, "row:Legal notices"),
+    (ABOUT, "row:Open-source licences"),
 ];
 
 /// Where a walk starts: the inputs that lead there from home, the node they
@@ -80,17 +100,20 @@ struct Plan {
     /// comes and goes.
     displays: bool,
     can_sleep: bool,
+    /// Whether the walk goes to home's system row, and to Settings from it.
+    settings: bool,
 }
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 4] = [
+const PLANS: [Plan; 5] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
         depth: 11,
         displays: false,
         can_sleep: true,
+        settings: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -115,6 +138,7 @@ const PLANS: [Plan; 4] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        settings: false,
     },
     Plan {
         games: 1,
@@ -129,6 +153,7 @@ const PLANS: [Plan; 4] = [
         depth: 6,
         displays: true,
         can_sleep: true,
+        settings: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -144,6 +169,26 @@ const PLANS: [Plan; 4] = [
         depth: 6,
         displays: false,
         can_sleep: false,
+        settings: false,
+    },
+    Plan {
+        games: 1,
+        starts: &[
+            Start {
+                path: &SETTINGS_OPEN,
+                node: SETTINGS,
+                game_open: false,
+            },
+            Start {
+                path: &SETTINGS_SUSPENDED,
+                node: SETTINGS,
+                game_open: true,
+            },
+        ],
+        depth: 5,
+        displays: true,
+        can_sleep: true,
+        settings: true,
     },
 ];
 
@@ -203,20 +248,29 @@ const LIBRARY: [Symbol; ROW_SLOTS + 1] = {
     path[ROW_SLOTS] = Symbol::A;
     path
 };
-/// The library, opened with a game suspended.
-const LIBRARY_SUSPENDED: [Symbol; SUSPENDED.len() + LIBRARY.len()] = {
-    let mut path = [Symbol::A; SUSPENDED.len() + LIBRARY.len()];
+const LIBRARY_SUSPENDED: [Symbol; SUSPENDED.len() + LIBRARY.len()] = then(SUSPENDED, LIBRARY);
+/// Settings, opened from the system row.
+const SETTINGS_OPEN: [Symbol; 2] = [Symbol::Move(Direction::Down), Symbol::A];
+const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
+    then(SUSPENDED, SETTINGS_OPEN);
+
+/// The path `second` after the path `first`; `LENGTH` is that of both.
+const fn then<const FIRST: usize, const SECOND: usize, const LENGTH: usize>(
+    first: [Symbol; FIRST],
+    second: [Symbol; SECOND],
+) -> [Symbol; LENGTH] {
+    let mut path = [Symbol::A; LENGTH];
     let mut index = 0;
-    while index < path.len() {
-        path[index] = if index < SUSPENDED.len() {
-            SUSPENDED[index]
+    while index < LENGTH {
+        path[index] = if index < FIRST {
+            first[index]
         } else {
-            LIBRARY[index - SUSPENDED.len()]
+            second[index - FIRST]
         };
         index += 1;
     }
     path
-};
+}
 
 const VOLUME: Volume = Volume {
     percent: 50,
@@ -232,6 +286,8 @@ const CONFIRM_SWITCH: &str = "Confirm (switch)";
 const CONFIRM_CLOSE: &str = "Confirm (close)";
 const POWER_MENU: &str = "Power menu";
 const SHUTTING_DOWN: &str = "Shutting down";
+const SETTINGS: &str = "Settings";
+const ABOUT: &str = "About";
 
 type Error = Box<dyn std::error::Error>;
 
@@ -248,6 +304,8 @@ struct Node {
     kind: String,
     phases: Vec<String>,
     back: String,
+    /// Whether B first leaves an inner level of the node.
+    back_inner: bool,
     home: String,
     home_else: Option<String>,
     ends_with_game: bool,
@@ -375,6 +433,7 @@ impl Graph {
                     kind: required(node, "kind")?,
                     phases,
                     back: string(node, "back").unwrap_or_default(),
+                    back_inner: node.contains_key("back_inner"),
                     home: string(node, "home").unwrap_or_default(),
                     home_else: string(node, "home_else"),
                     ends_with_game: flag(node, "ends_with_game"),
@@ -432,6 +491,11 @@ impl Graph {
 struct Element {
     kind: &'static str,
     name: Option<&'static str>,
+    /// What the graph calls the elements that behave alike, such as the
+    /// `value` of `row:value`.
+    class: Option<&'static str>,
+    /// Whether it is one level into its node, where B goes back out.
+    inner: bool,
     id: String,
 }
 
@@ -440,6 +504,8 @@ impl Element {
         Self {
             kind: "game",
             name: None,
+            class: None,
+            inner: false,
             id: format!("game:{game}"),
         }
     }
@@ -448,17 +514,58 @@ impl Element {
         Self {
             kind,
             name: Some(name),
+            class: None,
+            inner: false,
             id: format!("{kind}:{name}"),
         }
     }
 
+    fn section(section: Section) -> Self {
+        Self {
+            class: Some("section"),
+            ..Self::named(
+                "row",
+                match section {
+                    Section::Display => "Display",
+                    Section::Controllers => "Controllers",
+                    Section::System => "System",
+                },
+            )
+        }
+    }
+
+    fn setting(row: SettingsRow) -> Self {
+        Self {
+            class: match row.kind() {
+                RowKind::Value => Some("value"),
+                RowKind::Toggle => Some("toggle"),
+                RowKind::Page(_) => None,
+            },
+            inner: true,
+            ..Self::named(
+                "row",
+                match row {
+                    SettingsRow::InterfaceSize => "Interface size",
+                    SettingsRow::Picture => "Picture",
+                    SettingsRow::Surround => "Around the picture",
+                    SettingsRow::FillScreen => "Fill the screen",
+                    SettingsRow::Screen => "Screen",
+                    SettingsRow::Vibration => "Vibration",
+                    SettingsRow::ReducedMotion => "Reduced motion",
+                    SettingsRow::About => "About",
+                },
+            )
+        }
+    }
+
     /// Whether an action's `on` value accepts the element: the kind alone,
-    /// or the kind and the name.
+    /// or the kind and the name or the class.
     fn accepted_by(&self, on: &str) -> bool {
         on == self.kind
-            || self
-                .name
-                .is_some_and(|name| on == format!("{}:{name}", self.kind))
+            || [self.name, self.class]
+                .into_iter()
+                .flatten()
+                .any(|name| on == format!("{}:{name}", self.kind))
     }
 }
 
@@ -527,6 +634,7 @@ fn view(shell: &Shell) -> View {
                 elements,
             }
         }
+        Screen::Settings => settings_view(shell),
         Screen::Launching { game, spinner, .. } => {
             let (_, elements, focus) = home_elements(shell);
             View {
@@ -563,24 +671,63 @@ fn view(shell: &Shell) -> View {
     }
 }
 
+/// The Settings screen, with the rows of every section: the screen shows
+/// those of one at a time.
+fn settings_view(shell: &Shell) -> View {
+    let screen = shell.settings_screen();
+    let focus = match screen.place() {
+        Place::Page(Page::About) => {
+            return View {
+                node: ABOUT,
+                elements: Vec::new(),
+                focus: None,
+            };
+        }
+        Place::Sections => Some(Element::section(screen.section())),
+        Place::Rows => shell.settings_row().map(Element::setting),
+    };
+    let rows = Section::ALL
+        .into_iter()
+        .flat_map(|section| section.rows(shell.displays.mode().is_some()));
+    View {
+        node: SETTINGS,
+        elements: Section::ALL
+            .into_iter()
+            .map(Element::section)
+            .chain(rows.map(Element::setting))
+            .collect(),
+        focus,
+    }
+}
+
 /// Home's node, its elements and the position of its focus.
 fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
     match shell.home.view {
         HomeView::Recent => {
             let row = shell.recent();
-            let elements = (0..row.elements())
+            let mut elements: Vec<_> = (0..row.elements())
                 .filter_map(|index| row.slot(index).map(|slot| (index, slot)))
                 .map(|(index, slot)| match slot {
                     Slot::Game(game) => Element::game(game),
                     Slot::Empty => Element {
                         kind: "slot",
                         name: None,
+                        class: None,
+                        inner: false,
                         id: format!("slot:{index}"),
                     },
                     Slot::Library => Element::named("tile", "Library"),
                 })
                 .collect();
-            (HOME_RECENT, elements, shell.home.recent_focus)
+            let focus = match shell.home.system_focus {
+                Some(SystemButton::Settings) => elements.len(),
+                None => shell.home.recent_focus,
+            };
+            elements.push(Element {
+                inner: true,
+                ..Element::named("button", "Settings")
+            });
+            (HOME_RECENT, elements, focus)
         }
         HomeView::Library => (
             HOME_LIBRARY,
@@ -625,6 +772,9 @@ fn clear(stack: &mut Vec<Entry>) {
 enum Entered {
     Fresh,
     Return,
+    /// The node on top did not change, and focus went one level into it or
+    /// back out.
+    Moved,
     /// The node on top did not change.
     Same,
 }
@@ -656,6 +806,8 @@ struct Expect<'a> {
     can_sleep: bool,
     /// Whether a choice asked something of logind, which has not answered.
     pending: bool,
+    /// Whether the focused toggle is on.
+    toggled: bool,
 }
 
 impl Expect<'_> {
@@ -664,6 +816,13 @@ impl Expect<'_> {
             stack: self.stack.to_vec(),
             entered: Entered::Same,
             home_pending: self.home_pending,
+        }
+    }
+
+    fn moved(&self) -> Outcome {
+        Outcome {
+            entered: Entered::Moved,
+            ..self.same()
         }
     }
 
@@ -721,6 +880,9 @@ impl Expect<'_> {
             "other-game-suspended" => self.open.is_some_and(|open| !focused(open)),
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
+            "toggled-on" => self.toggled,
+            // Settings shows no section without one.
+            "section-has-focusable-row" => true,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
         })
     }
@@ -745,7 +907,7 @@ impl Expect<'_> {
             }
         }
         for (on, expected) in &named {
-            let shown = view.elements.iter().any(|element| element.id == *on);
+            let shown = view.elements.iter().any(|element| element.accepted_by(on));
             if shown && GAPS.contains(&(view.node, on)) {
                 return Err(format!("the shell shows `{on}`: it is not a gap any more"));
             }
@@ -758,11 +920,9 @@ impl Expect<'_> {
                 return Err(format!("the shell {does} `{on}`, the graph {should}"));
             }
         }
-        match view
-            .elements
-            .iter()
-            .find(|element| element.name.is_some() && !named.contains_key(element.id.as_str()))
-        {
+        match view.elements.iter().find(|element| {
+            element.name.is_some() && !named.keys().any(|on| element.accepted_by(on))
+        }) {
             Some(element) => Err(format!("the graph has no `{}` here", element.id)),
             None => Ok(()),
         }
@@ -826,7 +986,7 @@ impl Expect<'_> {
     }
 
     /// A on the focused element: the A action that accepts it leads to its
-    /// target; with none, nothing changes.
+    /// target, or into the section; with none, nothing changes.
     fn accept(&self) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
         let edges = node.actions.iter().filter(|edge| {
@@ -836,21 +996,23 @@ impl Expect<'_> {
                     Some(on) => self.focus.is_some_and(|focus| focus.accepted_by(on)),
                 }
         });
-        Ok(
-            match self
-                .acting(edges)?
-                .and_then(|edge| Some((edge, edge.target.as_deref()?)))
-            {
-                Some((edge, target)) => self.open(edge, target),
-                None => self.same(),
-            },
-        )
+        let Some(edge) = self.acting(edges)? else {
+            return Ok(self.same());
+        };
+        Ok(match edge.target.as_deref() {
+            Some(target) => self.open(edge, target),
+            None if edge.on.as_deref() == Some("row:section") => self.moved(),
+            None => self.same(),
+        })
     }
 
     fn back(&self) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
         if self.waits(node) {
             return Ok(self.same());
+        }
+        if node.back_inner && self.focus.is_some_and(|focus| focus.inner) {
+            return Ok(self.moved());
         }
         match node.back.as_str() {
             "pop" => {
@@ -1139,6 +1301,19 @@ fn check_return(
     }
 }
 
+/// Whether focus went one level into the node, or back out.
+fn check_moved(before: &View, after: &View) -> Result<(), String> {
+    let inner = |view: &View| view.focus.as_ref().map(|focus| focus.inner);
+    if inner(after).is_some_and(|after| Some(!after) == inner(before)) {
+        Ok(())
+    } else {
+        Err(format!(
+            "focus went from {:?} to {:?}, not across a level",
+            before.focus, after.focus
+        ))
+    }
+}
+
 /// What the outside world knows of the game unit, as far as the walk
 /// drives it.
 #[derive(Debug, Clone, Default, Hash)]
@@ -1161,6 +1336,8 @@ struct World {
     /// Whether the console's own panel is on.
     panel: bool,
     can_sleep: bool,
+    /// Whether the walk goes to home's system row, and to Settings from it.
+    settings: bool,
     /// What the shell asked of logind last, until it answers.
     request: Option<PowerRequest>,
     /// Whether the shell let the system go on while a game ran that it had
@@ -1367,6 +1544,9 @@ impl State {
             library,
             home,
             screen,
+            settings_screen,
+            // Where the buttons lead does not depend on their values.
+            preferences: _,
             menu_entry,
             power_menu,
             pending,
@@ -1429,6 +1609,13 @@ impl State {
             other => *other,
         };
         (home, screen, menu_entry, session, mapped).hash(&mut hasher);
+        // The rows the other sections remember do not count: they would
+        // multiply the states, and lead nowhere else.
+        let settings_focus = self.shell.settings_open().then(|| {
+            let row = self.shell.settings_row();
+            (settings_screen.section(), settings_screen.place(), row)
+        });
+        settings_focus.hash(&mut hasher);
         (foreground, recovering, recovered, awaited).hash(&mut hasher);
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
@@ -1458,6 +1645,17 @@ impl State {
             panel: self.world.panel,
             can_sleep: self.world.can_sleep,
             pending: self.shell.request_pending(),
+            toggled: self.toggled(),
+        }
+    }
+
+    fn toggled(&self) -> bool {
+        let preferences = self.shell.preferences();
+        match self.shell.settings_row() {
+            Some(SettingsRow::FillScreen) => preferences.picture.fill_screen,
+            Some(SettingsRow::Vibration) => preferences.vibration,
+            Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
+            _ => false,
         }
     }
 
@@ -1583,6 +1781,11 @@ impl State {
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
         match symbol {
+            Symbol::Move(Direction::Down)
+                if !self.world.settings && view(&self.shell).node == HOME_RECENT =>
+            {
+                return None;
+            }
             Symbol::A => self.press(Action::Accept),
             Symbol::B => self.press(Action::Back),
             Symbol::Home => self.press(Action::Guide),
@@ -1792,7 +1995,7 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
 
 /// Walks every state reachable as `plan` says.
 fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
-    let mut shell = Shell::new(library(plan.games)?, Memory::new());
+    let mut shell = Shell::new(library(plan.games)?, Settings::default());
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
@@ -1813,6 +2016,7 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
             external: plan.displays.then_some(false),
             panel: plan.displays,
             can_sleep: plan.can_sleep,
+            settings: plan.settings,
             ..World::default()
         },
         home_pending: false,
@@ -1984,6 +2188,7 @@ fn step(
             top.focus.as_deref(),
             gone_fresh,
         ),
+        Entered::Moved => check_moved(before, &after),
         Entered::Same if matches!(symbol, Symbol::Move(_)) => Ok(()),
         Entered::Same => {
             let stored = before.focus.as_ref().map(|focus| focus.id.as_str());

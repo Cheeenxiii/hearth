@@ -22,6 +22,9 @@ pub const REPORT: &str = "sandbox-report";
 
 /// Written to the save directory when `Pause` is received.
 pub const PAUSE_RECEIVED: &str = "pause-received";
+/// Holds the settings received last, in the save directory: the picture, the surround,
+/// whether the picture fills the screen, and the vibration.
+pub const SETTINGS_RECEIVED: &str = "settings-received";
 /// The file the probe writes in its cache directory.
 pub const CACHE_FILE: &str = "cache-written";
 
@@ -69,14 +72,14 @@ pub fn run(options: Options) -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("RUNTIME_DIRECTORY unset"))?;
     let listener = UnixListener::bind(Path::new(&runtime_dir).join("game.sock"))?;
     let ignore_pause = options.ignore_pause;
-    let pause_received = options.save_dir.join(PAUSE_RECEIVED);
+    let save_dir = options.save_dir.clone();
     let play = Arc::new(Mutex::new(Play {
         paused: false,
         failure: options.save_error.clone(),
         error: String::new(),
     }));
     let served = Arc::clone(&play);
-    thread::spawn(move || serve(listener, ignore_pause, pause_received, served));
+    thread::spawn(move || serve(listener, ignore_pause, &save_dir, served));
 
     // SIGUSR1 stands for the loss of the Wayland connection: exit with status 6.
     let mut signals = signal_hook::iterator::Signals::new([SIGUSR1])?;
@@ -219,12 +222,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn serve(
-    listener: UnixListener,
-    ignore_pause: bool,
-    pause_received: PathBuf,
-    play: Arc<Mutex<Play>>,
-) {
+fn serve(listener: UnixListener, ignore_pause: bool, save_dir: &Path, play: Arc<Mutex<Play>>) {
     let started = Instant::now();
     let mut connections = Vec::new();
     for stream in listener.incoming() {
@@ -232,7 +230,14 @@ fn serve(
         let game = Game1 {
             ignore_pause,
             started,
-            pause_received: pause_received.clone(),
+            pause_received: save_dir.join(PAUSE_RECEIVED),
+            settings: Settings {
+                file: save_dir.join(SETTINGS_RECEIVED),
+                picture: String::new(),
+                surround: String::new(),
+                fill_screen: false,
+                vibration: false,
+            },
             play: Arc::clone(&play),
         };
         let connection = zbus::block_on(
@@ -253,7 +258,34 @@ struct Game1 {
     ignore_pause: bool,
     started: Instant,
     pause_received: PathBuf,
+    settings: Settings,
     play: Arc<Mutex<Play>>,
+}
+
+/// The settings the shell wrote, copied to `file` at every write.
+struct Settings {
+    file: PathBuf,
+    picture: String,
+    surround: String,
+    fill_screen: bool,
+    vibration: bool,
+}
+
+impl Settings {
+    fn write(&self) -> zbus::fdo::Result<()> {
+        let Self {
+            file,
+            picture,
+            surround,
+            fill_screen,
+            vibration,
+        } = self;
+        fs::write(
+            file,
+            format!("{picture} {surround} {fill_screen} {vibration}"),
+        )
+        .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))
+    }
 }
 
 #[interface(name = "org.hearth.Game1")]
@@ -310,5 +342,49 @@ impl Game1 {
     #[zbus(property)]
     fn save_error(&self) -> String {
         locked(&self.play).error.clone()
+    }
+
+    #[zbus(property)]
+    fn picture(&self) -> &str {
+        &self.settings.picture
+    }
+
+    #[zbus(property)]
+    fn set_picture(&mut self, value: String) -> zbus::fdo::Result<()> {
+        self.settings.picture = value;
+        self.settings.write()
+    }
+
+    #[zbus(property)]
+    fn surround(&self) -> &str {
+        &self.settings.surround
+    }
+
+    #[zbus(property)]
+    fn set_surround(&mut self, value: String) -> zbus::fdo::Result<()> {
+        self.settings.surround = value;
+        self.settings.write()
+    }
+
+    #[zbus(property)]
+    fn fill_screen(&self) -> bool {
+        self.settings.fill_screen
+    }
+
+    #[zbus(property)]
+    fn set_fill_screen(&mut self, value: bool) -> zbus::fdo::Result<()> {
+        self.settings.fill_screen = value;
+        self.settings.write()
+    }
+
+    #[zbus(property)]
+    fn vibration(&self) -> bool {
+        self.settings.vibration
+    }
+
+    #[zbus(property)]
+    fn set_vibration(&mut self, value: bool) -> zbus::fdo::Result<()> {
+        self.settings.vibration = value;
+        self.settings.write()
     }
 }

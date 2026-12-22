@@ -44,7 +44,7 @@ Interface strings quoted here are the English source text; translations live wit
 | Launching | From A on a tile to the game's first frame; the tile stays on home | `Launching { game }` |
 | Playing | The game, nothing else | `Playing` |
 | HOME menu | The one menu of the console, opened with HOME or `quick` over any screen | `HomeMenu { entry }`: a T5 Panel over any screen; over a game it pauses the game |
-| Settings | Everything that persists | `Settings { section, entry }` |
+| Settings | Everything that persists | `Settings` |
 | First boot | Language, controller, date and time, first games | `FirstBoot { step }` (M8) |
 
 Notices (errors, controllers, battery) never take focus; see [Notices](#notices).
