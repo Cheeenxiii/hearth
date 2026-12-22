@@ -1,6 +1,6 @@
 # 0033: Cores that draw with the GPU get an OpenGL ES context of their own
 
-Status: proposed (2026-12-22)
+Status: accepted (2026-12-22)
 
 ## Context
 The cores of the first systems draw with the CPU and hand the host a picture in memory. From the Nintendo 3DS on, a system's own GPU is too much for that: Azahar's software renderer is the reference its authors check against, not one to play with (speed on real games unverified). libretro lets such a core ask for a rendering context (`SET_HW_RENDER`): the host creates the context and a framebuffer, and the core draws each frame into it.
@@ -9,7 +9,7 @@ The cores of the first systems draw with the CPU and hand the host a picture in 
 
 ## Decision
 - **OpenGL ES only.** The host accepts a request for OpenGL ES 3.x and refuses any other, so a core is built for OpenGL ES when it can be: Azahar with `USING_GLES`, which asks for 3.2. A core that asks for a depth or stencil buffer in the host's framebuffer is refused until one that Hearth ships needs it.
-- **One context per core, shared with the host's.** It uses the host's display and configuration, and no surface (`EGL_KHR_surfaceless_context`). Neither side sees the other's state; textures, and the fences below, are all they share. The host's context stays current except while a function of the core runs.
+- **One context per core, shared with the host's.** It uses the host's display and configuration, and no surface (`EGL_KHR_surfaceless_context`). Neither side sees the other's state; textures, and the fences below, are all they share. The host's context stays current except while the core runs a frame or is told of its context.
 - **One framebuffer.** It has one colour texture of the core's base size. The core's options fix its resolution, so a frame larger than that is an error rather than a reason to grow the texture.
 - **Fences both ways.** Leaving the core's context puts a fence after what the core drew, and the host's next commands wait for it on the GPU (`glWaitSync`); entering does the same for the host's last reads. The CPU never waits.
 - **Each screen is copied out.** The host copies the region of each screen into a texture of its own, turned upright, and draws from that one: the core may draw into its framebuffer again at once, and the picture can be shown again while the game is paused.
@@ -24,6 +24,7 @@ The cores of the first systems draw with the CPU and hand the host a picture in 
 
 ## Consequences
 - A core that supports only desktop OpenGL cannot enter without a build for OpenGL ES.
+- The host's context needs no window, so the tests of the controls run such a core in their own process ([0022](0022-libretro-cores.md), "Acceptance").
 - The GPU must support the version the core asks for; Azahar's 3.2 is available on the Steam Deck's (unverified on the device).
 - An upscaled resolution would need a framebuffer of the core's maximum size, and the option's value known before the context is created.
 

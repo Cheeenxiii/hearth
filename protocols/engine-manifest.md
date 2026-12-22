@@ -120,7 +120,8 @@ toplevel of its own, which the compositor places
 - `"--stylus-shares-stick", "true"` (default `false`) is for a console with a
   stick of its own at the right, such as the C-stick of a New Nintendo 3DS. The
   game has the stick until the button of `--stylus` takes the stylus out, and
-  has it again once the stylus is away.
+  has it again once the stylus is away. That console also has the triggers, so
+  its button is the left stick's: `"--stylus", "l3", "--stylus-shares-stick", "true"`.
 
 [Engine input](engine-input.md#touch) says how touch behaves. The core's own
 cursor, layouts and touch shortcuts must be off, with `--option` and
@@ -158,7 +159,7 @@ resume_points = false
 
 | Key | Values | Meaning |
 |---|---|---|
-| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
+| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES games, N64, DS); a memory card (PlayStation); the console's own storage (Nintendo 3DS, PSP). |
 | `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
 
 The save directory's content belongs to the engine; the shell creates the
