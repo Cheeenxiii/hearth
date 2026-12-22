@@ -3516,7 +3516,8 @@ fn step(
             check_fresh(&node.fresh, &after)
         }
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
-        // Nothing changes underneath Idle or a sleep.
+        // Idle and a sleep give the focus back as it was, whatever the
+        // node says of a return.
         Entered::Return if before.node == IDLE || symbol == Symbol::Wake => check_return(
             "stable-id",
             &node.fresh,

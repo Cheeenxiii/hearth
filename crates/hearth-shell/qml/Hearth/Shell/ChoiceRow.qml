@@ -3,7 +3,8 @@ import Hearth.Design
 
 // A row of a list the player chooses from: a label, smaller under it what
 // tells it from its like, and on the right a value and a check, if any. A
-// value too long to stand beside its label goes under it, where nothing else is.
+// value too long to stand beside its label goes under it, still at the
+// right, where nothing else is.
 RowFrame {
     id: root
 
@@ -56,6 +57,7 @@ RowFrame {
             metrics: root.metrics
             textStyle: UiText.Caption
             elide: Text.ElideRight
+            horizontalAlignment: root.stacked ? Text.AlignRight : Text.AlignLeft
             color: root.stacked && root.focused ? root.tint : Tokens.textSecondary
             text: root.stacked ? root.value : root.detail
         }
