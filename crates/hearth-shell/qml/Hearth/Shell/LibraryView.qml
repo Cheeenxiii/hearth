@@ -87,6 +87,7 @@ Item {
             id: cell
 
             required property int index
+            required property int game
             required property string name
             required property int hue
             required property url cover
@@ -103,8 +104,8 @@ Item {
                 hue: cell.hue
                 cover: cell.cover
                 titleStyle: UiText.Label
-                paused: cell.index === root.shell.suspendedGame
-                spinner: cell.index === root.shell.spinnerGame
+                paused: cell.game === root.shell.suspendedGame
+                spinner: cell.game === root.shell.spinnerGame
                 focused: cell.focused
             }
 

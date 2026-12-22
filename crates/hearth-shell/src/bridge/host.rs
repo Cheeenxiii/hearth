@@ -7,6 +7,7 @@ use cxx::UniquePtr;
 use cxx_qt::{CxxQtThread, Threading};
 
 use crate::bridge::controller::ShellController;
+use crate::importer::Finds;
 use crate::service::{notify_ready, notify_watchdog};
 
 #[cxx::bridge(namespace = "hearth")]
@@ -24,7 +25,10 @@ mod ffi {
         /// slots on the controller's display effects are queued, so it never
         /// re-enters `ShellController::handle`.
         #[rust_name = "new_shell_host"]
-        unsafe fn newShellHost(controller: Pin<&mut ShellController>) -> UniquePtr<ShellHost>;
+        unsafe fn newShellHost(
+            controller: Pin<&mut ShellController>,
+            finds: Box<Finds>,
+        ) -> UniquePtr<ShellHost>;
 
         fn bind(self: Pin<&mut ShellHost>) -> bool;
         fn load(self: Pin<&mut ShellHost>) -> bool;
@@ -33,12 +37,29 @@ mod ffi {
     }
 
     extern "Rust" {
+        /// The games found on USB drives.
+        type Finds;
+
+        /// The image file of the cover of the game at `position` in the scan
+        /// `scan`; empty without one.
+        #[cxx_name = "cover"]
+        fn cover_file(self: &Finds, scan: u32, position: u32) -> Vec<u8>;
+
         /// Once, on the first frame of home.
         #[cxx_name = "notifyReady"]
         fn notify_ready();
         /// On each tick of the watchdog timer.
         #[cxx_name = "notifyWatchdog"]
         fn notify_watchdog();
+    }
+}
+
+impl Finds {
+    fn cover_file(&self, scan: u32, position: u32) -> Vec<u8> {
+        usize::try_from(position)
+            .ok()
+            .and_then(|position| self.cover(scan, position))
+            .unwrap_or_default()
     }
 }
 
@@ -59,14 +80,18 @@ pub struct Host {
 }
 
 impl Host {
-    /// Binds `hearth_shell_v1` for the controller.
-    pub fn bind(mut controller: UniquePtr<ShellController>) -> Result<Self, HostError> {
+    /// Binds `hearth_shell_v1` for the controller; the views show the covers
+    /// of `finds`.
+    pub fn bind(
+        mut controller: UniquePtr<ShellController>,
+        finds: Finds,
+    ) -> Result<Self, HostError> {
         let pinned = controller.as_mut().ok_or(HostError::NoController)?;
         // SAFETY: `Host` owns the controller and drops it after the host,
         // its fields being dropped in order. The host calls the controller
         // only from the event loop, never while a call of the controller is
         // under way (`ShellHost::bind` in cpp/shell_host.cpp).
-        let host = unsafe { ffi::new_shell_host(pinned) };
+        let host = unsafe { ffi::new_shell_host(pinned, Box::new(finds)) };
         let mut this = Self { host, controller };
         if this.host.as_mut().is_some_and(|host| host.bind()) {
             Ok(this)

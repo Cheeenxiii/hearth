@@ -422,3 +422,24 @@ fn free_space(path: &Path) -> io::Result<u64> {
     let stats = statvfs(path)?;
     Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_storage_ends_the_import() -> Result<(), io::Error> {
+        let full = File::options()
+            .write(true)
+            .open("/dev/full")?
+            .write_all(b"game");
+        let Err(error) = full else {
+            return Err(io::Error::other("/dev/full took a write"));
+        };
+        assert!(matches!(
+            CopyFailure::Write(error).at(Path::new("game.gba"), &Interrupt::new()),
+            Failure::End(ImportEnd::StorageFull, Some(Reason::NotEnoughSpace))
+        ));
+        Ok(())
+    }
+}

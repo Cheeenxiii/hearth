@@ -89,6 +89,11 @@ impl Candidate {
         self.already_on_console
     }
 
+    /// Whether the drive holds a cover for the game, readable or not.
+    pub fn has_cover(&self) -> bool {
+        self.cover.is_some()
+    }
+
     /// The game's cover, PNG or JPEG: the cover of its package, or the image beside it
     /// with the same name. `None` when there is none or it cannot be shown. Reads the
     /// drive: call it off the UI thread.

@@ -3,8 +3,8 @@
 //! holds, imported and played through `hearth-library` as the shell's own
 //! import and sessions would record them.
 
-use std::fs;
-use std::path::Path;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, ensure};
@@ -31,6 +31,23 @@ pub const TITLES: [&str; 16] = [
     "Opal Ridge",
     "Pebble Run",
 ];
+
+/// The games of [`usb_drive`].
+pub const USB_GAMES: usize = 10;
+/// Its new games, all as large as a GBA cartridge at most, so that the copy
+/// takes a while.
+const NEW_TITLES: [&str; USB_GAMES - 2] = [
+    "Quartz Harbour",
+    "Rowan Court",
+    "Saffron Skies",
+    "The Long Way Back to the Lantern Market at the End of Winter",
+    "Umber Station",
+    "Velvet Canal",
+    "Willow Exchange",
+    "Yarrow Fields",
+];
+const COVER_SIZE: (u32, u32) = (600, 400);
+const NEW_GAME_SIZE: u64 = 32 * 1024 * 1024;
 
 /// Games played, at most: the others are ordered by the date they were
 /// added.
@@ -91,4 +108,31 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         library.record_session(&game.id, ended, Duration::from_secs(hours * 1500))?;
     }
     Ok(())
+}
+
+/// Fills a USB drive beside `data`: new games, one with a cover, two that
+/// [`create`] imported, and a damaged package. Returns where it is.
+pub fn usb_drive(data: &Path) -> Result<PathBuf> {
+    let drive = data.with_file_name("usb");
+    fs::create_dir(&drive)?;
+    for (index, title) in NEW_TITLES.iter().enumerate() {
+        let game = File::create(drive.join(format!("{title}.gba")))?;
+        game.set_len(NEW_GAME_SIZE - u64::try_from(index)?)?;
+    }
+    let cover = File::create(drive.join(format!("{}.png", NEW_TITLES[0])))?;
+    let mut cover = png::Encoder::new(cover, COVER_SIZE.0, COVER_SIZE.1);
+    cover.set_color(png::ColorType::Grayscale);
+    let bands =
+        (0..COVER_SIZE.1).flat_map(|y| (0..COVER_SIZE.0).map(move |x| (x + y).to_le_bytes()[0]));
+    cover
+        .write_header()?
+        .write_image_data(&bands.collect::<Vec<_>>())?;
+    for (index, title) in TITLES.iter().take(USB_GAMES - NEW_TITLES.len()).enumerate() {
+        fs::write(
+            drive.join(format!("{title}.gba")),
+            format!("HEARTH-TEST shell screens {index}"),
+        )?;
+    }
+    fs::write(drive.join("Zephyr Pier.hearth"), "not a package")?;
+    Ok(drive)
 }

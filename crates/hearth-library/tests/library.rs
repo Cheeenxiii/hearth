@@ -750,6 +750,28 @@ fn stopping_discards_the_game_being_copied() -> TestResult {
 }
 
 #[test]
+fn a_game_larger_than_the_free_space_is_skipped() -> TestResult {
+    let console = Console::new()?;
+    console.put("large.gba", b"")?;
+    // Sparse: it takes no room on the drive.
+    fs::File::options()
+        .write(true)
+        .open(console.drive.join("large.gba"))?
+        .set_len(console.library.free_space()?)?;
+    console.put("small.gba", b"small")?;
+    let report = console.import_all()?;
+    assert_eq!(report.end, ImportEnd::Completed);
+    assert_eq!(report.imported, [id_of(b"small")]);
+    let [refused] = report.not_imported.as_slice() else {
+        return Err(format!("{:?}", report.not_imported).into());
+    };
+    assert_eq!(refused.file.file, "large.gba");
+    assert_eq!(refused.reason, Reason::NotEnoughSpace);
+    assert!(console.incoming_is_empty()?);
+    Ok(())
+}
+
+#[test]
 fn a_drive_removed_before_a_copy_ends_the_import() -> TestResult {
     let console = Console::new()?;
     console.put("a.gba", b"a")?;
@@ -1234,7 +1256,7 @@ fn removing_during_an_import_keeps_files_and_records_consistent() -> TestResult 
     let contents = console.scan()?;
     std::thread::scope(|scope| -> TestResult {
         let import = scope.spawn(|| console.import(&contents.games));
-        let mut removed = 0;
+        let mut removed = 0usize;
         while !import.is_finished() {
             for game in console.library.games()? {
                 if console.library.remove(&game.id)? {
@@ -1244,7 +1266,7 @@ fn removing_during_an_import_keeps_files_and_records_consistent() -> TestResult 
         }
         let report = import.join().map_err(|_| "import thread panicked")?;
         assert_eq!(report.imported.len(), 40);
-        assert!(removed <= 40);
+        assert_eq!(console.library.games()?.len(), 40 - removed);
         Ok(())
     })?;
     let games = console.library.games()?;

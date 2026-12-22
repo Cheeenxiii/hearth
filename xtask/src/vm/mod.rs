@@ -433,10 +433,15 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     if args.scenario == Scenario::DamagedSystem {
         damage_system(&image, &results.disk())?;
     }
-    let usb_drive = (args.scenario == Scenario::Services || args.scenario.updates())
+    let games = payload
+        .as_ref()
+        .filter(|_| args.scenario == Scenario::Import)
+        .map(|payload| payload.join(guest::PAYLOAD_GAMES));
+    let drive_content = args.update.as_deref().or(games.as_deref());
+    let usb_drive = (args.scenario == Scenario::Services || drive_content.is_some())
         .then(|| results.usb_drive());
     if let Some(drive) = &usb_drive {
-        make_usb_drive(drive, args.update.as_deref())?;
+        make_usb_drive(drive, drive_content)?;
     }
 
     // Listen before QEMU starts: journald connects as soon as the initrd runs.

@@ -10,9 +10,12 @@ Rectangle {
 
     required property Metrics metrics
     required property string name
+    // Negative for a game without a key colour yet, whose tile is neutral.
     required property int hue
-    // A local file; empty for a game without a cover.
+    // Empty for a game without a cover.
     property url cover
+    // The size a cover much larger than the tile is read at.
+    property alias coverSize: art.sourceSize
     property bool focused: false
     property bool paused: false
     property bool spinner: false
@@ -20,7 +23,7 @@ Rectangle {
     property int titleStyle: UiText.Heading
 
     radius: metrics.radiusLarge
-    color: Qt.hsla(hue / 360, Tokens.keySaturation, Tokens.keyLightness, 1)
+    color: hue < 0 ? Tokens.stroke : Qt.hsla(hue / 360, Tokens.keySaturation, Tokens.keyLightness, 1)
 
     Image {
         id: art

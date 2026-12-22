@@ -120,7 +120,10 @@ const GAMEPAD_RECORDING: &str = "every-control.rec";
 /// library, built like the gamepad, and the games to import.
 const PLAY_RECORDING: &str = "play.rec";
 const LIBRARY_BINARY: &str = "hearth-test-library";
-pub const TEST_ROM: &str = "games/hearth-test.gba";
+const TEST_ROM: &str = "games/hearth-test.gba";
+
+/// Folder of the payload that holds the games to import.
+pub const PAYLOAD_GAMES: &str = "games";
 
 /// Seconds of play in the play scenario.
 pub const PLAY_SECONDS: u32 = 600;
@@ -134,6 +137,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
+        Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -227,6 +231,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
             format!("round-trips /run/payload/{PLAY_RECORDING} --count {ROUND_TRIPS}")
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
+        Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
     };
     format!(
@@ -497,6 +502,17 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
+        Scenario::Import => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{SAVES_SERVICE}"),
+                SAVES_SERVICE_UNIT,
+            ),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
+        ]),
         Scenario::InitrdFailure | Scenario::SystemFailure => credentials.push(Credential::new(
             format!("systemd.extra-unit.{FAILURE_UNIT}"),
             failure_unit(scenario),
@@ -562,6 +578,12 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
                 cmdline,
                 " systemd.wants={LIBRARY_SERVICE} systemd.wants={SAVES_SERVICE} \
                  systemd.wants={GAMEPAD_UNIT}"
+            );
+        }
+        Scenario::Import => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
             );
         }
         Scenario::Boot
@@ -767,6 +789,12 @@ mod tests {
             "ExecStart=/run/payload/{GAMEPAD_BINARY} --handheld round-trips /run/payload/{PLAY_RECORDING} \
              --count {ROUND_TRIPS}\n"
         )));
+        assert!(
+            !names(Scenario::Import)
+                .iter()
+                .any(|name| name.contains(LIBRARY_SERVICE)),
+            "the games come from the USB drive alone"
+        );
         assert!(LIBRARY_SERVICE_UNIT.contains(&format!(
             "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/games\n"
         )));

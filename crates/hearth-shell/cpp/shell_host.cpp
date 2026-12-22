@@ -1,6 +1,7 @@
 #include "hearth-shell/cpp/shell_host.h"
 
 #include "hearth-shell/cpp/controller_factory.h"
+#include "hearth-shell/cpp/drive_covers.h"
 #include "hearth-shell/src/bridge/controller.cxxqt.h"
 #include "hearth-shell/src/bridge/host.cxx.h"
 #include "hearth-shell/src/bridge/input.cxx.h"
@@ -302,12 +303,15 @@ void DisplayProxy::hearth_display_v1_removed()
     m_protocol.displayRemoved(m_info.id);
 }
 
-ShellHost::ShellHost(ShellController &controller)
+ShellHost::ShellHost(ShellController &controller, ::rust::Box<Finds> finds)
     : m_controller(controller)
     , m_home(&m_engine, nullptr)
     , m_menu(&m_engine, nullptr)
     , m_notices(&m_engine, nullptr)
 {
+    // The engine owns the provider.
+    m_engine.addImageProvider(QStringLiteral("drive"), new DriveCovers(std::move(finds)));
+
     m_tick.setSingleShot(true);
     m_tick.setTimerType(Qt::PreciseTimer);
     connect(&m_tick, &QTimer::timeout, this, [this] { m_controller.tick(); });
@@ -522,9 +526,9 @@ bool ShellHost::eventFilter(QObject *watched, QEvent *event)
     return true;
 }
 
-std::unique_ptr<ShellHost> newShellHost(ShellController &controller)
+std::unique_ptr<ShellHost> newShellHost(ShellController &controller, ::rust::Box<Finds> finds)
 {
-    return std::make_unique<ShellHost>(controller);
+    return std::make_unique<ShellHost>(controller, std::move(finds));
 }
 
 std::unique_ptr<ShellController> newShellController(ShellSetup setup)

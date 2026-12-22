@@ -2,15 +2,15 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The home window of the primary output: the recent row, the library or
-// Settings, and the dialogs over them. A launch stays on home: the
+// The home window of the primary output: the recent row, the library,
+// Settings or Import, and the dialogs over them. A launch stays on home: the
 // chosen tile keeps its place.
 Rectangle {
     id: root
 
     required property ShellController shell
-    readonly property bool takesFocus: (shell.screen === Shell.Home || shell.screen === Shell.SettingsScreen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen
+    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.ImportScreen].includes(shell.screen) && showsFocus
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.importOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog && shell.powerFocus < 0
@@ -87,12 +87,37 @@ Rectangle {
         }
     }
 
+    ImportView {
+        id: importView
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.shell.importOpen
+        showsFocus: root.showsFocus
+        opacity: root.shell.importOpen ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
     StatusBar {
         metrics: metrics
         trailingHidden: root.shell.notices.length > 0
 
+        ControllerStatus {
+            visible: root.shell.importOpen && root.shell.players.length > 0
+            metrics: metrics
+            players: root.shell.players
+        }
+
         UiText {
-            visible: !root.recentOpen
+            visible: !root.recentOpen && !root.shell.importOpen
             metrics: metrics
             textStyle: UiText.Title
             text: root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library")
@@ -145,8 +170,10 @@ Rectangle {
             };
             if (root.shell.settingsOpen)
                 return settings.hints;
+            if (root.shell.importOpen)
+                return importView.hints;
             if (root.shell.libraryOpen) {
-                const game = root.shell.libraryFocus < root.shell.rowCount() ? root.shell.libraryFocus : -1;
+                const game = root.shell.gameAtRow(root.shell.libraryFocus);
                 return game < 0 ? [back] : [back, root.playHint(game)];
             }
             if (recent.inSystemRow)
@@ -164,6 +191,12 @@ Rectangle {
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
+    }
+
+    StopImportDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.ImportScreen && root.shell.powerFocus < 0
     }
 
     PowerMenu {
