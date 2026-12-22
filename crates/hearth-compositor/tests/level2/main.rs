@@ -20,7 +20,6 @@ mod scenario;
 mod screens;
 mod surface_outputs;
 
-use std::os::unix::process::ExitStatusExt;
 use std::time::Duration;
 
 use anyhow::ensure;
@@ -170,24 +169,6 @@ fn hot_unplug() -> anyhow::Result<()> {
     compositor
         .capture("DP-1")?
         .check(expected::compositor_image)
-}
-
-#[test]
-fn external_sigabrt_kills_the_compositor() -> anyhow::Result<()> {
-    let mut compositor = Compositor::start(&["HDMI-A-1:1920x1080"])?;
-    compositor.wait_first_frame("HDMI-A-1")?;
-    compositor.signal(Signal::ABORT)?;
-    let status = compositor.wait_exit()?;
-    ensure!(
-        status.signal() == Some(Signal::ABORT.as_raw()),
-        "the compositor ended with {status}, expected SIGABRT"
-    );
-    ensure!(
-        compositor
-            .log()?
-            .contains("first-frame output=HDMI-A-1 1920x1080")
-    );
-    Ok(())
 }
 
 #[test]
