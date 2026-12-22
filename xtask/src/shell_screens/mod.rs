@@ -37,7 +37,9 @@ use anyhow::{Context, Result, bail};
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 
 use crate::shell_screens::engine::Engine;
-use crate::shell_screens::layout::{CLOSE_GAME, Frame, Home, POWER, ROW_SLOTS};
+use crate::shell_screens::layout::{
+    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+};
 use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
@@ -123,7 +125,7 @@ pub fn run(args: &Args) -> Result<()> {
             let size = format!("{width}x{height}");
             let runtime = work.path().join(format!("run-{library}-{size}"));
             fs::create_dir(&runtime)?;
-            // The mode remembered for the display at the size before.
+            // What the size before stored.
             let settings = data.join("settings.toml");
             if settings.exists() {
                 fs::remove_file(&settings)?;
@@ -166,7 +168,7 @@ struct Session<'a> {
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
-    /// recent row scrolled to its end, then, past the row's slots, the library
+    /// system row and Settings, the recent row scrolled to its end, then, past the row's slots, the library
     /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
     /// moved to the display and back, and closed; returns what the checks
     /// found.
@@ -273,7 +275,7 @@ impl Session<'_> {
         failures.extend(layout.check_row(&home, 0, tiles));
         failures.extend(layout.check_slots(&home, 0, tiles, in_row, library_tile));
         failures.extend(layout.check_title(&home, 0, tiles, in_row > 0));
-        failures.extend(layout.check_system_row_empty(&home));
+        failures.extend(layout.check_system_row(&home, false));
         failures.extend(layout.check_controllers(&home));
         let mut contract = ServiceContract::default();
         contract.read(&notify, &shell_log)?;
@@ -364,6 +366,93 @@ impl Session<'_> {
             STILL,
             &|frame| layout.check_row(frame, 0, tiles).is_empty(),
             "home after the HOME menu",
+        )?;
+
+        press(plumber, "ui_down")?;
+        let system = capture(
+            "home-system",
+            STILL,
+            &|frame| layout.check_system_row(frame, true).is_empty(),
+            "the system row",
+        )?;
+        failures.extend(layout.check_title(&system, 0, tiles, false));
+        press(plumber, "ui_accept")?;
+        let sections = capture(
+            "settings",
+            STILL,
+            &|frame| layout.shows_settings(frame),
+            "Settings",
+        )?;
+        failures.extend(layout.check_sections(&sections, 0, true));
+        failures.extend(layout.check_display_rows(&sections, None));
+        press(plumber, "ui_accept")?;
+        let rows = capture(
+            "settings-rows",
+            STILL,
+            &|frame| layout.shows_settings(frame),
+            "the rows of Display",
+        )?;
+        failures.extend(layout.check_sections(&rows, 0, false));
+        failures.extend(layout.check_display_rows(&rows, Some(0)));
+        // The largest interface size, at which the rows may scroll.
+        press(plumber, "ui_left")?;
+        for _ in 1..DISPLAY_ROWS {
+            press(plumber, "ui_down")?;
+        }
+        press(plumber, "ui_accept")?;
+        wait_until(
+            || {
+                Ok(fs::read_to_string(&settings).is_ok_and(|text| {
+                    text.contains("interface-size = \"larger\"")
+                        && text.contains("fill-the-screen = true")
+                }))
+            },
+            "the settings to be stored",
+        )?;
+        capture(
+            "settings-larger",
+            STILL,
+            &|frame| {
+                let layout = Home::larger(frame);
+                layout.shows_settings(frame) && layout.check_last_row(frame).is_empty()
+            },
+            "the last row of Display, at the largest interface size",
+        )?;
+        press(plumber, "ui_accept")?;
+        for _ in 1..DISPLAY_ROWS {
+            press(plumber, "ui_up")?;
+        }
+        press(plumber, "ui_right")?;
+        press(plumber, "ui_back")?;
+        for _ in 1..SETTINGS_SECTIONS {
+            press(plumber, "ui_down")?;
+        }
+        let system = capture(
+            "settings-system",
+            STILL,
+            &|frame| layout.shows_settings(frame),
+            "the System section",
+        )?;
+        failures.extend(layout.check_sections(&system, SETTINGS_SECTIONS - 1, true));
+        press(plumber, "ui_right")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        let about = capture(
+            "settings-about",
+            STILL,
+            &|frame| layout.shows_about(frame),
+            "About",
+        )?;
+        failures.extend(layout.check_sections(&about, SETTINGS_SECTIONS - 1, false));
+        for _ in ["the row", "the section", "home"] {
+            press(plumber, "ui_back")?;
+        }
+        press(plumber, "ui_up")?;
+        capture(
+            "home-from-settings",
+            STILL,
+            &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+            "home after Settings",
         )?;
 
         for _ in 1..tiles {
@@ -458,6 +547,41 @@ impl Session<'_> {
                 "the HOME menu over the game",
             )?;
             failures.extend(layout.check_menu_entries(&menu, 0));
+            plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+            // A setting changed while the game is paused shows on its return.
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "home-paused",
+                STILL,
+                &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+                "home with the game paused",
+            )?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            press(plumber, "ui_accept")?;
+            for _ in 1..DISPLAY_ROWS {
+                press(plumber, "ui_down")?;
+            }
+            press(plumber, "ui_accept")?;
+            for _ in ["the section", "the system row", "the game"] {
+                press(plumber, "ui_back")?;
+            }
+            // The game has the controller again before the button is released.
+            plumber.emit_intercepted(CONTROLLER, "ui_accept", 1.0)?;
+            capture(
+                "game-stretched",
+                MOVING,
+                &|frame| layout.shows_the_game_stretched(frame),
+                "the game stretched to the whole screen",
+            )?;
+            press(plumber, "ui_guide")?;
+            capture(
+                "game-menu-again",
+                STILL,
+                &|frame| layout.shows_menu(frame),
+                "the HOME menu over the stretched game",
+            )?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             for _ in 0..POWER {
                 press(plumber, "ui_down")?;

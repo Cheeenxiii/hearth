@@ -2,14 +2,15 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The home window of the primary output: the recent row or the library,
-// and the dialogs over them. A launch stays on home: the chosen tile keeps
+// The home window of the primary output: the recent row, the library or
+// Settings, and the dialogs over them. A launch stays on home: the chosen tile keeps
 // its place.
 Rectangle {
     id: root
 
     required property ShellController shell
-    readonly property bool takesFocus: shell.screen === Shell.Home && showsFocus
+    readonly property bool takesFocus: (shell.screen === Shell.Home || shell.screen === Shell.SettingsScreen) && showsFocus
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog && shell.powerFocus < 0
@@ -37,9 +38,9 @@ Rectangle {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        active: root.takesFocus && !root.shell.libraryOpen
+        active: root.takesFocus && root.recentOpen
         showsFocus: root.showsFocus
-        opacity: root.shell.libraryOpen ? 0 : 1
+        opacity: root.recentOpen ? 1 : 0
         visible: opacity > 0
 
         Behavior on opacity {
@@ -67,15 +68,34 @@ Rectangle {
         }
     }
 
+    SettingsView {
+        id: settings
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.shell.settingsOpen
+        showsFocus: root.showsFocus
+        opacity: root.shell.settingsOpen ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
     StatusBar {
         metrics: metrics
         trailingHidden: root.shell.notices.length > 0
 
         UiText {
-            visible: root.shell.libraryOpen
+            visible: !root.recentOpen
             metrics: metrics
             textStyle: UiText.Title
-            text: qsTr("Library")
+            text: root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library")
         }
 
         UiText {
@@ -89,7 +109,7 @@ Rectangle {
     }
 
     Row {
-        visible: !root.shell.libraryOpen
+        visible: root.recentOpen
         anchors.left: parent.left
         anchors.leftMargin: metrics.marginX
         anchors.bottom: parent.bottom
@@ -123,10 +143,14 @@ Rectangle {
                 button: HintBar.Back,
                 label: qsTr("Back")
             };
+            if (root.shell.settingsOpen)
+                return settings.hints;
             if (root.shell.libraryOpen) {
                 const game = root.shell.libraryFocus < root.shell.rowCount() ? root.shell.libraryFocus : -1;
                 return game < 0 ? [back] : [back, root.playHint(game)];
             }
+            if (recent.inSystemRow)
+                return [back, open];
             if (recent.focusedGame >= 0)
                 return [root.playHint(recent.focusedGame)];
             return recent.libraryFocused ? [open] : [];

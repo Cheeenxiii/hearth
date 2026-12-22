@@ -70,6 +70,68 @@ pub mod ffi {
         Playing,
         HomeMenu,
         ShuttingDown,
+        SettingsScreen,
+    }
+
+    /// The buttons of home's system row.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SystemButton {
+        NoButton,
+        SettingsButton,
+    }
+
+    /// Where the focus is on the Settings screen; on a page, its name.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SettingsPlace {
+        AtSections,
+        AtRows,
+        AtAbout,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SettingsSection {
+        DisplaySection,
+        ControllersSection,
+        SystemSection,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SettingsRow {
+        InterfaceSizeRow,
+        PictureRow,
+        SurroundRow,
+        FillScreenRow,
+        DisplayModeRow,
+        VibrationRow,
+        ReducedMotionRow,
+        AboutRow,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum InterfaceSize {
+        StandardSize,
+        LargeSize,
+        LargerSize,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum Picture {
+        SharpPicture,
+        SoftPicture,
+        OriginalPicture,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum Surround {
+        BlackBars,
+        BlurredPicture,
     }
 
     /// The entries of the HOME menu.
@@ -204,7 +266,23 @@ pub mod ffi {
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
-        #[qproperty(f64, ui_scale, READ = ui_scale, CONSTANT)]
+        #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
+        #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
+        #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
+        #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
+        #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
+        #[qproperty(i32, settings_focus, READ = settings_focus, NOTIFY = settings_focus_changed)]
+        #[qproperty(InterfaceSize, interface_size, READ = interface_size, NOTIFY = interface_size_changed)]
+        #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
+        #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
+        #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
+        #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
+        #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
+        #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
+        #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
+        #[qproperty(QString, processor, READ = processor, CONSTANT)]
+        #[qproperty(i32, memory_gb, READ = memory_gb, CONSTANT)]
         type ShellController = super::ShellControllerRust;
 
         fn screen(self: &ShellController) -> Screen;
@@ -261,7 +339,7 @@ pub mod ffi {
         /// How long the open game has been played in all, this session
         /// included.
         fn played_seconds(self: &ShellController) -> i32;
-        /// The mode the Screen row of the HOME menu shows, before it
+        /// The mode the Screen rows show, before it
         /// applies.
         fn screen_choice(self: &ShellController) -> DisplayMode;
         /// The mode the screens are in.
@@ -273,9 +351,42 @@ pub mod ffi {
         /// The player numbers of the connected controllers, in order.
         fn players(self: &ShellController) -> QList_i32;
         fn button_labels(self: &ShellController) -> ButtonLabels;
-        /// The "Interface size" setting, the `uiScale` of every window's
-        /// `Metrics`.
+        /// The focused button of home's system row; `NoButton` while the focus is
+        /// elsewhere.
+        fn system_focus(self: &ShellController) -> SystemButton;
+        /// Whether the Settings screen shows, under the HOME menu or not.
+        fn settings_open(self: &ShellController) -> bool;
+        /// Where the focus is on the Settings screen.
+        fn settings_place(self: &ShellController) -> SettingsPlace;
+        /// The section whose rows show.
+        fn settings_section(self: &ShellController) -> SettingsSection;
+        /// The rows of that section, as `SettingsRow` values.
+        fn settings_rows(self: &ShellController) -> QList_i32;
+        /// The row of `settingsRows` that has the focus, or takes it when the
+        /// focus enters the rows; -1 for none.
+        fn settings_focus(self: &ShellController) -> i32;
+        /// The "Interface size" setting.
+        fn interface_size(self: &ShellController) -> InterfaceSize;
+        /// Its factor, the `uiScale` of every window's `Metrics`.
         fn ui_scale(self: &ShellController) -> f64;
+        /// How games' pixels are drawn.
+        fn picture(self: &ShellController) -> Picture;
+        /// What fills the screen around a game's picture.
+        fn surround(self: &ShellController) -> Surround;
+        /// Whether a game's picture is stretched to the whole screen.
+        fn fill_screen(self: &ShellController) -> bool;
+        /// Whether games may make controllers vibrate.
+        fn vibration(self: &ShellController) -> bool;
+        /// Whether the interface fades where it would move.
+        fn reduced_motion(self: &ShellController) -> bool;
+        /// The sections of the Settings screen, as `SettingsSection` values.
+        fn settings_sections(self: &ShellController) -> QList_i32;
+        /// The version of the system; empty when unknown.
+        fn console_version(self: &ShellController) -> QString;
+        /// The processor's name; empty when unknown.
+        fn processor(self: &ShellController) -> QString;
+        /// The memory as sold; 0 when unknown.
+        fn memory_gb(self: &ShellController) -> i32;
 
         #[qsignal]
         fn screen_changed(self: Pin<&mut ShellController>);
@@ -339,6 +450,32 @@ pub mod ffi {
         fn players_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn button_labels_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn system_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn settings_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn settings_place_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn settings_section_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn settings_rows_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn settings_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn interface_size_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn ui_scale_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn picture_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn surround_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn fill_screen_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn vibration_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn reduced_motion_changed(self: Pin<&mut ShellController>);
 
         /// `Effect::Boundary`.
         #[qsignal]

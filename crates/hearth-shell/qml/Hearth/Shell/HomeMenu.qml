@@ -127,7 +127,7 @@ Item {
         width: metrics.overlayPanelWidth
         height: parent.height
         anchors.right: parent.right
-        anchors.rightMargin: root.mapped ? 0 : -metrics.panelSlide
+        anchors.rightMargin: root.mapped || root.shell.reducedMotion ? 0 : -metrics.panelSlide
         opacity: root.mapped ? 1 : 0
         color: Tokens.bgOverlay
 
@@ -148,12 +148,21 @@ Item {
             }
         }
 
-        // The entries, which alone scroll, by whole rows.
-        Flickable {
+        // The entries, which alone scroll.
+        RowList {
             id: entries
 
-            // Where each entry starts, the groups apart.
-            readonly property var tops: {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: metrics.panelPaddingX
+            anchors.rightMargin: metrics.panelPaddingX
+            anchors.top: header.bottom
+            anchors.bottom: bottomRow.top
+            metrics: metrics
+            shell: root.shell
+            focusIndex: root.shell.menuFocus
+            // The groups apart.
+            tops: {
                 const list = root.shell.menuEntries;
                 let y = 0;
                 return list.map((entry, i) => {
@@ -162,56 +171,12 @@ Item {
                     return y;
                 });
             }
-            // Under the last entry, so that it stays clear of the hints.
-            readonly property real endRoom: metrics.panelFade + metrics.space4
-            property real scroll: 0
-
-            // The focused entry keeps one row of context on each side.
-            function followFocus() {
-                const focus = root.shell.menuFocus;
-                if (focus < 0)
-                    return;
-                const last = tops.length - 1;
-                const above = tops[Math.max(0, focus - 1)];
-                const below = focus < last ? tops[focus + 1] + metrics.rowHeight : tops[last] + metrics.rowHeight + endRoom;
-                let target = scroll;
-                if (below - height > target)
-                    target = tops.find(top => top >= below - height) ?? tops[last];
-                scroll = Math.min(target, above);
-            }
-
-            onTopsChanged: followFocus()
-            onHeightChanged: followFocus()
-
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: metrics.panelPaddingX
-            anchors.rightMargin: metrics.panelPaddingX
-            anchors.top: header.bottom
-            anchors.bottom: bottomRow.top
-            clip: true
-            interactive: false
-            contentHeight: tops.length > 0 ? tops[tops.length - 1] + metrics.rowHeight + endRoom : 0
-            contentY: scroll
+            // The last entry stays clear of the hints.
+            endRoom: metrics.panelFade + metrics.space4
             transform: Nudge {
                 id: nudge
 
                 metrics: metrics
-            }
-
-            Behavior on scroll {
-                SpringAnimation {
-                    spring: Tokens.scrollSpring
-                    damping: Tokens.scrollDamping
-                }
-            }
-
-            Connections {
-                target: root.shell
-
-                function onMenuFocusChanged() {
-                    entries.followFocus();
-                }
             }
 
             Repeater {
@@ -236,6 +201,7 @@ Item {
                         text: root.label(entry.modelData)
                         icon: root.icon(entry.modelData)
                         value: entry.modelData === Shell.ScreenRow ? Strings.displayMode(root.shell.screenChoice) : ""
+                        valueMaxWidth: metrics.panelValueMaxWidth
                         held: root.shell.requestPending
                         focused: entry.focused
                     }

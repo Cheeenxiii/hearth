@@ -28,8 +28,8 @@ use tracing::{error, info, warn};
 use crate::library::Library;
 use crate::logind;
 use crate::paths::Paths;
-use crate::settings::Settings;
-use crate::state::{Input, Memory, RecoveredGame};
+use crate::settings::{Preferences, Settings};
+use crate::state::{Input, RecoveredGame};
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -45,8 +45,8 @@ pub enum Command {
     ReleaseInhibitor,
     /// Takes the inhibitor again.
     TakeInhibitor,
-    /// Stores the mode of each external display.
-    StoreDisplays(Memory),
+    /// Stores the settings, and gives the open game those of games.
+    StoreSettings(Settings),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -303,13 +303,8 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.take_inhibitor().await;
                 false
             }
-            Command::StoreDisplays(displays) => {
-                self.settings.displays = displays;
-                let settings = self.settings.clone();
-                let file = self.paths.settings.clone();
-                if let Err(error) = blocking::unblock(move || settings.store(&file)).await {
-                    error!(%error, "cannot store the settings");
-                }
+            Command::StoreSettings(settings) => {
+                self.store(settings).await;
                 false
             }
             Command::Kill => {
@@ -332,6 +327,24 @@ impl<R: Fn(Input)> Supervisor<R> {
                     }
                 }
             }
+        }
+    }
+
+    async fn store(&mut self, settings: Settings) {
+        let before = std::mem::replace(&mut self.settings, settings).preferences;
+        let Preferences {
+            picture, vibration, ..
+        } = self.settings.preferences;
+        if let Some(game) = &self.current
+            && (picture, vibration) != (before.picture, before.vibration)
+            && let Err(error) = game.configure(picture, vibration).await
+        {
+            error!(unit = %game.unit(), %error, "cannot give the game its settings");
+        }
+        let settings = self.settings.clone();
+        let file = self.paths.settings.clone();
+        if let Err(error) = blocking::unblock(move || settings.store(&file)).await {
+            error!(%error, "cannot store the settings");
         }
     }
 
@@ -484,8 +497,8 @@ impl<R: Fn(Input)> Supervisor<R> {
                 game: title.id,
                 content: &title.content,
                 save_dir: &save_dir,
-                picture: self.settings.picture,
-                vibration: self.settings.vibration,
+                picture: self.settings.preferences.picture,
+                vibration: self.settings.preferences.vibration,
             })
             .await?;
         Ok(game)

@@ -26,15 +26,18 @@ use tracing::{debug, error, info};
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
+use hearth_games::{Picture, Surround};
 use hearth_library::Game;
 
+use crate::about::About;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
     DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone,
-    Mode, Notice, NoticeKind, PowerRequest, Screen, Shell, Subject,
+    Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell,
+    Subject, SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -60,8 +63,8 @@ pub struct ShellControllerRust {
     services: Services,
     /// Presentation only, so not part of the state machine.
     button_labels: ffi::ButtonLabels,
-    /// The "Interface size" setting's factor.
-    ui_scale: f64,
+    /// Read once: none of it changes while the shell runs.
+    about: About,
 }
 
 impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
@@ -85,14 +88,14 @@ impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
 }
 
 impl ShellController {
-    pub fn create(shell: Shell, services: Services, ui_scale: UiScale) -> UniquePtr<Self> {
+    pub fn create(shell: Shell, services: Services) -> UniquePtr<Self> {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
                 shell,
                 services,
                 button_labels: ffi::ButtonLabels::Position,
-                ui_scale: ui_scale.factor(),
+                about: About::read(),
             }),
         })
     }
@@ -119,7 +122,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 30] = [
+        let changes: [(bool, Notify); 43] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -225,6 +228,46 @@ impl ShellController {
             ),
             (before.notices != after.notices, Self::notices_changed),
             (before.players != after.players, Self::players_changed),
+            (
+                before.system_focus != after.system_focus,
+                Self::system_focus_changed,
+            ),
+            (
+                before.settings_open != after.settings_open,
+                Self::settings_open_changed,
+            ),
+            (
+                before.settings_place != after.settings_place,
+                Self::settings_place_changed,
+            ),
+            (
+                before.settings_section != after.settings_section,
+                Self::settings_section_changed,
+            ),
+            (
+                before.settings_rows != after.settings_rows,
+                Self::settings_rows_changed,
+            ),
+            (
+                before.settings_focus != after.settings_focus,
+                Self::settings_focus_changed,
+            ),
+            (
+                before.interface_size != after.interface_size,
+                Self::interface_size_changed,
+            ),
+            (before.ui_scale != after.ui_scale, Self::ui_scale_changed),
+            (before.picture != after.picture, Self::picture_changed),
+            (before.surround != after.surround, Self::surround_changed),
+            (
+                before.fill_screen != after.fill_screen,
+                Self::fill_screen_changed,
+            ),
+            (before.vibration != after.vibration, Self::vibration_changed),
+            (
+                before.reduced_motion != after.reduced_motion,
+                Self::reduced_motion_changed,
+            ),
         ];
         for (changed, notify) in changes {
             if changed {
@@ -263,7 +306,7 @@ impl ShellController {
             Effect::SetBrightness(percent) => {
                 return self.ask_backlight(BrightnessCommand::Set(percent));
             }
-            Effect::StoreDisplays => Command::StoreDisplays(self.shell.display_memory().clone()),
+            Effect::StoreSettings => Command::StoreSettings(self.shell.settings()),
             Effect::ConfigureDisplays {
                 serial,
                 enabled,
@@ -610,8 +653,83 @@ impl ShellController {
         self.button_labels
     }
 
+    pub(crate) fn system_focus(&self) -> ffi::SystemButton {
+        self.view.system_focus
+    }
+
+    pub(crate) fn settings_open(&self) -> bool {
+        self.view.settings_open
+    }
+
+    pub(crate) fn settings_place(&self) -> ffi::SettingsPlace {
+        self.view.settings_place
+    }
+
+    pub(crate) fn settings_section(&self) -> ffi::SettingsSection {
+        self.view.settings_section
+    }
+
+    pub(crate) fn settings_rows(&self) -> QList<i32> {
+        let mut rows = QList::default();
+        for &row in &self.view.settings_rows {
+            rows.append(row.repr);
+        }
+        rows
+    }
+
+    pub(crate) fn settings_focus(&self) -> i32 {
+        self.view.settings_focus
+    }
+
+    pub(crate) fn interface_size(&self) -> ffi::InterfaceSize {
+        self.view.interface_size
+    }
+
     pub(crate) fn ui_scale(&self) -> f64 {
-        self.ui_scale
+        self.view.ui_scale
+    }
+
+    pub(crate) fn picture(&self) -> ffi::Picture {
+        self.view.picture
+    }
+
+    pub(crate) fn surround(&self) -> ffi::Surround {
+        self.view.surround
+    }
+
+    pub(crate) fn fill_screen(&self) -> bool {
+        self.view.fill_screen
+    }
+
+    pub(crate) fn vibration(&self) -> bool {
+        self.view.vibration
+    }
+
+    pub(crate) fn reduced_motion(&self) -> bool {
+        self.view.reduced_motion
+    }
+
+    pub(crate) fn settings_sections(&self) -> QList<i32> {
+        let mut sections = QList::default();
+        for section in Section::ALL {
+            sections.append(settings_section(section).repr);
+        }
+        sections
+    }
+
+    pub(crate) fn console_version(&self) -> QString {
+        QString::from(self.about.version.as_deref().unwrap_or_default())
+    }
+
+    pub(crate) fn processor(&self) -> QString {
+        QString::from(self.about.processor.as_deref().unwrap_or_default())
+    }
+
+    pub(crate) fn memory_gb(&self) -> i32 {
+        self.about
+            .memory_gb
+            .and_then(|memory| i32::try_from(memory).ok())
+            .unwrap_or_default()
     }
 
     pub(crate) fn row_count(&self, _parent: &ffi::QModelIndex) -> i32 {
@@ -677,6 +795,19 @@ struct View {
     display_mode: ffi::DisplayMode,
     notices: Vec<NoticeView>,
     players: Vec<i32>,
+    system_focus: ffi::SystemButton,
+    settings_open: bool,
+    settings_place: ffi::SettingsPlace,
+    settings_section: ffi::SettingsSection,
+    settings_rows: Vec<ffi::SettingsRow>,
+    settings_focus: i32,
+    interface_size: ffi::InterfaceSize,
+    ui_scale: f64,
+    picture: ffi::Picture,
+    surround: ffi::Surround,
+    fill_screen: bool,
+    vibration: bool,
+    reduced_motion: bool,
 }
 
 /// A notice as the view shows it; `subject` identifies it.
@@ -721,19 +852,26 @@ impl View {
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over: MenuOver::Game | MenuOver::Launching { .. },
+                over: MenuOver::Game | MenuOver::Settings | MenuOver::Launching { .. },
                 dialog,
             } => (None, dialog),
-            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => (None, None),
+            Screen::Settings
+            | Screen::Launching { .. }
+            | Screen::Playing
+            | Screen::ShuttingDown => (None, None),
         };
         let home = shell.home();
         let recent = shell.recent();
         let menu_entries = shell.menu_entries();
         let power_rows = shell.power_rows();
         let volume = shell.volume();
+        let settings = shell.settings_screen();
+        let settings_rows = shell.settings_rows();
+        let preferences = shell.preferences();
         Self {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
+                Screen::Settings => ffi::Screen::SettingsScreen,
                 Screen::Launching { .. } => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
@@ -793,6 +931,23 @@ impl View {
                 .iter()
                 .map(|&player| i32::try_from(player).unwrap_or(i32::MAX))
                 .collect(),
+            system_focus: system_button(home.system_focus),
+            settings_open: shell.settings_open(),
+            settings_place: settings_place(settings.place()),
+            settings_section: settings_section(settings.section()),
+            settings_focus: optional_index(
+                shell
+                    .settings_row()
+                    .and_then(|focused| settings_rows.iter().position(|&row| row == focused)),
+            ),
+            interface_size: interface_size(preferences.ui_scale),
+            ui_scale: preferences.ui_scale.factor(),
+            picture: picture(preferences.picture.picture),
+            surround: surround(preferences.picture.surround),
+            fill_screen: preferences.picture.fill_screen,
+            vibration: preferences.vibration,
+            reduced_motion: preferences.reduced_motion,
+            settings_rows: settings_rows.into_iter().map(settings_row).collect(),
         }
     }
 
@@ -877,6 +1032,65 @@ fn display_mode(mode: Option<Mode>) -> ffi::DisplayMode {
     }
 }
 
+fn system_button(button: Option<SystemButton>) -> ffi::SystemButton {
+    match button {
+        None => ffi::SystemButton::NoButton,
+        Some(SystemButton::Settings) => ffi::SystemButton::SettingsButton,
+    }
+}
+
+fn settings_place(place: Place) -> ffi::SettingsPlace {
+    match place {
+        Place::Sections => ffi::SettingsPlace::AtSections,
+        Place::Rows => ffi::SettingsPlace::AtRows,
+        Place::Page(Page::About) => ffi::SettingsPlace::AtAbout,
+    }
+}
+
+fn settings_section(section: Section) -> ffi::SettingsSection {
+    match section {
+        Section::Display => ffi::SettingsSection::DisplaySection,
+        Section::Controllers => ffi::SettingsSection::ControllersSection,
+        Section::System => ffi::SettingsSection::SystemSection,
+    }
+}
+
+fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
+    match row {
+        SettingsRow::InterfaceSize => ffi::SettingsRow::InterfaceSizeRow,
+        SettingsRow::Picture => ffi::SettingsRow::PictureRow,
+        SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
+        SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
+        SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
+        SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
+        SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
+        SettingsRow::About => ffi::SettingsRow::AboutRow,
+    }
+}
+
+fn interface_size(scale: UiScale) -> ffi::InterfaceSize {
+    match scale {
+        UiScale::Standard => ffi::InterfaceSize::StandardSize,
+        UiScale::Large => ffi::InterfaceSize::LargeSize,
+        UiScale::Larger => ffi::InterfaceSize::LargerSize,
+    }
+}
+
+fn picture(picture: Picture) -> ffi::Picture {
+    match picture {
+        Picture::Sharp => ffi::Picture::SharpPicture,
+        Picture::Soft => ffi::Picture::SoftPicture,
+        Picture::Original => ffi::Picture::OriginalPicture,
+    }
+}
+
+fn surround(surround: Surround) -> ffi::Surround {
+    match surround {
+        Surround::Black => ffi::Surround::BlackBars,
+        Surround::Blurred => ffi::Surround::BlurredPicture,
+    }
+}
+
 fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
@@ -931,7 +1145,8 @@ mod tests {
 
     use super::*;
     use crate::library::tests::library;
-    use crate::state::{Action, Memory};
+    use crate::settings::{Settings, UiScale};
+    use crate::state::Action;
 
     const UNIT: &str = "hearth-game-1.service";
 
@@ -941,8 +1156,45 @@ mod tests {
     }
 
     #[test]
+    fn the_view_follows_settings() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(3)?, Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        press(&mut shell, Action::Down);
+        let button = View::of(&shell);
+        assert!(button.system_focus == ffi::SystemButton::SettingsButton);
+        assert!(!button.settings_open);
+        press(&mut shell, Action::Accept);
+        let sections = View::of(&shell);
+        assert!(sections.screen == ffi::Screen::SettingsScreen);
+        assert!(sections.settings_open);
+        assert!(sections.settings_place == ffi::SettingsPlace::AtSections);
+        assert!(
+            sections.settings_rows
+                == [
+                    ffi::SettingsRow::InterfaceSizeRow,
+                    ffi::SettingsRow::PictureRow,
+                    ffi::SettingsRow::SurroundRow,
+                    ffi::SettingsRow::FillScreenRow,
+                ]
+        );
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Left);
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Right);
+        press(&mut shell, Action::Guide);
+        let menu = View::of(&shell);
+        assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
+        assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
+        assert_eq!(menu.settings_focus, 1);
+        assert!(menu.interface_size == ffi::InterfaceSize::LargerSize);
+        assert_eq!(menu.ui_scale, UiScale::Larger.factor());
+        assert!(menu.picture == ffi::Picture::SoftPicture);
+        Ok(())
+    }
+
+    #[test]
     fn the_view_follows_the_state() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?, Memory::new());
+        let mut shell = Shell::new(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         let home = View::of(&shell);
@@ -1015,7 +1267,7 @@ mod tests {
 
     #[test]
     fn the_menu_over_home_keeps_the_dialog_under_it() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?, Memory::new());
+        let mut shell = Shell::new(library(3)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         press(&mut shell, Action::Right);
@@ -1065,7 +1317,7 @@ mod tests {
 
     #[test]
     fn the_entries_of_a_menu_stand_while_it_fades_out() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?, Memory::new());
+        let mut shell = Shell::new(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         for _ in 0..12 {
