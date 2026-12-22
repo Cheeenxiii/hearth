@@ -18,6 +18,8 @@ Item {
     property string body: ""
     // What the body adds, when something must be put right.
     property string warning: ""
+    // The glyph, large, of the button that the body asks to press.
+    property string glyph: ""
     // The label of the only button of a screen without a control column.
     property string action: ""
     property bool actionFocused: false
@@ -34,7 +36,7 @@ Item {
 
         y: root.metrics.contentTop
         width: parent.width
-        height: root.height - (1080 * root.metrics.unit - root.metrics.contentBottom) - y
+        height: root.metrics.contentBottom - y
         transform: Nudge {
             id: nudge
 
@@ -94,6 +96,13 @@ Item {
                 }
             }
 
+            ButtonGlyph {
+                visible: root.glyph !== ""
+                name: root.glyph
+                size: 2 * root.metrics.glyphSize
+                color: Tokens.textPrimary
+            }
+
             Item {
                 visible: root.action !== ""
                 width: button.width
@@ -127,6 +136,7 @@ Item {
         anchors.bottomMargin: root.metrics.marginBottom + (root.metrics.labelLine - height) / 2
         metrics: root.metrics
         step: root.step
+        steps: 3
     }
 
     Connections {

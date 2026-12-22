@@ -2,7 +2,8 @@
 //! headless backend, captured at the output sizes the design targets, with
 //! geometric checks of home on the captures.
 //!
-//! For each library (no game, 3 games, and more than the recent row holds)
+//! A console starts for the first time, and goes through its first boot. Then,
+//! for each library (no game, 3 games, and more than the recent row holds)
 //! and each size, a fresh compositor drives one virtual output, beside which
 //! a display is connected for a while, and a fresh shell runs on it, against
 //! the library imported by `hearth-library` and two controllers of a fake
@@ -21,6 +22,7 @@
 //! namespaces and run a PipeWire server.
 
 mod engine;
+mod first_boot;
 mod fixture;
 pub(crate) mod layout;
 
@@ -37,6 +39,7 @@ use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 use hearth_test_localed::FakeLocaled;
+use hearth_test_timedated::FakeTimedated;
 use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
@@ -62,7 +65,7 @@ const FRENCH: &str = "fr_FR.UTF-8";
 const LIBRARIES: [usize; 3] = [0, 3, fixture::TITLES.len()];
 /// The library and the size at which the shell is left alone until its
 /// display turns off: it takes a minute.
-const LEFT_ALONE: (usize, (u32, u32)) = (0, (1280, 800));
+const LEFT_ALONE: (usize, &str) = (0, "1280x800");
 /// The level of the dimmed picture, `idleDimLevel`.
 const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
@@ -142,6 +145,7 @@ pub fn run(args: &Args) -> Result<()> {
     plumber.add_device()?;
     let udisks = FakeUdisks::start(bus.address())?;
     let localed = FakeLocaled::start(bus.address())?;
+    let timedated = FakeTimedated::start(bus.address())?;
 
     let sizes = if args.sizes.is_empty() {
         &SIZES[..]
@@ -149,42 +153,59 @@ pub fn run(args: &Args) -> Result<()> {
         &args.sizes
     };
     let mut failures = Vec::new();
-    for games in LIBRARIES {
-        let library = format!("{games}-games");
-        let catalog = games_dir.path().join(&library).join("catalog");
-        fs::create_dir_all(out.join(&library))?;
+    // A run of the shell at each size, each on a new console of `games` games, its
+    // captures under `name`.
+    let mut at_each_size = |name: &str, games: usize, visit: Visit| -> Result<()> {
+        let console = games_dir.path().join(name);
+        let catalog = console.join("catalog");
+        let out = out.join(name);
+        fs::create_dir_all(&out)?;
         for &(width, height) in sizes {
             let size = format!("{width}x{height}");
-            let data = games_dir.path().join(&library).join(&size).join("data");
+            let data = console.join(&size).join("data");
             fixture::create(&data, &catalog, games)?;
-            let runtime = work.path().join(format!("run-{library}-{size}"));
+            let runtime = work.path().join(format!("run-{name}-{size}"));
             fs::create_dir(&runtime)?;
             fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
             let session = Session {
                 bin: &bin,
                 runtime: &runtime,
-                out: &out.join(&library),
+                out: &out,
                 name: &size,
                 bus: &bus,
                 localed: &localed,
-                left_alone: (games, (width, height)) == LEFT_ALONE,
+                timedated: &timedated,
             };
-            let mut found = session
-                .capture_all(
-                    &plumber,
-                    &udisks,
-                    &data,
-                    &catalog,
-                    engine.manifests(),
-                    games,
-                )
-                .with_context(|| format!("{library} at {size}"))?;
+            let found =
+                visit(&session, &data, &catalog).with_context(|| format!("{name} at {size}"))?;
             failures.extend(
                 found
-                    .drain(..)
-                    .map(|failure| format!("{library} at {size}: {failure}")),
+                    .into_iter()
+                    .map(|failure| format!("{name} at {size}: {failure}")),
             );
         }
+        Ok(())
+    };
+
+    at_each_size("first-boot", 0, &|session, data, catalog| {
+        first_boot::capture_all(
+            session,
+            &plumber,
+            &udisks,
+            data,
+            catalog,
+            engine.manifests(),
+        )
+    })?;
+    for games in LIBRARIES {
+        at_each_size(
+            &format!("{games}-games"),
+            games,
+            &|session, data, catalog| {
+                first_boot::complete(data)?;
+                session.capture_all(&plumber, &udisks, data, catalog, engine.manifests(), games)
+            },
+        )?;
     }
     println!("captures in {}", out.display());
     if !failures.is_empty() {
@@ -200,6 +221,10 @@ pub(crate) fn build_dir(root: &Path) -> PathBuf {
         .join("debug")
 }
 
+/// Goes through a session on the data and the catalog of a console, and
+/// returns what its checks found.
+type Visit<'a> = &'a dyn Fn(&Session, &Path, &Path) -> Result<Vec<String>>;
+
 /// One output size: its compositor, its shell and their files.
 struct Session<'a> {
     bin: &'a Path,
@@ -209,33 +234,12 @@ struct Session<'a> {
     name: &'a str,
     bus: &'a SystemBus,
     localed: &'a FakeLocaled,
-    /// Whether to leave the shell alone until its display turns off.
-    left_alone: bool,
+    timedated: &'a FakeTimedated,
 }
 
 impl Session<'_> {
-    /// Captures home, home, the HOME menu's choice of screens and the
-    /// companion while a display is connected, the HOME menu over home, the
-    /// system row and Settings, its picture dimmed and off when `left_alone`,
-    /// the recent row scrolled to its end, then, past the row's slots, the
-    /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
-    /// played, moved to the display and back, and closed, with its options
-    /// before it is played and while it is paused, or into `IMPORT_LIBRARY` an
-    /// import from a USB drive; returns what the checks
-    /// found.
-    fn capture_all(
-        &self,
-        plumber: &FakeInputPlumber,
-        udisks: &FakeUdisks,
-        data: &Path,
-        catalog: &Path,
-        engines: &Path,
-        games: usize,
-    ) -> Result<Vec<String>> {
-        self.localed.set_locale(ENGLISH)?;
-        let library_tile = games > ROW_SLOTS;
-        let tiles = ROW_SLOTS + usize::from(library_tile);
-        let in_row = games.min(ROW_SLOTS);
+    /// Starts a compositor with one output, and the shell on it.
+    fn start(&self, data: &Path, catalog: &Path, engines: &Path) -> Result<Console> {
         let control = self.runtime.join("control");
         // The user manager's: game units reach the compositor's sockets and
         // the manager's own there.
@@ -254,7 +258,7 @@ impl Session<'_> {
             .with_context(|| format!("cannot bind {}", notify_path.display()))?;
         notify.set_nonblocking(true)?;
         let shell_log = self.log_path("shell");
-        let mut shell = Guard(
+        let shell = Guard(
             Command::new(self.bin.join("hearth-shell"))
                 .arg("--data-dir")
                 .arg(data)
@@ -278,20 +282,52 @@ impl Session<'_> {
                 .spawn()
                 .context("cannot start hearth-shell")?,
         );
+        Ok(Console {
+            compositor,
+            shell,
+            control,
+            notify,
+            shell_log,
+        })
+    }
 
-        let mut last: Option<Frame> = None;
+    /// Captures home, the HOME menu's choice of screens and the companion
+    /// while a display is connected, the HOME menu over home, the system row
+    /// and Settings, for `LEFT_ALONE` its picture dimmed and off, the recent
+    /// row scrolled to its end, then, past the row's slots, the library and
+    /// the HOME menu over it, and from `PLAYED_LIBRARY` a game played, moved
+    /// to the display and back, and closed, with its options before it is
+    /// played and while it is paused, or into `IMPORT_LIBRARY` an import from
+    /// a USB drive; returns what the checks found.
+    fn capture_all(
+        &self,
+        plumber: &FakeInputPlumber,
+        udisks: &FakeUdisks,
+        data: &Path,
+        catalog: &Path,
+        engines: &Path,
+        games: usize,
+    ) -> Result<Vec<String>> {
+        self.localed.set_locale(ENGLISH)?;
+        let library_tile = games > ROW_SLOTS;
+        let tiles = ROW_SLOTS + usize::from(library_tile);
+        let in_row = games.min(ROW_SLOTS);
+        let Console {
+            compositor,
+            mut shell,
+            control,
+            notify,
+            shell_log,
+        } = self.start(data, catalog, engines)?;
+        let mut captures = Captures {
+            session: self,
+            shell: &mut shell,
+            control: &control,
+            last: None,
+        };
         let mut capture =
             |screen: &str, still: usize, shows: &dyn Fn(&Frame) -> bool, what: &str| {
-                if let Some(status) = shell.0.try_wait()? {
-                    bail!("the shell exited with {status}; see its log");
-                }
-                let path = self.out.join(format!("{}-{screen}.png", self.name));
-                let before = last.take();
-                let ready = |frame: &Frame| before.as_ref() != Some(frame) && shows(frame);
-                let frame = await_capture(&control, OUTPUT, &path, still, &ready)
-                    .with_context(|| format!("waiting for {what}"))?;
-                last = Some(frame.clone());
-                Ok(frame)
+                captures.take(screen, still, shows, what)
             };
         let mut failures = Vec::new();
 
@@ -348,7 +384,7 @@ impl Session<'_> {
             let shows_menu = |frame: &Frame| Home::new(frame).shows_menu(frame);
             await_capture(&control, output, &path, STILL, &shows_menu)
                 .with_context(|| format!("waiting for the HOME menu on {output}"))?;
-            let unused = Path::new(&user_runtime).join("off.png");
+            let unused = self.runtime.join("off.png");
             wait_until(
                 || Ok(is_off(&reply(&control, &capture_line(off, &unused))?)),
                 &format!("{off} to be off"),
@@ -430,7 +466,7 @@ impl Session<'_> {
             "the rows of Display",
         )?;
         failures.extend(layout.check_display_rows(&rows, Some(0)));
-        if self.left_alone {
+        if (games, self.name) == LEFT_ALONE {
             press(plumber, "ui_down")?;
             for _ in ["2 min", "1 min"] {
                 press(plumber, "ui_left")?;
@@ -854,6 +890,49 @@ impl Session<'_> {
 
     fn log_path(&self, program: &str) -> PathBuf {
         self.out.join(format!("{}-{program}.log", self.name))
+    }
+}
+
+/// A running compositor and shell.
+struct Console {
+    compositor: Guard,
+    shell: Guard,
+    /// The compositor's control socket.
+    control: PathBuf,
+    /// The shell's notification socket.
+    notify: UnixDatagram,
+    shell_log: PathBuf,
+}
+
+/// The captures of a session's output, one screen after the other.
+struct Captures<'a> {
+    session: &'a Session<'a>,
+    shell: &'a mut Guard,
+    control: &'a Path,
+    last: Option<Frame>,
+}
+
+impl Captures<'_> {
+    /// Waits until the output `shows` another screen than the last one, and
+    /// captures it.
+    fn take(
+        &mut self,
+        screen: &str,
+        still: usize,
+        shows: &dyn Fn(&Frame) -> bool,
+        what: &str,
+    ) -> Result<Frame> {
+        if let Some(status) = self.shell.0.try_wait()? {
+            bail!("the shell exited with {status}; see its log");
+        }
+        let Session { out, name, .. } = self.session;
+        let path = out.join(format!("{name}-{screen}.png"));
+        let before = self.last.take();
+        let ready = |frame: &Frame| before.as_ref() != Some(frame) && shows(frame);
+        let frame = await_capture(self.control, OUTPUT, &path, still, &ready)
+            .with_context(|| format!("waiting for {what}"))?;
+        self.last = Some(frame.clone());
+        Ok(frame)
     }
 }
 

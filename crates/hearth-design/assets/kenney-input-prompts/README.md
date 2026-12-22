@@ -12,9 +12,9 @@
 `switch_buttons_right_outline.svg`, `switch_buttons_up_outline.svg`,
 `xbox_button_a.svg`, `xbox_button_b.svg`, `xbox_button_menu.svg`,
 `xbox_button_view.svg`, `xbox_button_x.svg`, `xbox_button_y.svg`,
-`xbox_dpad_horizontal_outline.svg`, `xbox_lb.svg`, `xbox_ls.svg`,
-`xbox_lt.svg`, `xbox_rb.svg`, `xbox_rs.svg` and `xbox_rt.svg`: Kenney Input
-Prompts 1.5A, unmodified, from <https://kenney.nl/assets/input-prompts>
-(`kenney_input-prompts_1.5.zip`, SHA-256
-`ac2fcf599080b0f3ba2d174c9474db6df1a0e96ff0662580e2da79a122ab78a1`).
+`xbox_dpad_horizontal_outline.svg`, `xbox_dpad_vertical_outline.svg`,
+`xbox_lb.svg`, `xbox_ls.svg`, `xbox_lt.svg`, `xbox_rb.svg`, `xbox_rs.svg` and
+`xbox_rt.svg`: Kenney Input Prompts 1.5A, unmodified, from
+<https://kenney.nl/assets/input-prompts> (`kenney_input-prompts_1.5.zip`,
+SHA-256 `ac2fcf599080b0f3ba2d174c9474db6df1a0e96ff0662580e2da79a122ab78a1`).
 CC0-1.0: `License.txt` is the package's own, which the image installs.

@@ -9,7 +9,7 @@
 use crate::svg::attribute;
 
 /// The glyphs under their names in Kenney Input Prompts.
-const GLYPHS: [(&str, &str); 35] = [
+const GLYPHS: [(&str, &str); 36] = [
     (
         "playstation5_button_create",
         include_str!("../assets/kenney-input-prompts/playstation5_button_create.svg"),
@@ -125,6 +125,10 @@ const GLYPHS: [(&str, &str); 35] = [
     (
         "xbox_dpad_horizontal_outline",
         include_str!("../assets/kenney-input-prompts/xbox_dpad_horizontal_outline.svg"),
+    ),
+    (
+        "xbox_dpad_vertical_outline",
+        include_str!("../assets/kenney-input-prompts/xbox_dpad_vertical_outline.svg"),
     ),
     (
         "xbox_lb",

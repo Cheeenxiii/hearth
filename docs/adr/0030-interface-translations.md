@@ -32,6 +32,7 @@ The interface is written in English and must exist in other languages: French un
 
 ## After the beta
 Each is added with the first languages that need it; nothing above rules it out.
+- **The order of the day, month and year** in the date editor, the same in the languages of the beta.
 - **Digits of other scripts** in the minutes of a duration, which are padded to two digits in the shell.
 - **A translation service** such as Weblate, which writes the `.ts` files. A pull request then needs only the English text and its comments, and the check asks for complete files at a release.
 - **A pseudo-translation**, longer and accented, in the captures: it finds a layout too narrow for languages longer than French, and a string that was never marked.

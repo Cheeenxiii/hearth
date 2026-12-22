@@ -1311,6 +1311,7 @@ dependencies = [
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-pipewire",
+ "hearth-test-timedated",
  "hearth-test-udisks",
  "libc",
  "pipewire",
@@ -1388,6 +1389,13 @@ dependencies = [
 [[package]]
 name = "hearth-test-save"
 version = "0.0.0"
+
+[[package]]
+name = "hearth-test-timedated"
+version = "0.0.0"
+dependencies = [
+ "zbus 5.19.0",
+]
 
 [[package]]
 name = "hearth-test-udisks"
@@ -3447,6 +3455,7 @@ dependencies = [
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-save",
+ "hearth-test-timedated",
  "hearth-test-udisks",
  "png",
  "roxmltree",
