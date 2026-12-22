@@ -840,6 +840,10 @@ impl ShellController {
         self.view.profiles.avatar_focus
     }
 
+    pub(crate) fn avatar_marked(&self) -> QString {
+        QString::from(self.view.profiles.avatar_marked.as_str())
+    }
+
     pub(crate) fn who_plays_focus(&self) -> i32 {
         self.view.profiles.who_plays_focus
     }
@@ -1304,6 +1308,8 @@ struct ProfilesView {
     rows: Vec<ffi::ProfileRow>,
     row_focus: i32,
     avatar_focus: i32,
+    /// The picture with the mark; empty for none.
+    avatar_marked: String,
     who_plays_focus: i32,
     who_plays_marked: i32,
 }
@@ -1370,6 +1376,13 @@ impl ProfilesView {
                 })
                 .collect(),
             avatar_focus: index(profiles.picture()),
+            avatar_marked: match profiles.place() {
+                ProfilesPlace::Picture => profiles
+                    .focused()
+                    .map(|profile| profile.avatar.clone())
+                    .unwrap_or_default(),
+                _ => String::new(),
+            },
             who_plays_focus: optional_index(shell.who_plays().map(|(_, profile)| profile)),
             who_plays_marked: index(profiles.next_index()),
         }
@@ -1382,6 +1395,12 @@ impl ProfilesView {
             self.chosen.clone_from(&before.chosen);
             self.rows.clone_from(&before.rows);
             self.row_focus = before.row_focus;
+        }
+        if !matches!(
+            self.place,
+            ffi::ProfilesPlace::AtProfilePicture | ffi::ProfilesPlace::AtNewProfile
+        ) {
+            self.avatar_marked.clone_from(&before.avatar_marked);
         }
         if !self.open {
             self.spinner = before.spinner;
@@ -1853,7 +1872,7 @@ mod tests {
 
     use super::*;
     use crate::library::tests::library;
-    use crate::profiles::tests::players;
+    use crate::profiles::tests::{players, profile};
     use crate::settings::{Settings, UiScale};
     use crate::state::Action;
 
@@ -2062,6 +2081,18 @@ mod tests {
         assert!(page.home_dialog == ffi::Dialog::RemoveProfileDialog);
         assert_eq!(page.profiles.chosen.name, "Player 2");
         assert_eq!((page.profiles.rows.len(), page.profiles.row_focus), (2, 1));
+
+        press(&mut shell, Action::Back);
+        press(&mut shell, Action::Up);
+        press(&mut shell, Action::Accept);
+        let pictures = as_shown(&shell, &page);
+        assert!(pictures.profiles.place == ffi::ProfilesPlace::AtProfilePicture);
+        let marked = pictures.profiles.avatar_marked.clone();
+        assert_eq!(marked, profile(1).avatar);
+        press(&mut shell, Action::Back);
+        assert_eq!(as_shown(&shell, &pictures).profiles.avatar_marked, marked);
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Accept);
 
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Accept);

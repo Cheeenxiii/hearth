@@ -416,6 +416,7 @@ pub mod ffi {
         #[qproperty(QList_i32, profile_rows, READ = profile_rows, NOTIFY = profiles_changed)]
         #[qproperty(i32, profile_row_focus, READ = profile_row_focus, NOTIFY = profiles_changed)]
         #[qproperty(i32, avatar_focus, READ = avatar_focus, NOTIFY = profiles_changed)]
+        #[qproperty(QString, avatar_marked, READ = avatar_marked, NOTIFY = profiles_changed)]
         #[qproperty(i32, who_plays_focus, READ = who_plays_focus, NOTIFY = profiles_changed)]
         #[qproperty(i32, who_plays_marked, READ = who_plays_marked, NOTIFY = profiles_changed)]
         #[qproperty(InterfaceSize, interface_size, READ = interface_size, NOTIFY = interface_size_changed)]
@@ -556,6 +557,9 @@ pub mod ffi {
         fn profile_row_focus(self: &ShellController) -> i32;
         /// The focused picture: a place in the names of `Avatars`.
         fn avatar_focus(self: &ShellController) -> i32;
+        /// The picture that has the mark: a name of the `Avatars` set, empty for
+        /// none.
+        fn avatar_marked(self: &ShellController) -> QString;
         /// The profile focused in "Who's playing?", kept under the switch dialog
         /// and the HOME menu; -1 while it is closed.
         fn who_plays_focus(self: &ShellController) -> i32;

@@ -91,7 +91,6 @@ Item {
         shell: root.shell
         metrics: root.metrics
         showsFocus: root.showsFocus
-        current: root.shell.profilesPlace === Shell.AtProfilePicture ? root.shell.chosenProfile.avatar : ""
         opacity: root.inPictures ? 1 : 0
         visible: opacity > 0
 

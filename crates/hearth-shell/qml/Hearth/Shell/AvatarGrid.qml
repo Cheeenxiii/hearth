@@ -13,8 +13,6 @@ Item {
     required property Metrics metrics
     // Whether the focused picture is drawn focused.
     required property bool showsFocus
-    // The picture that has the mark; empty for none.
-    required property string current
 
     readonly property int columns: metrics.avatarColumns(width)
     readonly property real tile: metrics.avatarTileWidth(width)
@@ -73,7 +71,7 @@ Item {
                     width: root.tile
                     metrics: root.metrics
                     avatar: modelData
-                    marked: modelData === root.current
+                    marked: modelData === root.shell.avatarMarked
                     focused: root.showsFocus && index === root.shell.avatarFocus
                 }
             }
