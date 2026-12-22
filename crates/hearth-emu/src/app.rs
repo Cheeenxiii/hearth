@@ -422,7 +422,11 @@ impl App {
             Command::FillScreen(fill_screen) => {
                 self.change_picture(|settings| settings.fill_screen = fill_screen);
             }
-            Command::Vibration(vibration) => self.host.gamepads.set_vibration(vibration),
+            Command::Vibration(vibration) => {
+                if vibration != self.host.gamepads.vibration() {
+                    self.host.gamepads.set_vibration(vibration);
+                }
+            }
         }
         // A command that made the engine start exiting (a failed present) is
         // not answered either.
@@ -510,11 +514,15 @@ impl App {
 
     /// Applies a change of the picture settings, and has a frame drawn with
     /// it committed before the request is answered, running or paused.
+    /// Settings already in force need no new frame.
     fn change_picture(&mut self, change: impl FnOnce(&mut PictureSettings)) {
-        let mut settings = self.host.window.settings();
+        let current = self.host.window.settings();
+        let mut settings = current;
         change(&mut settings);
-        self.host.window.set_settings(settings);
-        self.present_again();
+        if settings != current {
+            self.host.window.set_settings(settings);
+            self.present_again();
+        }
     }
 
     /// Draws the latest frame again, without emulating, and commits it.
