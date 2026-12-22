@@ -18,8 +18,8 @@ pub const SAVE_ERROR_EVERY_MS: u64 = 5 * 60 * 1000;
 /// Notices shown at once.
 pub const MAX_NOTICES: usize = 3;
 
-/// The classes of notices (`docs/design/feedback.md`, "Classes, durations
-/// and sound").
+/// The classes of notices, the most serious first
+/// (`docs/design/feedback.md`, "Classes, durations and sound").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
     Failure,
@@ -102,6 +102,21 @@ pub enum NoticeKind {
     NothingSelected,
     /// The console cannot sleep or power off while an import copies.
     WaitForImport,
+    /// In percent, as for the next two.
+    BatteryLow(u8),
+    BatteryAlmostEmpty(u8),
+    Charging(u8),
+    Charged,
+}
+
+/// How a notice reads: the colour of its icon
+/// (`docs/design/feedback.md`, "Anatomy").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Info,
+    Success,
+    Warning,
+    Danger,
 }
 
 impl NoticeKind {
@@ -123,8 +138,12 @@ impl NoticeKind {
             | Self::ImportFinished { .. }
             | Self::NotEnoughSpace
             | Self::NothingSelected
-            | Self::WaitForImport => Class::Info,
-            Self::DriveUnreadable => Class::Warning,
+            | Self::WaitForImport
+            | Self::Charging(_)
+            | Self::Charged => Class::Info,
+            Self::DriveUnreadable | Self::BatteryLow(_) | Self::BatteryAlmostEmpty(_) => {
+                Class::Warning
+            }
             Self::Crashed
             | Self::DisplayLost
             | Self::SaveFailed
@@ -147,6 +166,15 @@ impl NoticeKind {
         }
     }
 
+    pub fn tone(&self) -> Tone {
+        match self.class() {
+            Class::Failure => Tone::Danger,
+            Class::Warning => Tone::Warning,
+            Class::Info if matches!(self, Self::Charging(_) | Self::Charged) => Tone::Success,
+            Class::Info => Tone::Info,
+        }
+    }
+
     /// How long it shows: an info notice of two parts takes as long to read
     /// as a failure.
     fn duration_ms(&self) -> u64 {
@@ -155,7 +183,9 @@ impl NoticeKind {
             | Self::DriveRemoved
             | Self::NotEnoughSpace
             | Self::NothingSelected
-            | Self::WaitForImport => INFO_MS,
+            | Self::WaitForImport
+            | Self::Charging(_)
+            | Self::Charged => INFO_MS,
             _ => FAILURE_MS,
         }
     }
@@ -194,6 +224,7 @@ pub enum Subject {
     Import,
     /// A USB drive.
     Drive(DriveId),
+    Battery,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -491,6 +522,44 @@ mod tests {
         assert_eq!(
             subjects(&notices),
             [Subject::Game(2), Subject::Game(1), Subject::Game(0)]
+        );
+    }
+
+    #[test]
+    fn a_warning_stacks_by_age_and_only_info_makes_room() {
+        let mut notices = Notices::default();
+        push(&mut notices, moved(), Subject::Displays, 0);
+        push(
+            &mut notices,
+            NoticeKind::BatteryLow(15),
+            Subject::Battery,
+            0,
+        );
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(0), 0);
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(0), Subject::Battery, Subject::Displays]
+        );
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(1), 0);
+        let full = [Subject::Game(1), Subject::Game(0), Subject::Battery];
+        assert_eq!(subjects(&notices), full);
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(2), 0);
+        assert_eq!(subjects(&notices), full, "it waits");
+
+        let mut notices = Notices::default();
+        push(
+            &mut notices,
+            NoticeKind::BatteryLow(15),
+            Subject::Battery,
+            0,
+        );
+        push(&mut notices, moved(), Subject::Displays, 0);
+        push(&mut notices, moved(), Subject::Game(0), 0);
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(1), 0);
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(1), Subject::Game(0), Subject::Battery],
+            "the oldest info goes, not the older warning"
         );
     }
 

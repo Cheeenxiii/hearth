@@ -106,7 +106,7 @@ Telling the kinds apart from PipeWire node properties (`device.form-factor`, por
 
 Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/usr/lib/hearth/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` and never compares percentages itself. Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
 
-Status area: battery icon filled in five steps, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging.
+Status area: battery icon filled in five steps, the nearest quarter of the charge, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging.
 
 | Event (UPower) | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
@@ -114,9 +114,9 @@ Status area: battery icon filled in five steps, then the percentage; the icon in
 | `WarningLevel` critical (5 %), discharging | T6 Dialog, see below | | until answered | yes | pauses the game |
 | Each further percent after the dialog was closed | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
 | `State` charging or pending-charge, from discharging | Notice, success, `battery-charging` icon | "Charging: <p> %" | 3 s | yes | dropped |
-| `State` fully-charged | Notice, success | "Battery charged" | 3 s | yes | dropped |
+| `State` fully-charged, once per connection of the charger | Notice, success | "Battery charged" | 3 s | yes | dropped |
 
-Low and critical each show once per discharge; charging resets them. All on the primary output.
+Low and critical each show once per discharge; charging resets them. A shell that starts on a low battery only colours the icon, since it cannot tell a power on from its own restart; from the critical level, it warns. An unknown `State` keeps the one before it. Connecting the charger during a game withdraws a battery warning that still shows. All on the primary output.
 
 ### Critical battery
 
@@ -129,9 +129,9 @@ Low and critical each show once per discharge; charging resets them. All on the 
    | Sleep unavailable (first boot, the installer, devices that cannot sleep) | As above with "power off" for "sleep"; in a game it adds "Progress since the game's last save will be lost." | "Power off", then "Keep playing" or "Close" (focused): the safe choice |
    | A write in progress ([System events](navigation.md#system-events)) | "Connect the charger now." | "OK" (focused) |
 
-   The count starts at 60 and updates each second. "Keep playing" closes the layers and resumes the game (Playing); "Close" and "OK" close the dialog. B closes the dialog only, one level, like [Controller lost](#controller-lost-during-a-game): the game resumes, under the quick menu when it was open. HOME goes home; held, or `quick`: [Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu).
-3. At zero, or on "Sleep" or "Power off": the shell requests sleep from logind, or power off where sleep is unavailable; when sleep starts, the layers close as [Closing layers](navigation.md#navigation-stack) states. If logind refuses, the dialog stays and the notice "The console couldn't go to sleep" or "The console couldn't power off" shows ([lifecycle.md](lifecycle.md#sleep-and-wake)). On waking, if the battery is still critical and discharging, the dialog opens again with a new count. During a write there is no count.
-4. Charger connected while the dialog is open: the dialog closes and the "Charging" notice shows; the place under the dialog shows, focus as it was, and a game in the foreground resumes.
+   The count starts at 60 and updates each second. If sleep becomes available or unavailable, or a write starts or ends, while the dialog is open, it starts anew: its own body and buttons, focus on the safe choice, and a new count. "Keep playing" closes the layers and resumes the game (Playing); "Close" and "OK" close the dialog. B closes the dialog only, one level, like [Controller lost](#controller-lost-during-a-game): the game resumes, under the quick menu when it was open. HOME goes home; held, or `quick`: [Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu).
+3. At zero, or on "Sleep" or "Power off": the shell requests sleep from logind, or power off where sleep is unavailable; when sleep starts, the layers close as [Closing layers](navigation.md#navigation-stack) states. If logind refuses, the dialog stays and the notice "The console couldn't go to sleep" or "The console couldn't power off" shows ([lifecycle.md](lifecycle.md#sleep-and-wake)); the count, which stands still until logind answers, starts again. On waking, if the battery is still critical and discharging, the dialog opens again with a new count. During a write there is no count.
+4. Charger connected while the dialog is open: the dialog closes and the "Charging" notice shows; the place under the dialog shows, focus as it was, without waiting for the answer to a request that the dialog made, and a game in the foreground resumes.
 5. Once the dialog is closed without sleeping, it does not return during this discharge; the per-percent notice replaces it.
 6. At UPower's action level (2 %), UPower powers off through logind (`CriticalPowerAction=PowerOff`), during a write too. The shell holds a logind delay inhibitor (`shutdown:sleep`) for the whole session; on `PrepareForShutdown(true)` or `PrepareForSleep(true)` it pauses a running game (save written, 2 s at most), then releases the lock. The power-off sequence is in [lifecycle.md](lifecycle.md#power-off-and-restart).
 

@@ -91,6 +91,11 @@ phases = ["shell", "first-boot", "installer"]
 target = "Battery critical"
 
 [[global_event]]
+event = "request-refused"
+phases = ["shell", "first-boot", "installer"]
+effect = "the matching notice; no node that asked is on the stack"
+
+[[global_event]]
 event = "drive-removed"
 phases = ["shell"]
 effect = "nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed action instead"

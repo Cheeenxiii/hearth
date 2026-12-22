@@ -1,8 +1,9 @@
-//! A private system bus and a fake InputPlumber serving it, for the
-//! compositor's level 2 scenarios and `cargo xtask shell-screens`. Test
-//! support only: no product binary depends on it.
+//! A private system bus, and a fake InputPlumber and a fake UPower serving
+//! it, for the compositor's level 2 scenarios, the shell's tests and
+//! `cargo xtask shell-screens`. Test support only: no product binary depends
+//! on it.
 //!
-//! The fake implements the part of InputPlumber's D-Bus API the compositor
+//! The fake InputPlumber implements the part of InputPlumber's D-Bus API the compositor
 //! uses (ADR 0011, 0023), as `src/` of InputPlumber 0.86.1 behaves, except
 //! for one pinned fix:
 //!
@@ -60,6 +61,8 @@
 //! of a profile does not. The target reports changes only, so it does not report
 //! the release that follows again.
 
+mod upower;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -75,6 +78,8 @@ use zbus::blocking::connection::Builder;
 use zbus::fdo::{self, ObjectManager};
 use zbus::object_server::ObjectServer;
 use zbus::zvariant::{ObjectPath, Value};
+
+pub use crate::upower::{DisplayDevice, FakeUPower};
 
 const BUS_NAME: &str = "org.shadowblip.InputPlumber";
 const MANAGER_PATH: &str = "/org/shadowblip/InputPlumber";

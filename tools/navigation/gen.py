@@ -179,6 +179,7 @@ EVENTS = [
                 effect="a suspended game that the player closed is still open: nothing moves, it is suspended again; "
                        "notice"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical"),
+    GlobalEvent("request-refused", SETUP, effect="the matching notice; no node that asked is on the stack"),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
                        "action instead"),
