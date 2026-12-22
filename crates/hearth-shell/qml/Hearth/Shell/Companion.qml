@@ -152,6 +152,7 @@ Rectangle {
                     name: entry.name
                     hue: entry.hue
                     cover: entry.cover
+                    coverSize: 2 * width
                     showsTitle: false
                     paused: entry.game === root.shell.suspendedGame
                 }
