@@ -57,7 +57,7 @@ cargo xtask installer             # the installation medium, from the built imag
 
 CI has three stages (ADR 0005):
 
-1. **Every push:** `CI`, the fast checks. A PR stays a draft while it is written and reviewed.
+1. **Every push:** `CI`, the fast checks; for documentation, only those that read it. A PR stays a draft while it is written and reviewed.
 2. **Before the merge:** `image`, the shell captures and the scenarios of what a player does. It starts when the PR is marked ready for review, once the review is done and `CI` is green, and starts again on each push from then on: put fixes together in one push. It is skipped for documentation. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
 3. **On main:** the long scenarios (long play, power cuts, faults, rollback, factory reset). Changes merged during a run are tested together in the next. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
 

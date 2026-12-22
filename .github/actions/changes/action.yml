@@ -1,0 +1,32 @@
+name: Find what a pull request changes
+description: Tells whether a pull request changes any file but the unrelated ones. Anything but a pull request counts as such a change.
+
+inputs:
+  unrelated:
+    description: Extended regular expression that matches the paths of the unrelated files
+    required: true
+
+outputs:
+  related:
+    description: Whether any other file changes
+    value: ${{ steps.files.outputs.related }}
+
+runs:
+  using: composite
+  steps:
+    - id: files
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PULL_REQUEST: ${{ github.event.pull_request.number }}
+        UNRELATED: ${{ inputs.unrelated }}
+      run: |
+        related=true
+        if [ -n "$PULL_REQUEST" ]; then
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files?per_page=100" \
+            --jq '.[] | .filename, .previous_filename // empty')
+          if ! grep --invert-match --extended-regexp --quiet "$UNRELATED" <<< "$files"; then
+            related=false
+          fi
+        fi
+        echo "related=$related" | tee -a "$GITHUB_OUTPUT"

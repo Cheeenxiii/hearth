@@ -20,6 +20,24 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  scope:
+    name: Does it change the code?
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.changes.outputs.related }}
+    steps:
+      - uses: actions/checkout@v4
+      # The shell's tests read the navigation graph, docs/design/navigation.toml.
+      - id: changes
+        uses: ./.github/actions/changes
+        with:
+          unrelated: \.md$|^tools/navigation/
+
   reuse:
     name: REUSE compliance
     if: github.event_name != 'schedule'
@@ -45,7 +63,8 @@ jobs:
 
   lint:
     name: Format and lint
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -57,7 +76,8 @@ jobs:
 
   test:
     name: Tests, levels 1 and 2 (${{ matrix.crates }})
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -87,7 +107,8 @@ jobs:
 
   cores:
     name: Libretro cores (level 2)
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -124,7 +145,8 @@ jobs:
 
   games-systemd:
     name: Game units under a systemd user manager
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
     # PrivatePIDs= needs systemd 257 or later.
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -165,7 +187,8 @@ jobs:
 
   dependencies:
     name: Dependency policy
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -188,9 +211,15 @@ jobs:
   checks:
     name: Checks
     if: ${{ always() && github.event_name != 'schedule' }}
-    needs: [reuse, navigation, lint, test, cores, games-systemd, dependencies]
+    needs: [scope, reuse, navigation, lint, test, cores, games-systemd, dependencies]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every check passed
-        run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+      - name: Everything the change needs passed
+        env:
+          CODE: ${{ needs.scope.outputs.code }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          SKIPPED: ${{ contains(needs.*.result, 'skipped') }}
+        run: |
+          test "$FAILED" = false
+          test "$SKIPPED" = false || test "$CODE" = false

@@ -32,26 +32,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
       pull-requests: read
     outputs:
-      image: ${{ steps.files.outputs.image }}
+      image: ${{ steps.changes.outputs.related }}
     steps:
-      # Main always runs: its run also stands for the merges that waited for it.
-      - id: files
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_REQUEST: ${{ github.event.pull_request.number }}
-        shell: bash
-        run: |
-          image=true
-          if [ -n "$PULL_REQUEST" ]; then
-            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files?per_page=100" \
-              --jq '.[] | .filename, .previous_filename // empty')
-            if ! grep --invert-match --extended-regexp --quiet '^(docs|tools)/|\.md$|^\.github/workflows/ci\.yml$' <<< "$files"; then
-              image=false
-            fi
-          fi
-          echo "image=$image" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - id: changes
+        uses: ./.github/actions/changes
+        with:
+          unrelated: ^(docs|tools)/|\.md$|^\.github/workflows/ci\.yml$
 
   shell-screens:
     name: Shell captures (${{ matrix.outputs }})
@@ -308,8 +298,11 @@ jobs:
         if: ${{ !github.event.pull_request.draft }}
         env:
           IMAGE: ${{ needs.scope.outputs.image }}
-          NOT_PASSED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
-        run: test "$IMAGE" = false || { test "$IMAGE" = true && test "$NOT_PASSED" = false; }
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          SKIPPED: ${{ contains(needs.*.result, 'skipped') }}
+        run: |
+          test "$FAILED" = false
+          test "$SKIPPED" = false || test "$IMAGE" = false
 
   # What a PR does not wait for runs after the merge, and by hand on a branch.
   faults:
