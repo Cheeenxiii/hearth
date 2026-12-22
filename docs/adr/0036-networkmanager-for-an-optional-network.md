@@ -1,4 +1,4 @@
-# 0033: NetworkManager for a network that stays optional
+# 0036: NetworkManager for a network that stays optional
 
 Status: accepted (2026-12-22), makes the choice that [0020](0020-offline-first-and-player-engines.md) left to the first online feature.
 

@@ -121,7 +121,7 @@ HOME (a short press) opens the HOME menu on every screen but those listed in [Ex
 
 From the HOME menu (Close game) or the game options panel on the suspended tile:
 
-1. Confirm dialog: art, "Close <title>?", "Progress since the game's last save will be lost.", buttons Cancel (focused) and Close.
+1. Confirm dialog: art, "Close <title>?", "Progress since the game's last save will be lost." (another text while a save has failed, [feedback.md](feedback.md#storage)), buttons Cancel (focused) and Close.
 2. Close: from the HOME menu, the shell first sends `show_home` if the game is in the foreground, and unmaps the menu on the `foreground` event; then it stops the game. Home's recent row shows with its first tile focused ([navigation.md](navigation.md#focus-on-entry)). When the game was not in the foreground, the screen under the menu stays. From the game options panel, the screen under the panel stays. On "Close failed: the game is still open" ([notices](#notices)) the dialog closes as for a success, and the game stays suspended and first.
 
 ### Switch games
@@ -148,13 +148,16 @@ One global setting group, Settings > Display > "Game picture" ([content.md](cont
 
 ## Notices
 
-Notices are drawn on the notice layer, top right of the primary output, and never take focus. Anatomy, stacking, durations and sounds are specified in [feedback.md](feedback.md#notice-rules). Notices for game exits and the shell's other game events:
+Notices are drawn on the notice layer, top right of the primary output, and never take focus. Anatomy, stacking, durations and sounds are specified in [feedback.md](feedback.md#notice-rules). Notices for game exits, also those found when the shell restarts, and the shell's other game events:
 
-A failure notice is shown only for an exit the shell did not request: a game the player closed or cancelled, even one systemd had to kill after `TimeoutStopSec`, ends silently.
+A failure notice is shown only for an exit the shell did not request: a game the player closed or cancelled, even one systemd had to kill after `TimeoutStopSec`, ends silently, unless its save could not be written. A shell that restarts does not know what the player had asked of the one before, and tells every end it finds.
 
 | Event | Text | Duration |
 |---|---|---|
 | Game crashed, or the supervisor lost it | "<title> stopped unexpectedly, and your last save is safe" (a save is durable within 5 s of the game writing it, [ADR 0013](../adr/0013-game-saves.md)) | 6 s |
+| The same, while its saves were failing | "<title> stopped unexpectedly, and its latest progress couldn't be saved" | 6 s |
+| Crashed while no shell ran, so whether it saved is not known | "<title> stopped unexpectedly" | 6 s |
+| Closed by the player, its save not written | "<title> closed without saving its latest progress" | 6 s |
 | Display connection lost (status 6) | "<title> was closed when the display restarted, and its save was kept" | 6 s |
 | Save failed at the end of the game (status 7) | "<title> was closed because its progress couldn't be saved, perhaps because storage is full" | 6 s |
 | Content unreadable | "<title> can't be read and may be damaged" | 6 s |

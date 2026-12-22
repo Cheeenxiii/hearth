@@ -76,7 +76,7 @@ The game host draws the picture, its rendering, the fill of the bars and "Fill t
 
 ### Save failure report
 
-The game host reports that a save could not be written, and why (no space or another cause), and retries at its next write ([feedback.md](feedback.md#storage)). State: `SaveError` in `org.hearth.Game1` (`""`, `"no-space"` or `"failed"`, announced with PropertiesChanged; [org.hearth.Game1.xml](../../protocols/dbus/org.hearth.Game1.xml)); status 7 of [engine-manifest.md](../../protocols/engine-manifest.md#exit-statuses) covers a game that ended with its save unwritten.
+The game host reports that a save could not be written, and why (no space or another cause), and retries at its next write and every 5 s while the game runs ([feedback.md](feedback.md#storage)). State: `SaveError` in `org.hearth.Game1` (`""`, `"no-space"` or `"failed"`, announced with PropertiesChanged; [org.hearth.Game1.xml](../../protocols/dbus/org.hearth.Game1.xml)); status 7 of [engine-manifest.md](../../protocols/engine-manifest.md#exit-statuses) covers a game that ended with its save unwritten.
 
 ### Rumble
 
@@ -136,7 +136,7 @@ BlueZ runs on the system bus; the shell registers one agent and drives discovery
 
 ### Network
 
-NetworkManager with wpa_supplicant, on the system bus, driven by the shell over D-Bus and authorized by polkit ([content.md](content.md#network)). State: decided by [ADR 0033](../adr/0033-networkmanager-for-an-optional-network.md); `hearth-wireless` is the client, checked against the real NetworkManager and wpa_supplicant over the kernel's simulated radios; the image's services and the shell's pages are to come.
+NetworkManager with wpa_supplicant, on the system bus, driven by the shell over D-Bus and authorized by polkit ([content.md](content.md#network)). State: decided by [ADR 0036](../adr/0036-networkmanager-for-an-optional-network.md); `hearth-wireless` is the client, checked against the real NetworkManager and wpa_supplicant over the kernel's simulated radios; the image's services and the shell's pages are to come.
 
 - **Off until the player sets it up.** The image's defaults leave Wi-Fi disabled, although NetworkManager's own default is enabled, and create no wired connection by themselves (`no-auto-default=*`). The Wi-Fi toggle is `WirelessEnabled`, which NetworkManager keeps; the wired toggle is the presence of the one wired profile, which Hearth creates and removes. The shell stores neither.
 - **Never waited for.** No boot target wants NetworkManager or systemd-resolved. The shell asks the bus to start the first (`StartServiceByName`), again every minute while that fails, and nothing on screen waits for it; NetworkManager starts the second. The image has to add the activation file of NetworkManager, which the package lacks, and the alias `dbus-org.freedesktop.resolve1.service`; it comes with the network services. Wanted at boot, both would come before `network.target`, for which logins wait, and one that hangs would hold the first screen.

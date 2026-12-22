@@ -25,7 +25,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0019](0019-usr-image-and-state-partition.md) | The image carries /usr; state lives on a root partition created at first boot | accepted, amended by 0027 |
 | [0020](0020-offline-first-and-player-engines.md) | Offline first, online as a bonus; player engines in developer mode | accepted |
 | [0021](0021-game-visuals.md) | Game visuals: the package's cover, then an image beside the game, then the key-colour tile | accepted |
-| [0022](0022-libretro-cores.md) | One libretro core per system, built by Hearth from pinned sources | accepted |
+| [0022](0022-libretro-cores.md) | One libretro core per system, built by Hearth from pinned sources | accepted, amended |
 | [0023](0023-controllers-in-the-shell-protocol.md) | Controllers, player order and raw input in the shell protocol | accepted |
 | [0024](0024-original-screen.md) | "Original screen": the game host renders the screen each system was made for | accepted |
 | [0025](0025-navigation-graph-tooling.md) | Navigation graph tooling: Python for the generator and the static checker | accepted |
@@ -34,4 +34,5 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted |
 | [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted |
 | [0032](0032-windows-games-through-proton.md) | Windows games run in Proton, drawn straight on the compositor | accepted |
-| [0033](0033-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted |
+| [0033](0033-main-is-the-unstable-line.md) | Main is the unstable line, and only tested snapshots of it are published | accepted |
+| [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted |
