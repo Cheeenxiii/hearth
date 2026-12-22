@@ -768,7 +768,7 @@ fn send_feedback(
     states: &RenderElementStates,
     feedback: &SurfaceFeedback,
 ) {
-    for window in hearth.visible_windows(layers) {
+    for window in hearth.visible_toplevels(layers).map(|t| &t.window) {
         window.with_surfaces(|surface, data| {
             update_surface_primary_scanout_output(
                 surface,

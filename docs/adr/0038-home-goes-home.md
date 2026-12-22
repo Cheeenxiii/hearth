@@ -1,4 +1,4 @@
-# 0037: HOME goes home, holding it opens the quick menu
+# 0038: HOME goes home, holding it opens the quick menu
 
 Status: accepted (2026-12-22). Extends [0012](0012-shell-protocol-input-and-outputs.md); amends [0011](0011-input-focus-in-the-compositor.md): in pass mode the intercept mode is written again only once HOME and the quick button are released.
 

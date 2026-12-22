@@ -66,7 +66,7 @@ During play the shell receives no input, so it cannot tell that the player is id
 
 ### HOME and quick button during a game
 
-Delivery of HOME with the real times of its press and of its release, which tell a press from a hold ([interaction.md](interaction.md#holding-home)), of the device's quick button, which opens the quick menu, and of the keyboard's Super key, to the shell while a game has focus. State: `quick` reaches the shell in every state like `guide`, and Super is sent as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)); the compositor writes no intercept mode while HOME is held in pass mode, since the write would make up its release ([ADR 0037](../adr/0037-home-goes-home.md)); how InputPlumber delivers the quick button in pass mode is unverified until the image runs the Steam Deck controller twin.
+Delivery of HOME with the real times of its press and of its release, which tell a press from a hold ([interaction.md](interaction.md#holding-home)), of the device's quick button, which opens the quick menu, and of the keyboard's Super key, to the shell while a game has focus. State: `quick` reaches the shell in every state like `guide`, and Super is sent as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)); the compositor writes no intercept mode while HOME is held in pass mode, since the write would make up its release ([ADR 0038](../adr/0038-home-goes-home.md)); how InputPlumber delivers the quick button in pass mode is unverified until the image runs the Steam Deck controller twin.
 
 ## Game host (hearth-emu, org.hearth.Game1)
 

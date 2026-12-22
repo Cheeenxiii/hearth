@@ -27,6 +27,9 @@ mod layout;
 )]
 mod libretro;
 mod machine;
+#[path = "../../src/multitap.rs"]
+#[allow(dead_code, reason = "the tests name a game by its digest")]
+mod multitap;
 mod saves;
 // The paths below are relative to this file rather than to a directory `input`.
 #[path = "."]
@@ -145,6 +148,13 @@ fn core_library(name: &str) -> anyhow::Result<PathBuf> {
     Ok(library)
 }
 
+/// The directory `cores/<name>` of the repository.
+fn core_directory(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../cores")
+        .join(name)
+}
+
 /// The values the core's engine manifest, `cores/<name>/engine.toml`, gives for
 /// `flag`: the ones the shell passes to the game host.
 fn manifest_values(name: &str, flag: &str) -> anyhow::Result<Vec<String>> {
@@ -157,10 +167,7 @@ fn manifest_values(name: &str, flag: &str) -> anyhow::Result<Vec<String>> {
 
 /// The engine manifest of the core `name`.
 fn manifest(name: &str) -> anyhow::Result<Engine> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../cores")
-        .join(name)
-        .join("engine.toml");
+    let path = core_directory(name).join("engine.toml");
     let manifest = std::fs::read_to_string(&path)
         .with_context(|| format!("failed to read {}", path.display()))?;
     Engine::parse(name, &manifest).with_context(|| path.display().to_string())

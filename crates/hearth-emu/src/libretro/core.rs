@@ -43,6 +43,7 @@ struct Api {
     run: unsafe extern "C" fn(),
     load_game: unsafe extern "C" fn(*const ffi::GameInfo) -> bool,
     unload_game: unsafe extern "C" fn(),
+    set_controller_port_device: unsafe extern "C" fn(c_uint, c_uint),
     get_memory_data: unsafe extern "C" fn(c_uint) -> *mut c_void,
     get_memory_size: unsafe extern "C" fn(c_uint) -> usize,
 }
@@ -201,6 +202,15 @@ impl Core {
         self.library.environment.pixel_format
     }
 
+    /// Connects `devices` to the console's ports, from the first.
+    pub fn connect(&mut self, devices: &[c_uint]) {
+        let set = self.library.api.set_controller_port_device;
+        for (port, &device) in (0..).zip(devices) {
+            // SAFETY: a game is loaded, as libretro requires for this call.
+            self.library.call(None, || unsafe { set(port, device) });
+        }
+    }
+
     /// Runs one emulated frame, calling back into `frontend`.
     pub fn run(&mut self, frontend: &mut dyn Frontend) {
         let run = self.library.api.run;
@@ -273,6 +283,7 @@ impl Api {
             run: symbol!("retro_run"),
             load_game: symbol!("retro_load_game"),
             unload_game: symbol!("retro_unload_game"),
+            set_controller_port_device: symbol!("retro_set_controller_port_device"),
             get_memory_data: symbol!("retro_get_memory_data"),
             get_memory_size: symbol!("retro_get_memory_size"),
         })

@@ -10,6 +10,7 @@ mod audio;
 mod control;
 mod input;
 mod libretro;
+mod multitap;
 mod pacing;
 mod save;
 mod video;
@@ -33,6 +34,7 @@ use crate::audio::Audio;
 use crate::control::{Control, State, Status};
 use crate::input::{Button, Gamepads, Layout};
 use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
+use crate::multitap::Multitaps;
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Surround};
 
@@ -88,6 +90,11 @@ struct Cli {
     /// Let the left stick move the D-pad too.
     #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
     stick_moves_dpad: bool,
+
+    /// The file that names the games made for more than two controllers, and
+    /// the adapter of each.
+    #[arg(long, value_name = "PATH")]
+    multitaps: Option<PathBuf>,
 
     /// The game file.
     content: PathBuf,
@@ -174,6 +181,23 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         )
     };
     let mut core: Core = library.load(&cli.content, data).status(STATUS_CONTENT)?;
+    if let Some(path) = &cli.multitaps {
+        match Multitaps::read(path) {
+            Ok(multitaps) => {
+                let digest = multitap::digest(&cli.content)
+                    .with_context(|| format!("cannot read {}", cli.content.display()))
+                    .status(STATUS_CONTENT)?;
+                let devices = multitaps.devices(&digest);
+                if !devices.is_empty() {
+                    tracing::info!(?devices, "the game is made for a multitap");
+                    core.connect(devices);
+                }
+            }
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "no multitap for this game");
+            }
+        }
+    }
     let (geometry, timing) = core.av_info();
     tracing::info!(
         width = geometry.width,

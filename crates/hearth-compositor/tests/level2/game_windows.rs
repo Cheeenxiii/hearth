@@ -8,7 +8,7 @@ use crate::client::{Fill, WindowSpec};
 use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::scenario::{
-    GAME_A, GAME_B, check_boxes, connect_game, foreground_game, show_home, start_shell,
+    GAME_A, GAME_B, HOME, check_boxes, connect_game, foreground_game, show_home, start_shell,
 };
 
 const OUTPUT: &str = "HDMI-A-1";
@@ -227,4 +227,153 @@ fn a_game_window_that_becomes_fullscreen_gets_the_size_of_the_output() -> anyhow
         .wait_toplevel(&window, "the window to choose its size again", |t| {
             !t.is_fullscreen() && t.size == (0, 0)
         })
+}
+
+#[test]
+fn a_popup_is_shown_where_its_game_puts_it_and_at_its_scale() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_outputs()?;
+    let window = game
+        .client
+        .show(WindowSpec::opaque(GAME_A).windowed(960, 540))?;
+    foreground_game(&mut shell, "game-a")?;
+
+    let popup = game
+        .client
+        .show_popup(&window, (100, 50, 200, 100), GAME_B)?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(400, 200) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 200..600, 100..300)],
+    )?;
+    ensure!(!game.client.popup(&popup).dismissed);
+    game.client
+        .wait_for("the popup to enter the output", |state| {
+            state.surface_outputs(&popup.surface) == [OUTPUT]
+        })?;
+
+    game.client.move_popup(&popup, (500, 300, 200, 100))?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(1200, 700) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 1000..1400, 600..800)],
+    )?;
+
+    let surface = popup.surface.clone();
+    game.client.close_popup(popup)?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(1200, 700) == opaque(GAME_A))?;
+    check_boxes(&frame, &[(GAME_A, 0..1920, 0..1080)])?;
+    game.client
+        .wait_for("the popup to leave the output", |state| {
+            state.surface_outputs(&surface).is_empty()
+        })
+}
+
+#[test]
+fn a_popup_of_a_dialog_is_above_it_and_follows_its_place() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game
+        .client
+        .show(WindowSpec::opaque(GAME_A).windowed(960, 540))?;
+    let dialog = game
+        .client
+        .show_dialog(&window, WindowSpec::opaque(GAME_B).windowed(200, 100))?;
+    game.client
+        .show_popup(&dialog, (150, 50, 100, 100), GAME_A)?;
+    foreground_game(&mut shell, "game-a")?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(800, 460) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[
+            (GAME_A, 0..1920, 0..1080),
+            (GAME_B, 760..1160, 440..640),
+            (GAME_A, 1060..1260, 540..740),
+        ],
+    )
+}
+
+#[test]
+fn the_last_popup_opened_is_on_top_and_goes_with_its_parent() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    let menu = game
+        .client
+        .show_popup(&window, (100, 100, 200, 200), GAME_B)?;
+    let submenu = game
+        .client
+        .show_popup(&window, (250, 100, 200, 200), HOME)?;
+    let list = game
+        .client
+        .show_nested_popup(&submenu, (100, 100, 200, 200), GAME_B)?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(500, 350) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[
+            (GAME_A, 0..1920, 0..1080),
+            (GAME_B, 100..300, 100..300),
+            (HOME, 250..450, 100..300),
+            (GAME_B, 350..550, 200..400),
+        ],
+    )?;
+
+    game.client.close_popup(submenu)?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(500, 350) == opaque(GAME_A))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 100..300, 100..300)],
+    )?;
+    ensure!(game.client.popup(&list).dismissed);
+    ensure!(!game.client.popup(&menu).dismissed);
+
+    // Its window geometry, not its whole surface, is where the game put it.
+    game.client.set_popup_geometry(&menu, (50, 20, 100, 100))?;
+    let frame = compositor.capture_until(OUTPUT, |frame| frame.pixel(60, 90) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 50..250, 80..280)],
+    )
+}
+
+#[test]
+fn a_popup_goes_with_its_window() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let popup = game
+        .client
+        .show_popup(&window, (100, 100, 200, 200), GAME_B)?;
+    window.toplevel.destroy();
+    game.client.roundtrip()?;
+    ensure!(game.client.popup(&popup).dismissed);
+    Ok(())
+}
+
+#[test]
+fn a_popup_that_is_its_own_parent_is_dismissed() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let popup = game.client.create_popup_of_itself();
+    popup.surface.commit();
+    game.client.roundtrip()?;
+    ensure!(game.client.popup(&popup).dismissed);
+    game.client.close_popup(popup)?;
+    shell.roundtrip()
 }

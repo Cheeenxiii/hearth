@@ -81,7 +81,7 @@ type Properties = HashMap<String, OwnedValue>;
 /// written again: in pass mode, InputPlumber switches a device to mode 2 by
 /// itself on these buttons, and does not announce it. They are not written
 /// while one of the two is held: InputPlumber reports a release for every
-/// input held when pass mode is written (ADR 0037).
+/// input held when pass mode is written (ADR 0038).
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// Delay between attempts to reach a system bus that is not there.
