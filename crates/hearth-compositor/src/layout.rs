@@ -595,6 +595,26 @@ mod tests {
         assert_eq!(target(0, left, &one, &entries, &playing, true), Some(2));
         assert_eq!(target(0, right, &one, &entries, &playing, true), Some(5));
 
+        let dialog = [entry(game(0)), entry(game(0))];
+        let beside = |position| {
+            touch_target(
+                0,
+                position,
+                &one,
+                &dialog,
+                &playing,
+                true,
+                |index, place| {
+                    if index == 1 {
+                        rect(900, 0, 200, 200)
+                    } else {
+                        place
+                    }
+                },
+            )
+        };
+        assert_eq!((beside(left), beside(right)), (Some(0), Some(1)));
+
         entries.insert(0, entry(Role::Overlay));
         assert_eq!(target(0, left, &two, &entries, &playing, true), Some(0));
         assert_eq!(target(1, left, &two, &entries, &playing, true), None);
