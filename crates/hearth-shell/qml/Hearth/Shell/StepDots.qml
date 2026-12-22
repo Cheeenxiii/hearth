@@ -10,7 +10,7 @@ Row {
     required property Metrics metrics
     // From 1.
     required property int step
-    property int steps: 3
+    required property int steps
 
     spacing: metrics.stepDot
 

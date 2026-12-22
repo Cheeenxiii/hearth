@@ -51,6 +51,7 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
   - `home shown` when the compositor reports home as the foreground after another foreground or none, at startup included;
   - `game launched`, field `game`, when a started game is brought to the front for the first time, once its first toplevel maps;
   - `game resumed`, field `game`, when the suspended game resumes in front, back from home (once the compositor reports it in front) or from the HOME menu;
+  - `first boot step`, field `completed`, when a step of the first boot is done, once it is recorded;
   - `USB drive read`, field `games`, when the scan of a drive ends, with the number of its games that are not on the console;
   - `import finished`, from the library, fields `end`, `imported`, `already` and `failed`, when an import ends, whatever ended it.
 
@@ -60,7 +61,7 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
 - **USB drives** (M3): one client of udisks2 mounts every file system of a removable drive read-only, whatever shows, and reports the drives with their mount points; what reads a drive, an import or an update, reads it from there. The shell scans each drive once it is mounted and copies games on a thread with an idle I/O priority. An import goes on while its screen is closed, and blocks sleep and power off from the interface until it ends.
 - **Sleep and power** (M1): the shell asks logind and acts only on its signals, whoever asked. A delay inhibitor of sleep and shutdown gives it the time to write an open game's save, and at a shutdown to stop the game; it is released after the game commands issued before it. The requests to logind do not wait behind those commands, and a menu stops waiting for an answer after a while.
 - **Idle** (M1): the shell runs the timers of "Screen off after" and "Sleep after" from the last input it receives, while no game is in front or launching; the console does not fall asleep during an import, and "Sleep after" counts from its end when that is later. The `block` inhibitor for `sleep` during an import is not held yet, so the system can still sleep on its own request, such as a closed lid. It keeps one light for the console (lit, dimmed or off) and sends it to every enabled display with `set_output_level`; the backlight is not involved. The displays also turn off as a sleep starts, but the system does not wait yet for their fade to end.
-- **Settings** (M1): `/var/lib/hearth/settings.toml`, replaced in one step (written beside, synced, renamed). It holds the values of the Settings screen, the arrangement of the on-screen keyboard and the mode of each external display; a missing file gives the defaults, and so does each value that cannot be read.
+- **Settings** (M1): `/var/lib/hearth/settings.toml`, replaced in one step (written beside, synced, renamed). It holds the values of the Settings screen, the time format, the arrangement of the on-screen keyboard and the mode of each external display; a missing file gives the defaults, and so does each value that cannot be read. `first-boot.toml`, beside it, records the last step of the [first boot](docs/design/lifecycle.md#first-boot) that is done, so that an interrupted one resumes at the next.
 
 ## Games (M1; PC games M4; dual screen M6)
 

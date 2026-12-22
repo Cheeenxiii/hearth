@@ -82,6 +82,152 @@
     </message>
 </context>
 <context>
+    <name>FirstBootView</name>
+    <message>
+        <source>How to prepare the drive</source>
+        <translation>Comment préparer la clé</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Go to home</source>
+        <translation>Aller à l’accueil</translation>
+    </message>
+    <message numerus="yes">
+        <source>Import %Ln games</source>
+        <translation>
+            <numerusform>Importer %Ln&#xa0;jeu</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <extracomment>Keeps the date or the time as edited.</extracomment>
+        <translation>Garder</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <extracomment>Starts changing the date or the time.</extracomment>
+        <translation>Modifier</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <extracomment>Goes on to the next step.</extracomment>
+        <translation>Suivant</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <extracomment>Checks that a controller responds.</extracomment>
+        <translation>Vérifier</translation>
+    </message>
+    <message>
+        <source>Built in</source>
+        <extracomment>How a controller is connected: it is part of the console.</extracomment>
+        <translation>Intégrée</translation>
+    </message>
+    <message>
+        <source>USB</source>
+        <translation>USB</translation>
+    </message>
+    <message>
+        <source>Bluetooth</source>
+        <translation>Bluetooth</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Choose the language of the console.</source>
+        <translation>Choisissez la langue de la console.</translation>
+    </message>
+    <message>
+        <source>Your controller</source>
+        <translation>Votre manette</translation>
+    </message>
+    <message>
+        <source>Press this button to check that it responds.</source>
+        <extracomment>A picture of the button shows under the text.</extracomment>
+        <translation>Appuyez sur ce bouton pour vérifier qu’elle répond.</translation>
+    </message>
+    <message>
+        <source>Controller %L1</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1</translation>
+    </message>
+    <message>
+        <source>Responds</source>
+        <extracomment>The controller works: its button was pressed.</extracomment>
+        <translation>Répond</translation>
+    </message>
+    <message>
+        <source>Date and time</source>
+        <translation>Date et heure</translation>
+    </message>
+    <message>
+        <source>Set the clock of the console.</source>
+        <translation>Réglez l’horloge de la console.</translation>
+    </message>
+    <message>
+        <source>Time zone</source>
+        <translation>Fuseau horaire</translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>Heure</translation>
+    </message>
+    <message>
+        <source>Time format</source>
+        <translation>Format de l’heure</translation>
+    </message>
+    <message>
+        <source>12-hour</source>
+        <translation>12 heures</translation>
+    </message>
+    <message>
+        <source>24-hour</source>
+        <translation>24 heures</translation>
+    </message>
+    <message>
+        <source>Interface size</source>
+        <translation>Taille de l’interface</translation>
+    </message>
+    <message>
+        <source>You can change it later in Settings&#xa0;›&#xa0;Display.</source>
+        <translation>Vous pourrez la changer plus tard dans Paramètres&#xa0;›&#xa0;Affichage.</translation>
+    </message>
+    <message>
+        <source>Your games</source>
+        <translation>Vos jeux</translation>
+    </message>
+    <message>
+        <source>Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.</source>
+        <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console. Hearth vous proposera de les importer.</translation>
+    </message>
+</context>
+<context>
     <name>GameDetails</name>
     <message>
         <source>Original platform</source>
@@ -1181,6 +1327,63 @@
     <message>
         <source>Not enough space on the console</source>
         <translation>Pas assez d’espace sur la console</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <extracomment>A time zone: %1 is a city and %2 its offset, &quot;Paris (UTC+01:00)&quot;.</extracomment>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Africa</source>
+        <translation>Afrique</translation>
+    </message>
+    <message>
+        <source>America</source>
+        <translation>Amérique</translation>
+    </message>
+    <message>
+        <source>Antarctica</source>
+        <translation>Antarctique</translation>
+    </message>
+    <message>
+        <source>Asia</source>
+        <translation>Asie</translation>
+    </message>
+    <message>
+        <source>Atlantic</source>
+        <extracomment>The islands of the Atlantic Ocean.</extracomment>
+        <translation>Atlantique</translation>
+    </message>
+    <message>
+        <source>Australia</source>
+        <translation>Australie</translation>
+    </message>
+    <message>
+        <source>Europe</source>
+        <translation>Europe</translation>
+    </message>
+    <message>
+        <source>Indian Ocean</source>
+        <extracomment>The islands of the Indian Ocean.</extracomment>
+        <translation>Océan Indien</translation>
+    </message>
+    <message>
+        <source>Pacific</source>
+        <extracomment>The islands of the Pacific Ocean.</extracomment>
+        <translation>Pacifique</translation>
+    </message>
+    <message>
+        <source>UTC</source>
+        <extracomment>Coordinated Universal Time, the time zone of no place.</extracomment>
+        <translation>UTC</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t set its clock</source>
+        <translation>La console n’a pas pu régler son horloge</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t change its language</source>
+        <translation>La console n’a pas pu changer de langue</translation>
     </message>
 </context>
 <context>

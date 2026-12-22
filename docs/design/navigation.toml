@@ -281,10 +281,16 @@ target = "Boot"
 hint = ""
 [[node.action]]
 button = "event:shutdown-cancelled"
+when = "not first-boot"
 target = "Home Recent"
 effect = "logind gave up; a game not stopped yet is suspended"
 hint = ""
 clears_stack = true
+[[node.action]]
+button = "event:shutdown-cancelled"
+when = "first-boot"
+effect = "logind gave up; the step of the first boot shows again"
+hint = ""
 
 [[node]]
 id = "Home Recent"
