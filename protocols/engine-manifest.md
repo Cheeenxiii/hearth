@@ -99,6 +99,24 @@ the same position unless the manifest says otherwise:
   stick. A direction held on the D-pad wins over the stick. The
   stick's own position is still reported to a core that asks for it.
 
+For more than two players, `"--multitaps", "<path>"` names the file of the games
+made for an adapter that connects more than two controllers,
+`/usr/share/hearth/multitaps/<core>.toml` for the cores Hearth ships
+(`cores/<core>/multitaps.toml` in the repository):
+
+```toml
+[[multitap]]
+devices = [1, 513]   # the libretro device of each port, from the first
+
+[multitap.games]     # SHA-1 of the whole game file, and its title
+5670308f143087f1ca6e19978e3fe1e776cdf249 = "Bakukyuu Renpatsu!! Super B-Daman (Japan)"
+```
+
+`hearth-emu` connects these devices when it starts one of the games, and leaves
+the ports of any other game as the core sets them. The player is told nothing:
+each controller is a player, in the order the controllers were connected. A file
+that cannot be read is logged, and the game starts with the core's own ports.
+
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
 and reads controllers as described in [engine input](engine-input.md).

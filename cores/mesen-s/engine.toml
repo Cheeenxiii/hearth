@@ -12,6 +12,7 @@ exec = [
     "--option", "mesen-s_blend_high_res=enabled",
     "--option", "mesen-s_hle_coprocessor=enabled",
     "--stick-moves-dpad", "true",
+    "--multitaps", "/usr/share/hearth/multitaps/mesen-s.toml",
     "{content}",
 ]
 

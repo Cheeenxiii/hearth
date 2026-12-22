@@ -12,6 +12,7 @@ exec = [
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
     "--stick-moves-dpad", "true",
+    "--multitaps", "/usr/share/hearth/multitaps/blastem.toml",
     "--button", "west=b",
     "--button", "south=a",
     "--button", "east=r",
