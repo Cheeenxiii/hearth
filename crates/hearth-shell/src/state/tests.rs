@@ -3387,16 +3387,17 @@ fn a_game_a_previous_shell_left_is_let_go_before_the_first_screen() -> TestResul
 #[test]
 fn a_shutdown_given_up_before_the_first_screen_goes_back_to_starting() -> TestResult {
     let mut shell = Shell::new(Settings::default());
-    shell.handle(0, Input::Foreground(None));
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    shell.handle(0, Input::LibraryOpened(library(3)?));
     shell.handle(0, Input::Recovered(None));
     shell.handle(0, Input::ShuttingDown);
+    assert_eq!(shell.handle(0, Input::Foreground(None)), []);
     assert_eq!(
         shell.handle(0, Input::ShutdownCancelled),
         [Effect::TakeInhibitor]
     );
     assert_eq!(shell.screen(), &Screen::Starting);
 
-    shell.handle(0, Input::LibraryOpened(library(3)?));
     shell.handle(0, Input::ShuttingDown);
     shell.handle(0, Input::ScreenReady);
     assert_eq!(
@@ -3483,6 +3484,42 @@ fn a_recovered_game_whose_picture_went_while_asleep_is_stopped_in_time() -> Test
     let mut shell = asleep_with_a_recovered_game()?;
     shell.handle(0, Input::GameGone(UNIT.into()));
     shell.handle(0, Input::Woke);
+    assert_eq!(shell.suspended_game(), None);
+    assert!(
+        shell
+            .handle(GONE_GRACE_MS, Input::Tick)
+            .contains(&Effect::StopGame)
+    );
+    Ok(())
+}
+
+/// A shell restarted before a sleep, which finds a game running in front and
+/// wakes before its first screen is ready. `report` arrives while asleep.
+fn woken_before_the_first_screen(report: Input) -> Result<Shell, InvalidGameId> {
+    let mut shell = Shell::new(Settings::default());
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    shell.handle(0, Input::LibraryOpened(library(10)?));
+    shell.handle(0, recovered(false));
+    shell.handle(0, Input::GoingToSleep);
+    shell.handle(0, report);
+    shell.handle(0, Input::Woke);
+    assert_eq!(shell.screen(), &Screen::Starting);
+    Ok(shell)
+}
+
+#[test]
+fn what_became_of_a_recovered_game_waits_for_the_first_screen() -> TestResult {
+    let mut shell = woken_before_the_first_screen(Input::GameEffectFailed)?;
+    assert!(
+        shell
+            .handle(0, Input::ScreenReady)
+            .contains(&Effect::StopGame)
+    );
+
+    let mut shell = woken_before_the_first_screen(Input::GameGone(UNIT.into()))?;
+    let effects = shell.handle(0, Input::ScreenReady);
+    assert!(!effects.contains(&Effect::ResumeGame));
     assert_eq!(shell.suspended_game(), None);
     assert!(
         shell

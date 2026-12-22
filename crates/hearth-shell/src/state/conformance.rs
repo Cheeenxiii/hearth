@@ -1584,7 +1584,7 @@ impl State {
             power_pressed,
             sleep,
             // Follow from the world and from `State::asleep`.
-            asleep_reports: _,
+            waiting_reports: _,
             first_screen: _,
             now_ms: _,
         } = &self.shell;

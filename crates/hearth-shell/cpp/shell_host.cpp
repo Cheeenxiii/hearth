@@ -316,8 +316,8 @@ ShellHost::ShellHost(ShellController &controller)
             [this](qint32 delay) { m_tick.start(delay); });
     connect(&m_controller, &ShellController::tickCancelled, &m_tick, &QTimer::stop);
 
-    // No window may be left while the shell runs, as when the display of a
-    // companion goes before home shows.
+    // The shell runs on without a window, as when the display of a companion
+    // goes before home shows.
     QGuiApplication::setQuitOnLastWindowClosed(false);
 
     // The compositor makes every window fullscreen, and moves one that names

@@ -226,7 +226,7 @@ pub enum Input {
 
 impl Input {
     /// Whether the input tells what became of the open game or of the
-    /// foreground: such a report waits for the wake while asleep.
+    /// foreground: such a report may have to wait.
     fn is_game_report(&self) -> bool {
         matches!(
             self,
@@ -697,8 +697,8 @@ pub struct Shell {
     /// The power key acts on a release that follows its press.
     power_pressed: bool,
     sleep: Sleep,
-    /// The game reports that arrived while asleep, in order.
-    asleep_reports: Vec<Input>,
+    /// The game reports that wait, in order.
+    waiting_reports: Vec<Input>,
     now_ms: u64,
 }
 
@@ -737,7 +737,7 @@ impl Shell {
             guide_pressed: false,
             power_pressed: false,
             sleep: Sleep::Awake,
-            asleep_reports: Vec::new(),
+            waiting_reports: Vec::new(),
             now_ms: 0,
         }
     }
@@ -1099,12 +1099,12 @@ impl Shell {
     }
 
     fn dispatch(&mut self, input: Input) -> Vec<Effect> {
-        if self.sleep == Sleep::Asleep && input.is_game_report() {
-            // A game found on waking is adopted as the compositor has it.
+        if input.is_game_report() && self.reports_wait() {
+            // A game found meanwhile is adopted as the compositor has it.
             if let Input::GameMapped(instance) = &input {
                 self.mapped.insert(instance.clone());
             }
-            self.asleep_reports.push(input);
+            self.waiting_reports.push(input);
             return Vec::new();
         }
         match input {
@@ -1214,6 +1214,7 @@ impl Shell {
         }
         if self.sleep != Sleep::Asleep {
             effects.extend(self.adopt());
+            effects.extend(self.act_on_reports());
         }
         effects
     }
@@ -1559,6 +1560,7 @@ impl Shell {
             effects.extend(self.show_home(Vec::new()));
         }
         effects.extend(self.adopt());
+        effects.extend(self.act_on_reports());
         self.release_due = true;
         effects
     }
@@ -1580,7 +1582,23 @@ impl Shell {
         effects
     }
 
-    /// What was reported of the game while asleep acts now.
+    /// Whether a game report waits: for the wake while asleep, and for the
+    /// first screen when a previous shell left a game, which is adopted then.
+    fn reports_wait(&self) -> bool {
+        self.sleep == Sleep::Asleep || self.screen == Screen::Starting && self.recovered.is_some()
+    }
+
+    /// Acts on the game reports that no longer wait.
+    fn act_on_reports(&mut self) -> Vec<Effect> {
+        if self.reports_wait() {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.waiting_reports)
+            .into_iter()
+            .flat_map(|report| self.dispatch(report))
+            .collect()
+    }
+
     fn woke(&mut self) -> Vec<Effect> {
         if self.sleep != Sleep::Asleep {
             return Vec::new();
@@ -1593,9 +1611,7 @@ impl Shell {
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());
-        for report in std::mem::take(&mut self.asleep_reports) {
-            effects.extend(self.dispatch(report));
-        }
+        effects.extend(self.act_on_reports());
         effects
     }
 
@@ -2320,7 +2336,7 @@ impl Shell {
         let home_shown = foreground.is_none() && self.foreground != Some(None);
         self.foreground = Some(foreground.clone());
         let mut effects = Vec::new();
-        if home_shown && self.screen != Screen::Starting {
+        if home_shown && self.first_screen == FirstScreen::Shown {
             effects.push(Effect::Milestone(Milestone::HomeShown));
         }
         effects.extend(self.adopt());
@@ -2547,8 +2563,8 @@ impl Shell {
 
     /// Rebuilds the state a previous shell left, once the first screen is
     /// ready and both the recovered game and the foreground are known
-    /// (`docs/design/experience.md`, recovery table). The compositor sends `game_mapped` for every
-    /// mapped game before the first `foreground`.
+    /// (`docs/design/experience.md`, recovery table). The compositor sends
+    /// `game_mapped` for every mapped game before the first `foreground`.
     fn adopt(&mut self) -> Vec<Effect> {
         if self.foreground.is_none() || self.screen == Screen::Starting {
             return Vec::new();

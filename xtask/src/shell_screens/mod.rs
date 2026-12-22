@@ -12,7 +12,7 @@
 //! its log must hold the journal lines of the shell contract
 //! (`ARCHITECTURE.md`) and no warning of the QML engine.
 //!
-//! Each size begins with the life of a console: the boot scene while the
+//! The life of a console comes first, at each size: the boot scene while the
 //! library opens, home, a shell that goes and the next one, between which
 //! home stays, and the boot scene again at a shutdown, which waits for it.
 //!
