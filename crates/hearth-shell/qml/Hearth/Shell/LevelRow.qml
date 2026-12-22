@@ -42,13 +42,21 @@ RowFrame {
         }
     }
 
+    TextMetrics {
+        id: widest
+
+        font: value.font
+        text: Strings.muted
+    }
+
     UiText {
         id: value
 
         anchors.right: parent.right
         anchors.rightMargin: root.metrics.rowPadding
         anchors.verticalCenter: parent.verticalCenter
-        width: root.metrics.sliderValueWidth
+        // The same in every row, so that the tracks are as long.
+        width: Math.max(root.metrics.sliderValueWidth, Math.ceil(widest.advanceWidth))
         metrics: root.metrics
         textStyle: UiText.Body
         font.features: {
