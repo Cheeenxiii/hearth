@@ -23,6 +23,7 @@ pub const S1: Reg = Reg(17);
 pub const S2: Reg = Reg(18);
 pub const S3: Reg = Reg(19);
 pub const S4: Reg = Reg(20);
+pub const S5: Reg = Reg(21);
 const RA: Reg = Reg(31);
 
 /// A place in the program that a branch, a jump or an address refers to,

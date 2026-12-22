@@ -1,0 +1,218 @@
+From fb56dbeea0d1ad3c34c1c8957079eb6a897d54cb Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:19:31 +0000
+Subject: [PATCH 1/2] Fast boot: skip the shell of OpenBIOS
+
+Fast boot replaces the start of the shell in the BIOS images it knows by
+their hash. OpenBIOS has none, so its shell always ran: a rotating cube and
+a jingle, for about nine seconds before the game.
+
+Every BIOS copies its shell to the same address in RAM and calls it there.
+With fast boot and OpenBIOS, the CPU now returns to the caller the first
+time it gets there after a reset, and turns the display on as the patch of
+the other images does. The BIOS image is not changed. The interpreter runs
+until then, through the dispatcher that already serves the console's own
+breakpoints, so the recompiler is untouched.
+---
+ src/core/bios.cpp     | 10 +++++++---
+ src/core/bios.h       |  6 ++++++
+ src/core/cpu_core.cpp | 26 ++++++++++++++++++++++++--
+ src/core/cpu_core.h   |  3 +++
+ src/core/system.cpp   | 16 ++++++++++++----
+ 5 files changed, 52 insertions(+), 9 deletions(-)
+
+diff --git a/src/core/bios.cpp b/src/core/bios.cpp
+index 209f563..13e3929 100644
+--- a/src/core/bios.cpp
++++ b/src/core/bios.cpp
+@@ -116,14 +116,18 @@ const ImageInfo* GetImageInfoForHash(const Hash& hash)
+   return nullptr;
+ }
+ 
+-const ImageInfo* GetImageInfo(const Image& image)
++bool IsOpenBIOS(const uint8_t* image)
+ {
+   // Hashes do not make sense for ever-evolving software such as OpenBIOS,
+   // so instead it is detected by searching for a magic number.
+-  static const ImageInfo openbios_info = {"OpenBIOS", ConsoleRegion::Auto, {}, false};
+   static const std::array<uint8_t, 8> openbios_magic = {'O', 'p', 'e', 'n', 'B', 'I', 'O', 'S'};
++  return std::equal(openbios_magic.begin(), openbios_magic.end(), image + 0x78);
++}
+ 
+-  if (std::equal(openbios_magic.begin(), openbios_magic.end(), image.begin() + 0x78))
++const ImageInfo* GetImageInfo(const Image& image)
++{
++  static const ImageInfo openbios_info = {"OpenBIOS", ConsoleRegion::Auto, {}, false};
++  if (IsOpenBIOS(image.data()))
+     return &openbios_info;
+ 
+   return GetImageInfoForHash(GetHash(image.data(), image.size()));
+diff --git a/src/core/bios.h b/src/core/bios.h
+index 4f86ada..062cdd1 100644
+--- a/src/core/bios.h
++++ b/src/core/bios.h
+@@ -48,6 +48,12 @@ struct PSEXEHeader
+ Hash GetHash(const uint8_t *image, size_t image_size);
+ std::optional<Image> LoadImageFromFile(const char* filename);
+ 
++/// Address every BIOS copies its shell to, and calls it at.
++inline constexpr uint32_t SHELL_ENTRY = 0x80030000;
++
++/// Whether the image is a build of OpenBIOS.
++bool IsOpenBIOS(const uint8_t* image);
++
+ const ImageInfo* GetImageInfoForHash(const Hash& hash);
+ const ImageInfo* GetImageInfo(const Image& image);
+ 
+diff --git a/src/core/cpu_core.cpp b/src/core/cpu_core.cpp
+index 137494f..0469ada 100644
+--- a/src/core/cpu_core.cpp
++++ b/src/core/cpu_core.cpp
+@@ -1,9 +1,11 @@
+ #include "cpu_core.h"
++#include "bios.h"
+ #include "bus.h"
+ #include "common/align.h"
+ #include "common/state_wrapper.h"
+ #include "cpu_core_private.h"
+ #include "cpu_recompiler_thunks.h"
++#include "gpu.h"
+ #include "gte.h"
+ #include "host_interface.h"
+ #include "pgxp.h"
+@@ -23,6 +25,7 @@ bool g_using_interpreter = false;
+ 
+ static constexpr uint32_t INVALID_BREAKPOINT_PC = UINT32_C(0xFFFFFFFF);
+ static uint32_t s_last_breakpoint_check_pc = INVALID_BREAKPOINT_PC;
++static bool s_skip_bios_shell = false;
+ 
+ void Initialize(void)
+ {
+@@ -30,6 +33,7 @@ void Initialize(void)
+   g_state.cop0_regs.PRID = UINT32_C(0x00000002);
+ 
+   g_state.use_debug_dispatcher = false;
++  s_skip_bios_shell = false;
+   s_last_breakpoint_check_pc = INVALID_BREAKPOINT_PC;
+ 
+   UpdateFastmemBase();
+@@ -1433,7 +1437,7 @@ void UpdateDebugDispatcherFlag()
+   const auto& dcic = g_state.cop0_regs.dcic;
+   const bool has_cop0_breakpoints =
+     dcic.super_master_enable_1 && dcic.super_master_enable_2 && dcic.execution_breakpoint_enable;
+-  const bool use_debug_dispatcher = has_cop0_breakpoints;
++  const bool use_debug_dispatcher = has_cop0_breakpoints || s_skip_bios_shell;
+   if (use_debug_dispatcher == g_state.use_debug_dispatcher)
+     return;
+ 
+@@ -1448,6 +1452,24 @@ void ForceDispatcherExit()
+   g_state.frame_done = true;
+ }
+ 
++void SetSkipBIOSShell(bool skip)
++{
++  s_skip_bios_shell = skip;
++  UpdateDebugDispatcherFlag();
++}
++
++ALWAYS_INLINE_RELEASE static bool BIOSShellCheck()
++{
++  if (!s_skip_bios_shell || g_state.regs.pc != BIOS::SHELL_ENTRY)
++    return false;
++
++  // Games rely on the shell having turned the display on.
++  g_gpu->WriteRegister(0x04, UINT32_C(0x03000000));
++  SetPC(g_state.regs.ra);
++  SetSkipBIOSShell(false);
++  return true;
++}
++
+ void ClearBreakpoints()
+ {
+   s_last_breakpoint_check_pc = INVALID_BREAKPOINT_PC;
+@@ -1483,7 +1505,7 @@ static void ExecuteImpl()
+         Cop0ExecutionBreakpointCheck();
+ 
+ 	// continue is measurably faster than break on msvc for some reason
+-        if (BreakpointCheck())
++        if (BreakpointCheck() || BIOSShellCheck())
+           continue;
+       }
+ 
+diff --git a/src/core/cpu_core.h b/src/core/cpu_core.h
+index a680155..8bf23b2 100644
+--- a/src/core/cpu_core.h
++++ b/src/core/cpu_core.h
+@@ -121,6 +121,9 @@ void UpdateFastmemBase();
+ void Execute();
+ void ExecuteDebug();
+ 
++/// Sets whether the CPU returns from the BIOS shell instead of running it, the next time the BIOS calls it.
++void SetSkipBIOSShell(bool skip);
++
+ // Forces an early exit from the CPU dispatcher.
+ void ForceDispatcherExit();
+ 
+diff --git a/src/core/system.cpp b/src/core/system.cpp
+index 5adc67f..e7f009c 100644
+--- a/src/core/system.cpp
++++ b/src/core/system.cpp
+@@ -105,6 +105,7 @@ static std::string s_running_game_code;
+ static std::string s_running_game_title;
+ 
+ static float s_vertical_frequency = 60.0f;
++static bool s_skip_bios_shell = false;
+ 
+ static std::unique_ptr<CheatList> s_cheat_list;
+ 
+@@ -681,6 +682,10 @@ bool Boot(const SystemBootParameters& params)
+   else
+     Bus::SetBIOS(openbios, sizeof(openbios));
+ 
++  const bool fast_boot =
++    media && (params.override_fast_boot.has_value() ? params.override_fast_boot.value() : g_settings.bios_patch_fast_boot);
++  s_skip_bios_shell = fast_boot && BIOS::IsOpenBIOS(Bus::g_bios);
++
+   UpdateControllers();
+   UpdateMemoryCardTypes();
+   UpdateMultitaps();
+@@ -705,11 +710,8 @@ bool Boot(const SystemBootParameters& params)
+   // Insert CD, and apply fastboot patch if enabled.
+   if (media)
+     g_cdrom.InsertMedia(std::move(media));
+-  if (g_cdrom.HasMedia() &&
+-      (params.override_fast_boot.has_value() ? params.override_fast_boot.value() : g_settings.bios_patch_fast_boot))
+-  {
++  if (fast_boot)
+     BIOS::PatchBIOSFastBoot(Bus::g_bios, Bus::BIOS_SIZE, bios_hash);
+-  }
+ 
+   // Good to go.
+   s_state = State::Running;
+@@ -787,6 +789,7 @@ void Shutdown()
+   s_running_game_path.clear();
+   s_running_game_title.clear();
+   s_cheat_list.reset();
++  s_skip_bios_shell = false;
+   // Wipe the cheat scratch register file so leftover state from this
+   // session can't leak into the next game's cheats. This complements the
+   // reset in SetCheatList, which catches the path where a frontend
+@@ -950,6 +953,7 @@ void Reset()
+   g_sio.Reset();
+   s_frame_number = 1;
+   TimingEvents::Reset();
++  CPU::SetSkipBIOSShell(s_skip_bios_shell);
+ 
+   g_gpu->ResetGraphicsAPIState();
+ }
+@@ -1120,6 +1124,10 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
+   if (!DoState(sw, nullptr, update_display, is_memory_state))
+     return false;
+ 
++  // The state is of a machine past the shell; run-ahead and rewind states may be of one before it.
++  if (!is_memory_state)
++    CPU::SetSkipBIOSShell(false);
++
+   if (s_state == State::Starting)
+     s_state = State::Running;
+ 

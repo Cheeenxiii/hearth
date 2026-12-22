@@ -1,11 +1,15 @@
 //! Scenarios that run SwanStation, the PlayStation core, in the real game
 //! host with a disc this test writes ([`game`]), on the real headless
 //! compositor ([ADR 0022](../../../../../docs/adr/0022-libretro-cores.md),
-//! "Acceptance"). The console starts with the free BIOS built into the core.
+//! "Acceptance"). The console starts with the free BIOS built into the core,
+//! without its opening screen. The scenarios of this file run the game host;
+//! [`controls`] runs the core in this process ([`console`]).
 //!
 //! `HEARTH_CORES_DIR` names the directory of the built cores, as for the
 //! `cores` target. Run it with `cargo test -p hearth-emu --test cores-ps1`.
 
+mod console;
+mod controls;
 mod disc;
 mod game;
 #[path = "../../../src/video/layout.rs"]
@@ -14,7 +18,24 @@ mod game;
     reason = "the host's layout code, of which the test uses `fit`"
 )]
 mod layout;
+#[path = "../../../src/libretro/mod.rs"]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the host's libretro code, of which the tests run a core"
+)]
+mod libretro;
 mod mips;
+mod pads;
+// The paths below are relative to this file rather than to a directory `input`.
+#[path = "."]
+mod input {
+    //! The host's controller code, without the evdev devices.
+    #[path = "../../../src/input/layout.rs"]
+    pub mod layout;
+    #[path = "../../../src/input/pad.rs"]
+    pub mod pad;
+}
 #[path = "../../support/mod.rs"]
 #[allow(
     dead_code,
@@ -40,10 +61,9 @@ use crate::support::harness::{self, Frame, Game as Running, Launch, Session, wai
 /// and real-time audio.
 static SERIAL: Mutex<()> = Mutex::new(());
 
-/// Upper bound for the game's first picture. The console shows it after 570
-/// frames, 10 seconds at full speed, which a machine that renders in software
-/// does not reach.
-const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
+/// Upper bound for the game's first picture on a machine that renders in
+/// software.
+const BOOT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Time between two captures of the output, each of which takes the
 /// compositor away from the game.
@@ -152,18 +172,30 @@ fn core_library() -> anyhow::Result<PathBuf> {
     Ok(library)
 }
 
-/// The arguments of the core's engine manifest that set the core's options.
-fn manifest_options() -> anyhow::Result<Vec<String>> {
+/// The values the core's engine manifest gives for `flag`: the ones the shell
+/// passes to the game host.
+fn manifest_values(flag: &str) -> anyhow::Result<Vec<String>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cores/swanstation/engine.toml");
     let manifest = std::fs::read_to_string(&path)
         .with_context(|| format!("failed to read {}", path.display()))?;
     let engine =
         Engine::parse("swanstation", &manifest).with_context(|| path.display().to_string())?;
     Ok(engine
-        .flag_values("--option")
+        .flag_values(flag)
         .into_iter()
-        .flat_map(|option| ["--option".to_owned(), option.to_owned()])
+        .map(str::to_owned)
         .collect())
+}
+
+/// The arguments of the engine manifest that set the core.
+fn manifest_arguments() -> anyhow::Result<Vec<String>> {
+    let mut arguments = Vec::new();
+    for flag in ["--option", "--controller"] {
+        for value in manifest_values(flag)? {
+            arguments.extend([flag.to_owned(), value]);
+        }
+    }
+    Ok(arguments)
 }
 
 /// Checks the frame rate the core reported at load.
@@ -200,12 +232,12 @@ fn check_tone(session: &Session) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Checks that the core declared every option of the manifest.
-fn check_options(game: &Running) -> anyhow::Result<()> {
+/// Checks that the core declared every option and controller of the manifest.
+fn check_arguments(game: &Running) -> anyhow::Result<()> {
     let log = game.log();
     let warnings: Vec<_> = log
         .lines()
-        .filter(|line| line.contains("WARN") && line.contains("libretro::environment"))
+        .filter(|line| line.contains("WARN") && line.contains("libretro::"))
         .collect();
     ensure!(warnings.is_empty(), "{}", warnings.join("\n"));
     Ok(())
@@ -214,7 +246,7 @@ fn check_options(game: &Running) -> anyhow::Result<()> {
 fn run(visible: &Visible) -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let library = core_library()?;
-    let options = manifest_options()?;
+    let arguments = manifest_arguments()?;
     let disc = game::disc(visible.television)?;
     let companions = [(IMAGE_NAME, disc.image.as_slice())];
     let session = Session::start()?;
@@ -224,7 +256,7 @@ fn run(visible: &Visible) -> anyhow::Result<()> {
         system: "ps1",
         file_name: "game.cue",
         content: &disc.cue,
-        options: &options.iter().map(String::as_str).collect::<Vec<_>>(),
+        options: &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
         cache: None,
     };
     let is_saved = || hearth_test_save::saved_ram(&saves).is_some_and(|card| game::is_saved(&card));
@@ -252,8 +284,8 @@ fn run(visible: &Visible) -> anyhow::Result<()> {
     second.connect()?;
     visible.wait_for(&session, game::AGAIN, &second)?;
 
-    check_options(&first)?;
-    check_options(&second)
+    check_arguments(&first)?;
+    check_arguments(&second)
 }
 
 #[test]
