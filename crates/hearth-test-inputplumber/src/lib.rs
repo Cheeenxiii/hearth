@@ -60,7 +60,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -313,8 +313,8 @@ struct State {
     /// Whether the reply to the device listing waits, in the read of the
     /// first device's source devices.
     listing_held: bool,
-    /// Whether a listing waits for its release.
-    listing_blocked: bool,
+    /// How many listings have waited for the release since the last start.
+    listings_held: u32,
     /// How many of the next reads of `GamepadOrder` fail.
     failing_order_reads: u32,
     /// How many of the next writes of an intercept mode fail.
@@ -348,8 +348,6 @@ struct Shared {
     /// Held while a reordering runs: the manager takes one at a time and
     /// queues the others.
     reordering: Arc<Mutex<()>>,
-    /// Signalled when the listing is released.
-    listing_released: Arc<Condvar>,
 }
 
 impl Shared {
@@ -357,18 +355,18 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Blocks while the listing is held, as the reply to a listing is built.
-    fn pass_listing_hold(&self) {
-        let mut state = self.lock();
-        if !state.listing_held {
-            return;
+    /// Waits while the listing is held, as the reply to a listing is built.
+    async fn pass_listing_hold(&self) {
+        {
+            let mut state = self.lock();
+            if !state.listing_held {
+                return;
+            }
+            state.listings_held += 1;
         }
-        state.listing_blocked = true;
-        let mut state = self
-            .listing_released
-            .wait_while(state, |state| state.listing_held)
-            .unwrap_or_else(PoisonError::into_inner);
-        state.listing_blocked = false;
+        while self.lock().listing_held {
+            async_io::Timer::after(POLL).await;
+        }
     }
 }
 
@@ -400,8 +398,8 @@ impl CompositeDevice {
     }
 
     #[zbus(property)]
-    fn source_device_paths(&self) -> Vec<String> {
-        self.shared.pass_listing_hold();
+    async fn source_device_paths(&self) -> Vec<String> {
+        self.shared.pass_listing_hold().await;
         Vec::new()
     }
 
@@ -414,9 +412,11 @@ impl CompositeDevice {
             .map_or(0, |state| state.current)
     }
 
+    /// Takes the device shared: a held listing reads its properties
+    /// meanwhile, and a write that waited for it would stop the next one.
     #[zbus(property)]
     fn set_intercept_mode(
-        &mut self,
+        &self,
         mode: u32,
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> zbus::Result<()> {
@@ -920,7 +920,11 @@ impl FakeInputPlumber {
         for &index in &self.devices {
             serve_device(&connection, index, &self.shared)?;
         }
-        self.shared.lock().listing_held = hold_listing;
+        {
+            let mut state = self.shared.lock();
+            state.listing_held = hold_listing;
+            state.listings_held = 0;
+        }
         connection.request_name(BUS_NAME)?;
         self.connection = Some(connection);
         Ok(())
@@ -1429,15 +1433,18 @@ impl FakeInputPlumber {
         self.connect(true)
     }
 
-    /// Waits until a listing waits for its release.
-    pub fn wait_listing_blocked(&self) -> anyhow::Result<()> {
-        self.wait_until(|state| state.listing_blocked, "a device listing to wait")
+    /// Waits until `count` listings have been asked for since the restart and
+    /// held.
+    pub fn wait_listings_held(&self, count: u32) -> anyhow::Result<()> {
+        self.wait_until(
+            |state| state.listings_held >= count,
+            &format!("{count} held device listings"),
+        )
     }
 
     /// Lets the held listing be answered.
     pub fn release_listing(&self) {
         self.shared.lock().listing_held = false;
-        self.shared.listing_released.notify_all();
     }
 
     /// Drops the connection: the controllers go back to mode `0` and no debug
