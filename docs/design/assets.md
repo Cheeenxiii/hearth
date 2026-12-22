@@ -1,6 +1,6 @@
 # Third-party assets
 
-Hearth draws no art of its own. Every typeface, icon, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for its colours, which are the interface's. The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). Game art comes from the player's games, never from Hearth.
+Hearth draws no art of its own. Every typeface, icon, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for its colours, which are the interface's; of a drawing of a controller, details too small to read are left out. The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). Game art comes from the player's games, never from Hearth.
 
 | Asset | Use | Version | Source | Licence |
 |---|---|---|---|---|

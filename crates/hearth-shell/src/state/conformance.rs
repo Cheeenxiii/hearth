@@ -1936,7 +1936,7 @@ impl Expect<'_> {
             (Happening::Press, Symbol::B) => self.back(),
             (Happening::Press, Symbol::Home) => self.home(),
             (Happening::Press, Symbol::Options) => self.press("option"),
-            (Happening::Press, Symbol::Reset) => self.press("Y"),
+            (Happening::Press, Symbol::Y) => self.press("Y"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
@@ -2330,7 +2330,7 @@ enum Symbol {
     /// ≡.
     Options,
     /// Y, where the shell takes it.
-    Reset,
+    Y,
     Move(Direction),
     Tick,
     Started,
@@ -2372,7 +2372,7 @@ const SYMBOLS: [Symbol; 34] = [
     Symbol::B,
     Symbol::Home,
     Symbol::Options,
-    Symbol::Reset,
+    Symbol::Y,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Left),
@@ -2537,8 +2537,10 @@ impl State {
         {
             *at = 0;
         }
-        // The buttons of the controller lead alike on the page of a game's: it
-        // is walked on with the first one reached.
+        // The buttons of the controller lead alike on the page of a game's, but
+        // for the choice their list opens on: the page is walked on with the
+        // first one reached that does something, and the first that does not.
+        let mut button_does_something = false;
         if let Screen::Home {
             options: Some(options),
             ..
@@ -2554,6 +2556,10 @@ impl State {
             && let Some(GamePage::Buttons(page)) = &mut options.page
             && let ButtonsFocus::Button(position) = &mut page.focus
         {
+            button_does_something = self
+                .shell
+                .placed_buttons()
+                .is_some_and(|places| places.at(*position).is_some());
             *position = Position::South;
         }
         let mut session = session.clone();
@@ -2570,6 +2576,7 @@ impl State {
             other => *other,
         };
         (home, screen, menu_entry, session, mapped).hash(&mut hasher);
+        button_does_something.hash(&mut hasher);
         // The rows the other sections remember do not count: they would
         // multiply the states, and lead nowhere else.
         let settings_focus = self.shell.settings_open().then(|| {
@@ -2928,8 +2935,8 @@ impl State {
             Symbol::Home => self.press(Action::Guide),
             Symbol::Options if !self.world.options => return None,
             Symbol::Options => self.press(Action::Option),
-            Symbol::Reset if view(&self.shell).node != GAME_BUTTONS => return None,
-            Symbol::Reset => self.press(Action::Action),
+            Symbol::Y if BUTTON_GAPS.contains(&(view(&self.shell).node, "Y")) => return None,
+            Symbol::Y => self.press(Action::Action),
             Symbol::Move(direction) => self.press(match direction {
                 Direction::Up => Action::Up,
                 Direction::Down => Action::Down,
@@ -3548,14 +3555,16 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
     for id in IMPLEMENTED {
         for edge in &graph.node(id)?.actions {
             let button = edge.button.as_str();
-            if !matches!(button, "A" | "option" | "left-right" | "up-down")
-                && !button.starts_with("event:")
-            {
+            let pressed = match button {
+                "A" | "option" | "left-right" | "up-down" => true,
+                "Y" => !BUTTON_GAPS.contains(&(id, "Y")),
+                _ => false,
+            };
+            if !pressed && !button.starts_with("event:") {
                 untaken.insert((id, button));
             }
         }
     }
-    untaken.remove(&(GAME_BUTTONS, "Y"));
     assert_eq!(untaken, BTreeSet::from(BUTTON_GAPS));
     let zones = Arc::new(time_zones(Language::default())?);
     let walks = std::thread::scope(|scope| {

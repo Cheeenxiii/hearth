@@ -6,11 +6,11 @@ Regions are given in design units (see [design-system.md](design-system.md#units
 
 ## Frame
 
-Shared by templates 1 to 4.
+Shared by templates 1 to 4 and by T9.
 
 | Region | Geometry | Content |
 |---|---|---|
-| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List); on T4 Stage, and on a T6 Dialog over it, the controllers; nothing on T1 Shelf. Right, left to right: Wi-Fi (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), battery (hidden without one) and time. Nothing else; no date. |
+| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List, T9 Controller); on T4 Stage, and on a T6 Dialog over it, the controllers; nothing on T1 Shelf. Right, left to right: Wi-Fi (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), battery (hidden without one) and time. Nothing else; no date. |
 | Content | between the status bar and the hint bar | The template's regions |
 | Hint bar | right-aligned at `marginX`, `marginBottom` from the bottom | At most three hints, primary action rightmost |
 

@@ -12,6 +12,8 @@ DialogTemplate {
     // Kept while the dialog fades out.
     property int place: -1
     property int mark: -1
+    property var choices: []
+    property int choiceFocus: -1
 
     Binding on place {
         when: root.shown
@@ -22,6 +24,18 @@ DialogTemplate {
     Binding on mark {
         when: root.shown
         value: root.shell.controllerButtons[root.shell.buttonsFocus]?.mark ?? -1
+        restoreMode: Binding.RestoreNone
+    }
+
+    Binding on choices {
+        when: root.shown
+        value: root.shell.gameButtonChoices
+        restoreMode: Binding.RestoreNone
+    }
+
+    Binding on choiceFocus {
+        when: root.shown
+        value: root.shell.buttonChoiceFocus
         restoreMode: Binding.RestoreNone
     }
 
@@ -69,19 +83,17 @@ DialogTemplate {
         RowList {
             id: list
 
-            readonly property var choices: root.shell.gameButtonChoices
-
             anchors.fill: parent
             metrics: root.metrics
             shell: root.shell
-            focusIndex: root.shell.buttonChoiceFocus
-            places: choices.map((choice, i) => ({
+            focusIndex: root.choiceFocus
+            places: root.choices.map((choice, i) => ({
                         top: i * metrics.rowHeight,
                         stop: i * metrics.rowHeight
                     }))
 
             Repeater {
-                model: list.choices
+                model: root.choices
 
                 delegate: RowFrame {
                     id: row
@@ -93,7 +105,7 @@ DialogTemplate {
                     y: index * root.metrics.rowHeight
                     width: list.width
                     metrics: root.metrics
-                    focused: index === list.focusIndex && root.active
+                    focused: index === root.choiceFocus && root.active
 
                     UiText {
                         anchors.left: parent.left

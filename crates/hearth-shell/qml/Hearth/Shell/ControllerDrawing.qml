@@ -16,6 +16,8 @@ Item {
     required property int litButton
     // Whether the signs on the face buttons are known.
     required property bool showsSigns
+    // In the units of the drawing, whose own strokes are of several widths.
+    readonly property real strokeWidth: 5
     readonly property real factor: width / drawing.width
 
     function tone(value) {
@@ -65,7 +67,7 @@ Item {
                     fillColor: shape.lit && shape.modelData.fill !== Shell.NoTone ? shape.isSign ? Tokens.textOnFocus : Tokens.focusFill : root.tone(shape.modelData.fill)
                     fillRule: ShapePath.OddEvenFill
                     strokeColor: shape.lit && shape.modelData.stroke !== Shell.NoTone ? shape.isOnButton ? Tokens.textOnFocus : Tokens.focusFill : root.tone(shape.modelData.stroke)
-                    strokeWidth: shape.modelData.stroke === Shell.NoTone ? -1 : 5
+                    strokeWidth: shape.modelData.stroke === Shell.NoTone ? -1 : root.strokeWidth
 
                     PathSvg {
                         path: shape.modelData.path

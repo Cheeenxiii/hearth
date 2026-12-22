@@ -9,7 +9,7 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 | [navigation.md](navigation.md) | The navigation model: button grammar, stack, focus on entry, layers, Back and HOME and their exceptions |
 | [navigation.toml](navigation.toml) | The navigation graph of every screen and layer, walked by the shell's tests |
 | [design-system.md](design-system.md) | Colour, type, spacing, components, motion, sound, accessibility; the names of the `Hearth.Design` QML tokens (M1) |
-| [templates.md](templates.md) | The eight screen templates and four layers every screen is built from |
+| [templates.md](templates.md) | The nine screen templates and four layers every screen is built from |
 | [assets.md](assets.md) | Third-party typeface, icons, button glyphs and sounds, with sources and licences |
 | [keyboard.md](keyboard.md) | The on-screen keyboard: text entry, keys, controller, touch, sizes, latency |
 | [multi-screen.md](multi-screen.md) | Display modes, hotplug, secondary outputs, two-screen games, layouts, the compositor contract |

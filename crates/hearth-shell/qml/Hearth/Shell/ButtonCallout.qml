@@ -7,9 +7,8 @@ RowFrame {
     id: root
 
     required property bool onLeft
-    // The glyph of the button, a `Item` of `metrics.glyphSize`.
+    // The glyph of the button, an item of `metrics.glyphSize`.
     default property alias glyph: glyph.data
-    // Empty for a button that does nothing.
     property alias text: label.text
 
     color: focused ? Tokens.bgElevated : Tokens.bgRaised

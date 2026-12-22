@@ -88,7 +88,7 @@ The page starts from the controller in the player's hands, as the Switch, the Pl
 
 The D-pad has a callout too, "Directions", which never takes focus: the directions of the game stay on the D-pad and the left stick. The four face buttons share one line and the ring around them. The focused button is lit on the drawing, and its line is white.
 
-Up and down move along a side, left and right cross to the same row of the other, or its last one. Up from the first callout goes to the layout, and down from there to the first at the left.
+Up and down move along a side, left and right cross to the callout of the same rank on the other, or its last one; the directions do not count. Up from the first callout goes to the layout, and down from there to the first at the left.
 
 **The list**, a T6 dialog as wide as `choiceWidth`: the glyph of the button, then "acts in this game as", and the buttons of the game's own console, each with the glyph of the one that does it now. It opens on what the button does now, marked "Current", or on the first. The focused row says what choosing it does: "Trades with", as the two buttons trade places so that every button of the console stays within reach, or "Taken from" when the button did nothing. A chooses, B changes nothing. The layout becomes Custom, made from the places on screen, in place of the Custom layout made before, if any.
 

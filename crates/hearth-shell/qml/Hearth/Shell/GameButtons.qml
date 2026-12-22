@@ -283,31 +283,36 @@ Item {
             text: root.layoutDescription(root.shell.gameLayout)
         }
 
-        Row {
+        ControllerGlyph {
+            id: focusedGlyph
+
             visible: !root.onLayout
+            anchors.left: parent.left
+            anchors.verticalCenter: focusedText.verticalCenter
+            place: root.focusedButton?.place ?? -1
+            buttonLabels: root.shell.buttonLabels
+            size: root.metrics.glyphSize
+            color: Tokens.textSecondary
+        }
+
+        UiText {
+            id: focusedText
+
+            visible: !root.onLayout
+            anchors.left: focusedGlyph.right
+            anchors.leftMargin: root.metrics.hintGlyphGap
+            anchors.right: parent.right
             anchors.bottom: parent.bottom
-            spacing: root.metrics.hintGlyphGap
-
-            ControllerGlyph {
-                anchors.verticalCenter: parent.verticalCenter
-                place: root.focusedButton?.place ?? -1
-                buttonLabels: root.shell.buttonLabels
-                size: root.metrics.glyphSize
-                color: Tokens.textSecondary
-            }
-
-            UiText {
-                anchors.verticalCenter: parent.verticalCenter
-                metrics: root.metrics
-                color: Tokens.textSecondary
-                text: {
-                    const mark = root.focusedButton?.mark ?? -1;
-                    if (mark < 0)
-                        //: After the drawing of a button of the player's controller.
-                        return qsTr("on your controller does nothing in this game.");
-                    //: After the drawing of a button of the player's controller. %1 is a button of the game's own console, such as "A" or "Start".
-                    return qsTr("on your controller is %1 in this game.").arg(Strings.gameButton(mark));
-                }
+            metrics: root.metrics
+            color: Tokens.textSecondary
+            wrapMode: Text.Wrap
+            text: {
+                const mark = root.focusedButton?.mark ?? -1;
+                if (mark < 0)
+                    //: After the drawing of a button of the player's controller.
+                    return qsTr("on your controller does nothing in this game.");
+                //: After the drawing of a button of the player's controller. %1 is a button of the game's own console, such as "A" or "Start".
+                return qsTr("on your controller is %1 in this game.").arg(Strings.gameButton(mark));
             }
         }
     }
