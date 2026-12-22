@@ -17,6 +17,8 @@ pub struct Paths {
     pub catalog: PathBuf,
     /// The console-wide settings the player changed.
     pub settings: PathBuf,
+    /// The record of the first boot.
+    pub first_boot: PathBuf,
 }
 
 impl Paths {
@@ -28,6 +30,7 @@ impl Paths {
             engines,
             catalog,
             settings: data.join("settings.toml"),
+            first_boot: data.join("first-boot.toml"),
         }
     }
 }

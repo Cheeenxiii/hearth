@@ -144,7 +144,7 @@ jobs:
           packages: >-
             rustup gcc arm-none-eabi-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
             qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
-            qemu-img edk2-ovmf
+            qemu-img edk2-ovmf virt-firmware hostapd iw busybox bluez-utils
 
       # Caches are saved on main only, where every branch finds them: those of
       # the branches would evict them.
@@ -211,11 +211,27 @@ jobs:
           cargo --locked xtask test-rom
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
 
+      - name: Build the payload of the wireless scenario
+        if: ${{ github.event_name != 'pull_request' }}
+        # The checks are built against the image's Arch snapshot, and the access point's tools
+        # come from it, so all run on the image's libraries. Bumble runs on the host.
+        run: |
+          radios=out/payload/radios
+          cargo build --package hearth-test-radios --release --locked
+          install -D --mode=0755 --target-directory="$radios" target/release/hearth-test-radios \
+            /usr/bin/hostapd /usr/bin/iw /usr/bin/busybox /usr/bin/btattach
+          install -D --mode=0644 --target-directory="$radios" \
+            tests/radios/gamepad.py tests/radios/hostapd.conf tests/radios/udhcpd.conf
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$radios/bumble.whl" \
+            https://files.pythonhosted.org/packages/5f/e1/0aa861a4e035bdc7d786d20c3b78a559e9f0c857fce06b02ec6a4d969a1e/bumble-0.0.236-py3-none-any.whl
+          echo "e31b0f9fc49112538638040f38bfb19feefd7a5038340fc33f1607372f342052  $radios/bumble.whl" \
+            | sha256sum --check --strict --quiet
+
       - name: Pack the inputs of the VM jobs
         if: ${{ github.event_name != 'pull_request' }}
         run: |
           tar --create --sparse --file=out/vm-inputs.tar.zst --use-compress-program='zstd -T0' \
-            out/image/prod/hearth.raw out/update out/payload target/debug/xtask
+            out/image/prod/hearth.raw out/boot-key/certificate.pem out/update out/payload target/debug/xtask
 
       - name: Upload the inputs of the VM jobs
         id: vm-inputs
@@ -338,9 +354,17 @@ jobs:
         # Each boot waits 90 s for the refused partition before it restarts the machine.
         run: target/debug/xtask vm --twin tv-1080p --scenario damaged-system --label damaged-system --timeout 360
 
+      - name: The firmware refuses an altered kernel image
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario altered-kernel --label altered-kernel
+
       - name: InputPlumber hands a USB gamepad to the compositor
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
+
+      - name: A Bluetooth gamepad is paired and Wi-Fi networks are joined
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario wireless --label wireless --payload out/payload --timeout 300
 
       - name: Game units
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -427,13 +451,16 @@ jobs:
 
       - name: Compress image
         run: |
-          tar --extract --file=vm-inputs.tar.zst out/image/prod/hearth.raw
+          tar --extract --file=vm-inputs.tar.zst out/image/prod/hearth.raw out/boot-key/certificate.pem
           zstd -T0 -10 out/image/prod/hearth.raw -o hearth.raw.zst
+          mv out/boot-key/certificate.pem .
 
       - uses: actions/upload-artifact@v4
         with:
           name: hearth-image
-          path: hearth.raw.zst
+          path: |
+            hearth.raw.zst
+            certificate.pem
           compression-level: 0
           retention-days: 7
 

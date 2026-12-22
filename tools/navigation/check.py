@@ -20,12 +20,12 @@ TOP = {"meta", "global_event", "node"}
 META_IDS = {"root", "start", "home_menu", "playing"}
 META_ID_LISTS = {"writes"}
 META = {"version", "sections"} | META_IDS | META_ID_LISTS
-VERSION = 14
+VERSION = 15
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
         "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint", "editing",
-        "ended_by_events", "slots", "ends_with_game", "admits", "action"}
+        "ended_by_events", "any_button", "slots", "ends_with_game", "admits", "action"}
 NODE_REQUIRED = {"id", "kind", "spec", "entry", "back", "home"}
 OVERLAY = {"id", "kind", "template", "phase", "trigger", "event", "spec", "entry", "action"}
 OVERLAY_REQUIRED = {"id", "kind", "spec", "entry", "trigger", "event"}
@@ -47,8 +47,8 @@ BUTTONS = {"A", "Y", "option", "L1", "R1", "L2", "R2", "left-right", "up-down"}
 ON_KINDS = {"game", "tile", "slot", "button", "entry", "row"}
 NAMELESS = {"game", "slot"}
 ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
-ROW_FAMILIES = {"controller", "drive", "game", "save", "language", "region", "city", "component", "size", "output",
-                "network", "device-with-display", "keyboard", "gamepad", "audio-device"}
+ROW_FAMILIES = {"controller", "drive", "game", "game-button", "save", "language", "region", "city", "component",
+                "size", "output", "network", "device-with-display", "keyboard", "gamepad", "audio-device"}
 LABEL = re.compile(r"^[A-Z]")
 TARGET_KEYWORDS = {"pop", "flow-opener", "pop-layers"}
 FIRST_INCOMPLETE = "first-incomplete-step:"
@@ -75,7 +75,7 @@ IS = {
 }
 TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list of tables",
          "entry": "a table", "action": "a list of tables", "version": "a number", "step": "a number",
-         "editing": "true", "ended_by_events": "true", "slots": "true", "ends_with_game": "true",
+         "editing": "true", "ended_by_events": "true", "any_button": "true", "slots": "true", "ends_with_game": "true",
          "clears_stack": "true", "closes_layers": "true", "on_return": "true",
          "phases": "a list of strings", "admits": "a list of strings",
          "phase": "a string or a list of strings", "sections": "a list of strings",
@@ -495,6 +495,8 @@ def check_nodes(gr, err, opener):
             err.add(i, "previous-step in the shell")
         if n.get("editing"):
             check_editing(gr, err, i)
+        if n.get("any_button"):
+            check_any_button(gr, err, i)
         check_state_labels(gr, err, i)
         check_hint_count(gr, err, i)
 
@@ -653,6 +655,15 @@ def check_editing(gr, err, i):
             err.add(i, f"editing: {button} reads {sorted(hints)}, not {label!r}")
 
 
+def check_any_button(gr, err, i):
+    """Invariant 7: on a layer that any button answers, B answers too and no button has an action or a hint."""
+    n = gr.nodes[i]
+    if n["kind"] != "layer" or n["back"] != "pop" or "back_hint" in n:
+        err.add(i, "any_button: not a layer that B pops, without a hint")
+    if any(not is_event(a) for a in gr.actions(i)):
+        err.add(i, "any_button: an action of a button")
+
+
 def accepts(on, element):
     return on is None or on == element or (element is not None and on == element.partition(":")[0])
 
@@ -663,7 +674,7 @@ def check_hint_count(gr, err, i):
     Home's applies to one row only, and the checker cannot tell the rows apart."""
     n = gr.nodes[i]
     fixed = set()
-    if n["back"] != "none" or "back_inner" in n:
+    if (n["back"] != "none" or "back_inner" in n) and not n.get("any_button"):
         fixed.add(n.get("back_hint", "Back"))
     if "home_hint" in n:
         fixed.add(n["home_hint"])

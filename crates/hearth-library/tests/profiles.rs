@@ -518,9 +518,11 @@ fn a_removal_that_cannot_move_the_saves_is_completed_later() -> TestResult {
 #[test]
 fn a_lost_database_gives_every_save_a_profile_again() -> TestResult {
     let mut console = Console::new(&["a"])?;
-    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
-    for profile in [ada, alan] {
+    let mut players = Vec::new();
+    for name in ["Ada", "Alan", "Edsger", "Grace", "Linus"] {
+        let profile = console.profile(name)?;
         console.save(&profile, "a", b"save")?;
+        players.push(profile);
         // Longer than a tick of the kernel's clock, the resolution of file times.
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -528,13 +530,11 @@ fn a_lost_database_gives_every_save_a_profile_again() -> TestResult {
 
     let profiles = console.library.profiles()?;
     let ids: Vec<_> = profiles.iter().map(|profile| profile.id).collect();
-    assert_eq!(ids, [ada, alan], "in the order of their first saves");
-    assert_eq!(
-        console.names()?,
-        [ProfileName::Default(1), ProfileName::Default(2)]
-    );
-    assert_eq!(console.current()?, Some(profiles[0].id));
-    assert_eq!(console.saves()?.len(), 2);
+    assert_eq!(ids, players, "in the order of their first saves");
+    let names: Vec<_> = (1..=5).map(ProfileName::Default).collect();
+    assert_eq!(console.names()?, names);
+    assert_eq!(console.current()?, Some(players[0]));
+    assert_eq!(console.saves()?.len(), players.len());
 
     console = console.reopen()?;
     assert_eq!(console.library.profiles()?, profiles, "recovered once");
@@ -659,10 +659,10 @@ fn a_profile_outlives_damage_to_its_row() -> TestResult {
     Ok(())
 }
 
-/// Flips one bit of the record header of a profile, which turns a stored 0 into 1:
-/// SQLite tells them apart by their types, 8 and 9. Both flags of the profile are 0;
-/// `column` counts from the last.
-fn flip_flag(database: &Path, profile: &ProfileId, column: usize) -> TestResult {
+/// Flips `bits` of the type of a flag of a profile whose flags are both 0. SQLite keeps the
+/// types of a record before its values: 8 stands for 0 and 9 for 1. `column` counts from
+/// the last.
+fn flip_flag(database: &Path, profile: &ProfileId, column: usize, bits: u8) -> TestResult {
     // Without the freed copies of the records.
     rusqlite::Connection::open(database)?.execute_batch("VACUUM")?;
     let mut bytes = fs::read(database)?;
@@ -676,13 +676,16 @@ fn flip_flag(database: &Path, profile: &ProfileId, column: usize) -> TestResult 
     let [flag] = positions[..] else {
         return Err(format!("{} records", positions.len()).into());
     };
-    bytes[flag] = 9;
+    bytes[flag] ^= bits;
     Ok(fs::write(database, bytes)?)
 }
 
 #[test]
-fn a_flag_that_damage_sets_costs_no_profile() -> TestResult {
-    for (column, flag) in ["removed", "current"].iter().enumerate() {
+fn a_damaged_flag_costs_no_profile() -> TestResult {
+    const REMOVED: usize = 0;
+    const CURRENT: usize = 1;
+    let removed = (0..8).map(|bit| (REMOVED, 1 << bit));
+    for (column, bits) in removed.chain([(CURRENT, 1)]) {
         let mut console = Console::new(&["a"])?;
         let (ada, grace) = (console.profile("Ada")?, console.profile("Grace")?);
         assert!(console.library.set_current_profile(&ada)?);
@@ -691,12 +694,35 @@ fn a_flag_that_damage_sets_costs_no_profile() -> TestResult {
             .library
             .set_favourite(&grace, &id_of("a"), true)?
             .ok_or("no such profile")?;
-        console = console.reopen_after(|database| flip_flag(database, &grace, column))?;
-        assert_eq!(console.names()?, [chosen("Ada"), chosen("Grace")], "{flag}");
-        assert_eq!(console.current()?, Some(ada), "{flag}");
-        assert!(console.is_favourite(&grace, "a")?, "{flag}");
-        assert_eq!(console.saves()?.len(), 1, "{flag}");
+        console = console.reopen_after(|database| flip_flag(database, &grace, column, bits))?;
+        let case = format!("column {column}, bits {bits:#x}");
+        assert_eq!(console.names()?, [chosen("Ada"), chosen("Grace")], "{case}");
+        assert_eq!(console.current()?, Some(ada), "{case}");
+        assert!(console.is_favourite(&grace, "a")?, "{case}");
+        assert_eq!(console.saves()?.len(), 1, "{case}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_removal_in_the_database_of_a_newer_version_is_left_to_it() -> TestResult {
+    let set_version = |database: &Path, version: i64| {
+        rusqlite::Connection::open(database)?.pragma_update(None, "user_version", version)
+    };
+    let mut console = Console::new(&["a"])?;
+    let (ada, grace) = (console.profile("Ada")?, console.profile("Grace")?);
+    console.save(&grace, "a", b"save")?;
+    console = console.reopen_after(|database| {
+        set_version(database, 2)?;
+        flip_flag(database, &grace, 0, 1)
+    })?;
+    assert_eq!(console.names()?, [chosen("Ada")]);
+    assert!(console.save_dir(&grace, "a").join("save.0").exists());
+
+    console = console.reopen_after(|database| Ok(set_version(database, 1)?))?;
+    assert_eq!(console.names()?, [chosen("Ada"), chosen("Grace")]);
+    assert_eq!(console.current()?, Some(ada));
+    assert_eq!(console.saves()?.len(), 1);
     Ok(())
 }
 
