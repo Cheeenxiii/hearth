@@ -18,6 +18,7 @@ Working rules for agents and humans.
 
 - Everything in the repository is in English: code, identifiers, documentation, comments, commit messages.
 - Documentation is concise and factual: no filler, no marketing tone, no emojis.
+- A change to a screen follows [the design system](docs/design/design-system.md) and is reviewed against [the review checklist](docs/design/review-checklist.md). In particular, show the art, avatar or icon that helps the player find something, and no other ([rule](docs/design/design-system.md#art-and-icons-or-text-alone)).
 - Short-lived branches, one PR per change, green CI required before merge.
 - No `unwrap`/`expect` on external input (files, devices, packages, sockets, D-Bus, Wayland clients).
 - `unsafe` is confined to named modules; every block carries a `// SAFETY:` comment.

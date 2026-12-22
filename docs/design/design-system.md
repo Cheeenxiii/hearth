@@ -147,7 +147,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 | **EmptySlot** | A slot of the home recent row with no game: `homeTile` square, radius `radiusLarge`, flat `bgRaised`, nothing drawn in it. Focusable, with the [FocusRing](#components) of a tile; nothing acts on it ([Home](experience.md#home)). |
 | **FocusRing** | Around tiles, empty slots and system buttons: `focusGap` in `bgBase`, then `focusRingWidth` in `focusRing`. No glow and no breathing: focus is a still ring. |
 | **SystemButton** | Circle `systemButton`, `systemButtonGap` apart, bottom at `systemRowBottom`, `bgElevated`, icon at `systemButtonIcon` in `textPrimary`. Focused: `focusFill` with a `textOnFocus` icon, focus ring, label beneath. |
-| **Row** | Height `rowHeight`, radius `radiusMedium`, padding `rowPadding`, label in body type, value right in `textSecondary`. A Row may carry a leading icon at `iconRow` in the colour of its label, `iconGap` before the label. Navigation entries carry one (every entry of the HOME menu, game options, the settings section list, the power menu, the manage rows of game details); value rows (a setting with its value, a toggle, a choice in a list) outside the HOME menu do not; device rows keep their device-type icon. Focused: `bgElevated` background and a frame `focusFrameWidth` wide in `focusRing` along the inside of the row's edge; the label, icons and controls keep their colours, and the value becomes `textPrimary`. On a surface that is already `bgElevated` (a dialog) the frame alone marks it. The selected section of a T3 navigation column has the background without the frame. A single choice is drawn one way everywhere: the chosen row shows `check` on the right in the colour of a value; there are no radio or check-box icons. A value that cycles shows `caret-left` and `caret-right` when focused, `space2` from the value, in the value's colour; a row that opens a page ends with `caret-right` in the value's colour; chevrons are icons at `chevronSize`, drawn `chevronOffset` to the right so that the glyph's stroke ends on the right edge of a toggle or value in the other rows. In a panel (the HOME menu, game options, sort and filter) a value is at most `panelValueMaxWidth` wide, less where its label leaves less room, and elided beyond that; a label is never elided for its value. A value that does not fit beside its label, with the chevrons it has when focused, goes under it in caption type, still at the right, and the two lines share `rowHeight`. A row that destroys something (Close game, Remove game, Factory reset) looks like any other: its label names the action and a dialog asks before anything is lost. Which layer shows focus is in [navigation.md](navigation.md#layers). |
+| **Row** | Height `rowHeight`, radius `radiusMedium`, padding `rowPadding`, label in body type, value right in `textSecondary`. A Row may carry a leading icon at `iconRow` in the colour of its label, `iconGap` before the label. Navigation entries carry one (every entry of the HOME menu, game options, the settings section list, the power menu, the manage rows of game details); value rows (a setting with its value, a toggle, a choice in a list) outside the HOME menu do not; device rows keep their device-type icon, and a row about a game starts with its art at `rowArt` ([Art and icons, or text alone](#art-and-icons-or-text-alone)). Focused: `bgElevated` background and a frame `focusFrameWidth` wide in `focusRing` along the inside of the row's edge; the label, icons and controls keep their colours, and the value becomes `textPrimary`. On a surface that is already `bgElevated` (a dialog) the frame alone marks it. The selected section of a T3 navigation column has the background without the frame. A single choice is drawn one way everywhere: the chosen row shows `check` on the right in the colour of a value; there are no radio or check-box icons. A value that cycles shows `caret-left` and `caret-right` when focused, `space2` from the value, in the value's colour; a row that opens a page ends with `caret-right` in the value's colour; chevrons are icons at `chevronSize`, drawn `chevronOffset` to the right so that the glyph's stroke ends on the right edge of a toggle or value in the other rows. In a panel (the HOME menu, game options, sort and filter) a value is at most `panelValueMaxWidth` wide, less where its label leaves less room, and elided beyond that; a label is never elided for its value. A value that does not fit beside its label, with the chevrons it has when focused, goes under it in caption type, still at the right, and the two lines share `rowHeight`. A row that destroys something (Close game, Remove game, Factory reset) looks like any other: its label names the action and a dialog asks before anything is lost. Which layer shows focus is in [navigation.md](navigation.md#layers). |
 | **SectionHeader** | Caption type in `textTertiary`, sentence case, `space4` under the rows before it and `space2` above the first row it heads. It replaces a separator line: sections are told apart by their header, never by a rule. |
 | **Toggle** | `toggleWidth` x `toggleHeight` track; on: `accent` track, `textOnAccent` knob. |
 | **Slider** | Track `sliderTrack` high in `strokeStrong`, fill `accent`, knob `sliderKnob`. Steps of 5 %. |
@@ -170,7 +170,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 
 ## Icons
 
-Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colour of the text beside them. The glyphs that are only lines have no useful fill and use the bold style: `arrow-clockwise`, `bluetooth`, `caret-left`, `caret-right`, `check`, `circle-notch`, `download-simple`, `globe`, `power`, `wifi-high` and `x`. Icons mark navigation entries (leading icon of a [Row](#components) at `iconRow`), device rows, the system row, Home's bottom left (controllers and display mode), the HOME menu's bottom row (display mode), the status bar and status in notices. They are never decorative: no icon on a heading, body text or a value row outside the HOME menu. The shell refers to an icon by its Phosphor name:
+Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colour of the text beside them. The glyphs that are only lines have no useful fill and use the bold style: `arrow-clockwise`, `bluetooth`, `caret-left`, `caret-right`, `check`, `circle-notch`, `download-simple`, `globe`, `power`, `wifi-high` and `x`. Icons mark navigation entries (leading icon of a [Row](#components) at `iconRow`), device rows, the system row, Home's bottom left (controllers and display mode), the HOME menu's bottom row (display mode), the status bar, status in notices and the subject of an empty or failed screen. [Art and icons, or text alone](#art-and-icons-or-text-alone) says when a new element takes one. The shell refers to an icon by its Phosphor name:
 
 | Use | Name |
 |---|---|
@@ -203,6 +203,35 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Chosen row of a single choice | `check` |
 
 Feature specifications name icons by these Phosphor names only.
+
+### Art and icons, or text alone
+
+An interface written element by element drifts towards bare text. Whoever specifies or reviews a screen therefore asks of each element whether a picture would help the player find it, and keeps text alone where it would not. A picture helps where the player looks for one thing among several from a couch; it hurts where it is vague, repeated or everywhere, because then nothing stands out.
+
+**Show the picture of a thing that has one.**
+
+- A game named in a list, a card, a dialog or a panel shows its art. A notice keeps its one status icon. Without art, it shows its tile in its key colour ([GameTile](#components)).
+- A player profile shows its avatar, and a player's controller its [player dot](#sizes). A device (controller, headset, display, drive) shows the icon of its type.
+- The picture is the one the player knows from elsewhere: the same art, avatar, colour or icon on every screen.
+
+**Give an icon to what leads somewhere or acts at the first level**: sections, menus, panels, the system row, the power menu. A stage that is empty or reports a failure shows the icon of its subject once, above its title.
+
+**Keep text alone** for:
+
+- settings and their values inside a section, whose section already has the icon; the value is what the player reads;
+- choices in a list of values, headings, body text, and buttons that carry a verb;
+- anything whose icon would have to be guessed. An icon that needs more than a few seconds to think of will not be recognised.
+
+**In every case:**
+
+- An icon always stands beside its label, never instead of it. The exceptions are the system row, which labels its focused button, and the status bar, Home's bottom left and the level and bottom rows of the HOME menu, whose icons stand beside a value or show a state.
+- A group of rows has pictures on all of its rows or on none.
+- One icon has one meaning, and is not repeated on one screen for two things.
+- A picture is never the only sign of a state, and neither is a colour. Colour beside a row is allowed as the key of a chart on the same screen.
+
+**Reasons.** Apple asks for menu icons "sparingly and with purpose", on all the items of a group or on none, and for no icon where none clearly represents the item ([Human Interface Guidelines, Menus](https://developer.apple.com/design/human-interface-guidelines/menus)). Microsoft gives icons to the most used items and to standard symbols, because cryptic icons "create visual clutter" ([Menu flyout and menu bar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/menus)). The Nielsen Norman Group finds that most icons are ambiguous and need a visible text label ([Icon Usability](https://www.nngroup.com/articles/icon-usability/)). The PS5 follows the same split: its Settings sections have icons, the pages inside them are text, its storage page keys each row to the bar with a coloured dot, and its lists of games show their art ([screenshots in Tech Advisor](https://www.techadvisor.com/how-to/game/delete-games-ps5-3801253)). The Switch was not checked: no usable screenshot was found.
+
+**Models.** The Switch and the PS5 are the consoles to compare a screen with, along with published platform guidelines. The interface of the Steam Deck is never a design reference, by decision of the project owner. The device itself stays a supported hardware profile.
 
 ## Game picture
 

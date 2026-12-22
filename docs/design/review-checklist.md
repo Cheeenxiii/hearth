@@ -33,7 +33,7 @@ Language models converge on the most frequent choices in their training data, so
 
 ### Icons, decoration and motion
 
-17. Is there a decorative icon? Icons belong only on navigation entries and device rows, in the round action buttons and the status bar, at Home's bottom left (controllers and display mode), in the HOME menu's bottom row (display mode), and as status markers in notices; each comes from the [icon table](design-system.md#icons), and none sits on a heading, body text or a value row outside the HOME menu.
+17. Is a picture missing where it would help, or present where it does not? A game, a profile or a device named without its art, avatar or icon is a defect, and so is a first-level entry without an icon. A vague or repeated icon, one on a heading, body text or a setting inside a section, a group with icons on some of its rows only, or an icon without its label is a defect too. The rule and its reasons: [Art and icons, or text alone](design-system.md#art-and-icons-or-text-alone). Each icon comes from the [icon table](design-system.md#icons).
 18. Are there emojis, sparkles, arrows on buttons, decorative dots, lines or badges that carry no state?
 19. Is there a pulsing or blinking element that does not represent a changing state?
 20. Is there bounce or elastic easing, or animation on appearance for its own sake, beyond the short fades of [design-system.md](design-system.md#motion)?
@@ -61,6 +61,7 @@ Language models converge on the most frequent choices in their training data, so
 36. Is there a dead end or a trap: a screen with no B way back that is not in the [list of exceptions](navigation.md#exceptions-to-b), or a focusable element that does nothing ([principle 3](navigation.md#principles) names the three exceptions)? Is the focus on entry the one of its [screen type](navigation.md#focus-on-entry)?
 37. Is a hint shown for an action nothing focused accepts, or an action that matters left without a hint? Hints are derived from the accepted actions, never written per screen, and A reads the label of the focused element's role ([Hints by role](navigation.md#hints-by-role)).
 38. Does [navigation.toml](navigation.toml) describe this screen, with its system events left to the [global events](navigation.md#system-events), and does its check still pass (`python3 -B tools/navigation/check.py docs/design/navigation.toml`, [Navigation graph](navigation.md#navigation-graph))?
+39. Does the screen, or its specification, take the Steam Deck's interface as its model? It is never a design reference; the Switch, the PS5 and published guidelines are ([Models](design-system.md#art-and-icons-or-text-alone)).
 
 ## Limits of this list
 
