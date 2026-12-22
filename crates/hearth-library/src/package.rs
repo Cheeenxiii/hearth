@@ -3,9 +3,9 @@
 //! A package is a ZIP archive holding `hearth.toml`, one game and optionally a cover
 //! image; its format is specified in [ADR 0018](../../../docs/adr/0018-game-library.md).
 //! A ZIP archive that is not a package contributes each game file it holds, imported
-//! like a raw file. The names of the files of a game
-//! of several come from its own sheet, checked by [`crate::files`]; no other name of an
-//! archive is used as a path on the console.
+//! like a raw file. The names of the files of a game of several come from its own sheet,
+//! checked by [`crate::files`]; no other name of an archive is used as a path on the
+//! console.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};

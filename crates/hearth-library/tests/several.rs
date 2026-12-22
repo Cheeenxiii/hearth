@@ -573,6 +573,39 @@ fn a_disc_outlives_a_damaged_database() -> TestResult {
     Ok(())
 }
 
+/// What a console with a full storage can only do without writing.
+#[test]
+fn a_game_that_does_not_fit_leaves_the_database_alone() -> TestResult {
+    let console = Console::with_disc()?;
+    let too_large = 1 << 42;
+    File::create(console.drive.join("Disc/Game (Track 1).bin"))?.set_len(too_large)?;
+    File::create(console.drive.join("large.gba"))?.set_len(too_large)?;
+    let database = || {
+        ["library.sqlite", "library.sqlite-wal"]
+            .map(|name| fs::read(console.data.join("library").join(name)).unwrap_or_default())
+    };
+    let before = database();
+    let report = console.import()?;
+    let reasons: Vec<_> = report.not_imported.iter().map(|one| one.reason).collect();
+    assert_eq!(reasons, [Reason::NotEnoughSpace; 2]);
+    assert!(before == database());
+    Ok(())
+}
+
+/// As after a crash once the game was moved out, before its record was deleted.
+#[test]
+fn a_record_whose_copy_is_gone_is_forgotten() -> TestResult {
+    let console = Console::with_disc()?;
+    console.cut_short(SHEET.len() + ONE.len(), Interruption::DriveRemoved)?;
+    fs::remove_dir_all(console.incoming().join("several"))?;
+    let console = console.reopen()?;
+    console.library.clear_leftovers()?;
+    let (report, kept) = console.resume()?;
+    assert_eq!(kept, 0);
+    assert_eq!(report.imported, [disc_id()]);
+    Ok(())
+}
+
 #[test]
 fn a_copy_of_files_changed_since_starts_over() -> TestResult {
     let console = Console::with_disc()?;

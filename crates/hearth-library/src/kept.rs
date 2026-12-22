@@ -15,7 +15,7 @@ use std::sync::atomic::Ordering;
 use hearth_games::GameId;
 use rusqlite::{Row, params};
 use sha2::{Digest, Sha256};
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use crate::files::{At, GameFile};
 use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, STORAGE_RESERVE, Staged};
@@ -31,7 +31,7 @@ const CHECKPOINT: u64 = 64 << 20;
 impl Library {
     /// Deletes what a crash left of imports and removals, but for a copy that can go on.
     /// Takes seconds after a game of many files, so [`Library::open`] leaves it to a worker
-    /// thread; an import that starts meanwhile waits for it.
+    /// thread; an import or a removal that starts meanwhile waits for it.
     pub fn clear_leftovers(&self) -> Result<()> {
         let _import = lock(&self.import_lock);
         let _commit = lock(&self.commit_lock);
@@ -43,10 +43,13 @@ impl Library {
                 continue;
             }
             info!(path = %path.display(), "deleting what a crash left");
-            if entry.file_type()?.is_dir() {
-                fs::remove_dir_all(&path)?;
+            let deleted = if entry.file_type()?.is_dir() {
+                fs::remove_dir_all(&path)
             } else {
-                fs::remove_file(&path)?;
+                fs::remove_file(&path)
+            };
+            if let Err(error) = deleted {
+                error!(path = %path.display(), %error, "cannot delete what a crash left");
             }
         }
         self.tidy_kept()
@@ -94,8 +97,13 @@ impl Library {
         self.incoming_dir().join("several")
     }
 
+    /// Writes only when there is something to forget: deleting from an empty table takes
+    /// space, which a full storage lacks.
     pub(crate) fn forget_kept(&self) -> Result<()> {
-        self.db().execute("DELETE FROM kept_files", [])?;
+        let db = self.db();
+        if db.prepare("SELECT 1 FROM kept_files")?.exists([])? {
+            db.execute("DELETE FROM kept_files", [])?;
+        }
         Ok(())
     }
 
@@ -201,6 +209,7 @@ impl<'a> Copy<'a> {
         if space.free < needed {
             return Err(Failure::Skip(Reason::NotEnoughSpace));
         }
+        fs::create_dir_all(&self.content)?;
 
         let source = candidate.path();
         let fail = |failure: CopyFailure| failure.at(source);
@@ -274,7 +283,6 @@ impl<'a> Copy<'a> {
                 }
             }
         }
-        fs::create_dir_all(&self.content)?;
         Ok(kept)
     }
 

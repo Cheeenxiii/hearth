@@ -149,11 +149,24 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
         }
     }
 
-    /// Serves commands until the channel closes.
+    /// Deletes what a crash left of an import, and serves commands until the
+    /// channel closes.
     pub async fn serve(mut self, commands: async_channel::Receiver<Command>) {
+        self.clear_leftovers();
         while let Ok(command) = commands.recv().await {
             self.execute(command);
         }
+    }
+
+    fn clear_leftovers(&self) {
+        let (library, report) = (Arc::clone(&self.library), self.report.clone());
+        blocking::unblock(move || {
+            if let Err(error) = library.clear_leftovers() {
+                error!(%error, "cannot delete what a crash left in the library");
+            }
+            report_free_space(&library, &report);
+        })
+        .detach();
     }
 
     fn execute(&mut self, command: Command) {

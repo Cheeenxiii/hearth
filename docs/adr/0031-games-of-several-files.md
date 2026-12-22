@@ -32,7 +32,7 @@ A reader per format turns an entry file into the list of files the game needs, e
 - **It costs the player nothing.** The space of a kept copy counts as free unless an import runs, and an import that needs it deletes it first.
 
 ### Deleting
-Removing a game moves its directory out of `games/` in one rename, as for one file, so it is never half there. Deleting the directory takes seconds for a game of many files, so `Library::open` no longer deletes what a crash left in `incoming/`: the shell clears it on a worker thread once Home is up, and a console with a half-deleted game starts as fast as any other. An import started meanwhile waits for it.
+Removing a game moves its directory out of `games/` in one rename, as for one file, so it is never half there. Deleting the directory takes seconds for a game of many files, so `Library::open` no longer deletes what a crash left in `incoming/`: the shell clears it on a worker thread once Home is up, and a console with a half-deleted game starts as fast as any other. An import or a removal started meanwhile waits for it.
 
 ### Space shown
 The size of a game is the sum of its files, everywhere: import list, details, storage. A cover is not counted, nor is a save, which the storage page lists apart. The check before a copy rounds each file up to the file system's block and keeps the 512 MB reserve, so a game of many small files is not accepted and then cut short.
@@ -52,7 +52,7 @@ The size of a game is the sum of its files, everywhere: import list, details, st
 - The same disc as a `.chd` and as a `.cue` has two ids, so two saves.
 - A portable PC game that wrote settings or logs in its own folder on a computer has another id than a clean copy.
 - A game of several files whose row a damaged database lost stays in place, not listed, until it is imported again, as [ADR 0018](0018-game-library.md) states of a game the catalog does not know. A row of `kept_files` that does not decode counts as a file not copied yet.
-- A version rolled back to sees a game of several files as removed and leaves its directory; the next version finds it again.
+- No version of Hearth has been released, so the database changes without a migration: one written before this record is set aside as a damaged one is, and the games the catalog does not know are imported again.
 
 ## What would change it
 Updates of installed games, which need a rule to replace part of `content/`; games on a second drive (M8), whose directories move whole; single files so large that starting one over is felt.

@@ -7,13 +7,13 @@ use hearth_games::SystemId;
 /// not recognised.
 const EXTENSIONS: &[(&str, SystemId, Layout)] = &[
     ("gba", SystemId::Gba, Layout::OneFile),
+    ("gb", SystemId::Gb, Layout::OneFile),
+    ("gbc", SystemId::Gbc, Layout::OneFile),
     ("nes", SystemId::Nes, Layout::OneFile),
     ("sfc", SystemId::Snes, Layout::OneFile),
     ("smc", SystemId::Snes, Layout::OneFile),
     ("md", SystemId::Md, Layout::OneFile),
     ("gen", SystemId::Md, Layout::OneFile),
-    ("gb", SystemId::Gb, Layout::OneFile),
-    ("gbc", SystemId::Gbc, Layout::OneFile),
     ("cue", SystemId::Ps1, Layout::Cue),
 ];
 

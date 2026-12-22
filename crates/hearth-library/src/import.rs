@@ -3,9 +3,10 @@
 //! One game at a time, one import at a time: the game file is copied into
 //! `incoming/copy/` while its SHA-256 (the game id) and SHA-1 (the catalog key) are
 //! computed, synced, then the directory is moved into `games/` and recorded, as
-//! [`crate::library`] describes. Games of several files are copied by [`crate::kept`]. A game is never visible half-copied, and a game found
-//! identical to an installed one is discarded. Runs on the caller's thread, which should
-//! have an idle I/O priority so that a game played meanwhile is not slowed.
+//! [`crate::library`] describes. Games of several files are copied by [`crate::kept`]. A
+//! game is never visible half-copied, and a game found identical to an installed one is
+//! discarded. Runs on the caller's thread, which should have an idle I/O priority so that a
+//! game played meanwhile is not slowed.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -51,7 +52,8 @@ pub enum ImportEvent<'a> {
 pub enum ImportEnd {
     /// Every candidate was handled.
     Completed,
-    /// Interrupted; the game being copied was discarded.
+    /// Interrupted; the game being copied was discarded, or kept for the next import of the
+    /// same files if it has several and the drive went.
     Interrupted(Interruption),
     /// The console's storage filled up during a copy.
     StorageFull,
@@ -432,7 +434,8 @@ impl CopyFailure {
     }
 }
 
-/// Copies `size` bytes from `reader` into `destination`, not synced, hashing them; `progress` gets the bytes copied so far.
+/// Copies `size` bytes from `reader` into `destination`, not synced, hashing them;
+/// `progress` gets the bytes copied so far.
 pub(crate) fn copy(
     reader: &mut dyn Read,
     destination: &mut File,
