@@ -1,6 +1,9 @@
 //! The languages of the interface, and the system locale that chooses among
 //! them. localed owns the locale: the shell keeps no copy (ADR 0030).
 
+use std::sync::LazyLock;
+
+use async_channel::Receiver;
 use async_io::Timer;
 use futures_util::StreamExt;
 use tracing::{error, info};
@@ -8,7 +11,9 @@ use zbus::Connection;
 use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 
+use crate::bridge::language::{language_name, twelve_hour_clock};
 use crate::bus::{RECONNECT_AFTER, system};
+use crate::settings::HourCycle;
 
 const DESTINATION: &str = "org.freedesktop.locale1";
 const PATH: &str = "/org/freedesktop/locale1";
@@ -47,6 +52,38 @@ impl Language {
         TRANSLATIONS[self.0].1
     }
 
+    /// Its name in itself: "Français".
+    pub fn name(self) -> &'static str {
+        static NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
+            Language::all()
+                .map(|language| {
+                    language_name(language.locale()).unwrap_or_else(|error| {
+                        error!(language = language.locale(), %error, "cannot name a language");
+                        language.locale().to_owned()
+                    })
+                })
+                .collect()
+        });
+        &NAMES[self.0]
+    }
+
+    /// The hour cycle of its country.
+    pub fn hour_cycle(self) -> HourCycle {
+        static CYCLES: LazyLock<Vec<HourCycle>> = LazyLock::new(|| {
+            Language::all()
+                .map(|language| match twelve_hour_clock(language.locale()) {
+                    Ok(true) => HourCycle::Twelve,
+                    Ok(false) => HourCycle::TwentyFour,
+                    Err(error) => {
+                        error!(language = language.locale(), %error, "no hour cycle");
+                        HourCycle::TwentyFour
+                    }
+                })
+                .collect()
+        });
+        CYCLES[self.0]
+    }
+
     /// The language of a system locale, a list of assignments as in
     /// locale.conf(5): the translation for that locale, or else for its
     /// language in another country, or else the source text.
@@ -69,6 +106,29 @@ impl Language {
 /// The language of the system.
 pub async fn current() -> zbus::Result<Language> {
     read(&localed(&system().await?).await?).await
+}
+
+/// Gives the system the languages asked for, and reports whether it took each.
+pub async fn serve(choices: Receiver<Language>, report: impl Fn(Language, bool)) {
+    while let Ok(language) = choices.recv().await {
+        let done = set(language).await.inspect_err(|error| {
+            error!(language = language.locale(), %error, "cannot set the system locale");
+        });
+        report(language, done.is_ok());
+    }
+}
+
+async fn set(language: Language) -> zbus::Result<()> {
+    choose(&localed(&system().await?).await?, language).await
+}
+
+async fn choose(localed: &zbus::Proxy<'_>, language: Language) -> zbus::Result<()> {
+    let locale = [format!("LANG={}.UTF-8", language.locale())];
+    let interactive = false;
+    localed
+        .call_method("SetLocale", &(&locale[..], interactive))
+        .await?;
+    Ok(())
 }
 
 /// Reports the language of the system, now and at each change, for as long as
@@ -163,6 +223,28 @@ mod tests {
                 "{locale:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_language_becomes_the_system_locale_unless_refused() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let connection = block_on(Builder::address(bus.address()).build())?;
+        let localed = block_on(localed(&connection))?;
+        assert!(block_on(choose(&localed, Language::default())).is_err());
+        let _running = FakeLocaled::start(bus.address())?;
+        for language in Language::all() {
+            block_on(choose(&localed, language))?;
+            assert_eq!(block_on(read(&localed))?, language);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn languages_are_named_in_themselves() {
+        let names: Vec<_> = Language::all().map(Language::name).collect();
+        assert_eq!(names, ["English", "Français"]);
+        assert!(Language::all().all(|language| language.hour_cycle() == HourCycle::TwentyFour));
     }
 
     #[test]

@@ -14,7 +14,7 @@ Rectangle {
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
     // An index, or -1.
     readonly property int focusedGame: {
-        if (playing || shell.settingsOpen || shell.importOpen || shell.systemFocus !== Shell.NoButton)
+        if (playing || shell.firstBootOpen || shell.settingsOpen || shell.importOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
             return shell.gameAtRow(shell.libraryFocus);
@@ -22,13 +22,6 @@ Rectangle {
     }
 
     color: Tokens.bgBase
-
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
 
     // The time over what goes with it, moved every minute to spare the
     // panel.
@@ -71,9 +64,18 @@ Rectangle {
         uiScale: root.shell.uiScale
     }
 
+    Wordmark {
+        anchors.centerIn: parent
+        metrics: metrics
+        opacity: root.shell.firstBootOpen ? 1 : 0
+        visible: opacity > 0
+
+        CrossFade on opacity {}
+    }
+
     ClockBlock {
         clockColor: Tokens.textPrimary
-        opacity: !root.playing && root.focusedGame < 0 ? 1 : 0
+        opacity: !root.playing && !root.shell.firstBootOpen && root.focusedGame < 0 ? 1 : 0
 
         UiText {
             metrics: metrics
@@ -152,6 +154,7 @@ Rectangle {
                     name: entry.name
                     hue: entry.hue
                     cover: entry.cover
+                    coverSize: 2 * width
                     showsTitle: false
                     paused: entry.game === root.shell.suspendedGame
                 }
@@ -193,30 +196,16 @@ Rectangle {
                                 }
                             ]
 
-                            delegate: Item {
-                                id: row
-
+                            // Its text is level with the title.
+                            delegate: MenuRow {
                                 required property var modelData
 
-                                width: parent.width
-                                height: metrics.rowHeight
-
-                                UiText {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    text: row.modelData.label
-                                }
-
-                                UiText {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    color: Tokens.textSecondary
-                                    font.features: {
-                                        "pnum": 1
-                                    }
-                                    text: row.modelData.value
-                                }
+                                x: -metrics.rowPadding
+                                width: parent.width + 2 * metrics.rowPadding
+                                metrics: metrics
+                                text: modelData.label
+                                value: modelData.value
+                                cycles: false
                             }
                         }
                     }

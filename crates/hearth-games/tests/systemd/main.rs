@@ -2,7 +2,7 @@
 //!
 //! Not part of `cargo test`: it needs a user service manager with cgroup delegation and
 //! unprivileged user namespaces, and runs from a path a sandboxed unit can execute (outside
-//! `/home`). CI runs `level2`, which serves a stand-in for the compositor's security context
+//! `/home`, `/tmp`, `/var` and `/run`). CI runs `level2`, which serves a stand-in for the compositor's security context
 //! manager; the VM scenario runs `run` against the real compositor. Both take a directory
 //! standing for the player data, inside which the run keeps its content and saves.
 //!
@@ -28,8 +28,9 @@ struct Cli {
 enum Mode {
     /// Serves a stand-in security context manager, then runs the checks against it.
     Level2 {
-        /// Stands for `/var/lib/hearth`: an existing directory outside `/home`, `/tmp`,
-        /// `/var/tmp` and `/run`, writable by the user.
+        /// Stands for `/var/lib/hearth`: an existing directory, writable by the user, outside
+        /// `/home`, `/tmp`, `/var/tmp` and `/run`, which the sandbox replaces. It may lie in
+        /// the rest of `/var`, which the sandbox empties: a game's own files are bound back.
         player_data: PathBuf,
     },
     /// Runs the checks against the compositor named by `WAYLAND_DISPLAY`.

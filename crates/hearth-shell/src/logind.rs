@@ -6,7 +6,7 @@
 //! is awake. `PrepareForSleep(true)` gives it the time to pause a game, and
 //! `PrepareForShutdown(true)` to close it; it then releases the inhibitor and
 //! the system goes on. It takes a new one on `PrepareForSleep(false)`, or if
-//! the shutdown is cancelled.
+//! the shutdown is cancelled. An import holds a second one, which blocks sleep.
 
 use std::time::Duration;
 
@@ -17,8 +17,9 @@ use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
 
-use crate::bus::{RECONNECT_AFTER, system, within};
+use crate::bus::{CALL_TIMEOUT, RECONNECT_AFTER, system, system_waiting, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
+use crate::system_units;
 
 const DESTINATION: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
@@ -45,22 +46,40 @@ async fn manager(bus: &Connection) -> zbus::Result<zbus::Proxy<'static>> {
         .await
 }
 
-/// Takes a delay inhibitor for sleep and shutdown; either waits for it, up
-/// to logind's `InhibitDelayMaxSec`, until the descriptor is closed.
-pub async fn inhibit() -> zbus::Result<OwnedFd> {
-    let bus = system().await?;
+/// What an inhibitor holds back, until its descriptor is closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Inhibit {
+    /// Sleep and shutdown wait, up to logind's `InhibitDelayMaxSec`.
+    Delay,
+    /// The console does not go to sleep during a write, not even when its lid
+    /// closes. logind looks at a closed lid again once the write ends.
+    Sleep,
+}
+
+/// Takes an inhibitor.
+pub async fn inhibit(inhibit: Inhibit) -> zbus::Result<OwnedFd> {
+    within(CALL_TIMEOUT, async {
+        inhibit_through(&system().await?, inhibit).await
+    })
+    .await
+}
+
+async fn inhibit_through(bus: &Connection, inhibit: Inhibit) -> zbus::Result<OwnedFd> {
+    let (what, why, mode) = match inhibit {
+        Inhibit::Delay => (
+            "sleep:shutdown",
+            "Save the game before the console stops",
+            "delay",
+        ),
+        Inhibit::Sleep => ("sleep", "Finish writing to the storage", "block"),
+    };
     let reply = bus
         .call_method(
             Some(DESTINATION),
             PATH,
             Some(MANAGER),
             "Inhibit",
-            &(
-                "sleep:shutdown",
-                "Hearth",
-                "Save the game before the console stops",
-                "delay",
-            ),
+            &(what, "Hearth", why, mode),
         )
         .await?;
     reply.body().deserialize()
@@ -78,13 +97,16 @@ enum Answer {
     UnderWay,
 }
 
-/// What the state machine asks of logind about sleep and power.
+/// What the state machine asks of the system about sleep and power.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerCommand {
     /// A sleep, a restart or a power off.
     Request(PowerRequest),
     /// Reports whether the console can sleep.
     ReadSleepAvailable,
+    /// Restarts the console, whose next start erases everything the player
+    /// has.
+    RequestReset,
 }
 
 /// Serves `commands` until their channel closes, each on its own: neither a
@@ -92,11 +114,11 @@ pub enum PowerCommand {
 /// back. The inhibitor, released after the game commands, keeps the order
 /// that saves need.
 pub async fn serve(commands: async_channel::Receiver<PowerCommand>, report: impl Fn(Input)) {
-    serve_through(system, commands, report).await;
+    serve_through(system_waiting, commands, report).await;
 }
 
 async fn serve_through(
-    connect: impl AsyncFn() -> zbus::Result<Connection>,
+    connect: impl AsyncFn(Option<Duration>) -> zbus::Result<Connection>,
     commands: async_channel::Receiver<PowerCommand>,
     report: impl Fn(Input),
 ) {
@@ -106,16 +128,30 @@ async fn serve_through(
             match command {
                 PowerCommand::Request(asked) => {
                     let answer = within(REQUEST_TIMEOUT, async {
-                        request(&connect().await?, asked).await
+                        request(&connect(Some(CALL_TIMEOUT)).await?, asked).await
                     });
                     report_answer(asked, answer.await, report);
                 }
                 PowerCommand::ReadSleepAvailable => {
-                    let answer = async { can_sleep(&connect().await?).await };
+                    let answer = async { can_sleep(&connect(Some(CALL_TIMEOUT)).await?).await };
                     match answer.await {
                         Ok(available) => report(Input::SleepAvailable(available)),
                         Err(error) => debug!(%error, "cannot tell whether the console can sleep"),
                     }
+                }
+                PowerCommand::RequestReset => {
+                    // Without a limit: a late answer would come after the
+                    // player was told that nothing is erased.
+                    let reset = async {
+                        system_units::run(&connect(None).await?, system_units::FACTORY_RESET).await
+                    };
+                    report(match reset.await {
+                        Ok(()) => Input::ShuttingDown,
+                        Err(error) => {
+                            error!(%error, "cannot reset the console");
+                            Input::ResetRefused
+                        }
+                    });
                 }
             }
         })
@@ -142,15 +178,15 @@ fn report_answer(asked: PowerRequest, answer: zbus::Result<Answer>, report: &imp
     }
 }
 
-/// Whether `CanSuspend` answers `yes` (`docs/design/lifecycle.md`,
-/// "Availability").
+/// Whether the console can sleep, now or once a write that blocks sleep ends
+/// (`docs/design/lifecycle.md`, "Availability").
 async fn can_sleep(bus: &Connection) -> zbus::Result<bool> {
     let reply = bus
         .call_method(Some(DESTINATION), PATH, Some(MANAGER), "CanSuspend", &())
         .await?;
     let answer: String = reply.body().deserialize()?;
     debug!(answer, "CanSuspend");
-    Ok(answer == "yes")
+    Ok(matches!(answer.as_str(), "yes" | "inhibited"))
 }
 
 /// Asks logind for `request`, as the user of the active session.
@@ -353,6 +389,8 @@ async fn follow_lid(report: &impl Fn(bool), following: impl FnOnce()) -> zbus::R
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+    use std::io::{self, Seek, Write};
     use std::sync::mpsc::{self, Receiver};
     use std::thread;
 
@@ -378,20 +416,48 @@ mod tests {
 
     /// logind's manager: it sleeps, refuses to restart, and is already
     /// powering off.
-    #[derive(Default)]
     struct FakeLogind {
-        /// How long it takes to tell whether the console can sleep.
+        /// Whether the console can sleep.
+        can_suspend: &'static str,
+        /// How long it takes to tell that.
         delay: Duration,
+    }
+
+    impl Default for FakeLogind {
+        fn default() -> Self {
+            Self {
+                can_suspend: "yes",
+                delay: Duration::ZERO,
+            }
+        }
     }
 
     #[zbus::interface(name = "org.freedesktop.login1.Manager")]
     impl FakeLogind {
         async fn can_suspend(&self) -> &str {
             Timer::after(self.delay).await;
-            "yes"
+            self.can_suspend
         }
 
         fn suspend(&self, _interactive: bool) {}
+
+        /// The descriptor names what was asked.
+        fn inhibit(
+            &self,
+            what: &str,
+            _who: &str,
+            _why: &str,
+            mode: &str,
+        ) -> zbus::fdo::Result<OwnedFd> {
+            let written = || -> io::Result<File> {
+                let mut asked = tempfile::tempfile()?;
+                write!(asked, "{mode} {what}")?;
+                asked.rewind()?;
+                Ok(asked)
+            };
+            let asked = written().map_err(|error| zbus::fdo::Error::IOError(error.to_string()))?;
+            Ok(std::os::fd::OwnedFd::from(asked).into())
+        }
 
         fn reboot(&self, _interactive: bool) -> Result<(), Refusal> {
             Err(Refusal::SleepVerbNotSupported("no".into()))
@@ -497,6 +563,7 @@ mod tests {
         let bus = SystemBus::start(dir.path())?;
         let slow = FakeLogind {
             delay: Duration::from_secs(60),
+            ..FakeLogind::default()
         };
         let _logind = block_on(start_logind(&bus, slow))?;
         let (commands, receiver) = async_channel::unbounded();
@@ -508,7 +575,7 @@ mod tests {
         let address = bus.address().to_owned();
         thread::spawn(move || {
             block_on(serve_through(
-                async || Builder::address(address.as_str()).build().await,
+                async |_| Builder::address(address.as_str()).build().await,
                 receiver,
                 |input| {
                     // The test may have ended.
@@ -520,6 +587,43 @@ mod tests {
             reports.recv_timeout(TIMEOUT)?,
             Input::RequestRefused(PowerRequest::Restart)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_write_blocks_sleep_and_a_game_delays_sleep_and_shutdown() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let _logind = block_on(start_logind(&bus, FakeLogind::default()))?;
+        let console = block_on(Builder::address(bus.address()).build())?;
+        let asked = |inhibit| -> Result<String, Box<dyn std::error::Error>> {
+            let held = block_on(inhibit_through(&console, inhibit))?;
+            let held = std::os::fd::OwnedFd::from(held);
+            Ok(io::read_to_string(File::from(held))?)
+        };
+        assert_eq!(asked(Inhibit::Sleep)?, "block sleep");
+        assert_eq!(asked(Inhibit::Delay)?, "delay sleep:shutdown");
+        Ok(())
+    }
+
+    #[test]
+    fn a_write_that_blocks_sleep_does_not_make_it_unavailable() -> TestResult {
+        for (can_suspend, available) in [
+            ("yes", true),
+            ("inhibited", true),
+            ("no", false),
+            ("na", false),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let bus = SystemBus::start(dir.path())?;
+            let logind = FakeLogind {
+                can_suspend,
+                ..FakeLogind::default()
+            };
+            let _logind = block_on(start_logind(&bus, logind))?;
+            let console = block_on(Builder::address(bus.address()).build())?;
+            assert_eq!(block_on(can_sleep(&console))?, available, "{can_suspend}");
+        }
         Ok(())
     }
 

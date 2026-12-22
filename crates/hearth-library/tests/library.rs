@@ -7,10 +7,10 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use hearth_games::{GameId, SystemId};
+use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportEvent, ImportReport, Interrupt, Interruption,
-    Library, Reason,
+    Library, Play, Reason,
 };
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
@@ -35,23 +35,32 @@ struct Console {
     library_root: PathBuf,
     catalog: PathBuf,
     library: Library,
+    player: ProfileId,
+}
+
+/// Opens the library whose database and games are in `root`.
+fn open(root: &Path, catalog: &Path) -> Result<Library, hearth_library::Error> {
+    assert!(root.ends_with("library"));
+    Library::open(root.parent().unwrap_or(root), catalog)
 }
 
 impl Console {
     fn new() -> Result<Self, Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let drive = dir.path().join("drive");
-        let library_root = dir.path().join("var/lib/hearth/library");
+        let data = dir.path().join("var/lib/hearth");
         let catalog = dir.path().join("usr/share/hearth/catalog");
         fs::create_dir_all(&drive)?;
         fs::create_dir_all(&catalog)?;
-        let library = Library::open(&library_root, &catalog)?;
+        let library = Library::open(&data, &catalog)?;
+        let player = library.create_profile("cat")?.id;
         Ok(Self {
             dir,
             drive,
-            library_root,
+            library_root: data.join("library"),
             catalog,
             library,
+            player,
         })
     }
 
@@ -89,7 +98,8 @@ impl Console {
         Ok(report)
     }
 
-    /// Closes the library, calls `change` on its files, and opens it again.
+    /// Closes the library, calls `change` on the directory of its database and games, and
+    /// opens it again.
     fn reopen_after(
         self,
         change: impl FnOnce(&Path) -> TestResult,
@@ -100,17 +110,31 @@ impl Console {
             library_root,
             catalog,
             library,
+            player,
         } = self;
         drop(library);
         change(&library_root)?;
-        let library = Library::open(&library_root, &catalog)?;
+        let library = open(&library_root, &catalog)?;
         Ok(Self {
             dir,
             drive,
             library_root,
             catalog,
             library,
+            player,
         })
+    }
+
+    /// Marks a game as a favourite of the player.
+    fn mark(&self, id: &GameId) -> TestResult {
+        let play = self.library.set_favourite(&self.player, id, true)?;
+        assert!(play.is_some_and(|play| play.favourite));
+        Ok(())
+    }
+
+    fn is_favourite(&self, id: &GameId) -> Result<bool, hearth_library::Error> {
+        let history = self.library.history(&self.player)?;
+        Ok(history.get(id).is_some_and(|play| play.favourite))
     }
 
     fn titles(&self) -> Result<Vec<String>, hearth_library::Error> {
@@ -306,8 +330,8 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
         .import(&contents.games, &Interrupt::new(), |event| {
             events.push(match event {
                 ImportEvent::Copying { index, .. } => format!("copying {index}"),
-                ImportEvent::Progress { copied, total } => format!("{copied}/{total}"),
-                ImportEvent::Imported(game) => format!("imported {}", game.title),
+                ImportEvent::Progress { copied, total, .. } => format!("{copied}/{total}"),
+                ImportEvent::Imported(game) => format!("imported {}", game.id),
             });
         });
     assert_eq!(report.end, ImportEnd::Completed);
@@ -317,11 +341,15 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
         [
             "copying 0",
             "7/16",
-            "imported Metroid Fusion",
+            &format!("imported {}", id_of(b"metroid")),
             "copying 1",
             "16/16",
-            "imported The Legend of Zelda - A Link to the Past",
+            &format!("imported {}", id_of(zelda)),
         ]
+    );
+    assert_eq!(
+        console.titles()?,
+        ["Metroid Fusion", "The Legend of Zelda - A Link to the Past"]
     );
 
     let game = console
@@ -336,8 +364,6 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
     );
     assert_eq!(game.cover, None);
     assert_eq!(game.size, zelda.len() as u64);
-    assert!(!game.favourite);
-    assert_eq!(game.play_time, Duration::ZERO);
     assert!(console.incoming_is_empty()?);
     Ok(())
 }
@@ -832,17 +858,16 @@ fn a_removed_game_keeps_its_record_and_gets_it_back() -> TestResult {
     console.import_all()?;
     let id = id_of(b"aw");
     let played = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-    assert!(console.library.set_favourite(&id, true)?);
-    assert!(
-        console
-            .library
-            .record_session(&id, played, Duration::from_secs(3600))?
-    );
-    assert!(
-        console
-            .library
-            .record_session(&id, played, Duration::from_secs(60))?
-    );
+    let (library, player) = (&console.library, &console.player);
+    library.set_favourite(player, &id, true)?;
+    library.record_session(player, &id, played, Duration::from_secs(3600))?;
+    let play = library.record_session(player, &id, played, Duration::from_secs(60))?;
+    let kept = Play {
+        favourite: true,
+        play_time: Duration::from_secs(3660),
+        last_played: Some(played),
+    };
+    assert_eq!(play, Some(kept));
     let content = console.library.game(&id)?.ok_or("aw")?.content;
 
     assert!(console.library.remove(&id)?);
@@ -850,18 +875,13 @@ fn a_removed_game_keeps_its_record_and_gets_it_back() -> TestResult {
     assert!(!content.exists());
     assert_eq!(console.library.game(&id)?, None);
     assert!(console.library.games()?.is_empty());
-    assert!(!console.library.set_favourite(&id, false)?);
-    assert_eq!(
-        console.library.last_known_title(&id)?.as_deref(),
-        Some("Advance Wars")
-    );
+    assert_eq!(library.set_favourite(player, &id, false)?, None);
+    assert_eq!(library.history(player)?.get(&id), Some(&kept));
     assert!(!console.scan()?.games[0].already_on_console());
 
     console.import_all()?;
-    let game = console.library.game(&id)?.ok_or("aw")?;
-    assert!(game.favourite);
-    assert_eq!(game.play_time, Duration::from_secs(3660));
-    assert_eq!(game.last_played, Some(played));
+    assert!(console.library.game(&id)?.is_some());
+    assert_eq!(library.history(player)?.get(&id), Some(&kept));
     Ok(())
 }
 
@@ -879,6 +899,7 @@ fn opening_completes_an_import_interrupted_after_the_move() -> TestResult {
         fs::write(root.join("incoming/left-over"), b"x")?;
         Ok(())
     })?;
+    console.library.clear_leftovers()?;
     assert_eq!(console.titles()?, ["a"]);
     assert!(console.incoming_is_empty()?);
     Ok(())
@@ -896,11 +917,9 @@ fn opening_completes_a_removal_interrupted_after_the_move() -> TestResult {
         fs::rename(game, root.join("incoming/removed"))?;
         Ok(())
     })?;
+    console.library.clear_leftovers()?;
     assert_eq!(console.titles()?, ["a"]);
-    assert_eq!(
-        console.library.last_known_title(&b.id)?.as_deref(),
-        Some("b")
-    );
+    assert_eq!(console.library.game(&b.id)?, None);
     assert!(console.incoming_is_empty()?);
     Ok(())
 }
@@ -1005,23 +1024,30 @@ fn overwrite(root: &Path, at: u64, bytes: &[u8]) -> TestResult {
 
 #[test]
 fn a_damaged_database_is_set_aside_and_its_readable_rows_kept() -> TestResult {
-    type Damage<'a> = (&'a dyn Fn(&Path) -> TestResult, &'a [&'a str]);
+    /// The damage, then the titles and whether the favourite is kept.
+    type Damage<'a> = (&'a dyn Fn(&Path) -> TestResult, &'a [&'a str], bool);
     let mut console = Console::new()?;
     console.put("a.gba", b"a")?;
-    let damages: [Damage<'_>; 11] = [
+    let damages: [Damage<'_>; 14] = [
         (
             &|root| Ok(fs::write(root.join("library.sqlite"), [0xa5; 8192])?),
             &[],
+            false,
         ),
-        (&|root| damage(root, "games"), &[]),
+        (&|root| damage(root, "games"), &[], true),
         (
             &|root| {
                 Ok(database(root)?
                     .execute_batch("ALTER TABLE games RENAME COLUMN title TO titlf")?)
             },
             &[],
+            true,
         ),
-        (&|root| damage(root, "sqlite_autoindex_games_1"), &["a"]),
+        (
+            &|root| damage(root, "sqlite_autoindex_games_1"),
+            &["a"],
+            true,
+        ),
         // A default that a new row cannot take.
         (
             &|root| {
@@ -1031,17 +1057,23 @@ fn a_damaged_database_is_set_aside_and_its_readable_rows_kept() -> TestResult {
                 )?)
             },
             &["a"],
+            true,
         ),
         // A file format that SQLite may read but not write.
-        (&|root| overwrite(root, 18, &[3]), &["a"]),
-        (&|root| damage(root, "sources"), &["a"]),
-        (&|root| damage(root, "sqlite_autoindex_sources_1"), &["a"]),
+        (&|root| overwrite(root, 18, &[3]), &["a"], true),
+        (&|root| damage(root, "sources"), &["a"], true),
+        (
+            &|root| damage(root, "sqlite_autoindex_sources_1"),
+            &["a"],
+            true,
+        ),
         (
             &|root| {
                 Ok(database(root)?
                     .execute_batch("ALTER TABLE sources RENAME COLUMN size TO sizf")?)
             },
             &["a"],
+            true,
         ),
         (
             &|root| {
@@ -1051,7 +1083,11 @@ fn a_damaged_database_is_set_aside_and_its_readable_rows_kept() -> TestResult {
                 )?)
             },
             &["a"],
+            true,
         ),
+        (&|root| damage(root, "profiles"), &["a"], true),
+        (&|root| damage(root, "plays"), &["a"], false),
+        (&|root| damage(root, "removed_profiles"), &["a"], true),
         // What an interrupted replacement leaves.
         (
             &|root| {
@@ -1059,21 +1095,28 @@ fn a_damaged_database_is_set_aside_and_its_readable_rows_kept() -> TestResult {
                 damage(root, "sources")
             },
             &["a"],
+            true,
         ),
     ];
     let id = id_of(b"a");
+    console
+        .library
+        .create_save_dir(&console.player, &id)?
+        .ok_or("no profile")?;
     let mut expected = BTreeMap::new();
-    for (index, (damage, kept)) in damages.iter().enumerate() {
+    for (index, (damage, titles, favourite)) in damages.iter().enumerate() {
         console.import_all()?;
-        assert!(console.library.set_favourite(&id, true)?);
+        console.mark(&id)?;
         console = console.reopen_after(|root| {
             damage(root)?;
             let bytes = fs::read(root.join("library.sqlite"))?;
             expected.insert(format!("library.sqlite.damaged-{}", index + 1), bytes);
             Ok(())
         })?;
-        assert_eq!(console.titles()?, *kept, "damage {index}");
-        assert!(console.library.games()?.iter().all(|game| game.favourite));
+        assert_eq!(console.titles()?, *titles, "damage {index}");
+        assert_eq!(console.is_favourite(&id)?, *favourite, "damage {index}");
+        let current = console.library.current_profile()?.ok_or("no profile")?;
+        assert_eq!(current.id, console.player, "damage {index}");
         assert!(set_aside(&console.library_root)? == expected);
         let game = console.library_root.join("games").join(id.to_string());
         assert_eq!(fs::read(game.join("game.gba"))?, b"a");
@@ -1235,7 +1278,7 @@ fn a_page_that_cannot_be_read_is_not_taken_for_damage() -> TestResult {
         let database = root.join("library.sqlite");
         let before = fs::read(&database)?;
         for page in 0..before.len() as u64 / 4096 {
-            let failed = with_read_error_at(page * 4096, || Library::open(root, root).is_err())?;
+            let failed = with_read_error_at(page * 4096, || open(root, root).is_err())?;
             assert!(failed, "page {page}");
             assert!(fs::read(&database)? == before, "page {page}");
             assert!(set_aside(root)?.is_empty(), "page {page}");
@@ -1249,7 +1292,7 @@ fn a_page_that_cannot_be_read_is_not_taken_for_damage() -> TestResult {
 /// Copies into `root` what a power cut would leave of the open library of `console`: its
 /// database and the write-ahead log.
 fn cut_power(console: &Console, root: &Path) -> TestResult {
-    fs::create_dir(root)?;
+    fs::create_dir_all(root)?;
     for name in ["library.sqlite", "library.sqlite-wal"] {
         fs::copy(console.library_root.join(name), root.join(name))?;
     }
@@ -1266,12 +1309,12 @@ fn a_damaged_database_keeps_the_rows_of_its_log() -> TestResult {
     })?;
     console.put("New.gba", b"new")?;
     console.import_all()?;
-    let root = console.dir.path().join("cut");
+    let root = console.dir.path().join("cut/library");
     cut_power(&console, &root)?;
     let (page, lost) = first;
     overwrite(&root, u64::from(page - 1) * 4096, &[0xa5; 4096])?;
 
-    let library = Library::open(&root, &console.catalog)?;
+    let library = open(&root, &console.catalog)?;
     assert_eq!(library.games()?.len(), 61 - lost);
     assert!(library.game(&id_of(b"new"))?.is_some());
     Ok(())
@@ -1292,7 +1335,7 @@ fn a_replacement_cut_short_at_any_step_is_completed() -> TestResult {
         ("library.sqlite", "library.sqlite.damaged-1"),
     ];
     for steps in 0..=moves.len() {
-        let root = console.dir.path().join(format!("cut-{steps}"));
+        let root = console.dir.path().join(format!("cut-{steps}/library"));
         cut_power(&console, &root)?;
         let expected = moves
             .iter()
@@ -1302,7 +1345,7 @@ fn a_replacement_cut_short_at_any_step_is_completed() -> TestResult {
         for (from, to) in &moves[..steps] {
             fs::rename(root.join(from), root.join(to))?;
         }
-        let games = Library::open(&root, &console.catalog)?.games()?;
+        let games = open(&root, &console.catalog)?.games()?;
         let titles: Vec<_> = games.iter().map(|game| game.title.as_str()).collect();
         assert_eq!(titles, ["a"], "{steps} steps");
         assert!(set_aside(&root)? == expected, "{steps} steps");
@@ -1317,7 +1360,7 @@ fn a_row_that_does_not_decode_outlives_the_damaged_database() -> TestResult {
     console.put("a.gba", b"a")?;
     console.import_all()?;
     let id = id_of(b"a");
-    assert!(console.library.set_favourite(&id, true)?);
+    console.mark(&id)?;
     let console = console.reopen_after(|root| {
         database(root)?.execute("UPDATE games SET title = CAST(x'61ff' AS TEXT)", [])?;
         damage(root, "sqlite_autoindex_games_1")
@@ -1325,7 +1368,8 @@ fn a_row_that_does_not_decode_outlives_the_damaged_database() -> TestResult {
     assert_eq!(set_aside(&console.library_root)?.len(), 1);
     assert!(console.titles()?.is_empty());
     console.import_all()?;
-    assert!(console.library.game(&id)?.ok_or("a")?.favourite);
+    assert!(console.library.game(&id)?.is_some());
+    assert!(console.is_favourite(&id)?);
     Ok(())
 }
 
@@ -1338,11 +1382,13 @@ fn a_row_that_does_not_decode_is_skipped_until_its_game_is_recorded_again() -> T
     console.import_all()?;
     let catalog = console.catalog.join("snes.dat");
     let (a, b) = (id_of(b"a"), id_of(b"b"));
+    console.mark(&a)?;
+    console.mark(&b)?;
     let console = console.reopen_after(|root| {
         let db = database(root)?;
         for id in [a, b] {
             db.execute(
-                "UPDATE games SET title = CAST(x'61ff' AS TEXT), favourite = 1 WHERE id = ?1",
+                "UPDATE games SET title = CAST(x'61ff' AS TEXT) WHERE id = ?1",
                 [id.to_string()],
             )?;
         }
@@ -1353,14 +1399,13 @@ fn a_row_that_does_not_decode_is_skipped_until_its_game_is_recorded_again() -> T
         Ok(fs::write(catalog, dat_entry("Known Game (USA)", b"b"))?)
     })?;
     assert_eq!(console.titles()?, ["Known Game", "c"]);
-    assert!(console.library.game(&b)?.ok_or("b")?.favourite);
+    assert!(console.is_favourite(&b)?);
     assert_eq!(console.library.game(&a)?, None);
-    assert_eq!(console.library.last_known_title(&a)?, None);
     assert!(set_aside(&console.library_root)?.is_empty());
 
     assert_eq!(console.import_all()?.imported, [a]);
     assert_eq!(console.titles()?, ["Known Game", "a", "c"]);
-    assert!(console.library.game(&a)?.ok_or("a")?.favourite);
+    assert!(console.is_favourite(&a)?);
     Ok(())
 }
 
@@ -1412,12 +1457,19 @@ fn damage_anywhere_never_keeps_the_library_from_opening() -> TestResult {
                 bytes[at] ^= 1 << random(8);
             }
         }
-        let root = dir.path().join(format!("damaged-{round}"));
-        fs::create_dir(&root)?;
+        let root = dir.path().join(format!("damaged-{round}/library"));
+        fs::create_dir_all(&root)?;
         fs::write(root.join("library.sqlite"), &bytes)?;
         std::os::unix::fs::symlink(library_root.join("games"), root.join("games"))?;
-        let imported = Library::open(&root, &catalog).and_then(|library| {
+        let imported = open(&root, &catalog).and_then(|library| {
             library.games()?;
+            for profile in library.profiles()? {
+                library.history(&profile.id)?;
+            }
+            assert_eq!(
+                library.current_profile()?.is_some(),
+                !library.profiles()?.is_empty()
+            );
             Ok(library.import(&new, &Interrupt::new(), |_| {}))
         });
         assert!(
@@ -1448,7 +1500,7 @@ fn a_database_of_a_newer_version_is_never_set_aside() -> TestResult {
             .execute_batch("CREATE TABLE future (name TEXT) STRICT; PRAGMA user_version = 2;")?;
         rewrite("(name TEXT) STRICT", "(name TEXT) TIMELESS")?;
         let before = fs::read(root.join("library.sqlite"))?;
-        assert!(Library::open(root, root).is_err());
+        assert!(open(root, root).is_err());
         assert!(fs::read(root.join("library.sqlite"))? == before);
         assert!(set_aside(root)?.is_empty());
 
@@ -1530,7 +1582,7 @@ fn a_database_that_cannot_be_opened_is_not_taken_for_a_damaged_one() -> TestResu
         let (database, away) = (root.join("library.sqlite"), root.join("away"));
         fs::rename(&database, &away)?;
         fs::create_dir(&database)?;
-        assert!(Library::open(root, root).is_err());
+        assert!(open(root, root).is_err());
         assert!(set_aside(root)?.is_empty());
         fs::remove_dir(&database)?;
         Ok(fs::rename(&away, &database)?)
@@ -1629,7 +1681,9 @@ fn the_library_is_usable_from_several_threads() -> TestResult {
         while !done.load(std::sync::atomic::Ordering::Acquire) {
             let games = console.library.games()?;
             if let Some(game) = games.first() {
-                console.library.set_favourite(&game.id, true)?;
+                console
+                    .library
+                    .set_favourite(&console.player, &game.id, true)?;
             }
             reads += 1;
         }

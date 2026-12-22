@@ -4,8 +4,10 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use anyhow::{Context, Result, bail};
+use hearth_games::{GameId, ProfileId};
 
 use super::guest::PLAY_SECONDS;
 use super::scenario::Scenario;
@@ -45,15 +47,13 @@ impl Save {
         })
     }
 
-    /// Reads the save of the one game under `saves`.
+    /// Reads the save of the one game under `saves`, in
+    /// `<profile id>/<game id>/`.
     fn read(saves: &Path) -> Result<Self> {
-        let games = fs::read_dir(saves)
-            .and_then(|entries| {
-                entries
-                    .map(|entry| Ok(entry?.path()))
-                    .collect::<Result<Vec<PathBuf>, _>>()
-            })
-            .with_context(|| format!("failed to read {}", saves.display()))?;
+        let mut games = Vec::new();
+        for profile in directories_of::<ProfileId>(saves)? {
+            games.extend(directories_of::<GameId>(&profile)?);
+        }
         let [game] = games.as_slice() else {
             bail!("{} games have saves, expected one", games.len());
         };
@@ -81,11 +81,24 @@ impl Save {
     }
 }
 
+/// The entries of `dir` named by an id.
+fn directories_of<Id: FromStr>(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut directories = Vec::new();
+    for entry in fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_str().is_some_and(|name| name.parse::<Id>().is_ok()) {
+            directories.push(entry.path());
+        }
+    }
+    Ok(directories)
+}
+
 /// Seconds for which `scenario` replays the recording to the game.
 fn played(scenario: Scenario) -> u32 {
     match scenario {
         Scenario::Play => PLAY_SECONDS,
-        Scenario::ShellKilled => 2 * RECORDING_SECONDS,
+        Scenario::ShellKilled | Scenario::InputPlumberKilled => 2 * RECORDING_SECONDS,
         _ => RECORDING_SECONDS,
     }
 }
@@ -159,9 +172,24 @@ mod tests {
     #[test]
     fn exactly_one_game_must_have_a_save() -> Result<()> {
         let saves = tempfile::tempdir()?;
-        assert!(Save::read(saves.path()).is_err());
-        fs::create_dir(saves.path().join("game"))?;
-        assert!(Save::read(saves.path()).is_err());
+        let error = |dir: &Path| Save::read(dir).err().map(|error| error.to_string());
+        let none = Some("0 games have saves, expected one".to_owned());
+        assert_eq!(error(saves.path()), none);
+        fs::create_dir(saves.path().join(".removed"))?;
+        assert_eq!(
+            error(saves.path()),
+            none,
+            "saves being deleted do not count"
+        );
+        let profile = saves.path().join(ProfileId::generate().to_string());
+        fs::create_dir_all(profile.join("0".repeat(64)))?;
+        assert!(error(saves.path()).is_some_and(|error| error.contains("holds no save")));
+        let other = saves.path().join(ProfileId::generate().to_string());
+        fs::create_dir_all(other.join("1".repeat(64)))?;
+        assert_eq!(
+            error(saves.path()).as_deref(),
+            Some("2 games have saves, expected one")
+        );
         assert!(Save::read(&saves.path().join("missing")).is_err());
         Ok(())
     }

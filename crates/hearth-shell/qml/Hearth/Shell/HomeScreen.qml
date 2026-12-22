@@ -3,18 +3,24 @@ import Hearth.Design
 import Hearth.Shell
 
 // The home window of the primary output: the recent row, the library,
-// Settings, Import or the details of a game, and the panel and dialogs over
-// them. A launch stays on home: the chosen tile keeps its place.
+// Settings, the first boot, Import or a page of the options of a game, and the
+// panel and dialogs over them. A launch stays on home: the chosen tile keeps
+// its place.
 Rectangle {
     id: root
 
     required property ShellController shell
-    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.ImportScreen].includes(shell.screen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.importOpen && !shell.detailsOpen
-    readonly property bool libraryOpen: shell.libraryOpen && !shell.detailsOpen
+    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.FirstBoot, Shell.ImportScreen].includes(shell.screen) && showsFocus
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.firstBootOpen && !shell.importOpen && !gamePageOpen
+    readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
+    // Whether a page of the options panel is open over home.
+    readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen
+    // The factory reset's stage takes the place of Settings.
+    readonly property bool stageOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
+    readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: !layered && !shell.optionsOpen
+    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
     // Whether a dialog or the HOME menu is over what the window shows.
     readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0
 
@@ -44,7 +50,7 @@ Rectangle {
         active: root.takesFocus && root.recentOpen
         showsFocus: root.showsFocus
         opacity: root.recentOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -61,7 +67,7 @@ Rectangle {
         active: root.takesFocus && root.libraryOpen
         showsFocus: root.showsFocus
         opacity: root.libraryOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -77,9 +83,48 @@ Rectangle {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        active: root.takesFocus && root.shell.settingsOpen
+        active: root.takesFocus && root.settingsOpen
         showsFocus: root.showsFocus
-        opacity: root.shell.settingsOpen ? 1 : 0
+        opacity: root.settingsOpen ? 1 : 0
+        visible: opacity > 0 && !textEntry.covers
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    FactoryResetStage {
+        id: stage
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.stageOpen
+        showsFocus: root.showsFocus
+        opacity: root.stageOpen ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    FirstBootView {
+        id: firstBoot
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.shell.firstBootOpen
+        showsFocus: root.showsFocus
+        confirmGlyph: hintBar.glyph(HintBar.Accept)
+        opacity: root.shell.firstBootOpen ? 1 : 0
         visible: opacity > 0
 
         Behavior on opacity {
@@ -109,15 +154,46 @@ Rectangle {
         }
     }
 
+    Binding {
+        target: WallClock
+        property: "timeZone"
+        value: root.shell.timeZone
+        when: root.shell.timeZone !== ""
+    }
+
+    Binding {
+        target: WallClock
+        property: "hourCycle"
+        value: root.shell.twelveHour ? WallClock.TwelveHour : WallClock.TwentyFourHour
+    }
+
     GameDetails {
         id: details
 
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        active: root.shell.detailsOpen && !root.layered
+        active: root.shell.detailsOpen && !root.layered && !root.shell.textEntry.open
         opacity: root.shell.detailsOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    GameButtons {
+        id: gameButtons
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.buttonsOpen && !root.shell.choosingButton && !root.layered && !root.shell.textEntry.open
+        opacity: root.shell.buttonsOpen ? 1 : 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -132,18 +208,21 @@ Rectangle {
         trailingHidden: root.shell.notices.length > 0
 
         ControllerStatus {
-            visible: root.shell.importOpen && root.shell.players.length > 0
+            visible: (root.stageOpen || root.shell.importOpen || root.shell.firstBootOpen) && root.shell.players.length > 0
             metrics: metrics
             players: root.shell.players
         }
 
         UiText {
-            visible: !root.recentOpen && !root.shell.importOpen
+            visible: !root.recentOpen && !root.stageOpen && !root.shell.importOpen && !root.shell.firstBootOpen
             metrics: metrics
             textStyle: UiText.Title
             text: {
                 if (root.shell.detailsOpen)
                     return qsTr("Game details");
+                if (root.shell.buttonsOpen)
+                    //: Where the buttons of a game are on the controller.
+                    return qsTr("Buttons");
                 return root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library");
             }
         }
@@ -179,7 +258,9 @@ Rectangle {
     }
 
     HintBar {
-        visible: root.takesFocus || details.active
+        id: hintBar
+
+        visible: root.takesFocus || details.active || gameButtons.active || root.shell.launchCancellable
         anchors.right: parent.right
         anchors.rightMargin: metrics.marginX
         metrics: metrics
@@ -193,6 +274,8 @@ Rectangle {
                 button: HintBar.Back,
                 label: qsTr("Back")
             };
+            if (root.shell.firstBootOpen)
+                return firstBoot.hints;
             const options = {
                 button: HintBar.Menu,
                 //: What a button does: opens the options of the focused game.
@@ -200,7 +283,18 @@ Rectangle {
             };
             if (root.shell.detailsOpen)
                 return [back];
-            if (root.shell.settingsOpen)
+            if (root.shell.buttonsOpen)
+                return gameButtons.hints;
+            if (root.shell.launchCancellable)
+                return [
+                    {
+                        button: HintBar.Back,
+                        label: qsTr("Cancel")
+                    }
+                ];
+            if (root.stageOpen)
+                return stage.hints;
+            if (root.settingsOpen)
                 return settings.hints;
             if (root.shell.importOpen)
                 return importView.hints;
@@ -220,8 +314,18 @@ Rectangle {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        open: root.shell.optionsOpen && !root.shell.detailsOpen
-        showsFocus: !root.layered
+        open: root.shell.optionsOpen && !root.gamePageOpen
+        showsFocus: !root.layered && !root.shell.textEntry.open
+        visible: opacity > 0 && !textEntry.covers
+    }
+
+    TextEntryScreen {
+        id: textEntry
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: !root.layered
     }
 
     ConfirmDialog {
@@ -246,10 +350,24 @@ Rectangle {
         panelAtLeft: true
     }
 
+    ChooseButtonDialog {
+        shell: root.shell
+        metrics: metrics
+        active: !root.layered
+    }
+
     StopImportDialog {
         shell: root.shell
         metrics: metrics
         active: root.shell.screen === Shell.ImportScreen && root.shell.powerFocus < 0
+    }
+
+    ResetDialog {
+        shell: root.shell
+        metrics: metrics
+        dialog: root.shell.homeDialog
+        focusIndex: root.shell.homeDialogFocus
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
     }
 
     PowerMenu {

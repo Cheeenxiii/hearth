@@ -74,7 +74,7 @@ QtObject {
     readonly property real settingsNavWidth: 470 * unit
     readonly property real descriptionBottom: 100 * unit
     readonly property real contentTop: 132 * unit
-    readonly property real contentBottom: 980 * unit
+    readonly property real contentBottom: viewHeight - 100 * unit
     readonly property real hintFade: 40 * unit
     readonly property real stageTextWidth: 720 * unit
     readonly property real stageControlWidth: 720 * unit
@@ -86,10 +86,7 @@ QtObject {
     readonly property real sliderTrack: 8 * unit
     readonly property real sliderKnob: 28 * unit
     readonly property real sliderValueWidth: 112 * unit
-    readonly property real controlTrack: 240 * unit
     readonly property real meterHeight: 12 * unit
-    readonly property real tabPaddingX: 26 * unit
-    readonly property real tabPaddingY: 8 * unit
     readonly property real hintGlyphGap: 12 * unit
     readonly property real hintGap: 36 * unit
     readonly property real noticeHeight: 80 * unit
@@ -101,11 +98,16 @@ QtObject {
     readonly property real scrollIndicatorRadius: 2 * unit
     readonly property real playerDot: 40 * unit
     readonly property real readingWidth: 1040 * unit
-    readonly property real bootMessageWidth: 960 * unit
     readonly property real dialogArt: 120 * unit
     readonly property real panelArt: 96 * unit
     readonly property real rowArt: 56 * unit
     readonly property real jumpLetter: 160 * unit
+    readonly property real keyboardMaxWidth: 1600 * unit
+    readonly property real keyboardMaxHeight: 520 * unit
+    readonly property real keyGap: 8 * unit
+    readonly property real textFieldHeight: 96 * unit
+    readonly property real textFieldWidth: 960 * unit
+    readonly property real textFieldZone: 220 * unit
     readonly property real boundaryNudge: 8 * unit
     readonly property real panelSlide: 24 * unit
     readonly property real burnInShift: 24 * unit

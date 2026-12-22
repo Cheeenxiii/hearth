@@ -35,9 +35,9 @@ there, one per core, and the image installs each as
 
 | Placeholder | Value |
 |---|---|
-| `{content}` | Absolute path of the game file. |
+| `{content}` | Absolute path of the game file; for a game of several files, of the one to open, in the directory that holds them all. |
 | `{system}` | System id, from the table below. |
-| `{save_dir}` | Absolute directory for the game's saves, created by the shell; its content belongs to the engine. |
+| `{save_dir}` | Absolute directory for the playing profile's saves of the game, created by the library; its content belongs to the engine. |
 | `{picture}` | The shell's setting "Picture": `sharp`, `soft` or `original`. |
 | `{surround}` | The shell's setting "Around the picture": `black` or `blurred`. |
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
@@ -245,8 +245,13 @@ resume_points = false
 | `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
 | `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
 
-The save directory's content belongs to the engine; the shell creates the
-directory and never reads inside it. `hearth-emu` keeps there one container
+Each profile has its own save directory for a game,
+`/var/lib/hearth/saves/<profile id>/<game id>/`
+([ADR 0029](../docs/adr/0029-player-profiles.md)); an engine needs to know
+nothing of profiles, and keeps there everything a game keeps for a player.
+The directory's content belongs to the engine; the library creates the
+directory and reads the sizes and dates of the files in it, never their
+contents. `hearth-emu` keeps there one container
 per game and a `core/` directory for files a core writes itself
 ([ADR 0013](../docs/adr/0013-game-saves.md)). A save the core exposes as
 memory is durable within 5 seconds of the game writing it; a file the core
@@ -255,8 +260,16 @@ writes is durable once the core closes it. Both are durable before
 
 ## Game ids
 
-A game id is the SHA-256 of the content file, in lowercase hexadecimal. The
-library keys games by it and computes it while it copies the file.
+A game id is the SHA-256 of the content file, in lowercase hexadecimal, or, for
+a game of several files, a digest over its data files
+([ADR 0031](../docs/adr/0031-games-of-several-files.md)). The library keys games
+by it.
+
+## Profile ids
+
+A profile id is a random UUID (version 4) in 32 lowercase hexadecimal digits.
+The library gives one to each profile and never reuses it. A game belongs to
+the profile that started it until its unit ends.
 
 ## Exit statuses
 
@@ -298,7 +311,8 @@ The shell drives game units through the `hearth-games` library.
    - `CacheDirectory=hearth/engines/<engine id>`, which systemd creates under
      the user manager's cache root and names in `$CACHE_DIRECTORY`;
    - `Environment`: `WAYLAND_DISPLAY=<absolute path of the security context
-     socket>`, `HEARTH_GAME=<game id>`, `HEARTH_ENGINE=<engine id>`;
+     socket>`, `HEARTH_GAME=<game id>`, `HEARTH_PROFILE=<profile id>`,
+     `HEARTH_ENGINE=<engine id>`;
    - the sandbox below.
 3. The engine listens on `$RUNTIME_DIRECTORY/game.sock`, then sends `READY=1`
    through `NOTIFY_SOCKET`. The start job therefore completes once the control
@@ -322,7 +336,8 @@ exits with status 6.
 
 A game unit reaches only what it needs: it cannot open the compositor's main
 socket, the session or system bus, the network, another process's files
-through `/proc`, or any user file but its content and saves. The
+through `/proc`, or any user file but its content and saves, and it cannot
+write to any cgroup file but its own `memory.pressure`. The
 `hearth-games` systemd checks verify this in CI, against a stock systemd user
 manager and, in the VM `games` scenario, on Hearth's image against its
 compositor. A missing GPU, input directory or sound server
@@ -339,25 +354,28 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/tmp`, `/var/tmp` | private (`PrivateTmp=yes`) |
 | System V IPC, POSIX message queues | private (`PrivateIPC=yes`) |
 | `/run` | empty (`TemporaryFileSystem=`), which hides the session and system buses and every system socket; only the entries listed under `$XDG_RUNTIME_DIR` and, if present, `/run/systemd/journal/socket` are bound back in. Through the journal socket the engine logs structured entries. A game can write entries there with any field, but journald itself sets the fields that start with `_`, so `_SYSTEMD_USER_UNIT` still tells which unit wrote an entry |
+| `/sys/fs/cgroup` | read-only (`ProtectControlGroups=yes`): a game cannot freeze, kill or thaw a unit, nor leave its own cgroup. systemd leaves one file writable, the unit's own `memory.pressure` (`MemoryPressureWatch=`), through which a process only asks to be told of memory pressure |
+| New namespaces | all but the cgroup namespace (`RestrictNamespaces=~cgroup`), in which a game could mount its cgroup again, writable. The others are allowed for the container tools of player engines, such as Proton's |
+| `/var` | empty (`TemporaryFileSystem=`) but for a private `/var/tmp` and the entries of this table that lie in it: the journal and the core dumps, which the player's user can read, are hidden |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
-| `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/dri` and `/dev/input` (`BindPaths=` and `DeviceAllow=char-drm rw`, `char-input rw`; GPU and controller access from the sandbox unverified until level 3) |
+| `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |
 | Home directory | none (`ProtectHome=tmpfs`) |
-| Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file and `{save_dir}` are bound back in ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
+| Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file, or the directory of a game of several files, and `{save_dir}` are bound back in; the content is read-only ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
 
 ## After a shell restart
 
 The unit is the only record of a running game. The shell lists units with
 `ListUnitsByPatterns([], ["hearth-game-*.service"])` and keeps every one that
 is not `inactive`, taking a reference on each with `Ref`. For each, it reads
-`HEARTH_GAME` and `HEARTH_ENGINE` from the service's `Environment` property
-and waits for a starting or stopping unit to settle. A unit that has ended
-gives its `ExecMainCode`/`ExecMainStatus` and is released; a unit that ended
-with status 0 while no shell held a reference has been collected and is not
-reported. A running unit
+`HEARTH_GAME`, `HEARTH_PROFILE` and `HEARTH_ENGINE` from the service's
+`Environment` property and waits for a starting or stopping unit to settle. A
+unit that has ended gives its `ExecMainCode`/`ExecMainStatus` and is released;
+a unit that ended with status 0 while no shell held a reference has been
+collected and is not reported. A running unit
 gets its control socket reconnected; a frozen one is thawed for as long as it
 takes to reconnect and call `Pause`, then frozen again. A running unit whose
 engine reports `State` `paused`, left by a shell that ended between `Pause`
