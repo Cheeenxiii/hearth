@@ -14,12 +14,14 @@
 mod support;
 mod test_core;
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, ensure};
+use inotify::{EventMask, Inotify, WatchMask};
 use rustix::process::Signal;
 
 use crate::support::game_client::GameClient;
@@ -435,6 +437,58 @@ fn a_game_that_ends_with_its_save_unwritten_exits_with_status_7() -> anyhow::Res
     game.signal(Signal::TERM)?;
     ensure!(game.exit_code()? == 7, "log:\n{}", game.log());
     Ok(())
+}
+
+#[test]
+fn files_the_core_writes_as_it_unloads_are_synced_when_the_save_cannot_be_written()
+-> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let saves = session.save_dir()?;
+    std::fs::create_dir_all(saves.join("save.0/occupied"))?;
+    let mut game = session.launch()?;
+    game.connect()?;
+    session.capture_until(|f| frame_count(f) > SAVE_FRAME + 10)?;
+    let core_dir = saves.join("core");
+    let mut accesses = Inotify::init()?;
+    accesses.watches().add(
+        &core_dir,
+        WatchMask::ACCESS | WatchMask::CLOSE_WRITE | WatchMask::OPEN,
+    )?;
+    game.signal(Signal::TERM)?;
+    ensure!(game.exit_code()? == 7, "log:\n{}", game.log());
+
+    let written = std::fs::read(core_dir.join("unload.sav"))?;
+    ensure!(written.len() == SAVE_SIZE - STAMP_SIZE);
+    // A sync of everything the core wrote lists the directory and opens each
+    // file. The watcher, which may not get to run before the process exits,
+    // opens the file it was told of and lists nothing.
+    let events = queued_events(&mut accesses)?;
+    let mut later = events.iter();
+    ensure!(
+        later.any(|e| *e == (EventMask::CLOSE_WRITE, "unload.sav".into()))
+            && later.any(|e| *e == (EventMask::ACCESS | EventMask::ISDIR, String::new()))
+            && later.any(|e| *e == (EventMask::OPEN, "unload.sav".into())),
+        "the file was not synced after the core wrote it: {events:?}"
+    );
+    Ok(())
+}
+
+/// The events `inotify` holds now, each with the name of its file, empty for
+/// the watched directory itself.
+fn queued_events(inotify: &mut Inotify) -> anyhow::Result<Vec<(EventMask, String)>> {
+    let mut buffer = [0; 4096];
+    let mut events = Vec::new();
+    loop {
+        match inotify.read_events(&mut buffer) {
+            Ok(read) => events.extend(read.map(|event| {
+                let name = event.name.map(|name| name.to_string_lossy().into_owned());
+                (event.mask, name.unwrap_or_default())
+            })),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(events),
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 #[test]
@@ -955,6 +1009,53 @@ fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<(
             "{system}"
         );
     }
+    Ok(())
+}
+
+/// The red of the cell that shows `bit` of the frame count.
+fn count_cell(frame: &Frame, bit: u32) -> u8 {
+    source(frame, bit * 10 + 5, 156)[0]
+}
+
+/// The red of the game's white and black, on whatever screen.
+fn white_and_black(frame: &Frame) -> (u8, u8) {
+    (source(frame, 180, 100)[0], count_cell(frame, 23))
+}
+
+/// The frame count on the slow pixels of the LCD, which have gone more than
+/// half of the way to the latest frame.
+fn count_on_the_lcd(frame: &Frame) -> u32 {
+    let (white, _) = white_and_black(frame);
+    (0..24)
+        .filter(|&bit| count_cell(frame, bit) > white / 2)
+        .map(|bit| 1 << bit)
+        .sum()
+}
+
+#[test]
+fn the_slow_pixels_of_the_lcd_follow_the_game_and_settle_when_it_is_paused() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with_options(&["--picture", "original"])?;
+    let client = game.connect()?;
+    let first = session.capture_until(|f| f.pixel(400, 300)[0] > 100)?;
+    let first = count_on_the_lcd(&first);
+    session.capture_until(|f| count_on_the_lcd(f) > first + 30)?;
+
+    client.pause()?;
+    client.set_surround("blurred")?;
+    let paused = session.capture_until(|f| f.pixel(LEFT / 2, 400) != BLACK)?;
+    // Whether one frame of the game or more passed between the last two that
+    // were drawn, one of the two lowest bits differs between them: its cell
+    // is between the two colours for as long as the game runs.
+    let (white, black) = white_and_black(&paused);
+    let cells = [0, 1].map(|bit| count_cell(&paused, bit));
+    ensure!(
+        cells
+            .iter()
+            .all(|cell| cell.abs_diff(white) <= 1 || cell.abs_diff(black) <= 1),
+        "the paused picture is not settled: {cells:?}, not {white} or {black}"
+    );
     Ok(())
 }
 

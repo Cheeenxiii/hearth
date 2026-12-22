@@ -135,9 +135,9 @@ impl Frontend for Host {
 }
 
 pub struct App {
-    pub core: Core,
-    pub host: Host,
-    pub saves: Saves,
+    core: Core,
+    host: Host,
+    saves: Saves,
     wayland: Wayland,
     loop_signal: LoopSignal,
     pacing: Pacing,
@@ -374,7 +374,6 @@ impl App {
         }
     }
 
-    /// Writes the cartridge save and every file the core wrote.
     /// Ends the game: commits its media, unloads the core, which may write
     /// files of its own as it goes, and makes those durable too. Returns
     /// why the game ended, if something did end it.
@@ -389,8 +388,11 @@ impl App {
         // The controllers are told to stop first; the saves never wait on
         // them.
         host.gamepads.set_rumble_held(true);
-        saves.flush(media(&core))?;
+        if let Err(error) = saves.flush(media(&core)) {
+            tracing::error!("cannot write the save before the core unloads: {error:#}");
+        }
         drop(core);
+        // Tries a failed commit again, so its result is that of every save.
         saves.sync()?;
         drop(host);
         Ok(exit)
@@ -419,7 +421,11 @@ impl App {
             Command::FillScreen(fill_screen) => {
                 self.change_picture(|settings| settings.fill_screen = fill_screen);
             }
-            Command::Vibration(vibration) => self.host.gamepads.set_vibration(vibration),
+            Command::Vibration(vibration) => {
+                if vibration != self.host.gamepads.vibration() {
+                    self.host.gamepads.set_vibration(vibration);
+                }
+            }
         }
         // A command that made the engine start exiting (a failed present) is
         // not answered either.
@@ -474,7 +480,7 @@ impl App {
     }
 
     /// Emulates the frames due and shows the latest.
-    pub fn display_frame(&mut self) {
+    fn display_frame(&mut self) {
         if self.state == State::Paused {
             return;
         }
@@ -484,8 +490,11 @@ impl App {
 
     /// Runs the frames due.
     fn emulate(&mut self) {
+        self.pacing
+            .set_refresh_rate(self.wayland.events.refresh_rate());
         for _ in 0..self.pacing.frames_due(Instant::now()) {
             self.core.run(&mut self.host);
+            self.host.window.frame_passed();
             self.saves.frame(media(&self.core));
             if let Some(timing) = self.host.timing.take() {
                 self.pacing.set_fps(timing.fps);
@@ -507,11 +516,15 @@ impl App {
 
     /// Applies a change of the picture settings, and has a frame drawn with
     /// it committed before the request is answered, running or paused.
+    /// Settings already in force need no new frame.
     fn change_picture(&mut self, change: impl FnOnce(&mut PictureSettings)) {
-        let mut settings = self.host.window.settings();
+        let current = self.host.window.settings();
+        let mut settings = current;
         change(&mut settings);
-        self.host.window.set_settings(settings);
-        self.present_again();
+        if settings != current {
+            self.host.window.set_settings(settings);
+            self.present_again();
+        }
     }
 
     /// Draws the latest frame again, without emulating, and commits it.
@@ -526,6 +539,9 @@ impl App {
     /// none is pending. A callback that is pending fires after the compositor
     /// shows this commit or a later one, so it is not lost.
     fn present_again(&mut self) {
+        if self.state == State::Paused {
+            self.host.window.frame_stays();
+        }
         let paced = self.state == State::Running && !self.callback_pending;
         self.present(paced);
     }
