@@ -18,6 +18,7 @@ Column {
 
     UiText {
         x: root.metrics.rowPadding
+        height: root.metrics.headingLine
         metrics: root.metrics
         textStyle: UiText.Heading
         text: qsTr("System update")

@@ -462,14 +462,6 @@ pub struct GamepadReplay {
     pub failed: bool,
 }
 
-impl GamepadReplay {
-    /// Whether it failed in a scenario that ends with a restart, which may stop the unit of
-    /// a drive that is done.
-    fn interrupted(&self) -> bool {
-        self.failed && !self.done
-    }
-}
-
 /// What the system manager reported in one boot.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Boot {
@@ -848,7 +840,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         },
         Scenario::Boot => session(machine, observations, &complete, 1),
         Scenario::FactoryReset => {
-            if observations.gamepad.interrupted() {
+            if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             match reset(observations) {
@@ -857,7 +849,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
         }
         Scenario::Update | Scenario::Rollback | Scenario::PowerCuts => {
-            if observations.gamepad.interrupted() {
+            if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             let update = match scenario {
