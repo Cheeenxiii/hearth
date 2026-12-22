@@ -52,6 +52,10 @@ impl Kind {
             "md" => Some(Kind::Television {
                 phase_per_scanline: 0.0,
             }),
+            // 3413 video clocks of 1/15 of a cycle: 227 8/15 cycles a line.
+            "ps1" => Some(Kind::Television {
+                phase_per_scanline: 8.0 / 15.0,
+            }),
             "gba" => Some(Kind::HandheldLcd),
             _ => None,
         }
@@ -262,7 +266,7 @@ mod tests {
 
     #[test]
     fn systems_without_a_row_draw_soft() {
-        assert_eq!(Kind::of_system("ps1"), None);
+        assert_eq!(Kind::of_system("nds"), None);
         let mut soft = inputs(TELEVISION, (256, 240), (1067, 800));
         soft.kind = Kind::of_system("3ds");
         assert_eq!(at_fast(&soft), Rendering::Soft);
@@ -270,7 +274,7 @@ mod tests {
 
     #[test]
     fn systems_have_the_screen_of_their_row() {
-        for system in ["nes", "snes", "md"] {
+        for system in ["nes", "snes", "md", "ps1"] {
             assert!(matches!(
                 Kind::of_system(system),
                 Some(Kind::Television { .. })
