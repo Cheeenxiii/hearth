@@ -688,8 +688,9 @@ pub mod ffi {
         fn screen_choice(self: &ShellController) -> DisplayMode;
         /// The mode the screens are in.
         fn display_mode(self: &ShellController) -> DisplayMode;
-        /// As they stack, from the top, each `{ kind: NoticeKind, subject:
-        /// int, name: string }`: `subject` identifies the notice, and `name`
+        /// As they stack, from the top, each `{ kind: NoticeKind, failure:
+        /// bool, subject: int, name: string }`: `failure` marks a notice of
+        /// something that failed, `subject` identifies the notice, and `name`
         /// is the game's title or the display's name, empty without one.
         fn notices(self: &ShellController) -> QList_QVariant;
         /// The player numbers of the connected controllers, in order.
