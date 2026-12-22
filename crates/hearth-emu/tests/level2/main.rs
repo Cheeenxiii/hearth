@@ -296,6 +296,25 @@ fn sigterm_writes_the_save_and_exits_normally() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_game_that_turns_the_console_off_ends_as_a_closed_one() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let mut game = session.launch_with(test_core::OFF_CONTENT)?;
+    game.connect()?;
+    game.wait_notification("STOPPING=1")?;
+    ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
+    // The save is complete from frame 124 on and the deadline has not passed:
+    // it was written on the way out, and no frame ran after the last.
+    let saved = saved_frame(&session.save_dir()?);
+    ensure!(
+        saved == Some(test_core::OFF_FRAME),
+        "the save is from frame {saved:?}; log:\n{}",
+        game.log()
+    );
+    Ok(())
+}
+
+#[test]
 fn sigterm_while_the_game_waits_for_its_placement_exits_normally() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;

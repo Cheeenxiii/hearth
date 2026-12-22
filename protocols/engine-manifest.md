@@ -262,7 +262,7 @@ library keys games by it and computes it while it copies the file.
 
 | Status | Meaning |
 |---|---|
-| 0 | Normal exit (SIGTERM, save written). |
+| 0 | Normal exit, save written: SIGTERM, or the game turned its console off. |
 | 2 | Content unreadable or not recognized. |
 | 4 | GPU or EGL failed. |
 | 6 | Wayland connection lost; save written. |
@@ -308,7 +308,10 @@ The shell drives game units through the `hearth-games` library.
 The engine is PID 1 of its own PID namespace: it installs a SIGTERM handler,
 since the default action does not apply to PID 1, and reaps any process it
 starts. On SIGTERM it sends `STOPPING=1`, writes its save and exits with
-status 0.
+status 0. It does the same by itself when the game turns its console off, as a
+Nintendo DS game can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back where
+closing the game leads. It sends `STOPPING=1` before every exit that writes a
+save.
 
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
