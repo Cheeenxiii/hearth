@@ -775,17 +775,23 @@ impl Shell {
         options.filter(|options| options.details)
     }
 
-    /// The game whose tile has the focus, in the recent row or the library.
-    fn focused_game(&self) -> Option<usize> {
+    /// What has the focus in the recent row or the library; none in the
+    /// system row and in an empty library.
+    fn focused_slot(&self) -> Option<Slot> {
         match self.home.view {
             HomeView::Recent if self.home.system_focus.is_some() => None,
-            HomeView::Recent => match self.recent().slot(self.home.recent_focus) {
-                Some(Slot::Game(game)) => Some(game),
-                Some(Slot::Library | Slot::Empty) | None => None,
-            },
-            HomeView::Library => {
-                Some(self.home.library_focus).filter(|&game| game < self.library.len())
-            }
+            HomeView::Recent => self.recent().slot(self.home.recent_focus),
+            HomeView::Library => Some(self.home.library_focus)
+                .filter(|&game| game < self.library.len())
+                .map(Slot::Game),
+        }
+    }
+
+    /// The game whose tile has the focus.
+    fn focused_game(&self) -> Option<usize> {
+        match self.focused_slot()? {
+            Slot::Game(game) => Some(game),
+            Slot::Library | Slot::Empty => None,
         }
     }
 
@@ -1070,11 +1076,19 @@ impl Shell {
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
+        let layers = self.layers();
         let mut effects = self.dispatch(input);
         if !menu_was_open && self.menu_open() {
             effects.push(Effect::ReadConsole);
         }
         effects.extend(self.let_go());
+        let suspended = self.suspended_game();
+        if let Some(options) = self.options_mut() {
+            options.settle(suspended == Some(options.game));
+        }
+        if self.layers() != layers {
+            self.held = None;
+        }
         // A mode that the Screen row shows applies at once when focus leaves
         // the row.
         if !self.screen_row_focused() {
@@ -1117,10 +1131,6 @@ impl Shell {
         self.home
             .clamp(self.recent().elements(), self.library.len());
         self.menu_entry = self.menu_entry();
-        let suspended = self.suspended_game();
-        if let Some(options) = self.options_mut() {
-            options.settle(suspended == Some(options.game));
-        }
         // Under a layer or asleep, the return gives focus back to a row that
         // shows again.
         let settings_in_front = self.screen == Screen::Settings && self.power_menu.is_none();
@@ -1129,6 +1139,34 @@ impl Shell {
                 .settle_row(self.displays.mode().is_some());
         }
         effects
+    }
+
+    /// Which layers are open: the options panel, the details page over it, a
+    /// dialog over home, the HOME menu, a dialog over it, and the power menu.
+    fn layers(&self) -> [bool; 6] {
+        let options = self.options();
+        let (over_home, menu, over_menu) = match self.screen {
+            Screen::Home { dialog, .. } => (dialog.is_some(), false, false),
+            Screen::HomeMenu { over, dialog } => {
+                let under = matches!(
+                    over,
+                    MenuOver::Home {
+                        dialog: Some(_),
+                        ..
+                    }
+                );
+                (under, true, dialog.is_some())
+            }
+            _ => (false, false, false),
+        };
+        [
+            options.is_some(),
+            options.is_some_and(|options| options.details),
+            over_home,
+            menu,
+            over_menu,
+            self.power_menu.is_some(),
+        ]
     }
 
     /// Whether the HOME menu or the power menu is open.
@@ -1361,11 +1399,7 @@ impl Shell {
                 if let (HomeView::Recent, Some(button)) = (self.home.view, self.home.system_focus) {
                     return Accepts::System(button);
                 }
-                let focused = match self.home.view {
-                    HomeView::Recent => self.recent().slot(self.home.recent_focus),
-                    HomeView::Library => Some(Slot::Game(self.home.library_focus)),
-                };
-                match focused {
+                match self.focused_slot() {
                     Some(Slot::Game(game)) => Accepts::Game {
                         game,
                         open: self.suspended_game(),

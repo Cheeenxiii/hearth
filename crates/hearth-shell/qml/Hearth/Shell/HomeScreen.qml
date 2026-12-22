@@ -3,8 +3,8 @@ import Hearth.Design
 import Hearth.Shell
 
 // The home window of the primary output: the recent row, the library,
-// Settings or the details of a game, and the panel and dialogs over them. A launch stays on home: the
-// chosen tile keeps its place.
+// Settings or the details of a game, and the panel and dialogs over them. A
+// launch stays on home: the chosen tile keeps its place.
 Rectangle {
     id: root
 
@@ -14,7 +14,7 @@ Rectangle {
     readonly property bool libraryOpen: shell.libraryOpen && !shell.detailsOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: shell.screen !== Shell.HomeMenu && !layered && !shell.optionsOpen
+    readonly property bool showsFocus: !layered && !shell.optionsOpen
     // Whether a dialog or the HOME menu is over what the window shows.
     readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0
 

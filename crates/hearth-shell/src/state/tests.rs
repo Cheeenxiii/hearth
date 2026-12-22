@@ -3690,5 +3690,27 @@ fn the_options_stay_when_their_game_ends_by_itself() -> TestResult {
         console.shell.options().map(|options| options.focus),
         Some(GameOption::Details)
     );
+    console.press(Action::Accept);
+    assert_eq!(
+        console.shell.options().map(|options| options.details),
+        Some(false),
+        "a press meant for Close game does nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_stops_when_a_layer_opens_or_closes() -> TestResult {
+    let mut console = Console::new(40)?;
+    console.open_library();
+    console.input(Input::Pressed(Action::Down));
+    console.press(Action::Option);
+    assert_eq!(console.wait(2 * REPEAT_DELAY_MS), []);
+    assert_eq!(console.shell.options(), Some(Options::new(COLUMNS)));
+
+    console.input(Input::Pressed(Action::Down));
+    console.press(Action::Back);
+    assert_eq!(console.wait(2 * REPEAT_DELAY_MS), []);
+    assert_eq!(console.shell.home().library_focus, COLUMNS);
     Ok(())
 }

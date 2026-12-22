@@ -38,7 +38,13 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        anchors.horizontalCenterOffset: root.fitsBesidePanel ? (root.panelAtLeft ? 1 : -1) * root.panelWidth / 2 : 0
+        // Kept while the dialog fades out after its panel has closed.
+        Binding on anchors.horizontalCenterOffset {
+            when: root.shown
+            value: root.fitsBesidePanel ? (root.panelAtLeft ? 1 : -1) * root.panelWidth / 2 : 0
+            restoreMode: Binding.RestoreNone
+        }
+
         width: root.metrics.dialogWidth
         height: column.implicitHeight + 2 * root.metrics.space6
         radius: root.metrics.radiusDialog

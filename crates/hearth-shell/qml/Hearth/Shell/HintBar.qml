@@ -24,8 +24,8 @@ Row {
 
     // The name printed on the button: accept is the south face button, back
     // the east one, menu the one on the right of the middle; the D-pad has the
-    // same name everywhere. Without known
-    // labels, those of the interaction specification's hint column.
+    // same name everywhere. Without known labels, those of the interaction
+    // specification's hint column.
     function buttonName(button) {
         if (button === HintBar.LeftRight)
             return qsTr("D-pad");
