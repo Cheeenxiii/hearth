@@ -47,9 +47,9 @@ Item {
         case TextEntryView.ShiftKey:
             return entry.shift === TextEntryView.ShiftLock ? "arrow-fat-line-up" : entry.shift === TextEntryView.ShiftOnce ? "arrow-fat-up" : "arrow-fat-up-bold";
         case TextEntryView.LeftKey:
-            return "caret-left";
+            return "caret-left-fill";
         case TextEntryView.RightKey:
-            return "caret-right";
+            return "caret-right-fill";
         case TextEntryView.RevealKey:
             return entry.revealed ? "eye-slash" : "eye";
         default:

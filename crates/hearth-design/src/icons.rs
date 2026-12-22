@@ -8,8 +8,8 @@ use crate::svg::attribute;
 
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
-/// is only lines. The one icon in both styles, `arrow-fat-up`, names its bold.
-const ICONS: [(&str, &str); 26] = [
+/// is only lines. An icon in both styles names its other one.
+const ICONS: [(&str, &str); 28] = [
     (
         "arrow-clockwise",
         include_str!("../assets/phosphor/arrow-clockwise-bold.svg"),
@@ -35,8 +35,16 @@ const ICONS: [(&str, &str); 26] = [
         include_str!("../assets/phosphor/caret-left-bold.svg"),
     ),
     (
+        "caret-left-fill",
+        include_str!("../assets/phosphor/caret-left-fill.svg"),
+    ),
+    (
         "caret-right",
         include_str!("../assets/phosphor/caret-right-bold.svg"),
+    ),
+    (
+        "caret-right-fill",
+        include_str!("../assets/phosphor/caret-right-fill.svg"),
     ),
     (
         "circle-notch",
