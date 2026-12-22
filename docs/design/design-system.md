@@ -4,6 +4,10 @@ Hearth draws no art of its own: the typeface, icons, button glyphs and sounds ar
 
 The QML module `Hearth.Design`, in the `hearth-design` crate shared by the shell and the recovery client ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), implements this document: `Tokens`, a singleton for colour, type families and motion, and `Metrics`, one per window, for every size. It owns the values; the token names are given here so the two can be compared, and a disagreement is a defect. QML elsewhere uses these names and never a literal colour, size or duration. Input timing (navigation repeat) and the spinner's timing are state, owned by the Rust shell ([interaction.md](interaction.md#navigation-repeat), [Spinner](#components)).
 
+## Models
+
+Compare a screen with the Switch, the PS5 and published platform guidelines. The Steam Deck's interface is never a design reference, by decision of the project owner; the device stays a supported hardware profile.
+
 ## Units and scaling
 
 Sizes are designed on a 1080-line screen. Each window creates `Metrics { viewHeight: height; uiScale: <setting> }` and every size is multiplied by `unit = viewHeight / 1080 × uiScale`. A 7-inch 1280x800 panel at arm's length and a 55-inch 1080p television at couch distance cover about the same visual angle, so the same layout serves both; the width varies with the aspect ratio (1728 units on 16:10, 1920 on 16:9, 1440 on 4:3) and layouts flow horizontally. Vertically, screens are anchored from the bottom (hint bar, then system row, then recent row) and the title of the focused tile sits above the recent row, so a larger interface size takes space from the empty top first: at Larger (1.3) a 1080-line screen is 831 units high and the home screen still fits. `uiScale` is the "Interface size" setting, owned by the shell's settings: Standard 1.0, Large 1.15, Larger 1.3. Type sizes are rounded to whole pixels; the smallest, caption, is 19 px on a 1280x800 panel ([Smallest sizes](#smallest-sizes)).
@@ -131,7 +135,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `scrollIndicatorWidth`, `scrollIndicatorRadius` | 4, 2 | ScrollIndicator bar width and corner radius |
 | `playerDot` | 40 | Numbered player dot, beside the controllers icon and in a controller notice |
 | `readingWidth`, `bootMessageWidth` | 1040, 960 | Width of a paragraph (descriptions, body text, text pages); failure screen text block |
-| `dialogArt`, `panelArt`, `rowArt`, `jumpLetter` | 120, 96, 56, 160 | Art of dialogs; art of a panel header (HOME menu, game options); a game's cover at the start of a row (import); jump letter |
+| `dialogArt`, `panelArt`, `rowArt`, `jumpLetter` | 120, 96, 56, 160 | Art of dialogs; art of a panel header (HOME menu, game options); a game's cover at the start of a row; jump letter |
 | `boundaryNudge`, `panelSlide` | 8, 24 | Edge feedback; distance a panel travels as it fades in |
 | `burnInShift` | 24 | Largest offset of static content on idle screens |
 | `wordmarkSize` | 72 | Wordmark |
@@ -195,6 +199,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Volume, muted; Settings > Sound | `speaker-high`, `speaker-x` |
 | Brightness | `sun` |
 | Bluetooth | `bluetooth` |
+| Headphones; USB drive, in a row | `headphones`; `usb` |
 | Display; Settings > Display | `monitor` |
 | Storage; Settings > Storage | `hard-drive` |
 | Information, warning, failure, success | `info`, `warning`, `warning-circle`, `check` |
@@ -206,32 +211,37 @@ Feature specifications name icons by these Phosphor names only.
 
 ### Art and icons, or text alone
 
-An interface written element by element drifts towards bare text. Whoever specifies or reviews a screen therefore asks of each element whether a picture would help the player find it, and keeps text alone where it would not. A picture helps where the player looks for one thing among several from a couch; it hurts where it is vague, repeated or everywhere, because then nothing stands out.
+For each element, ask whether a picture would help the player find it among several from a couch. If it would not, keep text alone: a picture that is vague, repeated or everywhere makes nothing stand out.
 
-**Show the picture of a thing that has one.**
+**A thing that has a picture shows it.** The picture is the same on every screen.
 
-- A game named in a list, a card, a dialog or a panel shows its art. A notice keeps its one status icon. Without art, it shows its tile in its key colour ([GameTile](#components)).
-- A player profile shows its avatar, and a player's controller its [player dot](#sizes). A device (controller, headset, display, drive) shows the icon of its type.
-- The picture is the one the player knows from elsewhere: the same art, avatar, colour or icon on every screen.
+- A game that is the subject of a row, a card, a dialog or a panel shows its art or, without art, its key-colour tile. A notice keeps its status icon or player dot instead.
+- A player profile shows its avatar beside its name.
+- In a row, a connected controller shows its [player dot](#sizes), and any other device (headphones, display, USB drive) the icon of its type.
 
-**Give an icon to what leads somewhere or acts at the first level**: sections, menus, panels, the system row, the power menu. A stage that is empty or reports a failure shows the icon of its subject once, above its title.
+**An entry of a first-level list has an icon**: the system row, the settings section list, the HOME menu, game options, the power menu and the manage rows of game details. A new list of that kind follows them.
 
-**Keep text alone** for:
+**A stage (T4) that is empty or reports a failure** shows the icon of its subject once, above its title.
 
-- settings and their values inside a section, whose section already has the icon; the value is what the player reads;
-- choices in a list of values, headings, body text, and buttons that carry a verb;
-- anything whose icon would have to be guessed. An icon that needs more than a few seconds to think of will not be recognised.
+**Everything else is text alone**, in particular:
+
+- the rows of a page inside a settings section, whose section already has the icon; the player reads their values;
+- choices in a list of values, headings, buttons that carry a verb, and body text, except a warning line, which has the `warning` icon;
+- anything without an obvious icon: if none comes to mind within five seconds, use none.
 
 **In every case:**
 
-- An icon always stands beside its label, never instead of it. The exceptions are the system row, which labels its focused button, and the status bar, Home's bottom left and the level and bottom rows of the HOME menu, whose icons stand beside a value or show a state.
-- A group of rows has pictures on all of its rows or on none.
-- One icon has one meaning, and is not repeated on one screen for two things.
-- A picture is never the only sign of a state, and neither is a colour. Colour beside a row is allowed as the key of a chart on the same screen.
+- An icon stands beside its label, never instead of it. Exceptions: the system row, which labels its focused button; the status bar and the HOME menu's header; Home's bottom left; the level and bottom rows of the HOME menu; the level indicator; the spinner.
+- The rows of one group (under one SectionHeader, or between two gaps) all have a picture, or none has.
+- An icon stands for the subject or action that the [icon table](#icons) gives it. On one screen it repeats only for the same subject, such as several displays.
+- Colour is never the only sign of a state.
 
-**Reasons.** Apple asks for menu icons "sparingly and with purpose", on all the items of a group or on none, and for no icon where none clearly represents the item ([Human Interface Guidelines, Menus](https://developer.apple.com/design/human-interface-guidelines/menus)). Microsoft gives icons to the most used items and to standard symbols, because cryptic icons "create visual clutter" ([Menu flyout and menu bar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/menus)). The Nielsen Norman Group finds that most icons are ambiguous and need a visible text label ([Icon Usability](https://www.nngroup.com/articles/icon-usability/)). The PS5 follows the same split: its Settings sections have icons, the pages inside them are text, its storage page keys each row to the bar with a coloured dot, and its lists of games show their art ([screenshots in Tech Advisor](https://www.techadvisor.com/how-to/game/delete-games-ps5-3801253)). The Switch was not checked: no usable screenshot was found.
+**Reasons.**
 
-**Models.** The Switch and the PS5 are the consoles to compare a screen with, along with published platform guidelines. The interface of the Steam Deck is never a design reference, by decision of the project owner. The device itself stays a supported hardware profile.
+- Apple asks for menu icons "sparingly and with purpose", on all the items of a group or on none, and for no icon where none clearly represents the item ([Menus](https://developer.apple.com/design/human-interface-guidelines/menus)).
+- Microsoft gives icons to the most used items and to standard symbols, because cryptic icons "create visual clutter" ([Menu flyout and menu bar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/menus)).
+- The Nielsen Norman Group finds that few icons are understood by everyone, asks for a visible text label, and gives the five-second test ([Icon Usability](https://www.nngroup.com/articles/icon-usability/)).
+- The PS5 has icons on its settings sections, none on the rows of its Storage page, and art in its list of games ([captures](https://www.techadvisor.com/how-to/game/delete-games-ps5-3801253)). The Switch shows art and icon buttons on its home, and lists its settings sections as text ([captures](https://www.techradar.com/how-to/how-to-enable-dark-mode-on-nintendo-switch)). Hearth follows the PS5 for the sections.
 
 ## Game picture
 
