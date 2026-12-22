@@ -106,6 +106,22 @@ fn a_role_comes_before_the_first_buffer() -> anyhow::Result<()> {
 }
 
 #[test]
+fn only_an_overlay_dims_the_outputs() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let window = shell.create_window();
+    shell.shell()?.set_role(&window.surface, Role::Home);
+    shell.shell()?.set_overlay_dim(&window.surface, 0.5);
+    let error = shell.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_shell_v1",
+        hearth_shell_v1::Error::Role as u32,
+    )?;
+    compositor.check_alive()
+}
+
+#[test]
 fn a_player_order_holds_whole_ids() -> anyhow::Result<()> {
     let compositor = start()?;
     let mut shell = start_shell(&compositor)?;

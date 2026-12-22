@@ -12,6 +12,7 @@
 //! holds its snapshot.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, WaylandSurfaceTexture, render_elements_from_surface_tree,
@@ -133,7 +134,7 @@ impl Hearth {
     pub fn is_live_home(&self, toplevel: &Toplevel) -> bool {
         toplevel.kind == ClientKind::Shell
             && toplevel.mapped
-            && matches!(self.role(toplevel), Role::Home { .. } | Role::StrayHome)
+            && self.role(toplevel).home_output().is_some()
             && (!toplevel.client_connected() || self.shell_serves(toplevel))
     }
 
@@ -172,21 +173,19 @@ impl Hearth {
     }
 
     /// Ends the retained frames that a mapped home toplevel of a connected
-    /// client now covers on the same output.
+    /// client now covers on the same output, once it has faded in.
     pub fn end_replaced_retained_frames(&mut self) {
         if self.retained_frames.is_empty() || !self.shell_bound() {
             return;
         }
         let outputs: Vec<Output> = self.layout_outputs().cloned().collect();
+        let entries = self.entries(Instant::now());
         let shown: Vec<Output> = self
             .toplevels
             .iter()
-            .filter(|t| t.mapped && t.client_connected())
-            .filter_map(|t| match self.role(t) {
-                Role::Home { output } => outputs.get(output).cloned(),
-                Role::StrayHome => outputs.first().cloned(),
-                Role::Overlay | Role::Notice | Role::Game { .. } | Role::Hidden => None,
-            })
+            .enumerate()
+            .filter(|(_, t)| !t.is_fading_in() && t.client_connected())
+            .filter_map(|(index, _)| outputs.get(layout::shown_home(&entries, index)?).cloned())
             .collect();
         self.retained_frames.retain(|frame| {
             let replaced = shown.contains(&frame.output);

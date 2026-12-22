@@ -26,7 +26,7 @@ use crate::input::{ControllerFocus, InputSource, ShellInput, UiAction, monotonic
 use crate::layout::{self, Entry, Layer, Placement, Role};
 use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
-use crate::stage::{DIM_FADE, Foreground, Request};
+use crate::stage::{DIM_FADE, Foreground, Request, TRANSITION, eased_progress};
 use crate::state::{Hearth, logical_size};
 
 /// Sandbox engine of the security contexts the shell creates for games.
@@ -68,6 +68,8 @@ pub struct Toplevel {
     /// Where the toplevel was last mapped in the sequence of all mappings;
     /// 0 for one that never was.
     pub mapping: u64,
+    /// When the toplevel began to fade in, while it does.
+    fade_in: Option<Instant>,
     /// Where the layout puts the toplevel, as of the last arrangement.
     pub placement: Option<Placement>,
     /// Identifies the black behind a game's picture across frames.
@@ -80,6 +82,16 @@ pub struct Toplevel {
 impl Toplevel {
     pub fn surface(&self) -> Option<&WlSurface> {
         self.window.toplevel().map(ToplevelSurface::wl_surface)
+    }
+
+    /// Whether the toplevel is still fading in.
+    pub fn is_fading_in(&self) -> bool {
+        self.fade_in.is_some()
+    }
+
+    fn opacity(&self, now: Instant) -> f32 {
+        self.fade_in
+            .map_or(1.0, |started| eased_progress(started, now, TRANSITION))
     }
 
     /// Whether the client of the toplevel is still connected.
@@ -105,6 +117,7 @@ impl Hearth {
             requested_output: None,
             mapped: false,
             mapping: 0,
+            fade_in: None,
             placement: None,
             backdrop: Id::new(),
             surfaces: Vec::new(),
@@ -167,12 +180,14 @@ impl Hearth {
             return;
         }
         self.toplevels[index].mapped = mapped;
+        self.toplevels[index].fade_in = None;
         if mapped {
             let kind = self.toplevels[index].kind.clone();
             self.raise_mapped(index);
             if let ClientKind::Game(instance_id) = kind {
                 self.game_toplevel_mapped(&instance_id);
             }
+            self.fade_in_first_home();
         }
         self.arrange();
     }
@@ -184,6 +199,66 @@ impl Hearth {
         let mut toplevel = self.toplevels.remove(index);
         toplevel.mapping = mapping;
         self.toplevels.push(toplevel);
+    }
+
+    /// Starts the fade-in of the toplevel just mapped, the last one, when it
+    /// is the home of an output where none has faded in yet: it fades in
+    /// over the compositor's image or the retained frame there.
+    fn fade_in_first_home(&mut self) {
+        let Some((new, others)) = self.toplevels.split_last() else {
+            return;
+        };
+        let started = Instant::now();
+        let entries = self.entries(started);
+        let Some(output) = layout::shown_home(&entries, others.len()) else {
+            return;
+        };
+        let before = &entries[..others.len()];
+        let shows_home = others.iter().enumerate().any(|(index, t)| {
+            !t.is_fading_in() && layout::shown_home(before, index) == Some(output)
+        });
+        if shows_home {
+            return;
+        }
+        let id = new.id;
+        let timer =
+            self.loop_handle
+                .insert_source(Timer::from_duration(TRANSITION), move |_, _, state| {
+                    state.hearth.end_fade_in(id, started);
+                    TimeoutAction::Drop
+                });
+        match timer {
+            Ok(_) => {
+                if let Some(toplevel) = self.toplevels.last_mut() {
+                    toplevel.fade_in = Some(started);
+                }
+            }
+            Err(error) => tracing::error!(%error, "cannot time a fade-in; showing home at once"),
+        }
+    }
+
+    /// Ends the fade-in of toplevel `id` that began at `started`, unless it
+    /// was unmapped since.
+    fn end_fade_in(&mut self, id: ToplevelId, started: Instant) {
+        if let Some(toplevel) = self
+            .toplevels
+            .iter_mut()
+            .find(|t| t.id == id && t.fade_in == Some(started))
+        {
+            toplevel.fade_in = None;
+            tracing::info!("home faded in");
+            self.arrange();
+        }
+    }
+
+    /// Redraws the outputs that show a home fading in.
+    pub fn queue_redraw_fading_in(&mut self) {
+        let fading: Vec<usize> = (0..self.toplevels.len())
+            .filter(|&index| self.toplevels[index].is_fading_in())
+            .collect();
+        for index in fading {
+            self.queue_redraw_showing(index);
+        }
     }
 
     pub fn game_connected(&mut self, instance_id: &str) {
@@ -309,7 +384,7 @@ impl Hearth {
     /// Ends the dimming fade and draws its last frame.
     fn end_dim(&mut self) {
         self.stage.end_dim();
-        tracing::info!(dimmed = self.stage.overlay_mapped(), "dimming fade ended");
+        tracing::info!(dimmed = self.stage.dim_target() > 0.0, "dimming fade ended");
         self.queue_redraw_all();
     }
 
@@ -324,13 +399,14 @@ impl Hearth {
         }
     }
 
-    /// The layout entry of every toplevel, in mapping order.
-    fn entries(&self) -> Vec<Entry> {
+    /// The layout entry of every toplevel at `now`, in mapping order.
+    pub fn entries(&self, now: Instant) -> Vec<Entry> {
         self.toplevels
             .iter()
             .map(|t| Entry {
                 role: self.role(t),
                 mapped: t.mapped,
+                opacity: t.opacity(now),
             })
             .collect()
     }
@@ -444,7 +520,7 @@ impl Hearth {
         };
         let mut layers = layout::arrange(
             &self.output_sizes(),
-            &self.entries(),
+            &self.entries(now),
             &self.retained_entries(),
             &self.stage,
             self.shell_bound(),
@@ -462,7 +538,8 @@ impl Hearth {
     pub fn arrange(&mut self) {
         self.end_replaced_retained_frames();
         let sizes = self.output_sizes();
-        let entries = self.entries();
+        let now = Instant::now();
+        let entries = self.entries(now);
         let foreground = self.stage.foreground().clone();
         let focus = self.focus_target(&entries, &foreground);
 
@@ -511,12 +588,14 @@ impl Hearth {
             self.send_surface_outputs(index);
         }
 
-        let overlay_mapped =
-            self.shell_bound() && entries.iter().any(|e| e.mapped && e.role == Role::Overlay);
-        if self
-            .stage
-            .set_overlay_mapped(overlay_mapped, Instant::now())
-        {
+        let overlay = entries
+            .iter()
+            .rposition(|e| e.mapped && e.role == Role::Overlay)
+            .filter(|_| self.shell_bound())
+            .and_then(|index| self.toplevels[index].surface());
+        let overlay_mapped = overlay.is_some();
+        let dim = overlay.map_or(0.0, shell_protocol::overlay_dim);
+        if self.stage.set_dim(dim, now) {
             self.start_dim_timer();
         }
 
@@ -652,14 +731,15 @@ impl Hearth {
 
     /// Redraws the outputs that show toplevel `index`.
     fn queue_redraw_showing(&mut self, index: usize) {
+        let now = Instant::now();
         let outputs: Vec<Output> = self.layout_outputs().cloned().collect();
         let layers = layout::arrange(
             &self.output_sizes(),
-            &self.entries(),
+            &self.entries(now),
             &self.retained_entries(),
             &self.stage,
             self.shell_bound(),
-            Instant::now(),
+            now,
         );
         for (output, layers) in outputs.iter().zip(layers) {
             let shown = layers
