@@ -40,6 +40,7 @@ const PROBE_CHECKS: [&str; 10] = [
 /// Something outside the sandbox that the probe engine must not reach.
 enum Target {
     Socket(PathBuf),
+    /// A file or a directory.
     File(PathBuf),
     /// A file the probe engine may read but not write.
     Write(PathBuf),
@@ -141,6 +142,8 @@ fn sandbox_targets(player_data: &Path) -> anyhow::Result<(Vec<Target>, Planted)>
     for root in &roots {
         hidden.extend(files.iter().map(|file| reroot(root, file.path())));
     }
+    // The journal and the core dumps, which the user can read.
+    hidden.extend(["/var/log", "/var/lib/systemd"].map(PathBuf::from));
 
     let mut targets = Vec::new();
     for target in sockets

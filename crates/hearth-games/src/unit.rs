@@ -122,13 +122,14 @@ impl RuntimePaths {
     }
 
     /// Directories a game sees empty: `/run`, which holds the runtime directory and every
-    /// system socket; `/dev/shm`, which `PrivateDevices=` shares with the host; the player
-    /// data, which holds other games' saves and the library; and the engines' caches, which
-    /// hold every other engine's cache wherever the cache root lies. Only entries bound back
-    /// in are visible.
+    /// system socket; `/dev/shm`, which `PrivateDevices=` shares with the host; `/var`, which
+    /// holds the journal and the core dumps, readable by the player's user; the player data,
+    /// which holds other games' saves and the library; and the engines' caches, which hold
+    /// every other engine's cache wherever the cache root lies. Only entries bound back in
+    /// are visible.
     fn emptied(&self) -> impl Iterator<Item = String> {
         let outside_run = self.runtime_dir != "/run" && !self.runtime_dir.starts_with("/run/");
-        ["/run".to_owned(), "/dev/shm".to_owned()]
+        ["/run".to_owned(), "/dev/shm".to_owned(), "/var".to_owned()]
             .into_iter()
             .chain(outside_run.then(|| self.runtime_dir.clone()))
             .chain([self.player_data.clone(), self.engines_cache_dir()])
@@ -587,6 +588,7 @@ mod tests {
             &Variant::from(vec![
                 ("/run".to_owned(), String::new()),
                 ("/dev/shm".to_owned(), String::new()),
+                ("/var".to_owned(), String::new()),
                 ("/var/lib/hearth".to_owned(), String::new()),
                 (
                     "/var/lib/hearth/.cache/hearth/engines".to_owned(),
@@ -640,6 +642,7 @@ mod tests {
             &Variant::from(vec![
                 ("/run".to_owned(), String::new()),
                 ("/dev/shm".to_owned(), String::new()),
+                ("/var".to_owned(), String::new()),
                 ("/var/lib/hearth".to_owned(), String::new()),
                 ("/srv/cache/hearth/engines".to_owned(), String::new()),
             ])
