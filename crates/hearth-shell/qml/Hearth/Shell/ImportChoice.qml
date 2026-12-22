@@ -54,7 +54,8 @@ Item {
                 metrics: root.metrics
                 held: root.refusal !== ""
                 focused: root.showsFocus && root.shell.importFocus < 0
-                text: root.shell.importSelected > 0 ? qsTr("Import %1 · %2").arg(Strings.gameCount(root.shell.importSelected)).arg(Strings.size(root.shell.importSelectedBytes)) : qsTr("Import games")
+                //: %1 is the size of the games, such as "1.3 GB".
+                text: root.shell.importSelected > 0 ? qsTr("Import %Ln games · %1", "", root.shell.importSelected).arg(Strings.size(root.shell.importSelectedBytes)) : qsTr("Import games")
             }
 
             UiText {

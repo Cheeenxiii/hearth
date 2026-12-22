@@ -11,12 +11,12 @@ class QSocketNotifier;
 namespace hearth {
 
 // The time and date of day, as the status bar, the HOME menu and the
-// companion show them, in the formats of the interface's locale. They are
-// read again at every minute of the wall clock and whenever the wall clock
-// jumps: a change of the clock, and a wake from sleep, which the kernel
-// reports to a cancel-on-set realtime timer. Neither waits for a monotonic
-// timer, which stands still while the system sleeps. ICU reads the time
-// zone once; a change of zone is followed once Settings can make one.
+// companion show them, in the formats of the default locale. They are read
+// again at every minute of the wall clock and whenever the wall clock jumps:
+// a change of the clock, and a wake from sleep, which the kernel reports to a
+// cancel-on-set realtime timer. Neither waits for a monotonic timer, which
+// stands still while the system sleeps. ICU reads the time zone once; a
+// change of zone is followed once Settings can make one.
 class WallClock : public QObject
 {
     Q_OBJECT
@@ -29,6 +29,9 @@ class WallClock : public QObject
 public:
     explicit WallClock(QObject *parent = nullptr);
     ~WallClock() override;
+
+    // Takes the formats of the default locale, which changed.
+    void followLocale();
 
     // Hours and minutes, in the locale's hour cycle.
     QString time() const { return m_time; }
@@ -48,6 +51,7 @@ Q_SIGNALS:
 private:
     struct Formats;
 
+    void loadFormats();
     void read();
     void arm();
     void expired();

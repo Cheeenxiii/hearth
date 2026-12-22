@@ -27,6 +27,7 @@ DialogTemplate {
     function label(row) {
         switch (row) {
         case Shell.Sleep:
+            //: Puts the console to sleep.
             return qsTr("Sleep");
         case Shell.Restart:
             return qsTr("Restart");
@@ -52,6 +53,7 @@ DialogTemplate {
         width: parent.width
         metrics: root.metrics
         textStyle: UiText.Title
+        //: The title of the menu to sleep, restart or power off.
         text: qsTr("Power")
     }
 
@@ -84,6 +86,7 @@ DialogTemplate {
         textStyle: UiText.Label
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
+        //: %1 is the title of the open game.
         text: root.game >= 0 ? qsTr("Restarting or powering off closes %1.").arg(root.shell.titleName(root.game)) + " " + Strings.lostByClosing(root.shell.saveError, root.shell.titleName(root.game)) : ""
     }
 }

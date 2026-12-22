@@ -35,6 +35,12 @@ pub enum Medium {
 impl Medium {
     pub const ALL: [Medium; 2] = [Medium::SaveRam, Medium::Rtc];
 
+    /// Whether the medium changes without the game: a clock moves with the
+    /// time.
+    pub fn changes_by_itself(self) -> bool {
+        self == Medium::Rtc
+    }
+
     fn kind(self) -> u32 {
         match self {
             Medium::SaveRam => 0,
