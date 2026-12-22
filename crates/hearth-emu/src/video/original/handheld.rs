@@ -1,5 +1,5 @@
-//! The unlit LCD of a Game Boy Advance: its colours, the slow response of its
-//! pixels and, when the picture is large enough, the gaps between them.
+//! The unlit LCD of a handheld: its colours, the slow response of its pixels
+//! and, when the picture is large enough, the gaps between them.
 #![allow(unsafe_code)]
 
 use std::rc::Rc;
@@ -8,7 +8,7 @@ use anyhow::Context as _;
 
 use super::Scene;
 use super::pass::{Filter, Format, Pass, Target, Value, Wrap};
-use crate::video::rendering::Lcd as Look;
+use crate::video::rendering::{Handheld, Lcd as Look};
 
 /// The frames kept: the current one and the three before it, which hold
 /// nearly all of the response of the pixels.
@@ -34,22 +34,30 @@ pub struct Lcd {
 impl Lcd {
     /// # Safety
     /// The context is current.
-    pub unsafe fn new(gl: &Rc<glow::Context>) -> anyhow::Result<Lcd> {
+    pub unsafe fn new(gl: &Rc<glow::Context>, handheld: Handheld) -> anyhow::Result<Lcd> {
+        let (colors, grid) = match handheld {
+            // SameBoy already gives the colours of the console's screen.
+            Handheld::GameBoyColor => (
+                include_str!("../../../shaders/handheld/copy.frag"),
+                include_str!("../../../shaders/handheld/authentic-gbc.frag"),
+            ),
+            Handheld::GameBoyAdvance => (
+                include_str!("../../../shaders/handheld/gba-color.frag"),
+                include_str!("../../../shaders/handheld/lcd3x.frag"),
+            ),
+        };
         // SAFETY: guaranteed by the caller.
         unsafe {
             Ok(Lcd {
                 gl: Rc::clone(gl),
-                colors: Pass::new(
-                    gl,
-                    &[include_str!("../../../shaders/handheld/gba-color.frag")],
-                )?,
+                colors: Pass::new(gl, &[colors])?,
                 response: Pass::new(
                     gl,
                     &[include_str!(
                         "../../../shaders/motionblur/response-time.frag"
                     )],
                 )?,
-                grid: Pass::new(gl, &[include_str!("../../../shaders/handheld/lcd3x.frag")])?,
+                grid: Pass::new(gl, &[grid])?,
                 targets: None,
             })
         }
