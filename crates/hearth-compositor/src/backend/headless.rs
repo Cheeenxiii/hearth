@@ -4,9 +4,10 @@
 //! orientation reported as the kernel would, and a framebuffer. Frames are
 //! rendered with Pixman, so captures are exact and identical on every
 //! machine. A control socket plugs and unplugs displays, touches their touch
-//! screens and captures the framebuffers of those that are enabled. A virtual output that is off
-//! renders no frame, so its captures show the last frame it rendered: black,
-//! since outputs are turned off at the end of a fade to level 0.
+//! screens and captures the framebuffers of those that are enabled. A virtual
+//! output that is off renders no frame, so its captures show the last frame it
+//! rendered: black, since outputs are turned off at the end of a fade to level
+//! 0.
 
 use std::collections::BTreeSet;
 use std::fs::File;
