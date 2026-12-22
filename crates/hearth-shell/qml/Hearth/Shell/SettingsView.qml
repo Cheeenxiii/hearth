@@ -1,0 +1,331 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Hearth.Design
+import Hearth.Shell
+
+// The Settings screen: the sections on the left, and on the right the rows
+// of the selected one, or the page one of them opened.
+Item {
+    id: root
+
+    required property ShellController shell
+    required property Metrics metrics
+    // Whether the focused section or row is drawn focused.
+    required property bool showsFocus
+    // Whether the screen has the focus, and its edges answer.
+    property bool active: false
+
+    readonly property bool inSections: shell.settingsPlace === Shell.AtSections
+    readonly property bool inRows: shell.settingsPlace === Shell.AtRows
+    readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
+    readonly property real contentBottom: height - metrics.descriptionBottom
+    readonly property real contentX: divider.x + metrics.space5
+    readonly property var hints: {
+        const back = {
+            button: HintBar.Back,
+            label: qsTr("Back")
+        };
+        if (inSections || opensPage(focusedRow))
+            return [back,
+                {
+                    button: HintBar.Accept,
+                    label: qsTr("Choose")
+                }
+            ];
+        if (toggles(focusedRow))
+            return [back,
+                {
+                    button: HintBar.Accept,
+                    label: isOn(focusedRow) ? qsTr("Turn off") : qsTr("Turn on")
+                }
+            ];
+        if (value(focusedRow) !== "")
+            return [back,
+                {
+                    button: HintBar.LeftRight,
+                    label: qsTr("Adjust")
+                }
+            ];
+        return [back];
+    }
+
+    function sectionIcon(section) {
+        switch (section) {
+        case Shell.DisplaySection:
+            return "monitor";
+        case Shell.ControllersSection:
+            return "game-controller";
+        default:
+            return "gear-six";
+        }
+    }
+
+    function sectionLabel(section) {
+        switch (section) {
+        case Shell.DisplaySection:
+            return qsTr("Display");
+        case Shell.ControllersSection:
+            return qsTr("Controllers");
+        default:
+            return qsTr("System");
+        }
+    }
+
+    function label(row) {
+        switch (row) {
+        case Shell.InterfaceSizeRow:
+            return qsTr("Interface size");
+        case Shell.PictureRow:
+            return qsTr("Picture");
+        case Shell.SurroundRow:
+            return qsTr("Around the picture");
+        case Shell.FillScreenRow:
+            return qsTr("Fill the screen");
+        case Shell.DisplayModeRow:
+            return qsTr("Screen");
+        case Shell.VibrationRow:
+            return qsTr("Vibration");
+        case Shell.ReducedMotionRow:
+            return qsTr("Reduced motion");
+        case Shell.AboutRow:
+            return qsTr("About");
+        default:
+            return "";
+        }
+    }
+
+    function description(row) {
+        switch (row) {
+        case Shell.InterfaceSizeRow:
+            return qsTr("Makes text and controls larger on all screens.");
+        case Shell.PictureRow:
+            return qsTr("Sharp keeps every pixel crisp. Soft smooths the picture. Original screen shows each game as it looked on its console's own screen.");
+        case Shell.SurroundRow:
+            return qsTr("What fills the screen around the picture when its shape differs from the screen's.");
+        case Shell.FillScreenRow:
+            return qsTr("Stretches the picture to the whole screen.");
+        case Shell.DisplayModeRow:
+            return qsTr("Chooses which screens are on while an external display is connected.");
+        case Shell.VibrationRow:
+            return qsTr("Lets games make controllers vibrate.");
+        case Shell.ReducedMotionRow:
+            return qsTr("Replaces slides with short fades.");
+        default:
+            return "";
+        }
+    }
+
+    // The header over the first row of a group.
+    function header(row) {
+        switch (row) {
+        case Shell.PictureRow:
+            return qsTr("Game picture");
+        case Shell.DisplayModeRow:
+            return qsTr("Screens");
+        case Shell.ReducedMotionRow:
+            return qsTr("Accessibility");
+        case Shell.AboutRow:
+            return qsTr("Software");
+        default:
+            return "";
+        }
+    }
+
+    function value(row) {
+        switch (row) {
+        case Shell.InterfaceSizeRow:
+            return Strings.interfaceSize(shell.interfaceSize);
+        case Shell.PictureRow:
+            return Strings.picture(shell.picture);
+        case Shell.SurroundRow:
+            return Strings.surround(shell.surround);
+        case Shell.DisplayModeRow:
+            return Strings.displayMode(shell.screenChoice);
+        default:
+            return "";
+        }
+    }
+
+    function toggles(row) {
+        return row === Shell.FillScreenRow || row === Shell.VibrationRow || row === Shell.ReducedMotionRow;
+    }
+
+    function isOn(row) {
+        switch (row) {
+        case Shell.FillScreenRow:
+            return shell.fillScreen;
+        case Shell.VibrationRow:
+            return shell.vibration;
+        case Shell.ReducedMotionRow:
+            return shell.reducedMotion;
+        default:
+            return false;
+        }
+    }
+
+    function opensPage(row) {
+        return row === Shell.AboutRow;
+    }
+
+    Column {
+        id: sections
+
+        x: root.metrics.marginX - root.metrics.rowPadding
+        y: root.metrics.contentTop
+        width: root.metrics.settingsNavWidth
+        transform: Nudge {
+            id: sectionsNudge
+
+            metrics: root.metrics
+        }
+
+        Repeater {
+            model: root.shell.settingsSections
+
+            delegate: MenuRow {
+                required property int modelData
+
+                width: sections.width
+                metrics: root.metrics
+                text: root.sectionLabel(modelData)
+                icon: root.sectionIcon(modelData)
+                selected: modelData === root.shell.settingsSection
+                focused: selected && root.inSections && root.showsFocus
+                tint: selected ? Tokens.textPrimary : Tokens.textSecondary
+            }
+        }
+    }
+
+    Rectangle {
+        id: divider
+
+        x: sections.x + sections.width + root.metrics.rowPadding
+        y: root.metrics.contentTop
+        width: 1
+        height: root.contentBottom - y
+        color: Tokens.stroke
+    }
+
+    Item {
+        id: content
+
+        anchors.left: parent.left
+        anchors.leftMargin: root.contentX
+        anchors.right: parent.right
+        anchors.rightMargin: root.metrics.marginX
+        height: parent.height
+        transform: Nudge {
+            id: contentNudge
+
+            metrics: root.metrics
+        }
+
+        Item {
+            anchors.fill: parent
+            opacity: root.inSections || root.inRows ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
+
+            RowList {
+                id: rows
+
+                // A header's own height, and the space under it.
+                readonly property real headerHeight: root.metrics.captionLine + root.metrics.space2
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                // The first row is level with the first section, its header
+                // above.
+                y: root.metrics.contentTop - headerHeight
+                height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
+                metrics: root.metrics
+                shell: root.shell
+                focusIndex: root.shell.settingsFocus
+                places: {
+                    let y = headerHeight;
+                    return root.shell.settingsRows.map((row, i) => {
+                        const headed = root.header(row) !== "";
+                        if (i > 0)
+                            y += metrics.rowHeight + (headed ? metrics.space4 + headerHeight : 0);
+                        return {
+                            top: y,
+                            stop: i === 0 || headed ? y - headerHeight : y
+                        };
+                    });
+                }
+
+                Repeater {
+                    model: root.shell.settingsRows
+
+                    delegate: MenuRow {
+                        id: row
+
+                        required property int index
+                        required property int modelData
+
+                        y: rows.places[index]?.top ?? 0
+                        width: rows.width
+                        metrics: root.metrics
+                        text: root.label(modelData)
+                        value: root.value(modelData)
+                        toggles: root.toggles(modelData)
+                        on: root.isOn(modelData)
+                        opensPage: root.opensPage(modelData)
+                        focused: modelData === root.focusedRow && root.showsFocus
+
+                        UiText {
+                            x: root.metrics.rowPadding
+                            y: -rows.headerHeight
+                            metrics: root.metrics
+                            textStyle: UiText.Caption
+                            color: Tokens.textTertiary
+                            text: root.header(row.modelData)
+                        }
+                    }
+                }
+            }
+
+            UiText {
+                id: description
+
+                x: root.metrics.rowPadding
+                y: root.contentBottom - height
+                width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
+                metrics: root.metrics
+                color: Tokens.textSecondary
+                wrapMode: Text.Wrap
+                visible: root.showsFocus
+                text: root.description(root.focusedRow)
+            }
+        }
+
+        AboutPage {
+            y: root.metrics.contentTop
+            width: parent.width
+            shell: root.shell
+            metrics: root.metrics
+            opacity: root.shell.settingsPlace === Shell.AtAbout ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
+        }
+    }
+
+    component CrossFade: Behavior {
+        NumberAnimation {
+            duration: Tokens.durationSlow
+            easing.type: Tokens.easingMove
+        }
+    }
+
+    Connections {
+        target: root.shell
+        enabled: root.active
+
+        function onBoundaryReached(direction) {
+            (root.inSections ? sectionsNudge : contentNudge).play(direction);
+        }
+    }
+}
