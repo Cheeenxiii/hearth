@@ -12,7 +12,9 @@
 //! refresh at once, so their spacing depends on how long emulation takes. They
 //! only tell which refresh the display is at.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use crate::video;
 
 /// Largest relative difference between the game's frame and a whole number of
 /// refreshes at which the game follows the display.
@@ -94,6 +96,11 @@ impl Pacing {
             self.refresh_rate = refresh_rate;
             self.clock = None;
         }
+    }
+
+    /// How long the game shows a frame.
+    pub fn frame_period(&self) -> Duration {
+        video::frame_period(self.fps)
     }
 
     /// Forgets timing across a pause.
