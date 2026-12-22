@@ -16,10 +16,14 @@ use super::scenario::{
 /// 9p mount tag of the results share exported by QEMU.
 pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
 
+/// The mounts of the shares wait until the transport of 9p is loaded: while udev loads it, the
+/// kernel already takes a mount, but knows none of the shares.
 const RESULTS_MOUNT_UNIT: &str = "\
 [Unit]
 Description=Hearth VM test results share
 ConditionPathExists=!/etc/initrd-release
+Wants=modprobe@9pnet_virtio.service
+After=modprobe@9pnet_virtio.service
 
 [Mount]
 What=hearth-results
@@ -181,6 +185,8 @@ const PAYLOAD_MOUNT_UNIT: &str = "\
 [Unit]
 Description=Hearth VM test payload share
 ConditionPathExists=!/etc/initrd-release
+Wants=modprobe@9pnet_virtio.service
+After=modprobe@9pnet_virtio.service
 
 [Mount]
 What=hearth-payload
