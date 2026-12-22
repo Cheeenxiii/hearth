@@ -26,6 +26,7 @@ mod levels;
 mod notices;
 #[cfg(test)]
 mod tests;
+pub mod text_entry;
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -556,23 +557,42 @@ struct SpinnerShown {
     since_ms: u64,
 }
 
-/// A held direction and when it repeats next; never once it has reached
-/// an edge.
+/// When something held repeats, on the curve of the `REPEAT_*` constants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Held {
-    direction: Direction,
+struct Repeat {
     pressed_ms: u64,
-    next_ms: Option<u64>,
+    next_ms: u64,
 }
 
-impl Held {
-    fn interval_at(&self, time_ms: u64) -> u64 {
-        if time_ms.saturating_sub(self.pressed_ms) >= REPEAT_FAST_AFTER_MS {
+impl Repeat {
+    fn pressed(now_ms: u64) -> Self {
+        Self {
+            pressed_ms: now_ms,
+            next_ms: now_ms + REPEAT_DELAY_MS,
+        }
+    }
+
+    /// Whether to repeat now, which sets the time of the next one. True at
+    /// most once per tick: a stall does not queue the missed repeats.
+    fn due(&mut self, now_ms: u64) -> bool {
+        if now_ms < self.next_ms {
+            return false;
+        }
+        let interval = if now_ms.saturating_sub(self.pressed_ms) >= REPEAT_FAST_AFTER_MS {
             REPEAT_FAST_INTERVAL_MS
         } else {
             REPEAT_INTERVAL_MS
-        }
+        };
+        self.next_ms = now_ms + interval;
+        true
     }
+}
+
+/// A held direction, until it is released or reaches an edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Held {
+    direction: Direction,
+    repeat: Repeat,
 }
 
 /// The element of `list` after `focused`, or before it; none at the end.
@@ -901,7 +921,7 @@ impl Shell {
             stop,
             wait,
             self.pending.map(|pending| pending.until_ms),
-            self.held.and_then(|held| held.next_ms),
+            self.held.map(|held| held.repeat.next_ms),
             self.spinner_shown
                 .filter(|_| !self.launching_with_spinner())
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
@@ -1139,8 +1159,7 @@ impl Shell {
         if let Some(direction) = action.direction() {
             self.held = Some(Held {
                 direction,
-                pressed_ms: self.now_ms,
-                next_ms: Some(self.now_ms + REPEAT_DELAY_MS),
+                repeat: Repeat::pressed(self.now_ms),
             });
         }
         self.act(action.act(), false)
@@ -1478,20 +1497,16 @@ impl Shell {
         }
     }
 
-    /// Repeats a held direction at most once per tick: after a stall, the
-    /// focus does not jump by the missed repeats.
+    /// Repeats a held direction.
     fn repeat(&mut self) -> Vec<Effect> {
-        let Some(held) = self
-            .held
-            .filter(|held| held.next_ms.is_some_and(|next| next <= self.now_ms))
-        else {
+        let Some(held) = &mut self.held else {
             return Vec::new();
         };
-        self.held = Some(Held {
-            next_ms: Some(self.now_ms + held.interval_at(self.now_ms)),
-            ..held
-        });
-        self.act(Act::Move(held.direction), true)
+        if !held.repeat.due(self.now_ms) {
+            return Vec::new();
+        }
+        let direction = held.direction;
+        self.act(Act::Move(direction), true)
     }
 
     /// Acts on a press, or on a repeat of a held direction.
@@ -1558,9 +1573,7 @@ impl Shell {
 
     /// The held direction acts again only once pressed again.
     fn stop_repeat(&mut self) {
-        if let Some(held) = &mut self.held {
-            held.next_ms = None;
-        }
+        self.held = None;
     }
 
     fn act_home(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
