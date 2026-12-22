@@ -55,5 +55,11 @@ path = "tests/cores/main.rs"
 # Needs the built cores (HEARTH_CORES_DIR): run with `--test cores`.
 test = false
 
+[[test]]
+name = "cores-ps1"
+path = "tests/cores/ps1/main.rs"
+# Needs the built SwanStation (HEARTH_CORES_DIR): run with `--test cores-ps1`.
+test = false
+
 [lints]
 workspace = true
