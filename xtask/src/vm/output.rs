@@ -95,7 +95,8 @@ impl fmt::Display for Mode {
     }
 }
 
-/// A guest output: DRM connector, physical mode and optional panel orientation.
+/// A guest output: DRM connector, physical mode, optional panel orientation and whether it
+/// is the machine's own panel, which a virtual connector does not tell.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Output {
@@ -103,6 +104,8 @@ pub struct Output {
     pub mode: Mode,
     #[serde(default)]
     pub panel_orientation: Option<PanelOrientation>,
+    #[serde(default)]
+    pub built_in: bool,
 }
 
 impl Output {
@@ -132,6 +135,7 @@ impl FromStr for Output {
             connector: connector.to_owned(),
             mode: mode.parse()?,
             panel_orientation,
+            built_in: false,
         })
     }
 }
@@ -149,6 +153,17 @@ impl fmt::Display for Output {
 /// Name the guest kernel gives to the virtio-gpu head at `index`.
 pub fn connector_name(index: usize) -> String {
     format!("Virtual-{}", index + 1)
+}
+
+/// The output the compositor makes primary by itself: an external one beside a built-in
+/// panel, else the first.
+pub fn expected_primary(outputs: &[Output]) -> Option<&Output> {
+    let external = outputs.iter().find(|output| !output.built_in);
+    if outputs.iter().any(|output| output.built_in) && external.is_some() {
+        external
+    } else {
+        outputs.first()
+    }
 }
 
 /// Checks that between one and [`MAX_OUTPUTS`] outputs are listed in guest connector order.

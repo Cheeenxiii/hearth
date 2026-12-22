@@ -42,6 +42,39 @@ fn a_second_shell_is_refused() -> anyhow::Result<()> {
 }
 
 #[test]
+fn outputs_are_configured_only_with_the_output_policy() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let shell = &mut start_shell(&compositor)?;
+    let display = shell.display(OUTPUT)?.id;
+    shell
+        .shell()?
+        .configure_outputs(1, display.to_ne_bytes().to_vec(), display);
+    let error = shell.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_shell_v1",
+        hearth_shell_v1::Error::OutputPolicy as u32,
+    )?;
+    compositor.check_alive()
+}
+
+#[test]
+fn an_array_that_holds_no_whole_display_ids_is_refused() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let shell = &mut start_shell(&compositor)?;
+    shell.take_output_policy()?;
+    let display = shell.display(OUTPUT)?.id;
+    shell.shell()?.configure_outputs(1, vec![1, 2, 3], display);
+    let error = shell.expect_protocol_error()?;
+    ensure_error(
+        &error,
+        "hearth_shell_v1",
+        hearth_shell_v1::Error::OutputIds as u32,
+    )?;
+    compositor.check_alive()
+}
+
+#[test]
 fn a_surface_takes_one_role_only() -> anyhow::Result<()> {
     let compositor = start()?;
     let mut shell = start_shell(&compositor)?;

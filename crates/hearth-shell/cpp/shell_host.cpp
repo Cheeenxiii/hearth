@@ -87,7 +87,7 @@ private:
 };
 
 // The hearth_shell_v1 object. Its events go to the controller, except the
-// output events: the primary output places the host's windows.
+// output events, which are the host's.
 class ShellProtocol : public QWaylandClientExtensionTemplate<ShellProtocol, &Protocol::destroy>,
                       public Protocol
 {
@@ -99,16 +99,12 @@ public:
     }
 
     // Binds the global from the registry Qt read when it connected, after
-    // Qt bound every wl_output announced there, and leaves the choice of
-    // primary output to the compositor: the shell has no setting for it yet.
+    // Qt bound every wl_output announced there. The compositor decides which
+    // displays are enabled: the shell has no setting for it yet.
     bool bindGlobal()
     {
         initialize();
-        if (!isActive()) {
-            return false;
-        }
-        set_primary_output(nullptr);
-        return true;
+        return isActive();
     }
 
 protected:
@@ -117,9 +113,10 @@ protected:
         m_host.m_controller.foreground(instance_id);
     }
 
-    void hearth_shell_v1_primary_output(::wl_output *output) override
+    void hearth_shell_v1_primary_output(::wl_output *) override
     {
-        m_host.setPrimaryOutput(output);
+        m_host.m_hasOutput = true;
+        m_host.showHome();
     }
 
     // The boot scene and output power, which act on these, are not built
@@ -216,6 +213,13 @@ ShellHost::ShellHost(ShellController &controller)
             [this](qint32 delay) { m_tick.start(delay); });
     connect(&m_controller, &ShellController::tickCancelled, &m_tick, &QTimer::stop);
 
+    // The compositor makes every window fullscreen, and moves one that names
+    // no output with the primary output. Qt names one when it asks for
+    // fullscreen itself, so the windows are shown as ordinary ones, without
+    // the decorations Qt would draw.
+    for (QQuickView *view : { &m_home, &m_menu, &m_notices }) {
+        view->setFlag(Qt::FramelessWindowHint);
+    }
     for (QQuickView *layer : { &m_menu, &m_notices }) {
         QSurfaceFormat format = layer->format();
         format.setAlphaBufferSize(8);
@@ -278,10 +282,7 @@ bool ShellHost::load()
     connect(&m_home, &QQuickWindow::frameSwapped, this, [] { notifyReady(); },
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
     m_loaded = true;
-    if (m_primary) {
-        m_home.setScreen(m_primary);
-        m_home.showFullScreen();
-    }
+    showHome();
     return true;
 }
 
@@ -317,22 +318,10 @@ bool ShellHost::prepare(QQuickView &view, const char *component, std::uint32_t r
     return true;
 }
 
-void ShellHost::setPrimaryOutput(::wl_output *output)
+void ShellHost::showHome()
 {
-    auto *screen = QtWaylandClient::QWaylandScreen::fromWlOutput(output);
-    if (!screen || !screen->screen()) {
-        qCWarning(lcHost) << "the primary output is unknown to Qt";
-        return;
-    }
-    m_primary = screen->screen();
-    if (!m_loaded) {
-        return;
-    }
-    for (QQuickView *view : { &m_home, &m_menu, &m_notices }) {
-        view->setScreen(m_primary);
-    }
-    if (!m_home.isVisible()) {
-        m_home.showFullScreen();
+    if (m_loaded && m_hasOutput) {
+        m_home.show();
     }
 }
 
@@ -340,7 +329,7 @@ void ShellHost::showMenu(bool mapped)
 {
     m_menuMapped = mapped;
     if (mapped) {
-        showLayer(m_menu);
+        m_menu.show();
     }
     m_menu.rootObject()->setProperty("mapped", mapped);
 }
@@ -356,7 +345,7 @@ void ShellHost::showNotices(bool mapped)
 {
     m_noticesMapped = mapped;
     if (mapped) {
-        showLayer(m_notices);
+        m_notices.show();
     }
 }
 
@@ -365,14 +354,6 @@ void ShellHost::hideNotices()
     if (!m_noticesMapped) {
         m_notices.hide();
     }
-}
-
-void ShellHost::showLayer(QQuickView &layer)
-{
-    if (m_primary) {
-        layer.setScreen(m_primary);
-    }
-    layer.showFullScreen();
 }
 
 bool ShellHost::eventFilter(QObject *watched, QEvent *event)

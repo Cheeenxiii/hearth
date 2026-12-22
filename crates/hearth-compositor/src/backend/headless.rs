@@ -3,10 +3,10 @@
 //! Each virtual output stands for a connector with a panel: a mode, a panel
 //! orientation reported as the kernel would, and a framebuffer. Frames are
 //! rendered with Pixman, so captures are exact and identical on every
-//! machine. A control socket plugs and unplugs outputs and captures their
-//! framebuffers. A virtual output that is off renders no frame, so its
-//! captures show the last frame it rendered: black, since outputs are
-//! turned off at the end of a fade to level 0.
+//! machine. A control socket plugs and unplugs displays and captures the
+//! framebuffers of those that are enabled. A virtual output that is off
+//! renders no frame, so its captures show the last frame it rendered: black,
+//! since outputs are turned off at the end of a fade to level 0.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -26,6 +26,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size};
 
 use crate::backend::RenderOutcome;
+use crate::displays::{Description, DisplayDriver, Identity, is_panel_connector};
 use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
 use crate::retained::{Snapshots, ToplevelId};
@@ -87,6 +88,8 @@ impl FromStr for VirtualOutputSpec {
 
 pub struct Headless {
     renderer: PixmanRenderer,
+    /// The displays plugged in, enabled or not.
+    connected: Vec<VirtualOutputSpec>,
     outputs: Vec<VirtualOutput>,
     snapshots: Snapshots<PixmanRenderer>,
 }
@@ -104,71 +107,66 @@ impl Headless {
     pub fn new() -> anyhow::Result<Headless> {
         Ok(Headless {
             renderer: PixmanRenderer::new().context("cannot create the Pixman renderer")?,
+            connected: Vec::new(),
             outputs: Vec::new(),
             snapshots: Snapshots::default(),
         })
     }
 
-    /// Plugs a virtual output. Its panel orientation is applied before the
-    /// output is announced, as for a real connector.
-    pub fn connect(&mut self, hearth: &mut Hearth, spec: &VirtualOutputSpec) -> anyhow::Result<()> {
-        if self.outputs.iter().any(|v| v.output.name() == spec.name) {
+    /// Plugs a virtual display, whose EDID gives `identity` when it has one.
+    pub fn connect(
+        &mut self,
+        hearth: &mut Hearth,
+        spec: VirtualOutputSpec,
+        identity: Option<Identity>,
+    ) -> anyhow::Result<()> {
+        if self.connected.iter().any(|c| c.name == spec.name) {
             anyhow::bail!("output {} is already connected", spec.name);
         }
-        let framebuffer = Image::new(
-            FormatCode::X8R8G8B8,
-            spec.mode.w as usize,
-            spec.mode.h as usize,
-            true,
-        )
-        .with_context(|| {
-            format!(
-                "cannot allocate a {}x{} framebuffer",
-                spec.mode.w, spec.mode.h
-            )
-        })?;
-
-        let output = Output::new(
-            spec.name.clone(),
-            PhysicalProperties {
-                size: (0, 0).into(),
-                subpixel: Subpixel::Unknown,
-                make: "Hearth".into(),
-                model: "Virtual output".into(),
-            },
-        );
-        let mode = Mode {
-            size: spec.mode,
-            refresh: REFRESH_MHZ,
-        };
-        output.add_mode(mode);
-        output.set_preferred(mode);
-        output.change_current_state(
-            Some(mode),
-            Some(spec.orientation.transform()),
-            Some(Scale::Integer(1)),
-            None,
-        );
-
-        self.outputs.push(VirtualOutput {
-            damage_tracker: OutputDamageTracker::from_output(&output),
-            output: output.clone(),
-            framebuffer,
-            has_frame: false,
-        });
-        hearth.add_output(output);
+        let description = self.plug(spec, identity);
+        hearth.displays_changed(self, &[], vec![description]);
         Ok(())
     }
 
-    /// Unplugs a virtual output.
+    /// Plugs a virtual display in place of the one on its connector, faster
+    /// than a scan of the connectors notices.
+    pub fn replace(
+        &mut self,
+        hearth: &mut Hearth,
+        spec: VirtualOutputSpec,
+        identity: Option<Identity>,
+    ) -> anyhow::Result<()> {
+        let name = spec.name.clone();
+        self.unplug(&name)?;
+        let description = self.plug(spec, identity);
+        hearth.displays_changed(self, &[name], vec![description]);
+        Ok(())
+    }
+
+    /// Unplugs a virtual display.
     pub fn disconnect(&mut self, hearth: &mut Hearth, name: &str) -> anyhow::Result<()> {
+        self.unplug(name)?;
+        hearth.displays_changed(self, &[name.to_owned()], Vec::new());
+        Ok(())
+    }
+
+    fn plug(&mut self, spec: VirtualOutputSpec, identity: Option<Identity>) -> Description {
+        let description = Description {
+            connector: spec.name.clone(),
+            built_in: is_panel_connector(&spec.name),
+            identity,
+        };
+        self.connected.push(spec);
+        description
+    }
+
+    fn unplug(&mut self, name: &str) -> anyhow::Result<()> {
         let index = self
-            .outputs
+            .connected
             .iter()
-            .position(|v| v.output.name() == name)
+            .position(|c| c.name == name)
             .with_context(|| format!("no output named {name}"))?;
-        let virtual_output = self.outputs.remove(index);
-        hearth.remove_output(&virtual_output.output);
+        self.connected.remove(index);
         Ok(())
     }
 
@@ -265,6 +263,69 @@ impl Headless {
         writer.write_image_data(pixels)?;
         writer.finish()?;
         Ok(())
+    }
+}
+
+impl DisplayDriver for Headless {
+    /// The panel orientation is applied before the output is announced, as
+    /// for a real connector.
+    fn enable(
+        &mut self,
+        _hearth: &mut Hearth,
+        display: &Description,
+        _dark: bool,
+    ) -> anyhow::Result<Output> {
+        let spec = self
+            .connected
+            .iter()
+            .find(|c| c.name == display.connector)
+            .with_context(|| format!("no display on {}", display.connector))?;
+        let framebuffer = Image::new(
+            FormatCode::X8R8G8B8,
+            spec.mode.w as usize,
+            spec.mode.h as usize,
+            true,
+        )
+        .with_context(|| {
+            format!(
+                "cannot allocate a {}x{} framebuffer",
+                spec.mode.w, spec.mode.h
+            )
+        })?;
+
+        let output = Output::new(
+            spec.name.clone(),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Hearth".into(),
+                model: "Virtual output".into(),
+            },
+        );
+        let mode = Mode {
+            size: spec.mode,
+            refresh: REFRESH_MHZ,
+        };
+        output.add_mode(mode);
+        output.set_preferred(mode);
+        output.change_current_state(
+            Some(mode),
+            Some(spec.orientation.transform()),
+            Some(Scale::Integer(1)),
+            None,
+        );
+
+        self.outputs.push(VirtualOutput {
+            damage_tracker: OutputDamageTracker::from_output(&output),
+            output: output.clone(),
+            framebuffer,
+            has_frame: false,
+        });
+        Ok(output)
+    }
+
+    fn disable(&mut self, output: &Output) {
+        self.outputs.retain(|v| v.output != *output);
     }
 }
 

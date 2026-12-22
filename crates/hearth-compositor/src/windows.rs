@@ -7,6 +7,7 @@
 
 use std::time::Instant;
 
+use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::desktop::Window;
 use smithay::desktop::utils::output_update;
@@ -69,6 +70,8 @@ pub struct Toplevel {
     pub mapping: u64,
     /// Where the layout puts the toplevel, as of the last arrangement.
     pub placement: Option<Placement>,
+    /// Identifies the black behind a game's picture across frames.
+    pub backdrop: Id,
     /// The surfaces of its tree when they were last put on its output, so
     /// that one taken out of the tree since leaves that output.
     surfaces: Vec<WlSurface>,
@@ -103,6 +106,7 @@ impl Hearth {
             mapped: false,
             mapping: 0,
             placement: None,
+            backdrop: Id::new(),
             surfaces: Vec::new(),
         });
         self.arrange();
@@ -337,9 +341,9 @@ impl Hearth {
         };
         match &toplevel.kind {
             ClientKind::Shell => match shell_protocol::role(surface) {
-                Some(ShellRole::Home) => Role::Home {
-                    output: self.output_index(toplevel.requested_output.as_ref()),
-                },
+                Some(ShellRole::Home) => self
+                    .output_index(toplevel.requested_output.as_ref())
+                    .map_or(Role::StrayHome, |output| Role::Home { output }),
                 Some(ShellRole::Overlay) => Role::Overlay,
                 Some(ShellRole::Notice) => Role::Notice,
                 None => Role::Hidden,
@@ -352,12 +356,13 @@ impl Hearth {
         }
     }
 
-    /// Index of `output` in layout order; the primary output for none or
+    /// Index of `output` in layout order, the primary output for none; None
     /// for an output that is gone.
-    fn output_index(&self, output: Option<&Output>) -> usize {
-        output
-            .and_then(|o| self.layout_outputs().position(|candidate| candidate == o))
-            .unwrap_or(0)
+    fn output_index(&self, output: Option<&Output>) -> Option<usize> {
+        match output {
+            Some(output) => self.layout_outputs().position(|o| o == output),
+            None => Some(0),
+        }
     }
 
     /// Puts the surfaces of the toplevel at `index`, where they overlap the
@@ -383,9 +388,16 @@ impl Hearth {
         if let Some(placement) = shown
             && let Some(output) = self.layout_outputs().nth(placement.output)
         {
+            // The output, in the coordinates of the root surface.
+            let geometry = toplevel.window.geometry();
+            let fit = layout::fit(geometry.size, placement.rect);
+            let to_surface = 1.0 / fit.scale;
             let region = Rectangle::new(
-                toplevel.window.geometry().loc - placement.rect.loc,
-                logical_size(output),
+                geometry.loc - fit.origin.to_f64().upscale(to_surface).to_i32_round(),
+                logical_size(output)
+                    .to_f64()
+                    .upscale(to_surface)
+                    .to_i32_round(),
             );
             output_update(output, Some(region), root);
         }
@@ -464,9 +476,8 @@ impl Hearth {
 
         for (index, toplevel) in self.toplevels.iter().enumerate() {
             let size = toplevel.placement.map(|p| p.rect.size).or_else(|| {
-                sizes
-                    .get(self.output_index(toplevel.requested_output.as_ref()))
-                    .copied()
+                let output = self.output_index(toplevel.requested_output.as_ref());
+                sizes.get(output.unwrap_or(0)).copied()
             });
             // A game is suspended once it has shown a frame and while it is
             // not the foreground; before its first frame it must keep
@@ -539,7 +550,10 @@ impl Hearth {
             return Some(overlay);
         }
         match foreground {
-            Foreground::Home if shell_bound => topmost(&|r| *r == Role::Home { output: 0 }),
+            Foreground::Home if shell_bound => {
+                let home = layout::home_role(entries, 0);
+                topmost(&|r| *r == home)
+            }
             Foreground::Home => None,
             Foreground::Game(instance_id) => topmost(
                 &|r| matches!(r, Role::Game { instance_id: id, screen: 0 } if id == instance_id),
