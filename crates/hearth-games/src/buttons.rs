@@ -316,6 +316,24 @@ mod tests {
     }
 
     #[test]
+    fn a_playstation_controller_has_the_marks_of_its_console() -> TestResult {
+        let console = console(
+            "[original]\n\
+             cross = \"east\"\ncircle = \"south\"\nsquare = \"north\"\ntriangle = \"west\"\n",
+        )?;
+        assert_eq!(
+            changes(console.seen(ButtonLayout::Matching, ButtonMarks::PlayStation)),
+            [
+                (South, Some(East)),
+                (East, Some(South)),
+                (North, Some(West)),
+                (West, Some(North)),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_controller_without_the_marks_keeps_the_original_layout() -> TestResult {
         let console = console(SIX_BUTTONS)?;
         for marks in [ButtonMarks::Unknown, ButtonMarks::PlayStation] {

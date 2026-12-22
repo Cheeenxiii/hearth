@@ -1,5 +1,5 @@
-//! The controllers of the emulated console: what the engine manifest connects
-//! to each of its ports.
+//! The controllers of the emulated console: what the host connects to each of
+//! its ports.
 
 use std::collections::HashSet;
 use std::ffi::c_uint;

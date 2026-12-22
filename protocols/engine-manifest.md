@@ -134,10 +134,11 @@ devices = [257, 513] # the libretro device of each port, from the first
 5670308f143087f1ca6e19978e3fe1e776cdf249 = "Bakukyuu Renpatsu!! Super B-Daman (Japan)"
 ```
 
-`hearth-emu` connects these devices when it starts one of the games, and leaves
-the ports of any other game as the core sets them. The player is told nothing:
-each controller is a player, in the order the controllers were connected. A file
-that cannot be read is logged, and the game starts with the core's own ports.
+`hearth-emu` connects these devices when it starts one of the games, in place of
+those of `--controller`, and leaves the ports of any other game as they are. The
+player is told nothing: each controller is a player, in the order the
+controllers were connected. A file that cannot be read is logged, and the game
+starts without an adapter.
 
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
