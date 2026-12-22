@@ -3,13 +3,14 @@
 //! geometric checks of home on the captures.
 //!
 //! For each library (no game, 3 games, and more than the recent row holds)
-//! and each size, a fresh compositor drives one virtual output and a fresh
-//! shell runs on it, against the library imported by `hearth-library` and
-//! two controllers of a fake InputPlumber on a private system bus, through
-//! which the buttons are pressed. It also gets a notification socket, on
-//! which it must report readiness once, as `hearth-shell.service`
-//! (`Type=notify`) expects, and its log must hold the journal lines of the
-//! shell contract (`ARCHITECTURE.md`) and no warning of the QML engine.
+//! and each size, a fresh compositor drives one virtual output, beside which
+//! a display is connected for a while, and a fresh shell runs on it, against
+//! the library imported by `hearth-library` and two controllers of a fake
+//! InputPlumber on a private system bus, through which the buttons are
+//! pressed. It also gets a notification socket, on which it must report
+//! readiness once, as `hearth-shell.service` (`Type=notify`) expects, and
+//! its log must hold the journal lines of the shell contract
+//! (`ARCHITECTURE.md`) and no warning of the QML engine.
 //!
 //! With 3 games, the shell then plays one, so that the HOME menu and its
 //! close dialog show over a real game: `hearth-emu` with the test core of
@@ -41,7 +42,10 @@ use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
 const SIZES: [(u32, u32); 4] = [(1280, 800), (1920, 1080), (2560, 1080), (1024, 768)];
-const OUTPUT: &str = "HDMI-A-1";
+const OUTPUT: &str = "eDP-1";
+/// The display connected while home shows, which home moves to and back.
+const DISPLAY: &str = "HDMI-A-1";
+const DISPLAY_SIZE: &str = "1920x1080";
 /// The Wayland socket the compositor creates in `XDG_RUNTIME_DIR`.
 const SOCKET_NAME: &str = "wayland-hearth";
 /// The interface language of the captures; its date is the design's.
@@ -155,8 +159,9 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Captures home, the recent row scrolled to its end and the HOME menu
-    /// over it, then, past the row's slots, the library and the HOME menu over it, and from
+    /// Captures home, home on a display while one is connected, the recent
+    /// row scrolled to its end and the HOME menu over it, then, past the
+    /// row's slots, the library and the HOME menu over it, and from
     /// `PLAYED_LIBRARY` a game played and closed; returns what the checks
     /// found.
     fn capture_all(
@@ -245,7 +250,7 @@ impl Session<'_> {
                 let path = self.out.join(format!("{}-{screen}.png", self.name));
                 let before = last.take();
                 let ready = |frame: &Frame| before.as_ref() != Some(frame) && shows(frame);
-                let frame = await_capture(&control, &path, still, &ready)
+                let frame = await_capture(&control, OUTPUT, &path, still, &ready)
                     .with_context(|| format!("waiting for {what}"))?;
                 last = Some(frame.clone());
                 Ok(frame)
@@ -268,6 +273,19 @@ impl Session<'_> {
         contract.read(&notify, &shell_log)?;
         failures.extend(contract.check());
         let at_home = contract;
+
+        command(&control, &format!("connect {DISPLAY}:{DISPLAY_SIZE}"))?;
+        let path = self.out.join(format!("{}-home-display.png", self.name));
+        let shows_home = |frame: &Frame| {
+            let layout = Home::new(frame);
+            layout.shows_home(frame) && layout.check_row(frame, 0, tiles).is_empty()
+        };
+        await_capture(&control, DISPLAY, &path, STILL, &shows_home)
+            .context("waiting for home on the display")?;
+        command(&control, &format!("disconnect {DISPLAY}"))?;
+        let path = self.out.join(format!("{}-home-back.png", self.name));
+        await_capture(&control, OUTPUT, &path, STILL, &shows_home)
+            .context("waiting for home back on the panel")?;
 
         plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
         for _ in 1..tiles {
@@ -490,11 +508,12 @@ impl Drop for Guard {
     }
 }
 
-/// Captures the output into `path` until `ready` holds and the frame stays
+/// Captures `output` into `path` until `ready` holds and the frame stays
 /// the same for `still` captures in a row: `STILL` once animations have
 /// ended.
 fn await_capture(
     control: &Path,
+    output: &str,
     path: &Path,
     still: usize,
     ready: &dyn Fn(&Frame) -> bool,
@@ -504,7 +523,7 @@ fn await_capture(
     let mut same = 0;
     loop {
         thread::sleep(POLL);
-        command(control, &format!("capture {OUTPUT} {}", path.display()))?;
+        command(control, &format!("capture {output} {}", path.display()))?;
         let frame = Frame::read(path)?;
         same = match (ready(&frame), previous.as_ref() == Some(&frame)) {
             (true, true) => same + 1,

@@ -56,7 +56,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            pkg-config libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
+            pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
             libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
             libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev \
             libegl-mesa0 libgl1-mesa-dri \
@@ -96,7 +96,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            pkg-config libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
+            pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
             libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
             libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev \
             libegl-mesa0 libgl1-mesa-dri \
@@ -160,7 +160,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            pkg-config libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
+            pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
             libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
             libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev \
             libegl-mesa0 libgl1-mesa-dri \

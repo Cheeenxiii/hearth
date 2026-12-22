@@ -5,6 +5,7 @@ mod client;
 mod controller;
 mod controllers;
 mod debug_report;
+mod displays;
 mod expected;
 mod focus;
 mod foreground;
@@ -27,7 +28,7 @@ use rustix::process::Signal;
 use wayland_client::protocol::wl_output::Transform;
 use wayland_client::protocol::wl_seat::Capability;
 
-use crate::client::{Client, Role, WindowSpec};
+use crate::client::{Client, GlobalEvent, Role, WindowSpec};
 use crate::expected::Orientation;
 use crate::harness::{Compositor, SOCKET_NAME, Supervision};
 
@@ -229,9 +230,9 @@ fn clients_see_the_globals_and_a_seat_without_pointer() -> anyhow::Result<()> {
     compositor.control_ok("disconnect HDMI-A-1")?;
     client.roundtrip()?;
     ensure!(
-        client.state.removed_globals.len() == 1,
-        "the client saw {} globals withdrawn after one unplug",
-        client.state.removed_globals.len()
+        client.state.global_events == [GlobalEvent::Removed],
+        "the client saw {:?} after one unplug",
+        client.state.global_events
     );
     ensure!(
         client.count("wl_output") == 1,

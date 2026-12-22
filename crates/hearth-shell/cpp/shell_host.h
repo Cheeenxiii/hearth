@@ -1,16 +1,12 @@
 #pragma once
 
 #include <QtCore/QObject>
-#include <QtCore/QPointer>
 #include <QtCore/QTimer>
-#include <QtGui/QScreen>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickView>
 
 #include <cstdint>
 #include <memory>
-
-struct wl_output;
 
 namespace hearth {
 
@@ -34,8 +30,8 @@ public:
     // platform is not Wayland or the compositor does not offer the global.
     bool bind();
     // Loads the views and gives their windows a role. The home window shows
-    // once the compositor names the primary output; readiness is reported
-    // once its first frame is swapped.
+    // once there is a primary output; readiness is reported once its first
+    // frame is swapped.
     bool load();
     // Pings the service manager's watchdog every intervalMs.
     void startWatchdog(std::int32_t intervalMs);
@@ -51,10 +47,9 @@ private:
     friend class ShellProtocol;
 
     bool prepare(QQuickView &view, const char *component, std::uint32_t role);
-    void setPrimaryOutput(::wl_output *output);
+    void showHome();
     void showMenu(bool mapped);
     void showNotices(bool mapped);
-    void showLayer(QQuickView &layer);
 
     ShellController &m_controller;
     std::unique_ptr<ShellProtocol> m_protocol;
@@ -65,7 +60,7 @@ private:
     QQuickView m_notices;
     QTimer m_tick;
     QTimer m_watchdog;
-    QPointer<QScreen> m_primary;
+    bool m_hasOutput = false;
     bool m_loaded = false;
     // As last requested; the windows stay until the panel is out and the
     // last notice has faded.
