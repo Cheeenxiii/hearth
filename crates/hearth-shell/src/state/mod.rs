@@ -675,7 +675,7 @@ struct Session {
     /// Whether the game has come to the front once.
     shown: bool,
     /// Whether the game leads the recent row. It takes that place once it
-    /// covers home: a launch leaves the row as the player sees it.
+    /// hides home, which the player still sees during the cross-fade.
     leads: bool,
     /// The time played since the game started, up to its last pause.
     length: Duration,
@@ -1787,9 +1787,11 @@ impl Shell {
                 Vec::new()
             }
             Input::Played(game) => {
+                let in_row = self.recent().slot(self.home.recent_focus);
                 let Some(game) = self.library.update(game) else {
                     return Vec::new();
                 };
+                self.follow_in_row(in_row);
                 if let Some(session) = self.session.as_mut().filter(|open| open.game == game) {
                     session.unrecorded = Duration::ZERO;
                 }
@@ -3485,7 +3487,6 @@ impl Shell {
     /// HOME during play: the menu opens over the game, which pauses. A game
     /// shown but not yet resumed stays paused.
     fn pause_to_menu(&mut self) -> Vec<Effect> {
-        self.arrange_home();
         self.screen = Screen::MENU_OVER_GAME;
         match &mut self.awaited {
             Some(awaited) if awaited.effects.contains(&Effect::ResumeGame) => {
@@ -3658,6 +3659,9 @@ impl Shell {
             effects.push(Effect::Milestone(Milestone::HomeShown));
         }
         effects.extend(self.adopt());
+        if foreground.is_some() && self.screen.shows_the_game() {
+            self.arrange_home();
+        }
         match self
             .awaited
             .take_if(|awaited| awaited.foreground == foreground)

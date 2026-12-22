@@ -824,26 +824,37 @@ fn the_menu_list_moves_one_entry_at_a_time_without_wrapping() -> TestResult {
 }
 
 #[test]
-fn a_launch_leaves_the_row_until_home_opens_over_the_game() -> TestResult {
+fn a_launch_leaves_the_row_until_the_game_hides_home() -> TestResult {
+    for menu in [false, true] {
+        let mut console = Console::new(10)?;
+        let row = console.recent();
+        let game = row[5];
+        console.presses(Action::Right, 5);
+        console.press(Action::Accept);
+        console.input(Input::GameStarted {
+            instance: UNIT.into(),
+        });
+        console.input(Input::GameMapped(UNIT.into()));
+        if menu {
+            console.press(Action::Guide);
+        }
+        assert_eq!(console.recent(), row);
+        assert_eq!(console.shell.home().recent_focus, 5);
+        console.input(Input::Foreground(Some(UNIT.into())));
+        assert_eq!(console.recent()[0], game);
+        assert_eq!(console.shell.home().recent_focus, 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn the_focus_of_the_row_follows_its_game_when_its_play_is_recorded() -> TestResult {
     let mut console = Console::new(10)?;
-    let row = console.recent();
-    let game = row[5];
+    let game = console.recent()[5];
     console.presses(Action::Right, 5);
-    console.press(Action::Accept);
-    console.input(Input::GameStarted {
-        instance: UNIT.into(),
-    });
-    console.input(Input::GameMapped(UNIT.into()));
-    console.input(Input::Foreground(Some(UNIT.into())));
-    assert_eq!(console.screen(), &Screen::Playing);
-    assert_eq!(console.recent(), row);
-    assert_eq!(console.shell.home().recent_focus, 5);
-    console.press(Action::Guide);
+    console.input(Input::Played(played(game, 1)?));
     assert_eq!(console.recent()[0], game);
     assert_eq!(console.shell.home().recent_focus, 0);
-    console.press(Action::Back);
-    assert_eq!(console.screen(), &Screen::Playing);
-    assert_eq!(console.recent()[0], game);
     Ok(())
 }
 
