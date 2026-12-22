@@ -123,6 +123,7 @@ pub fn run(args: &Args) -> Result<()> {
                 &["--password", "--text", "hearth-2"],
                 type_a_password,
             ),
+            ("french", &["--language", "fr_FR"], type_in_french),
         ] {
             let console = console(name, args)?;
             let typed: Result<()> = type_on(&console, &plumber);
@@ -189,6 +190,17 @@ fn type_a_name(console: &Console, plumber: &FakeInputPlumber) -> Result<()> {
     // Done, at the end of the last row.
     console.tap(4, 10)?;
     console.expect("entered Hearth né")
+}
+
+/// Types the letters that AZERTY moves.
+fn type_in_french(console: &Console, plumber: &FakeInputPlumber) -> Result<()> {
+    console.capture("open", (2, 4))?;
+    plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+    for (row, column) in [(1, 0), (1, 1), (2, 0), (3, 2), (2, 9)] {
+        console.tap(row, column)?;
+    }
+    click(plumber, "ui_option")?;
+    console.expect("entered Azqwm")
 }
 
 /// Shows a password whole with the eye, hides it, and cancels.

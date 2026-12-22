@@ -13,7 +13,7 @@ use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, Q
 pub use crate::bridge::text_entry::TextEntryView;
 use crate::bridge::text_entry::ffi;
 use crate::state::TextSubject;
-use crate::state::text_entry::{Charset, DOT, Face, Key, Placed, Shift, TextEntry};
+use crate::state::text_entry::{Arrangement, Charset, DOT, Face, Key, Placed, Shift, TextEntry};
 
 /// What the properties show, as last published.
 #[derive(Clone, PartialEq)]
@@ -24,7 +24,7 @@ pub struct TextEntryViewRust {
     password: bool,
     /// The keys of each of [`Face::ALL`], and what they were made for.
     faces: Rc<[Vec<KeyView>]>,
-    faces_for: Option<(bool, Charset)>,
+    faces_for: Option<(Arrangement, bool, Charset)>,
     face: ffi::Face,
     shift: ffi::Shift,
     focus: i32,
@@ -85,7 +85,7 @@ impl TextEntryViewRust {
     fn of(subject: TextSubject, entry: &TextEntry, before: &Self) -> Self {
         let text = entry.text();
         let variants = entry.variants();
-        let faces_for = Some((entry.is_password(), entry.charset()));
+        let faces_for = Some((entry.arrangement(), entry.is_password(), entry.charset()));
         let faces = if before.faces_for == faces_for {
             Rc::clone(&before.faces)
         } else {
@@ -362,13 +362,16 @@ mod tests {
 
     #[test]
     fn a_closed_password_leaves_only_its_length() {
-        let mut entry = TextEntry::new(Request {
-            text: "secret".to_owned(),
-            kind: Kind::Password,
-            min_chars: 0,
-            max: Limit::Chars(63),
-            charset: Charset::Any,
-        });
+        let mut entry = TextEntry::new(
+            Request {
+                text: "secret".to_owned(),
+                kind: Kind::Password,
+                min_chars: 0,
+                max: Limit::Chars(63),
+                charset: Charset::Any,
+            },
+            Arrangement::Qwerty,
+        );
         entry.handle(0, Input::Typed('e'));
         let mut open = TextEntryViewRust::of(TextSubject::Password, &entry, &Default::default());
         assert_eq!(open.text, "••••••e");

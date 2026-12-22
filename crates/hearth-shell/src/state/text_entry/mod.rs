@@ -22,7 +22,7 @@ use std::fmt;
 use super::{Action, Direction, Repeat};
 use text::Text;
 
-pub use keys::{COLUMNS, Face, Key, Page, Placed, ROWS};
+pub use keys::{Arrangement, COLUMNS, Face, Key, Page, Placed, ROWS};
 
 /// The last character typed in a password shows for this long.
 pub const PASSWORD_REVEAL_MS: u64 = 1000;
@@ -325,6 +325,7 @@ pub struct TextEntry {
     kind: Kind,
     min_chars: usize,
     text: Text,
+    arrangement: Arrangement,
     page: Page,
     /// The keys of `page`.
     keys: Vec<Placed>,
@@ -345,15 +346,16 @@ pub struct TextEntry {
 }
 
 impl TextEntry {
-    pub fn new(request: Request) -> Self {
+    pub fn new(request: Request, arrangement: Arrangement) -> Self {
         let page = Page::Letters;
         let mut entry = Self {
             now_ms: 0,
             kind: request.kind,
             min_chars: request.min_chars,
             text: Text::new(&request.text, request.max, request.charset),
+            arrangement,
             page,
-            keys: keys::layout(page, request.kind == Kind::Password),
+            keys: keys::layout(arrangement, page, request.kind == Kind::Password),
             shift: Shift::Off,
             starts_with_capital: request.kind == Kind::Name,
             focus: keys::START,
@@ -371,6 +373,10 @@ impl TextEntry {
     /// The keys that show, row by row from the left.
     pub fn keys(&self) -> &[Placed] {
         &self.keys
+    }
+
+    pub fn arrangement(&self) -> Arrangement {
+        self.arrangement
     }
 
     pub fn page(&self) -> Page {
@@ -392,7 +398,7 @@ impl TextEntry {
 
     /// The keys of a face, [`TextEntry::keys`] when it shows.
     pub fn keys_of(&self, face: Face) -> Vec<Placed> {
-        keys::layout(face.page(), self.is_password())
+        keys::layout(self.arrangement, face.page(), self.is_password())
     }
 
     /// The focused key, as an index in [`TextEntry::keys`]; none while touch
@@ -659,7 +665,7 @@ impl TextEntry {
             }
             Key::Page => {
                 self.page = self.page.other();
-                self.keys = keys::layout(self.page, self.kind == Kind::Password);
+                self.keys = keys::layout(self.arrangement, self.page, self.kind == Kind::Password);
                 Reply::Nothing
             }
             Key::Reveal => {

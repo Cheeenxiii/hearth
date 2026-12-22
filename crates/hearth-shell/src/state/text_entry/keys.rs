@@ -6,11 +6,41 @@ pub const COLUMNS: u8 = 12;
 pub const ROWS: u8 = 5;
 
 const DIGITS: &str = "1234567890";
-const LETTERS: [&str; 3] = ["qwertyuiop-_", "asdfghjkl'@/", "zxcvbnm,.!"];
 const SYMBOLS: [&str; 3] = ["!\"#$%&()=?+*", ":;<>[]{}\\|~^", "-_'@/,.`€£¥°"];
 
-/// Where the focus starts, as a row and a column: on "g".
+/// Where the focus starts, as a row and a column: on "g" in every arrangement.
 pub(super) const START: (u8, u8) = (2, 4);
+
+/// Where the letters stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Arrangement {
+    Qwerty,
+    Azerty,
+    Qwertz,
+}
+
+impl Arrangement {
+    pub const ALL: [Self; 3] = [Self::Qwerty, Self::Azerty, Self::Qwertz];
+
+    /// The one that players of a locale such as "fr_FR" know.
+    pub fn of_locale(locale: &str) -> Self {
+        match locale.split_once('_').unwrap_or((locale, "")) {
+            ("fr", "CA") => Self::Qwerty,
+            ("de", _) | ("fr", "CH") => Self::Qwertz,
+            ("fr", _) => Self::Azerty,
+            _ => Self::Qwerty,
+        }
+    }
+
+    /// The rows of letters, which hold the same characters in every one.
+    fn rows(self) -> [&'static str; 3] {
+        match self {
+            Self::Qwerty => ["qwertyuiop-_", "asdfghjkl'@/", "zxcvbnm,.!"],
+            Self::Azerty => ["azertyuiop-_", "qsdfghjklm'@", "wxcvbn/,.!"],
+            Self::Qwertz => ["qwertzuiop-_", "asdfghjkl'@/", "yxcvbnm,.!"],
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
@@ -90,12 +120,12 @@ impl Page {
 }
 
 /// The keys of a page, row by row from the left. A password has the eye.
-pub(super) fn layout(page: Page, eye: bool) -> Vec<Placed> {
+pub(super) fn layout(arrangement: Arrangement, page: Page, eye: bool) -> Vec<Placed> {
     let mut top = chars(DIGITS);
     top.push((Key::Backspace, 2));
     let [second, third, fourth] = match page {
         Page::Letters => {
-            let [second, third, fourth] = LETTERS.map(chars);
+            let [second, third, fourth] = arrangement.rows().map(chars);
             [second, third, [vec![(Key::Shift, 2)], fourth].concat()]
         }
         Page::Symbols => SYMBOLS.map(chars),

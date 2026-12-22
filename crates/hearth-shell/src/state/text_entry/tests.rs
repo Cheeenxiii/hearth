@@ -12,19 +12,23 @@ const TEXT: Request = Request {
     charset: Charset::Any,
 };
 
+fn entry_of(request: Request) -> TextEntry {
+    TextEntry::new(request, Arrangement::Qwerty)
+}
+
 fn text() -> TextEntry {
-    TextEntry::new(TEXT)
+    entry_of(TEXT)
 }
 
 fn text_of(start: &str) -> TextEntry {
-    TextEntry::new(Request {
+    entry_of(Request {
         text: start.to_owned(),
         ..TEXT
     })
 }
 
 fn name() -> TextEntry {
-    TextEntry::new(Request {
+    entry_of(Request {
         kind: Kind::Name,
         min_chars: 1,
         ..TEXT
@@ -32,7 +36,7 @@ fn name() -> TextEntry {
 }
 
 fn password() -> TextEntry {
-    TextEntry::new(Request {
+    entry_of(Request {
         kind: Kind::Password,
         min_chars: 8,
         max: Limit::Bytes(63),
@@ -132,44 +136,72 @@ fn edge(direction: Direction) -> Reply {
 
 #[test]
 fn the_keys_cover_the_grid_without_hole_or_overlap() {
-    for (page, eye) in [
-        (Page::Letters, false),
-        (Page::Letters, true),
-        (Page::Symbols, false),
-        (Page::Symbols, true),
-    ] {
-        let mut keys = layout(page, eye).into_iter().peekable();
-        for row in 0..ROWS {
-            let mut column = 0;
-            while let Some(placed) = keys.next_if(|placed| placed.row == row) {
-                assert_eq!(placed.column, column, "{page:?} {placed:?}");
-                column += placed.columns;
+    for arrangement in Arrangement::ALL {
+        for (page, eye) in [
+            (Page::Letters, false),
+            (Page::Letters, true),
+            (Page::Symbols, false),
+            (Page::Symbols, true),
+        ] {
+            let mut keys = layout(arrangement, page, eye).into_iter().peekable();
+            for row in 0..ROWS {
+                let mut column = 0;
+                while let Some(placed) = keys.next_if(|placed| placed.row == row) {
+                    assert_eq!(placed.column, column, "{arrangement:?} {page:?} {placed:?}");
+                    column += placed.columns;
+                }
+                assert_eq!(column, COLUMNS, "{arrangement:?} {page:?} row {row}");
             }
-            assert_eq!(column, COLUMNS, "{page:?} row {row}");
+            assert_eq!(keys.next(), None);
         }
-        assert_eq!(keys.next(), None);
     }
 }
 
 #[test]
 fn the_pages_together_hold_every_printable_ascii_character() {
-    let mut typed: BTreeSet<char> = [' '].into();
-    for page in [Page::Letters, Page::Symbols] {
-        for placed in layout(page, false) {
-            if let Key::Char(c) = placed.key {
-                typed.extend([c, keys::capital(c)]);
+    for arrangement in Arrangement::ALL {
+        let mut typed: BTreeSet<char> = [' '].into();
+        for page in [Page::Letters, Page::Symbols] {
+            for placed in layout(arrangement, page, false) {
+                if let Key::Char(c) = placed.key {
+                    typed.extend([c, keys::capital(c)]);
+                }
             }
         }
+        for c in ' '..='~' {
+            assert!(typed.contains(&c), "{arrangement:?} {c:?}");
+        }
     }
-    for c in ' '..='~' {
-        assert!(typed.contains(&c), "{c:?}");
+}
+
+#[test]
+fn the_focus_starts_on_g_in_every_arrangement() {
+    for arrangement in Arrangement::ALL {
+        let entry = TextEntry::new(TEXT, arrangement);
+        let focused = entry.focus().map(|index| entry.keys()[index].key);
+        assert_eq!(focused, Some(Key::Char('g')), "{arrangement:?}");
+    }
+}
+
+#[test]
+fn the_arrangement_is_that_of_the_locale() {
+    for (locale, expected) in [
+        ("en_GB", Arrangement::Qwerty),
+        ("fr_FR", Arrangement::Azerty),
+        ("fr_BE", Arrangement::Azerty),
+        ("fr_CA", Arrangement::Qwerty),
+        ("fr_CH", Arrangement::Qwertz),
+        ("de_DE", Arrangement::Qwertz),
+        ("C", Arrangement::Qwerty),
+    ] {
+        assert_eq!(Arrangement::of_locale(locale), expected, "{locale}");
     }
 }
 
 #[test]
 fn a_password_takes_the_last_column_of_space_for_the_eye() {
     let bottom = |eye| {
-        layout(Page::Letters, eye)
+        layout(Arrangement::Qwerty, Page::Letters, eye)
             .into_iter()
             .filter(|placed| placed.row == 4)
             .map(|placed| (placed.key, placed.columns))
@@ -449,7 +481,7 @@ fn back_closes_the_variants_and_keeps_the_plain_letter() {
 #[test]
 fn only_variants_that_the_text_accepts_show() {
     let open = |request| {
-        let mut entry = TextEntry::new(request);
+        let mut entry = entry_of(request);
         entry.touch_key(0, 1, Key::Char('e'));
         entry.tick(400);
         (entry.text(), entry.forms())
@@ -497,7 +529,7 @@ fn shift_goes_from_once_to_lock_to_off() {
 
 #[test]
 fn a_refused_letter_does_not_end_one_capital() {
-    let mut entry = TextEntry::new(Request {
+    let mut entry = entry_of(Request {
         max: Limit::Chars(0),
         ..TEXT
     });
@@ -566,7 +598,7 @@ fn a_name_respects_a_shift_the_player_turned_off() {
 fn only_an_empty_name_starts_shifted() {
     assert_eq!(text().shift(), Shift::Off);
     assert_eq!(password().shift(), Shift::Off);
-    let mut entry = TextEntry::new(Request {
+    let mut entry = entry_of(Request {
         text: "B".to_owned(),
         kind: Kind::Name,
         ..TEXT
@@ -628,7 +660,7 @@ fn a_password_shows_its_last_character_for_a_second() {
 
 #[test]
 fn a_starting_password_is_hidden_and_given_back_whole() {
-    let mut entry = TextEntry::new(Request {
+    let mut entry = entry_of(Request {
         text: "12345678".to_owned(),
         kind: Kind::Password,
         min_chars: 8,
@@ -659,7 +691,7 @@ fn a_variant_taken_in_a_password_shows() {
 #[test]
 fn limits_count_characters_or_bytes() {
     let of = |max| {
-        let mut entry = TextEntry::new(Request { max, ..TEXT });
+        let mut entry = entry_of(Request { max, ..TEXT });
         let replies = ['é', 'é', 'a'].map(|c| entry.handle(0, Input::Typed(c)));
         (entry.text(), replies)
     };
@@ -685,7 +717,7 @@ fn characters_that_the_charset_refuses_are_not_typed() {
     ] {
         assert_eq!(any.handle(0, Input::Typed(c)), EDGE, "{c:?}");
     }
-    let mut ascii = TextEntry::new(Request {
+    let mut ascii = entry_of(Request {
         charset: Charset::PrintableAscii,
         ..TEXT
     });
@@ -700,7 +732,7 @@ fn characters_that_the_charset_refuses_are_not_typed() {
 
 #[test]
 fn a_starting_text_loses_what_its_limits_refuse() {
-    let entry = TextEntry::new(Request {
+    let entry = entry_of(Request {
         text: "a\nbcd".to_owned(),
         max: Limit::Chars(3),
         ..TEXT
@@ -735,7 +767,7 @@ fn run(entry: &mut TextEntry, until_ms: u64) -> Vec<u64> {
 fn backspace_and_the_caret_repeat_on_the_curve_however_pressed() {
     let long = "x".repeat(32);
     let finger = |key| {
-        let keys = layout(Page::Letters, false);
+        let keys = layout(Arrangement::Qwerty, Page::Letters, false);
         let placed = keys.into_iter().find(|placed| placed.key == key);
         let placed = placed.unwrap_or_else(|| panic!("no {key:?}"));
         Input::Touch {
@@ -950,7 +982,7 @@ fn a_password_is_never_printed() {
         kind: Kind::Password,
         ..TEXT
     };
-    let mut entry = TextEntry::new(request.clone());
+    let mut entry = entry_of(request.clone());
     let done = entry.handle(0, Input::Done);
     let printed = format!("{request:?} {entry:?} {done:?} {:?}", Input::Typed('s'));
     assert!(matches!(done, Reply::Done(text) if text == "secret"));

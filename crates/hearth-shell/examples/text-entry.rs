@@ -9,6 +9,7 @@ use cxx_qt_lib::QGuiApplication;
 use hearth_shell::audio;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
+use hearth_shell::language::Language;
 use hearth_shell::library::Library;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::text_entry::{Charset, Kind, Limit, Request};
@@ -24,6 +25,10 @@ struct Cli {
     /// The starting text.
     #[arg(long, default_value = "")]
     text: String,
+
+    /// The locale of the interface's language.
+    #[arg(long, default_value = "en_GB")]
+    language: String,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -58,6 +63,10 @@ fn main() -> anyhow::Result<()> {
         )
     };
     let mut shell = Shell::new(Library::new(Vec::new()), Settings::default());
+    let language = Language::all()
+        .find(|language| language.locale() == cli.language)
+        .with_context(|| format!("no translation for {}", cli.language))?;
+    shell.set_language(language);
     shell.ask_text(subject, request, |_, text| {
         match text {
             Some(text) => println!("entered {text}"),

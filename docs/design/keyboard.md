@@ -68,7 +68,13 @@ Together the pages hold every printable ASCII character.
 
 - Backspace, Left and Right repeat while held, with the curve of the navigation repeat. No other key repeats. Of several keys held, only the last pressed repeats or opens its forms.
 - A character that the request does not allow is greyed. Control characters, line breaks and the characters that change the direction of the text are never allowed.
-- Other arrangements (AZERTY, QWERTZ) are other tables of letters. They come with the setting that chooses one, beside the interface language.
+- **Arrangement of the letters.** The one that players of the interface's language know, chosen when text entry opens; the digits, the symbols page and every other key stay where they are. The table above is QWERTY. A setting that chooses another than the language's comes with Settings > Language and region.
+
+| Arrangement | Languages | Row 2 | Row 3 | Row 4, after Shift |
+|---|---|---|---|---|
+| QWERTY | English, Canadian French, every other | q w e r t y u i o p - _ | a s d f g h j k l ' @ / | z x c v b n m , . ! |
+| AZERTY | French | a z e r t y u i o p - _ | q s d f g h j k l m ' @ | w x c v b n / , . ! |
+| QWERTZ | German, Swiss French | q w e r t z u i o p - _ | a s d f g h j k l ' @ / | y x c v b n m , . ! |
 
 ## Controller
 

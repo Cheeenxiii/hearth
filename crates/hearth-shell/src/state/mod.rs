@@ -41,7 +41,7 @@ use crate::settings::{Preferences, Settings};
 use displays::{DisplayEffect, Displays};
 use idle::Idle;
 use settings::Conditions;
-use text_entry::{Reply, Request, TextEntry};
+use text_entry::{Arrangement, Reply, Request, TextEntry};
 
 pub use controllers::{ControllerEvent, Controllers};
 pub use displays::{
@@ -817,13 +817,13 @@ impl Shell {
 
     /// Opens text entry over home or Settings, which asks for one text at a
     /// time; `answer` gets the text, or none when the player cancels or
-    /// leaves that screen.
+    /// leaves that screen. The letters stand as the language has them.
     pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
         self.held = None;
         self.asked_text = Some(AskedText {
             subject,
             over: self.asker(),
-            entry: TextEntry::new(request),
+            entry: TextEntry::new(request, Arrangement::of_locale(self.language.locale())),
             answer,
         });
     }
