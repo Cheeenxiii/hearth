@@ -84,6 +84,6 @@ DialogTemplate {
         textStyle: UiText.Label
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        text: root.game >= 0 ? qsTr("Restarting or powering off closes %1. Progress since the game's last save will be lost.").arg(root.shell.titleName(root.game)) : ""
+        text: root.game >= 0 ? qsTr("Restarting or powering off closes %1.").arg(root.shell.titleName(root.game)) + " " + Strings.lostByClosing(root.shell.saveError, root.shell.titleName(root.game)) : ""
     }
 }

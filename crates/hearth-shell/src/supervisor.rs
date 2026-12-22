@@ -5,25 +5,30 @@
 //! D-Bus call never blocks the UI thread. Commands arrive in the order the
 //! state machine issued them, so the inhibitor goes after the pause or the
 //! stop issued before. A start is answered by `GameStarted` or
-//! `GameStartFailed`; a pause by the length of its session; a stop by the
-//! game's exit, or by `GameStopFailed`. A kill is answered by the game's exit
-//! alone. A pause, a resume or a change of the settings is answered by
-//! `GameEffectFailed` when it fails, or by the game's exit if the game ended
-//! instead. A stop that finds no game is not answered: the game already ended
-//! by itself, and that exit was reported. A game whose end can no longer be
-//! watched is stopped, or killed if it cannot be, then reported as
-//! `GameLost`. Each time a game stops running, paused or ended, its play
-//! time is recorded and `Played` reports its new record in the library,
-//! before the end if it ended.
+//! `GameStartFailed`; a stop that comes before its answer cancels it, and it
+//! is then answered once the unit has ended. A pause is answered by the length
+//! of its session; a stop by the game's exit, or by `GameStopFailed`. A kill
+//! is answered by the game's exit alone. A pause, a resume or a change of the
+//! settings is answered by `GameEffectFailed` when it fails, or by the game's
+//! exit if the game ended instead. A stop that finds no game is not answered:
+//! the game already ended by itself, and that exit was reported. A game whose
+//! end can no longer be watched is stopped, or killed if it cannot be, then
+//! reported as `GameLost`. While a game is open, `SaveError` reports whether
+//! its saves reach the storage, at first and at each change. Each time a game
+//! stops running, paused or ended, its play time is recorded and `Played`
+//! reports its new record in the library, before the end if it ended.
 
-use std::future::Future;
-use std::pin::Pin;
+use std::collections::VecDeque;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::future::{self, Either};
+use futures_util::stream::{self, BoxStream, Fuse};
+use futures_util::{FutureExt, StreamExt};
 use hearth_games::{
-    Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, Recovered, SystemId,
+    Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, Recovered, SaveError,
+    SystemId,
 };
 use tracing::{error, info, warn};
 
@@ -63,7 +68,12 @@ enum StartError {
     Games(#[from] hearth_games::Error),
 }
 
-type Ended = Pin<Box<dyn Future<Output = hearth_games::Result<Exit>> + Send>>;
+/// What happens to the current game by itself.
+enum Event {
+    /// Why its last save failed, or none while its saves reach the storage.
+    Save(zbus::Result<Option<SaveError>>),
+    Ended(hearth_games::Result<Exit>),
+}
 
 /// The play time of the current game's session, recorded in the library
 /// each time the game stops running, paused or ended, if the game ever came
@@ -174,9 +184,11 @@ impl<R: Fn(Input)> Supervisor<R> {
 
     /// Adopts the game a previous shell left running, if `games` lists it;
     /// others are stopped, since nothing could show them. A unit that
-    /// cannot be read is logged and left to the next recovery. Reports
-    /// `Recovered` once, whatever the outcome.
+    /// cannot be read is logged and left to the next recovery. Reports the
+    /// games that ended meanwhile, then `Recovered` once, whatever the
+    /// outcome. Sleep and shutdown wait for the shell from here on.
     pub async fn recover(&mut self, games: &Library) {
+        self.take_inhibitor().await;
         let mut adopted = None;
         match self.games.recover().await {
             Ok(recovered) => {
@@ -191,6 +203,9 @@ impl<R: Fn(Input)> Supervisor<R> {
                         }
                         Recovered::Exited { game, engine, exit } => {
                             info!(%game, engine, ?exit, "a game ended while no shell ran");
+                            if let Some(game) = games.position(&game) {
+                                (self.report)(Input::EndedUnwatched { game, exit });
+                            }
                         }
                     }
                 }
@@ -231,22 +246,38 @@ impl<R: Fn(Input)> Supervisor<R> {
         Some(recovered)
     }
 
-    /// Serves commands until the channel closes, and reports a game that
-    /// ends by itself.
+    /// Serves commands until the channel closes, and reports what happens to
+    /// the game by itself: its saves failing or reaching the storage again,
+    /// and its end.
     pub async fn run(mut self, commands: async_channel::Receiver<Command>) {
-        self.take_inhibitor().await;
-        let mut ended = self.watch();
+        let mut waiting = VecDeque::new();
+        let mut events = self.watch().await;
         loop {
-            match future::select(Box::pin(commands.recv()), ended).await {
-                Either::Left((Ok(command), pending)) => {
-                    ended = if self.execute(command).await {
-                        self.watch()
-                    } else {
-                        pending
-                    };
+            if let Some(command) = waiting.pop_front() {
+                if self.execute(command, &commands, &mut waiting).await {
+                    events = self.watch().await;
                 }
-                Either::Left((Err(_), _)) => return,
-                Either::Right((result, _)) => {
+                continue;
+            }
+            let next = match future::select(pin!(commands.recv()), events.select_next_some()).await
+            {
+                Either::Left((command, _)) => Either::Left(command),
+                Either::Right((event, _)) => Either::Right(event),
+            };
+            match next {
+                Either::Left(Err(_)) => return,
+                Either::Left(Ok(command)) => {
+                    if self.execute(command, &commands, &mut waiting).await {
+                        events = self.watch().await;
+                    }
+                }
+                Either::Right(Event::Save(Ok(error))) => {
+                    (self.report)(Input::SaveError(error));
+                }
+                Either::Right(Event::Save(Err(error))) => {
+                    warn!(%error, "cannot read whether the game's saves reach the storage");
+                }
+                Either::Right(Event::Ended(result)) => {
                     let input = match result {
                         Ok(exit) => Input::GameExited(exit),
                         Err(error) => {
@@ -256,25 +287,33 @@ impl<R: Fn(Input)> Supervisor<R> {
                         }
                     };
                     self.ended(input).await;
-                    ended = self.watch();
+                    events = self.watch().await;
                 }
             }
         }
     }
 
-    /// Resolves when the current game ends by itself; never without one.
-    fn watch(&self) -> Ended {
-        match self.current.clone() {
-            Some(game) => Box::pin(async move { game.ended().await }),
-            None => Box::pin(future::pending()),
-        }
+    /// What happens to the current game by itself; nothing without one.
+    async fn watch(&self) -> Fuse<BoxStream<'static, Event>> {
+        let Some(game) = self.current.clone() else {
+            return stream::pending().boxed().fuse();
+        };
+        let saves = game.save_errors().await.map(Event::Save);
+        let ended = async move { Event::Ended(game.ended().await) }.into_stream();
+        stream::select(saves, ended).boxed().fuse()
     }
 
-    /// Runs one command; returns whether the current game changed.
-    async fn execute(&mut self, command: Command) -> bool {
+    /// Runs one command; returns whether the current game changed. The
+    /// `commands` that a start leaves for later join those `waiting`.
+    async fn execute(
+        &mut self,
+        command: Command,
+        commands: &async_channel::Receiver<Command>,
+        waiting: &mut VecDeque<Command>,
+    ) -> bool {
         match command {
             Command::Start(title) => {
-                let input = match self.start(&title).await {
+                let input = match self.start(&title, stop_asked(commands, waiting)).await {
                     Ok(game) => {
                         let instance = game.unit().to_string();
                         self.session = Some(Session::new(game.id(), true));
@@ -284,6 +323,9 @@ impl<R: Fn(Input)> Supervisor<R> {
                     }
                     Err(StartError::Games(hearth_games::Error::StartFailed(exit))) => {
                         Input::GameStartFailed(Some(exit))
+                    }
+                    Err(StartError::Games(hearth_games::Error::Cancelled)) => {
+                        Input::GameStartFailed(None)
                     }
                     Err(error) => {
                         error!(game = %title.id, %error, "cannot start the game");
@@ -499,7 +541,11 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    async fn start(&self, title: &hearth_library::Game) -> Result<Game, StartError> {
+    async fn start(
+        &self,
+        title: &hearth_library::Game,
+        cancelled: impl Future<Output = ()>,
+    ) -> Result<Game, StartError> {
         if self.current.is_some() {
             return Err(StartError::Busy);
         }
@@ -512,18 +558,34 @@ impl<R: Fn(Input)> Supervisor<R> {
         blocking::unblock(move || std::fs::create_dir_all(created)).await?;
         let game = self
             .games
-            .start(Launch {
-                engine,
-                system: title.system,
-                game: title.id,
-                content: &title.content,
-                save_dir: &save_dir,
-                picture: self.settings.preferences.picture,
-                vibration: self.settings.preferences.vibration,
-            })
+            .start(
+                Launch {
+                    engine,
+                    system: title.system,
+                    game: title.id,
+                    content: &title.content,
+                    save_dir: &save_dir,
+                    picture: self.settings.preferences.picture,
+                    vibration: self.settings.preferences.vibration,
+                },
+                cancelled,
+            )
             .await?;
         Ok(game)
     }
+}
+
+/// Resolves when a stop comes; the other commands until then are left in
+/// `waiting`. Never once the shell closes: a game that starts then goes on,
+/// for the next shell to adopt.
+async fn stop_asked(commands: &async_channel::Receiver<Command>, waiting: &mut VecDeque<Command>) {
+    while let Ok(command) = commands.recv().await {
+        match command {
+            Command::Stop => return,
+            command => waiting.push_back(command),
+        }
+    }
+    future::pending().await
 }
 
 /// Those of the settings that an open game takes.
@@ -553,6 +615,26 @@ mod tests {
     use hearth_games::InvalidGameId;
 
     use super::*;
+
+    #[test]
+    fn a_start_is_cancelled_by_a_stop_and_leaves_the_other_commands_in_order() {
+        let (sender, commands) = async_channel::unbounded();
+        for command in [Command::TakeInhibitor, Command::Shown, Command::Stop] {
+            assert!(sender.try_send(command).is_ok());
+        }
+        assert!(sender.try_send(Command::ReleaseInhibitor).is_ok());
+        let mut waiting = VecDeque::new();
+        async_io::block_on(stop_asked(&commands, &mut waiting));
+        assert!(matches!(
+            waiting.make_contiguous(),
+            [Command::TakeInhibitor, Command::Shown]
+        ));
+        assert!(matches!(commands.try_recv(), Ok(Command::ReleaseInhibitor)));
+
+        drop(sender);
+        let asked = stop_asked(&commands, &mut waiting).now_or_never();
+        assert_eq!(asked, None, "a shell that closes cancels nothing");
+    }
 
     #[test]
     fn play_time_is_recorded_once_and_keeps_its_fractions() -> Result<(), InvalidGameId> {

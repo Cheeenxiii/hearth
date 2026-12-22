@@ -43,4 +43,6 @@ GitHub's merge queue would run the second stage on the exact result of the merge
 - **After the merge, on main:** ten minutes of play, power cuts during updates, rollback, factory reset, crashes, failed boots, a damaged system, the controller recording, the game unit checks that level 2 also runs.
 - **Dropped:** the plain boots of the Steam Deck and of the 1080p TV, which other scenarios on the same twins decide as their first step, and that of a 720p TV, which only differed by a smaller 16:9 mode.
 
-A regression that only the stage on main sees can reach main, but not a published image: publishing needs every scenario.
+A regression that only the stage on main sees can reach main, but not a published image: publishing needs every scenario. Which PRs wait for the image, and what comes of a tested one, is decided in [0033](0033-main-is-the-unstable-line.md).
+
+The scenarios that a merge waits for run in the job that built the image. Three parallel jobs were a few minutes faster when runners were free, and could be run again without building the image, but they queued again after the build, and the free plan's 20 concurrent jobs are often all taken.

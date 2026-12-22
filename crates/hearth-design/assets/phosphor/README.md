@@ -5,8 +5,8 @@
 `caret-left-bold.svg`, `caret-right-bold.svg`, `circle-notch-bold.svg`,
 `device-tablet-fill.svg`, `devices-fill.svg`, `eye-fill.svg`,
 `eye-slash-fill.svg`, `game-controller-fill.svg`, `gear-six-fill.svg`,
-`house-fill.svg`, `monitor-fill.svg`, `moon-fill.svg`, `play-fill.svg`,
-`power-bold.svg`, `speaker-high-fill.svg`, `speaker-x-fill.svg`,
+`hard-drive-fill.svg`, `house-fill.svg`, `monitor-fill.svg`,
+`moon-fill.svg`, `play-fill.svg`, `power-bold.svg`, `speaker-high-fill.svg`, `speaker-x-fill.svg`,
 `squares-four-fill.svg`, `sun-fill.svg`, `warning-circle-fill.svg` and
 `x-bold.svg`: Phosphor, fill style, and bold for the glyphs that are only
 lines and for the outline of `arrow-fat-up`, from the npm package

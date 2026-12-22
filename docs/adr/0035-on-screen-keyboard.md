@@ -1,4 +1,4 @@
-# 0030: The shell draws the on-screen keyboard; touch goes through the compositor
+# 0035: The shell draws the on-screen keyboard; touch goes through the compositor
 
 Status: accepted (2026-12-22). Extends [0011](0011-input-focus-in-the-compositor.md); fills in the text entry of [0020](0020-offline-first-and-player-engines.md).
 
