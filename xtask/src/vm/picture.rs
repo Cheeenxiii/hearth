@@ -34,6 +34,9 @@ const BLACK: Colour = [0; 3];
 /// The compositor's background, `bgBase` of the design system.
 const BG_BASE: Colour = [0x10, 0x11, 0x13];
 
+/// Largest difference of a channel that a cross-fade over the background leaves on it.
+const BLEND_ERROR: u8 = 2;
+
 /// Colour in which QEMU writes, on black, that an output is off. The message is one line.
 const PLACEHOLDER_TEXT: Colour = [0xaa; 3];
 const PLACEHOLDER_TEXT_SHARE: usize = 1;
@@ -193,6 +196,10 @@ impl Picture {
             return Shown::Nothing;
         }
         let ground = self.pixels[0];
+        let is_background = ground
+            .iter()
+            .zip(BG_BASE)
+            .all(|(&a, b)| a.abs_diff(b) <= BLEND_ERROR);
         let is_central =
             |at: usize, size: usize| (2 * at).abs_diff(size) * 100 <= size * BOOT_WORD_AREA;
         let mut word = false;
@@ -202,17 +209,17 @@ impl Picture {
                 if !is_central(index % self.width, self.width)
                     || !is_central(index / self.width, self.height)
                 {
-                    return if differ(ground, BG_BASE) {
-                        Shown::Other
-                    } else {
+                    return if is_background {
                         Shown::Screen
+                    } else {
+                        Shown::Other
                     };
                 }
             }
         }
         if !word && !differ(ground, BLACK) {
             Shown::Nothing
-        } else if differ(ground, BG_BASE) {
+        } else if !is_background {
             Shown::Other
         } else if word {
             Shown::BootScene
@@ -426,6 +433,7 @@ mod tests {
             (upright(HOME, &[]), Shown::Background),
             (upright(HOME, &[(word, [0xff; 3])]), Shown::BootScene),
             (upright(HOME, &[(word, PANEL)]), Shown::BootScene),
+            (upright([0x14, 0x11, 0x0f], &[]), Shown::Other),
             (upright([0xff; 3], &[]), Shown::Other),
             (upright(BLACK, &[(word, [0xff; 3])]), Shown::Other),
             (upright(BLACK, &[([20, 0, 29, 2], [0xff; 3])]), Shown::Other),
