@@ -2,7 +2,7 @@
 //! ([ADR 0022](../../../docs/adr/0022-libretro-cores.md)).
 
 mod build;
-mod license;
+mod compiled;
 mod linked;
 mod recipe;
 

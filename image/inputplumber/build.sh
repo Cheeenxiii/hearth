@@ -23,6 +23,11 @@
 # - 0007: a D-pad reported as a hat axis that goes straight from one direction
 #   to the opposite one never releases the first, whose next press is then
 #   dropped.
+# - 0008: the `deck` target, a Steam Deck controller over USB, is removed,
+#   because the crate it is built on, virtual-usb, has no licence. The Flydigi
+#   Vader 4 Pro, the only device that used it, gets `deck-uhid`, the same
+#   controller over UHID (unverified on that controller). Dropped once
+#   virtual-usb has a licence compatible with the GPL-3.0.
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.
@@ -60,3 +65,4 @@ for data in devices schema capability_maps profiles; do
     install -D --mode=0644 --target-directory="$usr/share/inputplumber/$data" rootfs/usr/share/inputplumber/$data/*
 done
 install -D --mode=0644 LICENSE "$usr/share/licenses/inputplumber/LICENSE"
+"$XTASK" licenses inputplumber --source "$work" --destdir "$DESTDIR"
