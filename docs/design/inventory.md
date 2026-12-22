@@ -44,5 +44,6 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Change player order | T4 Stage | [content.md](content.md#change-player-order) | M3 |
 | Storage usage | T3 List | [content.md](content.md#storage) | M3 |
 | About and legal notices | T3 List | [content.md](content.md#about) | M1 |
+| Text entry: a name, a password | T8 | [keyboard.md](keyboard.md) | M5 |
 | Two-screen layouts and secondary outputs | T7, T5 | [multi-screen.md](multi-screen.md) | M6 |
 | Sound of each moment | — | [design-system.md](design-system.md#sound) | M1 |
