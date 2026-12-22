@@ -166,6 +166,8 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 3. The shell releases its delay inhibitor. The boot scene stays, drawn by the compositor, until the session stops. No component takes over after the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 4. The session stops and the kernel's screen shows: dark, or where the driver reused the firmware's framebuffer, possibly the firmware's logo (unverified). Power off: the machine powers off. Restart: the screen stays so until the firmware takes over, then [Boot](#boot) runs.
 
+**Given up**, on `PrepareForShutdown(false)`: the shell takes its delay inhibitor again and Home shows. A game that was not stopped yet is suspended.
+
 **Sound.** `accept` on the button that started it; nothing after. No shutdown sound.
 
 **Long press during a hang.** logind acts even if the shell is frozen; the compositor's last frame stays until the session stops. A long press while logind itself is stuck falls to the firmware's forced power off (about 10 s, device-dependent, unverified), which shows nothing: the screen goes dark.

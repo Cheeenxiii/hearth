@@ -5,8 +5,17 @@ import Hearth.Shell
 
 // Interface strings built from state values.
 QtObject {
+    readonly property string muted: qsTr("Muted")
+
     function gameCount(count) {
         return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
+    }
+
+    // Hours and minutes: "12 h 40 min", "1 h 02 min", "47 min".
+    function duration(seconds) {
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor(seconds / 60) % 60;
+        return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0")) : qsTr("%1 min").arg(minutes);
     }
 
     // Which screens are on beside an external display.
@@ -44,6 +53,10 @@ QtObject {
             return qsTr("%1 couldn't be closed").arg(name);
         case Shell.SleepFailed:
             return qsTr("The console couldn't go to sleep");
+        case Shell.RestartFailed:
+            return qsTr("The console couldn't restart");
+        case Shell.PowerOffFailed:
+            return qsTr("The console couldn't power off");
         case Shell.NowOnThisScreen:
             return qsTr("Now showing on this screen");
         case Shell.NowOnExternalScreen:

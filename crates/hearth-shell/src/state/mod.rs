@@ -22,11 +22,13 @@ mod conformance;
 mod controllers;
 mod displays;
 mod home;
+mod levels;
 mod notices;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use hearth_games::Exit;
 
@@ -38,6 +40,7 @@ pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot};
+pub use levels::Volume;
 pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -56,6 +59,9 @@ pub const ACCEPT_SWALLOW_MS: u64 = 500;
 pub const GONE_GRACE_MS: u64 = 5000;
 /// A launch waits this long for the game before it to end, then fails.
 pub const CLOSING_WAIT_MS: u64 = 15_000;
+/// A menu waits this long for logind to refuse or announce what it was
+/// asked: longer than the calls to logind may take.
+pub const REQUEST_TIMEOUT_MS: u64 = 15_000;
 
 /// A held direction repeats after `REPEAT_DELAY_MS`, then every
 /// `REPEAT_INTERVAL_MS`, and every `REPEAT_FAST_INTERVAL_MS` once held for
@@ -148,13 +154,20 @@ pub enum Input {
     /// Arrives before or after the first `Foreground`; until it does, and
     /// until the game it names is adopted, no game is started.
     Recovered(Option<RecoveredGame>),
-    /// The library's record of a game after a session of it ended; arrives
-    /// before the end is reported.
+    /// The library's record of a game after a pause or the end of a session of
+    /// it recorded its play time; arrives before the end is reported.
     Played(hearth_library::Game),
     /// A `StartGame` succeeded: the unit runs and its control socket is
     /// connected.
     GameStarted {
         instance: String,
+    },
+    /// How long the open game has been played since it started, when a pause
+    /// stops the count.
+    SessionLength {
+        length: Duration,
+        /// What the library's record does not count yet.
+        unrecorded: Duration,
     },
     /// A `StartGame` failed; the exit status when the unit ran.
     GameStartFailed(Option<Exit>),
@@ -171,8 +184,23 @@ pub enum Input {
     GoingToSleep,
     /// logind's `PrepareForSleep(false)`: the system woke up.
     Woke,
-    /// logind refused to suspend.
-    SleepFailed,
+    /// Whether logind can put the console to sleep; no until it says so.
+    SleepAvailable(bool),
+    /// logind refused what an [`Effect::Request`] asked.
+    RequestRefused(PowerRequest),
+    /// logind dropped what an [`Effect::Request`] asked: a sleep or a power
+    /// off is already under way.
+    RequestDropped(PowerRequest),
+    /// logind's `PrepareForShutdown(true)`: the console is about to restart
+    /// or power off.
+    ShuttingDown,
+    /// logind's `PrepareForShutdown(false)`: it does not after all.
+    ShutdownCancelled,
+    /// The volume of the output in use changed; none without an output.
+    Volume(Option<Volume>),
+    /// The brightness of the console's panel changed, in percent; none
+    /// without a backlight.
+    Brightness(Option<u8>),
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
     /// The compositor reported a change of the displays, or logind one of
@@ -215,16 +243,28 @@ pub enum Effect {
     /// whose stop failed; its end is reported as any other.
     KillGame,
     /// The open game came to the front for the first time: its session
-    /// counts as play, recorded in the library when it ends.
+    /// counts as play, recorded in the library at each pause and at its end.
     GameShown,
-    /// logind `Suspend`, where logind can suspend. The shell pauses a game
-    /// when logind announces the sleep, whoever asked for it.
-    Suspend,
-    /// Releases the sleep inhibitor, after the game effects issued before
-    /// it: the system may suspend.
-    AllowSleep,
-    /// Takes the sleep inhibitor again.
-    DelaySleep,
+    /// The library's record of a game changed: the title list shows it.
+    TitleChanged {
+        game: usize,
+    },
+    /// Asks logind for a sleep, a restart or a power off. The shell pauses
+    /// or closes a game when logind announces it, whoever asked for it.
+    Request(PowerRequest),
+    /// Releases the inhibitor of sleep and shutdown, after the game effects
+    /// issued before it: the system may go on.
+    ReleaseInhibitor,
+    /// Takes the inhibitor again, unless it is still held.
+    TakeInhibitor,
+    /// Reads again what the menus show and nothing announces: whether the
+    /// console can sleep, and the brightness. `Input::SleepAvailable` and
+    /// `Input::Brightness` answer it.
+    ReadConsole,
+    /// An `Input::Volume` answers it once it is in effect.
+    SetVolume(Volume),
+    /// In percent; an `Input::Brightness` answers it once it is in effect.
+    SetBrightness(u8),
     ShowHome,
     ShowGame {
         instance: String,
@@ -273,8 +313,24 @@ pub enum MenuEntry {
     Resume,
     Home,
     CloseGame,
+    /// Left and right change it.
+    Volume,
     /// Which screens are on: left and right change it.
     Screen,
+    /// Of the console's panel: left and right change it.
+    Brightness,
+    Sleep,
+    /// Opens the power menu.
+    Power,
+}
+
+/// What the console asks of logind; also the rows of the power menu, in
+/// their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PowerRequest {
+    Sleep,
+    Restart,
+    PowerOff,
 }
 
 /// What a confirm dialog asks.
@@ -328,6 +384,8 @@ pub enum Screen {
         over: MenuOver,
         dialog: Option<Dialog>,
     },
+    /// The console restarts or powers off; nothing acts any more.
+    ShuttingDown,
 }
 
 /// The spinner of a launch: once it shows, B cancels the launch and HOME
@@ -369,7 +427,7 @@ impl Screen {
     fn dialog_mut(&mut self) -> Option<&mut Dialog> {
         match self {
             Self::Home { dialog } | Self::HomeMenu { dialog, .. } => dialog.as_mut(),
-            Self::Launching { .. } | Self::Playing => None,
+            Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
         }
     }
 
@@ -415,6 +473,10 @@ struct Session {
     /// Whether the game has come to the front once; it then leads the
     /// recent row.
     shown: bool,
+    /// The time played since the game started, up to its last pause.
+    length: Duration,
+    /// What the library's record does not count of it yet.
+    unrecorded: Duration,
 }
 
 impl Session {
@@ -426,8 +488,18 @@ impl Session {
             stop_at: None,
             failed: None,
             shown: false,
+            length: Duration::ZERO,
+            unrecorded: Duration::ZERO,
         }
     }
+}
+
+/// A request that a menu waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Pending {
+    request: PowerRequest,
+    /// Unanswered then, it counts as refused.
+    until_ms: u64,
 }
 
 /// A foreground the shell asked for and the compositor has not reported
@@ -474,6 +546,7 @@ enum Accepts {
     Library,
     Entry(MenuEntry),
     Button(Dialog),
+    Power(PowerRequest),
 }
 
 /// A spinner that has shown on a game's tile.
@@ -502,6 +575,16 @@ impl Held {
     }
 }
 
+/// The element of `list` after `focused`, or before it; none at the end.
+fn step_in<T: Copy + PartialEq>(list: &[T], focused: Option<T>, direction: Direction) -> Option<T> {
+    let index = list.iter().position(|&item| Some(item) == focused)?;
+    let next = match direction {
+        Direction::Up => index.checked_sub(1)?,
+        _ => index + 1,
+    };
+    list.get(next).copied()
+}
+
 #[derive(Debug, Clone)]
 pub struct Shell {
     library: Library,
@@ -510,6 +593,17 @@ pub struct Shell {
     /// The HOME menu's focused entry; none while the menu is closed or has
     /// no entry.
     menu_entry: Option<MenuEntry>,
+    /// The power menu's focused row while it is open, over any other layer.
+    power_menu: Option<PowerRequest>,
+    /// What a choice in the HOME menu or the power menu asked of logind,
+    /// which has not answered: until it does, the menu offers nothing else.
+    pending: Option<Pending>,
+    /// logind announced a sleep or a shutdown, and the shell has yet to let
+    /// it go on.
+    release_due: bool,
+    sleep_available: bool,
+    volume: Option<Volume>,
+    brightness: Option<u8>,
     session: Option<Session>,
     /// Instance ids of the games that have mapped a toplevel.
     mapped: BTreeSet<String>,
@@ -555,6 +649,12 @@ impl Shell {
             home: Home::default(),
             screen: Screen::HOME,
             menu_entry: None,
+            power_menu: None,
+            pending: None,
+            release_due: false,
+            sleep_available: false,
+            volume: None,
+            brightness: None,
             session: None,
             mapped: BTreeSet::new(),
             foreground: None,
@@ -625,7 +725,11 @@ impl Shell {
             (MenuEntry::Resume, game_open),
             (MenuEntry::Home, leads_home),
             (MenuEntry::CloseGame, game_open),
+            (MenuEntry::Volume, true),
             (MenuEntry::Screen, self.displays.mode().is_some()),
+            (MenuEntry::Brightness, self.brightness().is_some()),
+            (MenuEntry::Sleep, self.sleep_available),
+            (MenuEntry::Power, true),
         ]
         .into_iter()
         .filter_map(|(entry, shows)| shows.then_some(entry))
@@ -644,9 +748,43 @@ impl Shell {
             .copied()
     }
 
+    /// The rows of the power menu.
+    pub fn power_rows(&self) -> Vec<PowerRequest> {
+        [
+            (PowerRequest::Sleep, self.sleep_available),
+            (PowerRequest::Restart, true),
+            (PowerRequest::PowerOff, true),
+        ]
+        .into_iter()
+        .filter_map(|(row, shows)| shows.then_some(row))
+        .collect()
+    }
+
+    /// The focused row of the power menu; none while it is closed.
+    pub fn power_menu(&self) -> Option<PowerRequest> {
+        self.power_menu
+    }
+
+    /// Whether the menu that asked something of logind waits for the answer.
+    pub fn request_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// The volume of the output in use; none without an output.
+    pub fn volume(&self) -> Option<Volume> {
+        self.volume
+    }
+
+    /// The brightness of the console's panel, in percent; none while no
+    /// panel with a backlight is on.
+    pub fn brightness(&self) -> Option<u8> {
+        self.brightness.filter(|_| self.displays.panel_enabled())
+    }
+
     /// Whether the Screen row of the HOME menu has the focus.
     fn screen_row_focused(&self) -> bool {
-        matches!(self.screen, Screen::HomeMenu { dialog: None, .. })
+        self.power_menu.is_none()
+            && matches!(self.screen, Screen::HomeMenu { dialog: None, .. })
             && self.menu_entry() == Some(MenuEntry::Screen)
     }
 
@@ -715,6 +853,21 @@ impl Shell {
             .map(|session| session.game)
     }
 
+    /// The time played since the open game started, up to its last pause.
+    pub fn session_length(&self) -> Duration {
+        self.session
+            .as_ref()
+            .map_or(Duration::ZERO, |session| session.length)
+    }
+
+    /// How long the open game has been played in all, up to its last pause.
+    pub fn play_time(&self) -> Duration {
+        self.session.as_ref().map_or(Duration::ZERO, |session| {
+            let recorded = self.library.get(session.game).map(|game| game.play_time);
+            recorded.unwrap_or_default() + session.unrecorded
+        })
+    }
+
     pub fn notices(&self) -> &[Notice] {
         self.notices.as_slice()
     }
@@ -747,6 +900,7 @@ impl Shell {
         [
             stop,
             wait,
+            self.pending.map(|pending| pending.until_ms),
             self.held.and_then(|held| held.next_ms),
             self.spinner_shown
                 .filter(|_| !self.launching_with_spinner())
@@ -762,9 +916,22 @@ impl Shell {
 
     pub fn handle(&mut self, now_ms: u64, input: Input) -> Vec<Effect> {
         self.now_ms = now_ms;
-        let accepted = (input.is_game_report() || matches!(input, Input::Woke | Input::Display(_)))
-            .then(|| self.accepts());
+        let accepted = (input.is_game_report()
+            || matches!(
+                input,
+                Input::Woke
+                    | Input::ShutdownCancelled
+                    | Input::Recovered(_)
+                    | Input::Display(_)
+                    | Input::SleepAvailable(_)
+            ))
+        .then(|| self.accepts());
+        let menu_was_open = self.menu_open();
         let mut effects = self.dispatch(input);
+        if !menu_was_open && self.menu_open() {
+            effects.push(Effect::ReadConsole);
+        }
+        effects.extend(self.let_go());
         // A mode that the Screen row shows applies at once when focus leaves
         // the row.
         if !self.screen_row_focused() {
@@ -787,12 +954,12 @@ impl Shell {
         }
         // A key held when the shell's window loses keyboard focus is never
         // released to it.
-        if !self.screen.takes_input() {
+        if !self.screen.takes_input() && self.power_menu.is_none() {
             self.held = None;
         }
         // Notices that arrive while asleep wait for the wake, and show for
         // their full time from then.
-        if self.sleep != Sleep::Asleep {
+        if self.sleep != Sleep::Asleep && self.screen != Screen::ShuttingDown {
             self.notices.show_waiting(self.now_ms);
         }
         let notices_wanted = !self.notices.as_slice().is_empty();
@@ -810,8 +977,17 @@ impl Shell {
         effects
     }
 
+    /// Whether the HOME menu or the power menu is open.
+    fn menu_open(&self) -> bool {
+        matches!(self.screen, Screen::HomeMenu { .. }) || self.power_menu.is_some()
+    }
+
     fn dispatch(&mut self, input: Input) -> Vec<Effect> {
         if self.sleep == Sleep::Asleep && input.is_game_report() {
+            // A game found on waking is adopted as the compositor has it.
+            if let Input::GameMapped(instance) = &input {
+                self.mapped.insert(instance.clone());
+            }
             self.asleep_reports.push(input);
             return Vec::new();
         }
@@ -830,22 +1006,57 @@ impl Shell {
             Input::Recovered(recovered) => {
                 self.recovering = recovered.is_some();
                 self.recovered = recovered;
-                self.adopt()
+                self.recovered()
             }
             Input::Played(game) => {
-                self.library.update(game);
-                Vec::new()
+                let Some(game) = self.library.update(game) else {
+                    return Vec::new();
+                };
+                if let Some(session) = self.session.as_mut().filter(|open| open.game == game) {
+                    session.unrecorded = Duration::ZERO;
+                }
+                vec![Effect::TitleChanged { game }]
             }
             Input::GameStarted { instance } => self.started(instance),
+            Input::SessionLength { length, unrecorded } => {
+                if let Some(session) = &mut self.session {
+                    session.length = length;
+                    session.unrecorded = unrecorded;
+                }
+                Vec::new()
+            }
             Input::GameStartFailed(exit) => self.start_failed(exit),
             Input::GameEffectFailed => self.control_failed(),
             Input::GameStopFailed => self.stop_failed(),
             Input::GameExited(exit) => self.ended(Some(exit)),
             Input::GoingToSleep => self.going_to_sleep(),
             Input::Woke => self.woke(),
-            Input::SleepFailed => {
-                self.notices
-                    .push(NoticeKind::SleepFailed, Subject::Console, self.now_ms);
+            Input::SleepAvailable(available) => {
+                self.sleep_available = available;
+                if let Some(row) = &mut self.power_menu
+                    && !available
+                {
+                    *row = (*row).max(PowerRequest::Restart);
+                }
+                Vec::new()
+            }
+            Input::RequestRefused(request) => {
+                self.answered(request);
+                self.request_failed(request);
+                Vec::new()
+            }
+            Input::RequestDropped(request) => {
+                self.answered(request);
+                Vec::new()
+            }
+            Input::ShuttingDown => self.shutting_down(),
+            Input::ShutdownCancelled => self.shutdown_cancelled(),
+            Input::Volume(volume) => {
+                self.volume = volume;
+                Vec::new()
+            }
+            Input::Brightness(brightness) => {
+                self.brightness = brightness;
                 Vec::new()
             }
             Input::GameLost => self.lost(),
@@ -956,6 +1167,12 @@ impl Shell {
     }
 
     fn accepts(&self) -> Accepts {
+        if self.request_pending() {
+            return Accepts::Nothing;
+        }
+        if let Some(row) = self.power_menu {
+            return Accepts::Power(row);
+        }
         match self.screen {
             Screen::Home {
                 dialog: Some(dialog),
@@ -979,10 +1196,12 @@ impl Shell {
                 }
             }
             Screen::HomeMenu { dialog: None, .. } => match self.menu_entry() {
-                Some(MenuEntry::Screen) | None => Accepts::Nothing,
+                Some(MenuEntry::Volume | MenuEntry::Screen | MenuEntry::Brightness) | None => {
+                    Accepts::Nothing
+                }
                 Some(entry) => Accepts::Entry(entry),
             },
-            Screen::Launching { .. } | Screen::Playing => Accepts::Nothing,
+            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => Accepts::Nothing,
         }
     }
 
@@ -990,7 +1209,8 @@ impl Shell {
         self.accept_from_ms = Some(self.now_ms + ACCEPT_SWALLOW_MS);
     }
 
-    /// A short press asks for sleep. A long press is logind's: it powers
+    /// A short press asks for sleep, or opens the power menu where the
+    /// console cannot sleep. A long press is logind's: it powers
     /// off before the key is released, and the sleep asked for then is
     /// refused as already under way.
     fn power_key(&mut self, pressed: bool) -> Vec<Effect> {
@@ -1000,11 +1220,63 @@ impl Shell {
         if pressed {
             self.power_pressed = true;
             Vec::new()
-        } else if std::mem::take(&mut self.power_pressed) {
-            vec![Effect::Suspend]
-        } else {
+        } else if !std::mem::take(&mut self.power_pressed)
+            || self.request_pending()
+            || self.screen == Screen::ShuttingDown
+        {
             Vec::new()
+        } else if self.sleep_available {
+            vec![Effect::Request(PowerRequest::Sleep)]
+        } else {
+            self.power_key_menu()
         }
+    }
+
+    /// The power menu over whatever shows; a game in front pauses under the
+    /// HOME menu first.
+    fn power_key_menu(&mut self) -> Vec<Effect> {
+        if self.power_menu.is_some() {
+            return Vec::new();
+        }
+        self.open_power_menu();
+        match &mut self.screen {
+            Screen::Playing => self.pause_to_menu(),
+            Screen::Launching { home_pressed, .. } => {
+                *home_pressed = false;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn open_power_menu(&mut self) {
+        self.power_menu = self.power_rows().first().copied();
+    }
+
+    /// A choice asks something of logind: the menu it was made in waits for
+    /// the answer.
+    fn request(&mut self, request: PowerRequest) -> Vec<Effect> {
+        self.pending = Some(Pending {
+            request,
+            until_ms: self.now_ms + REQUEST_TIMEOUT_MS,
+        });
+        vec![Effect::Request(request)]
+    }
+
+    /// The menu waits no longer for the answer to `request`. The power key
+    /// asks without waiting: its answer may come while a choice waits for
+    /// another.
+    fn answered(&mut self, request: PowerRequest) {
+        self.pending.take_if(|pending| pending.request == request);
+    }
+
+    fn request_failed(&mut self, request: PowerRequest) {
+        let kind = match request {
+            PowerRequest::Sleep => NoticeKind::SleepFailed,
+            PowerRequest::Restart => NoticeKind::RestartFailed,
+            PowerRequest::PowerOff => NoticeKind::PowerOffFailed,
+        };
+        self.notices.push(kind, Subject::Console, self.now_ms);
     }
 
     /// logind is about to suspend, whatever asked for it. A game playing
@@ -1035,25 +1307,105 @@ impl Shell {
                 self.screen = Screen::HOME;
                 Vec::new()
             }
+            Screen::ShuttingDown => Vec::new(),
         };
-        self.held = None;
-        self.guide_pressed = false;
-        self.power_pressed = false;
+        self.release_all();
         self.sleep = Sleep::Asleep;
         self.notices.withdraw();
         effects.extend(self.display_changed(DisplayEvent::GoingToSleep));
-        effects.push(Effect::AllowSleep);
+        self.release_due = true;
         effects
+    }
+
+    /// Lets a sleep or a shutdown go on, once no game can lose what it has
+    /// not saved: the game a previous shell left is known and, before a
+    /// shutdown, home hides the open game, which is then stopped.
+    fn let_go(&mut self) -> Vec<Effect> {
+        if !self.release_due || self.recovering {
+            return Vec::new();
+        }
+        let mut effects = Vec::new();
+        if self.screen == Screen::ShuttingDown {
+            if self.awaited.is_some() || self.foreground != Some(None) {
+                return Vec::new();
+            }
+            if let Some(session) = &mut self.session {
+                let left_to_end = session.stop_at.take().is_some();
+                if session.stopping.replace(AfterStop::Home).is_none() || left_to_end {
+                    effects.push(Effect::StopGame);
+                }
+            }
+        }
+        self.release_due = false;
+        effects.push(Effect::ReleaseInhibitor);
+        effects
+    }
+
+    /// The power menu closes, nothing is held any more, and logind has
+    /// answered.
+    fn release_all(&mut self) {
+        self.power_menu = None;
+        self.pending = None;
+        self.held = None;
+        self.guide_pressed = false;
+        self.power_pressed = false;
+    }
+
+    /// logind is about to restart or power off, whatever asked for it. A game
+    /// being launched is cancelled; an open one writes its save and is
+    /// stopped once home hides it. The shell then lets the system go on.
+    fn shutting_down(&mut self) -> Vec<Effect> {
+        let mut effects = self.woke();
+        effects.extend(match self.screen {
+            Screen::Playing => self.pause_to_menu(),
+            Screen::Launching { .. }
+            | Screen::HomeMenu {
+                over: MenuOver::Launching { .. },
+                ..
+            } => self.cancel_launch(),
+            _ => Vec::new(),
+        });
+        self.release_all();
+        self.sleep = Sleep::Awake;
+        self.notices.withdraw();
+        self.screen = Screen::ShuttingDown;
+        let heading = match &self.awaited {
+            Some(awaited) => Some(&awaited.foreground),
+            None => self.foreground.as_ref(),
+        };
+        if heading != Some(&None) {
+            self.awaited = None;
+            self.menu_until = self.menu_mapped.then_some(None);
+            effects.extend(self.show_home(Vec::new()));
+        }
+        self.release_due = true;
+        effects
+    }
+
+    /// The console stays on: home shows again, with the game suspended if it
+    /// was not stopped yet.
+    fn shutdown_cancelled(&mut self) -> Vec<Effect> {
+        if self.screen != Screen::ShuttingDown {
+            return Vec::new();
+        }
+        self.release_due = false;
+        self.enter_home(0);
+        vec![Effect::TakeInhibitor]
     }
 
     /// What was reported of the game while asleep acts now.
     fn woke(&mut self) -> Vec<Effect> {
+        if self.sleep != Sleep::Asleep {
+            return Vec::new();
+        }
         self.sleep = Sleep::Woken {
             swallow_until_ms: self.now_ms + WAKE_SWALLOW_MS,
         };
+        self.release_due = false;
         self.notices.woke(self.now_ms);
-        let mut effects = vec![Effect::DelaySleep];
+        let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
+        effects.extend(self.adopt());
         for report in std::mem::take(&mut self.asleep_reports) {
             effects.extend(self.dispatch(report));
         }
@@ -1062,6 +1414,10 @@ impl Shell {
 
     fn tick(&mut self) -> Vec<Effect> {
         self.notices.expire(self.now_ms);
+        let now_ms = self.now_ms;
+        if let Some(unanswered) = self.pending.take_if(|pending| now_ms >= pending.until_ms) {
+            self.request_failed(unanswered.request);
+        }
         if let Screen::Launching {
             game,
             spinner,
@@ -1140,6 +1496,9 @@ impl Shell {
 
     /// Acts on a press, or on a repeat of a held direction.
     fn act(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if let Some(row) = self.power_menu {
+            return self.act_power_menu(row, action, repeat);
+        }
         if self.screen.dialog_mut().is_some() {
             return self.act_dialog(action, repeat);
         }
@@ -1148,8 +1507,38 @@ impl Shell {
             Screen::Home { .. } => self.act_home(action, repeat),
             Screen::Launching { .. } => self.act_launching(action),
             Screen::Playing if action == Act::Home => self.pause_to_menu(),
-            Screen::Playing => Vec::new(),
+            Screen::Playing | Screen::ShuttingDown => Vec::new(),
             Screen::HomeMenu { over, .. } => self.act_menu(over, action, repeat),
+        }
+    }
+
+    /// HOME closes the HOME menu with the power menu over it; without one, it
+    /// acts on what is under the power menu.
+    fn act_power_menu(&mut self, row: PowerRequest, action: Act, repeat: bool) -> Vec<Effect> {
+        match action {
+            Act::Move(direction @ (Direction::Up | Direction::Down)) => {
+                match step_in(&self.power_rows(), Some(row), direction) {
+                    Some(row) => {
+                        self.power_menu = Some(row);
+                        Vec::new()
+                    }
+                    None => self.boundary(Some(direction), repeat),
+                }
+            }
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Accept | Act::Back | Act::Home if self.request_pending() => Vec::new(),
+            Act::Accept => self.request(row),
+            Act::Back => {
+                self.power_menu = None;
+                Vec::new()
+            }
+            Act::Home => {
+                self.power_menu = None;
+                match self.screen {
+                    Screen::HomeMenu { over, .. } => self.close_menu(over),
+                    _ => self.act(Act::Home, false),
+                }
+            }
         }
     }
 
@@ -1441,31 +1830,19 @@ impl Shell {
     }
 
     fn act_menu(&mut self, over: MenuOver, action: Act, repeat: bool) -> Vec<Effect> {
-        let entries = self.menu_entries();
         let focused = self.menu_entry();
-        let index = entries.iter().position(|&entry| Some(entry) == focused);
         match action {
             Act::Move(direction @ (Direction::Up | Direction::Down)) => {
-                let next = match (index, direction) {
-                    (Some(index), Direction::Up) => index.checked_sub(1),
-                    (Some(index), _) => Some(index + 1),
-                    (None, _) => None,
-                };
-                match next.and_then(|next| entries.get(next)) {
-                    Some(&entry) => {
+                match step_in(&self.menu_entries(), focused, direction) {
+                    Some(entry) => {
                         self.menu_entry = Some(entry);
                         Vec::new()
                     }
                     None => self.boundary(Some(direction), repeat),
                 }
             }
-            Act::Move(direction) if focused == Some(MenuEntry::Screen) => {
-                self.displays
-                    .step(direction == Direction::Right, self.now_ms);
-                self.stop_repeat();
-                Vec::new()
-            }
-            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Move(direction) => self.adjust(focused, direction, repeat),
+            Act::Back | Act::Home | Act::Accept if self.request_pending() => Vec::new(),
             Act::Back | Act::Home => self.close_menu(over),
             Act::Accept => match focused {
                 Some(MenuEntry::Resume) => self.resume_from_menu(over),
@@ -1477,8 +1854,46 @@ impl Shell {
                     };
                     Vec::new()
                 }
-                Some(MenuEntry::Screen) | None => Vec::new(),
+                Some(MenuEntry::Sleep) => self.request(PowerRequest::Sleep),
+                Some(MenuEntry::Power) => {
+                    self.open_power_menu();
+                    Vec::new()
+                }
+                Some(MenuEntry::Volume | MenuEntry::Screen | MenuEntry::Brightness) | None => {
+                    Vec::new()
+                }
             },
+        }
+    }
+
+    /// Left or right on an entry of the HOME menu. The levels stay live while
+    /// a request is pending; the choice of screens does not.
+    fn adjust(
+        &mut self,
+        entry: Option<MenuEntry>,
+        direction: Direction,
+        repeat: bool,
+    ) -> Vec<Effect> {
+        let up = direction == Direction::Right;
+        let change = match entry {
+            Some(MenuEntry::Volume) => self
+                .volume
+                .and_then(|volume| volume.step(up))
+                .map(Effect::SetVolume),
+            Some(MenuEntry::Brightness) => self
+                .brightness()
+                .and_then(|percent| levels::step_brightness(percent, up))
+                .map(Effect::SetBrightness),
+            Some(MenuEntry::Screen) if !self.request_pending() => {
+                self.displays.step(up, self.now_ms);
+                self.stop_repeat();
+                return Vec::new();
+            }
+            _ => None,
+        };
+        match change {
+            Some(effect) => vec![effect],
+            None => self.boundary(Some(direction), repeat),
         }
     }
 
@@ -1707,8 +2122,15 @@ impl Shell {
                 *under = None;
                 *dialog = None;
             }
-            Screen::Launching { .. } | Screen::Playing | Screen::HomeMenu { .. } => {}
+            Screen::Launching { .. }
+            | Screen::Playing
+            | Screen::HomeMenu { .. }
+            | Screen::ShuttingDown => {}
         }
+        // The focused entry may have gone with the game: the menu then shows
+        // as if opened anew.
+        let entries = self.menu_entries();
+        self.menu_entry.take_if(|entry| !entries.contains(entry));
     }
 
     /// Brings home to the front, unless it is there or on its way. What
@@ -1755,18 +2177,21 @@ impl Shell {
     }
 
     /// The launched game has mapped its first toplevel: it comes to the
-    /// front, under the HOME menu if it is open over the launch or HOME
-    /// was pressed meanwhile.
+    /// front, under the HOME menu if it is open over the launch, if the
+    /// power menu is, or if HOME was pressed meanwhile.
     fn launched(&mut self) -> Vec<Effect> {
         let (game, under_menu) = match self.screen {
             Screen::Launching {
                 game, home_pressed, ..
-            } => (game, home_pressed),
+            } => (game, home_pressed || self.power_menu.is_some()),
             Screen::HomeMenu {
                 over: MenuOver::Launching { game },
                 ..
             } => (game, true),
-            Screen::Home { .. } | Screen::Playing | Screen::HomeMenu { .. } => {
+            Screen::Home { .. }
+            | Screen::Playing
+            | Screen::HomeMenu { .. }
+            | Screen::ShuttingDown => {
                 return Vec::new();
             }
         };
@@ -1804,6 +2229,22 @@ impl Shell {
         }
     }
 
+    /// The supervisor told which game a previous shell left. One found while
+    /// asleep pauses before the sleep goes on, and is adopted on waking.
+    fn recovered(&mut self) -> Vec<Effect> {
+        if self.sleep != Sleep::Asleep {
+            return self.adopt();
+        }
+        self.recovering = false;
+        match &mut self.recovered {
+            Some(game) if !game.paused => {
+                game.paused = true;
+                vec![Effect::PauseGame]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// Rebuilds the state a previous shell left, once both the recovered
     /// game and the foreground are known (`docs/design/experience.md`,
     /// recovery table). The compositor sends `game_mapped` for every
@@ -1824,6 +2265,9 @@ impl Shell {
         let mapped = self.mapped.contains(&instance);
         let in_front = self.foreground.as_ref() == Some(&Some(instance.clone()));
         self.session = Some(Session::new(game, Some(instance)));
+        if self.screen == Screen::ShuttingDown {
+            return self.adopt_to_stop(mapped, paused);
+        }
         if !mapped {
             self.launch(game);
             return if paused {
@@ -1846,6 +2290,25 @@ impl Shell {
                 self.enter_home(0);
                 effects.push(Effect::PauseGame);
             }
+        }
+        effects
+    }
+
+    /// The recovered game is only stopped, at once if it never showed;
+    /// otherwise [`Shell::let_go`] stops it once home hides it.
+    fn adopt_to_stop(&mut self, mapped: bool, paused: bool) -> Vec<Effect> {
+        if !mapped {
+            if let Some(session) = &mut self.session {
+                session.stopping = Some(AfterStop::Home);
+            }
+            return vec![Effect::StopGame];
+        }
+        let mut effects = Vec::new();
+        if self.shown() {
+            effects.push(Effect::GameShown);
+        }
+        if !paused {
+            effects.push(Effect::PauseGame);
         }
         effects
     }
@@ -1881,7 +2344,10 @@ impl Shell {
                 over: MenuOver::Launching { game: launching },
                 ..
             } => launching == game,
-            Screen::Home { .. } | Screen::Playing | Screen::HomeMenu { .. } => false,
+            Screen::Home { .. }
+            | Screen::Playing
+            | Screen::HomeMenu { .. }
+            | Screen::ShuttingDown => false,
         }
     }
 

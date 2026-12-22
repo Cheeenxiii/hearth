@@ -61,7 +61,7 @@ const SPACE3: f64 = 16.0;
 /// `space4`: from a system button to the label under it, and from the edges
 /// of the Library tile to its icon (design-system.md, "Components").
 const SPACE4: f64 = 24.0;
-/// `space5`: from the header of the HOME menu to its entries.
+/// `space5`: around the game in the header of the HOME menu.
 const SPACE5: f64 = 32.0;
 /// `space6`: from the status bar to the library grid, `LibraryView.qml`'s
 /// gap until the T2 header of templates.md, "Templates", is built.
@@ -80,10 +80,12 @@ const RADIUS_LARGE: f64 = 22.0;
 const OVERLAY_PANEL_WIDTH: f64 = 640.0;
 /// `panelPaddingX`.
 const PANEL_PADDING_X: f64 = 32.0;
-/// `panelPaddingY`.
-const PANEL_PADDING_Y: f64 = 40.0;
-/// `panelArt`, the height of the HOME menu's header over a game.
-const PANEL_ART: f64 = 96.0;
+/// The lines of caption type under the game's title in the HOME menu.
+const CAPTION_LINE: f64 = 32.0;
+/// `companionArt`.
+const COMPANION_ART: f64 = 420.0;
+/// `burnInShift`.
+const BURN_IN_SHIFT: f64 = 24.0;
 /// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of the
 /// HOME menu.
 const ROW_HEIGHT: f64 = 80.0;
@@ -91,8 +93,13 @@ const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 
-/// The entries of the HOME menu over a game: Resume, Home and Close game.
-pub const MENU_ENTRIES: usize = 3;
+/// The groups of the HOME menu over a game, on a console that cannot sleep:
+/// Resume, Home and Close game, then Volume, then Power.
+const MENU_GROUPS: [usize; 3] = [3, 1, 1];
+/// The place of Close game among the entries.
+pub const CLOSE_GAME: usize = 2;
+/// The place of Power, the last entry.
+pub const POWER: usize = 4;
 /// The picture of hearth-emu's test core, by quarter: top left, top right,
 /// bottom left, bottom right.
 const GAME_QUARTERS: [[u8; 3]; 4] = [
@@ -502,14 +509,15 @@ impl Home {
         self.ringed(frame, left, y) == Some(true)
     }
 
-    /// The library under a layer that dims it evenly: the last tile of its
-    /// first row, focused before, has no focus ring.
+    /// The library under a layer that dims it evenly: its first tile, focused
+    /// before, has no focus ring.
     pub fn check_library_unfocused(&self, frame: &Frame) -> Vec<String> {
-        let (left, y) = self.library_row_end();
-        let gap = left - self.px(LIBRARY_GAP_X) / 2.0;
-        match frame.colour(gap, y) {
+        let left = self.px(MARGIN_X);
+        let (_, y) = self.library_row_end();
+        let margin = left / 2.0;
+        match frame.colour(margin, y) {
             Some(background)
-                if !frame.differs_in(gap, y, left - self.px(FOCUS_GAP), y + 1.0, background) =>
+                if !frame.differs_in(margin, y, left - self.px(FOCUS_GAP), y + 1.0, background) =>
             {
                 Vec::new()
             }
@@ -517,11 +525,22 @@ impl Home {
         }
     }
 
-    /// Whether the HOME menu shows: its panel's padding, right of its
-    /// content, is not the screen background.
+    /// The HOME menu's panel above its header, where every screen under it
+    /// has its background.
+    fn panel_colour(&self, frame: &Frame) -> Option<[u8; 3]> {
+        let x = self.width - self.px(OVERLAY_PANEL_WIDTH / 2.0);
+        frame.colour(x, self.px(MARGIN_TOP) / 2.0)
+    }
+
+    /// Whether the HOME menu shows, with no dialog over it.
     pub fn shows_menu(&self, frame: &Frame) -> bool {
-        let x = self.px(OVERLAY_PANEL_WIDTH - PANEL_PADDING_X / 2.0);
-        frame.is_background(x, self.height / 2.0) == Some(false)
+        self.panel_colour(frame) == Some(BG_RAISED)
+    }
+
+    /// Whether a dialog shows over the HOME menu: its scrim dims the panel.
+    pub fn shows_menu_dialog(&self, frame: &Frame) -> bool {
+        self.panel_colour(frame)
+            == Some(BG_RAISED.map(|channel| (f64::from(channel) * 0.4).round() as u8))
     }
 
     /// Whether the test core's game shows, its picture centred.
@@ -534,15 +553,119 @@ impl Home {
             .all(|((dx, dy), colour)| frame.is(x + dx, y + dy, colour) == Some(true))
     }
 
-    /// The HOME menu over a game: its entries follow the header, each with
-    /// its icon, only the entry `focused` filled and framed, and nothing
-    /// follows the last one.
+    /// Whether the companion shows a game: its art at `marginX`, centred,
+    /// and its title and details in the same height beside it.
+    pub fn shows_companion_game(&self, frame: &Frame) -> bool {
+        let (left, middle) = (self.px(MARGIN_X), self.height / 2.0);
+        let half = self.px(COMPANION_ART / 2.0);
+        let right = left + self.px(COMPANION_ART);
+        frame.is_background(left - INSET, middle) == Some(true)
+            && frame.is_background(left + INSET, middle) == Some(false)
+            && frame.is_background(right - INSET, middle) == Some(false)
+            && frame.is_background(right + INSET, middle) == Some(true)
+            && frame.is_background((left + right) / 2.0, middle - half - INSET) == Some(true)
+            && frame.is_background((left + right) / 2.0, middle - half + INSET) == Some(false)
+            && frame.draws_in(
+                right + INSET,
+                middle - half,
+                self.width - self.px(MARGIN_X),
+                middle + half,
+            )
+    }
+
+    /// Whether the companion shows the time and no game's art: text at the
+    /// middle of its left, on one flat colour, which the compositor dims
+    /// beside a game.
+    pub fn shows_companion_clock(&self, frame: &Frame) -> bool {
+        let Some(background) = frame.colour(INSET, INSET) else {
+            return false;
+        };
+        let art = self.px(COMPANION_ART / 2.0);
+        let (top, bottom) = (self.height / 2.0 - art, self.height / 2.0 + art);
+        let left = self.px(MARGIN_X) + INSET;
+        let right = self.width - self.px(MARGIN_X);
+        !frame.differs_in(left, top - INSET, right, top + INSET, background)
+            && !frame.differs_in(left, bottom - INSET, right, bottom + INSET, background)
+            && frame.differs_in(
+                left,
+                self.height / 2.0 - self.px(HEADING_LINE + BURN_IN_SHIFT),
+                left + art,
+                self.height / 2.0,
+                background,
+            )
+    }
+
+    /// Whether the companion shows what plays: the time, text under it, and
+    /// the compositor's dimming over them.
+    pub fn shows_companion_playing(&self, frame: &Frame) -> bool {
+        let Some(background) = frame.colour(INSET, INSET) else {
+            return false;
+        };
+        let (left, middle) = (self.px(MARGIN_X), self.height / 2.0);
+        background != BG_BASE
+            && self.shows_companion_clock(frame)
+            && frame.differs_in(
+                left,
+                middle + self.px(HEADING_LINE),
+                left + self.px(COMPANION_ART),
+                middle + self.px(COMPANION_ART / 2.0) - INSET,
+                background,
+            )
+    }
+
+    /// The companion draws nothing in its margins: no status bar, no hints.
+    pub fn check_companion_margins(&self, frame: &Frame) -> Vec<String> {
+        let half = self.px(COMPANION_ART / 2.0) + INSET;
+        let middle = self.height / 2.0;
+        [
+            (0.0, 0.0, self.width, middle - half),
+            (0.0, middle + half, self.width, self.height),
+            (0.0, 0.0, self.px(MARGIN_X) - INSET, self.height),
+            (
+                self.width - self.px(MARGIN_X) + INSET,
+                0.0,
+                self.width,
+                self.height,
+            ),
+        ]
+        .into_iter()
+        .filter(|&(left, top, right, bottom)| frame.draws_in(left, top, right, bottom))
+        .map(|(left, top, right, bottom)| {
+            format!("the companion draws within ({left:.0}, {top:.0}) to ({right:.0}, {bottom:.0})")
+        })
+        .collect()
+    }
+
+    /// The left edge of the HOME menu's entries.
+    fn menu_left(&self) -> f64 {
+        self.width - self.px(OVERLAY_PANEL_WIDTH - PANEL_PADDING_X)
+    }
+
+    /// The top of each entry of the HOME menu over a game whose title is on
+    /// one line: they follow the status bar's line and the game, the groups
+    /// `space4` apart.
+    fn menu_tops(&self) -> Vec<f64> {
+        let game = HEADING_LINE + 2.0 * CAPTION_LINE;
+        let first = MARGIN_TOP + STATUS_BAR_HEIGHT + SPACE5 + game + SPACE5;
+        MENU_GROUPS
+            .iter()
+            .enumerate()
+            .flat_map(|(group, &entries)| std::iter::repeat_n(group as f64 * SPACE4, entries))
+            .enumerate()
+            .map(|(entry, gaps)| self.px(first + entry as f64 * ROW_HEIGHT + gaps))
+            .collect()
+    }
+
+    /// The HOME menu over a game: each entry in its place with its icon,
+    /// only the entry `focused` filled and framed, and nothing drawn where
+    /// one more would be.
     pub fn check_menu_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
-        let left = self.px(PANEL_PADDING_X);
+        let left = self.menu_left();
         let icon = left + self.px(ROW_PADDING);
+        let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
+        let tops = self.menu_tops();
         let mut failures = Vec::new();
-        for entry in 0..=MENU_ENTRIES {
-            let top = self.px(PANEL_PADDING_Y + PANEL_ART + SPACE5 + entry as f64 * ROW_HEIGHT);
+        for (entry, &top) in tops.iter().enumerate() {
             let bottom = top + self.px(ROW_HEIGHT);
             let fill = if entry == focused {
                 BG_ELEVATED
@@ -563,20 +686,25 @@ impl Home {
                     if framed { "a" } else { "no" }
                 ));
             }
-            let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
-            let drawn = frame.differs_in(
+            if !frame.differs_in(
                 icon,
                 top + inside,
                 icon + self.px(ICON_ROW),
                 bottom - inside,
                 fill,
-            );
-            if drawn != (entry < MENU_ENTRIES) {
-                failures.push(format!(
-                    "the HOME menu has {} entry {entry}",
-                    if drawn { "an" } else { "no" }
-                ));
+            ) {
+                failures.push(format!("the HOME menu has no entry {entry}"));
             }
+        }
+        let end = tops.last().map_or(0.0, |top| top + self.px(ROW_HEIGHT));
+        if frame.differs_in(
+            icon,
+            end + INSET,
+            icon + self.px(ICON_ROW),
+            end + self.px(ROW_HEIGHT),
+            BG_RAISED,
+        ) {
+            failures.push("the HOME menu has one entry too many".to_owned());
         }
         failures
     }
@@ -584,16 +712,16 @@ impl Home {
     /// The HOME menu under a dialog, whose scrim dims it evenly: no entry is
     /// filled or framed.
     pub fn check_menu_unfocused(&self, frame: &Frame) -> Vec<String> {
-        let left = self.px(PANEL_PADDING_X);
-        // In the panel's padding, beside the entries.
-        let panel = frame.colour(left / 2.0, self.height / 2.0);
+        let panel = self.panel_colour(frame);
+        // At the right end of the entries: a dialog that does not fit beside
+        // the panel covers part of it.
+        let end = self.width - self.px(PANEL_PADDING_X + RADIUS_MEDIUM);
         let mut failures = Vec::new();
-        for entry in 0..MENU_ENTRIES {
-            let top = self.px(PANEL_PADDING_Y + PANEL_ART + SPACE5 + entry as f64 * ROW_HEIGHT);
+        for (entry, top) in self.menu_tops().into_iter().enumerate() {
             let edge = top + self.px(FOCUS_FRAME_WIDTH / 2.0);
             let middle = top + self.px(ROW_HEIGHT / 2.0);
-            let fill = frame.colour(left + self.px(RADIUS_MEDIUM), middle);
-            let frame_edge = frame.colour(left + self.px(ROW_PADDING), edge);
+            let fill = frame.colour(end, middle);
+            let frame_edge = frame.colour(end, edge);
             if fill != panel || frame_edge != panel {
                 failures.push(format!(
                     "the HOME menu's entry {entry} shows focus under a dialog"

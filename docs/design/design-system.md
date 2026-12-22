@@ -121,7 +121,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `stageTextWidth`, `stageControlWidth`, `stageControlOffset` | 720, 720, 32 | T4 Stage: width of the text column; maximum width of the control column; its offset from the horizontal centre |
 | `statusBarHeight`, `clockSize` | 52, 40 | Status bar and the HOME menu's header row; type size of the time and the battery percentage |
 | `toggleWidth`, `toggleHeight` | 64, 36 | Toggle |
-| `sliderTrack`, `sliderKnob`, `sliderValueWidth` | 8, 28, 96 | Slider and level indicator track; width of the right-aligned value of a level row or a controller test row |
+| `sliderTrack`, `sliderKnob`, `sliderValueWidth` | 8, 28, 112 | Slider and level indicator track; width of the right-aligned value of a level row or a controller test row |
 | `controlTrack` | 240 | Fixed width of the bar of a controller test row |
 | `meterHeight` | 12 | ProgressBar |
 | `tabPaddingX`, `tabPaddingY` | 26, 8 | Tabs |
