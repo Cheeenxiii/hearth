@@ -1,6 +1,7 @@
 //! The transitions of `docs/design/experience.md`, one test per rule.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
@@ -12,7 +13,7 @@ use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::Library;
-use crate::library::tests::{game, library, library_with_buttons, played};
+use crate::library::tests::{PLAYER, added, game, library, library_with_buttons, played};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
 
 const UNIT: &str = "hearth-game-1.service";
@@ -91,16 +92,17 @@ impl Console {
     fn end(&mut self, exit: Exit) -> Vec<Effect> {
         if let Some(game) = self.shown.take() {
             self.sessions += 1;
-            let record = played(game, self.sessions).map_err(|error| error.to_string());
-            // Asleep, the shell keeps the record until it wakes.
+            let listed = self.shell.library().get(game).map(|game| game.id);
+            let play = played(self.sessions);
+            // Asleep, the shell keeps the report until it wakes.
             let shown = if self.shell.sleep == Sleep::Asleep {
                 vec![]
             } else {
                 vec![Effect::TitleChanged { game }]
             };
             assert_eq!(
-                record.map(|record| self.input(Input::Played(record))),
-                Ok(shown)
+                listed.map(|game| self.input(Input::Played { game, play })),
+                Some(shown)
             );
         }
         self.input(Input::GameExited(exit))
@@ -295,14 +297,12 @@ fn the_recent_row_lists_games_by_last_play_then_the_library_tile() -> TestResult
 
 #[test]
 fn a_game_added_last_comes_before_older_games_never_played() -> TestResult {
-    let added = |index, seconds| -> Result<hearth_library::Game, InvalidGameId> {
-        Ok(hearth_library::Game {
-            added: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds),
-            ..game(index)?
-        })
-    };
     let shell = Shell::new(
-        Library::new(vec![played(0, 50)?, added(1, 60)?, added(2, 10)?]),
+        Library::new(
+            *PLAYER,
+            vec![game(0)?, added(1, 60)?, added(2, 10)?],
+            HashMap::from([(game(0)?.id, played(50))]),
+        ),
         Settings::default(),
     );
     assert_eq!(shell.recent().games(), [1, 0, 2]);
@@ -2558,6 +2558,38 @@ fn back_on_the_recent_row_answers_in_place() -> TestResult {
 }
 
 #[test]
+fn a_launch_is_cancellable_by_its_own_spinner_only() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.focus_in_library(1);
+    console.press(Action::Accept);
+    console.wait(SPINNER_AFTER_MS);
+    assert!(console.shell.launch_cancellable());
+    console.press(Action::Back);
+    assert!(!console.shell.launch_cancellable());
+
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert!(matches!(
+        console.screen(),
+        Screen::Launching {
+            game: 2,
+            spinner: Spinner::Waiting { .. },
+            ..
+        }
+    ));
+    assert_eq!(console.shell.spinner_game(), Some(1), "still shown");
+    assert!(!console.shell.launch_cancellable());
+    assert_eq!(console.press(Action::Back), []);
+    assert!(matches!(console.screen(), Screen::Launching { .. }));
+
+    console.wait(SPINNER_AFTER_MS);
+    assert!(console.shell.launch_cancellable());
+    console.press(Action::Guide);
+    assert!(!console.shell.launch_cancellable(), "under the HOME menu");
+    Ok(())
+}
+
+#[test]
 fn the_spinner_stays_its_minimum_once_shown() -> TestResult {
     let mut console = Console::new(20)?;
     console.focus_in_library(1);
@@ -3236,9 +3268,13 @@ fn the_play_time_counts_the_session_once_the_library_records_it_or_not() -> Test
     });
     assert_eq!(console.shell.play_time(), before + length);
 
-    let mut record = played(0, 1)?;
-    record.play_time = before + length;
-    console.input(Input::Played(record));
+    console.input(Input::Played {
+        game: game(0)?.id,
+        play: Play {
+            play_time: before + length,
+            ..played(1)
+        },
+    });
     assert_eq!(console.shell.play_time(), before + length);
     assert_eq!(console.shell.session_length(), length);
     Ok(())

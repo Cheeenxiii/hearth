@@ -1,0 +1,270 @@
+//! The save directories of the profiles.
+//!
+//! ```text
+//! <data>/saves/<profile id>/<game id>/     the engine's, for one profile and game
+//! <data>/saves/.removed/                   saves being deleted, emptied when the library opens
+//! ```
+//!
+//! The library creates, measures and deletes these directories. What is inside belongs to
+//! the engine ([engine manifest](../../../protocols/engine-manifest.md#saves)): only sizes
+//! and dates are read there.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::time::SystemTime;
+
+use hearth_games::{GameId, ProfileId};
+use rusqlite::OptionalExtension;
+use tracing::{error, warn};
+
+use crate::library::{Library, Result, decoded, lock, sync_dir};
+
+/// Directory of the saves being deleted, under the saves; no profile id has this form.
+const REMOVED: &str = ".removed";
+
+/// What a profile's game has saved.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Save {
+    pub profile: ProfileId,
+    pub game: GameId,
+    /// The game's last known title; `None` when the library has no readable record of the
+    /// game.
+    pub title: Option<String>,
+    /// Whether the game is on the console.
+    pub installed: bool,
+    /// Size of the files, in bytes.
+    pub size: u64,
+    /// When a file was last written.
+    pub written: SystemTime,
+}
+
+/// A directory moved to `.removed/`, durably out of place, to delete.
+#[must_use]
+pub(crate) struct Removed(PathBuf);
+
+impl Removed {
+    pub(crate) fn delete(self) -> io::Result<()> {
+        delete_dir(&self.0)
+    }
+}
+
+impl Library {
+    /// The directory where `profile` saves `game`, created durably if needed. `None` when
+    /// the console has no such profile.
+    pub fn create_save_dir(&self, profile: &ProfileId, game: &GameId) -> Result<Option<PathBuf>> {
+        let _saves = lock(&self.saves_lock);
+        if !self.profiles()?.iter().any(|known| known.id == *profile) {
+            return Ok(None);
+        }
+        let profile_dir = self.profile_saves_dir(profile);
+        let save_dir = profile_dir.join(game.to_string());
+        fs::create_dir_all(&save_dir)?;
+        sync_dir(&profile_dir)?;
+        sync_dir(self.saves_dir())?;
+        Ok(Some(save_dir))
+    }
+
+    /// The saves of every profile, in no particular order. A game that was started but
+    /// never wrote a file has no save, and one that cannot be read is logged and left out.
+    pub fn saves(&self) -> Result<Vec<Save>> {
+        let _saves = lock(&self.saves_lock);
+        let mut saves = Vec::new();
+        for profile in self.profiles()? {
+            let dir = self.profile_saves_dir(&profile.id);
+            let games = entries(&dir).unwrap_or_else(|error| {
+                error!(path = %dir.display(), %error, "cannot list the saves of a profile");
+                Vec::new()
+            });
+            for entry in games {
+                let Some(game) = game_of(&entry) else {
+                    continue;
+                };
+                let (size, written) = match measure(&entry.path()) {
+                    Ok(Some(measured)) => measured,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        error!(path = %entry.path().display(), %error, "cannot measure a save");
+                        continue;
+                    }
+                };
+                let record: Option<(Option<String>, bool)> = self
+                    .db()
+                    .query_row(
+                        "SELECT title, installed FROM games WHERE id = ?1",
+                        [game.to_string()],
+                        |row| Ok((decoded(row.get(0))?, row.get(1)?)),
+                    )
+                    .optional()?;
+                let installed = record.as_ref().is_some_and(|(_, installed)| *installed);
+                saves.push(Save {
+                    profile: profile.id,
+                    game,
+                    title: record.and_then(|(title, _)| title),
+                    installed,
+                    size,
+                    written,
+                });
+            }
+        }
+        Ok(saves)
+    }
+
+    /// Deletes what `profile` saved of `game`, which the caller makes sure is not open.
+    /// False when there is no such save.
+    ///
+    /// The save is gone once its directory is moved to `.removed/`: a failure to delete it
+    /// after that is logged, and the deletion completed when the library next opens.
+    pub fn delete_save(&self, profile: &ProfileId, game: &GameId) -> Result<bool> {
+        let _saves = lock(&self.saves_lock);
+        let profile_dir = self.profile_saves_dir(profile);
+        let name = format!("{profile}-{game}");
+        let Some(removed) = self.set_aside(&profile_dir, &game.to_string(), &name)? else {
+            return Ok(false);
+        };
+        if let Err(error) = removed.delete() {
+            error!(%profile, %game, %error, "cannot delete a removed save");
+        }
+        Ok(true)
+    }
+
+    /// Moves every save of a profile to `.removed/`; `None` when it has none.
+    pub(crate) fn set_aside_profile_saves(&self, profile: &ProfileId) -> Result<Option<Removed>> {
+        let name = profile.to_string();
+        Ok(self.set_aside(self.saves_dir(), &name, &name)?)
+    }
+
+    /// Moves the directory `name` of `parent` to `.removed/`, as `removed_name`; `None`
+    /// when there is none. Left in place if the move cannot be made durable.
+    fn set_aside(
+        &self,
+        parent: &Path,
+        name: &str,
+        removed_name: &str,
+    ) -> io::Result<Option<Removed>> {
+        let dir = parent.join(name);
+        let removed_dir = self.saves_dir().join(REMOVED);
+        let removed = removed_dir.join(removed_name);
+        delete_dir(&removed)?;
+        if !dir.try_exists()? {
+            return Ok(None);
+        }
+        fs::rename(&dir, &removed)?;
+        if let Err(error) = sync_dir(&removed_dir).and_then(|()| sync_dir(parent)) {
+            fs::rename(&removed, &dir)?;
+            return Err(error);
+        }
+        Ok(Some(Removed(removed)))
+    }
+
+    /// Creates `.removed/`, or empties it. What cannot be deleted there does not keep the
+    /// library from opening.
+    pub(crate) fn empty_removed_saves(&self) -> Result<()> {
+        let removed = self.saves_dir().join(REMOVED);
+        fs::create_dir_all(&removed)?;
+        sync_dir(self.saves_dir())?;
+        for entry in entries(&removed)? {
+            if let Err(error) = delete_dir(&entry.path()) {
+                error!(path = %entry.path().display(), %error, "cannot delete a removed save");
+            }
+        }
+        Ok(())
+    }
+
+    /// The profiles that have saves, their directories in the order they were created.
+    pub(crate) fn profiles_with_saves(&self) -> Result<Vec<ProfileId>> {
+        let mut profiles = Vec::new();
+        for entry in entries(self.saves_dir())? {
+            if let Some(id) = directory_name::<ProfileId>(&entry) {
+                let created = entry.metadata().and_then(|metadata| metadata.created());
+                profiles.push((created.ok(), id));
+            }
+        }
+        profiles.sort_by_key(|&(created, id)| (created, id.to_string()));
+        Ok(profiles.into_iter().map(|(_, id)| id).collect())
+    }
+
+    /// Logs what is not a save among the saves. It is left in place.
+    pub(crate) fn report_unknown_saves(&self) -> Result<()> {
+        for profile in entries(self.saves_dir())? {
+            let name = profile.file_name();
+            if name == REMOVED {
+                continue;
+            }
+            if directory_name::<ProfileId>(&profile).is_none() {
+                warn!(?name, "not the saves of a profile; left in place");
+                continue;
+            }
+            match entries(&profile.path()) {
+                Ok(saves) => {
+                    for save in saves.iter().filter(|save| game_of(save).is_none()) {
+                        warn!(path = %save.path().display(), "not the save of a game; left in place");
+                    }
+                }
+                Err(error) => warn!(?name, %error, "cannot read the saves of a profile"),
+            }
+        }
+        Ok(())
+    }
+
+    fn profile_saves_dir(&self, profile: &ProfileId) -> PathBuf {
+        self.saves_dir().join(profile.to_string())
+    }
+}
+
+/// The game whose save directory `entry` is.
+fn game_of(entry: &fs::DirEntry) -> Option<GameId> {
+    directory_name(entry)
+}
+
+/// The id that names `entry`, if it is a directory.
+fn directory_name<Id: FromStr>(entry: &fs::DirEntry) -> Option<Id> {
+    if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+        return None;
+    }
+    entry.file_name().to_str()?.parse().ok()
+}
+
+/// The entries of a directory; none when it does not exist.
+fn entries(dir: &Path) -> io::Result<Vec<fs::DirEntry>> {
+    match fs::read_dir(dir) {
+        Ok(entries) => entries.collect(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Deletes a directory with its content, if it exists.
+fn delete_dir(dir: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(dir) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+/// The size of the files under `dir` and the time the last one was written; `None` without
+/// any file. A running game may replace files meanwhile: one that is gone is not counted.
+fn measure(dir: &Path) -> io::Result<Option<(u64, SystemTime)>> {
+    let mut measured: Option<(u64, SystemTime)> = None;
+    let mut pending = vec![dir.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in entries(&dir)? {
+            let metadata = match entry.metadata() {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            if metadata.is_dir() {
+                pending.push(entry.path());
+                continue;
+            }
+            let written = metadata.modified()?;
+            measured = Some(match measured {
+                None => (metadata.len(), written),
+                Some((size, latest)) => (size.saturating_add(metadata.len()), latest.max(written)),
+            });
+        }
+    }
+    Ok(measured)
+}

@@ -25,7 +25,7 @@ use hearth_games::{
     ButtonLayout, ButtonMarks, GameButton as ConsoleButton, Picture, Position, SaveError,
     SeenButtons, Surround, SystemId,
 };
-use hearth_library::{Candidate, Game, NotImported, Reason};
+use hearth_library::{Candidate, Game, NotImported, Play, Reason};
 use tracing::{debug, error, info};
 
 use crate::about::About;
@@ -215,6 +215,10 @@ impl ShellController {
             (
                 before.spinner_game != after.spinner_game,
                 Self::spinner_game_changed,
+            ),
+            (
+                before.launch_cancellable != after.launch_cancellable,
+                Self::launch_cancellable_changed,
             ),
             (
                 before.home_dialog != after.home_dialog,
@@ -448,7 +452,10 @@ impl ShellController {
     fn run(self: Pin<&mut Self>, effect: Effect) {
         let command = match effect {
             Effect::StartGame { game } => match self.shell.library().get(game) {
-                Some(title) => Command::Start(title.clone()),
+                Some(title) => Command::Start {
+                    profile: self.shell.library().profile(),
+                    game: title.clone(),
+                },
                 None => {
                     error!(game, "no such title to start");
                     return;
@@ -628,6 +635,12 @@ impl ShellController {
         usize::try_from(game)
             .ok()
             .and_then(|game| self.shell.library().get(game))
+    }
+
+    fn play(&self, game: i32) -> Play {
+        usize::try_from(game)
+            .map(|game| self.shell.library().play(game))
+            .unwrap_or_default()
     }
 
     pub(crate) fn game_at_row(&self, row: i32) -> i32 {
@@ -878,6 +891,10 @@ impl ShellController {
 
     pub(crate) fn spinner_game(&self) -> i32 {
         self.view.spinner_game
+    }
+
+    pub(crate) fn launch_cancellable(&self) -> bool {
+        self.view.launch_cancellable
     }
 
     pub(crate) fn home_dialog(&self) -> ffi::Dialog {
@@ -1348,8 +1365,9 @@ impl ShellController {
             1 => QVariant::from(&QString::from(title.title.as_str())),
             2 => QVariant::from(&i32::from(key_hue(&title.id))),
             3 => QVariant::from(&cover_url(title)),
-            4 => QVariant::from(&title.play_time.as_secs()),
-            5 => title
+            4 => QVariant::from(&self.play(game).play_time.as_secs()),
+            5 => self
+                .play(game)
                 .last_played
                 .map(|played| QVariant::from(&unix_ms(played)))
                 .unwrap_or_default(),
@@ -1382,6 +1400,7 @@ struct View {
     session_game: i32,
     save_error: ffi::SaveError,
     spinner_game: i32,
+    launch_cancellable: bool,
     home_dialog: ffi::Dialog,
     home_dialog_focus: i32,
     menu_dialog: ffi::Dialog,
@@ -1578,13 +1597,13 @@ struct TitleView {
 }
 
 impl TitleView {
-    fn of(game: &Game) -> Self {
+    fn of(game: &Game, play: Play) -> Self {
         Self {
             system: system(game.system),
             size: game.size,
             added: unix_ms(game.added),
-            play_seconds: game.play_time.as_secs(),
-            last_played: game.last_played.map(unix_ms),
+            play_seconds: play.play_time.as_secs(),
+            last_played: play.last_played.map(unix_ms),
         }
     }
 }
@@ -1706,6 +1725,7 @@ impl View {
             session_game: optional_index(shell.session_game()),
             save_error: save_error(shell.save_error()),
             spinner_game: optional_index(shell.spinner_game()),
+            launch_cancellable: shell.launch_cancellable(),
             home_dialog: dialog_kind(home_dialog),
             home_dialog_focus: dialog_focus(home_dialog),
             menu_dialog: dialog_kind(menu_dialog),
@@ -1723,9 +1743,10 @@ impl View {
                     .position(|&entry| entry == options.focus)
             })),
             option_entries: option_entries.into_iter().map(game_option).collect(),
-            option_title: options
-                .and_then(|options| shell.library().get(options.game))
-                .map(TitleView::of),
+            option_title: options.map(|options| options.game).and_then(|game| {
+                let library = shell.library();
+                Some(TitleView::of(library.get(game)?, library.play(game)))
+            }),
             buttons_page: ButtonsPageView::of(shell),
             button_labels: button_labels(shell.marks()),
             menu_focus: optional_index(

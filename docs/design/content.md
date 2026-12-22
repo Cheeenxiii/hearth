@@ -69,7 +69,7 @@ Two columns. The left column runs from `marginX` to the horizontal centre and ho
 | Size | size of the game on the console | never |
 | Save | "Written <date> · <size>" | "No save yet" |
 
-"Save" is the game's own save, kept by game id; save states do not exist before beta.
+"Save" is the current profile's own save of the game ([ADR 0029](../adr/0029-player-profiles.md)); save states do not exist before beta.
 
 **Manage rows** (navigation entries with icons; focus starts on the first): Remove game `trash` ([hidden](navigation.md#within-a-screen) while the game is suspended or [closing](navigation.md#end-of-a-game)). With no manage row the page has nothing focusable and B returns to game options. Favourite is set only in [game options](#game-options). Remove opens [Remove a game](#remove-a-game); after removal, the dialog, this page and the game options panel close together, focus following [stable focus](navigation.md#navigation-stack) on the grid or row.
 
@@ -167,7 +167,7 @@ T6 Dialog over the panel or page that opened it. M3.
 - Art, title "Remove <title>?", subtitle the size on the console.
 - Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again."
 - Buttons: Cancel (focused), Remove.
-- Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
+- Remove deletes the game file and its library entry, not its saves (each profile's are keyed by game id). The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
 - Not offered for a suspended or [closing](navigation.md#end-of-a-game) game: game options and game details have no Remove entry for it, and Settings > Storage greys its row ([Storage](#storage)).
 - Back: B or Cancel returns to the panel or page with "Remove game" focused.
 
@@ -420,7 +420,7 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 |---|---|---|
 | Games on the console `caret-right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first", or "<title> is closing" while it [closes](navigation.md#end-of-a-game) (A shows the line as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([opener gone](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `caret-right` ([Unavailable elements](navigation.md#within-a-screen)) |
 | Saves | size | read-only |
-| Saves without a game `caret-right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, the game's last known title and size; A opens a T6 dialog "Delete the save of <title>?", "It can't be recovered.", Cancel (focused), Delete. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
+| Saves without a game `caret-right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, whichever profile it belongs to, the game's last known title and size; with two profiles or more, a second line in caption type, `textSecondary`, names the save's profile. A opens a T6 dialog "Delete the save of <title>?", with the profile's name as its subtitle under the same condition, "It can't be recovered.", Cancel (focused), Delete, which deletes that profile's save only. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |
 | Free space | size | read-only |
 | (usage bar) | "<used> used of <total>" and a [ProgressBar](design-system.md#components) without percentage for used space, under the last row, so the first row sits at the same y as the first navigation row | — |
