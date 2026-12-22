@@ -116,7 +116,7 @@ Details:
 
 ## Idle
 
-**What counts as activity.** Any action, key or touch the shell receives. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly and no idle timer runs: the console never dims or sleeps during play.
+**What counts as activity.** Any action, key or touch the shell receives. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly, and while one launches the player waits for it: no idle timer runs, and the console never dims or sleeps then.
 
 **Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are both in Settings > Display, with their values and defaults ([content.md](content.md#display)).
 
@@ -125,8 +125,8 @@ Details:
 | State | Enters when | On screen | Leaves on |
 |---|---|---|---|
 | Active | any input | normal | — |
-| Dimmed | 30 s before screen off | External outputs: the compositor dims the picture to `idleDimLevel`. Internal panels: the shell lowers the backlight to `idleDimLevel` of the current brightness through logind `SetBrightness`, and the compositor does not dim the picture. An output is never dimmed both ways. Nothing moves underneath | any input: restored in `durationFast`; the input is swallowed |
-| Screen off | the "Screen off after" delay | Outputs off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
+| Dimmed | 30 s before screen off | The compositor dims the picture of every output to `idleDimLevel` in `durationSlow`. The backlight stays as the player set it. Nothing moves underneath | any input: restored in `durationFast`; the input is swallowed |
+| Screen off | the "Screen off after" delay | Outputs fade to black in `durationSlow` and turn off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
 | Asleep | the "Sleep after" delay, counted from the last input | as [Sleep and wake](#sleep-and-wake) | wake |
 
 A notice that appears while dimmed or off does not wake the screen; a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not.
@@ -209,7 +209,7 @@ System update from a USB drive (M2). The console is offline: an update reaches i
 | Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row, which opens Ready again (with its warning about an open game) and never restarts directly |
 | Stopped | Close, B | the screen that opened the update | |
 
-A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again.
+A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again. A power cut in the half minute or so after Ready can lose the update as well: the running version starts again and the drive offers the update again.
 
 **Rollback.** Automatic, at boot ([Boot](#boot)): no screen, the notice only. The shell's settings and library formats under `/var/lib/hearth/` stay readable by the previous version, because a rollback boots it on data the newer version wrote. A version that failed to start is offered again if the drive is inserted again; there is no manual rollback in v1.
 

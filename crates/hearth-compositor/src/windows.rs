@@ -5,6 +5,7 @@
 //! sandbox engine `org.hearth` and an instance id is that game; any other
 //! client is never shown.
 
+use std::cell::Cell;
 use std::time::Instant;
 
 use smithay::backend::renderer::element::Id;
@@ -64,6 +65,9 @@ pub struct Toplevel {
     pub kind: ClientKind,
     /// The output asked for with `xdg_toplevel.set_fullscreen`.
     pub requested_output: Option<Output>,
+    /// A request of the client asks for a configure, even one that changes
+    /// nothing.
+    configure_due: Cell<bool>,
     pub mapped: bool,
     /// Where the toplevel was last mapped in the sequence of all mappings;
     /// 0 for one that never was.
@@ -135,6 +139,7 @@ impl Hearth {
             window: Window::new_wayland_window(surface),
             kind,
             requested_output: None,
+            configure_due: Cell::new(false),
             mapped: false,
             mapping: 0,
             fade_in: None,
@@ -165,8 +170,21 @@ impl Hearth {
             .find(|t| t.window.toplevel() == Some(surface))
         {
             toplevel.requested_output = output;
-            self.arrange();
         }
+        self.answer_state_request(surface);
+    }
+
+    /// Answers a request about the state of `surface`, which the layout may
+    /// leave as it is, with a configure.
+    pub fn answer_state_request(&mut self, surface: &ToplevelSurface) {
+        if let Some(toplevel) = self
+            .toplevels
+            .iter()
+            .find(|t| t.window.toplevel() == Some(surface))
+        {
+            toplevel.configure_due.set(true);
+        }
+        self.arrange();
     }
 
     /// Follows a commit on `surface`, in the tree of the toplevel surface
@@ -584,6 +602,7 @@ impl Hearth {
                 ClientKind::Game(id) if foreground != Foreground::Game(id.clone())
                     && self.games.get(id).is_some_and(|g| g.mapped)
             );
+            let configure_due = toplevel.configure_due.take();
             if let Some(surface) = toplevel.window.toplevel() {
                 surface.with_pending_state(|state| {
                     state.size = size;
@@ -599,7 +618,10 @@ impl Hearth {
                         state.states.unset(xdg_toplevel::State::Suspended);
                     }
                 });
-                if surface.is_initial_configure_sent() {
+                let configured = surface.is_initial_configure_sent();
+                if configured && configure_due {
+                    surface.send_configure();
+                } else if configured {
                     surface.send_pending_configure();
                 }
             }
@@ -682,15 +704,19 @@ impl Hearth {
         self.controller_focus == ControllerFocus::Shell
     }
 
-    /// Forwards a controller action or system key to the shell. Action
-    /// presses reach it only while it has focus, except Guide and Quick,
-    /// which always do; a release reaches it only after its press did.
-    /// Controllers holding the same action count as one: the shell sees the
-    /// first press and the last release. `source` is the controller the
-    /// input comes from, when it comes from one: before an input that
+    /// Forwards a controller action or system key to the shell, if there is
+    /// one: the next shell is not told the release of an action pressed
+    /// before it. Action presses reach it only while it has focus, except
+    /// Guide and Quick, which always do; a release reaches it only after its
+    /// press did. Controllers holding the same action count as one: the shell
+    /// sees the first press and the last release. `source` is the controller
+    /// the input comes from, when it comes from one: before an input that
     /// reaches it, the shell is told of that controller's labels, and of the
     /// controller itself if it is not the one before.
     pub fn shell_input(&mut self, input: ShellInput, source: Option<InputSource>) {
+        if !self.shell_bound() {
+            return;
+        }
         let forward = match input {
             ShellInput::Action {
                 action,
