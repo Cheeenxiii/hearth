@@ -219,13 +219,13 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 **Trigger.** Settings > System > "Factory reset", or the failure screen ([Unrecoverable failure](#unrecoverable-failure)).
 
-**Mechanism.** A factory reset empties the state partition, `/etc` and `/var`: the shell requests it through a polkit-authorized system unit, then restarts; at the next boot systemd-repart re-creates the partition (`FactoryReset=yes`), and first boot runs. The system version does not change.
+**Mechanism.** A factory reset empties the state partition, `/etc` and `/var`: the shell requests it through a polkit-authorized system unit, then restarts; at the next boot systemd-repart re-creates the partition (`FactoryReset=yes`), and first boot runs. The system version does not change, unless an update waits for the restart: that version then starts, on trial, with the new state. The request holds until the next start, whatever starts it, and nothing withdraws it.
 
 **Screens.**
 
 | Step | Template | Text |
 |---|---|---|
-| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." Control group: button "Back" (focused), then below it button "Erase everything" |
+| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." When an update waits for the restart, the last sentence is "The update to version <new> is kept." Control group: button "Back" (focused), then below it button "Erase everything" |
 | Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
 | Restart | Boot scene | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
 | After | T4 Stage | [First boot](#first-boot), step 1 |
@@ -234,7 +234,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 **Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel, until Erase has sent its request ([Power requests](navigation.md#system-events)). **HOME.** Explain and Confirm: the HOME menu.
 
-**Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
+**Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased. If the request succeeded but logind refuses the restart, the erase will happen at the next start: the dialog's text becomes "Everything will be erased when the console restarts.", with the single button "Restart".
 
 **Sound.** `accept`, `back`; every button plays `accept`.
 

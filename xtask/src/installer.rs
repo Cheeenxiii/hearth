@@ -11,8 +11,8 @@ use anyhow::{Context, Result, bail};
 use crate::disk::{self, BOOT_PARTITION};
 use crate::{repo_root, spawn_error};
 
-/// The boot loader's configuration on the medium: the image's, and it starts the `installer` profile of the
-/// kernel image (`image/mkosi.uki-profiles/installer.conf`).
+/// The boot loader's configuration on the medium: the image's, but it starts the `installer`
+/// profile of the kernel image (`image/mkosi.uki-profiles/installer.conf`).
 const LOADER_CONF: &str = concat!(
     include_str!("../../image/mkosi.extra/usr/lib/hearth/loader.conf"),
     "default hearth_*@installer\n"

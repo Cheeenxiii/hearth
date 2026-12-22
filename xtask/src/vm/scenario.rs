@@ -66,13 +66,16 @@ pub const UPDATE_UNIT: &str = "hearth-vm-update.service";
 /// machine when the shell fails.
 const CONFIRM_UNIT: &str = "hearth-confirm-boot.service";
 
-/// User unit of the power cuts scenario that checks the player's data, the
+/// User unit of the scenarios that follow the player's data, which writes or checks it, the
 /// `SYSLOG_IDENTIFIER` it logs under, and what it logs.
 pub const DATA_UNIT: &str = "hearth-vm-data.service";
 pub const DATA_IDENTIFIER: &str = "hearth-vm-data";
 pub const DATA_WRITTEN: &str = "written";
 pub const DATA_INTACT: &str = "intact";
 pub const DATA_LOST: &str = "lost";
+
+/// User unit of the factory reset scenario that requests the reset during an update.
+pub const RESET_UNIT: &str = "hearth-vm-reset.service";
 
 /// System unit that ends the trial of a version.
 const BLESS_UNIT: &str = "systemd-bless-boot.service";
@@ -170,6 +173,9 @@ pub enum Scenario {
     /// boots as in `boot`, from its own system partition, with the state that the session
     /// gave the installer.
     Install,
+    /// The player's session requests a factory reset while an update is being written, and
+    /// restarts; the same version then boots as in `boot`, without the player's data.
+    FactoryReset,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
@@ -207,6 +213,7 @@ impl Scenario {
             Self::Rollback => "rollback",
             Self::PowerCuts => "power-cuts",
             Self::Install => "install",
+            Self::FactoryReset => "factory-reset",
             Self::Controller => "controller",
             Self::Services => "services",
             Self::Games => "games",
@@ -221,9 +228,12 @@ impl Scenario {
         matches!(self, Self::Play | Self::RoundTrips | Self::ShellKilled)
     }
 
-    /// Whether the scenario applies an update, which restarts the guest.
+    /// Whether the scenario starts an update, and then restarts the guest.
     pub fn updates(self) -> bool {
-        matches!(self, Self::Update | Self::Rollback | Self::PowerCuts)
+        matches!(
+            self,
+            Self::Update | Self::Rollback | Self::PowerCuts | Self::FactoryReset
+        )
     }
 
     /// Whether a USB drive is plugged in.
@@ -318,6 +328,8 @@ pub struct Observations {
     pub update_started: bool,
     /// The update could not be applied.
     pub update_failed: bool,
+    /// The factory reset could not be requested.
+    pub reset_failed: bool,
     pub play: Play,
     /// Boot ids seen, in order.
     boot_ids: Vec<String>,
@@ -621,6 +633,8 @@ impl Observations {
             self.install.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
             self.installed.get_or_insert(finished);
+        } else if unit_end(RESET_UNIT, entry) == Some(false) {
+            self.reset_failed = true;
         } else if update_started(entry) {
             self.update_started = true;
         } else if update_failed(entry) {
@@ -715,6 +729,9 @@ pub enum Verdict {
 /// - Install passes once the medium installed the system in the first boot, and the second
 ///   passes as Boot does and has the state that the first gave the installer. It fails on a
 ///   third boot, or if a unit of the scenario fails.
+/// - Factory reset passes once the installed version booted twice, each time without the
+///   player's data, and the second boot passes as Boot does. It fails if the reset cannot be
+///   requested.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
 ///   the compositor saw a controller connected; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
@@ -802,6 +819,15 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             },
         },
         Scenario::Boot => session(machine, observations, &complete, 1),
+        Scenario::FactoryReset => {
+            if observations.reset_failed {
+                return Verdict::Failed(format!("{RESET_UNIT} failed"));
+            }
+            match reset(observations) {
+                Verdict::Passed => session(machine, observations, &complete, 1),
+                verdict => verdict,
+            }
+        }
         Scenario::Update | Scenario::Rollback | Scenario::PowerCuts => {
             if observations.update_failed {
                 return Verdict::Failed(format!("{UPDATE_UNIT} failed"));
@@ -1010,6 +1036,32 @@ fn interrupted(observations: &Observations) -> Verdict {
         return Verdict::Failed(format!("{silent} boots did not reach the session"));
     }
     Verdict::Passed
+}
+
+/// Decides the boots of the factory reset scenario: the installed version twice, without the
+/// player's data each time.
+fn reset(observations: &Observations) -> Verdict {
+    match observations.boots.as_slice() {
+        _ if observations.boot_ids.len() > 2 => {
+            Verdict::Failed("the guest booted more than twice".to_owned())
+        }
+        [.., boot] if boot.emergency_mode => {
+            Verdict::Failed("a boot did not reach the session".to_owned())
+        }
+        [first, second] => match (&second.version, second.data) {
+            (Some(version), _) if first.version.as_ref() != Some(version) => Verdict::Failed(
+                format!("the guest booted the version {version} after the reset"),
+            ),
+            (_, Some(PlayerData::Intact | PlayerData::Lost)) => {
+                Verdict::Failed("the player's data outlived the reset".to_owned())
+            }
+            (Some(_), Some(PlayerData::Written)) if first.data == Some(PlayerData::Written) => {
+                Verdict::Passed
+            }
+            _ => Verdict::Pending,
+        },
+        _ => Verdict::Pending,
+    }
 }
 
 /// Decides a session in which one compositor process showed every output, saw the
@@ -1981,6 +2033,40 @@ mod tests {
             ("MESSAGE_ID", message_id),
             ("JOB_RESULT", job_result),
         ])
+    }
+
+    #[test]
+    fn factory_reset_is_decided_by_the_version_and_the_data_of_the_second_boot() {
+        let version = |boot_id: &str, version: &str| {
+            entry(&[
+                ("_BOOT_ID", boot_id),
+                ("_SYSTEMD_UNIT", VERSION_UNIT),
+                ("SYSLOG_IDENTIFIER", VERSION_IDENTIFIER),
+                ("MESSAGE", version),
+            ])
+        };
+        let data = |boot_id: &str, data: &str| {
+            entry(&[
+                ("_BOOT_ID", boot_id),
+                ("SYSLOG_IDENTIFIER", DATA_IDENTIFIER),
+                ("MESSAGE", data),
+            ])
+        };
+        let first = || vec![version("a", "1"), data("a", DATA_WRITTEN)];
+        let decide = |last: Vec<Entry>| reset(&observe(&[first(), last].concat()));
+        assert_eq!(decide(vec![]), Verdict::Pending);
+        assert_eq!(decide(vec![version("b", "1")]), Verdict::Pending);
+        assert_eq!(
+            decide(vec![version("b", "1"), data("b", DATA_WRITTEN)]),
+            Verdict::Passed
+        );
+        for last in [
+            vec![version("b", "1"), data("b", DATA_INTACT)],
+            vec![version("b", "2"), data("b", DATA_WRITTEN)],
+            vec![version("b", "1"), version("c", "1")],
+        ] {
+            assert!(matches!(decide(last), Verdict::Failed(_)));
+        }
     }
 
     #[test]

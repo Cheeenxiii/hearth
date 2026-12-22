@@ -9,8 +9,9 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::scenario::{
     DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
-    GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT, Machine, ROUND_TRIPS,
-    SERVICES_UNIT, SHELL_UNIT, Scenario, UPDATE_UNIT, VERSION_IDENTIFIER, VERSION_UNIT,
+    GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT, Machine, RESET_UNIT,
+    ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, UPDATE_UNIT, VERSION_IDENTIFIER,
+    VERSION_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -146,7 +147,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::Update
         | Scenario::Rollback
         | Scenario::PowerCuts
-        | Scenario::Install => &[],
+        | Scenario::Install
+        | Scenario::FactoryReset => &[],
     }
 }
 
@@ -321,6 +323,19 @@ ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/sla
 const ON_TRIAL: &str =
     "/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
 
+/// Commands of a user unit that mount the USB drive and offer its update to the system, as
+/// the shell will.
+fn mount_update() -> String {
+    let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
+    format!(
+        "\
+ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
+ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
+ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
+"
+    )
+}
+
 /// User unit of the update scenarios: applies, as the shell will, the update on the USB
 /// drive, then restarts. It does so once, or, when the power is cut, in every boot until
 /// the new version starts.
@@ -329,8 +344,8 @@ fn update_unit(scenario: Scenario) -> String {
         Scenario::PowerCuts => (DATA_UNIT, ON_TRIAL),
         _ => ("", UPDATE_APPLIED),
     };
-    let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
+    let mount_update = mount_update();
     format!(
         "\
 [Unit]
@@ -342,10 +357,7 @@ ConditionPathExists=!{done}
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
-ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
-ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
-ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
+{mount_update}ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
 ExecStart=/usr/bin/updatectl --no-ask-password update
 ExecStart=/usr/bin/touch {UPDATE_APPLIED}
 ExecStart=/usr/bin/systemctl --no-ask-password reboot
@@ -356,13 +368,39 @@ ExecStart=/usr/bin/systemctl --no-ask-password reboot
 /// File among the player's data that tells that the update was applied.
 const UPDATE_APPLIED: &str = "/var/lib/hearth/.vm-update-applied";
 
-/// User unit of the power cuts scenario: writes a file among the player's data at the first
-/// boot, and checks it at every other.
+/// User unit of the factory reset scenario: starts the update on the USB drive, requests a
+/// factory reset, as the shell will, once the update writes to the free slot, then restarts.
+fn reset_unit() -> String {
+    let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
+    let mount_update = mount_update();
+    format!(
+        "\
+[Unit]
+Description=Request a factory reset during an update (VM factory reset scenario)
+After=hearth-shell.service {device_unit} {DATA_UNIT}
+Requisite=hearth-shell.service
+Wants={device_unit}
+ConditionPathExists=!/run/systemd/factory-reset-complete
+
+[Service]
+Type=oneshot
+TimeoutStartSec=90
+{mount_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; systemctl --no-ask-password start systemd-factory-reset-request.service'
+ExecStart=/usr/bin/systemctl --no-ask-password reboot
+"
+    )
+}
+
+/// The system partition that is not running on a disk that was never updated.
+const FREE_SLOT: &str = "/dev/vda5";
+
+/// User unit of the scenarios that follow the player's data: writes a file among it if there
+/// is none, and checks it otherwise.
 fn data_unit() -> String {
     format!(
         "\
 [Unit]
-Description=Check the player's data (VM power cuts scenario)
+Description=Check the player's data (VM scenarios)
 
 [Service]
 Type=oneshot
@@ -518,6 +556,17 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 .concat(),
             ),
         ]),
+        Scenario::FactoryReset => credentials.extend([
+            Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
+            Credential::new(
+                "tmpfiles.extra",
+                [
+                    session_unit_tmpfiles(DATA_UNIT, &data_unit()),
+                    session_unit_tmpfiles(RESET_UNIT, &reset_unit()),
+                ]
+                .concat(),
+            ),
+        ]),
         Scenario::Install => credentials.push(Credential::new(
             "tmpfiles.extra",
             [
@@ -592,7 +641,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::SystemFailure => {
             let _ = write!(cmdline, " systemd.wants={FAILURE_UNIT}");
         }
-        Scenario::Update | Scenario::PowerCuts => {
+        Scenario::Update | Scenario::PowerCuts | Scenario::FactoryReset => {
             let _ = write!(cmdline, " systemd.wants={VERSION_UNIT}");
         }
         Scenario::Rollback => {

@@ -142,7 +142,7 @@ An update read from a USB drive is checked before it can be started, so that a d
 
 ### Factory reset request
 
-`hearth-factory-reset.service` requests a factory reset for the next boot (systemd 258's request, unverified in the pinned snapshot), after `hearth-update-prepare.service` ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)), so that systemd-repart re-creates the state partition (`FactoryReset=yes`) before it is mounted; the shell then calls logind `Reboot` ([lifecycle.md](lifecycle.md#factory-reset)). State: not written.
+systemd's `systemd-factory-reset-request.service` requests a factory reset for the next boot, after `hearth-update-prepare.service` ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)), so that systemd-repart re-creates the state partition (`FactoryReset=yes`) before it is mounted; the shell then calls logind `Reboot` ([lifecycle.md](lifecycle.md#factory-reset)). State: in the image; level 3 requests a reset from the player's session while an update is being written, and proves that the same version starts again without the player's data. To implement: the shell's side.
 
 ### Installation service
 
@@ -154,7 +154,7 @@ The kernel command line holds `hearth.installer` when the installer profile of t
 
 ### polkit rules
 
-For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-update-prepare.service` and `hearth-factory-reset.service`; `hearth-install@.service`, which refuses to start outside the installer ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds all of them but the one for `hearth-factory-reset.service`, which waits for its unit.
+For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-update-prepare.service` and `systemd-factory-reset-request.service`; `hearth-install@.service`, which refuses to start outside the installer ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds all of them.
 
 ### Log size
 

@@ -66,7 +66,8 @@ const SERIAL_LOG: &str = "serial.log";
 const CONSOLE_TAIL_LINES: usize = 40;
 
 /// Virtual size of the disk overlay, in which systemd-repart lays out the console's disk at
-/// first boot (ADR 0027): some 17 GiB of system, then the root partition.
+/// first boot (ADR 0027): some 17 GiB of system, then the root partition. A third slot must
+/// not fit, so that the factory reset scenario fails if the interrupted update's is not freed.
 const DISK_SIZE: &str = "24G";
 
 /// Free space in KiB of the USB drive that a scenario plugs in, a FAT file system.
