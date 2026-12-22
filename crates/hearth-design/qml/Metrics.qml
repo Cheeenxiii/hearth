@@ -105,6 +105,10 @@ QtObject {
     readonly property real dialogArt: 120 * unit
     readonly property real panelArt: 96 * unit
     readonly property real rowArt: 56 * unit
+    readonly property real usageDot: 20 * unit
+    readonly property real usageHeight: 24 * unit
+    readonly property real usageGap: 3 * unit
+    readonly property real usageLeast: 8 * unit
     readonly property real jumpLetter: 160 * unit
     readonly property real boundaryNudge: 8 * unit
     readonly property real panelSlide: 24 * unit

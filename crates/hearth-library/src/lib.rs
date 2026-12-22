@@ -26,7 +26,7 @@ mod title;
 pub use format::{PACKAGE_EXTENSION, extensions};
 pub use import::{ImportEnd, ImportEvent, ImportReport, STORAGE_RESERVE};
 pub use interrupt::{Interrupt, Interruption};
-pub use library::{Error, Game, Library, Play, Result};
+pub use library::{Error, Game, Library, Play, Result, Space};
 pub use profiles::{MAX_PROFILE_NAME, MAX_PROFILES, Profile, ProfileName};
 pub use saves::Save;
 pub use scan::{Candidate, DriveContents, FileName, NotImported, Reason};

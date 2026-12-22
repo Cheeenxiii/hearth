@@ -104,5 +104,12 @@
             <numerusform>%Ln games imported · %L1 not imported</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln saves</source>
+        <translation>
+            <numerusform>%Ln save</numerusform>
+            <numerusform>%Ln saves</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

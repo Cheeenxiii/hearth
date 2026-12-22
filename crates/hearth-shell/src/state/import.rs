@@ -822,6 +822,13 @@ impl Shell {
                 }
             }
             Report::Imported(game) => {
+                // Copied again as soon as it was removed, whose report is
+                // still to come.
+                if let Some(listed) = self.library.position(&game.id)
+                    && self.storage.removed(listed)
+                {
+                    self.unlist_game(listed);
+                }
                 self.add_game(game);
             }
             Report::Finished(report) => return self.import_ended(report),
@@ -831,7 +838,7 @@ impl Shell {
 
     /// The end shows in place of the copy, or in a notice when its screen is
     /// closed. The drives are read again: what they hold may be on the
-    /// console now.
+    /// console now, and the storage is fuller.
     fn import_ended(&mut self, report: ImportReport) -> Vec<Effect> {
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
@@ -866,7 +873,20 @@ impl Shell {
             };
             self.notices.push(kind, Subject::Import, self.now_ms);
         }
+        let mut effects = self.rescan_drives();
+        if self.settings_open() {
+            effects.push(Effect::MeasureStorage);
+        }
+        effects
+    }
+
+    /// Reads the drives again, for which of their games are on the console;
+    /// the end of an import does it, whatever changed meanwhile.
+    pub(super) fn rescan_drives(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
+        if self.writing() {
+            return effects;
+        }
         let mut drives = std::mem::take(&mut self.import.drives);
         for source in &mut drives {
             if !source.drive.mounts.is_empty() {

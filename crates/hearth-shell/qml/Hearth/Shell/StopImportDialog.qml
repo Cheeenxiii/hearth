@@ -39,27 +39,12 @@ DialogTemplate {
         text: qsTr("Games already copied stay on the console.")
     }
 
-    Row {
-        id: buttons
-
-        readonly property real buttonWidth: (width - spacing) / 2
-
+    DialogButtons {
         width: parent.width
-        spacing: root.metrics.space3
-
-        PillButton {
-            width: buttons.buttonWidth
-            metrics: root.metrics
-            focused: root.shell.homeDialogFocus === 0
-            text: qsTr("Cancel")
-        }
-
-        PillButton {
-            width: buttons.buttonWidth
-            metrics: root.metrics
-            focused: root.shell.homeDialogFocus === 1
+        metrics: root.metrics
+        labels: [qsTr("Cancel"),
             //: Stops the import.
-            text: qsTr("Stop")
-        }
+            qsTr("Stop")]
+        focusIndex: root.shell.homeDialogFocus
     }
 }

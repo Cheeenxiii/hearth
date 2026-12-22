@@ -18,4 +18,5 @@ pub mod profiles;
 pub mod service;
 pub mod settings;
 pub mod state;
+pub mod storage;
 pub mod supervisor;

@@ -28,6 +28,7 @@ mod levels;
 mod notices;
 mod options;
 mod settings;
+mod storage;
 #[cfg(test)]
 mod tests;
 
@@ -62,6 +63,7 @@ pub use notices::{
 };
 pub use options::{GameOption, Options};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
+pub use storage::{Fullness, InUse, SaveId, Storage};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -248,6 +250,8 @@ pub enum Input {
     /// The number of lines the view shows at once of the list of what was
     /// not imported.
     ImportLines(usize),
+    /// The storage was measured, or a deletion ended.
+    Storage(crate::storage::Report),
 }
 
 impl Input {
@@ -337,6 +341,13 @@ pub enum Effect {
     StopImport,
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
+    /// Measures what Settings > Storage shows; `Input::Storage` answers it,
+    /// as it does the two deletions.
+    MeasureStorage,
+    RemoveGame {
+        game: usize,
+    },
+    DeleteSave(SaveId),
     /// Maps the HOME menu, an `overlay` toplevel.
     MapMenu,
     /// The HOME menu leaves once its panel has slid out.
@@ -402,6 +413,10 @@ pub enum Confirm {
     Close,
     /// Stop the import that copies; over its screen.
     StopImport,
+    /// Remove a game from the console; over Settings.
+    RemoveGame(usize),
+    /// Delete a save whose game is not on the console; over Settings.
+    DeleteSave(SaveId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -435,8 +450,9 @@ pub enum Screen {
         options: Option<Options>,
         dialog: Option<Dialog>,
     },
-    /// The Settings screen; [`Shell::settings_screen`] tells where in it.
-    Settings,
+    /// The Settings screen, with a confirm dialog over it or not;
+    /// [`Shell::settings_screen`] tells where in it.
+    Settings { dialog: Option<Dialog> },
     /// The Import screen, with a confirm dialog over it or not;
     /// [`Shell::import`] tells what it shows.
     Import { dialog: Option<Dialog> },
@@ -481,15 +497,12 @@ pub enum MenuOver {
         options: Option<Options>,
         dialog: Option<Dialog>,
     },
-    Settings,
+    /// Settings, with its dialog, as home.
+    Settings { dialog: Option<Dialog> },
     /// The Import screen, with its dialog, as home.
-    Import {
-        dialog: Option<Dialog>,
-    },
+    Import { dialog: Option<Dialog> },
     /// A launch showing its spinner, which goes on under the menu.
-    Launching {
-        game: usize,
-    },
+    Launching { game: usize },
 }
 
 impl MenuOver {
@@ -501,6 +514,7 @@ impl MenuOver {
 
 impl Screen {
     const HOME: Self = Self::home(None);
+    const SETTINGS: Self = Self::Settings { dialog: None };
     const MENU_OVER_GAME: Self = Self::HomeMenu {
         over: MenuOver::Game,
         dialog: None,
@@ -519,16 +533,17 @@ impl Screen {
     fn takes_input(&self) -> bool {
         matches!(
             self,
-            Self::Home { .. } | Self::Settings | Self::Import { .. } | Self::HomeMenu { .. }
+            Self::Home { .. } | Self::Settings { .. } | Self::Import { .. } | Self::HomeMenu { .. }
         )
     }
 
     fn dialog_mut(&mut self) -> Option<&mut Dialog> {
         match self {
-            Self::Home { dialog, .. } | Self::Import { dialog } | Self::HomeMenu { dialog, .. } => {
-                dialog.as_mut()
-            }
-            Self::Settings | Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
+            Self::Home { dialog, .. }
+            | Self::Settings { dialog }
+            | Self::Import { dialog }
+            | Self::HomeMenu { dialog, .. } => dialog.as_mut(),
+            Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
         }
     }
 
@@ -672,6 +687,9 @@ enum Accepts {
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
+    /// A game, on the page of Storage that lists them.
+    Stored(usize),
+    Save(SaveId),
     Import(ImportAccept),
     Entry(MenuEntry),
     Button(Dialog),
@@ -722,6 +740,7 @@ pub struct Shell {
     library: Library,
     home: Home,
     settings_screen: SettingsScreen,
+    storage: Storage,
     import: Import,
     /// The settings but for the memory of the displays, which `displays`
     /// keeps.
@@ -786,6 +805,7 @@ impl Shell {
             library,
             home: Home::default(),
             settings_screen: SettingsScreen::default(),
+            storage: Storage::default(),
             import: Import::default(),
             preferences: settings.preferences,
             screen: Screen::HOME,
@@ -897,9 +917,9 @@ impl Shell {
     pub fn settings_open(&self) -> bool {
         matches!(
             self.screen,
-            Screen::Settings
+            Screen::Settings { .. }
                 | Screen::HomeMenu {
-                    over: MenuOver::Settings,
+                    over: MenuOver::Settings { .. },
                     ..
                 }
         )
@@ -920,6 +940,8 @@ impl Shell {
         Conditions {
             screen_choice: self.displays.mode().is_some(),
             can_sleep: self.sleep_available,
+            has_games: !self.stored_games().is_empty(),
+            orphan_saves: !self.orphan_saves().is_empty(),
         }
     }
 
@@ -962,7 +984,7 @@ impl Shell {
         };
         let game_open = self.suspended_game().is_some();
         let leads_home = match over {
-            MenuOver::Game | MenuOver::Settings | MenuOver::Import { .. } => true,
+            MenuOver::Game | MenuOver::Settings { .. } | MenuOver::Import { .. } => true,
             MenuOver::Home { options, .. } => {
                 self.home.view != HomeView::Recent || options.is_some_and(|options| options.details)
             }
@@ -1035,7 +1057,7 @@ impl Shell {
                 Screen::HomeMenu { dialog: None, .. } => {
                     self.menu_entry() == Some(MenuEntry::Screen)
                 }
-                Screen::Settings => {
+                Screen::Settings { dialog: None } => {
                     self.settings_screen.place() == Place::Rows
                         && self.settings_row() == Some(SettingsRow::Screen)
                 }
@@ -1198,6 +1220,7 @@ impl Shell {
                     | Input::SleepAvailable(_)
                     | Input::Drives(_)
                     | Input::Import(_)
+                    | Input::Storage(_)
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
@@ -1207,6 +1230,7 @@ impl Shell {
             effects.push(Effect::ReadConsole);
         }
         effects.extend(self.let_go());
+        self.settle_places();
         let suspended = self.suspended_game();
         if let Some(options) = self.options_mut() {
             options.settle(suspended == Some(options.game));
@@ -1261,7 +1285,7 @@ impl Shell {
         self.menu_entry = self.menu_entry();
         // Under a layer or asleep, the return gives focus back to a row that
         // shows again.
-        let settings_in_front = self.screen == Screen::Settings && self.power_menu.is_none();
+        let settings_in_front = self.screen == Screen::SETTINGS && self.power_menu.is_none();
         if settings_in_front && self.sleep != Sleep::Asleep {
             self.settings_screen.settle_row(self.conditions());
         }
@@ -1317,7 +1341,7 @@ impl Shell {
     /// nor once the console shuts down.
     fn can_idle(&self) -> bool {
         match self.screen {
-            Screen::Home { .. } | Screen::Settings | Screen::Import { .. } => true,
+            Screen::Home { .. } | Screen::Settings { .. } | Screen::Import { .. } => true,
             Screen::HomeMenu { over, .. } => !matches!(over, MenuOver::Launching { .. }),
             Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => false,
         }
@@ -1438,6 +1462,7 @@ impl Shell {
             Input::Display(event) => self.display_changed(event),
             Input::Drives(drives) => self.drives_changed(drives),
             Input::Import(report) => self.import_reported(report),
+            Input::Storage(report) => self.storage_reported(report),
             Input::ImportLines(lines) => {
                 self.import.set_visible_lines(lines);
                 Vec::new()
@@ -1456,6 +1481,23 @@ impl Shell {
             self.home.library_focus += 1;
         }
         self.follow_in_row(in_row);
+    }
+
+    /// Unlists a game removed from the console. The focus stays on the same
+    /// game, or passes to the next one when it was on this one. The library
+    /// closes once the recent row holds every game.
+    fn unlist_game(&mut self, game: usize) {
+        let in_row = self.recent().slot(self.home.recent_focus);
+        let Some(row) = self.library.remove(game) else {
+            return;
+        };
+        if row < self.home.library_focus {
+            self.home.library_focus -= 1;
+        }
+        self.follow_in_row(in_row);
+        if !self.recent().library_tile() {
+            self.home.view = HomeView::Recent;
+        }
     }
 
     /// Moves the focus of the recent row, which was on `slot`, to its new
@@ -1591,6 +1633,9 @@ impl Shell {
                 dialog: Some(dialog),
                 ..
             }
+            | Screen::Settings {
+                dialog: Some(dialog),
+            }
             | Screen::Import {
                 dialog: Some(dialog),
             }
@@ -1626,13 +1671,13 @@ impl Shell {
                     Some(Slot::Empty) | None => Accepts::Nothing,
                 }
             }
-            Screen::Settings => match self.settings_screen.place() {
+            Screen::Settings { dialog: None } => match self.settings_screen.place() {
                 Place::Sections => Accepts::Section(self.settings_screen.section()),
                 Place::Rows => self
                     .settings_row()
-                    .filter(|row| row.kind() != RowKind::Value)
+                    .filter(|row| row.kind(self.conditions()) != RowKind::Value)
                     .map_or(Accepts::Nothing, Accepts::Row),
-                Place::Page(_) => Accepts::Nothing,
+                Place::Page(page) => self.page_accepts(page),
             },
             Screen::Import { dialog: None } => self.import_accepts(),
             Screen::HomeMenu { dialog: None, .. } => match self.menu_entry() {
@@ -1758,12 +1803,12 @@ impl Shell {
                 self.screen = Screen::home(Self::without_layers(options));
                 Vec::new()
             }
-            Screen::Settings
+            Screen::Settings { .. }
             | Screen::HomeMenu {
-                over: MenuOver::Settings,
+                over: MenuOver::Settings { .. },
                 ..
             } => {
-                self.screen = Screen::Settings;
+                self.screen = Screen::SETTINGS;
                 Vec::new()
             }
             Screen::Import { .. }
@@ -1988,7 +2033,7 @@ impl Shell {
                 ..
             } => self.act_options(options, action, repeat),
             Screen::Home { .. } => self.act_home(action, repeat),
-            Screen::Settings => self.act_settings(action, repeat),
+            Screen::Settings { .. } => self.act_settings(action, repeat),
             Screen::Import { .. } => self.act_import(action, repeat),
             Screen::Launching { .. } => self.act_launching(action),
             Screen::Playing if action == Act::Home => self.pause_to_menu(),
@@ -2157,7 +2202,8 @@ impl Shell {
             (Act::Accept, SystemButton::Import) => return self.open_import(),
             (Act::Accept, SystemButton::Settings) => {
                 self.settings_screen = SettingsScreen::default();
-                self.screen = Screen::Settings;
+                self.screen = Screen::SETTINGS;
+                return vec![Effect::MeasureStorage];
             }
             (Act::Back, _) => self.home.system_focus = None,
             (Act::Home | Act::Move(_), _) => {}
@@ -2169,13 +2215,8 @@ impl Shell {
     /// rows to the sections, and from there to home.
     fn act_settings(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         match (self.settings_screen.place(), action) {
-            (_, Act::Home) => {
-                self.screen = Screen::HomeMenu {
-                    over: MenuOver::Settings,
-                    dialog: None,
-                };
-                Vec::new()
-            }
+            (Place::Page(page), _) => self.act_page(page, action, repeat),
+            (_, Act::Home) => self.open_menu(),
             (Place::Sections, Act::Back) => {
                 self.screen = Screen::HOME;
                 Vec::new()
@@ -2187,26 +2228,25 @@ impl Shell {
                     self.boundary(Some(direction), repeat)
                 }
             }
+            (Place::Sections, Act::Accept | Act::Move(Direction::Right))
+                if self.settings_row().is_none() =>
+            {
+                self.boundary(None, repeat)
+            }
             (Place::Sections, Act::Accept | Act::Move(Direction::Right)) => {
                 self.settings_screen.place = Place::Rows;
                 self.stop_repeat();
                 Vec::new()
             }
             (Place::Rows, _) => self.act_settings_row(action, repeat),
-            (Place::Page(_), Act::Back) => {
-                self.settings_screen.place = Place::Rows;
-                Vec::new()
-            }
-            (Place::Page(_), Act::Accept) => Vec::new(),
-            (Place::Sections | Place::Page(_), Act::Move(direction)) => {
-                self.boundary(Some(direction), repeat)
-            }
+            (Place::Sections, Act::Move(direction)) => self.boundary(Some(direction), repeat),
         }
     }
 
     fn act_settings_row(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         let row = self.settings_row();
-        match (action, row.map(SettingsRow::kind)) {
+        let kind = row.map(|row| row.kind(self.conditions()));
+        match (action, kind) {
             (Act::Move(direction @ (Direction::Up | Direction::Down)), _) => {
                 let conditions = self.conditions();
                 if self.settings_screen.move_row(direction, conditions) {
@@ -2220,7 +2260,7 @@ impl Shell {
             }
             (Act::Accept, Some(RowKind::Toggle)) => self.change_setting(row, true),
             (Act::Accept, Some(RowKind::Page(page))) => {
-                self.settings_screen.place = Place::Page(page);
+                self.open_page(page);
                 Vec::new()
             }
             (Act::Back | Act::Move(Direction::Left), _) => {
@@ -2252,9 +2292,9 @@ impl Shell {
 
     /// A on a game, from its tile or its options panel. A game a previous
     /// shell left running may still be adopted: nothing starts until
-    /// recovery is done.
+    /// recovery is done, nor a game being deleted, or whose save is.
     fn activate(&mut self, game: usize) -> Vec<Effect> {
-        if self.recovering {
+        if self.recovering || self.being_deleted(game) {
             return Vec::new();
         }
         let Some(session) = &self.session else {
@@ -2387,6 +2427,7 @@ impl Shell {
     /// Closes the dialog; focus returns to the screen under it.
     fn dismiss_dialog(&mut self) {
         if let Screen::Home { dialog, .. }
+        | Screen::Settings { dialog }
         | Screen::Import { dialog }
         | Screen::HomeMenu { dialog, .. } = &mut self.screen
         {
@@ -2400,6 +2441,8 @@ impl Shell {
             (Confirm::Close, Screen::HomeMenu { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => self.close_suspended(),
             (Confirm::StopImport, _) => self.stop_import(),
+            (Confirm::RemoveGame(game), _) => self.remove_game(game),
+            (Confirm::DeleteSave(save), _) => self.delete_save(save),
         }
     }
 
@@ -2561,11 +2604,12 @@ impl Shell {
         }
     }
 
-    /// HOME over home or the Import screen opens the menu over it, dialog
-    /// included.
+    /// HOME over home, Settings or the Import screen opens the menu over it,
+    /// dialog included.
     fn open_menu(&mut self) -> Vec<Effect> {
         let over = match self.screen {
             Screen::Home { options, dialog } => MenuOver::Home { options, dialog },
+            Screen::Settings { dialog } => MenuOver::Settings { dialog },
             Screen::Import { dialog } => MenuOver::Import { dialog },
             _ => return Vec::new(),
         };
@@ -2600,8 +2644,8 @@ impl Shell {
                 self.screen = Screen::Home { options, dialog };
                 Vec::new()
             }
-            MenuOver::Settings => {
-                self.screen = Screen::Settings;
+            MenuOver::Settings { dialog } => {
+                self.screen = Screen::Settings { dialog };
                 Vec::new()
             }
             MenuOver::Import { dialog } => {
@@ -2625,14 +2669,14 @@ impl Shell {
         match (over, self.shown_instance()) {
             (MenuOver::Game, _) => self.close_menu(over),
             (
-                MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Import { .. },
+                MenuOver::Home { .. } | MenuOver::Settings { .. } | MenuOver::Import { .. },
                 Some(instance),
             ) => {
                 self.screen = Screen::Playing;
                 self.menu_until = Some(Some(instance.clone()));
                 self.resume_in_front(instance)
             }
-            (MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Import { .. }, None)
+            (MenuOver::Home { .. } | MenuOver::Settings { .. } | MenuOver::Import { .. }, None)
             | (MenuOver::Launching { .. }, _) => Vec::new(),
         }
     }
@@ -2655,7 +2699,7 @@ impl Shell {
                 self.show_home(Vec::new())
             }
             MenuOver::Home { .. }
-            | MenuOver::Settings
+            | MenuOver::Settings { .. }
             | MenuOver::Import { .. }
             | MenuOver::Launching { .. } => Vec::new(),
         }
@@ -2677,8 +2721,8 @@ impl Shell {
                 stop
             }
             MenuOver::Launching { .. } => stop,
-            MenuOver::Settings => {
-                self.screen = Screen::Settings;
+            MenuOver::Settings { .. } => {
+                self.screen = Screen::SETTINGS;
                 stop
             }
             MenuOver::Import { .. } => {
@@ -2819,10 +2863,10 @@ impl Shell {
                 *dialog = None;
             }
             Screen::HomeMenu {
-                over: MenuOver::Settings | MenuOver::Import { .. },
+                over: MenuOver::Settings { .. } | MenuOver::Import { .. },
                 dialog,
             } => *dialog = None,
-            Screen::Settings
+            Screen::Settings { .. }
             | Screen::Import { .. }
             | Screen::Launching { .. }
             | Screen::Playing
@@ -2891,7 +2935,7 @@ impl Shell {
                 ..
             } => (game, true),
             Screen::Home { .. }
-            | Screen::Settings
+            | Screen::Settings { .. }
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
@@ -3050,7 +3094,7 @@ impl Shell {
                 ..
             } => launching == game,
             Screen::Home { .. }
-            | Screen::Settings
+            | Screen::Settings { .. }
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }

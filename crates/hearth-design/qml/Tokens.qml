@@ -28,6 +28,12 @@ QtObject {
     readonly property color success: "#5fd38d"
     readonly property color warning: "#f2c14e"
 
+    // Parts of the storage
+    readonly property color usageGames: "#3987e5"
+    readonly property color usageSaves: "#d55181"
+    readonly property color usageOther: textSecondary
+    readonly property color usageFree: strokeStrong
+
     // Key colour of a game: its hue comes from the game id.
     readonly property real keySaturation: 0.32
     readonly property real keyLightness: 0.34

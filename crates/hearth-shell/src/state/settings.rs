@@ -14,6 +14,10 @@ pub(super) struct Conditions {
     /// Whether there is a choice of screens.
     pub(super) screen_choice: bool,
     pub(super) can_sleep: bool,
+    /// Whether the console holds a game.
+    pub(super) has_games: bool,
+    /// Whether it holds a save of a game that it does not.
+    pub(super) orphan_saves: bool,
 }
 
 /// A section of the navigation column, in its order.
@@ -22,11 +26,17 @@ pub enum Section {
     #[default]
     Display,
     Controllers,
+    Storage,
     System,
 }
 
 impl Section {
-    pub const ALL: [Self; 3] = [Self::Display, Self::Controllers, Self::System];
+    pub const ALL: [Self; 4] = [
+        Self::Display,
+        Self::Controllers,
+        Self::Storage,
+        Self::System,
+    ];
 
     /// Its rows that show under the `conditions`.
     pub(super) fn rows(self, conditions: Conditions) -> Vec<SettingsRow> {
@@ -36,6 +46,7 @@ impl Section {
             .filter(|row| match row {
                 SettingsRow::Screen => conditions.screen_choice,
                 SettingsRow::SleepAfter => conditions.can_sleep,
+                SettingsRow::OrphanSaves => conditions.orphan_saves,
                 _ => true,
             })
             .collect()
@@ -56,6 +67,12 @@ pub enum SettingsRow {
     Screen,
     ButtonsInGames,
     Vibration,
+    Games,
+    Saves,
+    /// Shows while there is one.
+    OrphanSaves,
+    OtherData,
+    FreeSpace,
     ReducedMotion,
     About,
 }
@@ -69,16 +86,22 @@ pub enum RowKind {
     Toggle,
     /// A opens a page.
     Page(Page),
+    /// It only shows a value, and never has the focus.
+    ReadOnly,
 }
 
 /// A page opened from a row, in place of the content column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
+    /// The games on the console.
+    Games,
+    /// The saves whose game is not on the console.
+    OrphanSaves,
     About,
 }
 
 impl SettingsRow {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 16] = [
         Self::InterfaceSize,
         Self::ScreenOff,
         Self::SleepAfter,
@@ -88,6 +111,11 @@ impl SettingsRow {
         Self::Screen,
         Self::ButtonsInGames,
         Self::Vibration,
+        Self::Games,
+        Self::Saves,
+        Self::OrphanSaves,
+        Self::OtherData,
+        Self::FreeSpace,
         Self::ReducedMotion,
         Self::About,
     ];
@@ -102,11 +130,16 @@ impl SettingsRow {
             | Self::FillScreen
             | Self::Screen => Section::Display,
             Self::ButtonsInGames | Self::Vibration => Section::Controllers,
+            Self::Games | Self::Saves | Self::OrphanSaves | Self::OtherData | Self::FreeSpace => {
+                Section::Storage
+            }
             Self::ReducedMotion | Self::About => Section::System,
         }
     }
 
-    pub fn kind(self) -> RowKind {
+    /// Its kind under the `conditions`: a row that would open an empty page
+    /// is read-only.
+    pub(super) fn kind(self, conditions: Conditions) -> RowKind {
         match self {
             Self::InterfaceSize
             | Self::ScreenOff
@@ -117,6 +150,9 @@ impl SettingsRow {
             | Self::ButtonsInGames => RowKind::Value,
             Self::FillScreen | Self::Vibration | Self::ReducedMotion => RowKind::Toggle,
             Self::About => RowKind::Page(Page::About),
+            Self::Games if conditions.has_games => RowKind::Page(Page::Games),
+            Self::OrphanSaves => RowKind::Page(Page::OrphanSaves),
+            Self::Games | Self::Saves | Self::OtherData | Self::FreeSpace => RowKind::ReadOnly,
         }
     }
 }
@@ -151,7 +187,13 @@ impl Preferences {
             ),
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
-            SettingsRow::Screen | SettingsRow::About => {}
+            SettingsRow::Screen
+            | SettingsRow::Games
+            | SettingsRow::Saves
+            | SettingsRow::OrphanSaves
+            | SettingsRow::OtherData
+            | SettingsRow::FreeSpace
+            | SettingsRow::About => {}
         }
     }
 }
@@ -196,11 +238,18 @@ impl SettingsScreen {
         self.section.rows(conditions)
     }
 
+    /// Those that take the focus.
+    fn focusable(&self, conditions: Conditions) -> Vec<SettingsRow> {
+        let mut rows = self.rows(conditions);
+        rows.retain(|row| row.kind(conditions) != RowKind::ReadOnly);
+        rows
+    }
+
     /// The row focused last in the section shown, at first its first one.
-    /// When that row does not show any more, the next one, or else the one
-    /// before it.
+    /// When that row does not take the focus any more, the next one, or else
+    /// the one before it.
     pub(super) fn row(&self, conditions: Conditions) -> Option<SettingsRow> {
-        let rows = self.rows(conditions);
+        let rows = self.focusable(conditions);
         let focused = self.focused.get(&self.section);
         rows.iter()
             .find(|&row| Some(row) >= focused)
@@ -208,7 +257,7 @@ impl SettingsScreen {
             .copied()
     }
 
-    /// Forgets a focused row that does not show any more, so that it does not
+    /// Forgets a focused row that does not take the focus any more, so that it does not
     /// take the focus back when it does again.
     pub(super) fn settle_row(&mut self, conditions: Conditions) {
         if let Some(row) = self.row(conditions)
@@ -227,7 +276,7 @@ impl SettingsScreen {
 
     /// Moves up or down the section's rows; false at an end.
     pub(super) fn move_row(&mut self, direction: Direction, conditions: Conditions) -> bool {
-        step_in(&self.rows(conditions), self.row(conditions), direction)
+        step_in(&self.focusable(conditions), self.row(conditions), direction)
             .inspect(|&row| {
                 self.focused.insert(self.section, row);
             })
@@ -242,10 +291,14 @@ mod tests {
     const ALL: Conditions = Conditions {
         screen_choice: true,
         can_sleep: true,
+        has_games: true,
+        orphan_saves: true,
     };
     const FEW: Conditions = Conditions {
         screen_choice: false,
         can_sleep: false,
+        has_games: false,
+        orphan_saves: false,
     };
 
     #[test]
@@ -292,6 +345,20 @@ mod tests {
         assert!(!preferences.vibration);
         preferences.change(SettingsRow::Vibration, true);
         assert_eq!(preferences, Preferences::default());
+    }
+
+    #[test]
+    fn read_only_rows_never_take_the_focus() {
+        let mut screen = SettingsScreen {
+            section: Section::Storage,
+            ..SettingsScreen::default()
+        };
+        assert_eq!(screen.row(ALL), Some(SettingsRow::Games));
+        assert!(screen.move_row(Direction::Down, ALL));
+        assert_eq!(screen.row(ALL), Some(SettingsRow::OrphanSaves));
+        assert!(!screen.move_row(Direction::Down, ALL));
+        assert_eq!(screen.row(FEW), None);
+        assert_eq!(screen.rows(FEW).len(), 4);
     }
 
     #[test]

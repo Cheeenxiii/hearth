@@ -12,6 +12,28 @@ QtObject {
         return qsTr("%Ln games", "", count);
     }
 
+    function saveCount(count) {
+        return qsTr("%Ln saves", "", count);
+    }
+
+    // A player: the name they chose, or their number without one; empty when
+    // the console has a single player.
+    function player(name, number) {
+        if (name !== "")
+            return name;
+        //: The name of a player who chose none; %1 is a number.
+        return number > 0 ? qsTr("Player %1").arg(number) : "";
+    }
+
+    // Why a game cannot be removed for now.
+    function gameInUse(title, closing) {
+        if (closing)
+            //: %1 is the title of a game.
+            return qsTr("%1 is closing").arg(title);
+        //: Before it can be removed: %1 is the title of a game.
+        return qsTr("Close %1 first").arg(title);
+    }
+
     // Hours and minutes: "12 h 40 min", "1 h 02 min", "47 min".
     function duration(seconds) {
         const hours = Math.floor(seconds / 3600);
@@ -35,8 +57,7 @@ QtObject {
             //: A size in gigabytes: "1.4 GB".
             qsTr("%1 GB"),
             //: A size in terabytes: "1.8 TB".
-            qsTr("%1 TB")
-        ];
+            qsTr("%1 TB")];
         let unit = 0;
         let value = Math.max(0.1, bytes / 1000);
         while (value >= 999.5 && unit < units.length - 1) {
@@ -196,6 +217,16 @@ QtObject {
             return qsTr("Turn on a game to import it");
         case Shell.WaitForImport:
             return qsTr("Wait until the import finishes");
+        case Shell.CloseFirst:
+            return gameInUse(name, false);
+        case Shell.StillClosing:
+            return gameInUse(name, true);
+        case Shell.RemoveFailed:
+            //: %1 is the title of a game.
+            return qsTr("%1 couldn't be removed").arg(name);
+        case Shell.DeleteSaveFailed:
+            //: %1 is the title of a game.
+            return name !== "" ? qsTr("The save of %1 couldn't be deleted").arg(name) : qsTr("The save of an unknown game couldn't be deleted");
         case Shell.Crashed:
             //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);

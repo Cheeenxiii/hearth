@@ -12,7 +12,6 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use hearth_games::GameId;
-use rustix::fs::statvfs;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
@@ -20,7 +19,7 @@ use tracing::{error, info, warn};
 use crate::catalog::Catalog;
 use crate::cover::ArtFormat;
 use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
-use crate::library::{Error, Game, Installed, Library, Result, lock, sync_dir};
+use crate::library::{Error, Game, Installed, Library, Result, lock, space, sync_dir};
 use crate::package::{self, Archive, Package, PackageError};
 use crate::scan::{Candidate, NotImported, Reason, Source};
 
@@ -180,11 +179,6 @@ impl Library {
         report
     }
 
-    /// Bytes free on the console's storage, [`STORAGE_RESERVE`] included.
-    pub fn free_space(&self) -> Result<u64> {
-        Ok(free_space(self.root())?)
-    }
-
     /// Imports one candidate: its game, or `None` when it is already installed.
     fn import_one(
         &self,
@@ -193,7 +187,7 @@ impl Library {
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64),
     ) -> Result<Option<Game>, Failure> {
-        if free_space(self.root())? < candidate.size().saturating_add(STORAGE_RESERVE) {
+        if space(self.root())?.free < candidate.size().saturating_add(STORAGE_RESERVE) {
             return Err(Failure::Skip(Reason::NotEnoughSpace));
         }
         let format = candidate.format();
@@ -427,12 +421,6 @@ fn is_storage_full(error: &io::Error) -> bool {
         error.kind(),
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
     )
-}
-
-/// Bytes available to the session user on the file system holding `path`.
-fn free_space(path: &Path) -> io::Result<u64> {
-    let stats = statvfs(path)?;
-    Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
 }
 
 #[cfg(test)]

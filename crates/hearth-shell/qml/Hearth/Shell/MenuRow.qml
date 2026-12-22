@@ -3,7 +3,8 @@ import Hearth.Design
 
 // A row of a list: a label, then what it holds, if anything: a value, which
 // left and right cycle unless told otherwise, a toggle, or the caret of the
-// page it opens. A value too long to stand beside its label goes under it,
+// page it opens. Greyed, it does nothing for now, and its value says why. A
+// value too long to stand beside its label goes under it,
 // smaller, in the same height.
 RowFrame {
     id: root
@@ -19,6 +20,7 @@ RowFrame {
     // Whether the toggle is on.
     property bool on: false
     property bool opensPage: false
+    property bool greyed: false
     readonly property real chevronsWidth: 2 * (metrics.chevronSize + choice.spacing) - metrics.chevronOffset
     readonly property real toggleRoom: toggles ? metrics.toggleWidth + choice.spacing : 0
     // What the label and the value share, the chevrons counted focused or
@@ -45,7 +47,7 @@ RowFrame {
         metrics: root.metrics
         textStyle: UiText.Body
         elide: Text.ElideRight
-        color: root.tint
+        color: root.greyed ? Tokens.textDisabled : root.tint
     }
 
     Row {
@@ -53,7 +55,7 @@ RowFrame {
 
         readonly property bool cycles: root.cycles && root.focused && !root.held
         readonly property real valueOffset: root.stacked ? root.metrics.bodyLine / 2 : 0
-        readonly property color tint: root.focused || root.held ? root.tint : Tokens.textSecondary
+        readonly property color tint: (root.focused || root.held) && !root.greyed ? root.tint : Tokens.textSecondary
 
         visible: root.value !== "" || root.toggles || root.opensPage
         anchors.right: parent.right

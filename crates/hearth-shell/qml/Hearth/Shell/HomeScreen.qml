@@ -252,6 +252,18 @@ Rectangle {
         active: root.shell.screen === Shell.ImportScreen && root.shell.powerFocus < 0
     }
 
+    RemoveGameDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+    }
+
+    DeleteSaveDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+    }
+
     PowerMenu {
         shell: root.shell
         metrics: metrics

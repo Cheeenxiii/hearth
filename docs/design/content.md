@@ -190,7 +190,7 @@ The three "Game picture" settings are global; the picture itself is described in
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| *Connected* (section) | One row per controller: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `caret-right`; opens the [controller page](#controller-page) | — | "Test its buttons or forget it." | M1 | InputPlumber (name, player order), UPower (battery) |
+| *Connected* (section) | One row per controller: its player dot, "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `caret-right`; opens the [controller page](#controller-page) | — | "Test its buttons or forget it." | M1 | InputPlumber (name, player order), UPower (battery) |
 | No controller | Read-only text "No controller connected." | — | — | M1 | — |
 | Button layout `caret-right` | Page | — | "Which button does what in menus." | M1 | — |
 | Buttons in games | Original layout, Matching labels | Original layout | "Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one." | M3 | shell; compositor ([technical-needs.md](technical-needs.md#buttons-games-see)) |
@@ -248,6 +248,18 @@ Each page in this section returns to its row with B. A list page (language, time
 | About `caret-right` | [About](#about) | — | M1 | — |
 | *Reset* (section) | | | | |
 | Factory reset `caret-right` | Page, [lifecycle.md](lifecycle.md#factory-reset) | "Deletes games, saves and settings." | M2 | `/var` reset |
+
+### Planned additions
+
+Decided by the project owner from a comparison with the settings of the Switch and the Switch 2 ([Nintendo's overview](https://www.nintendo.com/au/support/articles/nintendo-switch-2-system-settings-overview/)). They are built in this order, once the screens above are; each is specified before it is built.
+
+1. **Airplane mode**: Settings > Network, and the only addition to the HOME menu, on a portable console without an external display or while it is on. It turns off Wi-Fi and Bluetooth, each of which can be turned on again; Bluetooth stays on while the only controller needs it.
+2. **Portable use**: a lock on waking (System), a switch that stops charging the battery at 80 % (System), automatic brightness (Display), a maximum volume for headphones and silence when they are unplugged (Sound). Each shows only where the hardware allows it.
+3. **Accessibility**, a section of its own, which takes Interface size and Reduced motion: bold text, high contrast, mono sound, then inverted colours, greyscale and zoom, which also apply to games.
+4. **Controllers and saves**: remapped buttons and stick calibration (Controllers), saves copied to a USB drive (Storage).
+5. **Later**: power in step with the television, HDR, screen reading by voice.
+
+Parental controls and a lock code are reconsidered once player profiles are in place.
 
 ## Controller pages
 
@@ -400,14 +412,15 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 | Row | Value | Action |
 |---|---|---|
-| Games on the console `caret-right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first", or "<title> is closing" while it [closes](navigation.md#end-of-a-game) (A shows the line as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([opener gone](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `caret-right` ([Unavailable elements](navigation.md#within-a-screen)) |
+| Games on the console `caret-right` | "<size> · <n> games" | Page: every game, largest first, its art at the start (`rowArt`), title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first", or "<title> is closing" while it [closes](navigation.md#end-of-a-game) (A shows the line as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([opener gone](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `caret-right` ([Unavailable elements](navigation.md#within-a-screen)) |
 | Saves | size | read-only |
-| Saves without a game `caret-right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, whichever profile it belongs to, the game's last known title and size; with two profiles or more, a second line in caption type, `textSecondary`, names the save's profile. A opens a T6 dialog "Delete the save of <title>?", with the profile's name as its subtitle under the same condition, "It can't be recovered.", Cancel (focused), Delete, which deletes that profile's save only. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
+| Saves without a game `caret-right` † | "<size> · <n> saves" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, whichever profile it belongs to: the game's key-colour tile, its last known title ("Unknown game" without one; a sentence then says "an unknown game") and size; with two profiles or more, the value is "<profile> · <size>". A opens a T6 dialog with that tile, "Delete the save of <title>?", subtitle "Saved by <profile>" under the same condition, "It can't be recovered.", Cancel (focused), Delete, which deletes that profile's save only. On failure: notice "The save of <title> couldn't be deleted", 6 s, and the save is listed again. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |
 | Free space | size | read-only |
-| (usage bar) | "<used> used of <total>" and a [ProgressBar](design-system.md#components) without percentage for used space, under the last row, so the first row sits at the same y as the first navigation row | — |
+| (usage bar) | "<used> used of <total>" and a [UsageBar](design-system.md#components) of the games, the saves and the other data, under the last row, so the first row sits at the same y as the first navigation row | — |
 
-- While sizes are measured, values read "Calculating…"; the bar appears with the first measurement. The page never blocks.
+- Each row but "Saves without a game", which are part of the saves, starts with the dot of its part of the bar.
+- The storage is measured when Settings opens, after a removal and after an import. Until the first measurement values read "Calculating…", but that of Games on the console, whose sizes the library knows, and the bar is hidden; during a later one they keep the last sizes. The page never blocks.
 - **Almost full** (threshold in [feedback.md](feedback.md#storage)): a line in label type, in `warning`, with the `warning` icon, under the bar, "Storage is almost full. Remove games you no longer play." Full: "Storage is full. Games can't save until you make room." ([feedback.md](feedback.md#storage) has what a game does when its save cannot be written).
 - Back and HOME as in the shared rules.
 

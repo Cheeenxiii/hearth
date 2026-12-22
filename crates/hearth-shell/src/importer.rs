@@ -289,8 +289,8 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
 }
 
 fn report_free_space(library: &Library, report: &impl Fn(Input)) {
-    match library.free_space() {
-        Ok(bytes) => report(Input::Import(Report::FreeSpace(bytes))),
+    match library.space() {
+        Ok(space) => report(Input::Import(Report::FreeSpace(space.free))),
         Err(error) => error!(%error, "cannot read the free space of the console's storage"),
     }
 }

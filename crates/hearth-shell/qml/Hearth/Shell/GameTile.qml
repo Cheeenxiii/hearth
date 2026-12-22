@@ -3,7 +3,8 @@ import QtQuick.Shapes
 import Hearth.Design
 
 // A game's tile: its cover, cropped square to fill it, or without one a
-// flat tile in the game's key colour with its title. A launch that takes
+// flat tile in the game's key colour with its title, or a controller where
+// the title stands beside the tile. A launch that takes
 // long shows a spinner over a scrim.
 Rectangle {
     id: root
@@ -70,6 +71,14 @@ Rectangle {
         wrapMode: Text.Wrap
         maximumLineCount: 3
         elide: Text.ElideRight
+    }
+
+    Icon {
+        anchors.centerIn: parent
+        visible: !root.showsTitle && art.status !== Image.Ready
+        size: root.width / 2
+        name: "game-controller"
+        color: Tokens.textPrimary
     }
 
     Rectangle {

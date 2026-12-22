@@ -41,7 +41,7 @@ use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS, STORAGE_SECTION,
 };
 use crate::{recreate_dir, repo_root, run_command};
 
@@ -65,6 +65,10 @@ const LIBRARIES: [usize; 3] = [0, 3, fixture::TITLES.len()];
 const LEFT_ALONE: (usize, (u32, u32)) = (0, (1280, 800));
 /// The level of the dimmed picture, `idleDimLevel`.
 const IDLE_DIM_LEVEL: f64 = 0.3;
+/// The game removed from Settings > Storage, by its row, which the list
+/// scrolls to, and where that row is in view then.
+const REMOVED_ROW: usize = 10;
+const REMOVED_ROW_IN_VIEW: usize = 6;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
 /// The library games are imported into, some of which it holds.
@@ -515,7 +519,72 @@ impl Session<'_> {
         }
         press(plumber, "ui_right")?;
         press(plumber, "ui_back")?;
-        for _ in 1..SETTINGS_SECTIONS {
+        for _ in 0..STORAGE_SECTION {
+            press(plumber, "ui_down")?;
+        }
+        capture(
+            "settings-storage",
+            STILL,
+            &|frame| {
+                layout
+                    .check_sections(frame, STORAGE_SECTION, true)
+                    .is_empty()
+            },
+            "the Storage section",
+        )?;
+        if games > 0 {
+            press(plumber, "ui_right")?;
+            for (list, dialog, of_games) in [
+                ("settings-games", "settings-remove-game", true),
+                ("settings-saves", "settings-delete-save", false),
+            ] {
+                press(plumber, "ui_accept")?;
+                let shown = capture(
+                    list,
+                    STILL,
+                    &|frame| layout.shows_storage_list(frame, of_games, 0),
+                    "the list, its first row focused",
+                )?;
+                if of_games && games > fixture::PLAYED && !layout.shows_first_cover(&shown) {
+                    failures.push("the first game listed does not show its cover whole".to_owned());
+                }
+                press(plumber, "ui_accept")?;
+                capture(
+                    dialog,
+                    STILL,
+                    &|frame| layout.shows_settings_dialog(frame),
+                    "the dialog",
+                )?;
+                for _ in ["the list", "the row"] {
+                    press(plumber, "ui_back")?;
+                }
+                press(plumber, "ui_down")?;
+            }
+            if games > REMOVED_ROW {
+                press(plumber, "ui_up")?;
+                press(plumber, "ui_accept")?;
+                for _ in 0..REMOVED_ROW {
+                    press(plumber, "ui_down")?;
+                }
+                press(plumber, "ui_accept")?;
+                press(plumber, "ui_right")?;
+                press(plumber, "ui_accept")?;
+                let installed = data.join("library/games");
+                wait_until(
+                    || Ok(fs::read_dir(&installed)?.count() == games - 1),
+                    "the files of the game to be deleted",
+                )?;
+                capture(
+                    "settings-game-removed",
+                    STILL,
+                    &|frame| layout.shows_storage_list(frame, true, REMOVED_ROW_IN_VIEW),
+                    "the next game focused, where the removed one was",
+                )?;
+                press(plumber, "ui_back")?;
+            }
+            press(plumber, "ui_back")?;
+        }
+        for _ in STORAGE_SECTION + 1..SETTINGS_SECTIONS {
             press(plumber, "ui_down")?;
         }
         capture(

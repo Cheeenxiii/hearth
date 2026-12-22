@@ -808,7 +808,7 @@ fn a_game_larger_than_the_free_space_is_skipped() -> TestResult {
     fs::File::options()
         .write(true)
         .open(console.drive.join("large.gba"))?
-        .set_len(console.library.free_space()?)?;
+        .set_len(console.library.space()?.free)?;
     console.put("small.gba", b"small")?;
     let report = console.import_all()?;
     assert_eq!(report.end, ImportEnd::Completed);

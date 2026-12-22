@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use hearth_games::{Exit, InvalidGameId};
 use hearth_library::{
-    Candidate, DriveContents, ImportEnd, ImportReport, Interruption, STORAGE_RESERVE,
+    Candidate, DriveContents, ImportEnd, ImportReport, Interruption, STORAGE_RESERVE, Save,
 };
 
 use super::*;
@@ -41,13 +41,15 @@ use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::tests::library;
 use crate::settings::{ScreenOff, SleepAfter};
+use crate::storage;
+use crate::storage::tests::{measures, orphan};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 /// A walk that reaches more states than this has lost its bounds.
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 28] = [
+const IMPLEMENTED: [&str; 32] = [
     ABOUT,
     "Asleep",
     CONFIRM_CLOSE,
@@ -76,11 +78,15 @@ const IMPLEMENTED: [&str; 28] = [
     SETTINGS,
     SHUTTING_DOWN,
     STOP_IMPORTING,
+    STORAGE_GAMES,
+    STORAGE_SAVES,
+    REMOVE_GAME,
+    DELETE_SAVE,
 ];
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 26] = [
+const GAPS: [(&str, &str); 24] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
@@ -98,8 +104,6 @@ const GAPS: [(&str, &str); 26] = [
     (SETTINGS, "row:Date and time"),
     (SETTINGS, "row:System update"),
     (SETTINGS, "row:Factory reset"),
-    (SETTINGS, "row:Games on the console"),
-    (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
     (SETTINGS, "row:network"),
     (SETTINGS, "row:Other network"),
@@ -144,7 +148,7 @@ struct Plan {
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 10] = [
+const PLANS: [Plan; 11] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
@@ -302,6 +306,29 @@ const PLANS: [Plan; 10] = [
         options: true,
         timers: ATTENDED,
     },
+    // The last game and the saves without a game go.
+    Plan {
+        games: 2,
+        starts: &[
+            Start {
+                path: &STORAGE_OPEN,
+                node: STORAGE_GAMES,
+                game_open: false,
+            },
+            Start {
+                path: &STORAGE_SUSPENDED,
+                node: STORAGE_GAMES,
+                game_open: true,
+            },
+        ],
+        depth: 6,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: false,
+        options: false,
+        timers: ATTENDED,
+    },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
         games: 1,
@@ -417,6 +444,18 @@ const SETTINGS_OPEN: [Symbol; 3] = [
 ];
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
+/// The games of Settings > Storage.
+const STORAGE_OPEN: [Symbol; SETTINGS_OPEN.len() + 4] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+        Symbol::A,
+    ],
+);
+const STORAGE_SUSPENDED: [Symbol; SUSPENDED.len() + STORAGE_OPEN.len()] =
+    then(SUSPENDED, STORAGE_OPEN);
 /// Import, opened from the system row.
 const IMPORT_OPEN: [Symbol; 2] = [Symbol::Move(Direction::Down), Symbol::A];
 /// The copy of the games of a drive, but for one that does not fit.
@@ -487,6 +526,11 @@ const IMPORT_DRIVE_REMOVED: &str = "Import: Drive removed";
 const IMPORT_STORAGE_FULL: &str = "Import: Storage full";
 const IMPORT_HELP: &str = "Import help";
 const STOP_IMPORTING: &str = "Stop importing";
+const STORAGE_GAMES: &str = "Storage games";
+const STORAGE_SAVES: &str = "Storage saves";
+const REMOVE_GAME: &str = "Remove game";
+const DELETE_SAVE: &str = "Delete save";
+const OPENER_GONE: Happening = Happening::Event(&["opener-gone"]);
 
 type Error = Box<dyn std::error::Error>;
 
@@ -731,7 +775,7 @@ impl Element {
     }
 
     /// A row of a list, which the graph names by its class.
-    fn listed(class: &'static str, id: u32) -> Self {
+    fn listed(class: &'static str, id: impl std::fmt::Display) -> Self {
         Self {
             kind: "row",
             name: None,
@@ -759,18 +803,19 @@ impl Element {
                 match section {
                     Section::Display => "Display",
                     Section::Controllers => "Controllers",
+                    Section::Storage => "Storage",
                     Section::System => "System",
                 },
             )
         }
     }
 
-    fn setting(row: SettingsRow) -> Self {
+    fn setting(row: SettingsRow, conditions: Conditions) -> Self {
         Self {
-            class: match row.kind() {
+            class: match row.kind(conditions) {
                 RowKind::Value => Some("value"),
                 RowKind::Toggle => Some("toggle"),
-                RowKind::Page(_) => None,
+                RowKind::Page(_) | RowKind::ReadOnly => None,
             },
             inner: true,
             ..Self::named(
@@ -785,6 +830,11 @@ impl Element {
                     SettingsRow::Screen => "Screen",
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::Vibration => "Vibration",
+                    SettingsRow::Games => "Games on the console",
+                    SettingsRow::Saves => "Saves",
+                    SettingsRow::OrphanSaves => "Saves without a game",
+                    SettingsRow::OtherData => "System and other data",
+                    SettingsRow::FreeSpace => "Free space",
                     SettingsRow::ReducedMotion => "Reduced motion",
                     SettingsRow::About => "About",
                 },
@@ -831,6 +881,8 @@ fn view(shell: &Shell) -> View {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
+            Confirm::RemoveGame(_) => (REMOVE_GAME, "Remove"),
+            Confirm::DeleteSave(_) => (DELETE_SAVE, "Delete"),
         };
         let elements = vec![
             Element::named("button", "Cancel"),
@@ -865,6 +917,9 @@ fn view(shell: &Shell) -> View {
             dialog: Some(shown),
             ..
         }
+        | Screen::Settings {
+            dialog: Some(shown),
+        }
         | Screen::Import {
             dialog: Some(shown),
         }
@@ -887,7 +942,7 @@ fn view(shell: &Shell) -> View {
                 elements,
             }
         }
-        Screen::Settings => settings_view(shell),
+        Screen::Settings { dialog: None } => settings_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Launching { game, spinner, .. } => {
             let (_, elements, focus) = home_elements(shell);
@@ -954,26 +1009,42 @@ fn options_view(shell: &Shell, options: &Options) -> View {
 /// those of one at a time.
 fn settings_view(shell: &Shell) -> View {
     let screen = shell.settings_screen();
+    let conditions = shell.conditions();
+    let setting = |row| Element::setting(row, conditions);
     let focus = match screen.place() {
-        Place::Page(Page::About) => {
+        Place::Page(page) => {
+            let (node, elements) = match page {
+                Page::About => (ABOUT, Vec::new()),
+                Page::Games => {
+                    let games = shell.stored_games();
+                    let row = |game| Element::listed("game", game);
+                    (STORAGE_GAMES, games.into_iter().map(row).collect())
+                }
+                Page::OrphanSaves => {
+                    let saves = shell.orphan_saves();
+                    let row = |save: &Save| Element::listed("save", save.game);
+                    (STORAGE_SAVES, saves.into_iter().map(row).collect())
+                }
+            };
             return View {
-                node: ABOUT,
-                elements: Vec::new(),
-                focus: None,
+                node,
+                focus: shell.storage_focus().map(|focus| elements[focus].clone()),
+                elements,
             };
         }
         Place::Sections => Some(Element::section(screen.section())),
-        Place::Rows => shell.settings_row().map(Element::setting),
+        Place::Rows => shell.settings_row().map(setting),
     };
     let rows = Section::ALL
         .into_iter()
-        .flat_map(|section| section.rows(shell.conditions()));
+        .flat_map(|section| section.rows(conditions))
+        .filter(|row| row.kind(conditions) != RowKind::ReadOnly);
     View {
         node: SETTINGS,
         elements: Section::ALL
             .into_iter()
             .map(Element::section)
-            .chain(rows.map(Element::setting))
+            .chain(rows.map(setting))
             .collect(),
         focus,
     }
@@ -1061,7 +1132,13 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
         }
         HomeView::Library => (
             HOME_LIBRARY,
-            (0..shell.library.len()).map(Element::game).collect(),
+            shell
+                .library
+                .rows()
+                .iter()
+                .copied()
+                .map(Element::game)
+                .collect(),
             shell.home.library_focus,
         ),
     }
@@ -1125,7 +1202,7 @@ struct Expect<'a> {
     home_pending: bool,
     /// The focused element.
     focus: Option<&'a Element>,
-    /// The game of the options panel or of the focused tile.
+    /// The game of the options panel, or of the focused tile or row.
     game: Option<usize>,
     /// The game open, playing or suspended.
     open: Option<usize>,
@@ -1133,6 +1210,10 @@ struct Expect<'a> {
     closing: bool,
     /// The games of the library.
     games: usize,
+    /// The saves whose game is not on the console.
+    orphans: usize,
+    /// Whether the focused section of Settings has a row that takes the focus.
+    enterable: bool,
     /// Whether an external display is connected beside the console's panel.
     external: bool,
     /// Whether the console's own panel is on, which has a backlight.
@@ -1208,6 +1289,7 @@ impl Expect<'_> {
             "nothing-selected" => self.selection.0 == 0,
             "selection-fits" => self.selection.1,
             "no-games" => self.games == 0,
+            "orphan-saves" => self.orphans > 0,
             "request-pending" => self.pending,
             "sleep-available" => self.can_sleep,
             "backlight" => self.panel,
@@ -1232,8 +1314,7 @@ impl Expect<'_> {
             "toggled-on" => self.toggled,
             // The shell has no toggle of a radio.
             "switch-blocked" => false,
-            // Settings shows no section without one.
-            "section-has-focusable-row" => true,
+            "section-has-focusable-row" => self.enterable,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
         })
     }
@@ -1324,6 +1405,15 @@ impl Expect<'_> {
                 return self.with(stack, Entered::Return);
             }
             _ => {}
+        }
+        if let Some(nodes) = target.strip_prefix("pop-to:") {
+            while stack
+                .last()
+                .is_some_and(|top| nodes.split('|').all(|node| node != top.node))
+            {
+                stack.pop();
+            }
+            return self.with(stack, Entered::Return);
         }
         if edge.clears_stack {
             clear(&mut stack);
@@ -1713,6 +1803,8 @@ struct World {
     copying: Option<DriveId>,
     /// Whether the walk presses ≡.
     options: bool,
+    /// The saves whose game is not on the console.
+    orphans: usize,
     /// What the shell asked of logind last, until it answers.
     request: Option<PowerRequest>,
     /// Whether the shell let the system go on while a game ran that it had
@@ -1999,6 +2091,7 @@ impl State {
             home,
             screen,
             settings_screen,
+            storage,
             import,
             // They tell when the idle timers fire, not where anything leads: a
             // state is walked on with the first values that reach it.
@@ -2039,8 +2132,10 @@ impl State {
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
         // The order of the games' last plays, not their times.
-        let mut played: Vec<_> = (0..library.len())
-            .filter_map(|index| Some((library.play(index).last_played?, index)))
+        let mut played: Vec<_> = library
+            .rows()
+            .iter()
+            .filter_map(|&index| Some((library.play(index).last_played?, index)))
             .collect();
         played.sort_unstable();
         for (_, index) in played {
@@ -2072,9 +2167,17 @@ impl State {
         // multiply the states, and lead nowhere else.
         let settings_focus = self.shell.settings_open().then(|| {
             let row = self.shell.settings_row();
-            (settings_screen.section(), settings_screen.place(), row)
+            let place = settings_screen.place();
+            (
+                settings_screen.section(),
+                place,
+                row,
+                self.shell.storage_focus(),
+            )
         });
         settings_focus.hash(&mut hasher);
+        library.rows().hash(&mut hasher);
+        storage.saves_size().hash(&mut hasher);
         (foreground, recovering, recovered, awaited).hash(&mut hasher);
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
@@ -2110,6 +2213,13 @@ impl State {
         let import = self.shell.import();
         let game = match self.shell.options() {
             Some(options) => Some(options.game),
+            None if self.shell.settings_open() => match self.shell.settings_screen().place() {
+                Place::Page(Page::Games) => self
+                    .shell
+                    .storage_focus()
+                    .and_then(|focus| self.shell.stored_games().get(focus).copied()),
+                _ => None,
+            },
             None => self.shell.focused_game(),
         };
         Expect {
@@ -2125,6 +2235,8 @@ impl State {
                 .as_ref()
                 .is_some_and(|unit| unit.closing() && Some(unit.game) == game),
             games: self.shell.library.len(),
+            orphans: self.world.orphans,
+            enterable: self.shell.settings_row().is_some(),
             external: self.world.external == Some(true),
             panel: self.world.panel,
             can_sleep: self.world.can_sleep,
@@ -2167,7 +2279,8 @@ impl State {
     }
 
     /// Hands `input` to the shell; the compositor reports at once the
-    /// foreground and the displays the shell asks for.
+    /// foreground and the displays the shell asks for, and what it deletes
+    /// from the storage is gone at once.
     fn handle(&mut self, input: Input) {
         if let Input::Display(DisplayEvent::Configured { configuration, .. }) = &input {
             self.world.panel = configuration.enabled.contains(&PANEL.id);
@@ -2176,6 +2289,24 @@ impl State {
         self.world.apply(&effects);
         if effects.contains(&Effect::StartImport) {
             self.world.copying = self.shell.import().copying().map(Copying::drive);
+        }
+        for effect in &effects {
+            match effect {
+                Effect::RemoveGame { game } => {
+                    self.handle(Input::Storage(storage::Report::GameRemoved {
+                        game: *game,
+                        removed: true,
+                    }));
+                }
+                Effect::DeleteSave(save) => {
+                    self.world.orphans -= 1;
+                    self.handle(Input::Storage(storage::Report::SaveDeleted {
+                        save: *save,
+                        deleted: true,
+                    }));
+                }
+                _ => {}
+            }
         }
         if effects.contains(&Effect::StopImport) {
             self.copy_ends(ImportEnd::Interrupted(Interruption::Stopped));
@@ -2673,6 +2804,10 @@ fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidG
     let needed: u64 = games.map(Candidate::size).sum();
     let free = Report::FreeSpace(STORAGE_RESERVE + needed - 1);
     shell.handle(0, Input::Import(free));
+    let saves = [orphan(100)?, orphan(101)?];
+    let orphans = saves.len();
+    let measured = storage::Report::Measured(measures(saves.into()));
+    shell.handle(0, Input::Storage(measured));
     let home = State {
         stack: vec![Entry::new(&graph.root)],
         shell,
@@ -2685,6 +2820,7 @@ fn walk(graph: &Graph, plan: &Plan, found: &Arc<Found>) -> Result<Walk, InvalidG
             system_row: plan.system_row,
             drives: plan.drives.then(Vec::new),
             options: plan.options,
+            orphans,
             ..World::default()
         },
         home_pending: false,
@@ -2830,6 +2966,12 @@ fn step(
                 drives.find(|drive| drive.id == read)?.scanned
             })
             .map(|scanned| Happening::Event(scanned.event()))
+            // The page of a list that empties closes at once.
+            .or(match before.node {
+                REMOVE_GAME if next.shell.stored_games().is_empty() => Some(OPENER_GONE),
+                DELETE_SAVE if next.shell.orphan_saves().is_empty() => Some(OPENER_GONE),
+                _ => None,
+            })
             .into_iter()
             .collect()
     };

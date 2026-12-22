@@ -24,7 +24,7 @@ use cxx_qt_lib::{
 use hearth_games::{
     ButtonLayout, ButtonMarks, Picture, Position, SaveError, SeenButtons, Surround, SystemId,
 };
-use hearth_library::{Candidate, Game, NotImported, Play, Reason};
+use hearth_library::{Candidate, Game, NotImported, Play, ProfileName, Reason, Save};
 use tracing::{debug, error, info};
 
 use crate::about::About;
@@ -39,10 +39,12 @@ use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Copying, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, GameButtons, GameOption, HomeView, Identity, ImportStep,
-    Input, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome,
-    Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell, Subject, SystemButton,
+    DisplayEvent, DisplayName, Effect, Fullness, GameButtons, GameOption, HomeView, Identity,
+    ImportStep, InUse, Input, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice,
+    NoticeKind, Outcome, Page, Place, PowerRequest, SaveId, Screen, Section, SettingsRow, Shell,
+    Subject, SystemButton,
 };
+use crate::storage;
 use crate::supervisor::Command;
 
 pub use crate::bridge::controller::ShellController;
@@ -59,6 +61,7 @@ pub struct Services {
     pub volume: VolumeSender,
     pub brightness: Sender<BrightnessCommand>,
     pub importer: Sender<importer::Command>,
+    pub storage: Sender<storage::Command>,
 }
 
 pub struct ShellControllerRust {
@@ -112,18 +115,30 @@ impl ShellController {
     /// Feeds one input, at `now_ms`, to the state machine, publishes what
     /// changed and runs the effects in order.
     pub fn handle(mut self: Pin<&mut Self>, now_ms: u64, input: Input) {
-        // Qt's views must know of a new row before and after it comes.
-        let new_row = match &input {
-            Input::Import(Report::Imported(game)) => self.shell.library().row_to_add(game),
-            _ => None,
+        // Qt's views must know of a row that comes or goes before and after
+        // it does.
+        let library = self.shell.library();
+        let (new_row, gone_row) = match &input {
+            Input::Import(Report::Imported(game)) => (library.row_to_add(game), None),
+            Input::Storage(storage::Report::GameRemoved {
+                game,
+                removed: true,
+            }) => (None, library.row(*game)),
+            _ => (None, None),
         };
+        let list = ffi::QModelIndex::default();
         if let Some(row) = new_row.map(index) {
-            let list = ffi::QModelIndex::default();
             self.as_mut().begin_insert_rows(&list, row, row);
+        }
+        if let Some(row) = gone_row.map(index) {
+            self.as_mut().begin_remove_rows(&list, row, row);
         }
         let effects = self.as_mut().rust_mut().shell.handle(now_ms, input);
         if new_row.is_some() {
             self.as_mut().end_insert_rows();
+        }
+        if gone_row.is_some() {
+            self.as_mut().end_remove_rows();
         }
         let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
@@ -153,7 +168,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 56] = [
+        let changes: [(bool, Notify); 57] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -301,6 +316,7 @@ impl ShellController {
                 Self::settings_open_changed,
             ),
             (before.import != after.import, Self::import_changed),
+            (before.storage != after.storage, Self::storage_changed),
             (
                 before.settings_place != after.settings_place,
                 Self::settings_place_changed,
@@ -429,6 +445,19 @@ impl ShellController {
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
             }
+            Effect::MeasureStorage => return self.ask_storage(storage::Command::Measure),
+            Effect::RemoveGame { game } => {
+                match self.shell.library().get(game) {
+                    Some(title) => {
+                        self.ask_storage(storage::Command::RemoveGame { game, id: title.id });
+                    }
+                    None => error!(game, "no such title to remove"),
+                }
+                return;
+            }
+            Effect::DeleteSave(save) => {
+                return self.ask_storage(storage::Command::DeleteSave(save));
+            }
             Effect::MapMenu => return self.menu_requested(true),
             Effect::UnmapMenu => return self.menu_requested(false),
             Effect::MapNotices => return self.notices_requested(true),
@@ -451,6 +480,12 @@ impl ShellController {
     fn ask_importer(&self, command: importer::Command) {
         if self.services.importer.try_send(command).is_err() {
             error!("nothing reads the USB drives any more");
+        }
+    }
+
+    fn ask_storage(&self, command: storage::Command) {
+        if self.services.storage.try_send(command).is_err() {
+            error!(?command, "nothing manages the storage any more");
         }
     }
 
@@ -509,6 +544,10 @@ impl ShellController {
 
     pub(crate) fn title_cover(&self, game: i32) -> QUrl {
         self.title(game).map(cover_url).unwrap_or_default()
+    }
+
+    pub(crate) fn title_bytes(&self, game: i32) -> f64 {
+        self.title(game).map_or(0.0, |title| bytes(title.size))
     }
 
     fn title(&self, game: i32) -> Option<&Game> {
@@ -1045,6 +1084,108 @@ impl ShellController {
         QString::from(extensions.join(", ").as_str())
     }
 
+    pub(crate) fn storage_measured(&self) -> bool {
+        self.view.storage.measured
+    }
+
+    pub(crate) fn storage_games(&self) -> QList<i32> {
+        self.view.storage.games.iter().copied().collect()
+    }
+
+    pub(crate) fn storage_games_bytes(&self) -> f64 {
+        self.view.storage.games_bytes
+    }
+
+    pub(crate) fn storage_game_in_use(&self) -> i32 {
+        self.view.storage.game_in_use
+    }
+
+    pub(crate) fn storage_game_closing(&self) -> bool {
+        self.view.storage.game_closing
+    }
+
+    pub(crate) fn storage_saves_bytes(&self) -> f64 {
+        self.view.storage.saves_bytes
+    }
+
+    pub(crate) fn storage_orphans(&self) -> i32 {
+        index(self.view.storage.orphans.len())
+    }
+
+    pub(crate) fn storage_orphans_bytes(&self) -> f64 {
+        self.view
+            .storage
+            .orphans
+            .iter()
+            .map(|save| save.bytes)
+            .sum()
+    }
+
+    pub(crate) fn storage_other_bytes(&self) -> f64 {
+        self.view.storage.other_bytes
+    }
+
+    pub(crate) fn storage_free_bytes(&self) -> f64 {
+        self.view.storage.free_bytes
+    }
+
+    pub(crate) fn storage_total_bytes(&self) -> f64 {
+        self.view.storage.total_bytes
+    }
+
+    pub(crate) fn storage_fullness(&self) -> ffi::StorageFullness {
+        self.view.storage.fullness
+    }
+
+    pub(crate) fn storage_focus(&self) -> i32 {
+        self.view.storage.focus
+    }
+
+    pub(crate) fn dialog_save_title(&self) -> QString {
+        QString::from(self.view.storage.dialog_save.title.as_str())
+    }
+
+    pub(crate) fn dialog_save_hue(&self) -> i32 {
+        self.view.storage.dialog_save.hue
+    }
+
+    pub(crate) fn dialog_save_owner(&self) -> QString {
+        self.view.storage.dialog_save.owner_name()
+    }
+
+    pub(crate) fn dialog_save_owner_number(&self) -> i32 {
+        self.view.storage.dialog_save.owner_number()
+    }
+
+    fn orphan(&self, save: i32) -> Option<&SaveView> {
+        let orphans = &self.view.storage.orphans;
+        orphans.get(usize::try_from(save).ok()?)
+    }
+
+    pub(crate) fn orphan_title(&self, save: i32) -> QString {
+        self.orphan(save)
+            .map(|save| QString::from(save.title.as_str()))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn orphan_hue(&self, save: i32) -> i32 {
+        self.orphan(save).map_or(0, |save| save.hue)
+    }
+
+    pub(crate) fn orphan_owner(&self, save: i32) -> QString {
+        self.orphan(save)
+            .map(SaveView::owner_name)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn orphan_owner_number(&self, save: i32) -> i32 {
+        self.orphan(save).map_or(0, SaveView::owner_number)
+    }
+
+    pub(crate) fn orphan_bytes(&self, save: i32) -> f64 {
+        self.orphan(save).map_or(0.0, |save| save.bytes)
+    }
+
     pub(crate) fn settings_place(&self) -> ffi::SettingsPlace {
         self.view.settings_place
     }
@@ -1206,6 +1347,7 @@ struct View {
     system_focus: ffi::SystemButton,
     settings_open: bool,
     import: ImportView,
+    storage: StorageView,
     settings_place: ffi::SettingsPlace,
     settings_section: ffi::SettingsSection,
     settings_rows: Vec<ffi::SettingsRow>,
@@ -1335,6 +1477,103 @@ impl TitleView {
     }
 }
 
+/// The Storage section of Settings and its pages.
+#[derive(Clone, PartialEq)]
+struct StorageView {
+    /// Whether the sizes below but those of games are known.
+    measured: bool,
+    /// The games, in the order of their page.
+    games: Vec<i32>,
+    games_bytes: f64,
+    /// The game that cannot be removed for now, and whether it is closing.
+    game_in_use: i32,
+    game_closing: bool,
+    saves_bytes: f64,
+    /// The saves whose game is not on the console.
+    orphans: Vec<SaveView>,
+    other_bytes: f64,
+    free_bytes: f64,
+    total_bytes: f64,
+    fullness: ffi::StorageFullness,
+    /// The focused row of the page shown.
+    focus: i32,
+    /// The save that the dialog asks about.
+    dialog_save: SaveView,
+}
+
+/// A save in a list or a dialog.
+#[derive(Clone, Default, PartialEq)]
+struct SaveView {
+    /// Of its game; empty when unknown.
+    title: String,
+    /// The key colour of its game.
+    hue: i32,
+    /// The name of its profile, on a console with several.
+    owner: Option<ProfileName>,
+    bytes: f64,
+}
+
+impl SaveView {
+    /// The name its player chose; empty without one.
+    fn owner_name(&self) -> QString {
+        match &self.owner {
+            Some(ProfileName::Chosen(name)) => QString::from(name.as_str()),
+            Some(ProfileName::Default(_)) | None => QString::default(),
+        }
+    }
+
+    /// The number of a player who chose no name; 0 for no such player.
+    fn owner_number(&self) -> i32 {
+        match self.owner {
+            Some(ProfileName::Default(number)) => i32::try_from(number).unwrap_or(i32::MAX),
+            Some(ProfileName::Chosen(_)) | None => 0,
+        }
+    }
+}
+
+impl StorageView {
+    fn of(shell: &Shell, dialog: Option<Dialog>) -> Self {
+        let storage = shell.storage();
+        let measures = storage.measures();
+        let games = shell.stored_games();
+        let sizes = games.iter().filter_map(|&game| shell.library().get(game));
+        let in_use = shell.game_in_use();
+        let orphans = shell.orphan_saves();
+        let save = |save: &Save| SaveView {
+            title: save.title.clone().unwrap_or_default(),
+            hue: i32::from(key_hue(&save.game)),
+            owner: storage.owner(&SaveId::from(save)).cloned(),
+            bytes: bytes(save.size),
+        };
+        let dialog_save = match dialog.map(|dialog| dialog.confirm) {
+            Some(Confirm::DeleteSave(asked)) => orphans
+                .iter()
+                .find(|&&orphan| SaveId::from(orphan) == asked)
+                .map(|&orphan| save(orphan)),
+            _ => None,
+        };
+        Self {
+            measured: measures.is_some(),
+            games_bytes: bytes(sizes.map(|game| game.size).sum()),
+            games: games.into_iter().map(index).collect(),
+            game_in_use: optional_index(in_use.map(|(game, _)| game)),
+            game_closing: in_use.is_some_and(|(_, state)| state == InUse::Closing),
+            saves_bytes: bytes(storage.saves_size().unwrap_or_default()),
+            orphans: orphans.iter().map(|&orphan| save(orphan)).collect(),
+            other_bytes: measures.map_or(0.0, |measures| bytes(measures.other)),
+            free_bytes: measures.map_or(0.0, |measures| bytes(measures.space.free)),
+            total_bytes: measures.map_or(0.0, |measures| bytes(measures.space.total)),
+            fullness: match storage.fullness() {
+                Fullness::Roomy => ffi::StorageFullness::StorageRoomy,
+                Fullness::AlmostFull => ffi::StorageFullness::StorageAlmostFull,
+                Fullness::Full => ffi::StorageFullness::StorageOutOfRoom,
+            },
+            focus: optional_index(shell.storage_focus()),
+            dialog_save: dialog_save.unwrap_or_default(),
+        }
+    }
+}
+
 /// A notice as the view shows it; `subject` identifies it.
 #[derive(Clone, PartialEq)]
 struct NoticeView {
@@ -1351,6 +1590,7 @@ impl NoticeView {
     fn of(notice: &Notice, library: &Library) -> Self {
         let name = match (&notice.kind, notice.subject) {
             (NoticeKind::NowShowing(DisplayName::Display(name)), _) => name.clone(),
+            (NoticeKind::DeleteSaveFailed(title), _) => title.clone().unwrap_or_default(),
             (_, Subject::Game(game)) => library
                 .get(game)
                 .map(|game| game.title.clone())
@@ -1378,8 +1618,9 @@ impl NoticeView {
                 Subject::Console => -1,
                 Subject::Displays => -2,
                 Subject::Import => -3,
+                Subject::Storage => -4,
                 Subject::Drive(DriveId(drive)) => {
-                    i32::try_from(drive).map_or(i32::MIN, |drive| -3 - drive)
+                    i32::try_from(drive).map_or(i32::MIN, |drive| -4 - drive)
                 }
             },
             name,
@@ -1393,19 +1634,21 @@ impl View {
     fn of(shell: &Shell) -> Self {
         let screen = *shell.screen();
         let (home_dialog, menu_dialog) = match screen {
-            Screen::Home { dialog, .. } | Screen::Import { dialog } => (dialog, None),
+            Screen::Home { dialog, .. }
+            | Screen::Settings { dialog }
+            | Screen::Import { dialog } => (dialog, None),
             Screen::HomeMenu {
-                over: MenuOver::Home { dialog: under, .. } | MenuOver::Import { dialog: under },
+                over:
+                    MenuOver::Home { dialog: under, .. }
+                    | MenuOver::Settings { dialog: under }
+                    | MenuOver::Import { dialog: under },
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over: MenuOver::Game | MenuOver::Settings | MenuOver::Launching { .. },
+                over: MenuOver::Game | MenuOver::Launching { .. },
                 dialog,
             } => (None, dialog),
-            Screen::Settings
-            | Screen::Launching { .. }
-            | Screen::Playing
-            | Screen::ShuttingDown => (None, None),
+            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => (None, None),
         };
         let home = shell.home();
         let recent = shell.recent();
@@ -1420,7 +1663,7 @@ impl View {
         Self {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
-                Screen::Settings => ffi::Screen::SettingsScreen,
+                Screen::Settings { .. } => ffi::Screen::SettingsScreen,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
                 Screen::Launching { .. } => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
@@ -1451,8 +1694,8 @@ impl View {
             menu_dialog: dialog_kind(menu_dialog),
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
-                Some(Confirm::Switch { to }) => index(to),
-                None | Some(Confirm::Close | Confirm::StopImport) => -1,
+                Some(Confirm::Switch { to: game } | Confirm::RemoveGame(game)) => index(game),
+                None | Some(Confirm::Close | Confirm::StopImport | Confirm::DeleteSave(_)) => -1,
             },
             options_open: options.is_some(),
             details_open: options.is_some_and(|options| options.details),
@@ -1500,6 +1743,7 @@ impl View {
             system_focus: system_button(home.system_focus),
             settings_open: shell.settings_open(),
             import: ImportView::of(shell),
+            storage: StorageView::of(shell, home_dialog),
             settings_place: settings_place(settings.place()),
             settings_section: settings_section(settings.section()),
             settings_focus: optional_index(
@@ -1522,13 +1766,19 @@ impl View {
         }
     }
 
-    /// This view as it follows `before`: what a menu, an options panel or the
-    /// Import screen that closes shows stands until the next one opens, since
-    /// it is still fading out.
+    /// This view as it follows `before`: what a menu, an options panel, the
+    /// Import screen or a dialog that closes shows stands until the next one
+    /// opens, since it is still fading out.
     fn after(mut self, before: &Self) -> Self {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
+        }
+        if self.home_dialog == ffi::Dialog::NoDialog {
+            self.dialog_target = before.dialog_target;
+            self.storage
+                .dialog_save
+                .clone_from(&before.storage.dialog_save);
         }
         if !self.import.open {
             self.import = ImportView {
@@ -1585,6 +1835,8 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
+        Some(Confirm::RemoveGame(_)) => ffi::Dialog::RemoveGameDialog,
+        Some(Confirm::DeleteSave(_)) => ffi::Dialog::DeleteSaveDialog,
     }
 }
 
@@ -1665,6 +1917,8 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
         Place::Page(Page::About) => ffi::SettingsPlace::AtAbout,
+        Place::Page(Page::Games) => ffi::SettingsPlace::AtGames,
+        Place::Page(Page::OrphanSaves) => ffi::SettingsPlace::AtOrphanSaves,
     }
 }
 
@@ -1672,6 +1926,7 @@ fn settings_section(section: Section) -> ffi::SettingsSection {
     match section {
         Section::Display => ffi::SettingsSection::DisplaySection,
         Section::Controllers => ffi::SettingsSection::ControllersSection,
+        Section::Storage => ffi::SettingsSection::StorageSection,
         Section::System => ffi::SettingsSection::SystemSection,
     }
 }
@@ -1687,6 +1942,11 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
+        SettingsRow::Games => ffi::SettingsRow::GamesRow,
+        SettingsRow::Saves => ffi::SettingsRow::SavesRow,
+        SettingsRow::OrphanSaves => ffi::SettingsRow::OrphanSavesRow,
+        SettingsRow::OtherData => ffi::SettingsRow::OtherDataRow,
+        SettingsRow::FreeSpace => ffi::SettingsRow::FreeSpaceRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
     }
@@ -1809,6 +2069,10 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
         NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
+        NoticeKind::CloseFirst => ffi::NoticeKind::CloseFirst,
+        NoticeKind::StillClosing => ffi::NoticeKind::StillClosing,
+        NoticeKind::RemoveFailed => ffi::NoticeKind::RemoveFailed,
+        NoticeKind::DeleteSaveFailed(_) => ffi::NoticeKind::DeleteSaveFailed,
     }
 }
 
@@ -1880,6 +2144,8 @@ mod tests {
     use crate::library::tests::{game, library};
     use crate::settings::{Settings, UiScale};
     use crate::state::Action;
+    use crate::storage;
+    use crate::storage::tests::{measures, orphan};
 
     const UNIT: &str = "hearth-game-1.service";
 
@@ -1941,6 +2207,43 @@ mod tests {
         shell.handle(0, Input::Import(Report::Imported(game(12)?)));
         let after = View::of(&shell);
         assert_eq!((after.library_games, after.library_tile), (13, true));
+        Ok(())
+    }
+
+    #[test]
+    fn the_view_follows_the_storage() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(3)?, Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Right);
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Down);
+        let before = View::of(&shell);
+        assert!(before.settings_section == ffi::SettingsSection::StorageSection);
+        assert!(!before.storage.measured);
+        assert_eq!(before.storage.games, [0, 1, 2]);
+
+        let mut saves = vec![orphan(7)?, orphan(8)?];
+        saves[1].title = None;
+        let mut measures = measures(saves);
+        measures.space.free = 1;
+        shell.handle(0, Input::Storage(storage::Report::Measured(measures)));
+        press(&mut shell, Action::Right);
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Accept);
+        let asked = View::of(&shell);
+        assert!(asked.settings_place == ffi::SettingsPlace::AtOrphanSaves);
+        assert!(asked.home_dialog == ffi::Dialog::DeleteSaveDialog);
+        assert!(asked.storage.fullness == ffi::StorageFullness::StorageOutOfRoom);
+        assert_eq!(asked.storage.focus, 1);
+        assert_eq!(asked.storage.saves_bytes, 2000.0);
+        let titles = asked.storage.orphans.iter().map(|save| save.title.as_str());
+        assert_eq!(titles.collect::<Vec<_>>(), ["0007", ""]);
+        assert_eq!(asked.storage.dialog_save.title, "");
+        assert_eq!(asked.storage.dialog_save.bytes, 1000.0);
         Ok(())
     }
 

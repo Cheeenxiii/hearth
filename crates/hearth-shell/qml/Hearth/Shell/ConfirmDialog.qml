@@ -32,47 +32,16 @@ DialogTemplate {
         ];
     }
 
-    Row {
+    DialogGame {
         width: parent.width
-        spacing: root.metrics.space4
-
-        GameTile {
-            width: root.metrics.dialogArt
-            height: root.metrics.dialogArt
-            radius: root.metrics.radiusMedium
-            metrics: root.metrics
-            name: root.gameName
-            hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-            cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
-            showsTitle: false
-        }
-
-        Column {
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - root.metrics.dialogArt - parent.spacing
-
-            UiText {
-                width: parent.width
-                metrics: root.metrics
-                textStyle: UiText.Title
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                //: %1 is the title of the open game.
-                text: qsTr("Close %1?").arg(root.gameName)
-            }
-
-            UiText {
-                width: parent.width
-                visible: root.kind === Shell.SwitchDialog
-                metrics: root.metrics
-                textStyle: UiText.Label
-                color: Tokens.textSecondary
-                elide: Text.ElideRight
-                //: Why the open game must close: %1 is the title of the other game.
-                text: root.shell.dialogTarget >= 0 ? qsTr("To play %1").arg(root.shell.titleName(root.shell.dialogTarget)) : ""
-            }
-        }
+        metrics: root.metrics
+        name: root.gameName
+        hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
+        cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
+        //: %1 is the title of the open game.
+        question: qsTr("Close %1?").arg(root.gameName)
+        //: Why the open game must close: %1 is the title of the other game.
+        detail: root.kind === Shell.SwitchDialog && root.shell.dialogTarget >= 0 ? qsTr("To play %1").arg(root.shell.titleName(root.shell.dialogTarget)) : ""
     }
 
     UiText {
@@ -84,28 +53,10 @@ DialogTemplate {
         text: Strings.lostByClosing(root.shell.saveError, root.gameName)
     }
 
-    // From the body's x across the content width, shared by the two buttons
-    // (templates.md, T6).
-    Row {
-        id: buttons
-
-        readonly property real buttonWidth: (width - spacing) / 2
-
+    DialogButtons {
         width: parent.width
-        spacing: root.metrics.space3
-
-        PillButton {
-            width: buttons.buttonWidth
-            metrics: root.metrics
-            focused: root.focusIndex === 0
-            text: qsTr("Cancel")
-        }
-
-        PillButton {
-            width: buttons.buttonWidth
-            metrics: root.metrics
-            focused: root.focusIndex === 1
-            text: root.confirmation
-        }
+        metrics: root.metrics
+        labels: [qsTr("Cancel"), root.confirmation]
+        focusIndex: root.focusIndex
     }
 }

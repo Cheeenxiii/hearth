@@ -85,6 +85,14 @@ pub enum NoticeKind {
     NothingSelected,
     /// The console cannot sleep or power off while an import copies.
     WaitForImport,
+    /// The game cannot be removed while it is open.
+    CloseFirst,
+    /// Nor while it is closing.
+    StillClosing,
+    /// The game could not be removed from the console.
+    RemoveFailed,
+    /// A save could not be deleted; the title of its game, if known.
+    DeleteSaveFailed(Option<String>),
 }
 
 impl NoticeKind {
@@ -98,7 +106,9 @@ impl NoticeKind {
             | Self::ImportFinished { .. }
             | Self::NotEnoughSpace
             | Self::NothingSelected
-            | Self::WaitForImport => Class::Info,
+            | Self::WaitForImport
+            | Self::CloseFirst
+            | Self::StillClosing => Class::Info,
             Self::DriveUnreadable => Class::Warning,
             Self::Crashed
             | Self::DisplayLost
@@ -115,7 +125,9 @@ impl NoticeKind {
             | Self::SleepFailed
             | Self::RestartFailed
             | Self::PowerOffFailed
-            | Self::SwitchFailed => Class::Failure,
+            | Self::SwitchFailed
+            | Self::RemoveFailed
+            | Self::DeleteSaveFailed(_) => Class::Failure,
         }
     }
 
@@ -127,7 +139,9 @@ impl NoticeKind {
             | Self::DriveRemoved
             | Self::NotEnoughSpace
             | Self::NothingSelected
-            | Self::WaitForImport => INFO_MS,
+            | Self::WaitForImport
+            | Self::CloseFirst
+            | Self::StillClosing => INFO_MS,
             _ => FAILURE_MS,
         }
     }
@@ -164,6 +178,8 @@ pub enum Subject {
     Displays,
     /// The import of games.
     Import,
+    /// The console's storage.
+    Storage,
     /// A USB drive.
     Drive(DriveId),
 }

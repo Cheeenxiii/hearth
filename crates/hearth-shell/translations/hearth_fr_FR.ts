@@ -82,6 +82,35 @@
     </message>
 </context>
 <context>
+    <name>DeleteSaveDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Delete the save of %1?</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Supprimer la sauvegarde de %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Saved by %1</source>
+        <extracomment>%1 is the name of a player.</extracomment>
+        <translation>Sauvegarde de %1</translation>
+    </message>
+    <message>
+        <source>It can&apos;t be recovered.</source>
+        <translation>Elle ne pourra pas être récupérée.</translation>
+    </message>
+    <message>
+        <source>Delete the save of an unknown game?</source>
+        <translation>Supprimer la sauvegarde d’un jeu inconnu&#xa0;?</translation>
+    </message>
+</context>
+<context>
     <name>GameDetails</name>
     <message>
         <source>Original platform</source>
@@ -569,6 +598,26 @@
     </message>
 </context>
 <context>
+    <name>RemoveGameDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Remove %1?</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Supprimer %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>The game will be deleted from the console. Its save is kept and comes back if you import the game again.</source>
+        <translation>Le jeu sera supprimé de la console. Sa sauvegarde est conservée et revient si vous importez à nouveau le jeu.</translation>
+    </message>
+</context>
+<context>
     <name>SettingsView</name>
     <message>
         <source>Back</source>
@@ -711,6 +760,53 @@
         <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
         <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
     </message>
+    <message>
+        <source>Storage</source>
+        <translation>Stockage</translation>
+    </message>
+    <message>
+        <source>Games on the console</source>
+        <translation>Jeux sur la console</translation>
+    </message>
+    <message>
+        <source>Saves</source>
+        <translation>Sauvegardes</translation>
+    </message>
+    <message>
+        <source>Saves without a game</source>
+        <translation>Sauvegardes sans jeu</translation>
+    </message>
+    <message>
+        <source>System and other data</source>
+        <translation>Système et autres données</translation>
+    </message>
+    <message>
+        <source>Free space</source>
+        <translation>Espace libre</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <extracomment>%1 is a size, %2 how many games or saves take it.</extracomment>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>Calcul en cours…</translation>
+    </message>
+    <message>
+        <source>Games, largest first. Choose one to remove it.</source>
+        <translation>Jeux, du plus gros au plus petit. Choisissez-en un pour le supprimer.</translation>
+    </message>
+    <message>
+        <source>Unknown game</source>
+        <translation>Jeu inconnu</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <comment>player and size</comment>
+        <extracomment>%1 is the name of a player, %2 the size of their save.</extracomment>
+        <translation>%1 · %2</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -730,6 +826,22 @@
     <message>
         <source>Games already copied stay on the console.</source>
         <translation>Les jeux déjà copiés restent sur la console.</translation>
+    </message>
+</context>
+<context>
+    <name>StorageUsage</name>
+    <message>
+        <source>%1 used of %2</source>
+        <extracomment>Both are sizes: what is used, and what the storage holds.</extracomment>
+        <translation>%1 utilisés sur %2</translation>
+    </message>
+    <message>
+        <source>Storage is full. Games can&apos;t save until you make room.</source>
+        <translation>Le stockage est plein. Les jeux ne peuvent plus sauvegarder tant que vous n’avez pas libéré de place.</translation>
+    </message>
+    <message>
+        <source>Storage is almost full. Remove games you no longer play.</source>
+        <translation>Le stockage est presque plein. Supprimez les jeux auxquels vous ne jouez plus.</translation>
     </message>
 </context>
 <context>
@@ -1082,6 +1194,42 @@
     <message>
         <source>Not enough space on the console</source>
         <translation>Pas assez d’espace sur la console</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln saves</source>
+        <translation>
+            <numerusform>%Ln&#xa0;sauvegarde</numerusform>
+            <numerusform>%Ln&#xa0;sauvegardes</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Player %1</source>
+        <extracomment>The name of a player who chose none; %1 is a number.</extracomment>
+        <translation>Joueur&#xa0;%1</translation>
+    </message>
+    <message>
+        <source>%1 is closing</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 est en cours de fermeture</translation>
+    </message>
+    <message>
+        <source>Close %1 first</source>
+        <extracomment>Before it can be removed: %1 is the title of a game.</extracomment>
+        <translation>Fermez d’abord %1</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t be removed</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 n’a pas pu être supprimé</translation>
+    </message>
+    <message>
+        <source>The save of %1 couldn&apos;t be deleted</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>La sauvegarde de %1 n’a pas pu être supprimée</translation>
+    </message>
+    <message>
+        <source>The save of an unknown game couldn&apos;t be deleted</source>
+        <translation>La sauvegarde d’un jeu inconnu n’a pas pu être supprimée</translation>
     </message>
 </context>
 <context>

@@ -28,6 +28,7 @@ use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
+use rustix::fs::statvfs;
 use sha1::{Digest, Sha1};
 use tracing::{info, warn};
 
@@ -78,6 +79,14 @@ pub struct Play {
     pub favourite: bool,
     pub play_time: Duration,
     pub last_played: Option<SystemTime>,
+}
+
+/// The space of the console's storage, in bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Space {
+    /// Left to the player's data, [`STORAGE_RESERVE`](crate::STORAGE_RESERVE) included.
+    pub free: u64,
+    pub total: u64,
 }
 
 /// What an import records for a game it moves into place.
@@ -267,7 +276,7 @@ impl Library {
         if !self.is_installed(id)? {
             return Ok(false);
         }
-        let removed = self.incoming_dir().join("removed");
+        let removed = self.incoming_dir().join(format!("removed-{id}"));
         if removed.exists() {
             fs::remove_dir_all(&removed)?;
         }
@@ -281,6 +290,11 @@ impl Library {
         }
         self.set_installed(id, false)?;
         Ok(true)
+    }
+
+    /// The space of the console's storage.
+    pub fn space(&self) -> Result<Space> {
+        Ok(space(&self.root)?)
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -622,6 +636,15 @@ fn empty_dir(dir: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The space of the file system holding `path`, as the session user may use it.
+pub(crate) fn space(path: &Path) -> io::Result<Space> {
+    let stats = statvfs(path)?;
+    Ok(Space {
+        free: stats.f_bavail.saturating_mul(stats.f_frsize),
+        total: stats.f_blocks.saturating_mul(stats.f_frsize),
+    })
 }
 
 /// Makes the entries of a directory durable.

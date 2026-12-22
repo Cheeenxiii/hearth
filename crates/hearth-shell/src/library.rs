@@ -3,8 +3,9 @@
 //! current profile has of them.
 //!
 //! The state refers to a game by its index, which never changes while the
-//! shell runs: an import adds games after the others. The library lists them
-//! in title order, by their row.
+//! shell runs: an import adds games after the others, and a game removed
+//! keeps its index, which a later import of it does not take back. The
+//! library lists the games on the console in title order, by their row.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -15,6 +16,7 @@ use hearth_library::{Game, Play};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Library {
     profile: ProfileId,
+    /// The games by their index, those removed included.
     games: Vec<Game>,
     /// The index of the game at each row.
     rows: Vec<usize>,
@@ -69,12 +71,13 @@ impl Library {
         self.profile
     }
 
+    /// How many games are on the console.
     pub fn len(&self) -> usize {
-        self.games.len()
+        self.rows.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.games.is_empty()
+        self.rows.is_empty()
     }
 
     pub fn get(&self, index: usize) -> Option<&Game> {
@@ -95,8 +98,12 @@ impl Library {
         self.buttons.get(&self.get(index)?.system)
     }
 
+    /// The index of a game on the console.
     pub fn position(&self, id: &GameId) -> Option<usize> {
-        self.games.iter().position(|game| &game.id == id)
+        self.rows
+            .iter()
+            .copied()
+            .find(|&index| &self.games[index].id == id)
     }
 
     /// The indexes of the games, in title order.
@@ -127,6 +134,14 @@ impl Library {
         let row = self.row_to_add(&game)?;
         self.rows.insert(row, self.games.len());
         self.games.push(game);
+        Some(row)
+    }
+
+    /// Unlists a game removed from the console; its row, returned, moves
+    /// those after it up.
+    pub fn remove(&mut self, index: usize) -> Option<usize> {
+        let row = self.row(index)?;
+        self.rows.remove(row);
         Some(row)
     }
 
@@ -328,6 +343,21 @@ pub(crate) mod tests {
         assert_eq!(library.add(new), None, "listed once");
         assert_eq!(library.len(), 3);
         assert_eq!(library.by_activity(), [0, 2, 1], "equal times: by title");
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_removed_keeps_its_index_and_returns_under_another() -> Result<(), InvalidGameId> {
+        let mut library = library(3)?;
+        assert_eq!(library.remove(1), Some(1));
+        assert_eq!(library.rows(), [0, 2]);
+        assert_eq!((library.len(), library.position(&game(1)?.id)), (2, None));
+        assert_eq!(library.get(1), Some(&game(1)?), "for what still names it");
+        assert_eq!(library.by_activity(), [0, 2]);
+        assert_eq!(library.remove(1), None);
+        assert_eq!(library.add(game(1)?), Some(1));
+        assert_eq!(library.rows(), [0, 3, 2]);
+        assert_eq!(library.position(&game(1)?.id), Some(3));
         Ok(())
     }
 

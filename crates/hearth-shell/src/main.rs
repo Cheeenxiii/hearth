@@ -26,7 +26,7 @@ use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, drives, logind};
+use hearth_shell::{audio, backlight, drives, logind, storage};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -99,6 +99,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (brightness, brightnesses) = async_channel::unbounded();
     let (power, power_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
+    let (storage_commands, storage_requests) = async_channel::unbounded();
     let systems: Vec<_> = SystemId::ALL
         .into_iter()
         .filter(|&system| engines.for_system(system).is_some())
@@ -107,6 +108,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (ready, opened) = mpsc::sync_channel(1);
     let supervised = settings.clone();
     let (imported_systems, importer_finds) = (systems.clone(), finds.clone());
+    let stored_systems = systems.clone();
     let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
     let supervisor = thread::Builder::new()
         .name("supervisor".into())
@@ -162,7 +164,16 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         backlight::serve(brightnesses, report.clone()),
                         language::watch(move |language| language_report(Input::Language(language))),
                     ),
-                    future::join(importer.serve(imports), drives::follow(report.clone())),
+                    future::join3(
+                        importer.serve(imports),
+                        drives::follow(report.clone()),
+                        storage::serve(
+                            Arc::clone(&store),
+                            stored_systems,
+                            storage_requests,
+                            report.clone(),
+                        ),
+                    ),
                 );
                 let mut supervisor =
                     Supervisor::new(games, store, engines, paths, supervised, report);
@@ -194,6 +205,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         volume,
         brightness,
         importer,
+        storage: storage_commands,
     };
     let controller = ShellController::create(shell, services, systems);
     let mut host = Host::bind(controller, finds)?;

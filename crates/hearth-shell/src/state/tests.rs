@@ -13,6 +13,8 @@ use crate::importer::{Found, Report};
 use crate::library::Library;
 use crate::library::tests::{PLAYER, added, game, library, library_with_buttons, played};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
+use crate::storage;
+use crate::storage::tests::{measures, orphan};
 
 const UNIT: &str = "hearth-game-1.service";
 const OTHER_UNIT: &str = "hearth-game-2.service";
@@ -151,7 +153,11 @@ impl Console {
             .iter()
             .filter_map(|notice| match notice.subject {
                 Subject::Game(game) => Some((notice.kind.clone(), game)),
-                Subject::Console | Subject::Displays | Subject::Import | Subject::Drive(_) => None,
+                Subject::Console
+                | Subject::Displays
+                | Subject::Import
+                | Subject::Storage
+                | Subject::Drive(_) => None,
             })
             .collect()
     }
@@ -3542,8 +3548,8 @@ impl Console {
         self.press(Action::Down);
         self.press(Action::Right);
         self.settle();
-        assert_eq!(self.press(Action::Accept), []);
-        assert_eq!(*self.screen(), Screen::Settings);
+        assert_eq!(self.press(Action::Accept), [Effect::MeasureStorage]);
+        assert_eq!(*self.screen(), Screen::SETTINGS);
         assert_eq!(self.place(), (Section::Display, Place::Sections));
     }
 
@@ -3574,8 +3580,7 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
     assert_eq!(console.shell.home().recent_focus, 1, "the row keeps it");
 
     console.open_settings();
-    console.press(Action::Down);
-    console.press(Action::Down);
+    console.presses(Action::Down, 3);
     console.press(Action::Right);
     assert_eq!(console.place(), (Section::System, Place::Rows));
     console.focus_setting(SettingsRow::About);
@@ -3639,7 +3644,7 @@ fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
     console.press(Action::Guide);
     assert!(console.shell.settings_open(), "they show under the menu");
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
-    assert_eq!(*console.screen(), Screen::Settings);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
     assert_eq!(console.place(), place);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::ScreenOff));
 
@@ -3662,7 +3667,7 @@ fn settings_stay_when_the_game_closes_over_them_and_through_sleep() -> TestResul
     assert_eq!(console.place(), (Section::Display, Place::Rows));
     console.input(Input::GoingToSleep);
     console.input(Input::Woke);
-    assert_eq!(*console.screen(), Screen::Settings);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
     assert_eq!(console.place(), (Section::Display, Place::Rows));
     Ok(())
 }
@@ -4500,5 +4505,281 @@ fn the_open_game_sees_the_buttons_of_the_chosen_layout() -> Result<(), Box<dyn s
         [unknown, playstation, nintendo],
         [in_place[0], in_place[2], in_place[3]]
     );
+    Ok(())
+}
+
+/// Games 0 to 3, all of 2000 bytes except the last one, larger.
+fn stored() -> Result<Console, InvalidGameId> {
+    let mut games = (0..4).map(game).collect::<Result<Vec<_>, _>>()?;
+    for (game, size) in games.iter_mut().zip([2000, 2000, 2000, 3000]) {
+        game.size = size;
+    }
+    let mut console = Console::new(0)?;
+    console.shell = Shell::new(Library::new(*PLAYER, games, HashMap::new()), attended());
+    console.input(Input::Foreground(None));
+    console.input(Input::Recovered(None));
+    Ok(console)
+}
+
+impl Console {
+    /// Opens the page of `row` from Settings, just opened.
+    fn open_stored(&mut self, row: SettingsRow) {
+        self.presses(Action::Down, 2);
+        self.press(Action::Right);
+        self.focus_setting(row);
+        assert_eq!(self.press(Action::Accept), []);
+    }
+
+    fn measured(&mut self, orphans: &[usize]) -> TestResult {
+        let saves = orphans.iter().map(|&index| orphan(index));
+        let measures = measures(saves.collect::<Result<_, _>>()?);
+        self.input(Input::Storage(storage::Report::Measured(measures)));
+        Ok(())
+    }
+
+    fn confirm(&self) -> Option<Confirm> {
+        match self.screen() {
+            Screen::Settings { dialog } => dialog.as_ref().map(|dialog| dialog.confirm),
+            _ => None,
+        }
+    }
+
+    /// The game focused on the Games page.
+    fn stored_game(&self) -> Option<usize> {
+        let focus = self.shell.storage_focus()?;
+        self.shell.stored_games().get(focus).copied()
+    }
+}
+
+#[test]
+fn a_game_is_removed_once_confirmed_and_the_next_one_takes_the_focus() -> TestResult {
+    let mut console = stored()?;
+    console.open_settings();
+    console.open_stored(SettingsRow::Games);
+    assert_eq!(console.shell.stored_games(), [3, 0, 1, 2], "largest first");
+    console.press(Action::Down);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.confirm(), Some(Confirm::RemoveGame(0)));
+    assert_eq!(console.press(Action::Accept), [], "Cancel has the focus");
+    assert_eq!(console.confirm(), None);
+    assert_eq!(console.shell.stored_games().len(), 4);
+
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    let removal = [Effect::RemoveGame { game: 0 }];
+    assert_eq!(console.press(Action::Accept), removal);
+    assert_eq!(console.shell.stored_games(), [3, 1, 2]);
+    assert_eq!(console.stored_game(), Some(1));
+    let removed = storage::Report::GameRemoved {
+        game: 0,
+        removed: true,
+    };
+    assert_eq!(
+        console.input(Input::Storage(removed)),
+        [Effect::MeasureStorage]
+    );
+    assert_eq!(console.shell.library().rows(), [1, 2, 3]);
+    assert_eq!(console.stored_game(), Some(1));
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_could_not_be_removed_is_listed_again() -> TestResult {
+    let mut console = stored()?;
+    console.open_settings();
+    console.open_stored(SettingsRow::Games);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert_eq!(console.stored_game(), Some(0));
+    let failed = storage::Report::GameRemoved {
+        game: 3,
+        removed: false,
+    };
+    assert_eq!(console.input(Input::Storage(failed)), [Effect::MapNotices]);
+    assert_eq!(console.shell.stored_games(), [3, 0, 1, 2]);
+    assert_eq!(
+        console.stored_game(),
+        Some(0),
+        "the focus stays on its game"
+    );
+    assert_eq!(console.kinds(), [NoticeKind::RemoveFailed]);
+    Ok(())
+}
+
+#[test]
+fn a_game_being_removed_does_not_start() -> TestResult {
+    let mut console = stored()?;
+    console.open_settings();
+    console.open_stored(SettingsRow::Games);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    console.presses(Action::Back, 3);
+    assert_eq!(*console.screen(), home());
+    console.press(Action::Back);
+    console.settle();
+    console.presses(Action::Right, 3);
+    assert_eq!(console.press(Action::Accept), []);
+    console.press(Action::Left);
+    let start = [Effect::StartGame { game: 2 }];
+    assert_eq!(console.press(Action::Accept), start);
+    Ok(())
+}
+
+/// Confirms the deletion of what is focused on a page of the storage.
+fn delete_focused(console: &mut Console) {
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Accept);
+}
+
+#[test]
+fn the_focus_leaves_the_storage_with_its_last_game() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.open_settings();
+    console.open_stored(SettingsRow::Games);
+    delete_focused(&mut console);
+    assert_eq!(console.place(), (Section::Storage, Place::Sections));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Boundary(None)],
+        "nothing in the section takes the focus"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_copied_again_right_after_its_removal_is_listed() -> ImportResult {
+    let mut console = Console::new(2)?;
+    console.open_settings();
+    console.open_stored(SettingsRow::Games);
+    delete_focused(&mut console);
+    console.import(Report::Imported(game(0)?));
+    let removed = storage::Report::GameRemoved {
+        game: 0,
+        removed: true,
+    };
+    console.input(Input::Storage(removed));
+    let listed = console.shell.library().position(&game(0)?.id);
+    assert!(listed.is_some_and(|index| console.shell.stored_games().contains(&index)));
+    assert_eq!(console.shell.stored_games().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn the_library_closes_once_the_recent_row_holds_every_game() -> TestResult {
+    let mut console = Console::new(13)?;
+    console.open_settings();
+    console.open_stored(SettingsRow::Games);
+    delete_focused(&mut console);
+    console.presses(Action::Back, 3);
+    console.press(Action::Back);
+    console.settle();
+    console.open_library();
+    let removed = storage::Report::GameRemoved {
+        game: 0,
+        removed: true,
+    };
+    console.input(Input::Storage(removed));
+    assert_eq!(console.shell.home().view, HomeView::Recent);
+    Ok(())
+}
+
+#[test]
+fn a_game_does_not_start_while_its_save_is_being_deleted() -> ImportResult {
+    let mut console = Console::new(1)?;
+    console.open_settings();
+    console.measured(&[1])?;
+    console.open_stored(SettingsRow::OrphanSaves);
+    delete_focused(&mut console);
+    console.import(Report::Imported(game(1)?));
+    console.presses(Action::Back, 2);
+    console.press(Action::Back);
+    console.settle();
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), []);
+    let save = SaveId::from(&orphan(1)?);
+    let deleted = storage::Report::SaveDeleted {
+        save,
+        deleted: true,
+    };
+    console.input(Input::Storage(deleted));
+    let start = [Effect::StartGame { game: 1 }];
+    assert_eq!(console.press(Action::Accept), start);
+    Ok(())
+}
+
+#[test]
+fn the_open_game_is_not_removed_until_it_ends() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(1, UNIT);
+    console.open_settings();
+    console.open_stored(SettingsRow::Games);
+    console.press(Action::Down);
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(console.confirm(), None);
+    assert_eq!(console.kinds(), [NoticeKind::CloseFirst]);
+    assert_eq!(console.shell.game_in_use(), Some((1, InUse::Open)));
+
+    console.exit(Exit::Normal, UNIT);
+    assert_eq!(console.shell.game_in_use(), None);
+    console.press(Action::Accept);
+    assert_eq!(console.confirm(), Some(Confirm::RemoveGame(1)));
+    Ok(())
+}
+
+#[test]
+fn the_page_closes_with_its_last_save() -> TestResult {
+    let mut console = stored()?;
+    console.open_settings();
+    console.measured(&[7])?;
+    console.open_stored(SettingsRow::OrphanSaves);
+    console.press(Action::Accept);
+    let save = SaveId::from(&orphan(7)?);
+    assert_eq!(console.confirm(), Some(Confirm::DeleteSave(save)));
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::DeleteSave(save)]);
+    assert_eq!(console.place(), (Section::Storage, Place::Rows));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::Games),
+        "the row of the saves goes with them"
+    );
+
+    let failed = storage::Report::SaveDeleted {
+        save,
+        deleted: false,
+    };
+    assert_eq!(console.input(Input::Storage(failed)), [Effect::MapNotices]);
+    let notice = NoticeKind::DeleteSaveFailed(Some("0007".into()));
+    assert_eq!(console.kinds(), [notice]);
+    assert_eq!(console.shell.orphan_saves().len(), 1);
+
+    let deleted = storage::Report::SaveDeleted {
+        save,
+        deleted: true,
+    };
+    assert_eq!(
+        console.input(Input::Storage(deleted)),
+        [Effect::MeasureStorage]
+    );
+    assert_eq!(console.shell.orphan_saves().len(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_save_whose_game_comes_back_leaves_the_page_and_its_dialog() -> ImportResult {
+    let mut console = stored()?;
+    console.open_settings();
+    console.measured(&[7, 8])?;
+    console.open_stored(SettingsRow::OrphanSaves);
+    console.press(Action::Accept);
+    assert!(console.confirm().is_some());
+    console.import(Report::Imported(game(7)?));
+    assert_eq!(console.confirm(), None);
+    assert_eq!(console.shell.storage_focus(), Some(0));
+    assert_eq!(console.shell.orphan_saves().len(), 1);
     Ok(())
 }

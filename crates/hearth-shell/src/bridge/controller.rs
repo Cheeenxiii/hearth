@@ -93,6 +93,8 @@ pub mod ffi {
         AtSections,
         AtRows,
         AtAbout,
+        AtGames,
+        AtOrphanSaves,
     }
 
     #[qenum]
@@ -100,7 +102,16 @@ pub mod ffi {
     enum SettingsSection {
         DisplaySection,
         ControllersSection,
+        StorageSection,
         SystemSection,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum StorageFullness {
+        StorageRoomy,
+        StorageAlmostFull,
+        StorageOutOfRoom,
     }
 
     #[qenum]
@@ -115,6 +126,11 @@ pub mod ffi {
         DisplayModeRow,
         ButtonsInGamesRow,
         VibrationRow,
+        GamesRow,
+        SavesRow,
+        OrphanSavesRow,
+        OtherDataRow,
+        FreeSpaceRow,
         ReducedMotionRow,
         AboutRow,
     }
@@ -225,6 +241,8 @@ pub mod ffi {
         SwitchDialog,
         CloseDialog,
         StopImportDialog,
+        RemoveGameDialog,
+        DeleteSaveDialog,
     }
 
     /// What the Import screen shows.
@@ -312,6 +330,10 @@ pub mod ffi {
         NotEnoughSpace,
         NothingSelected,
         WaitForImport,
+        CloseFirst,
+        StillClosing,
+        RemoveFailed,
+        DeleteSaveFailed,
     }
 
     /// `hearth_shell_v1.button_labels`: the labels printed on the face
@@ -388,6 +410,23 @@ pub mod ffi {
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
+        #[qproperty(bool, storage_measured, READ = storage_measured, NOTIFY = storage_changed)]
+        #[qproperty(QList_i32, storage_games, READ = storage_games, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_games_bytes, READ = storage_games_bytes, NOTIFY = storage_changed)]
+        #[qproperty(i32, storage_game_in_use, READ = storage_game_in_use, NOTIFY = storage_changed)]
+        #[qproperty(bool, storage_game_closing, READ = storage_game_closing, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_saves_bytes, READ = storage_saves_bytes, NOTIFY = storage_changed)]
+        #[qproperty(i32, storage_orphans, READ = storage_orphans, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_orphans_bytes, READ = storage_orphans_bytes, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_other_bytes, READ = storage_other_bytes, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_free_bytes, READ = storage_free_bytes, NOTIFY = storage_changed)]
+        #[qproperty(f64, storage_total_bytes, READ = storage_total_bytes, NOTIFY = storage_changed)]
+        #[qproperty(StorageFullness, storage_fullness, READ = storage_fullness, NOTIFY = storage_changed)]
+        #[qproperty(i32, storage_focus, READ = storage_focus, NOTIFY = storage_changed)]
+        #[qproperty(QString, dialog_save_title, READ = dialog_save_title, NOTIFY = storage_changed)]
+        #[qproperty(i32, dialog_save_hue, READ = dialog_save_hue, NOTIFY = storage_changed)]
+        #[qproperty(QString, dialog_save_owner, READ = dialog_save_owner, NOTIFY = storage_changed)]
+        #[qproperty(i32, dialog_save_owner_number, READ = dialog_save_owner_number, NOTIFY = storage_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
@@ -545,6 +584,32 @@ pub mod ffi {
         fn import_already(self: &ShellController) -> i32;
         fn import_failures(self: &ShellController) -> i32;
         fn import_first_line(self: &ShellController) -> i32;
+        fn storage_measured(self: &ShellController) -> bool;
+        /// The indexes of the games, largest first.
+        fn storage_games(self: &ShellController) -> QList_i32;
+        fn storage_games_bytes(self: &ShellController) -> f64;
+        /// The game that cannot be removed for now; -1 without one.
+        fn storage_game_in_use(self: &ShellController) -> i32;
+        fn storage_game_closing(self: &ShellController) -> bool;
+        fn storage_saves_bytes(self: &ShellController) -> f64;
+        /// How many saves belong to no game on the console.
+        fn storage_orphans(self: &ShellController) -> i32;
+        fn storage_orphans_bytes(self: &ShellController) -> f64;
+        fn storage_other_bytes(self: &ShellController) -> f64;
+        fn storage_free_bytes(self: &ShellController) -> f64;
+        fn storage_total_bytes(self: &ShellController) -> f64;
+        fn storage_fullness(self: &ShellController) -> StorageFullness;
+        /// The focused row of the page of games or of saves; -1 off them.
+        fn storage_focus(self: &ShellController) -> i32;
+        /// The title of the game of the save a dialog asks to delete; empty
+        /// when unknown.
+        fn dialog_save_title(self: &ShellController) -> QString;
+        fn dialog_save_hue(self: &ShellController) -> i32;
+        /// The name its player chose, on a console with several profiles;
+        /// empty without one.
+        fn dialog_save_owner(self: &ShellController) -> QString;
+        /// The number of its player, who chose no name; 0 otherwise.
+        fn dialog_save_owner_number(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
         /// The section whose rows show.
@@ -671,6 +736,8 @@ pub mod ffi {
         #[qsignal]
         fn import_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn storage_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn settings_place_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_section_changed(self: Pin<&mut ShellController>);
@@ -755,6 +822,25 @@ pub mod ffi {
         /// game without one.
         #[qinvokable]
         fn title_cover(self: &ShellController, game: i32) -> QUrl;
+        /// The bytes of the game of this index.
+        #[qinvokable]
+        fn title_bytes(self: &ShellController, game: i32) -> f64;
+        /// The title of the game of a save that belongs to none on the
+        /// console; empty when unknown.
+        #[qinvokable]
+        fn orphan_title(self: &ShellController, save: i32) -> QString;
+        /// The hue, in degrees, of the key colour of its game.
+        #[qinvokable]
+        fn orphan_hue(self: &ShellController, save: i32) -> i32;
+        /// The name its player chose, on a console with several profiles;
+        /// empty without one.
+        #[qinvokable]
+        fn orphan_owner(self: &ShellController, save: i32) -> QString;
+        /// The number of its player, who chose no name; 0 otherwise.
+        #[qinvokable]
+        fn orphan_owner_number(self: &ShellController, save: i32) -> i32;
+        #[qinvokable]
+        fn orphan_bytes(self: &ShellController, save: i32) -> f64;
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
@@ -845,6 +931,15 @@ pub mod ffi {
         );
         #[inherit]
         fn end_insert_rows(self: Pin<&mut ShellController>);
+        #[inherit]
+        fn begin_remove_rows(
+            self: Pin<&mut ShellController>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        fn end_remove_rows(self: Pin<&mut ShellController>);
         #[inherit]
         fn index(
             self: &ShellController,

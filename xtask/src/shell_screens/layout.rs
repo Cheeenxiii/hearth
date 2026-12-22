@@ -112,10 +112,19 @@ const IMPORT_STEPS: usize = 3;
 const SETTINGS_NAV_WIDTH: f64 = 470.0;
 const CONTENT_TOP: f64 = 132.0;
 const DESCRIPTION_BOTTOM: f64 = 100.0;
+/// `rowArt`, and the radius of the ring of a cover of the fixture, for a
+/// height of 1.
+const ROW_ART: f64 = 56.0;
+const COVER_RING: f64 = 0.2875;
+const COVER_WHITE: [u8; 3] = [0xff; 3];
+/// `dialogWidth`.
+const DIALOG_WIDTH: f64 = 800.0;
 /// The line of body type, that of a description.
 const BODY_LINE: f64 = 42.0;
-/// The sections of Settings: Display, Controllers and System.
-pub const SETTINGS_SECTIONS: usize = 3;
+/// The sections of Settings: Display, Controllers, Storage and System.
+pub const SETTINGS_SECTIONS: usize = 4;
+/// The place of Storage among them.
+pub const STORAGE_SECTION: usize = 2;
 /// The rows of Display on a console without a second display: Interface
 /// size, Screen off after, Picture, Around the picture and Fill the screen.
 pub const DISPLAY_ROWS: usize = 5;
@@ -687,6 +696,42 @@ impl Home {
         frame.draws_in(label, name, right, name + self.px(HEADING_LINE))
             && frame.draws_in(label, row, right, row + self.px(ROW_HEIGHT))
             && !frame.draws_in(left, name, label - INSET, row + self.px(ROW_HEIGHT))
+    }
+
+    /// Whether the page of the console's games shows, or that of the saves
+    /// without a game, which has no description, with no layer over it: the
+    /// `row`th row in view, from 0, has the focus.
+    pub fn shows_storage_list(&self, frame: &Frame, of_games: bool, row: usize) -> bool {
+        let (_, left) = self.settings_lefts();
+        let top = CONTENT_TOP + HEADING_LINE + SPACE4 + row as f64 * ROW_HEIGHT;
+        let right = self.width - self.px(MARGIN_X);
+        let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
+        let described = frame.draws_in(left, bottom - self.px(BODY_LINE), right, bottom);
+        self.shows_settings(frame)
+            && self.framed(frame, left, self.px(top)) == Some(true)
+            && described == of_games
+    }
+
+    /// Whether the cover of the first game listed is whole in its tile: the
+    /// white ring of the covers of the fixture around its middle.
+    pub fn shows_first_cover(&self, frame: &Frame) -> bool {
+        let (_, left) = self.settings_lefts();
+        let x = left + self.px(ROW_PADDING + ROW_ART / 2.0);
+        let y = self.px(CONTENT_TOP + HEADING_LINE + SPACE4 + ROW_HEIGHT / 2.0);
+        let ring = self.px(ROW_ART * COVER_RING);
+        [(-ring, 0.0), (ring, 0.0), (0.0, -ring), (0.0, ring)]
+            .into_iter()
+            .all(|(dx, dy)| frame.is(x + dx, y + dy, COVER_WHITE) == Some(true))
+            && frame.is(x, y, COVER_WHITE) == Some(false)
+    }
+
+    /// Whether a dialog shows over Settings: its scrim dims them, and its
+    /// card stands in the middle.
+    pub fn shows_settings_dialog(&self, frame: &Frame) -> bool {
+        let edge = self.width / 2.0 - self.px(DIALOG_WIDTH / 2.0);
+        !self.shows_settings(frame)
+            && frame.is(edge + INSET, self.height / 2.0, BG_ELEVATED) == Some(true)
+            && frame.is(edge - INSET, self.height / 2.0, BG_ELEVATED) == Some(false)
     }
 
     /// The controllers stand at the bottom left: the controller icon, then
