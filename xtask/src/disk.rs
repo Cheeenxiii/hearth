@@ -1,14 +1,14 @@
 //! Partitions of a disk image.
 
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use memchr::memmem;
 
-use crate::{run_command, spawn_error};
+use crate::spawn_error;
 
 /// GPT types of the EFI system partition and of the x86-64 system partition (`usr-x86-64`).
 pub const BOOT_PARTITION: &str = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
@@ -19,62 +19,6 @@ const SEARCH_CHUNK: u64 = 4 << 20;
 
 /// A new random UUID at each read.
 const RANDOM_UUID: &str = "/proc/sys/kernel/random/uuid";
-
-/// The FAT file system of the boot partition of a disk image.
-pub struct BootPartition(String);
-
-impl BootPartition {
-    pub fn open(image: &Path) -> Result<Self> {
-        let offset = partition_offset(image, BOOT_PARTITION)?;
-        Ok(Self(format!("{}@@{offset}", image.display())))
-    }
-
-    /// Content of the file at `path`, which may be a pattern that matches one file.
-    pub fn read(&self, path: &str) -> Result<Vec<u8>> {
-        let output = self
-            .mtool("mtype", path)
-            .stderr(Stdio::inherit())
-            .output()
-            .map_err(|err| spawn_error("mtype", err))?;
-        if !output.status.success() {
-            bail!("`mtype` failed with {}", output.status);
-        }
-        Ok(output.stdout)
-    }
-
-    /// Creates or replaces the file at `path`.
-    pub fn write(&self, path: &str, content: &[u8]) -> Result<()> {
-        let mut mcopy = Command::new("mcopy")
-            .args(["-o", "-i", &self.0, "-", &format!("::/{path}")])
-            .stdin(Stdio::piped())
-            .spawn()
-            .map_err(|err| spawn_error("mcopy", err))?;
-        if let Some(mut stdin) = mcopy.stdin.take() {
-            stdin
-                .write_all(content)
-                .with_context(|| format!("failed to write {path} to the boot partition"))?;
-        }
-        let status = mcopy.wait().context("failed to wait for `mcopy`")?;
-        if !status.success() {
-            bail!("`mcopy` failed with {status}");
-        }
-        Ok(())
-    }
-
-    pub fn make_dir(&self, path: &str) -> Result<()> {
-        run_command(&mut self.mtool("mmd", path))
-    }
-
-    pub fn remove_dir(&self, path: &str) -> Result<()> {
-        run_command(&mut self.mtool("mdeltree", path))
-    }
-
-    fn mtool(&self, program: &str, path: &str) -> Command {
-        let mut command = Command::new(program);
-        command.args(["-i", &self.0, &format!("::/{path}")]);
-        command
-    }
-}
 
 /// Offset in bytes of the first partition of the GPT type `kind` in the disk image `image`.
 pub fn partition_offset(image: &Path, kind: &str) -> Result<u64> {
@@ -150,6 +94,8 @@ fn offset_in_table(table: &[u8], kind: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use super::*;
 
     #[test]

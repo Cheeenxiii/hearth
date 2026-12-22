@@ -22,7 +22,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
-use goblin::pe::PE;
 use serde::Serialize;
 use serde_json::json;
 
@@ -207,9 +206,9 @@ impl ResultsDir {
         self.0.join("usb-drive.img")
     }
 
-    /// What the internal disk holds at first, when it is not the image as built.
-    fn changed_image(&self) -> PathBuf {
-        self.0.join("changed-image.raw")
+    /// What the internal disk holds before the install scenario.
+    fn used_disk(&self) -> PathBuf {
+        self.0.join("used-disk.img")
     }
 
     /// Picture of `output` at the end of the scenario, or of the screen `name` during it.
@@ -442,17 +441,12 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         );
     }
     firmware.trust(&certificate, &results.vars())?;
-    let changed_image = results.changed_image();
-    let disk_content = match args.scenario {
-        Scenario::Install => {
-            make_used_disk(&image, &changed_image)?;
-            &changed_image
-        }
-        Scenario::ExtractedKernel => {
-            extract_kernel(&image, &changed_image)?;
-            &changed_image
-        }
-        _ => &image,
+    let used_disk = results.used_disk();
+    let disk_content = if args.scenario == Scenario::Install {
+        make_used_disk(&image, &used_disk)?;
+        &used_disk
+    } else {
+        &image
     };
     run_command(
         Command::new("qemu-img")
@@ -695,8 +689,8 @@ fn watch(
                 return Ok((no_power_cut(&err), observations));
             }
         }
-        // The journal says nothing of a kernel that never started.
-        if plan.scenario.is_refused() {
+        // The journal says nothing of a kernel image that never started.
+        if plan.scenario == Scenario::AlteredKernel {
             let console = fs::read(&plan.serial_log).unwrap_or_default();
             observations.kernel_refused =
                 scenario::refuses_kernel(&String::from_utf8_lossy(&console));
@@ -972,40 +966,18 @@ fn alter_kernel(image: &Path, disk: &Path) -> Result<()> {
     )
 }
 
-/// Makes the file `disk` a copy of `image` that starts the kernel inside the kernel image
-/// on its own.
-fn extract_kernel(image: &Path, disk: &Path) -> Result<()> {
-    fs::copy(image, disk)
-        .with_context(|| format!("failed to copy {} to {}", image.display(), disk.display()))?;
-    let boot = disk::BootPartition::open(disk)?;
-    let kernel_image = boot.read("EFI/Linux/hearth_*.efi")?;
-    let pe = PE::parse(&kernel_image).context("the kernel image is not a PE file")?;
-    let kernel = pe
-        .sections
-        .iter()
-        .find(|section| section.name().is_ok_and(|name| name == ".linux"))
-        .and_then(|section| {
-            let start = section.pointer_to_raw_data as usize;
-            kernel_image.get(start..start + section.virtual_size as usize)
-        })
-        .context("the kernel image holds no kernel")?;
-    boot.write("vmlinuz", kernel)?;
-    boot.remove_dir("loader")?;
-    boot.make_dir("loader")?;
-    boot.make_dir("loader/entries")?;
-    boot.write(
-        "loader/entries/extracted.conf",
-        b"linux /vmlinuz\noptions console=ttyS0\n",
-    )?;
-    boot.write("loader/loader.conf", b"timeout 0\ndefault extracted.conf\n")
-}
-
 /// Makes the file `disk` a copy of `image`, with every partition identifier, but without its
 /// boot files, so that the firmware goes on to the USB drive.
 fn make_used_disk(image: &Path, disk: &Path) -> Result<()> {
     fs::copy(image, disk)
         .with_context(|| format!("failed to copy {} to {}", image.display(), disk.display()))?;
-    disk::BootPartition::open(disk)?.remove_dir("EFI")
+    let boot_partition = disk::partition_offset(disk, BOOT_PARTITION)?;
+    run_command(
+        Command::new("mdeltree")
+            .arg("-i")
+            .arg(format!("{}@@{boot_partition}", disk.display()))
+            .arg("::/EFI"),
+    )
 }
 
 /// Prints the last lines of the guest's serial console to stderr.

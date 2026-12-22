@@ -145,7 +145,6 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::Rescue
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::ExtractedKernel
         | Scenario::Update
         | Scenario::Rollback
         | Scenario::PowerCuts
@@ -557,11 +556,7 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
     ];
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
-        Scenario::Boot
-        | Scenario::Rescue
-        | Scenario::DamagedSystem
-        | Scenario::AlteredKernel
-        | Scenario::ExtractedKernel => {}
+        Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem | Scenario::AlteredKernel => {}
         Scenario::Services => credentials.push(Credential::new(
             "tmpfiles.extra",
             session_unit_tmpfiles(SERVICES_UNIT, &services_unit()),
@@ -717,7 +712,6 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         | Scenario::Hang
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::ExtractedKernel
         | Scenario::Services
         | Scenario::Install => {}
     }

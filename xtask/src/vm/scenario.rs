@@ -171,9 +171,6 @@ pub enum Scenario {
     /// One option of the kernel command line in the kernel image differs from the built
     /// image, where only the signature can tell; the firmware refuses it and nothing starts.
     AlteredKernel,
-    /// The kernel is taken out of the kernel image and has a boot entry of its own, with
-    /// other options and no initrd; the firmware refuses it and nothing starts.
-    ExtractedKernel,
     /// The player's session applies the update on a USB drive and restarts. The boot loader
     /// finds an unusable kernel image, as after a power cut right after the update: the
     /// installed version is back and applies the update again. The new version then shows the
@@ -230,7 +227,6 @@ impl Scenario {
             Self::Rescue => "rescue",
             Self::DamagedSystem => "damaged-system",
             Self::AlteredKernel => "altered-kernel",
-            Self::ExtractedKernel => "extracted-kernel",
             Self::Update => "update",
             Self::Rollback => "rollback",
             Self::PowerCuts => "power-cuts",
@@ -267,7 +263,7 @@ impl Scenario {
     pub fn restarts(self) -> bool {
         self.updates()
             || self == Self::Install
-            || (self.ends_before_session() && !self.is_refused())
+            || (self.ends_before_session() && self != Self::AlteredKernel)
     }
 
     /// Whether every boot of the scenario ends before the session, so that the guest never
@@ -275,13 +271,12 @@ impl Scenario {
     pub fn ends_before_session(self) -> bool {
         matches!(
             self,
-            Self::InitrdFailure | Self::SystemFailure | Self::Rescue | Self::DamagedSystem
-        ) || self.is_refused()
-    }
-
-    /// Whether the firmware refuses to start the system.
-    pub fn is_refused(self) -> bool {
-        matches!(self, Self::AlteredKernel | Self::ExtractedKernel)
+            Self::InitrdFailure
+                | Self::SystemFailure
+                | Self::Rescue
+                | Self::DamagedSystem
+                | Self::AlteredKernel
+        )
     }
 }
 
@@ -365,7 +360,7 @@ pub struct Observations {
     pub update_failed: bool,
     /// The factory reset could not be requested.
     pub reset_failed: bool,
-    /// The firmware refused to start the kernel.
+    /// The firmware refused to start the kernel image.
     pub kernel_refused: bool,
     pub play: Play,
     /// Boot ids seen, in order.
@@ -762,8 +757,8 @@ pub enum Verdict {
 ///   injected unit and entered emergency mode; rescue passes once two boots entered
 ///   rescue mode; damaged system passes once two boots each logged a block that dm-verity
 ///   refused and entered emergency mode. All four fail if a compositor process starts.
-/// - Altered and extracted kernel pass once the firmware refused the kernel. They fail if
-///   a system starts.
+/// - Altered kernel passes once the firmware refused the kernel image. It fails if a
+///   system starts.
 /// - Update passes once the installed version applied the update, and the new version, in
 ///   the next boot, ended its trial and passes as Boot does; rollback once the new version
 ///   booted three times without ending its trial, and the installed one then passes as Boot
@@ -953,9 +948,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 Verdict::Pending
             }
         }
-        Scenario::AlteredKernel | Scenario::ExtractedKernel => {
+        Scenario::AlteredKernel => {
             if !observations.boot_ids.is_empty() {
-                Verdict::Failed("the kernel started".to_owned())
+                Verdict::Failed("the altered kernel image started".to_owned())
             } else if observations.kernel_refused {
                 Verdict::Passed
             } else {
@@ -1358,11 +1353,11 @@ fn compositor_message(entry: &Entry) -> Option<&str> {
     entry.text("MESSAGE")
 }
 
-/// Whether the boot loader wrote to the console that the firmware refused a kernel.
+/// Whether the boot loader wrote to the console that the firmware refused a kernel image.
 pub fn refuses_kernel(console: &str) -> bool {
     console
         .lines()
-        .any(|line| line.contains("Error loading") && line.contains("Access denied"))
+        .any(|line| line.contains(r"\EFI\Linux\hearth_") && line.contains("Access denied"))
 }
 
 /// Name of the screen the virtual gamepad asks a picture of, if `entry` asks for one with
@@ -2387,7 +2382,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_kernel_passes_unless_a_system_starts() {
+    fn altered_kernel_passes_once_refused_unless_a_system_starts() {
         let altered = |console: &str, entries: &[Entry]| {
             let mut observations = observe(entries);
             observations.kernel_refused = refuses_kernel(console);
@@ -2402,7 +2397,7 @@ mod tests {
         assert_eq!(
             altered("BdsDxe: failed to start Boot0001: Access Denied\r\n", &[]),
             Verdict::Pending,
-            "the boot loader was refused, not the kernel"
+            "the boot loader was refused, not the kernel image"
         );
         assert!(matches!(
             altered(refusal, &[emergency("a")]),

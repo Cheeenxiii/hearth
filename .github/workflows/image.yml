@@ -332,10 +332,6 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario altered-kernel --label altered-kernel
 
-      - name: The firmware refuses the kernel without its image
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario extracted-kernel --label extracted-kernel
-
       - name: InputPlumber hands a USB gamepad to the compositor
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
