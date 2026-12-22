@@ -21,3 +21,15 @@ resume_points = false
 [saves.gbc]
 media = ["battery-ram", "command-chip"]
 resume_points = false
+
+[buttons.gb.original]
+a = "east"
+b = "south"
+select = "select"
+start = "start"
+
+[buttons.gbc.original]
+a = "east"
+b = "south"
+select = "select"
+start = "start"

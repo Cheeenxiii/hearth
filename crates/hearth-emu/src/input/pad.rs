@@ -32,6 +32,35 @@ const BUTTON_KEYS: [KeyCode; 10] = [
     KeyCode::BTN_START,
 ];
 
+/// USB vendor id of Sony.
+const SONY: u16 = 0x054c;
+
+/// Which of the left and top face buttons `BTN_WEST` and `BTN_NORTH` are. The
+/// kernel's gamepad specification says it in their names, but its xpad driver
+/// and most others give the codes to the X and Y of an Xbox controller, which
+/// are at the left and at the top.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FaceCodes {
+    /// `BTN_NORTH` is the left button and `BTN_WEST` the top one.
+    #[default]
+    Xbox,
+    /// The codes are those of the positions.
+    Positions,
+}
+
+impl FaceCodes {
+    /// The codes of the drivers for the gamepads of `vendor`. Only Sony's
+    /// follow the specification among those InputPlumber's virtual gamepads
+    /// get; SDL tells them apart the same way.
+    pub fn of_vendor(vendor: u16) -> FaceCodes {
+        if vendor == SONY {
+            FaceCodes::Positions
+        } else {
+            FaceCodes::Xbox
+        }
+    }
+}
+
 /// State of one analog stick in the libretro range, y positive downwards.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stick {
@@ -122,6 +151,7 @@ impl Ranges {
 /// Folds the events of one gamepad into a [`Pad`].
 #[derive(Clone, Debug, Default)]
 pub struct Mapper {
+    face_codes: FaceCodes,
     layout: Layout,
     pad: Pad,
     /// The controls held, each as the RetroPad button of its position.
@@ -137,11 +167,13 @@ impl Mapper {
     /// Builds the state from a snapshot of the kernel's view of a device: the
     /// pressed keys and every absolute axis with its range and current value.
     pub fn from_snapshot(
+        face_codes: FaceCodes,
         layout: Layout,
         keys: &AttributeSetRef<KeyCode>,
         axes: &[(AbsoluteAxisCode, AbsInfo)],
     ) -> Self {
         let mut mapper = Self {
+            face_codes,
             layout,
             ..Self::default()
         };
@@ -203,11 +235,15 @@ impl Mapper {
     }
 
     fn key(&mut self, key: KeyCode, pressed: bool) {
+        let (left, top) = match self.face_codes {
+            FaceCodes::Xbox => (KeyCode::BTN_NORTH, KeyCode::BTN_WEST),
+            FaceCodes::Positions => (KeyCode::BTN_WEST, KeyCode::BTN_NORTH),
+        };
         let button = match key {
             KeyCode::BTN_SOUTH => id::B,
             KeyCode::BTN_EAST => id::A,
-            KeyCode::BTN_WEST => id::Y,
-            KeyCode::BTN_NORTH => id::X,
+            key if key == left => id::Y,
+            key if key == top => id::X,
             KeyCode::BTN_TL => id::L,
             KeyCode::BTN_TR => id::R,
             KeyCode::BTN_THUMBL => id::L3,
@@ -310,7 +346,7 @@ mod tests {
             .iter()
             .map(|(axis, range)| (*axis, info(0, *range)))
             .collect();
-        Mapper::from_snapshot(layout, &AttributeSet::new(), &axes)
+        Mapper::from_snapshot(FaceCodes::default(), layout, &AttributeSet::new(), &axes)
     }
 
     fn key(code: KeyCode, value: i32) -> InputEvent {
@@ -326,8 +362,8 @@ mod tests {
         let cases = [
             (KeyCode::BTN_SOUTH, id::B),
             (KeyCode::BTN_EAST, id::A),
-            (KeyCode::BTN_WEST, id::Y),
-            (KeyCode::BTN_NORTH, id::X),
+            (KeyCode::BTN_NORTH, id::Y),
+            (KeyCode::BTN_WEST, id::X),
             (KeyCode::BTN_TL, id::L),
             (KeyCode::BTN_TR, id::R),
             (KeyCode::BTN_THUMBL, id::L3),
@@ -344,6 +380,21 @@ mod tests {
             mapper.apply(key(code, 0));
             assert_eq!(mapper.pad().buttons, 0, "release {code:?}");
         }
+    }
+
+    #[test]
+    fn a_sony_gamepad_names_the_left_and_top_buttons_by_position() {
+        let mapped = |vendor, code| {
+            let keys = AttributeSet::from_iter([code]);
+            let face_codes = FaceCodes::of_vendor(vendor);
+            Mapper::from_snapshot(face_codes, Layout::default(), &keys, &[])
+                .pad()
+                .buttons
+        };
+        assert_eq!(mapped(0x054c, KeyCode::BTN_WEST), 1 << id::Y);
+        assert_eq!(mapped(0x054c, KeyCode::BTN_NORTH), 1 << id::X);
+        assert_eq!(mapped(0x045e, KeyCode::BTN_WEST), 1 << id::X);
+        assert_eq!(mapped(0x045e, KeyCode::BTN_NORTH), 1 << id::Y);
     }
 
     #[test]
@@ -480,7 +531,7 @@ mod tests {
             (AbsoluteAxisCode::ABS_RZ, info(255, (0, 255))),
             (AbsoluteAxisCode::ABS_HAT0X, info(1, (-1, 1))),
         ];
-        let mapper = Mapper::from_snapshot(Layout::default(), &keys, &axes);
+        let mapper = Mapper::from_snapshot(FaceCodes::default(), Layout::default(), &keys, &axes);
         assert_eq!(
             mapper.pad().buttons,
             1 << id::B | 1 << id::R2 | 1 << id::RIGHT
@@ -568,7 +619,7 @@ mod tests {
         mapper.apply(key(KeyCode::BTN_SOUTH, 0));
         assert_eq!(mapper.pad().buttons, 1 << id::A, "east still holds it");
         mapper.apply(key(KeyCode::BTN_EAST, 0));
-        mapper.apply(key(KeyCode::BTN_WEST, 1));
+        mapper.apply(key(KeyCode::BTN_NORTH, 1));
         assert_eq!(mapper.pad().buttons, 1 << id::B);
         Ok(())
     }

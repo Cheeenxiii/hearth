@@ -36,5 +36,6 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0030](0030-interface-translations.md) | Interface translations with Qt Linguist, following the system locale | accepted |
 | [0032](0032-windows-games-through-proton.md) | Windows games run in Proton, drawn straight on the compositor | accepted |
 | [0033](0033-main-is-the-unstable-line.md) | Main is the unstable line, and only tested snapshots of it are published | accepted |
+| [0034](0034-button-layouts-of-games.md) | Button layouts of games are InputPlumber profiles loaded while the game has focus | accepted |
 | [0035](0035-on-screen-keyboard.md) | The shell draws the on-screen keyboard; touch goes through the compositor | accepted |
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted |
