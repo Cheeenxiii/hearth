@@ -33,7 +33,7 @@ pub struct Probe<'a> {
     pub cache: &'a Cache,
 }
 
-/// The chain the game keeps for its lifetime.
+/// The chain the game keeps until what it was settled on changes.
 pub enum Settled {
     Television(Original, Level),
     Lcd(Original),
