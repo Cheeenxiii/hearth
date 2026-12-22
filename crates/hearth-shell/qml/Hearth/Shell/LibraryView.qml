@@ -68,6 +68,8 @@ Item {
         currentIndex: root.shell.libraryFocus
         highlightFollowsCurrentItem: false
         contentY: scroll - topMargin
+        // A game imported before the focused one may add a grid row.
+        onContentHeightChanged: root.followFocus()
         transform: Nudge {
             id: nudge
 
@@ -124,11 +126,10 @@ Item {
         }
     }
 
-    // Empty: text only. The button to the help page on preparing a drive
-    // comes with that page.
+    // Empty: text only.
     Column {
         anchors.centerIn: parent
-        visible: root.shell.rowCount() === 0
+        visible: root.shell.libraryGames === 0
         spacing: root.metrics.space4
 
         UiText {

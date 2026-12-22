@@ -82,6 +82,81 @@
     </message>
 </context>
 <context>
+    <name>GameDetails</name>
+    <message>
+        <source>Original platform</source>
+        <translation>Console d’origine</translation>
+    </message>
+    <message>
+        <source>Play time</source>
+        <translation>Temps de jeu</translation>
+    </message>
+    <message>
+        <source>Never played</source>
+        <translation>Jamais joué</translation>
+    </message>
+    <message>
+        <source>Last played</source>
+        <translation>Dernière partie</translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;, and %2 a time, such as &quot;20:15&quot;.</extracomment>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <extracomment>Above the day a game was added to the console.</extracomment>
+        <translation>Date d’ajout</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <extracomment>Above the space a game takes on the console.</extracomment>
+        <translation>Taille</translation>
+    </message>
+</context>
+<context>
+    <name>GameOptions</name>
+    <message>
+        <source>Game details</source>
+        <translation>Détails du jeu</translation>
+    </message>
+    <message>
+        <source>Close game</source>
+        <translation>Fermer le jeu</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Reprendre</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Jouer</translation>
+    </message>
+    <message>
+        <source>Never played</source>
+        <translation>Jamais joué</translation>
+    </message>
+    <message>
+        <source>Played %1</source>
+        <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
+        <translation>Temps de jeu&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Last played: %1</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
+        <translation>Dernière partie&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+</context>
+<context>
     <name>GameTile</name>
     <message>
         <source>Paused</source>
@@ -169,6 +244,15 @@
         <source>Settings</source>
         <translation>Paramètres</translation>
     </message>
+    <message>
+        <source>Game details</source>
+        <translation>Détails du jeu</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <extracomment>What a button does: opens the options of the focused game.</extracomment>
+        <translation>Options</translation>
+    </message>
 </context>
 <context>
     <name>ImportChoice</name>
@@ -184,8 +268,8 @@
         <source>Import %Ln games · %1</source>
         <extracomment>%1 is the size of the games, such as &quot;1.3 GB&quot;.</extracomment>
         <translation>
-            <numerusform>Importer %Ln jeu · %1</numerusform>
-            <numerusform>Importer %Ln jeux · %1</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeu · %1</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux · %1</numerusform>
         </translation>
     </message>
     <message>
@@ -250,8 +334,8 @@
     <message numerus="yes">
         <source>Import %Ln games</source>
         <translation>
-            <numerusform>Importer %Ln jeu</numerusform>
-            <numerusform>Importer %Ln jeux</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeu</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux</numerusform>
         </translation>
     </message>
     <message>
@@ -260,6 +344,7 @@
     </message>
     <message>
         <source>Exclude</source>
+        <extracomment>Whether the focused game is among those to import.</extracomment>
         <translation>Exclure</translation>
     </message>
     <message>
@@ -293,8 +378,8 @@
     <message numerus="yes">
         <source>%Ln new games</source>
         <translation>
-            <numerusform>%Ln nouveau jeu</numerusform>
-            <numerusform>%Ln nouveaux jeux</numerusform>
+            <numerusform>%Ln&#xa0;nouveau jeu</numerusform>
+            <numerusform>%Ln&#xa0;nouveaux jeux</numerusform>
         </translation>
     </message>
     <message>
@@ -308,8 +393,8 @@
     <message numerus="yes">
         <source>%Ln games imported</source>
         <translation>
-            <numerusform>%Ln jeu importé</numerusform>
-            <numerusform>%Ln jeux importés</numerusform>
+            <numerusform>%Ln&#xa0;jeu importé</numerusform>
+            <numerusform>%Ln&#xa0;jeux importés</numerusform>
         </translation>
     </message>
     <message>
@@ -358,9 +443,12 @@
         <source>Leave the drive plugged in until the end. You can go back home and play while games are copied.</source>
         <translation>Laissez la clé branchée jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
     </message>
-    <message>
+    <message numerus="yes">
         <source>They are at the front of home. You can unplug the drive.</source>
-        <translation>Vous les trouverez au début de l’accueil. Vous pouvez débrancher la clé.</translation>
+        <translation>
+            <numerusform>Vous le trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
+            <numerusform>Vous les trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
+        </translation>
     </message>
     <message>
         <source>You can unplug the drive.</source>
@@ -382,8 +470,8 @@
     <message numerus="yes">
         <source>%Ln files checked</source>
         <translation>
-            <numerusform>%Ln fichier vérifié</numerusform>
-            <numerusform>%Ln fichiers vérifiés</numerusform>
+            <numerusform>%Ln&#xa0;fichier vérifié</numerusform>
+            <numerusform>%Ln&#xa0;fichiers vérifiés</numerusform>
         </translation>
     </message>
     <message>
@@ -476,6 +564,7 @@
     </message>
     <message>
         <source>Import</source>
+        <extracomment>A button of home: opens the import of games from a USB drive.</extracomment>
         <translation>Importer</translation>
     </message>
 </context>
@@ -614,6 +703,14 @@
         <source>The console goes to sleep when it isn&apos;t used. A paused game stays paused.</source>
         <translation>La console se met en veille quand elle n’est pas utilisée. Un jeu en pause reste en pause.</translation>
     </message>
+    <message>
+        <source>Buttons in games</source>
+        <translation>Boutons dans les jeux</translation>
+    </message>
+    <message>
+        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
+        <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -623,6 +720,7 @@
     </message>
     <message>
         <source>Stop</source>
+        <extracomment>Stops the import.</extracomment>
         <translation>Arrêter</translation>
     </message>
     <message>
@@ -830,17 +928,17 @@
     </message>
     <message>
         <source>%1 KB</source>
-        <extracomment>A size in kilobytes: &quot;384 KB&quot;.</extracomment>
+        <extracomment>A size in kilobytes, of 1000 bytes: &quot;384 KB&quot;.</extracomment>
         <translation>%1&#xa0;ko</translation>
     </message>
     <message>
         <source>%1 MB</source>
-        <extracomment>A size in megabytes: &quot;540 MB&quot;.</extracomment>
+        <extracomment>A size in megabytes: &quot;36 MB&quot;.</extracomment>
         <translation>%1&#xa0;Mo</translation>
     </message>
     <message>
         <source>%1 GB</source>
-        <extracomment>A size in gigabytes: &quot;1.3 GB&quot;.</extracomment>
+        <extracomment>A size in gigabytes: &quot;1.4 GB&quot;.</extracomment>
         <translation>%1&#xa0;Go</translation>
     </message>
     <message>
@@ -875,8 +973,8 @@
     <message numerus="yes">
         <source>USB drive connected · %Ln games to import</source>
         <translation>
-            <numerusform>Clé USB branchée · %Ln jeu à importer</numerusform>
-            <numerusform>Clé USB branchée · %Ln jeux à importer</numerusform>
+            <numerusform>Clé USB branchée · %Ln&#xa0;jeu à importer</numerusform>
+            <numerusform>Clé USB branchée · %Ln&#xa0;jeux à importer</numerusform>
         </translation>
     </message>
     <message>
@@ -906,8 +1004,8 @@
     <message numerus="yes">
         <source>%Ln games imported</source>
         <translation>
-            <numerusform>%Ln jeu importé</numerusform>
-            <numerusform>%Ln jeux importés</numerusform>
+            <numerusform>%Ln&#xa0;jeu importé</numerusform>
+            <numerusform>%Ln&#xa0;jeux importés</numerusform>
         </translation>
     </message>
     <message>
@@ -917,21 +1015,17 @@
     <message numerus="yes">
         <source>%Ln games not imported</source>
         <translation>
-            <numerusform>%Ln jeu non importé</numerusform>
-            <numerusform>%Ln jeux non importés</numerusform>
+            <numerusform>%Ln&#xa0;jeu non importé</numerusform>
+            <numerusform>%Ln&#xa0;jeux non importés</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%Ln games imported · %L1 not imported</source>
         <extracomment>%Ln games are on the console; %L1 others are not.</extracomment>
         <translation>
-            <numerusform>%Ln jeu importé · échecs&#xa0;: %L1</numerusform>
-            <numerusform>%Ln jeux importés · échecs&#xa0;: %L1</numerusform>
+            <numerusform>%Ln&#xa0;jeu importé · non importés&#xa0;: %L1</numerusform>
+            <numerusform>%Ln&#xa0;jeux importés · non importés&#xa0;: %L1</numerusform>
         </translation>
-    </message>
-    <message>
-        <source>Not enough space for these games</source>
-        <translation>Pas assez d’espace pour ces jeux</translation>
     </message>
     <message>
         <source>Turn on a game to import it</source>
@@ -940,6 +1034,54 @@
     <message>
         <source>Wait until the import finishes</source>
         <translation>Attendez la fin de l’importation</translation>
+    </message>
+    <message>
+        <source>Game Boy Advance</source>
+        <translation>Game Boy Advance</translation>
+    </message>
+    <message>
+        <source>Game Boy</source>
+        <translation>Game Boy</translation>
+    </message>
+    <message>
+        <source>Game Boy Color</source>
+        <translation>Game Boy Color</translation>
+    </message>
+    <message>
+        <source>NES</source>
+        <translation>NES</translation>
+    </message>
+    <message>
+        <source>Super NES</source>
+        <translation>Super NES</translation>
+    </message>
+    <message>
+        <source>Mega Drive</source>
+        <translation>Mega Drive</translation>
+    </message>
+    <message>
+        <source>PlayStation</source>
+        <translation>PlayStation</translation>
+    </message>
+    <message>
+        <source>Nintendo DS</source>
+        <translation>Nintendo DS</translation>
+    </message>
+    <message>
+        <source>Nintendo 3DS</source>
+        <translation>Nintendo 3DS</translation>
+    </message>
+    <message>
+        <source>Matching labels</source>
+        <translation>Lettres de la manette</translation>
+    </message>
+    <message>
+        <source>Original layout</source>
+        <translation>Disposition d’origine</translation>
+    </message>
+    <message>
+        <source>Not enough space on the console</source>
+        <translation>Pas assez d’espace sur la console</translation>
     </message>
 </context>
 <context>

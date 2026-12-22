@@ -46,6 +46,7 @@ Item {
         case Shell.ImportChoose:
             if (shell.importFocus < 0)
                 return accept(shell.importSelected > 0 ? qsTr("Import %Ln games", "", shell.importSelected) : qsTr("Import games"));
+            //: Whether the focused game is among those to import.
             return accept(shell.importIncluded[shell.importFocus] ? qsTr("Exclude") : qsTr("Include"));
         case Shell.ImportCopy:
             return accept(qsTr("Stop importing"));
@@ -102,7 +103,7 @@ Item {
         case Shell.ImportCopy:
             return qsTr("Leave the drive plugged in until the end. You can go back home and play while games are copied.");
         case Shell.ImportDone:
-            return shell.importImported > 0 ? qsTr("They are at the front of home. You can unplug the drive.") : qsTr("You can unplug the drive.");
+            return shell.importImported > 0 ? qsTr("They are at the front of home. You can unplug the drive.", "", shell.importImported) : qsTr("You can unplug the drive.");
         case Shell.ImportDriveRemoved:
             return partlyImported + " " + qsTr("Plug the drive back in to import the rest.");
         case Shell.ImportStorageFull:

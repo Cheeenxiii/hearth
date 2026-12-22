@@ -18,6 +18,7 @@ Working rules for agents and humans.
 
 - Everything in the repository is in English: code, identifiers, documentation, comments, commit messages.
 - Documentation is concise and factual: no filler, no marketing tone, no emojis.
+- A change to a screen follows [the design system](docs/design/design-system.md) and is reviewed against [the review checklist](docs/design/review-checklist.md). In particular, show the art, avatar or icon that helps the player find something, and no other ([rule](docs/design/design-system.md#art-and-icons-or-text-alone)).
 - Short-lived branches, one PR per change, green CI required before merge.
 - No `unwrap`/`expect` on external input (files, devices, packages, sockets, D-Bus, Wayland clients).
 - `unsafe` is confined to named modules; every block carries a `// SAFETY:` comment.
@@ -41,7 +42,7 @@ cargo clippy -p hearth-emu --test cores --locked -- -D warnings   # `--all-targe
 HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   # CI only
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
-cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
+cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed
 cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
 python3 -B tools/navigation/check.py docs/design/navigation.toml

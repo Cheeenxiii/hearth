@@ -30,7 +30,7 @@ pub use self::layout::{Button, Layout};
 pub use self::pad::{Pad, Stick};
 pub use self::rumble::Motor;
 use self::{
-    pad::Mapper,
+    pad::{FaceCodes, Mapper},
     rumble::{Evdev, Rumble, supports_rumble},
     slots::Slots,
 };
@@ -368,7 +368,8 @@ impl Gamepad {
 fn snapshot(device: &RawDevice, layout: Layout) -> io::Result<Mapper> {
     let keys = device.get_key_state()?;
     let axes: Vec<_> = device.get_absinfo()?.collect();
-    Ok(Mapper::from_snapshot(layout, &keys, &axes))
+    let face_codes = FaceCodes::of_vendor(device.input_id().vendor());
+    Ok(Mapper::from_snapshot(face_codes, layout, &keys, &axes))
 }
 
 /// Whether `name` is an evdev node name: `event` and a number.

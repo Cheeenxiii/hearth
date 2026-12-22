@@ -27,7 +27,8 @@ png = "0.18"
 wayland-backend = "0.3"
 wayland-protocols = { version = "0.32.13", features = ["server", "unstable"] }
 wayland-scanner = "0.31"
-wayland-server = "0.31"
+wayland-server = { version = "0.31", features = ["libwayland_1_23"] }
+yaml_serde = "0.10"
 
 [dependencies.smithay]
 version = "0.7.1"
