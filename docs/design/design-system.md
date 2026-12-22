@@ -196,7 +196,6 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Display mode: External, This screen, Both | `monitor`, `device-tablet`, `devices` |
 | Settings; Settings > System | `gear-six` |
 | Game options: Play, Resume | `play` |
-| HOME menu: Home | `house` |
 | HOME menu: Screen | `monitor` |
 | HOME menu: Layout | `columns` |
 | HOME menu: bottom row, left | the icon of the current display mode |

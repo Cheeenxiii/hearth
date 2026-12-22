@@ -665,7 +665,7 @@ struct Session {
     launched: bool,
     /// Whether the game has come to the front once.
     shown: bool,
-    /// The time played since the game started, up to its last pause.
+    /// The time played since the game started, as last read.
     length: Duration,
     /// What the library's record does not count of it yet.
     unrecorded: Duration,

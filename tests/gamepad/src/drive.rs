@@ -201,7 +201,8 @@ impl Driver {
     pub fn round_trip_with_pictures(&mut self) -> Result<()> {
         self.capture("game")?;
         self.controller.hold(Press::Home)?;
-        self.wait(&[INPUT_TO_SHELL])?;
+        self.wait_without(&[INPUT_TO_SHELL], &[ENGINE_PAUSED])
+            .context("the menu did not open over the running game")?;
         self.capture("home-menu")?;
         self.journal
             .refuse(&[ENGINE_PAUSED])
@@ -242,9 +243,14 @@ impl Driver {
     /// Waits for `events`, saying so first, so that the journal shows where a failed drive
     /// stopped.
     fn wait(&mut self, events: &[Event]) -> Result<()> {
+        self.wait_without(events, &[])
+    }
+
+    /// Waits as [`Self::wait`] does, and fails if any of `refused` is logged first.
+    fn wait_without(&mut self, events: &[Event], refused: &[Event]) -> Result<()> {
         let messages: Vec<&str> = events.iter().map(|event| event.message).collect();
         println!("waiting for: {}", messages.join(", "));
-        self.journal.wait(events, STEP_TIMEOUT)
+        self.journal.wait_without(events, refused, STEP_TIMEOUT)
     }
 
     /// Kills the shell as a crash would, and waits for its replacement.
