@@ -243,6 +243,19 @@ impl Window {
         self.renderer.upload(self.gpu.gl(), frame)
     }
 
+    /// Tells that one frame of the game passed, whether the core drew one or
+    /// not: the slow pixels of a handheld move with the game, at any refresh
+    /// rate of the display.
+    pub fn frame_passed(&mut self) {
+        self.renderer.frame_passed();
+    }
+
+    /// Tells that the game is paused on its latest frame: slow pixels have
+    /// settled on it in the next picture drawn.
+    pub fn frame_stays(&mut self) {
+        self.renderer.frame_stays();
+    }
+
     /// Draws the latest frame and commits it. With `paced`, asks for the
     /// frame callback that drives the next frame first.
     pub fn present<D>(&mut self, queue: &QueueHandle<D>, paced: bool) -> anyhow::Result<()>

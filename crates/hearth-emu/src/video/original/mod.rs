@@ -105,6 +105,22 @@ impl Original {
         Original::new(gl, format, Chain::Lcd(Box::new(lcd)))
     }
 
+    /// The game drew a frame, or kept the one it had for another.
+    pub fn frame_passed(&mut self) {
+        match &mut self.chain {
+            Chain::Lcd(lcd) => lcd.frame_passed(),
+            Chain::Television(_) => {}
+        }
+    }
+
+    /// The game is paused on its latest frame.
+    pub fn frame_stays(&mut self) {
+        match &mut self.chain {
+            Chain::Lcd(lcd) => lcd.frame_stays(),
+            Chain::Television(_) => {}
+        }
+    }
+
     /// Draws the picture of `frame`, the core's texture, as the screen
     /// showed it, and returns the texture of the result.
     ///
