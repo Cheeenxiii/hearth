@@ -21,10 +21,10 @@ pub const GAME_ENGINE: &str = "org.hearth";
 /// Length of the cross-fade between two foregrounds.
 pub const TRANSITION: Duration = Duration::from_millis(250);
 
-/// Length of the dimming fade when an overlay appears or goes.
+/// Length of the fade of the dimming layer to another opacity.
 pub const DIM_FADE: Duration = Duration::from_millis(150);
 
-/// Opacity of the dimming layer under an overlay.
+/// Opacity of the dimming layer under the overlay of `show_overlay`.
 pub const OVERLAY_DIM: f32 = 0.6;
 
 /// Opacity of the dimming layer over the home of an output that a
@@ -88,7 +88,11 @@ pub fn return_home(shell: &mut Client, instance_id: &str) -> anyhow::Result<()> 
 
 /// A transparent overlay: it shows the dimmed foreground behind it.
 pub fn show_overlay(shell: &mut Client) -> anyhow::Result<Window> {
-    shell.show(WindowSpec::new(Fill::Transparent).role(Role::Overlay))
+    shell.show(
+        WindowSpec::new(Fill::Transparent)
+            .role(Role::Overlay)
+            .dim(f64::from(OVERLAY_DIM)),
+    )
 }
 
 /// Captures the centre of `output` until it is `want`.

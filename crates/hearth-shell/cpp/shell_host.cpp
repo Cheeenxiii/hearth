@@ -429,9 +429,15 @@ bool ShellHost::prepare(QQuickView &view, const char *component, std::uint32_t r
         qCCritical(lcHost) << "no Wayland surface for" << component;
         return false;
     }
-    m_protocol->set_role(window->wlSurface(), role);
-    connect(window, &QtWaylandClient::QWaylandWindow::wlSurfaceCreated, this,
-            [this, window, role] { m_protocol->set_role(window->wlSurface(), role); },
+    const auto setRole = [this, window, role, root = view.rootObject()] {
+        m_protocol->set_role(window->wlSurface(), role);
+        if (role == Protocol::role_overlay) {
+            m_protocol->set_overlay_dim(window->wlSurface(),
+                                        wl_fixed_from_double(root->property("dim").toDouble()));
+        }
+    };
+    setRole();
+    connect(window, &QtWaylandClient::QWaylandWindow::wlSurfaceCreated, this, setRole,
             Qt::DirectConnection);
     return true;
 }

@@ -4,19 +4,22 @@
 
 use std::thread;
 
-use anyhow::{Context, ensure};
+use anyhow::{Context, bail, ensure};
 
 use crate::client::{Client, Fill, Role, ShellEvent, WindowSpec};
 use crate::expected::{self, Rect, opaque};
 use crate::harness::Compositor;
 use crate::scenario::{
-    DIM_FADE, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game, foreground_game,
-    show_home, show_overlay, start_shell,
+    BLEND_TOLERANCE, DIM_FADE, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game,
+    foreground_game, show_home, show_overlay, start_shell,
 };
 
 const OUTPUT: &str = "HDMI-A-1";
 const OTHER: &str = "DP-1";
 const MODE: (u32, u32) = (1920, 1080);
+
+/// How often a scenario that must catch a fade is run.
+const FADE_ATTEMPTS: usize = 10;
 
 /// Colour of the home window of the restarted shell.
 const NEW_HOME: [u8; 3] = [200, 180, 40];
@@ -77,7 +80,7 @@ fn retained(shell: &Client) -> Vec<String> {
 }
 
 #[test]
-fn a_disconnected_shell_leaves_its_home_and_subsurface_until_a_new_home_maps() -> anyhow::Result<()>
+fn a_disconnected_shell_leaves_its_home_and_subsurface_until_a_new_home_shows() -> anyhow::Result<()>
 {
     let compositor = start()?;
     let mut shell = start_shell(&compositor)?;
@@ -103,6 +106,88 @@ fn a_disconnected_shell_leaves_its_home_and_subsurface_until_a_new_home_maps() -
 
     shell.destroy_window(home)?;
     capture_centre(&compositor, OUTPUT, expected::BG_BASE, 0)?.check(expected::compositor_image)
+}
+
+/// Waits until the centre of `OUTPUT` leaves `from` and checks that it is a
+/// blend of `from` and `to`. False when the fade was over by then.
+fn shows_blend(compositor: &Compositor, from: [u8; 4], to: [u8; 4]) -> anyhow::Result<bool> {
+    let frame = compositor.capture_until(OUTPUT, |f| {
+        !f.centre_pixel()
+            .is_some_and(|pixel| expected::near(pixel, from, BLEND_TOLERANCE))
+    })?;
+    let pixel = frame.centre_pixel().context("an empty capture")?;
+    if expected::near(pixel, to, BLEND_TOLERANCE) {
+        return Ok(false);
+    }
+    let mix = |channel: usize, progress: f32| {
+        let (from, to) = (f32::from(from[channel]), f32::from(to[channel]));
+        (from + (to - from) * progress).round() as u8
+    };
+    let blend = (0..=100).any(|percent| {
+        let progress = percent as f32 / 100.0;
+        let want = [mix(0, progress), mix(1, progress), mix(2, progress), 255];
+        expected::near(pixel, want, BLEND_TOLERANCE)
+    });
+    ensure!(blend, "{pixel:?} is no blend of {from:?} and {to:?}");
+    Ok(true)
+}
+
+/// Starts a shell, then another once the first is gone. Whether both fades
+/// were caught while they ran.
+fn catches_both_fades() -> anyhow::Result<bool> {
+    // Small, so that several captures fit in a fade.
+    let compositor = Compositor::start(&[&format!("{OUTPUT}:320x240")])?;
+    compositor.wait_first_frame(OUTPUT)?;
+    let mut shell = start_shell(&compositor)?;
+    shell.show(WindowSpec::new(Fill::OpaqueWithAlpha(HOME)).role(Role::Home))?;
+    let first = shows_blend(&compositor, expected::BG_BASE, opaque(HOME))?;
+    capture_centre(&compositor, OUTPUT, opaque(HOME), 0)?;
+
+    drop(shell);
+    compositor.wait_log("home frame retained")?;
+    let mut shell = start_shell(&compositor)?;
+    shell.show(WindowSpec::new(Fill::OpaqueWithAlpha(NEW_HOME)).role(Role::Home))?;
+    let second = shows_blend(&compositor, opaque(HOME), opaque(NEW_HOME))?;
+    capture_centre(&compositor, OUTPUT, opaque(NEW_HOME), 0)?;
+    compositor.wait_log("retained frame replaced")?;
+    Ok(first && second)
+}
+
+#[test]
+fn the_first_home_fades_in_over_the_compositor_image_then_over_the_retained_frame()
+-> anyhow::Result<()> {
+    // A loaded machine may not run the test while a fade lasts.
+    for _ in 0..FADE_ATTEMPTS {
+        if catches_both_fades()? {
+            return Ok(());
+        }
+    }
+    bail!("no fade was caught while it ran in {FADE_ATTEMPTS} attempts")
+}
+
+/// Maps a home while another fades in. Whether both faded in, as the second
+/// does when it maps soon enough.
+fn both_homes_fade_in() -> anyhow::Result<bool> {
+    let compositor = Compositor::start(&[&format!("{OUTPUT}:320x240")])?;
+    compositor.wait_first_frame(OUTPUT)?;
+    let mut shell = start_shell(&compositor)?;
+    shell.show(WindowSpec::opaque(HOME).role(Role::Home))?;
+    shell.show(WindowSpec::opaque(NEW_HOME).role(Role::Home))?;
+    capture_centre(&compositor, OUTPUT, opaque(NEW_HOME), 0)?;
+    // The first fade ends no later than the second; one line would be the
+    // first's alone.
+    thread::sleep(TRANSITION);
+    Ok(compositor.log()?.matches("home faded in").count() == 2)
+}
+
+#[test]
+fn a_home_that_maps_while_another_fades_in_fades_in_too() -> anyhow::Result<()> {
+    for _ in 0..FADE_ATTEMPTS {
+        if both_homes_fade_in()? {
+            return Ok(());
+        }
+    }
+    bail!("the second home never faded in, in {FADE_ATTEMPTS} attempts")
 }
 
 #[test]
