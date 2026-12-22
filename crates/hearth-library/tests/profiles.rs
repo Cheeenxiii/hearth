@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
-    Error, Interrupt, Library, MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, Save,
+    Error, Interrupt, Library, MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, ProfileName, Save,
 };
 use tempfile::TempDir;
 
@@ -55,7 +55,7 @@ impl Console {
         Ok(id)
     }
 
-    fn names(&self) -> Result<Vec<String>, Error> {
+    fn names(&self) -> Result<Vec<ProfileName>, Error> {
         let profiles = self.library.profiles()?;
         Ok(profiles.into_iter().map(|profile| profile.name).collect())
     }
@@ -140,6 +140,10 @@ fn id_of(content: &str) -> GameId {
     GameId::from_digest(sha2::Sha256::digest(content.as_bytes()).into())
 }
 
+fn chosen(name: &str) -> ProfileName {
+    ProfileName::Chosen(name.to_owned())
+}
+
 fn at(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
 }
@@ -152,8 +156,8 @@ fn the_first_profile_created_is_current_and_profiles_keep_their_order() -> TestR
 
     let ada = console.library.create_profile("cat")?;
     assert_eq!(
-        (ada.name.as_str(), ada.avatar.as_str()),
-        ("Player 1", "cat")
+        (&ada.name, ada.avatar.as_str()),
+        (&ProfileName::Default(1), "cat")
     );
     let grace = console.library.create_profile("dog")?;
     let alan = console.library.create_profile("owl")?;
@@ -216,8 +220,8 @@ fn a_profile_changes_name_and_avatar() -> TestResult {
     }
     let profile = console.library.current_profile()?.ok_or("no profile")?;
     assert_eq!(
-        (profile.name.as_str(), profile.avatar.as_str()),
-        ("Ada", "owl")
+        (profile.name, profile.avatar.as_str()),
+        (chosen("Ada"), "owl")
     );
     assert!(console.library.rename_profile(&id, &longest)?);
 
@@ -425,7 +429,7 @@ fn removing_a_profile_deletes_its_saves_and_history_only() -> TestResult {
         Err(Error::LastProfile)
     ));
     assert_eq!(console.current()?, Some(grace), "it is still there");
-    assert_eq!(console.names()?, ["Grace"]);
+    assert_eq!(console.names()?, [chosen("Grace")]);
     assert_eq!(console.saves()?.len(), 1);
     assert_eq!((console.rows("profiles")?, console.rows("plays")?), (1, 1));
     Ok(())
@@ -457,10 +461,10 @@ fn opening_completes_the_removal_of_a_profile_from_every_step() -> TestResult {
             [alan.to_string()],
         )?;
         done(&console.saves_dir().join(alan.to_string()))?;
-        assert_eq!(console.names()?, ["Ada"], "hidden once {step}");
+        assert_eq!(console.names()?, [chosen("Ada")], "hidden once {step}");
 
         console.reopen()?;
-        assert_eq!(console.names()?, ["Ada"], "{step}");
+        assert_eq!(console.names()?, [chosen("Ada")], "{step}");
         assert!(
             !console.saves_dir().join(alan.to_string()).exists(),
             "{step}"
@@ -486,9 +490,9 @@ fn a_removal_that_cannot_move_the_saves_is_completed_later() -> TestResult {
     fs::write(&in_the_way, b"")?;
 
     assert!(console.library.remove_profile(&alan)?);
-    assert_eq!(console.names()?, ["Ada"]);
+    assert_eq!(console.names()?, [chosen("Ada")]);
     console.reopen()?;
-    assert_eq!(console.names()?, ["Ada"]);
+    assert_eq!(console.names()?, [chosen("Ada")]);
     assert_eq!(console.rows("profiles")?, 2, "still marked");
 
     fs::remove_file(&in_the_way)?;
@@ -509,7 +513,10 @@ fn a_lost_database_gives_every_save_a_profile_again() -> TestResult {
     let profiles = console.library.profiles()?;
     let ids: HashSet<_> = profiles.iter().map(|profile| profile.id).collect();
     assert_eq!(ids, HashSet::from([ada, alan]));
-    assert_eq!(console.names()?, ["Player 1", "Player 2"]);
+    assert_eq!(
+        console.names()?,
+        [ProfileName::Default(1), ProfileName::Default(2)]
+    );
     assert_eq!(console.current()?, Some(profiles[0].id));
     assert_eq!(console.saves()?.len(), 2);
 
@@ -525,7 +532,10 @@ fn a_new_profile_takes_the_first_free_number() -> TestResult {
     console.library.create_profile("cat")?;
     assert!(console.library.remove_profile(&first.id)?);
     console.library.create_profile("cat")?;
-    assert_eq!(console.names()?, ["Player 2", "Player 1"]);
+    assert_eq!(
+        console.names()?,
+        [ProfileName::Default(2), ProfileName::Default(1)]
+    );
     Ok(())
 }
 
@@ -542,7 +552,11 @@ fn a_save_that_cannot_be_moved_away_is_not_reported_deleted() -> TestResult {
     assert_eq!(console.saves()?.len(), 2);
     assert!(console.library.remove_profile(&alan)?);
     console.reopen()?;
-    assert_eq!(console.names()?, ["Ada"], "the removal is completed");
+    assert_eq!(
+        console.names()?,
+        [chosen("Ada")],
+        "the removal is completed"
+    );
     assert_eq!(console.saves()?.len(), 1);
     Ok(())
 }
@@ -560,7 +574,7 @@ fn files_named_like_ids_are_neither_profiles_nor_saves() -> TestResult {
         fs::write(file, b"x")?;
     }
     console.reopen()?;
-    assert_eq!(console.names()?, ["Ada"]);
+    assert_eq!(console.names()?, [chosen("Ada")]);
     assert_eq!(console.saves()?.len(), 1);
     assert!(files.iter().all(|file| file.is_file()));
     Ok(())
