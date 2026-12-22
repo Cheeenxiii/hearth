@@ -167,6 +167,14 @@ public:
                           primary);
     }
 
+    // The connector of a display, by which Qt names its screen; empty once it
+    // is gone.
+    QString connector(std::uint32_t display) const
+    {
+        const auto found = m_displays.find(display);
+        return found == m_displays.end() ? QString() : found->second->info().connector;
+    }
+
 protected:
     void hearth_shell_v1_foreground(const QString &instance_id) override
     {
@@ -179,8 +187,7 @@ protected:
         m_host.showHome();
     }
 
-    // The boot scene and output power, which act on these, are not built
-    // yet: they are only logged.
+    // Nothing waits for these two yet: they are only logged.
     void hearth_shell_v1_output_level(::wl_output *output, wl_fixed_t level) override
     {
         qCInfo(lcHost) << "output" << outputName(output) << "is at level" << wl_fixed_to_double(level);
@@ -374,6 +381,9 @@ bool ShellHost::bind()
                 m_protocol->configureOutputs(serial, enabled, primary);
             },
             Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::lightRequested, this, &ShellHost::lightDisplay,
+            Qt::QueuedConnection);
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, &ShellHost::lightScreens);
     return true;
 }
 
@@ -484,6 +494,34 @@ void ShellHost::placeCompanions()
                 m_companions.emplace(screen, std::move(companion));
             }
         }
+    }
+}
+
+void ShellHost::lightDisplay(std::uint32_t display, Shell::DisplayLight light, bool undimmed)
+{
+    const QString connector = m_protocol->connector(display);
+    if (!connector.isEmpty()) {
+        m_lights.insert_or_assign(connector, Light{ light, undimmed });
+        lightScreens();
+    }
+}
+
+void ShellHost::lightScreens()
+{
+    const QObject *tokens = m_engine.singletonInstance<QObject *>("Hearth.Design", "Tokens");
+    for (const QScreen *screen : QGuiApplication::screens()) {
+        const auto found = m_lights.find(screen->name());
+        if (found == m_lights.end()) {
+            continue;
+        }
+        const auto [light, undimmed] = found->second;
+        m_lights.erase(found);
+        const double level = light == Shell::DisplayLight::Lit ? 1
+            : light == Shell::DisplayLight::Off                ? 0
+                                                               : tokens->property("idleDimLevel").toDouble();
+        const int duration = tokens->property(undimmed ? "durationFast" : "durationSlow").toInt();
+        const auto *output = static_cast<const QtWaylandClient::QWaylandScreen *>(screen->handle());
+        m_protocol->set_output_level(output->output(), wl_fixed_from_double(level), duration);
     }
 }
 

@@ -268,6 +268,11 @@ impl Displays {
             .is_some_and(|panel| self.configuration.enabled.contains(&panel.id))
     }
 
+    /// The displays that are on.
+    pub fn enabled(&self) -> &[u32] {
+        &self.configuration.enabled
+    }
+
     /// When [`Displays::tick`] has something to do.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         self.resting.map(|(_, at)| at)

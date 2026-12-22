@@ -59,6 +59,7 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
 - **Levels** (M1): the volume is that of PipeWire's default sink, which WirePlumber keeps per device, and the brightness that of the built-in panel's backlight, written through logind. The shell shows what they report and stores neither. The kernel does not announce every change of the backlight: the shell reads it again when a menu opens and on waking.
 - **USB drives** (M3): one client of udisks2 mounts every file system of a removable drive read-only, whatever shows, and reports the drives with their mount points; what reads a drive, an import or an update, reads it from there. The shell scans each drive once it is mounted and copies games on a thread with an idle I/O priority. An import goes on while its screen is closed, and blocks sleep and power off from the interface until it ends.
 - **Sleep and power** (M1): the shell asks logind and acts only on its signals, whoever asked. A delay inhibitor of sleep and shutdown gives it the time to write an open game's save, and at a shutdown to stop the game; it is released after the game commands issued before it. The requests to logind do not wait behind those commands, and a menu stops waiting for an answer after a while.
+- **Idle** (M1): the shell runs the timers of "Screen off after" and "Sleep after" from the last input it receives, while no game is in front or launching. It keeps one light for the console (lit, dimmed or off) and sends it to every enabled display with `set_output_level`; the backlight is not involved. The displays also turn off as a sleep starts, but the system does not wait yet for their fade to end.
 - **Settings** (M1): `/var/lib/hearth/settings.toml`, replaced in one step (written beside, synced, renamed). It holds the values of the Settings screen and the mode of each external display; a missing file gives the defaults, and so does each value that cannot be read.
 
 ## Games (M1; PC games M4; dual screen M6)
@@ -86,7 +87,7 @@ Hearth ships no code that runs as root ([0008](docs/adr/0008-no-in-house-privile
 
 InputPlumber is the single owner of controllers and exposes a normalized virtual gamepad; its intercept mode withdraws input from the game while the overlay is shown ([0009](docs/adr/0009-inputplumber-and-standard-hardware-knowledge.md)). The compositor owns input focus for every device ([0011](docs/adr/0011-input-focus-in-the-compositor.md)): it sets InputPlumber's intercept mode from what is on screen and forwards HOME, navigation and system keys to the shell over `hearth-shell-v1`, whatever the game's state. The shell never opens an input device. Buttons follow their label, not their position; InputPlumber profiles apply that rule.
 
-No code or data file in Hearth names a machine. Hardware knowledge lives in the kernel (panel orientation quirks), udev hwdb (Hearth-specific properties matched by DMI), InputPlumber profiles and `modprobe.d`.
+No code or data file in Hearth names a machine. Hardware knowledge lives in the kernel (panel orientation quirks), udev hwdb (Hearth-specific properties, of a machine matched by DMI or of a controller matched by its bus, vendor and product), InputPlumber profiles and `modprobe.d`.
 
 ## Image (M0; verification, A/B and installation M2)
 
