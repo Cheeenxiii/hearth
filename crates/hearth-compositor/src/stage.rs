@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 /// Length of the cross-fade between two foregrounds.
 pub const TRANSITION: Duration = Duration::from_millis(250);
-/// Length of the dimming fade when an overlay appears or goes.
+/// Length of the fade of the dimming layer to another opacity.
 pub const DIM_FADE: Duration = Duration::from_millis(150);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,10 +36,10 @@ struct Transition {
     started: Instant,
 }
 
-/// A value fading linearly between 0 and 1.
+/// A level that eases from one value to another.
 #[derive(Debug, Clone, Copy)]
 struct Fade {
-    target: bool,
+    target: f32,
     from: f32,
     started: Instant,
     /// Whether the fade has ended, as the timer that ends it reports.
@@ -49,7 +49,7 @@ struct Fade {
 impl Fade {
     fn new(now: Instant) -> Fade {
         Fade {
-            target: false,
+            target: 0.0,
             from: 0.0,
             started: now,
             ended: true,
@@ -57,17 +57,16 @@ impl Fade {
     }
 
     fn value(&self, now: Instant) -> f32 {
-        let to = if self.target { 1.0 } else { 0.0 };
         if self.ended {
-            return to;
+            return self.target;
         }
-        let progress = progress(self.started, now, DIM_FADE);
-        self.from + (to - self.from) * progress
+        let progress = eased_progress(self.started, now, DIM_FADE);
+        self.from + (self.target - self.from) * progress
     }
 
     /// Starts a fade to `target` from where the value is. Returns whether
     /// a fade started: it does not when the value already heads there.
-    fn set(&mut self, target: bool, now: Instant) -> bool {
+    fn set(&mut self, target: f32, now: Instant) -> bool {
         if self.target == target {
             return false;
         }
@@ -115,23 +114,23 @@ impl Stage {
     pub fn crossfade(&self, now: Instant) -> Option<Crossfade<'_>> {
         self.transition.as_ref().map(|t| Crossfade {
             from: &t.from,
-            progress: ease(progress(t.started, now, TRANSITION)),
+            progress: eased_progress(t.started, now, TRANSITION),
         })
     }
 
     /// Opacity of the dimming layer under overlays, from 0 to 1.
     pub fn dim(&self, now: Instant) -> f32 {
-        ease(self.dim.value(now))
+        self.dim.value(now)
     }
 
-    /// Fades the dimming layer in or out. Returns whether a fade started;
-    /// its end is to be reported with `end_dim`, after `DIM_FADE`.
-    pub fn set_overlay_mapped(&mut self, mapped: bool, now: Instant) -> bool {
-        self.dim.set(mapped, now)
+    /// Fades the dimming layer to opacity `level`. Returns whether a fade
+    /// started; its end is to be reported with `end_dim`, after `DIM_FADE`.
+    pub fn set_dim(&mut self, level: f32, now: Instant) -> bool {
+        self.dim.set(level, now)
     }
 
-    /// Whether an overlay is mapped, which the dimming layer follows.
-    pub fn overlay_mapped(&self) -> bool {
+    /// The opacity the dimming layer has or is fading to.
+    pub fn dim_target(&self) -> f32 {
         self.dim.target
     }
 
@@ -259,6 +258,11 @@ pub enum Request {
     Ignored,
 }
 
+/// How far a fade of `length` that began at `started` is at `now`, eased.
+pub fn eased_progress(started: Instant, now: Instant, length: Duration) -> f32 {
+    ease(progress(started, now, length))
+}
+
 fn progress(started: Instant, now: Instant, length: Duration) -> f32 {
     let elapsed = now.saturating_duration_since(started);
     (elapsed.as_secs_f32() / length.as_secs_f32()).min(1.0)
@@ -381,18 +385,18 @@ mod tests {
         let mut stage = Stage::new(start);
         assert_eq!(stage.dim(start), 0.0);
         assert!(!stage.is_animating());
-        assert!(stage.set_overlay_mapped(true, start));
-        assert!(!stage.set_overlay_mapped(true, start));
+        assert!(stage.set_dim(0.6, start));
+        assert!(!stage.set_dim(0.6, start));
         assert!(stage.is_animating());
-        assert_eq!(stage.dim(start + DIM_FADE), 1.0);
+        assert_eq!(stage.dim(start + DIM_FADE), 0.6);
         let half = start + DIM_FADE + DIM_FADE / 2;
-        assert!(stage.set_overlay_mapped(false, start + DIM_FADE));
+        assert!(stage.set_dim(0.0, start + DIM_FADE));
         let midway = stage.dim(half);
-        assert!(midway > 0.0 && midway < 1.0);
-        assert!(stage.set_overlay_mapped(true, half));
+        assert!(midway > 0.0 && midway < 0.6);
+        assert!(stage.set_dim(0.6, half));
         assert!((stage.dim(half) - midway).abs() < 1e-6);
         stage.end_dim();
         assert!(!stage.is_animating());
-        assert_eq!(stage.dim(half), 1.0);
+        assert_eq!(stage.dim(half), 0.6);
     }
 }

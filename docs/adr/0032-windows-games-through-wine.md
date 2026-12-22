@@ -26,7 +26,6 @@ It ran without a network, on the headless compositor with a software Vulkan driv
 - **Every window is told that the compositor decorates it** (`xdg-decoration`, always server-side), and Hearth draws no decoration.
 - **Two patches to Wine's Wayland driver**, which make it speak these two protocols as other toolkits do: it negotiates `xdg-decoration` and leaves out the title bar only when the compositor takes charge of it, and it sends the parent of an owned window. Neither names Hearth or depends on it. They are dropped when Wine does the same.
 - **`hearth-emu` is unchanged.** It is fullscreen, and draws its bars itself. "Picture", "Around the picture" and "Fill the screen" do not apply to PC games.
-- **Controllers** reach Wine through SDL with `SDL_JOYSTICK_DISABLE_UDEV=1`, so that SDL follows `/dev/input` with inotify, as [engine input](../../protocols/engine-input.md) asks: udev's messages do not reach the sandbox. Without it, a second controller connected during a game was not seen.
 
 ### What the engine's own record decides
 This record covers the picture and the choice of Wine. The engine that starts Windows games needs its own record before it ships. The prototype gives it these facts:
@@ -36,11 +35,13 @@ This record covers the picture and the choice of Wine. The engine that starts Wi
 - **Environment.** A Windows environment is 382 MiB. One whose `windows`, `Program Files` and `ProgramData` link to a shared read-only copy is 3 MiB and starts, with Wine's own update of the environment turned off. Games write to these directories and installers write everywhere, so the layers for the system, the game and the player, and what an update or a rollback of Wine does to them, are to be decided.
 - **Installers.** Two NSIS installers ran with no window, in a complete writable environment. Inno Setup (GOG) and MSI are untested.
 - **Keyboard.** Wine reads `wl_keyboard`, which engine input forbids to engines, and enables text input whenever a window takes focus. The [on-screen keyboard](../design/README.md) must open on request in PC games.
+- **Controllers.** Wine reads them through SDL. With `SDL_JOYSTICK_DISABLE_UDEV=1`, SDL follows `/dev/input` with inotify, as engine input asks, and controllers that came and went during a game were followed; without it, a second one was not seen. The controllers were synthetic, without InputPlumber or the sandbox.
+- **Connections.** Each Wine process opens its own Wayland connection, where the manifest allows an engine one, and the compositor reports the game gone when the last one closes. The record must say who notices a lost connection.
 - **Vibration.** Wine drives it alone, so the "Vibration" setting needs a way in.
 - **Buttons of dialogs.** Nothing presses them with a controller yet; the way out is HOME, then closing the game.
 
 ### Size
-Compressed as in the image (erofs, zstd):
+An upper estimate, compressed as in the image (erofs, zstd). Wine, DXVK and vkd3d-proton are decided; the engine's record settles the rest.
 
 | Component | Size | Licence |
 |---|---|---|
@@ -52,7 +53,7 @@ Compressed as in the image (erofs, zstd):
 | Prepared environment | 127 MiB | as Wine |
 | **Total** | **513 MiB** | |
 
-Vulkan drivers and the few libraries of Wine that the image lacks come on top; those for AMD and Intel are about 62 MiB before compression. This stays far from the 6 GiB at which [0027](0027-verified-system-in-two-slots.md) reconsiders its slots. Wine runs 32-bit games without 32-bit Linux libraries.
+Vulkan drivers and the few libraries of Wine that the image lacks come on top; those for AMD and Intel are about 62 MiB before compression. `/usr` took 2 GiB before compression at the end of M1, and [0027](0027-verified-system-in-two-slots.md) reconsiders its slots near 6 GiB. Wine runs 32-bit games without 32-bit Linux libraries.
 
 ## Alternatives rejected
 - **Xwayland.** With one X screen for the whole game, the compositor cannot tell a small game from its dialog. With one window per X window, it would have to be an X11 window manager, which 0006 excludes.
@@ -65,10 +66,11 @@ Vulkan drivers and the few libraries of Wine that the image lacks come on top; t
 
 ## Consequences
 - Hearth builds Wine and carries the two patches across versions.
-- A window that is not fullscreen is composed instead of being handed to a display plane, unless the plane can scale it. A fullscreen game loses nothing.
+- A window that is not fullscreen is composed instead of being handed to a display plane, unless the plane can scale it. A fullscreen game can still use one.
+- During the cross-fade with home, black behind a windowed game is blended under its picture, so the picture is slightly darker halfway through the 250 ms.
 - A game that needs a mouse is not playable: the seat has no pointer.
 - When a game asks for a smaller display mode, a program that draws with GDI shows a white strip at its right. Direct3D 11 is right. This is a defect of Wine, the same in Proton-CachyOS.
-- Unverified: any real GPU, so speed, tearing and direct scan-out; Direct3D 12, never run; commercial games; Wine inside the real game sandbox; a change of output during a PC game.
+- Unverified: any real GPU, so speed, tearing and direct scan-out; `xdg_toplevel.set_maximized` from a game; Direct3D 12, never run; commercial games; Wine inside the real game sandbox; a change of output during a PC game.
 
 ## What would change it
 Wine's Wayland driver failing on real hardware where its X11 driver does not, or games that only Proton's fixes make playable.

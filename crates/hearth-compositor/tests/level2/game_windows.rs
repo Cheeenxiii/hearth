@@ -107,3 +107,112 @@ fn windows_are_told_the_compositor_decorates_them() -> anyhow::Result<()> {
     decoration.destroy();
     Ok(())
 }
+
+#[test]
+fn a_window_given_a_parent_mapped_later_rises_above_it() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let dialog = game
+        .client
+        .show(WindowSpec::opaque(GAME_B).windowed(200, 100))?;
+    let window = game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    game.client
+        .wait_toplevel(&window, "the game to have focus", |t| t.is_activated())?;
+
+    dialog.toplevel.set_parent(Some(&window.toplevel));
+    game.client
+        .wait_toplevel(&dialog, "the dialog to have focus", |t| t.is_activated())?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(960, 540) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 860..1060, 490..590)],
+    )
+}
+
+#[test]
+fn a_main_window_mapped_again_stays_under_its_dialog() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game.client.show(WindowSpec::opaque(GAME_A))?;
+    let dialog = game
+        .client
+        .show_dialog(&window, WindowSpec::opaque(GAME_B).windowed(200, 100))?;
+    foreground_game(&mut shell, "game-a")?;
+
+    game.client.unmap(&window)?;
+    game.client.map(&window, Fill::Opaque(GAME_A))?;
+    let frame = compositor.capture_until(OUTPUT, |frame| {
+        frame.pixel(960, 540) == opaque(GAME_B) && frame.pixel(100, 540) == opaque(GAME_A)
+    })?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 860..1060, 490..590)],
+    )?;
+    game.client
+        .wait_toplevel(&dialog, "the dialog to have focus", |t| t.is_activated())
+}
+
+#[test]
+fn a_dialog_of_a_fullscreen_game_ignores_the_launcher_behind() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let launcher = game
+        .client
+        .show(WindowSpec::opaque(GAME_B).windowed(480, 270))?;
+    let window = game
+        .client
+        .show_dialog(&launcher, WindowSpec::opaque(GAME_A))?;
+    game.client
+        .show_dialog(&window, WindowSpec::opaque(GAME_B).windowed(200, 100))?;
+    foreground_game(&mut shell, "game-a")?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(960, 540) == opaque(GAME_B))?;
+    check_boxes(
+        &frame,
+        &[(GAME_A, 0..1920, 0..1080), (GAME_B, 860..1060, 490..590)],
+    )
+}
+
+#[test]
+fn a_viewport_gives_a_window_its_size() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game
+        .client
+        .show(WindowSpec::opaque(GAME_A).windowed(540, 540))?;
+    game.client.set_viewport(&window, 720, 540)?;
+    foreground_game(&mut shell, "game-a")?;
+    let frame =
+        compositor.capture_until(OUTPUT, |frame| frame.pixel(300, 540) == opaque(GAME_A))?;
+    check_boxes(&frame, &[(GAME_A, 240..1680, 0..1080)])
+}
+
+#[test]
+fn a_game_window_that_becomes_fullscreen_gets_the_size_of_the_output() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    let window = game
+        .client
+        .show(WindowSpec::opaque(GAME_A).windowed(200, 100))?;
+    window.toplevel.set_fullscreen(None);
+    game.client
+        .wait_toplevel(&window, "the window to be fullscreen", |t| {
+            t.is_fullscreen() && t.size == (1920, 1080)
+        })?;
+    window.toplevel.unset_fullscreen();
+    game.client
+        .wait_toplevel(&window, "the window to choose its size again", |t| {
+            !t.is_fullscreen() && t.size == (0, 0)
+        })
+}

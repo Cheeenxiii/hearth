@@ -27,6 +27,7 @@ use wayland_client::{
 use wayland_protocols::wp::security_context::v1::client::{
     wp_security_context_manager_v1, wp_security_context_v1,
 };
+use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
 };
@@ -211,6 +212,10 @@ pub struct OutputInfo {
 pub enum Fill {
     /// Every pixel is this colour, opaque.
     Opaque([u8; 3]),
+    /// As `Opaque`, in a format with an alpha channel. smithay's Pixman
+    /// renderer blends no other: a translucent surface without alpha
+    /// replaces what is under it.
+    OpaqueWithAlpha([u8; 3]),
     /// Every pixel is fully transparent: the window is mapped, and shows
     /// what is behind it.
     Transparent,
@@ -222,6 +227,8 @@ pub struct WindowSpec<'a> {
     pub fill: Fill,
     /// The `hearth_shell_v1` role, for the shell's windows.
     pub role: Option<Role>,
+    /// The opacity of the black under it, for an overlay.
+    pub dim: f64,
     /// The output to be fullscreen on, by name.
     pub output: Option<&'a str>,
     /// The `hearth_game_v1` screen, for a game's windows.
@@ -235,6 +242,7 @@ impl<'a> WindowSpec<'a> {
         WindowSpec {
             fill,
             role: None,
+            dim: 0.0,
             output: None,
             screen: None,
             windowed: None,
@@ -247,6 +255,11 @@ impl<'a> WindowSpec<'a> {
 
     pub fn role(mut self, role: Role) -> WindowSpec<'a> {
         self.role = Some(role);
+        self
+    }
+
+    pub fn dim(mut self, dim: f64) -> WindowSpec<'a> {
+        self.dim = dim;
         self
     }
 
@@ -685,6 +698,17 @@ impl Client {
         Ok(decoration)
     }
 
+    /// Shows the content of `window` at `width` by `height`, whatever the
+    /// size of its buffer.
+    pub fn set_viewport(&mut self, window: &Window, width: i32, height: i32) -> anyhow::Result<()> {
+        let qh = self.queue.handle();
+        let viewporter: wp_viewporter::WpViewporter = self.globals_list.bind(&qh, 1..=1, ())?;
+        let viewport = viewporter.get_viewport(&window.surface, &qh, ());
+        viewport.set_destination(width, height);
+        window.surface.commit();
+        self.roundtrip()
+    }
+
     /// Assigns the toplevel to a `hearth_game_v1` screen. Sent before the
     /// first commit.
     pub fn set_screen(&self, window: &Window, screen: u32) -> anyhow::Result<()> {
@@ -698,6 +722,9 @@ impl Client {
         let window = self.create_window();
         if let Some(role) = spec.role {
             self.shell()?.set_role(&window.surface, role);
+        }
+        if spec.dim > 0.0 {
+            self.shell()?.set_overlay_dim(&window.surface, spec.dim);
         }
         if let Some(screen) = spec.screen {
             self.set_screen(&window, screen)?;
@@ -770,6 +797,7 @@ impl Client {
         let qh = self.queue.handle();
         let (format, pixel) = match fill {
             Fill::Opaque([r, g, b]) => (wl_shm::Format::Xrgb8888, [b, g, r, 0xff]),
+            Fill::OpaqueWithAlpha([r, g, b]) => (wl_shm::Format::Argb8888, [b, g, r, 0xff]),
             Fill::Transparent => (wl_shm::Format::Argb8888, [0; 4]),
         };
         let stride = width * 4;
@@ -1580,5 +1608,7 @@ ignore_events!(
     hearth_game_v1::HearthGameV1,
     wp_security_context_manager_v1::WpSecurityContextManagerV1,
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+    wp_viewporter::WpViewporter,
+    wp_viewport::WpViewport,
     wp_security_context_v1::WpSecurityContextV1,
 );
