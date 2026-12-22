@@ -17,8 +17,8 @@ use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 
 use super::game_client::GameClient;
-use super::pipewire::PipeWire;
 use super::shell::{GameSocket, Shell};
+use hearth_test_pipewire::PipeWire;
 
 /// Upper bound for anything the binaries are asked to do.
 pub const TIMEOUT: Duration = Duration::from_secs(15);

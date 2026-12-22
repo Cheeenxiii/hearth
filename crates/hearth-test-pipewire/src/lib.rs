@@ -57,7 +57,7 @@ impl PipeWire {
             "pipewire",
             &[
                 "--config",
-                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/pipewire.conf"),
+                concat!(env!("CARGO_MANIFEST_DIR"), "/src/pipewire.conf"),
             ],
         )?;
         graph.wait_until(
@@ -66,11 +66,14 @@ impl PipeWire {
         )?;
 
         graph.spawn("wireplumber", &[])?;
+        // It stays for as long as the graph: PipeWire before 1.6.9 stops
+        // telling its clients of the default sink once a client that asked
+        // for it left too early.
+        graph.spawn("pw-metadata", &["--monitor", "0", "default.audio.sink"])?;
         graph.wait_until(
             || {
-                graph
-                    .dump()
-                    .is_ok_and(|dump| dump.contains(&format!("\"name\": \"{SINK_NAME}\"")))
+                fs::read_to_string(graph.log("pw-metadata"))
+                    .is_ok_and(|sinks| sinks.contains(SINK_NAME))
             },
             "the default sink",
         )?;
@@ -86,6 +89,36 @@ impl PipeWire {
             .context("cannot run pw-dump")?;
         ensure!(output.status.success(), "pw-dump failed: {}", output.status);
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    /// Adds a null sink called `name`, which WirePlumber prefers to the one
+    /// in use, as it does Bluetooth headphones that connect.
+    pub fn add_sink(&self, name: &str) -> anyhow::Result<()> {
+        let props = format!(
+            "{{ factory.name = support.null-audio-sink, node.name = {name}, \
+             media.class = Audio/Sink, audio.position = [ FL FR ], \
+             priority.session = 2000, object.linger = true }}"
+        );
+        self.run("pw-cli", &["create-node", "adapter", &props])
+    }
+
+    /// Removes the sink `name`, as unplugging it does.
+    pub fn remove_sink(&self, name: &str) -> anyhow::Result<()> {
+        self.run("pw-cli", &["destroy", name])
+    }
+
+    fn run(&self, program: &str, args: &[&str]) -> anyhow::Result<()> {
+        let output = self
+            .command(program)
+            .args(args)
+            .output()
+            .with_context(|| format!("cannot run {program}"))?;
+        ensure!(
+            output.status.success(),
+            "{program} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
     }
 
     /// Starts recording what reaches the default sink into the WAV file
@@ -148,7 +181,7 @@ impl PipeWire {
     }
 
     fn spawn(&mut self, program: &str, args: &[&str]) -> anyhow::Result<()> {
-        let log = File::create(self.runtime_dir.join(format!("{program}.log")))?;
+        let log = File::create(self.log(program))?;
         let child = self
             .command(program)
             .args(args)
@@ -171,12 +204,16 @@ impl PipeWire {
         Ok(())
     }
 
+    fn log(&self, program: &str) -> PathBuf {
+        self.runtime_dir.join(format!("{program}.log"))
+    }
+
     /// The daemons' logs, for the message of a failed wait.
     fn logs(&self) -> String {
-        ["dbus-daemon", "pipewire", "wireplumber"]
+        ["dbus-daemon", "pipewire", "wireplumber", "pw-metadata"]
             .iter()
             .filter_map(|name| {
-                let log = fs::read_to_string(self.runtime_dir.join(format!("{name}.log"))).ok()?;
+                let log = fs::read_to_string(self.log(name)).ok()?;
                 Some(format!("\n--- {name} ---\n{log}"))
             })
             .collect()

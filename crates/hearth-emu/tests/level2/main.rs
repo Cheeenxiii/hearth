@@ -24,8 +24,8 @@ use rustix::process::Signal;
 
 use crate::support::game_client::GameClient;
 use crate::support::harness::{self, Frame, Session, wait_until};
-use crate::support::pipewire::{dominant_frequency, rms};
 use crate::test_core::TestGames as _;
+use hearth_test_pipewire::{dominant_frequency, rms};
 
 /// Scenarios share a few CPU cores with software rendering and real-time
 /// audio; one at a time keeps their timing meaningful.

@@ -1,0 +1,15 @@
+[package]
+name = "hearth-test-pipewire"
+description = "Test support: a private PipeWire graph with a null sink and a recorder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+rustix = { version = "1", features = ["process"] }
+
+[lints]
+workspace = true

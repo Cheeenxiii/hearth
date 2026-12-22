@@ -1,12 +1,13 @@
-//! Runs game and power effects, and stores the settings, one at a time, and
-//! reports their outcome as [`Input`]s.
+//! Runs game effects, holds the inhibitor of sleep and shutdown, and stores
+//! the settings, one at a time, and reports their outcome as [`Input`]s.
 //!
 //! The supervisor runs on its own thread with its own executor, so a slow
 //! D-Bus call never blocks the UI thread. Commands arrive in the order the
-//! state machine issued them, so a sleep follows the pause issued before
-//! it. A start is answered by `GameStarted` or `GameStartFailed`; a pause
-//! by the game's exit if the game ended instead, otherwise, like a resume,
-//! by `GameEffectFailed` when it fails; a stop by the game's exit, or by
+//! state machine issued them, so the inhibitor goes after the pause or the
+//! stop issued before. A start is answered by `GameStarted` or
+//! `GameStartFailed`; a pause after the length of its session, by the game's
+//! exit if the game ended instead, otherwise, like a resume, by
+//! `GameEffectFailed` when it fails; a stop by the game's exit, or by
 //! `GameStopFailed`. A kill is answered by the game's exit alone.
 //! A stop that finds no game is not answered: the game already ended by
 //! itself, and that exit was reported. A game whose end can no longer be
@@ -40,12 +41,10 @@ pub enum Command {
     Kill,
     /// The game came to the front: its session counts as play.
     Shown,
-    /// logind `Suspend`, where logind can suspend.
-    Suspend,
-    /// Releases the sleep inhibitor: the system may suspend.
-    AllowSleep,
-    /// Takes the sleep inhibitor again.
-    DelaySleep,
+    /// Releases the inhibitor of sleep and shutdown: the system may go on.
+    ReleaseInhibitor,
+    /// Takes the inhibitor again.
+    TakeInhibitor,
     /// Stores the mode of each external display.
     StoreDisplays(Memory),
 }
@@ -71,6 +70,8 @@ type Ended = Pin<Box<dyn Future<Output = hearth_games::Result<Exit>> + Send>>;
 struct Session {
     game: GameId,
     shown: bool,
+    /// The whole session, up to the last pause.
+    length: Duration,
     /// What the library does not hold yet, up to the last pause.
     played: Duration,
     /// Whether the game has run since the last record.
@@ -83,6 +84,7 @@ impl Session {
         Self {
             game,
             shown: false,
+            length: Duration::ZERO,
             played: Duration::ZERO,
             ran: false,
             running_since: running.then(Instant::now),
@@ -91,8 +93,21 @@ impl Session {
 
     fn paused(&mut self) {
         if let Some(since) = self.running_since.take() {
-            self.played += since.elapsed();
+            let ran = since.elapsed();
+            self.length += ran;
+            self.played += ran;
             self.ran = true;
+        }
+    }
+
+    /// What the session lasts if the game pauses now.
+    fn at_pause(&self) -> Input {
+        let running = self
+            .running_since
+            .map_or(Duration::ZERO, |since| since.elapsed());
+        Input::SessionLength {
+            length: self.length + running,
+            unrecorded: self.played + running,
         }
     }
 
@@ -122,8 +137,9 @@ pub struct Supervisor<R> {
     settings: Settings,
     current: Option<Game>,
     session: Option<Session>,
-    /// logind's delay inhibitor for sleep, held while the console is awake.
-    sleep_delay: Option<zbus::OwnedFd>,
+    /// logind's delay inhibitor for sleep and shutdown, held while the console
+    /// is awake.
+    inhibitor: Option<zbus::OwnedFd>,
     report: R,
 }
 
@@ -144,7 +160,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             settings,
             current: None,
             session: None,
-            sleep_delay: None,
+            inhibitor: None,
             report,
         }
     }
@@ -210,7 +226,7 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// Serves commands until the channel closes, and reports a game that
     /// ends by itself.
     pub async fn run(mut self, commands: async_channel::Receiver<Command>) {
-        self.delay_sleep().await;
+        self.take_inhibitor().await;
         let mut ended = self.watch();
         loop {
             match future::select(Box::pin(commands.recv()), ended).await {
@@ -279,28 +295,12 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.resume().await;
                 false
             }
-            Command::Suspend => {
-                match logind::suspend().await {
-                    Ok(logind::Suspend::Started) => {}
-                    Ok(logind::Suspend::Unavailable(answer)) => {
-                        info!(answer, "the console cannot sleep");
-                    }
-                    Ok(logind::Suspend::UnderWay) => {
-                        info!("a sleep or power off is already under way");
-                    }
-                    Err(error) => {
-                        error!(%error, "cannot put the console to sleep");
-                        (self.report)(Input::SleepFailed);
-                    }
-                }
+            Command::ReleaseInhibitor => {
+                self.inhibitor = None;
                 false
             }
-            Command::AllowSleep => {
-                self.sleep_delay = None;
-                false
-            }
-            Command::DelaySleep => {
-                self.delay_sleep().await;
+            Command::TakeInhibitor => {
+                self.take_inhibitor().await;
                 false
             }
             Command::StoreDisplays(displays) => {
@@ -371,13 +371,15 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    async fn delay_sleep(&mut self) {
-        if self.sleep_delay.is_some() {
+    async fn take_inhibitor(&mut self) {
+        if self.inhibitor.is_some() {
             return;
         }
-        match logind::delay_sleep().await {
-            Ok(fd) => self.sleep_delay = Some(fd),
-            Err(error) => error!(%error, "cannot delay sleep: games are not paused before it"),
+        match logind::inhibit().await {
+            Ok(fd) => self.inhibitor = Some(fd),
+            Err(error) => {
+                error!(%error, "cannot delay sleep and shutdown: games are not saved before them")
+            }
         }
     }
 
@@ -424,6 +426,9 @@ impl<R: Fn(Input)> Supervisor<R> {
         let Some(game) = &self.current else {
             return false;
         };
+        if let Some(session) = &self.session {
+            (self.report)(session.at_pause());
+        }
         match game.pause().await {
             Ok(save) => {
                 log_paused_save(game, save);
@@ -510,7 +515,8 @@ mod tests {
     #[test]
     fn play_time_is_recorded_once_and_keeps_its_fractions() -> Result<(), InvalidGameId> {
         let mut session = Session::new(format!("{:064x}", 1).parse()?, true);
-        session.played = Duration::from_millis(1700);
+        session.length = Duration::from_millis(1700);
+        session.played = session.length;
         session.paused();
         assert_eq!(session.unrecorded(), None, "it never came to the front");
 
@@ -520,6 +526,8 @@ mod tests {
         assert_eq!(session.unrecorded(), Some(first), "until it is recorded");
         session.recorded(first);
         assert_eq!(session.unrecorded(), None, "it has not run since");
+        assert!(session.length >= Duration::from_millis(1700));
+        assert_eq!(session.length - session.played, first);
 
         session.resumed();
         session.played += Duration::from_millis(400);

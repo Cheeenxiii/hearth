@@ -1,5 +1,7 @@
 //! hearth-shell: the home screen, the overlay and game supervision.
 
+pub mod audio;
+pub mod backlight;
 pub mod bridge;
 pub mod controller;
 pub mod input;
