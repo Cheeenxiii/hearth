@@ -16,6 +16,7 @@ const ALLOWED: &[&str] = &[
     "libdl.so.2",
     "libgcc_s.so.1",
     "libm.so.6",
+    "libmvec.so.1",
     "libpthread.so.0",
     "librt.so.1",
     "libstdc++.so.6",
