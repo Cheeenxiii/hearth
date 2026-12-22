@@ -14,6 +14,8 @@ pub const SIGNATURE: &[u8; 4] = b"HRTH";
 
 /// A colour as the picture shows it.
 pub type Rgb = [u8; 3];
+pub const BLACK: Rgb = [0x00; 3];
+pub const WHITE: Rgb = [0xFF; 3];
 
 /// The background of a first run, and of a run that finds its file.
 pub const FIRST: Rgb = [0xFF, 0x00, 0x00];
@@ -40,8 +42,8 @@ pub const BARS_HEIGHT: u32 = 64;
 pub const BUTTONS_AT: (u32, u32) = (32, 160);
 pub const BUTTON_PITCH: u32 = 16;
 pub const BUTTON_SIZE: u32 = 12;
-pub const RELEASED: Rgb = [0x00, 0x00, 0x00];
-pub const PRESSED: Rgb = [0xFF, 0xFF, 0xFF];
+pub const RELEASED: Rgb = BLACK;
+pub const PRESSED: Rgb = WHITE;
 
 /// The width of the game's picture in pixels.
 pub const WIDTH: u32 = 320;
@@ -76,7 +78,7 @@ impl Television {
 
     /// The name of the executable, whose first letters are those of a
     /// European or of an American game.
-    fn executable(self) -> &'static str {
+    pub fn executable(self) -> &'static str {
         match self {
             Television::Ntsc => "SLUS_000.00",
             Television::Pal => "SLES_000.00",
@@ -97,9 +99,11 @@ pub fn is_saved(card: &[u8]) -> bool {
 }
 
 /// Registers, as offsets from the start of the hardware registers' page.
-const IO: u32 = 0x1F80_1000;
+pub const IO: u32 = 0x1F80_1000;
 const GP0: i16 = 0x810;
 const GP1: i16 = 0x814;
+/// The command of `GP1` that shows the picture.
+pub const GPU_DISPLAY_ON: u32 = 0x0300_0000;
 const SPU_VOICE_0: i16 = 0xC00;
 const SPU_MAIN_VOLUME: i16 = 0xD80;
 const SPU_KEY_ON: i16 = 0xD88;
@@ -139,12 +143,12 @@ const TONE: [u8; 16] = [
 const TONE_AT: u32 = 0x1000;
 
 /// A colour as GPU commands take it.
-fn bgr([red, green, blue]: Rgb) -> u32 {
+pub fn bgr([red, green, blue]: Rgb) -> u32 {
     u32::from_le_bytes([red, green, blue, 0])
 }
 
 /// Two 16-bit numbers in one word: coordinates or a size.
-fn pair(x: u32, y: u32) -> u32 {
+pub fn pair(x: u32, y: u32) -> u32 {
     y << 16 | x
 }
 
@@ -171,7 +175,7 @@ fn program(television: Television) -> anyhow::Result<Vec<u8>> {
     set_up_controllers(&mut a, pads);
     choose_background(&mut a, file_name, signature, sector);
     draw_pattern(&mut a, television, rectangle);
-    gpu_control(&mut a, 0x0300_0000); // display on
+    gpu_control(&mut a, GPU_DISPLAY_ON);
     play_tone(&mut a, tone);
     show_buttons(&mut a, pads, rectangle);
     a.assemble()
@@ -181,7 +185,7 @@ fn program(television: Television) -> anyhow::Result<Vec<u8>> {
 const PAD_BUFFER: u32 = 0x22;
 
 /// A routine that fills the rectangle at `A1`, of size `A2`, with `A0`.
-fn rectangle(a: &mut Assembler) -> Label {
+pub fn rectangle(a: &mut Assembler) -> Label {
     let entry = a.here();
     a.lw(T0, GP1, S0);
     a.li(T1, 1 << 26); // ready for a command
@@ -196,12 +200,12 @@ fn rectangle(a: &mut Assembler) -> Label {
     entry
 }
 
-fn gpu_control(a: &mut Assembler, command: u32) {
+pub fn gpu_control(a: &mut Assembler, command: u32) {
     a.li(T0, command);
     a.sw(T0, GP1, S0);
 }
 
-fn set_up_picture(a: &mut Assembler, television: Television) {
+pub fn set_up_picture(a: &mut Assembler, television: Television) {
     let first = television.first_line();
     let last = first + television.lines();
     let mode = match television {

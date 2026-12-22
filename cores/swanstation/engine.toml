@@ -12,6 +12,13 @@ exec = [
     "--option", "swanstation_GPU_Renderer=Software",
     # Hides the lines a television hid.
     "--option", "swanstation_Display_CropMode=Overscan",
+    # The game is the first thing the player sees, not the BIOS's own screen.
+    "--option", "swanstation_BIOS_PatchFastBoot=true",
+    # Two DualShocks, which start in digital mode.
+    "--controller", "1=261",
+    "--controller", "2=261",
+    # No buttons change the mode of a controller.
+    "--option", "swanstation_Controller_AnalogCombo=0",
     "{content}",
 ]
 
