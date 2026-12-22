@@ -19,8 +19,6 @@ Item {
     property bool active: false
 
     readonly property bool zonesOpen: shell.zoneRegion >= 0
-    readonly property bool citiesOpen: shell.zoneCity >= 0
-    readonly property bool editing: shell.editedField !== Shell.NoField
     readonly property int clockRow: shell.firstBootStep === Shell.DateAndTimeStep && !zonesOpen ? shell.firstBootFocus : -1
     // The buttons of the last step, each with its hint.
     readonly property var gamesButtons: {
@@ -45,34 +43,14 @@ Item {
             button: HintBar.Accept,
             label: qsTr("Choose")
         };
-        if (editing)
-            return [
-                {
-                    button: HintBar.UpDown,
-                    label: qsTr("Adjust")
-                },
-                {
-                    button: HintBar.Back,
-                    label: qsTr("Cancel")
-                },
-                {
-                    button: HintBar.Accept,
-                    //: Keeps the date or the time as edited.
-                    label: qsTr("Keep")
-                }
-            ];
+        if (shell.editedField !== Shell.NoField)
+            return Strings.clockHints(true);
         if (shell.firstBootHelp)
             return [back];
         switch (clockRow) {
         case Shell.DateRow:
         case Shell.TimeRow:
-            return [back,
-                {
-                    button: HintBar.Accept,
-                    //: Starts changing the date or the time.
-                    label: qsTr("Edit")
-                }
-            ];
+            return Strings.clockHints(false);
         case Shell.TimeFormatRow:
             return [back,
                 {
@@ -131,13 +109,6 @@ Item {
         }
     }
 
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
-
     component Stage: StageTemplate {
         required property int stage
 
@@ -161,7 +132,7 @@ Item {
         Stage {
             stage: Shell.LanguageStep
             title: qsTr("Language")
-            body: qsTr("Choose the language of the console.")
+            body: qsTr("Choose the language of the console. You can change it later in Settings.")
 
             ChoiceList {
                 anchors.verticalCenter: parent.verticalCenter
@@ -208,7 +179,7 @@ Item {
         Stage {
             stage: Shell.DateAndTimeStep
             title: qsTr("Date and time")
-            body: qsTr("Set the clock of the console.")
+            body: qsTr("Set the clock of the console. You can change it later in Settings.")
 
             Column {
                 anchors.verticalCenter: parent.verticalCenter
@@ -223,72 +194,25 @@ Item {
                     focused: root.clockRow === Shell.TimeZoneRow && root.showsFocus
                 }
 
-                ClockRow {
+                DateRow {
                     width: parent.width
+                    shell: root.shell
                     metrics: root.metrics
-                    text: qsTr("Date")
-                    value: WallClock.fullDate
                     focused: root.clockRow === Shell.DateRow && root.showsFocus
-                    editing: root.editing
-                    parts: {
-                        const [day, month, year] = root.shell.editedValues;
-                        return day === undefined ? [] : [
-                            {
-                                text: String(day),
-                                edited: root.shell.editedField === Shell.DayField
-                            },
-                            {
-                                text: Qt.locale().monthName(month - 1),
-                                edited: root.shell.editedField === Shell.MonthField
-                            },
-                            {
-                                text: String(year),
-                                edited: root.shell.editedField === Shell.YearField
-                            }
-                        ];
-                    }
                 }
 
-                ClockRow {
+                TimeRow {
                     width: parent.width
+                    shell: root.shell
                     metrics: root.metrics
-                    text: qsTr("Time")
-                    value: WallClock.time
                     focused: root.clockRow === Shell.TimeRow && root.showsFocus
-                    editing: root.editing
-                    parts: {
-                        const [, , , hour, minute] = root.shell.editedValues;
-                        if (hour === undefined)
-                            return [];
-                        const twelve = root.shell.twelveHour;
-                        const time = [
-                            {
-                                text: twelve ? String((hour + 11) % 12 + 1) : String(hour).padStart(2, "0"),
-                                edited: root.shell.editedField === Shell.HourField
-                            },
-                            {
-                                text: ":",
-                                edited: false
-                            },
-                            {
-                                text: String(minute).padStart(2, "0"),
-                                edited: root.shell.editedField === Shell.MinuteField
-                            }
-                        ];
-                        return twelve ? [...time,
-                            {
-                                text: hour < 12 ? Qt.locale().amText : Qt.locale().pmText,
-                                edited: false
-                            }
-                        ] : time;
-                    }
                 }
 
                 MenuRow {
                     width: parent.width
                     metrics: root.metrics
                     text: qsTr("Time format")
-                    value: root.shell.twelveHour ? qsTr("12-hour") : qsTr("24-hour")
+                    value: Strings.hourCycle(root.shell.twelveHour)
                     focused: root.clockRow === Shell.TimeFormatRow && root.showsFocus
                 }
 
@@ -362,47 +286,19 @@ Item {
             CrossFade on opacity {}
         }
 
-        ZonePage {
-            anchors.fill: parent
-            shell: root.shell
-            metrics: root.metrics
-            title: qsTr("Time zone")
-            rows: root.shell.zoneRegions.map(region => ({
-                        text: Strings.zoneRegion(region)
-                    }))
-            focusIndex: root.shell.zoneRegion
-            showsFocus: root.showsFocus
-            opacity: root.zonesOpen && !root.citiesOpen ? 1 : 0
-            visible: opacity > 0
+        Loader {
+            x: root.metrics.marginX - root.metrics.rowPadding
+            y: root.metrics.contentTop
+            width: parent.width - root.metrics.marginX - x
+            height: root.metrics.contentBottom - y
+            // Only the screen that shows builds the lists.
+            active: root.visible
 
-            CrossFade on opacity {}
-        }
-
-        ZonePage {
-            // Kept while the page fades out.
-            property int region
-
-            Binding on region {
-                when: root.zonesOpen
-                value: root.shell.zoneRegions[root.shell.zoneRegion] ?? -1
-                restoreMode: Binding.RestoreNone
+            sourceComponent: TimeZonePages {
+                shell: root.shell
+                metrics: root.metrics
+                showsFocus: root.showsFocus
             }
-
-            anchors.fill: parent
-            shell: root.shell
-            metrics: root.metrics
-            title: Strings.zoneRegion(region)
-            rows: root.shell.zoneCities.map((city, i) => ({
-                        text: city.name,
-                        value: Strings.offset(city.offset),
-                        checked: i === root.shell.zoneCurrentCity
-                    }))
-            focusIndex: root.shell.zoneCity
-            showsFocus: root.showsFocus
-            opacity: root.citiesOpen ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
         }
     }
 
@@ -421,39 +317,6 @@ Item {
 
         function onBoundaryReached(direction) {
             nudge.play(direction);
-        }
-    }
-
-    // A row whose value is edited in place.
-    component ClockRow: Item {
-        id: row
-
-        required property Metrics metrics
-        property alias text: atRest.text
-        property alias value: atRest.value
-        property alias parts: edited.parts
-        property bool focused: false
-        property bool editing: false
-
-        height: metrics.rowHeight
-
-        MenuRow {
-            id: atRest
-
-            width: row.width
-            metrics: row.metrics
-            cycles: false
-            focused: row.focused
-            visible: !edited.visible
-        }
-
-        EditedRow {
-            id: edited
-
-            width: row.width
-            metrics: row.metrics
-            text: atRest.text
-            visible: row.focused && row.editing
         }
     }
 }

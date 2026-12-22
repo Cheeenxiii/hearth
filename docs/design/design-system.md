@@ -2,7 +2,7 @@
 
 Hearth draws no art of its own: the typeface, icons, button glyphs and sounds are existing works under free licences, listed with their sources in [assets.md](assets.md). The only shapes the shell draws are interface primitives (rectangles, rounded rectangles, rings, bars).
 
-The QML module `Hearth.Design`, in the `hearth-design` crate shared by the shell and the recovery client ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), implements this document: `Tokens`, a singleton for colour, type families and motion, and `Metrics`, one per window, for every size. It owns the values; the token names are given here so the two can be compared, and a disagreement is a defect. QML elsewhere uses these names and never a literal colour, size or duration. Input timing (navigation repeat) and the spinner's timing are state, owned by the Rust shell ([interaction.md](interaction.md#navigation-repeat), [Spinner](#components)).
+The QML module `Hearth.Design`, in the `hearth-design` crate shared by the shell and the recovery client ([ADR 0015](../adr/0015-text-is-a-client-surface.md)), implements this document: `Tokens`, a singleton for colour, type families and motion, and `Metrics`, one per window, for every size. It owns the values; the token names are given here so the two can be compared, and a disagreement is a defect. A size named here that the module lacks belongs to a component that is not built; it joins the module with the component. QML elsewhere uses these names and never a literal colour, size or duration. Input timing (navigation repeat) and the spinner's timing are state, owned by the Rust shell ([interaction.md](interaction.md#navigation-repeat), [Spinner](#components)).
 
 ## Models
 
@@ -125,7 +125,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `panelPaddingX`, `panelPaddingY`, `panelFade` | 32, 40, 48 | Panel padding; fade under the panel header while the list scrolls |
 | `settingsNavWidth`, `descriptionBottom` | 470, 100 | Section list of T3 List; distance of the focused entry's description from the bottom |
 | `contentTop`, `contentBottom`, `hintFade` | 132, 980, 40 | Vertical band of the content between the status bar and the hint bar (y from the top; `contentBottom` stays 100 above the bottom of the screen at every interface size); fade above `contentBottom` where scrolling content meets the hint zone |
-| `stageTextWidth`, `stageControlWidth`, `stageControlOffset` | 720, 720, 32 | T4 Stage: width of the text column; maximum width of the control column; its offset from the horizontal centre |
+| `stageTextWidth`, `stageControlWidth`, `stageControlOffset` | 720, 720, 32 | T4 Stage: width of the text column, less where it would come closer than `space5` to the control column; maximum width of the control column; its offset from the horizontal centre |
 | `statusBarHeight`, `clockSize` | 52, 40 | Status bar and the HOME menu's header row; type size of the time and the battery percentage |
 | `toggleWidth`, `toggleHeight` | 64, 36 | Toggle |
 | `sliderTrack`, `sliderKnob`, `sliderValueWidth` | 8, 28, 112 | Slider and level indicator track; width of the right-aligned value of a level row or a controller test row |

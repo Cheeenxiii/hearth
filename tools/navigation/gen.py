@@ -133,9 +133,9 @@ def text_page_keys(**kw):
 
 
 def request(on, hint, kind, when=None, effect=None):
-    """A power request to logind (`sleep`, `power-off`, `restart` or `reset`): logind's prepare-for-sleep or
-    prepare-for-shutdown event shows the result. The node that sends it holds B and HOME until logind answers,
-    and lists its choices in `held`."""
+    """A power request, to logind (`sleep`, `power-off` or `restart`) or to systemd (`reset`): the
+    prepare-for-sleep or prepare-for-shutdown event shows the result. The node that sends it holds B and HOME
+    until the answer, and lists its choices in `held`."""
     return accept(on, hint, when=when, request=kind, effect=effect or "request " + kind.replace("-", " "))
 
 
@@ -149,8 +149,10 @@ def language_jump():
 
 
 EVENTS = [
-    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
-    GlobalEvent("power-key-short", SETUP, target="Power menu", when="not sleep-available, not write-in-progress",
+    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress, not request-pending",
+                effect=REQUEST_SLEEP),
+    GlobalEvent("power-key-short", SETUP, target="Power menu",
+                when="not sleep-available, not write-in-progress, not request-pending",
                 over=MENU_IF_PLAYING),
     GlobalEvent("power-key-short", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
@@ -539,8 +541,9 @@ SETTINGS = [
          template="T4", fresh="safe-choice"),
     dialog("Factory reset (confirm)", "lifecycle.md#factory-reset",
            *held(request("button:Erase", "Erase", "reset", "not write-in-progress",
-                         "request the factory reset, a write in progress until logind restarts")),
-           event("request-refused", effect="notice The console couldn't be reset; the dialog stays"),
+                         "request the factory reset, which restarts")),
+           event("request-refused",
+                 effect="notice The console couldn't be reset; the dialog stays"),
            accept("button:Erase", "Erase", when="write-in-progress", effect=WAIT_NOTICE), pending=True),
 ]
 

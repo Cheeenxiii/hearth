@@ -55,9 +55,9 @@ The record is then cleared. The notice appears on whatever screen is first (home
 
 | Step | Title | Body | Control group | Leaves on |
 |---|---|---|---|---|
-| 1 | "Language" | "Choose the language of the console." | List of languages, each written in itself. Focus starts on the language matching the firmware's or the keyboard's locale if known, otherwise English. Focus moves apply nothing | A on a language: applied at once, next step |
+| 1 | "Language" | "Choose the language of the console. You can change it later in Settings." | List of languages, each written in itself. Focus starts on the language matching the firmware's or the keyboard's locale if known, otherwise English. Focus moves apply nothing | A on a language: applied at once, next step |
 | 2 | "Your controller" | "Press this button to check that it responds." with, under it, the [ButtonGlyph](design-system.md#components) of the confirm button at twice its size, never a letter | One row per connected controller, its [player dot](design-system.md#sizes) first: "Controller <n>" with a second line in caption type, `textSecondary`, the device name and its connection ("Xbox Wireless Controller · USB"), and the value "Responds" with a `check` icon in `success` once that controller's confirm button was pressed | A from the controller whose focused row shows the value |
-| 3 | "Date and time" | "Set the clock of the console." | Rows: "Time zone" `caret-right`, "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
+| 3 | "Date and time" | "Set the clock of the console. You can change it later in Settings." | Rows: "Time zone" `caret-right`, "Date", "Time", "Time format" (24-hour, 12-hour), then a "Next" button | A on Next |
 | 4 | "Interface size" | "You can change it later in Settings > Display." (the ">" as in [content.md](content.md)) | Rows "Standard", "Large", "Larger", the current one with a `check` icon and focused | A on a size: applied at once, next step |
 | 5 | "Your games" | "Copy your games to a USB drive, then plug it into the console. Hearth offers to import them." | Buttons "How to prepare the drive" and "Go to home" (focused). While drives holding new games are connected, "Import <n> games" (n is the sum of the new games over the connected drives) shows before "Go to home" and is focused instead, unless the player has moved the focus | A on Go to home: home, with the step-5 record written. A on Import <n> games: the same, then Import opens over home ([content.md](content.md#import)) |
 
@@ -108,7 +108,7 @@ Details:
 2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act.
 3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
 
-**Failure.** If logind refuses, the node that asked stays as it is; if the kernel returns at once, the outputs fade back in. Either way the notice "The console couldn't go to sleep" shows (Failure class: tone `danger`, 6 s, `error` sound). While a write is in progress ([System events](navigation.md#system-events)), the power key shows "Wait until <operation> finishes" ("Wait until the update finishes", "Wait until the installation finishes", "Wait until the import finishes", "Wait until the reset finishes"; Info class, 6 s) and does nothing else.
+**Failure.** If logind refuses, the node that asked stays as it is; if the kernel returns at once, the outputs fade back in. Either way the notice "The console couldn't go to sleep" shows (Failure class: tone `danger`, 6 s, `error` sound). While a write is in progress ([System events](navigation.md#system-events)), the power key shows "Wait until <operation> finishes" ("Wait until the update finishes", "Wait until the installation finishes" and "Wait until the import finishes"; Info class, 6 s) and does nothing else.
 
 **Wake sources.** HOME on a paired controller wakes the console where the hardware allows it; this is the target for every supported controller, so that a console in a dock needs no reach for the power key. Whether it works depends on the device and its connection (Bluetooth wake from the adapter, USB remote wake from a wired controller), and is unverified on every device until tested on it. The power key always wakes the console and is the fallback; on laptops, opening the lid wakes it too. The HOME press that wakes is the first action after waking and is swallowed (step 2 of Waking), so it does not also open the HOME menu.
 
@@ -159,9 +159,9 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 ## Power off and restart
 
-**Triggers.** Power off or Restart in the power menu; Restart at the end of an update or a factory reset; Power off in the installer; logind's long press of the power key (5 s, logind's own threshold, unverified on every device); battery critical (UPower, through logind). Each button only requests the action from logind; the sequence below runs on logind's signal, whoever asked ([Power requests](navigation.md#system-events)). A refused request leaves the screen or dialog that asked as it is, with the notice of its section. While a write is in progress, Restart and Erase are greyed and show "Wait until <operation> finishes" ([Writes in progress](navigation.md#system-events)).
+**Triggers.** Power off or Restart in the power menu; Restart at the end of an update; Erase in the factory reset; Power off in the installer; logind's long press of the power key (5 s, logind's own threshold, unverified on every device); battery critical (UPower, through logind). Each button only requests the action from logind; the sequence below runs on logind's signal, whoever asked ([Power requests](navigation.md#system-events)). Erase asks systemd instead ([Factory reset](#factory-reset)), and the sequence runs once the reset is requested; the restart does not wait for step 1 then, since the saves are erased. A refused request leaves the screen or dialog that asked as it is, with the notice of its section. While a write is in progress, Restart and Erase are greyed and show "Wait until <operation> finishes" ([Writes in progress](navigation.md#system-events)).
 
-**Sequence**, on `PrepareForShutdown(true)`, the same for every trigger:
+**Sequence**, on `PrepareForShutdown(true)`:
 
 1. If a game is open: `Pause()` (writes its save; 2 s at most), then stop its unit.
 2. Every output cross-fades to the boot scene in `durationSlow` (shell). Notices are withdrawn; no hint shows.
@@ -223,14 +223,14 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 **Trigger.** Settings > System > "Factory reset", or the failure screen ([Unrecoverable failure](#unrecoverable-failure)).
 
-**Mechanism.** A factory reset empties the state partition, `/etc` and `/var`: the shell requests it through a polkit-authorized system unit, then restarts; at the next boot systemd-repart re-creates the partition (`FactoryReset=yes`), and first boot runs. The system version does not change, unless an update waits for the restart: that version then starts, on trial, with the new state. The request holds until the next start, whatever starts it, and nothing withdraws it.
+**Mechanism.** A factory reset empties the state partition, `/etc` and `/var`: the shell starts a polkit-authorized system unit, which requests it, then restarts the console; at the next boot systemd-repart re-creates the partition (`FactoryReset=yes`), and first boot runs. The system version does not change, unless an update waits for the restart: that version then starts, on trial, with the new state. The request holds until the next start, whatever starts it.
 
 **Screens.**
 
 | Step | Template | Text |
 |---|---|---|
 | Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version <current>." When an update waits for the restart, the last sentence is "The update to version <new> is kept." Control group: button "Back" (focused), then below it button "Erase everything" |
-| Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
+| Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with one game: "1 game and its saves will be deleted. This can't be undone."; with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
 | Restart | Boot scene | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
 | After | T4 Stage | [First boot](#first-boot), step 1 |
 
@@ -238,7 +238,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 **Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel, until Erase has sent its request ([Power requests](navigation.md#system-events)). **HOME.** Explain and Confirm: the HOME menu.
 
-**Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased. If the request succeeded but logind refuses the restart, the erase will happen at the next start: the dialog's text becomes "Everything will be erased when the console restarts.", with the single button "Restart".
+**Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing is erased. The unit that makes the request also restarts the console, so the erase never waits for a later start. Neither sleep nor a new start of the shell stops a reset that the player confirmed.
 
 **Sound.** `accept`, `back`; every button plays `accept`.
 

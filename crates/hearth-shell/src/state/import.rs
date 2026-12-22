@@ -567,7 +567,7 @@ impl Shell {
 
     /// Whether an import writes to the console's storage: until it ends, the
     /// console offers neither sleep nor power off.
-    pub(super) fn writing(&self) -> bool {
+    pub fn writing(&self) -> bool {
         self.import.copying.is_some()
     }
 

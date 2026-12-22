@@ -1,6 +1,7 @@
 //! The transitions of `docs/design/experience.md`, one test per rule.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
@@ -12,7 +13,7 @@ use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::Library;
-use crate::library::tests::{game, library, library_with_buttons, played};
+use crate::library::tests::{PLAYER, added, game, library, library_with_buttons, played};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
 
 const UNIT: &str = "hearth-game-1.service";
@@ -91,16 +92,17 @@ impl Console {
     fn end(&mut self, exit: Exit) -> Vec<Effect> {
         if let Some(game) = self.shown.take() {
             self.sessions += 1;
-            let record = played(game, self.sessions).map_err(|error| error.to_string());
-            // Asleep, the shell keeps the record until it wakes.
+            let listed = self.shell.library().get(game).map(|game| game.id);
+            let play = played(self.sessions);
+            // Asleep, the shell keeps the report until it wakes.
             let shown = if self.shell.sleep == Sleep::Asleep {
                 vec![]
             } else {
                 vec![Effect::TitleChanged { game }]
             };
             assert_eq!(
-                record.map(|record| self.input(Input::Played(record))),
-                Ok(shown)
+                listed.map(|game| self.input(Input::Played { game, play })),
+                Some(shown)
             );
         }
         self.input(Input::GameExited(exit))
@@ -295,14 +297,12 @@ fn the_recent_row_lists_games_by_last_play_then_the_library_tile() -> TestResult
 
 #[test]
 fn a_game_added_last_comes_before_older_games_never_played() -> TestResult {
-    let added = |index, seconds| -> Result<hearth_library::Game, InvalidGameId> {
-        Ok(hearth_library::Game {
-            added: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds),
-            ..game(index)?
-        })
-    };
     let shell = Shell::new(
-        Library::new(vec![played(0, 50)?, added(1, 60)?, added(2, 10)?]),
+        Library::new(
+            *PLAYER,
+            vec![game(0)?, added(1, 60)?, added(2, 10)?],
+            HashMap::from([(game(0)?.id, played(50))]),
+        ),
         Settings::default(),
     );
     assert_eq!(shell.recent().games(), [1, 0, 2]);
@@ -2558,6 +2558,38 @@ fn back_on_the_recent_row_answers_in_place() -> TestResult {
 }
 
 #[test]
+fn a_launch_is_cancellable_by_its_own_spinner_only() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.focus_in_library(1);
+    console.press(Action::Accept);
+    console.wait(SPINNER_AFTER_MS);
+    assert!(console.shell.launch_cancellable());
+    console.press(Action::Back);
+    assert!(!console.shell.launch_cancellable());
+
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert!(matches!(
+        console.screen(),
+        Screen::Launching {
+            game: 2,
+            spinner: Spinner::Waiting { .. },
+            ..
+        }
+    ));
+    assert_eq!(console.shell.spinner_game(), Some(1), "still shown");
+    assert!(!console.shell.launch_cancellable());
+    assert_eq!(console.press(Action::Back), []);
+    assert!(matches!(console.screen(), Screen::Launching { .. }));
+
+    console.wait(SPINNER_AFTER_MS);
+    assert!(console.shell.launch_cancellable());
+    console.press(Action::Guide);
+    assert!(!console.shell.launch_cancellable(), "under the HOME menu");
+    Ok(())
+}
+
+#[test]
 fn the_spinner_stays_its_minimum_once_shown() -> TestResult {
     let mut console = Console::new(20)?;
     console.focus_in_library(1);
@@ -3236,9 +3268,13 @@ fn the_play_time_counts_the_session_once_the_library_records_it_or_not() -> Test
     });
     assert_eq!(console.shell.play_time(), before + length);
 
-    let mut record = played(0, 1)?;
-    record.play_time = before + length;
-    console.input(Input::Played(record));
+    console.input(Input::Played {
+        game: game(0)?.id,
+        play: Play {
+            play_time: before + length,
+            ..played(1)
+        },
+    });
     assert_eq!(console.shell.play_time(), before + length);
     assert_eq!(console.shell.session_length(), length);
     Ok(())
@@ -3580,13 +3616,22 @@ impl Console {
         self.press(Action::Right);
         self.settle();
         assert_eq!(self.press(Action::Accept), []);
-        assert_eq!(*self.screen(), Screen::Settings);
+        assert_eq!(*self.screen(), Screen::SETTINGS);
         assert_eq!(self.place(), (Section::Display, Place::Sections));
     }
 
     fn place(&self) -> (Section, Place) {
         let screen = self.shell.settings_screen();
         (screen.section(), screen.place())
+    }
+
+    /// Moves down the sections to `section`, then to its rows.
+    fn open_section(&mut self, section: Section) {
+        while self.place().0 != section {
+            assert_eq!(self.press(Action::Down), []);
+        }
+        self.press(Action::Right);
+        assert_eq!(self.place(), (section, Place::Rows));
     }
 
     /// Moves down the rows to `row`.
@@ -3611,13 +3656,10 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
     assert_eq!(console.shell.home().recent_focus, 1, "the row keeps it");
 
     console.open_settings();
-    console.press(Action::Down);
-    console.press(Action::Down);
-    console.press(Action::Right);
-    assert_eq!(console.place(), (Section::System, Place::Rows));
+    console.open_section(Section::System);
     console.focus_setting(SettingsRow::About);
     console.press(Action::Accept);
-    let about = (Section::System, Place::Page(Page::About));
+    let about = (Section::System, Place::About);
     assert_eq!(console.place(), about);
     assert_eq!(
         console.press(Action::Left),
@@ -3676,7 +3718,7 @@ fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
     console.press(Action::Guide);
     assert!(console.shell.settings_open(), "they show under the menu");
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
-    assert_eq!(*console.screen(), Screen::Settings);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
     assert_eq!(console.place(), place);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::ScreenOff));
 
@@ -3699,7 +3741,7 @@ fn settings_stay_when_the_game_closes_over_them_and_through_sleep() -> TestResul
     assert_eq!(console.place(), (Section::Display, Place::Rows));
     console.input(Input::GoingToSleep);
     console.input(Input::Woke);
-    assert_eq!(*console.screen(), Screen::Settings);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
     assert_eq!(console.place(), (Section::Display, Place::Rows));
     Ok(())
 }
@@ -5203,6 +5245,141 @@ fn a_shutdown_lights_the_screen() -> TestResult {
     Ok(())
 }
 
+impl Console {
+    /// Opens the stage of the factory reset from Settings.
+    fn open_factory_reset(&mut self) {
+        self.open_settings();
+        self.open_section(Section::System);
+        self.focus_setting(SettingsRow::FactoryReset);
+        assert_eq!(self.press(Action::Accept), []);
+        assert_eq!(
+            self.shell.settings_screen().place(),
+            Place::FactoryReset(ResetButton::Back)
+        );
+    }
+
+    /// Asks to erase everything, in the dialog too.
+    fn erase_everything(&mut self) -> Vec<Effect> {
+        self.press(Action::Down);
+        assert_eq!(self.press(Action::Accept), []);
+        assert_eq!(self.reset_dialog(), Some(Dialog::new(Confirm::Erase)));
+        self.press(Action::Right);
+        self.press(Action::Accept)
+    }
+
+    fn reset_dialog(&self) -> Option<Dialog> {
+        match self.screen() {
+            Screen::Settings { dialog } => *dialog,
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn a_confirmed_factory_reset_holds_the_dialog_until_the_console_restarts() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    assert_eq!(console.erase_everything(), [Effect::RequestReset]);
+    console.wait(10 * REQUEST_TIMEOUT_MS);
+    for action in [Action::Accept, Action::Left, Action::Back, Action::Guide] {
+        assert_eq!(console.press(action), [], "the dialog waits");
+        assert!(console.reset_dialog().is_some());
+    }
+    console.input(Input::ShuttingDown);
+    assert_eq!(*console.screen(), Screen::ShuttingDown);
+    Ok(())
+}
+
+#[test]
+fn nothing_is_erased_while_an_import_copies() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Back);
+    console.open_factory_reset();
+    assert_eq!(console.erase_everything(), [Effect::MapNotices]);
+    assert_eq!(console.kinds(), [NoticeKind::WaitForImport]);
+    assert_eq!(
+        console.reset_dialog().map(|dialog| dialog.confirm),
+        Some(Confirm::Erase)
+    );
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::RequestReset]);
+    Ok(())
+}
+
+#[test]
+fn a_direction_held_as_the_reset_dialog_opens_does_not_act_in_it() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.input(Input::Pressed(Action::Down));
+    console.press(Action::Accept);
+    assert_eq!(console.reset_dialog(), Some(Dialog::new(Confirm::Erase)));
+    assert_eq!(console.wait(2 * REPEAT_DELAY_MS), []);
+    Ok(())
+}
+
+#[test]
+fn both_safe_choices_leave_the_factory_reset() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.press(Action::Accept), [], "Cancel has the focus");
+    assert_eq!(console.reset_dialog(), None);
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.place(), (Section::System, Place::Rows));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::FactoryReset)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_refused_factory_reset_erases_nothing_and_can_be_asked_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.erase_everything();
+    assert_eq!(console.input(Input::ResetRefused), [Effect::MapNotices]);
+    assert_eq!(console.shell.notices()[0].kind, NoticeKind::ResetFailed);
+    assert_eq!(
+        console.reset_dialog().map(|dialog| dialog.confirm),
+        Some(Confirm::Erase)
+    );
+    assert_eq!(console.press(Action::Accept), [Effect::RequestReset]);
+    Ok(())
+}
+
+#[test]
+fn a_factory_reset_refused_while_the_console_slept_is_told() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.erase_everything();
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    assert_eq!(console.reset_dialog(), None);
+    assert_eq!(console.input(Input::ResetRefused), [Effect::MapNotices]);
+    assert_eq!(console.shell.notices()[0].kind, NoticeKind::ResetFailed);
+    Ok(())
+}
+
+#[test]
+fn the_home_menu_keeps_the_factory_reset_dialog_and_sleep_closes_it() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    console.press(Action::Guide);
+    assert_eq!(console.reset_dialog(), Some(Dialog::new(Confirm::Erase)));
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
+    Ok(())
+}
+
 thread_local! {
     /// What text entry gave back in this test, `None` once cancelled.
     static ANSWERS: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
@@ -5317,10 +5494,10 @@ fn text_entry_opens_over_settings_and_returns_to_it() -> TestResult {
     assert_eq!(console.place(), (Section::Display, Place::Sections));
     console.press(Action::Back);
     assert_eq!(answers(), [None]);
-    assert_eq!(*console.screen(), Screen::Settings);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
     console.press(Action::Guide);
     console.press(Action::Back);
-    assert_eq!(*console.screen(), Screen::Settings);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
     Ok(())
 }
 
@@ -5762,5 +5939,136 @@ fn a_first_boot_left_alone_turns_the_screen_off_but_never_sleeps() -> TestResult
         console.lights(),
         [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
     );
+    Ok(())
+}
+
+/// Settings, on a row of Language and region.
+fn region_setting(row: SettingsRow) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(1)?;
+    console.open_settings();
+    console.open_section(Section::Region);
+    console.focus_setting(row);
+    Ok(console)
+}
+
+#[test]
+fn a_language_chosen_in_settings_applies_and_closes_its_page() -> TestResult {
+    let mut console = region_setting(SettingsRow::Language)?;
+    let on = |language| (Section::Region, Place::Language(language));
+    console.press(Action::Accept);
+    assert_eq!(console.place(), on(Language::default()));
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    console.press(Action::Down);
+    assert_eq!(console.place(), on(french()));
+    console.press(Action::Guide);
+    console.press(Action::Back);
+    assert_eq!(
+        console.place(),
+        on(Language::default()),
+        "the current one has the focus again"
+    );
+    console.press(Action::Down);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetLanguage(french())]
+    );
+    assert_eq!(console.shell.language(), french());
+    assert_eq!(console.place(), (Section::Region, Place::Rows));
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Language));
+
+    console.press(Action::Accept);
+    assert_eq!(console.place(), on(french()));
+    assert_eq!(console.press(Action::Back), [], "B chooses nothing");
+    assert_eq!(console.place(), (Section::Region, Place::Rows));
+    Ok(())
+}
+
+#[test]
+fn waking_keeps_the_focus_in_a_list_of_choices() -> TestResult {
+    let mut console = region_setting(SettingsRow::Language)?;
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    let focused = (Section::Region, Place::Language(french()));
+    assert_eq!(console.place(), focused);
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    assert_eq!(console.place(), focused);
+    Ok(())
+}
+
+#[test]
+fn a_time_zone_is_chosen_from_settings() -> Result<(), Box<dyn std::error::Error>> {
+    let zones = crate::clock::time_zones(Language::default())?;
+    let mut console = region_setting(SettingsRow::TimeZone)?;
+    console.input(Input::TimeZone("Europe/Paris".into()));
+    assert_eq!(console.press(Action::Accept), [Effect::ReadTimeZones]);
+    console.input(Input::TimeZones(zones.clone()));
+    assert!(console.shell.zone_lists().is_some());
+    console.press(Action::Accept);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetClock(ClockCommand::SetTimeZone(
+            "Europe/Paris".into()
+        ))]
+    );
+    assert!(console.shell.zone_lists().is_none());
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::TimeZone));
+
+    console.press(Action::Back);
+    console.input(Input::TimeZones(zones));
+    assert!(
+        console.shell.zone_lists().is_none(),
+        "the row that asked for them lost the focus"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_date_and_the_time_are_edited_from_settings() -> TestResult {
+    let mut console = region_setting(SettingsRow::DateAndTime)?;
+    console.press(Action::Accept);
+    let on = |edited| (Section::Region, Place::DateAndTime(edited));
+    assert_eq!(console.place(), on(Edited::Date));
+    console.press(Action::Down);
+    let time = on(Edited::Time);
+    assert_eq!(console.place(), time);
+    assert_eq!(console.press(Action::Accept), [Effect::ReadClock]);
+    console.input(NOON);
+    console.press(Action::Up);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetClock(ClockCommand::SetTime(Time {
+            hour: 13,
+            minute: 0
+        }))]
+    );
+    assert_eq!(console.place(), time);
+
+    console.press(Action::Accept);
+    console.input(NOON);
+    console.press(Action::Back);
+    assert!(console.shell.editor().is_none());
+    assert_eq!(console.place(), time, "B ends the edition alone");
+
+    console.press(Action::Accept);
+    console.input(NOON);
+    console.press(Action::Guide);
+    assert!(console.shell.editor().is_none(), "a menu ends the edition");
+    console.press(Action::Back);
+    assert_eq!(console.place(), time);
+    Ok(())
+}
+
+#[test]
+fn the_time_format_changes_from_settings() -> TestResult {
+    let mut console = region_setting(SettingsRow::TimeFormat)?;
+    let of_language = Language::default().hour_cycle();
+    assert_eq!(console.press(Action::Right), [Effect::StoreSettings]);
+    assert_ne!(console.shell.hour_cycle(), of_language);
+    assert_eq!(console.press(Action::Left), [Effect::StoreSettings]);
+    assert_eq!(console.shell.hour_cycle(), of_language);
     Ok(())
 }
