@@ -126,4 +126,4 @@ The same holds for a controller's press. What a real touch panel, controller and
 
 ## Over a program
 
-To build with the PC games engine ([ADR 0030](../adr/0030-on-screen-keyboard.md)). The player opens the keyboard from the HOME menu, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that Done closes the keyboard, B too, and an Enter key takes the place of Done's.
+To build with the PC games engine ([ADR 0030](../adr/0030-on-screen-keyboard.md)). The player opens the keyboard from the HOME menu, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.
