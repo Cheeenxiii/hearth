@@ -33,7 +33,7 @@ runs:
     # qtwaylandscanner.
     - name: Install Qt
       if: ${{ inputs.qt == 'true' }}
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
       with:
         version: "6.8.3"
         host: linux
@@ -51,7 +51,7 @@ runs:
 
     # Saved on main only, where every branch finds it: those of the branches
     # would evict it.
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         key: ${{ inputs.cache-key }}
         save-if: ${{ github.ref == 'refs/heads/main' }}

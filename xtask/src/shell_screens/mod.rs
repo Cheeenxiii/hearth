@@ -629,6 +629,24 @@ impl Session<'_> {
             "About",
         )?;
         failures.extend(layout.check_sections(&about, SETTINGS_SECTIONS - 1, false));
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset",
+            STILL,
+            &|frame| layout.check_stage(frame, 0).is_empty(),
+            "the factory reset",
+        )?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset-confirm",
+            STILL,
+            &|frame| layout.check_dialog(frame, 0).is_empty(),
+            "the dialog that confirms the factory reset",
+        )?;
+        press(plumber, "ui_back")?;
         for _ in ["the row", "the section", "home"] {
             press(plumber, "ui_back")?;
         }
@@ -969,7 +987,11 @@ impl Session<'_> {
                 press(plumber, "ui_up")?;
             }
             press(plumber, "ui_accept")?;
-            capture("import-copy", MOVING, &step(1), "the copy")?;
+            let copies = |frame: &Frame| {
+                layout.shows_import_step(frame, 1)
+                    && layout.shows_imported_cover(frame, fixture::COVER_HALVES)
+            };
+            capture("import-copy", MOVING, &copies, "the copy, with a cover")?;
             capture("import-done", STILL, &step(2), "the end of the import")?;
             thread::sleep(ACCEPT_SWALLOW);
             udisks.unplug("sda")?;

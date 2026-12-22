@@ -12,7 +12,7 @@ Item {
     property bool focused: false
     property bool editing: false
 
-    height: metrics.rowHeight
+    height: (edited.visible ? edited : atRest).implicitHeight
 
     MenuRow {
         id: atRest

@@ -14,13 +14,13 @@ sections = ["Display", "Sound", "Controllers", "Network", "Games", "Storage", "L
 [[global_event]]
 event = "power-key-short"
 phases = ["shell"]
-when = "sleep-available, not write-in-progress"
+when = "sleep-available, not write-in-progress, not request-pending"
 effect = "request sleep from logind"
 
 [[global_event]]
 event = "power-key-short"
 phases = ["shell", "first-boot", "installer"]
-when = "not sleep-available, not write-in-progress"
+when = "not sleep-available, not write-in-progress, not request-pending"
 target = "Power menu"
 over = "home-menu-if-playing"
 
@@ -1858,7 +1858,7 @@ home = "menu"
 button = "A"
 on = "button:Erase"
 when = "not write-in-progress, not request-pending"
-effect = "request the factory reset, a write in progress until logind restarts"
+effect = "request the factory reset, which restarts"
 request = "reset"
 hint = "Erase"
 [[node.action]]

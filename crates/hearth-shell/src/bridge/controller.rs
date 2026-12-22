@@ -105,6 +105,7 @@ pub mod ffi {
         AtLanguage,
         AtDateAndTime,
         AtAbout,
+        AtFactoryReset,
     }
 
     #[qenum]
@@ -134,6 +135,7 @@ pub mod ffi {
         HourCycleRow,
         ReducedMotionRow,
         AboutRow,
+        FactoryResetRow,
     }
 
     /// How a display shows its picture (`lightRequested`).
@@ -290,7 +292,8 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over home, its options panel or the HOME menu.
+    /// A confirm dialog, over home, its options panel, Settings, Import or the
+    /// HOME menu.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Dialog {
@@ -298,6 +301,7 @@ pub mod ffi {
         SwitchDialog,
         CloseDialog,
         StopImportDialog,
+        EraseDialog,
     }
 
     /// What the Import screen shows.
@@ -369,6 +373,7 @@ pub mod ffi {
         SleepFailed,
         RestartFailed,
         PowerOffFailed,
+        ResetFailed,
         /// The picture moved to the console's panel.
         NowOnThisScreen,
         /// It moved to a display that does not say its name.
@@ -523,6 +528,7 @@ pub mod ffi {
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
         #[qproperty(bool, request_pending, READ = request_pending, NOTIFY = request_pending_changed)]
+        #[qproperty(bool, writing, READ = writing, NOTIFY = writing_changed)]
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
         #[qproperty(i32, power_focus, READ = power_focus, NOTIFY = power_focus_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
@@ -576,7 +582,7 @@ pub mod ffi {
         #[qproperty(f64, import_free_bytes, READ = import_free_bytes, NOTIFY = import_changed)]
         #[qproperty(bool, import_fits, READ = import_fits, NOTIFY = import_changed)]
         #[qproperty(i32, import_games, READ = import_games, NOTIFY = import_changed)]
-        #[qproperty(QString, import_title, READ = import_title, NOTIFY = import_changed)]
+        #[qproperty(i32, import_copying, READ = import_copying, NOTIFY = import_changed)]
         #[qproperty(i32, import_index, READ = import_index, NOTIFY = import_changed)]
         #[qproperty(f64, import_copied_bytes, READ = import_copied_bytes, NOTIFY = import_changed)]
         #[qproperty(f64, import_total_bytes, READ = import_total_bytes, NOTIFY = import_changed)]
@@ -626,7 +632,7 @@ pub mod ffi {
         fn spinner_game(self: &ShellController) -> i32;
         /// Whether B cancels the launch: once its spinner shows.
         fn launch_cancellable(self: &ShellController) -> bool;
-        /// The dialog over home, kept under the HOME menu.
+        /// The dialog over home or Settings, kept under the HOME menu.
         fn home_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
         fn home_dialog_focus(self: &ShellController) -> i32;
@@ -669,9 +675,12 @@ pub mod ffi {
         fn menu_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
         fn menu_focus(self: &ShellController) -> i32;
-        /// Whether the menu that asked something of the system waits for the
-        /// answer, its choices held.
+        /// Whether the menu or the dialog that asked something of the system
+        /// waits for the answer, its choices held.
         fn request_pending(self: &ShellController) -> bool;
+        /// Whether an import writes to the console's storage, which must not
+        /// restart then.
+        fn writing(self: &ShellController) -> bool;
         /// The rows of the power menu, as `PowerRow` values.
         fn power_rows(self: &ShellController) -> QList_i32;
         /// The focused row of `powerRows`; -1 while the power menu is closed.
@@ -765,7 +774,7 @@ pub mod ffi {
         fn import_free_bytes(self: &ShellController) -> f64;
         fn import_fits(self: &ShellController) -> bool;
         fn import_games(self: &ShellController) -> i32;
-        fn import_title(self: &ShellController) -> QString;
+        fn import_copying(self: &ShellController) -> i32;
         fn import_index(self: &ShellController) -> i32;
         fn import_copied_bytes(self: &ShellController) -> f64;
         fn import_total_bytes(self: &ShellController) -> f64;
@@ -784,7 +793,8 @@ pub mod ffi {
         /// focus enters the rows; -1 for none.
         fn settings_focus(self: &ShellController) -> i32;
         /// The focused row of the page that shows, one of `languages` or a
-        /// `ClockRow`; -1 on a page without rows and off the pages.
+        /// `ClockRow`, or button of the factory reset, the safe one first; -1 on
+        /// a page without any and off the pages.
         fn settings_page_focus(self: &ShellController) -> i32;
         /// The "Interface size" setting.
         fn interface_size(self: &ShellController) -> InterfaceSize;
@@ -878,6 +888,8 @@ pub mod ffi {
         fn menu_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn request_pending_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn writing_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn power_rows_changed(self: Pin<&mut ShellController>);
         #[qsignal]
