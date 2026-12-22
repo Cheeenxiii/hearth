@@ -131,6 +131,10 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
+    function buttonLayout(layout) {
+        return layout === Shell.MatchingLabels ? qsTr("Matching labels") : qsTr("Original layout");
+    }
+
     // What closing the open game loses.
     function lostByClosing(saveError, name) {
         switch (saveError) {

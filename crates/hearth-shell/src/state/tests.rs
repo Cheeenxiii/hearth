@@ -1,10 +1,10 @@
 //! The transitions of `docs/design/experience.md`, one test per rule.
 
-use hearth_games::{Exit, InvalidGameId, SaveError, Termination};
+use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 
 use super::*;
 use crate::library::Library;
-use crate::library::tests::{game, library, played};
+use crate::library::tests::{game, library, library_with_buttons, played};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
 
 const UNIT: &str = "hearth-game-1.service";
@@ -4006,5 +4006,32 @@ fn a_shutdown_lights_the_screen() -> TestResult {
     console.lights();
     console.input(Input::ShuttingDown);
     assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}
+
+#[test]
+fn the_open_game_sees_the_buttons_of_the_chosen_layout() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = Console::new(0)?;
+    console.shell.library = library_with_buttons(2)?;
+    assert_eq!(console.shell.game_buttons(), None, "no game is open");
+    console.press(Action::Accept);
+    let in_place = ButtonMarks::ALL.map(|marks| (marks, SeenButtons::default()));
+    assert_eq!(console.shell.game_buttons(), Some(in_place));
+
+    console
+        .shell
+        .preferences
+        .change(SettingsRow::ButtonsInGames, true);
+    let [unknown, (_, xbox), playstation, nintendo] =
+        console.shell.game_buttons().ok_or("a game is open")?;
+    assert_eq!(
+        xbox.0[..2],
+        [Some(Position::East), Some(Position::South)],
+        "A is on the button marked A"
+    );
+    assert_eq!(
+        [unknown, playstation, nintendo],
+        [in_place[0], in_place[2], in_place[3]]
+    );
     Ok(())
 }

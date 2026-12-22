@@ -40,6 +40,10 @@ The family of the active controller, so that hints show the matching button glyp
 
 Button and axis events of a single controller, for the test page ([content.md](content.md#controller-test)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_controller_v1.start_input` returns a `hearth_controller_input_v1` with `button` and `axis` events, fed from an InputPlumber debug target while that controller is in intercept mode 1; granted only while no game is connected, because that input also reaches the controller's virtual gamepad. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: the debug target, its report format and its re-creation by a write of `GamepadOrder` in the pinned InputPlumber.
 
+### Buttons games see
+
+Each controller shows its buttons to games as the chosen layout wants them, and to the shell as they are ([content.md](content.md#controllers)). State: `hearth_shell_v1.set_game_buttons` carries the choice for each family of labels, and the compositor has InputPlumber apply it while a game has focus ([ADR 0034](../adr/0034-button-layouts-of-games.md)). Unverified until level 3: a real event through a loaded profile, and that the left and top face buttons of each controller are where [ADR 0034](../adr/0034-button-layouts-of-games.md) says.
+
 ### Mute and brightness keys
 
 `system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified).

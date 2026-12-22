@@ -20,23 +20,25 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
-use hearth_games::{Picture, SaveError, Surround, SystemId};
+use hearth_games::{
+    ButtonLayout, ButtonMarks, Picture, Position, SaveError, SeenButtons, Surround, SystemId,
+};
 use hearth_library::Game;
 use tracing::{debug, error, info};
 
 use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
-use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
+use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, GameOption, HomeView, Identity, Input, Light, LightChange,
-    MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen,
-    Section, SettingsRow, Shell, Subject, SystemButton,
+    DisplayEvent, DisplayName, Effect, GameButtons, GameOption, HomeView, Identity, Input, Light,
+    LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Page, Place,
+    PowerRequest, Screen, Section, SettingsRow, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -106,6 +108,7 @@ impl ShellController {
         let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
         self.as_mut().publish(&before);
+        self.as_mut().request_game_buttons(&before);
         for effect in effects {
             self.as_mut().run(effect);
         }
@@ -117,11 +120,20 @@ impl ShellController {
         self.handle(input::now_ms(), input);
     }
 
+    /// Asks for the buttons the open game is to see, where they differ from
+    /// `before`.
+    fn request_game_buttons(mut self: Pin<&mut Self>, before: &View) {
+        for (marks, seen) in changed_buttons(before.game_buttons, self.view.game_buttons) {
+            self.as_mut()
+                .game_buttons_requested(button_labels(marks), &seen_values(seen));
+        }
+    }
+
     /// Notifies the properties that differ from `before`.
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 53] = [
+        let changes: [(bool, Notify); 54] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -298,6 +310,10 @@ impl ShellController {
             (
                 before.fill_screen != after.fill_screen,
                 Self::fill_screen_changed,
+            ),
+            (
+                before.buttons_in_games != after.buttons_in_games,
+                Self::buttons_in_games_changed,
             ),
             (before.vibration != after.vibration, Self::vibration_changed),
             (
@@ -803,6 +819,10 @@ impl ShellController {
         self.view.fill_screen
     }
 
+    pub(crate) fn buttons_in_games(&self) -> ffi::ButtonLayout {
+        self.view.buttons_in_games
+    }
+
     pub(crate) fn vibration(&self) -> bool {
         self.view.vibration
     }
@@ -918,8 +938,12 @@ struct View {
     picture: ffi::Picture,
     surround: ffi::Surround,
     fill_screen: bool,
+    buttons_in_games: ffi::ButtonLayout,
     vibration: bool,
     reduced_motion: bool,
+    /// What the open game, or the last one, sees for each button; none before
+    /// the first.
+    game_buttons: Option<GameButtons>,
 }
 
 /// What the options panel and the details page tell of a game.
@@ -1097,9 +1121,11 @@ impl View {
             picture: picture(preferences.picture.picture),
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
+            buttons_in_games: button_layout(preferences.buttons_in_games),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
             settings_rows: settings_rows.into_iter().map(settings_row).collect(),
+            game_buttons: shell.game_buttons(),
         }
     }
 
@@ -1117,8 +1143,21 @@ impl View {
             self.option_focus = before.option_focus;
             self.option_title.clone_from(&before.option_title);
         }
+        self.game_buttons = self.game_buttons.or(before.game_buttons);
         self
     }
+}
+
+/// The buttons of `after` that differ from those of `before`.
+fn changed_buttons(
+    before: Option<GameButtons>,
+    after: Option<GameButtons>,
+) -> impl Iterator<Item = (ButtonMarks, SeenButtons)> {
+    let before: Vec<_> = before.into_iter().flatten().collect();
+    after
+        .into_iter()
+        .flatten()
+        .filter(move |buttons| !before.contains(buttons))
 }
 
 /// The game's cover as a local file URL; empty without one.
@@ -1245,6 +1284,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
+        SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
@@ -1261,6 +1301,48 @@ fn ffi_light(light: Light) -> ffi::DisplayLight {
         Light::Lit => ffi::DisplayLight::Lit,
         Light::Dimmed => ffi::DisplayLight::Dimmed,
         Light::Off => ffi::DisplayLight::Off,
+    }
+}
+
+fn button_layout(layout: ButtonLayout) -> ffi::ButtonLayout {
+    match layout {
+        ButtonLayout::Original => ffi::ButtonLayout::OriginalLayout,
+        ButtonLayout::Matching => ffi::ButtonLayout::MatchingLabels,
+    }
+}
+
+fn button_labels(marks: ButtonMarks) -> ffi::ButtonLabels {
+    match marks {
+        ButtonMarks::Unknown => ffi::ButtonLabels::Position,
+        ButtonMarks::Xbox => ffi::ButtonLabels::Xbox,
+        ButtonMarks::PlayStation => ffi::ButtonLabels::PlayStation,
+        ButtonMarks::Nintendo => ffi::ButtonLabels::Nintendo,
+    }
+}
+
+/// The buttons a game sees, as the protocol numbers them.
+fn seen_values(seen: SeenButtons) -> QList<u32> {
+    let mut values = QList::default();
+    for position in seen.0 {
+        values.append(position.map_or(GameButton::Nothing, game_button).repr);
+    }
+    values
+}
+
+fn game_button(position: Position) -> GameButton {
+    match position {
+        Position::South => GameButton::South,
+        Position::East => GameButton::East,
+        Position::North => GameButton::North,
+        Position::West => GameButton::West,
+        Position::L1 => GameButton::L1,
+        Position::R1 => GameButton::R1,
+        Position::L2 => GameButton::L2,
+        Position::R2 => GameButton::R2,
+        Position::L3 => GameButton::L3,
+        Position::R3 => GameButton::R3,
+        Position::Select => GameButton::Select,
+        Position::Start => GameButton::Start,
     }
 }
 
@@ -1550,6 +1632,18 @@ mod tests {
         let reopened = View::of(&shell).after(&closed);
         assert_eq!((reopened.menu_entries.len(), reopened.menu_focus), (2, 0));
         Ok(())
+    }
+
+    #[test]
+    fn only_the_buttons_that_change_are_asked_for() {
+        let changes = |before, after| changed_buttons(before, after).collect::<Vec<_>>();
+        let in_place = ButtonMarks::ALL.map(|marks| (marks, SeenButtons::default()));
+        let mut moved = in_place;
+        moved[1].1.0.swap(0, 1);
+        assert_eq!(changes(None, Some(in_place)), in_place, "after a start");
+        assert_eq!(changes(Some(in_place), Some(in_place)), []);
+        assert_eq!(changes(Some(in_place), Some(moved)), [moved[1]]);
+        assert_eq!(changes(Some(moved), None), []);
     }
 
     #[test]
