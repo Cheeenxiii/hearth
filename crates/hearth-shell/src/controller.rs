@@ -179,7 +179,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 82] = [
+        let changes: [(bool, Notify); 83] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -466,6 +466,10 @@ impl ShellController {
             (
                 before.interface_sounds != after.interface_sounds,
                 Self::interface_sounds_changed,
+            ),
+            (
+                before.keyboard_layout != after.keyboard_layout,
+                Self::keyboard_layout_changed,
             ),
             (before.vibration != after.vibration, Self::vibration_changed),
             (
@@ -1377,6 +1381,10 @@ impl ShellController {
         self.view.interface_sounds
     }
 
+    pub(crate) fn keyboard_layout(&self) -> QString {
+        self.view.keyboard_layout.into()
+    }
+
     pub(crate) fn vibration(&self) -> bool {
         self.view.vibration
     }
@@ -1514,6 +1522,7 @@ struct View {
     fill_screen: bool,
     buttons_in_games: ffi::ButtonLayout,
     interface_sounds: bool,
+    keyboard_layout: &'static str,
     vibration: bool,
     reduced_motion: bool,
     /// What the open game, or the last one, sees for each button; none before
@@ -1880,6 +1889,7 @@ impl View {
             fill_screen: preferences.picture.fill_screen,
             buttons_in_games: button_layout(preferences.buttons_in_games),
             interface_sounds: preferences.interface_sounds,
+            keyboard_layout: shell.arrangement().name(),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
             settings_rows: settings_rows.into_iter().map(settings_row).collect(),
@@ -2088,6 +2098,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::Language => ffi::SettingsRow::LanguageRow,
+        SettingsRow::KeyboardLayout => ffi::SettingsRow::KeyboardLayoutRow,
         SettingsRow::TimeZone => ffi::SettingsRow::ZoneRow,
         SettingsRow::DateAndTime => ffi::SettingsRow::DateAndTimeRow,
         SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,

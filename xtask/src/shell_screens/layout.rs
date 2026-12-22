@@ -135,6 +135,8 @@ const BUTTON_STACK_WIDTH: f64 = 440.0;
 pub const SETTINGS_SECTIONS: usize = 5;
 /// The place of Language and region among them.
 pub const REGION_SECTION: usize = 3;
+/// The rows of Language and region.
+const REGION_ROWS: usize = 5;
 /// The rows of Display on a console without a second display: Interface
 /// size, Screen off after, Picture, Around the picture and Fill the screen.
 pub const DISPLAY_ROWS: usize = 5;
@@ -782,10 +784,27 @@ impl Home {
     /// The rows of Display, in their places, `focused` alone framed, with
     /// its description at the bottom of the column.
     pub fn check_display_rows(&self, frame: &Frame, focused: Option<usize>) -> Vec<String> {
+        self.check_settings_rows(frame, &self.display_tops(), focused)
+    }
+
+    /// The rows of Language and region, as those of Display.
+    pub fn check_region_rows(&self, frame: &Frame, focused: Option<usize>) -> Vec<String> {
+        let tops: Vec<f64> = (0..REGION_ROWS)
+            .map(|row| self.px(CONTENT_TOP + row as f64 * ROW_HEIGHT))
+            .collect();
+        self.check_settings_rows(frame, &tops, focused)
+    }
+
+    fn check_settings_rows(
+        &self,
+        frame: &Frame,
+        tops: &[f64],
+        focused: Option<usize>,
+    ) -> Vec<String> {
         let (_, left) = self.settings_lefts();
         let right = self.width - self.px(MARGIN_X);
         let mut failures = Vec::new();
-        for (row, top) in self.display_tops().into_iter().enumerate() {
+        for (row, &top) in tops.iter().enumerate() {
             let is_focused = focused == Some(row);
             if self.framed(frame, left, top) != Some(is_focused) {
                 failures.push(format!(

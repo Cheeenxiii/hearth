@@ -969,6 +969,14 @@
         <translation>Format de l’heure</translation>
     </message>
     <message>
+        <source>Keyboard layout</source>
+        <translation>Disposition du clavier</translation>
+    </message>
+    <message>
+        <source>Where the letters are on the on-screen keyboard.</source>
+        <translation>La place des lettres sur le clavier à l’écran.</translation>
+    </message>
+    <message>
         <source>Factory reset</source>
         <translation>Réinitialisation</translation>
     </message>

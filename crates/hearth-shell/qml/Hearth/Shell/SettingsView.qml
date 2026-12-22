@@ -118,6 +118,8 @@ Item {
             return qsTr("Vibration");
         case Shell.LanguageRow:
             return qsTr("Language");
+        case Shell.KeyboardLayoutRow:
+            return qsTr("Keyboard layout");
         case Shell.ZoneRow:
             return qsTr("Time zone");
         case Shell.DateAndTimeRow:
@@ -159,6 +161,8 @@ Item {
             return qsTr("Sounds when you move and choose in menus. Games are not affected.");
         case Shell.VibrationRow:
             return qsTr("Lets games make controllers vibrate.");
+        case Shell.KeyboardLayoutRow:
+            return qsTr("Where the letters are on the on-screen keyboard.");
         case Shell.ReducedMotionRow:
             return qsTr("Replaces movement with short fades.");
         case Shell.FactoryResetRow:
@@ -206,6 +210,8 @@ Item {
             return Strings.buttonLayout(shell.buttonsInGames);
         case Shell.LanguageRow:
             return shell.languages[shell.languageIndex] ?? "";
+        case Shell.KeyboardLayoutRow:
+            return shell.keyboardLayout;
         case Shell.ZoneRow:
             return Strings.timeZone(shell, WallClock.today);
         case Shell.HourCycleRow:
