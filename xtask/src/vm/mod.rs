@@ -3,6 +3,7 @@
 mod guest;
 mod journal;
 mod output;
+mod picture;
 mod power;
 mod qemu;
 mod qmp;
@@ -14,7 +15,7 @@ mod sound;
 mod twin;
 
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::sleep;
@@ -26,6 +27,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use self::output::Output;
+use self::picture::{Content, Picture};
 use self::power::PowerCuts;
 use self::qemu::{Accel, Firmware, QEMU};
 use self::qmp::Qmp;
@@ -562,7 +564,9 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let failure = match (verdict, power_off) {
         (Verdict::Passed, None) => None,
         (Verdict::Passed, Some(Err(err))) => Some(format!("the guest did not power off: {err:#}")),
-        (Verdict::Passed, Some(Ok(()))) => check_screenshots(results, &outputs)
+        (Verdict::Passed, Some(Ok(()))) => check_screenshots(args.scenario, results, &outputs)
+            .err()
+            .map(|err| format!("{err:#}"))
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
                 let sound = sound.as_ref()?;
@@ -740,46 +744,37 @@ fn check_played(
     }
 }
 
-/// Checks that every output's screenshot exists and has the output's mode as its size.
-fn check_screenshots(results: &ResultsDir, outputs: &[Output]) -> Option<String> {
-    outputs.iter().find_map(|output| {
-        let path = results.screenshot(output, None);
-        let expected = (output.mode.width, output.mode.height);
-        match png_size(&path) {
-            Ok(size) if size == expected => None,
-            Ok((width, height)) => Some(format!(
-                "screenshot of {} is {width}x{height}, expected {}x{}",
-                output.connector, expected.0, expected.1
-            )),
-            Err(err) => Some(format!("{err:#}")),
+/// Checks that every output shows what it must at the end of the scenario and in each
+/// picture taken during it, and that these are of different screens.
+fn check_screenshots(scenario: Scenario, results: &ResultsDir, outputs: &[Output]) -> Result<()> {
+    for output in outputs {
+        let read = |name: Option<&str>| {
+            let path = results.screenshot(output, name);
+            let content = Content::expected(scenario, outputs, output, name);
+            Picture::read(&path, output)
+                .and_then(|picture| picture.check(content).map(|()| (content, picture)))
+                .with_context(|| format!("wrong picture {}", path.display()))
+        };
+        read(None)?;
+        let mut screens: Vec<(&str, Picture)> = Vec::new();
+        for name in scenario.pictures() {
+            let (content, picture) = read(Some(name))?;
+            if content == Content::Off {
+                continue;
+            }
+            if let Some((other, _)) = screens
+                .iter()
+                .find(|(_, other)| !picture.shows_other_screen(other))
+            {
+                bail!(
+                    "the pictures of {other} and {name} on {} show the same screen",
+                    output.connector
+                );
+            }
+            screens.push((name, picture));
         }
-    })
-}
-
-/// Width and height of a PNG file.
-fn png_size(path: &Path) -> Result<(u32, u32)> {
-    let mut header = [0; PNG_HEADER_LEN];
-    File::open(path)
-        .and_then(|mut file| file.read_exact(&mut header))
-        .with_context(|| format!("failed to read {}", path.display()))?;
-    png_header_size(&header).with_context(|| format!("{} is not a PNG file", path.display()))
-}
-
-/// Length of the PNG signature and `IHDR` chunk up to the image height.
-const PNG_HEADER_LEN: usize = 24;
-
-/// Width and height from the signature and `IHDR` chunk that start every PNG file.
-fn png_header_size(header: &[u8; PNG_HEADER_LEN]) -> Option<(u32, u32)> {
-    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-    if &header[..8] != SIGNATURE || &header[12..16] != b"IHDR" {
-        return None;
     }
-    let field = |offset: usize| -> Option<u32> {
-        Some(u32::from_be_bytes(
-            header[offset..offset + 4].try_into().ok()?,
-        ))
-    };
-    Some((field(16)?, field(20)?))
+    Ok(())
 }
 
 /// Checks that the guest exported the stored core file of every compositor core dump.
@@ -943,13 +938,68 @@ fn print_console_tail(path: &Path) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::BufWriter;
+
+    use png::{BitDepth, ColorType};
+
+    use super::output::parse;
     use super::*;
 
+    /// Writes a 160x100 picture whose bands, from the top, end at `rows` in `colours`.
+    fn write_picture(path: &Path, bands: &[(usize, [u8; 3])]) -> Result<()> {
+        let mut encoder = png::Encoder::new(BufWriter::new(File::create(path)?), 160, 100);
+        encoder.set_color(ColorType::Rgb);
+        encoder.set_depth(BitDepth::Eight);
+        let mut top = 0;
+        let mut data = Vec::new();
+        for &(bottom, colour) in bands {
+            data.extend(colour.repeat(160 * (bottom - top)));
+            top = bottom;
+        }
+        encoder.write_header()?.write_image_data(&data)?;
+        Ok(())
+    }
+
     #[test]
-    fn reads_png_dimensions() {
-        let mut header = *b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x03\x20\0\0\x05\x00";
-        assert_eq!(png_header_size(&header), Some((800, 1280)));
-        header[12] = b'i';
-        assert_eq!(png_header_size(&header), None);
+    fn pictures_decide_a_scenario() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let results = ResultsDir::new(dir.path().to_owned());
+        let output = parse("Virtual-1=160x100");
+        let outputs = std::slice::from_ref(&output);
+        let check = |scenario| {
+            check_screenshots(scenario, &results, outputs)
+                .err()
+                .map(|err| format!("{err:#}"))
+                .unwrap_or_default()
+        };
+        let game = [(10, [0xde, 0x18, 0]), (100, [0; 3])];
+        let menu = [
+            (10, [0x1e, 0x0d, 0]),
+            (60, [0; 3]),
+            (100, [0x18, 0x19, 0x1c]),
+        ];
+        let home = [(40, [0x10, 0x11, 0x13]), (100, [0x72, 0x3b, 0x4e])];
+        let write = |name, bands: &[_]| write_picture(&results.screenshot(&output, name), bands);
+
+        assert!(check(Scenario::Boot).contains("wrong picture"));
+        write(None, &game)?;
+        write(Some("game"), &game)?;
+        write(Some("home-menu"), &menu)?;
+        write(Some("home"), &home)?;
+        assert_eq!(check(Scenario::Boot), "");
+        assert_eq!(check(Scenario::RoundTrips), "");
+
+        write(Some("home"), &menu)?;
+        assert_eq!(
+            check(Scenario::RoundTrips),
+            "the pictures of home-menu and home on Virtual-1 show the same screen"
+        );
+        write(None, &[(100, [0x10, 0x11, 0x13])])?;
+        assert!(check(Scenario::Boot).contains("a single colour"));
+
+        let larger = [parse("Virtual-1=160x120")];
+        let error = check_screenshots(Scenario::Boot, &results, &larger).err();
+        assert!(error.is_some_and(|err| format!("{err:#}").contains("expected 160x120")));
+        Ok(())
     }
 }

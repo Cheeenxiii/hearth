@@ -115,6 +115,11 @@ const POWER_KEY_LONG_PRESS_MESSAGE_ID: &str = "3e0117101eb243c1b9a50db3494ab10b"
 /// Trips from the game to home and back in the round trips scenario.
 pub const ROUND_TRIPS: u32 = 50;
 
+/// Names of the pictures the virtual gamepad asks for in the round trips scenario: the game
+/// first, then the HOME menu over it, then home.
+pub const GAME_PICTURE: &str = "game";
+const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "home-menu", "home"];
+
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
 const CONTROLLER_CONNECTED: &str = "controller connected";
@@ -210,6 +215,14 @@ impl Scenario {
     /// Whether the scenario plays a game until the console powers off.
     pub fn plays(self) -> bool {
         matches!(self, Self::Play | Self::RoundTrips | Self::ShellKilled)
+    }
+
+    /// Names of the pictures taken during the scenario, each of another screen.
+    pub fn pictures(self) -> &'static [&'static str] {
+        match self {
+            Self::RoundTrips => &ROUND_TRIP_PICTURES,
+            _ => &[],
+        }
     }
 
     /// Whether the scenario starts an update, and then restarts the guest.

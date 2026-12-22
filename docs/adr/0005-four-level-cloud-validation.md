@@ -27,6 +27,7 @@ The rule is unchanged: the judge is the assembled product. What each level runs 
 3. Image in a VM: adds hardware twins and injected faults.
    - A twin is test data, one directory per machine under `tests/twins/`, reproducing what the software sees of the machine from public sources: QEMU presents its DMI strings, so hwdb rules and InputPlumber profiles match as on the real machine; a uhid device presents the controller's HID descriptor so the kernel driver and InputPlumber attach to it, and recorded reports are replayed; the panel has its native size and orientation, in the VM and in the headless engine.
    - Injected faults: kill the shell during a game (the game continues); kill the game host (back to home with a message); kill the compositor (recovers within seconds); power off the VM at random instants during an update (it always boots again); remove the USB drive during an import.
+   - Pictures (2026-12-22): they are part of the verdict, not evidence alone. An output that must be lit shows more than one colour, one that must be off is off, the test game is upright, and the game, the HOME menu and home are different screens. Exact comparison stays in level 2.
 4. Real hardware: unchanged; results go in the hardware log, for any machine.
 
 The harness acts from outside, by signals and systemd. Product binaries carry no test hooks.
