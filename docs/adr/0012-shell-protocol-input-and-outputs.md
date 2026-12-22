@@ -1,6 +1,6 @@
 # 0012: Controller labels, primary output, idleness and HOME keys in the shell protocol
 
-Status: accepted (2026-12-21), amended by [0026](0026-display-switching-without-dialogs.md): the primary output is sent with the enabled outputs in `configure_outputs`, and the choice is stored under the display identity. Extends [0011](0011-input-focus-in-the-compositor.md); answers open questions 1, 4, 5 and 6 of the [design](../design/README.md#open-questions).
+Status: accepted (2026-12-21), amended (2026-12-22), also by [0026](0026-display-switching-without-dialogs.md): the primary output is sent with the enabled outputs in `configure_outputs`, and the choice is stored under the display identity. Extends [0011](0011-input-focus-in-the-compositor.md); answers open questions 1, 4, 5 and 6 of the [design](../design/README.md#open-questions).
 
 ## Context
 The shell draws everything the player sees but opens no input device and does not see the outputs' hardware. Four design needs depend on facts only the compositor holds:
