@@ -1,10 +1,13 @@
 //! Wi-Fi from its first use: turned on, joined, left and forgotten.
 
+use std::fs;
+use std::path::Path;
 use std::pin::pin;
 use std::process;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use async_io::Timer;
 use futures_util::future::{self, Either};
 use hearth_wireless::network::{
     Command, Event, Failure, Link, Network, NetworkId, Passphrase, Security, Ssid, Wifi, serve,
@@ -37,6 +40,7 @@ pub async fn check() -> Result<()> {
 
 async fn join(service: Service<Command, Event>) -> Result<()> {
     wait_wifi(&service, "wifi-off-at-first", |wifi| !wifi.enabled).await?;
+    let name = hostname()?;
     service.send(Command::SetWifi(true)).await?;
     service.send(Command::Scan(true)).await?;
     let secured = |name: &str| -> Result<NetworkId> {
@@ -67,6 +71,11 @@ async fn join(service: Service<Command, Event>) -> Result<()> {
     }
     service.send(join_with(&wpa2, PASSWORD)?).await?;
     wait_wifi(&service, "wpa2-joined", |wifi| connected(wifi, &wpa2)).await?;
+    check_resolver().await?;
+    if hostname()? != name {
+        bail!("the network named the console");
+    }
+    println!("check=name-kept");
 
     service.send(Command::Disconnect).await?;
     wait_wifi(&service, "network-left", |wifi| wifi.connection.is_none()).await?;
@@ -143,16 +152,51 @@ fn join_with(network: &NetworkId, password: &str) -> Result<Command> {
 
 /// Whether NetworkManager joins a known network by itself, as its own tool tells.
 fn autoconnect(name: &str) -> Result<bool> {
-    let output = process::Command::new("nmcli")
-        .args(["--get-values", "connection.autoconnect"])
-        .args(["connection", "show", "id", name])
-        .output()
-        .context("nmcli")?;
-    match output.stdout.trim_ascii() {
-        b"yes" => Ok(true),
-        b"no" => Ok(false),
-        _ => bail!("nmcli: {}", String::from_utf8_lossy(&output.stderr)),
+    let show = "--get-values connection.autoconnect connection show id";
+    match output("nmcli", show.split(' ').chain([name]))?.as_str() {
+        "yes" => Ok(true),
+        "no" => Ok(false),
+        other => bail!("nmcli: {other}"),
     }
+}
+
+/// Names go through systemd-resolved, which answers nobody on the network and asks no public
+/// server.
+async fn check_resolver() -> Result<()> {
+    // NetworkManager starts systemd-resolved to give it the servers of the network.
+    let stub = Path::new("/run/systemd/resolve/stub-resolv.conf");
+    let deadline = Instant::now() + LONG_ENOUGH;
+    while !stub.exists() && Instant::now() < deadline {
+        Timer::after(Duration::from_millis(200)).await;
+    }
+    let file = fs::canonicalize("/etc/resolv.conf").context("/etc/resolv.conf")?;
+    if file != stub {
+        bail!("names go through {}", file.display());
+    }
+    let resolver = "org.freedesktop.resolve1 /org/freedesktop/resolve1";
+    let get = format!("get-property {resolver} org.freedesktop.resolve1.Manager");
+    let properties = ["LLMNR", "MulticastDNS", "FallbackDNS"];
+    let found = output("busctl", get.split(' ').chain(properties))?;
+    if found != "s \"no\"\ns \"no\"\na(iiay) 0" {
+        bail!("systemd-resolved: {found}");
+    }
+    println!("check=resolver-private");
+    Ok(())
+}
+
+fn hostname() -> Result<String> {
+    fs::read_to_string("/proc/sys/kernel/hostname").context("hostname")
+}
+
+fn output<'a>(program: &str, arguments: impl Iterator<Item = &'a str>) -> Result<String> {
+    let output = process::Command::new(program)
+        .args(arguments)
+        .output()
+        .with_context(|| program.to_owned())?;
+    if !output.status.success() {
+        bail!("{program}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
 }
 
 /// Waits for the end of a search by name.

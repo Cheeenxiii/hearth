@@ -210,6 +210,7 @@ jobs:
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
 
       - name: Build the payload of the wireless scenario
+        if: ${{ github.event_name != 'pull_request' }}
         # The checks are built against the image's Arch snapshot, and the access point's tools
         # come from it, so all run on the image's libraries. Bumble runs on the host.
         run: |
