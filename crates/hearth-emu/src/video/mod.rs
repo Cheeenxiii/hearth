@@ -1,44 +1,58 @@
-//! The game's window: one fullscreen toplevel drawn with OpenGL ES.
+//! The game's windows: a fullscreen toplevel for each screen of the console,
+//! drawn with OpenGL ES.
 
 mod egl;
 mod fill;
+#[cfg(test)]
+mod headless;
 pub mod layout;
+mod marker;
 mod original;
 mod pass;
 mod renderer;
 mod rendering;
 mod screen;
+mod screens;
 mod settings;
+mod split;
 
 pub use self::original::Cache;
-pub use self::rendering::{Game, Kind};
+pub use self::rendering::{Game, Kind, frame_period};
 pub use self::screen::{OutputGeometry, Screen};
+pub use self::screens::{Presentation, Screens};
 pub use self::settings::{Picture, PictureSettings, Surround};
+pub use self::split::{SCREENS, Split, TOUCH_SCREEN};
+
+use std::rc::Rc;
 
 use anyhow::Context as _;
+use wayland_client::QueueHandle;
 use wayland_client::protocol::wl_surface::WlSurface;
-use wayland_client::{Connection, QueueHandle};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel};
 
-use self::egl::Gpu;
+use self::egl::{Gpu, Surface};
+use self::marker::Marker;
 use self::renderer::Renderer;
 use self::rendering::{Inputs, Level, Rendering, State};
 use self::screen::Panel;
-use crate::libretro::{Frame, Geometry, PixelFormat};
+use crate::libretro::{Frame, Geometry};
+use crate::touch::{Mark, Point};
 
-// Fields drop in order: the EGL surface and context go before the Wayland
-// surface they draw into. GL objects go with their context.
-pub struct Window {
+/// The toplevel of one screen.
+// Fields drop in order: the EGL surface goes before the Wayland surface it
+// draws into.
+struct Window {
     renderer: Renderer,
-    gpu: Gpu,
+    /// Draws the stylus, on a touch screen.
+    marker: Option<Marker>,
+    surface: Surface,
     toplevel: Toplevel,
     geometry: Geometry,
     /// Size from the latest toplevel configure; zero lets the window pick.
     requested: (u32, u32),
     size: (u32, u32),
-    settings: PictureSettings,
     game: Game,
-    cache: Cache,
+    cache: Rc<Cache>,
     /// The rendering of "Original screen", for the inputs it was settled on.
     settled: Option<Settled>,
 }
@@ -87,24 +101,28 @@ pub enum WindowError {
 
 impl Window {
     /// Acknowledges the first configure and sets up drawing at its size.
-    pub fn new(
-        connection: &Connection,
+    fn new(
+        gpu: &Rc<Gpu>,
         configured: Configured,
-        format: PixelFormat,
         geometry: Geometry,
-        settings: PictureSettings,
-        game: Game,
-        cache: Cache,
+        touch_screen: bool,
+        presentation: &Presentation,
     ) -> Result<Window, WindowError> {
         let size = window_size(configured.requested, geometry);
         let (width, height) = to_i32(size)?;
         configured.xdg_surface.ack_configure(configured.serial);
-        let gpu =
-            Gpu::new(connection, &configured.surface, width, height).map_err(WindowError::Gpu)?;
-        let renderer = Renderer::new(gpu.shared_gl(), format).map_err(WindowError::Gpu)?;
+        let surface =
+            Surface::new(gpu, &configured.surface, width, height).map_err(WindowError::Gpu)?;
+        let gl = surface.gl();
+        let renderer = Renderer::new(gl, presentation.format).map_err(WindowError::Gpu)?;
+        let marker = touch_screen
+            .then(|| Marker::new(gl))
+            .transpose()
+            .map_err(WindowError::Gpu)?;
         Ok(Window {
             renderer,
-            gpu,
+            marker,
+            surface,
             toplevel: Toplevel {
                 surface: configured.surface,
                 xdg_surface: configured.xdg_surface,
@@ -113,16 +131,15 @@ impl Window {
             geometry,
             requested: configured.requested,
             size,
-            settings,
-            game,
-            cache,
+            game: presentation.game,
+            cache: Rc::clone(&presentation.cache),
             settled: None,
         })
     }
 
     /// Records the size of a toplevel configure, applied by the next
     /// `xdg_surface.configure`.
-    pub fn request_size(&mut self, width: i32, height: i32) {
+    fn request_size(&mut self, width: i32, height: i32) {
         self.requested = (
             u32::try_from(width).unwrap_or(0),
             u32::try_from(height).unwrap_or(0),
@@ -131,34 +148,25 @@ impl Window {
 
     /// Applies the configure sequence `serial`; the next frame drawn has
     /// the new size.
-    pub fn configure(&mut self, serial: u32) -> anyhow::Result<()> {
+    fn configure(&mut self, serial: u32) -> anyhow::Result<()> {
         self.toplevel.xdg_surface.ack_configure(serial);
         let size = window_size(self.requested, self.geometry);
         if size != self.size {
             let (width, height) = to_i32(size)?;
-            self.gpu.resize(width, height);
+            self.surface.resize(width, height);
             self.size = size;
         }
         Ok(())
     }
 
-    pub fn set_geometry(&mut self, geometry: Geometry) {
+    fn set_geometry(&mut self, geometry: Geometry) {
         self.geometry = geometry;
     }
 
-    pub fn settings(&self) -> PictureSettings {
-        self.settings
-    }
-
-    /// Changes how the picture is drawn, from the next frame drawn.
-    pub fn set_settings(&mut self, settings: PictureSettings) {
-        self.settings = settings;
-    }
-
     /// The picture's place on the output.
-    fn picture_rect(&self) -> layout::Rect {
+    fn picture_rect(&self, settings: PictureSettings) -> layout::Rect {
         let (width, height) = self.size;
-        if self.settings.fill_screen {
+        if settings.fill_screen {
             layout::stretch(width, height)
         } else {
             layout::fit(width, height, self.geometry.aspect)
@@ -174,11 +182,11 @@ impl Window {
     /// measures itself with the latest frame, so the core must have drawn one.
     /// A game whose system has no screen of its own draws as "Soft", and so does
     /// one whose screen cannot be built.
-    pub fn settle(&mut self, screen: Screen) {
+    fn settle(&mut self, settings: PictureSettings, screen: Screen) {
         let Some(kind) = self.game.kind else {
             return;
         };
-        let rect = self.picture_rect();
+        let rect = self.picture_rect(settings);
         let inputs = self.inputs(screen, rect);
         if self
             .settled
@@ -192,7 +200,7 @@ impl Window {
             origin_x: rect.x,
         };
         let state = match self.renderer.settle(
-            self.gpu.shared_gl(),
+            self.surface.gl(),
             kind,
             &inputs,
             picture,
@@ -240,38 +248,61 @@ impl Window {
     }
 
     /// Takes a frame from the core into the GPU.
-    pub fn upload(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
-        self.renderer.upload(self.gpu.gl(), frame)
+    fn upload(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
+        self.renderer.upload(self.surface.gl(), frame)
     }
 
     /// Tells that one frame of the game passed, whether the core drew one or
     /// not: the slow pixels of a handheld move with the game, at any refresh
     /// rate of the display.
-    pub fn frame_passed(&mut self) {
+    fn frame_passed(&mut self) {
         self.renderer.frame_passed();
     }
 
     /// Tells that the game is paused on its latest frame: slow pixels have
     /// settled on it in the next picture drawn.
-    pub fn frame_stays(&mut self) {
+    fn frame_stays(&mut self) {
         self.renderer.frame_stays();
     }
 
-    /// Draws the latest frame and commits it. With `paced`, asks for the
-    /// frame callback that drives the next frame first.
-    pub fn present<D>(&mut self, queue: &QueueHandle<D>, paced: bool) -> anyhow::Result<()>
+    /// The point (`x`, `y`) of the surface in parts of the picture shown.
+    fn picture_part(&self, settings: PictureSettings, x: f64, y: f64) -> Point {
+        self.picture_rect(settings).part(x, y)
+    }
+
+    /// Draws the latest frame, with `mark` on it, and commits it. With
+    /// `paced`, asks for the frame callback that drives the next frame first.
+    fn present<D>(
+        &mut self,
+        queue: &QueueHandle<D>,
+        settings: PictureSettings,
+        paced: bool,
+        mark: Option<Mark>,
+    ) -> anyhow::Result<()>
     where
         D: wayland_client::Dispatch<wayland_client::protocol::wl_callback::WlCallback, ()>
             + 'static,
     {
-        let picture = self.picture_rect();
+        let picture = self.picture_rect(settings);
         let rendering = self.rendering(picture);
+        self.surface.make_current()?;
         self.renderer
-            .draw(self.gpu.gl(), self.size, picture, self.settings, rendering)?;
+            .draw(self.surface.gl(), self.size, picture, settings, rendering)?;
+        if let (Some(marker), Some(mark)) = (&self.marker, mark) {
+            marker.draw(self.size.1, picture, mark);
+        }
         if paced {
             self.toplevel.surface.frame(queue, ());
         }
-        self.gpu.swap()
+        self.surface.swap()
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        // The renderer deletes its objects, which needs the context current.
+        // Without it they go with the context, at the end of the process.
+        let _ = self.surface.make_current();
     }
 }
 

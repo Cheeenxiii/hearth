@@ -2,20 +2,14 @@
 //! picture read back. The level 2 scenarios draw the level the GPU of the
 //! headless compositor is fast enough for; these draw them all.
 
-use std::ffi::c_void;
-use std::rc::Rc;
 use std::time::Duration;
 
-use anyhow::Context as _;
 use glow::HasContext as _;
-use khronos_egl as egl;
 
 use super::*;
+use crate::video::headless::Headless;
 use crate::video::rendering::{Inputs, Kind, Lcd, Mask, Scanlines, State, Television};
 use crate::video::screen::{Screen, Subpixel};
-
-/// `EGL_PLATFORM_SURFACELESS_MESA`.
-const PLATFORM_SURFACELESS: egl::Enum = 0x31DD;
 
 /// The game's frame: 256x240, one line of it is 5 pixels of the picture.
 const FRAME: (u32, u32) = (256, 240);
@@ -24,68 +18,7 @@ const LINE: u32 = 5;
 /// The output's pixels from the picture's left edge to the screen's.
 const ORIGIN_X: u32 = 7;
 
-struct Headless {
-    egl: egl::Instance<egl::Static>,
-    display: egl::Display,
-    context: egl::Context,
-    surface: egl::Surface,
-    gl: Rc<glow::Context>,
-}
-
 impl Headless {
-    fn new() -> anyhow::Result<Headless> {
-        let egl = egl::Instance::new(egl::Static);
-        // SAFETY: the surfaceless platform takes no native display.
-        let display = unsafe {
-            egl.get_platform_display(
-                PLATFORM_SURFACELESS,
-                egl::DEFAULT_DISPLAY,
-                &[egl::ATTRIB_NONE],
-            )
-        }?;
-        egl.initialize(display)?;
-        egl.bind_api(egl::OPENGL_ES_API)?;
-        let config = egl
-            .choose_first_config(
-                display,
-                &[
-                    egl::SURFACE_TYPE,
-                    egl::PBUFFER_BIT,
-                    egl::RENDERABLE_TYPE,
-                    egl::OPENGL_ES3_BIT,
-                    egl::NONE,
-                ],
-            )?
-            .context("no configuration renders OpenGL ES 3 off screen")?;
-        let context = egl.create_context(
-            display,
-            config,
-            None,
-            &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE],
-        )?;
-        let surface = egl.create_pbuffer_surface(
-            display,
-            config,
-            &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE],
-        )?;
-        egl.make_current(display, Some(surface), Some(surface), Some(context))?;
-        // SAFETY: the context is current on this thread for the life of the
-        // value, and the loader returns its functions.
-        let gl = Rc::new(unsafe {
-            glow::Context::from_loader_function(|name| {
-                egl.get_proc_address(name)
-                    .map_or(std::ptr::null(), |f| f as *const c_void)
-            })
-        });
-        Ok(Headless {
-            egl,
-            display,
-            context,
-            surface,
-            gl,
-        })
-    }
-
     /// A frame in the core's `XRGB8888` format.
     fn frame(&self, pixel: impl Fn(u32, u32) -> [u8; 3]) -> anyhow::Result<Image> {
         self.frame_of(FRAME, pixel)
@@ -172,17 +105,6 @@ impl Headless {
             );
             Ok(Picture { bytes })
         }
-    }
-}
-
-impl Drop for Headless {
-    fn drop(&mut self) {
-        let _ = self.egl.make_current(self.display, None, None, None);
-        let _ = self.egl.destroy_surface(self.display, self.surface);
-        let _ = self.egl.destroy_context(self.display, self.context);
-        // The display is not terminated: EGL gives every test of the process
-        // the same one and does not count its users, so the tests still
-        // running would lose it.
     }
 }
 

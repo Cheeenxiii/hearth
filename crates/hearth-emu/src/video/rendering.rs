@@ -173,12 +173,19 @@ pub struct Game {
 impl Game {
     /// A core that reports no usable frame rate is taken for a 60 Hz one.
     pub fn new(kind: Option<Kind>, fps: f64) -> Game {
-        let frame_period = if fps.is_finite() && fps > 0.0 {
-            Duration::from_secs_f64(1.0 / fps)
-        } else {
-            FALLBACK_FRAME_PERIOD
-        };
-        Game { kind, frame_period }
+        Game {
+            kind,
+            frame_period: frame_period(fps),
+        }
+    }
+}
+
+/// The time a frame lasts at `fps`, or at 60 Hz when that is no usable rate.
+pub fn frame_period(fps: f64) -> Duration {
+    if fps.is_finite() && fps > 0.0 {
+        Duration::from_secs_f64(1.0 / fps)
+    } else {
+        FALLBACK_FRAME_PERIOD
     }
 }
 

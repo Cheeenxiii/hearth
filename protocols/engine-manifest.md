@@ -99,6 +99,34 @@ the same position unless the manifest says otherwise:
   stick. A direction held on the D-pad wins over the stick. The
   stick's own position is still reported to a core that asks for it.
 
+A core draws the two screens of a console as one picture, one above the other.
+The manifest says where each is in it, and `hearth-emu` shows each in a
+toplevel of its own, which the compositor places
+([`hearth-game-v1`](wayland/hearth-game-v1.xml)):
+
+- `"--screen", "<x>,<y>,<width>x<height>"`, given twice: screen 0, then screen
+  1, which is the touch screen. The unit is the console's own pixel, so the
+  picture must be as large as the rectangle that the two screens span, or a
+  whole number of times larger. An engine whose core declares another size ends
+  at launch with status 1; a later frame of another size is logged and not
+  shown. Without `--screen` the whole picture is one screen.
+  The Nintendo DS's are
+  `"--screen", "0,0,256x192", "--screen", "0,192,256x192"`; those of the
+  Nintendo 3DS, whose lower screen is narrower and centred, are
+  `"--screen", "0,0,400x240", "--screen", "40,240,320x240"`.
+- `"--stylus", "<position>"`, a position as for `--button`, lets the first
+  player use the touch screen without touching: the right stick moves a stylus
+  that `hearth-emu` draws, and the button at that position touches with it. The
+  button presses nothing else, and the game sees the right stick centred.
+- `"--stylus-shares-stick", "true"` (default `false`) is for a console with a
+  stick of its own at the right, such as the C-stick of a New Nintendo 3DS. The
+  game has the stick until the button of `--stylus` takes the stylus out, and
+  has it again once the stylus is away.
+
+[Engine input](engine-input.md#touch) says how touch behaves. The core's own
+cursor, layouts and touch shortcuts must be off, with `--option` and
+`--button <position>=none`.
+
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
 and reads controllers as described in [engine input](engine-input.md).

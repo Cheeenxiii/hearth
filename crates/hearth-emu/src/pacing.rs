@@ -7,7 +7,9 @@
 //! frames are emitted at the game's own rate on the wall clock, which holds
 //! some a refresh longer than others, the best a fixed refresh rate allows.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use crate::video;
 
 /// Largest relative difference between the game's frame and a whole number of
 /// refreshes at which the game follows the display.
@@ -82,6 +84,11 @@ impl Pacing {
     pub fn set_fps(&mut self, fps: f64) {
         self.fps = fps;
         self.origin = None;
+    }
+
+    /// How long the game shows a frame.
+    pub fn frame_period(&self) -> Duration {
+        video::frame_period(self.fps)
     }
 
     /// Forgets timing across a pause.

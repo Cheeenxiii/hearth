@@ -1,4 +1,5 @@
-//! The outputs the compositor has and the one the game is shown on.
+//! The outputs the compositor has and the one each screen of the game is shown
+//! on.
 
 use std::collections::BTreeMap;
 
@@ -10,12 +11,18 @@ use crate::video::{OutputGeometry, Screen};
 #[derive(Debug)]
 pub struct Outputs<P> {
     outputs: BTreeMap<u32, Output<P>>,
+    /// Where each toplevel of the game is, by its screen.
+    toplevels: Vec<Toplevel>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Toplevel {
     /// The output the toplevel's surface last entered, if the compositor said.
-    /// The game stays on it until it enters another or this one goes away: a
-    /// move sends `leave` of the old output before `enter` of the new one,
-    /// and no screen lies between them.
+    /// It stays on it until it enters another or this one goes away: a move
+    /// sends `leave` of the old output before `enter` of the new one, and no
+    /// screen lies between them.
     entered: Option<u32>,
-    /// The screen last reported, once the game has entered an output.
+    /// The screen last reported, once the toplevel has entered an output.
     reported: Option<Screen>,
 }
 
@@ -25,21 +32,19 @@ struct Output<P> {
     geometry: OutputGeometry,
 }
 
-impl<P> Default for Outputs<P> {
-    fn default() -> Self {
+impl<P> Outputs<P> {
+    /// For a game of `toplevels` toplevels.
+    pub fn new(toplevels: usize) -> Outputs<P> {
         Outputs {
             outputs: BTreeMap::new(),
-            entered: None,
-            reported: None,
+            toplevels: vec![Toplevel::default(); toplevels],
         }
     }
-}
 
-impl<P> Outputs<P> {
-    /// The output the game is shown on: the one its surface entered or, when
+    /// The output `toplevel` is shown on: the one its surface entered or, when
     /// the compositor has not said, the only one there is.
-    pub fn screen(&self) -> Screen {
-        let output = match (self.entered, self.only()) {
+    pub fn screen(&self, toplevel: usize) -> Screen {
+        let output = match (self.toplevels[toplevel].entered, self.only()) {
             (Some(name), _) => self.outputs.get(&name),
             (None, only) => only,
         };
@@ -75,30 +80,43 @@ impl<P> Outputs<P> {
             .map(|output| &mut output.geometry)
     }
 
-    /// The surface entered `output`, which is `None` when it is not one this
-    /// client bound. The caller reports the screen, even one that is the same:
-    /// it is how the game learns it is placed.
-    pub fn enter(&mut self, output: Option<u32>) {
-        self.entered = output;
-        self.reported = Some(self.screen());
+    /// The surface of `toplevel` entered `output`, which is `None` when it is
+    /// not one this client bound. The caller reports the screen, even one that
+    /// is the same: it is how the game learns it is placed.
+    pub fn enter(&mut self, toplevel: usize, output: Option<u32>) {
+        self.toplevels[toplevel].entered = output;
+        self.toplevels[toplevel].reported = Some(self.screen(toplevel));
+    }
+
+    /// Whether the compositor has placed every toplevel on an output.
+    pub fn placed(&self) -> bool {
+        self.toplevels
+            .iter()
+            .all(|toplevel| toplevel.reported.is_some())
     }
 
     /// `name` is gone: returns what kept it bound. Whether the screen changed
     /// is told by [`Outputs::changed`].
     pub fn remove(&mut self, name: u32) -> Option<P> {
-        if self.entered == Some(name) {
-            self.entered = None;
+        for toplevel in &mut self.toplevels {
+            if toplevel.entered == Some(name) {
+                toplevel.entered = None;
+            }
         }
         self.outputs.remove(&name).map(|output| output.proxy)
     }
 
-    /// Whether the screen is no longer the one last reported. Nothing is
-    /// reported before the game has entered an output.
+    /// Whether the screen of a toplevel is no longer the one last reported.
+    /// Nothing is reported before the toplevel has entered an output.
     pub fn changed(&mut self) -> bool {
-        let screen = self.screen();
-        let changed = self.reported.is_some_and(|reported| reported != screen);
-        if changed {
-            self.reported = Some(screen);
+        let mut changed = false;
+        for toplevel in 0..self.toplevels.len() {
+            let screen = self.screen(toplevel);
+            let reported = &mut self.toplevels[toplevel].reported;
+            if reported.is_some_and(|reported| reported != screen) {
+                *reported = Some(screen);
+                changed = true;
+            }
         }
         changed
     }
@@ -130,7 +148,7 @@ mod tests {
     }
 
     fn two_outputs() -> Outputs<()> {
-        let mut outputs = Outputs::default();
+        let mut outputs = Outputs::new(1);
         for (name, connector) in [(BUILT_IN, "eDP-1"), (EXTERNAL, "HDMI-A-1")] {
             outputs.add(name, ());
             if let Some(output) = outputs.geometry_mut(name) {
@@ -142,35 +160,35 @@ mod tests {
 
     #[test]
     fn nothing_is_known_before_an_output_appears() {
-        assert_eq!(Outputs::<()>::default().screen(), Screen::UNKNOWN);
+        assert_eq!(Outputs::<()>::new(1).screen(0), Screen::UNKNOWN);
     }
 
     #[test]
     fn the_only_output_is_the_screen_until_the_game_enters_one() {
-        let mut outputs = Outputs::default();
+        let mut outputs = Outputs::new(1);
         outputs.add(BUILT_IN, ());
         if let Some(output) = outputs.geometry_mut(BUILT_IN) {
             *output = geometry("eDP-1");
         }
-        assert_eq!(outputs.screen(), built_in());
+        assert_eq!(outputs.screen(0), built_in());
         outputs.add(EXTERNAL, ());
-        assert_eq!(outputs.screen(), Screen::UNKNOWN);
+        assert_eq!(outputs.screen(0), Screen::UNKNOWN);
     }
 
     #[test]
     fn the_screen_is_the_output_the_game_entered() {
         let mut outputs = two_outputs();
-        outputs.enter(Some(BUILT_IN));
-        assert_eq!(outputs.screen(), built_in());
-        outputs.enter(Some(EXTERNAL));
-        assert_eq!(outputs.screen(), external());
+        outputs.enter(0, Some(BUILT_IN));
+        assert_eq!(outputs.screen(0), built_in());
+        outputs.enter(0, Some(EXTERNAL));
+        assert_eq!(outputs.screen(0), external());
     }
 
     #[test]
     fn an_output_that_is_not_bound_is_an_unknown_screen() {
         let mut outputs = two_outputs();
-        outputs.enter(None);
-        assert_eq!(outputs.screen(), Screen::UNKNOWN);
+        outputs.enter(0, None);
+        assert_eq!(outputs.screen(0), Screen::UNKNOWN);
     }
 
     #[test]
@@ -178,30 +196,50 @@ mod tests {
         // The compositor enters the new output after the old one is left;
         // the `leave` changes nothing here.
         let mut outputs = two_outputs();
-        outputs.enter(Some(BUILT_IN));
-        outputs.enter(Some(EXTERNAL));
-        assert_eq!(outputs.screen(), external());
+        outputs.enter(0, Some(BUILT_IN));
+        outputs.enter(0, Some(EXTERNAL));
+        assert_eq!(outputs.screen(0), external());
         assert!(!outputs.changed());
     }
 
     #[test]
     fn an_unplug_falls_back_to_the_output_that_is_left() {
         let mut outputs = two_outputs();
-        outputs.enter(Some(EXTERNAL));
-        assert_eq!(outputs.screen(), external());
+        outputs.enter(0, Some(EXTERNAL));
+        assert_eq!(outputs.screen(0), external());
         assert!(outputs.remove(EXTERNAL).is_some());
         assert!(outputs.changed());
-        assert_eq!(outputs.screen(), built_in());
+        assert_eq!(outputs.screen(0), built_in());
         assert!(!outputs.changed());
     }
 
     #[test]
     fn removing_another_output_changes_nothing() {
         let mut outputs = two_outputs();
-        outputs.enter(Some(BUILT_IN));
+        outputs.enter(0, Some(BUILT_IN));
         assert!(outputs.remove(EXTERNAL).is_some());
         assert!(!outputs.changed());
-        assert_eq!(outputs.screen(), built_in());
+        assert_eq!(outputs.screen(0), built_in());
+    }
+
+    #[test]
+    fn two_toplevels_are_each_on_their_own_output() {
+        let mut outputs = Outputs::<()>::new(2);
+        for (name, connector) in [(BUILT_IN, "eDP-1"), (EXTERNAL, "HDMI-A-1")] {
+            outputs.add(name, ());
+            if let Some(output) = outputs.geometry_mut(name) {
+                *output = geometry(connector);
+            }
+        }
+        outputs.enter(1, Some(EXTERNAL));
+        assert!(!outputs.placed());
+        outputs.enter(0, Some(BUILT_IN));
+        assert!(outputs.placed());
+        assert_eq!(outputs.screen(0), built_in());
+        assert_eq!(outputs.screen(1), external());
+        assert!(outputs.remove(EXTERNAL).is_some());
+        assert!(outputs.changed());
+        assert_eq!(outputs.screen(1), built_in());
     }
 
     #[test]
@@ -214,7 +252,7 @@ mod tests {
     #[test]
     fn a_new_geometry_of_the_output_the_game_is_on_is_reported() {
         let mut outputs = two_outputs();
-        outputs.enter(Some(BUILT_IN));
+        outputs.enter(0, Some(BUILT_IN));
         assert!(!outputs.changed());
         if let Some(output) = outputs.geometry_mut(BUILT_IN) {
             output.subpixel = Some(Subpixel::HorizontalBgr);

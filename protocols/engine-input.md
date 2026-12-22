@@ -1,8 +1,8 @@
 # Engine input
 
-Engines read controllers only, and only InputPlumber's virtual gamepads.
-They never read keyboards, never read InputPlumber's D-Bus API, and do not
-use `wl_keyboard`.
+Engines read InputPlumber's virtual gamepads and, for a console with a touch
+screen, the touches the compositor sends them with `wl_touch`. They never read
+keyboards, never read InputPlumber's D-Bus API, and do not use `wl_keyboard`.
 
 - **Devices**: InputPlumber takes the physical controllers and hides them;
   each composite device presents one virtual gamepad as an evdev node. The
@@ -46,6 +46,34 @@ use `wl_keyboard`.
 - **Focus**: the compositor withdraws input from the game through
   InputPlumber's intercept mode ([ADR 0011](../docs/adr/0011-input-focus-in-the-compositor.md));
   engines need no focus logic.
+
+## Touch
+
+A console with two screens has its touch screen on screen 1
+([engine-manifest.md](engine-manifest.md)). The core reads it as a
+`RETRO_DEVICE_POINTER` over its whole picture, always at the centre of a pixel of
+the touch screen, so a touch never reaches the other screen.
+
+- **Finger**: a finger that lands on the picture of the touch screen touches it
+  until it lifts. Beside the picture it does nothing; one that slides off the
+  picture stays at its edge. The console feels one touch at a time: the first
+  finger down counts, and another does not take over when it lifts. A tap shorter
+  than a frame of the game lasts one frame. `wl_touch.cancel` takes the touch
+  back, a tap the game has not seen included. The game goes on when the seat
+  gains or loses its touch capability. The compositor does not give its seat one
+  yet, so a finger is unverified from the screen to the core.
+- **Stylus**: without a touch screen, or with the hands on the controller, the
+  first player moves a stylus with the right stick and touches with a button
+  (`--stylus`). It comes out where it was last when the stick is pushed or the
+  button is pressed, and goes away after 3 s without use, or when a finger lands.
+  The press that takes it out does not touch: the player had not seen where it
+  was. When the console has a right stick of its own
+  (`--stylus-shares-stick`), only the button takes it out, and the stick is the
+  game's while it is away. Its speed grows with the square of the push, up to
+  1.2 heights of the screen per second. The speed and the 3 s are chosen, not
+  measured (unverified with players).
+- **Mark**: a white ring with a dark edge, filled while it touches, drawn over
+  the picture of the touch screen by the engine.
 
 Verification: at level 3, recordings are replayed through virtual
 controllers in the VM. Level 2 has no `/dev/uinput`, so reading a device is not

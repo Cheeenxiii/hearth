@@ -306,6 +306,14 @@ impl Game {
         lock(&self.shell).set_primary_output(connector)
     }
 
+    /// Has the shell turn on the outputs on `primary` and `second`, which is
+    /// where the two screens of a game are shown.
+    pub fn spread_over(&self, primary: &str, second: &str) -> anyhow::Result<()> {
+        let mut shell = lock(&self.shell);
+        shell.wait_display(second)?;
+        shell.set_primary_output(primary)
+    }
+
     /// Has the shell show the game, as it does once the game is ready.
     pub fn show(&self) -> anyhow::Result<()> {
         lock(&self.shell).show_game(&self.instance_id)
