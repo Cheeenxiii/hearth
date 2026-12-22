@@ -26,7 +26,7 @@ use inotify::{EventMask, Inotify, WatchMask};
 use rustix::process::Signal;
 
 use crate::support::game_client::GameClient;
-use crate::support::harness::{self, Frame, Session, wait_until};
+use crate::support::harness::{self, EXTERNAL, Frame, Session, wait_until};
 use crate::test_core::TestGames as _;
 use hearth_test_pipewire::{dominant_frequency, rms};
 
@@ -1176,8 +1176,6 @@ fn a_television_stays_as_it_is_when_the_game_doubles_its_pixels() -> anyhow::Res
 // Display switching: the game follows the primary output the shell chooses,
 // from the built-in panel to an external display and back, and is settled
 // again on each, without being paused.
-const EXTERNAL: &str = "HDMI-A-1";
-const EXTERNAL_SPEC: &str = "HDMI-A-1:1920x960";
 /// The 240x160 picture on the external output: 6x, centred.
 const EXTERNAL_LEFT: u32 = 240;
 const EXTERNAL_SCALE: u32 = 6;
@@ -1244,7 +1242,7 @@ fn a_running_game_follows_the_display_it_is_moved_to_and_settles_again() -> anyh
     let client = game.connect()?;
     let first = wait_one_more_settled(&game, 0, true)?;
 
-    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+    session.connect_external()?;
     game.move_to(EXTERNAL)?;
     let moved = wait_one_more_settled(&game, 1, false)?;
     ensure!(moved[0] == first[0], "{moved:?}");
@@ -1267,7 +1265,7 @@ fn a_game_whose_display_is_unplugged_keeps_running_and_settles_on_the_next() -> 
     let game = session.launch_as(NES, test_core::CONTENT, &["--picture", "original"])?;
     let client = game.connect()?;
     let first = wait_one_more_settled(&game, 0, true)?;
-    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+    session.connect_external()?;
     game.move_to(EXTERNAL)?;
     wait_one_more_settled(&game, 1, false)?;
 

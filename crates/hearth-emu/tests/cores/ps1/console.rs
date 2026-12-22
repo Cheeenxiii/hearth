@@ -139,6 +139,8 @@ impl Frontend for Players {
         }
         true
     }
+
+    fn powered_off(&mut self) {}
 }
 
 /// The console running a disc.
