@@ -10,7 +10,7 @@
 
 use std::time::Instant;
 
-use smithay::utils::{Logical, Rectangle, Size};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use crate::retained::ToplevelId;
 use crate::stage::{Foreground, Stage};
@@ -28,6 +28,9 @@ pub enum Role {
     Home {
         output: usize,
     },
+    /// Home screen of an output that is gone: that of the primary output
+    /// while it has no other.
+    StrayHome,
     Overlay,
     Notice,
     /// Screen 0 or 1 of a game.
@@ -83,6 +86,36 @@ pub struct Placement {
     pub rect: Rectangle<i32, Logical>,
 }
 
+/// How a toplevel's picture is drawn in its place: at `scale`, with the
+/// corner of its window geometry at `origin`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    pub origin: Point<i32, Logical>,
+    pub scale: f64,
+}
+
+/// Fits a picture of `size` in `place`. One of another size, the last frame
+/// a client drew before its place changed, is scaled to the largest size
+/// that keeps its shape, and centred.
+pub fn fit(size: Size<i32, Logical>, place: Rectangle<i32, Logical>) -> Fit {
+    if size == place.size || size.is_empty() {
+        return Fit {
+            origin: place.loc,
+            scale: 1.0,
+        };
+    }
+    let scale = f64::min(
+        f64::from(place.size.w) / f64::from(size.w),
+        f64::from(place.size.h) / f64::from(size.h),
+    );
+    let shown: Size<i32, Logical> = size.to_f64().upscale(scale).to_i32_round();
+    let margin = place.size - shown;
+    Fit {
+        origin: place.loc + Point::from((margin.w / 2, margin.h / 2)),
+        scale,
+    }
+}
+
 /// Where a toplevel with `role` goes. A screen-1 toplevel goes on the second
 /// output, or beside screen 0 on the primary output when it is alone; a
 /// dual-screen game always splits the primary output when alone.
@@ -101,7 +134,7 @@ pub fn place(role: &Role, outputs: &[Size<i32, Logical>], dual_screen: bool) -> 
     };
     match role {
         Role::Home { output } => outputs.get(*output).map(|&size| full(*output, size)),
-        Role::Overlay | Role::Notice => Some(full(0, primary)),
+        Role::StrayHome | Role::Overlay | Role::Notice => Some(full(0, primary)),
         Role::Game { screen: 0, .. } if dual_screen && outputs.len() == 1 => Some(half(0)),
         Role::Game { screen: 0, .. } => Some(full(0, primary)),
         Role::Game { screen: 1, .. } => match outputs.get(1) {
@@ -117,6 +150,16 @@ pub fn is_dual_screen(entries: &[Entry], instance_id: &str) -> bool {
     entries
         .iter()
         .any(|e| matches!(&e.role, Role::Game { instance_id: id, screen: 1 } if id == instance_id))
+}
+
+/// The role of the toplevels that are the home of `output`.
+pub fn home_role(entries: &[Entry], output: usize) -> Role {
+    let own = Role::Home { output };
+    if output == 0 && !entries.iter().any(|e| e.mapped && e.role == own) {
+        Role::StrayHome
+    } else {
+        own
+    }
 }
 
 /// The layers of every output, bottom to top, the compositor's image
@@ -192,11 +235,8 @@ fn foreground_layers(
     let home = |output: usize| {
         let mut layers: Vec<Layer> = retained_on(retained, output).collect();
         if shell_bound {
-            layers.extend(windows_with(
-                entries,
-                |r| *r == Role::Home { output },
-                outputs,
-            ));
+            let role = home_role(entries, output);
+            layers.extend(windows_with(entries, |r| *r == role, outputs));
         }
         layers
     };
@@ -326,6 +366,45 @@ mod tests {
             rect,
             alpha: 1.0,
         }
+    }
+
+    #[test]
+    fn a_picture_of_the_size_of_its_place_is_not_scaled() {
+        let place = rect(640, 0, 640, 800);
+        for content in [size(640, 800), size(0, 0)] {
+            assert_eq!(
+                fit(content, place),
+                Fit {
+                    origin: (640, 0).into(),
+                    scale: 1.0
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn a_picture_of_another_size_fits_centred_with_its_shape_kept() {
+        assert_eq!(
+            fit(size(1280, 800), rect(0, 0, 1920, 1080)),
+            Fit {
+                origin: (96, 0).into(),
+                scale: 1.35
+            }
+        );
+        assert_eq!(
+            fit(size(1920, 1080), rect(0, 0, 1280, 800)),
+            Fit {
+                origin: (0, 40).into(),
+                scale: 1280.0 / 1920.0
+            }
+        );
+        assert_eq!(
+            fit(size(1920, 1080), rect(960, 0, 960, 1080)),
+            Fit {
+                origin: (960, 270).into(),
+                scale: 0.5
+            }
+        );
     }
 
     #[test]

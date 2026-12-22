@@ -16,6 +16,7 @@ use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
 
+use crate::displays::{Description, DisplayDriver};
 use crate::layout::Layer;
 use crate::retained::ToplevelId;
 use crate::state::{FrameId, Hearth};
@@ -36,6 +37,27 @@ pub enum RenderOutcome {
     /// The display is not ours (another session is active); nothing is
     /// drawn until the backend queues a redraw on its return.
     Inactive,
+}
+
+impl DisplayDriver for Backend {
+    fn enable(
+        &mut self,
+        hearth: &mut Hearth,
+        display: &Description,
+        dark: bool,
+    ) -> anyhow::Result<Output> {
+        match self {
+            Backend::Drm(drm) => drm.enable(hearth, display, dark),
+            Backend::Headless(headless) => headless.enable(hearth, display, dark),
+        }
+    }
+
+    fn disable(&mut self, output: &Output) {
+        match self {
+            Backend::Drm(drm) => drm.disable(output),
+            Backend::Headless(headless) => headless.disable(output),
+        }
+    }
 }
 
 impl Backend {

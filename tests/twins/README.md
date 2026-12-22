@@ -19,6 +19,10 @@ Each `<name>.toml` file holds:
   - `panel_orientation` (optional): `normal`, `upside_down`, `left_side_up`
     or `right_side_up`, as named by the kernel. In the VM, panel orientation
     reaches the kernel through `video=<connector>:panel_orientation=`
-    because virtio-gpu has no panel quirks.
+    because virtio-gpu has no panel quirks;
+  - `built_in` (optional, default false): whether it is the machine's own
+    panel, which the virtual connector does not tell. The VM marks it with the
+    udev property `HEARTH_BUILT_IN`, as a real machine whose connector does not
+    tell either would.
 
 `cargo test -p xtask` parses every twin, so a malformed file fails CI.

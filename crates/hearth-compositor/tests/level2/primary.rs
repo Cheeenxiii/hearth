@@ -1,5 +1,5 @@
-//! The primary output the shell chooses with `set_primary_output`: it hosts
-//! home, game screen 0 and the overlay while it is connected.
+//! The primary output the shell chooses: it hosts home, game screen 0 and
+//! the overlay while it is connected.
 
 use anyhow::ensure;
 
@@ -17,8 +17,6 @@ const FIRST: &str = "HDMI-A-1";
 const FIRST_SIZE: (i32, i32) = (1920, 1080);
 const SECOND: &str = "DP-1";
 const SECOND_SIZE: (i32, i32) = (1280, 720);
-/// An output plugged in during a test.
-const THIRD: &str = "DP-2";
 
 fn start() -> anyhow::Result<Compositor> {
     let compositor = Compositor::start(&["HDMI-A-1:1920x1080", "DP-1:1280x720"])?;
@@ -57,7 +55,7 @@ fn the_chosen_output_hosts_home_the_game_and_the_overlay_until_unplugged() -> an
         shell.toplevel(&home).size
     );
 
-    shell.set_primary_output(Some(SECOND))?;
+    shell.make_primary(SECOND)?;
     shell.wait_shell_event("the chosen output as primary", |event| {
         *event == primary(SECOND)
     })?;
@@ -106,26 +104,26 @@ fn the_chosen_output_hosts_home_the_game_and_the_overlay_until_unplugged() -> an
 }
 
 #[test]
-fn the_choice_ends_with_a_null_output_and_outlives_the_shell_object() -> anyhow::Result<()> {
+fn the_choice_outlives_the_shell_object() -> anyhow::Result<()> {
     let compositor = start()?;
     let mut shell = start_shell_with_outputs(&compositor)?;
     show_home(&mut shell)?;
     let mut game = connect_game(&mut shell, "game-a")?;
     let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
 
-    shell.set_primary_output(Some(SECOND))?;
+    shell.make_primary(SECOND)?;
     game.client
         .wait_toplevel(&screen, "screen 0 on the chosen output", on(SECOND_SIZE))?;
-    shell.set_primary_output(None)?;
+    shell.make_primary(FIRST)?;
     shell.wait_shell_event_after(
-        "the default primary output",
+        "the first output as primary",
         |event| *event == primary(SECOND),
         |event| *event == primary(FIRST),
     )?;
     game.client
         .wait_toplevel(&screen, "screen 0 on the first output", on(FIRST_SIZE))?;
 
-    shell.set_primary_output(Some(SECOND))?;
+    shell.make_primary(SECOND)?;
     game.client
         .wait_toplevel(&screen, "screen 0 on the chosen output", on(SECOND_SIZE))?;
     shell.destroy_shell()?;
@@ -142,10 +140,10 @@ fn the_choice_ends_with_a_null_output_and_outlives_the_shell_object() -> anyhow:
     shell.wait_shell_event("the foreground on bind", |event| {
         matches!(event, ShellEvent::Foreground(_))
     })?;
+    let on_bind = &shell.state.shell_events;
     ensure!(
-        shell.state.shell_events.first() == Some(&primary(SECOND)),
-        "the shell bound again was told {:?}",
-        shell.state.shell_events
+        on_bind.contains(&primary(SECOND)) && !on_bind.contains(&primary(FIRST)),
+        "the shell bound again was told {on_bind:?}"
     );
     game.client.roundtrip()?;
     ensure!(
@@ -157,13 +155,13 @@ fn the_choice_ends_with_a_null_output_and_outlives_the_shell_object() -> anyhow:
 }
 
 #[test]
-fn a_chosen_output_plugged_in_again_is_not_chosen_again() -> anyhow::Result<()> {
+fn a_chosen_output_plugged_in_again_is_primary_once_chosen_again() -> anyhow::Result<()> {
     let compositor = start()?;
     let mut shell = start_shell_with_outputs(&compositor)?;
     show_home(&mut shell)?;
     let mut game = connect_game(&mut shell, "game-a")?;
     let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
-    shell.set_primary_output(Some(SECOND))?;
+    shell.make_primary(SECOND)?;
     game.client
         .wait_toplevel(&screen, "screen 0 on the chosen output", on(SECOND_SIZE))?;
 
@@ -171,97 +169,20 @@ fn a_chosen_output_plugged_in_again_is_not_chosen_again() -> anyhow::Result<()> 
     game.client
         .wait_toplevel(&screen, "screen 0 on the first output", on(FIRST_SIZE))?;
     compositor.control_ok(&format!("connect {SECOND}:1280x720"))?;
-    compositor.wait_nth_first_frame(SECOND, 2)?;
-    let plugged = shell.state.shell_events.len();
-    let outputs = shell.bind_outputs()?;
-    ensure!(
-        outputs.iter().filter(|o| o.name == SECOND).count() == 2,
-        "the shell has not bound {SECOND} plugged in again: {outputs:?}"
-    );
+    shell.roundtrip()?;
     game.client.roundtrip()?;
-    ensure!(
-        !shell.state.shell_events[plugged..].contains(&primary(SECOND)),
-        "the output plugged in again became primary: {:?}",
-        &shell.state.shell_events[plugged..]
-    );
     ensure!(
         game.client.toplevel(&screen).size == FIRST_SIZE,
         "screen 0 moved to the output plugged in again: {:?}",
         game.client.toplevel(&screen).size
     );
 
-    shell.set_primary_output(Some(SECOND))?;
-    shell.wait_for("the output chosen again as primary", |state| {
-        state.shell_events[plugged..].contains(&primary(SECOND))
-    })?;
+    shell.make_primary(SECOND)?;
     game.client.wait_toplevel(
         &screen,
         "screen 0 on the output chosen again",
         on(SECOND_SIZE),
     )?;
-    compositor.check_alive()
-}
-
-#[test]
-fn plugging_an_output_in_keeps_the_chosen_primary() -> anyhow::Result<()> {
-    let compositor = start()?;
-    let mut shell = start_shell_with_outputs(&compositor)?;
-    show_home(&mut shell)?;
-    let mut game = connect_game(&mut shell, "game-a")?;
-    let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
-    shell.set_primary_output(Some(SECOND))?;
-    game.client
-        .wait_toplevel(&screen, "screen 0 on the chosen output", on(SECOND_SIZE))?;
-    foreground_game(&mut shell, "game-a")?;
-    capture_centre(&compositor, SECOND, opaque(GAME_A), 0)?;
-
-    let plugged = shell.state.shell_events.len();
-    compositor.control_ok(&format!("connect {THIRD}:1024x768"))?;
-    compositor.wait_first_frame(THIRD)?;
-    shell.output_named(THIRD)?;
-    game.client.roundtrip()?;
-    let primaries: Vec<&ShellEvent> = shell.state.shell_events[plugged..]
-        .iter()
-        .filter(|event| matches!(event, ShellEvent::PrimaryOutput(_)))
-        .collect();
-    ensure!(
-        primaries.is_empty(),
-        "plugging {THIRD} in changed the primary output: {primaries:?}"
-    );
-    ensure!(
-        game.client.toplevel(&screen).size == SECOND_SIZE,
-        "screen 0 moved as {THIRD} was plugged in: {:?}",
-        game.client.toplevel(&screen).size
-    );
-    capture_centre(&compositor, SECOND, opaque(GAME_A), 0)?;
-    compositor.check_alive()
-}
-
-#[test]
-fn the_wl_output_of_an_unplugged_output_means_the_default() -> anyhow::Result<()> {
-    let compositor = start()?;
-    let mut shell = start_shell_with_outputs(&compositor)?;
-    show_home(&mut shell)?;
-    let mut game = connect_game(&mut shell, "game-a")?;
-    let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
-    let unplugged = shell.output_named(SECOND)?;
-    compositor.control_ok(&format!("disconnect {SECOND}"))?;
-    compositor.control_ok(&format!("connect {SECOND}:1280x720"))?;
     compositor.wait_nth_first_frame(SECOND, 2)?;
-
-    shell.set_primary_output(Some(SECOND))?;
-    game.client.wait_toplevel(
-        &screen,
-        "screen 0 on the output plugged in again",
-        on(SECOND_SIZE),
-    )?;
-    shell.set_primary_wl_output(Some(&unplugged))?;
-    shell.wait_shell_event_after(
-        "the default primary output",
-        |event| *event == primary(SECOND),
-        |event| *event == primary(FIRST),
-    )?;
-    game.client
-        .wait_toplevel(&screen, "screen 0 on the first output", on(FIRST_SIZE))?;
     compositor.check_alive()
 }

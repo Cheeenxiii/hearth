@@ -288,9 +288,28 @@ impl Credential {
     }
 }
 
-/// All credentials needed to run `scenario`, with the journal forwarded to the host
+/// The service that turns `udev.rules.*` credentials into rules, before udev starts.
+const UDEV_CREDENTIALS_SERVICE: &str = "systemd-udev-load-credentials.service";
+
+/// The rules that mark the built-in panels of the machine, as a profile of a real one would
+/// where its connector does not tell; none when no output is built in.
+fn panel_rules(outputs: &[Output]) -> Option<Credential> {
+    let rules: String = outputs
+        .iter()
+        .filter(|output| output.built_in)
+        .map(|output| {
+            format!(
+                "SUBSYSTEM==\"drm\", KERNEL==\"card*-{}\", ENV{{HEARTH_BUILT_IN}}=\"1\"\n",
+                output.connector
+            )
+        })
+        .collect();
+    (!rules.is_empty()).then(|| Credential::new("udev.rules.90-hearth-vm-panels", rules))
+}
+
+/// All credentials needed to run `scenario` on `outputs`, with the journal forwarded to the host
 /// on vsock port `journal_port`.
-pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
+pub fn credentials(scenario: Scenario, outputs: &[Output], journal_port: u32) -> Vec<Credential> {
     let mut credentials = vec![
         Credential::new(
             "journal.forward_to_socket",
@@ -302,6 +321,7 @@ pub fn credentials(scenario: Scenario, journal_port: u32) -> Vec<Credential> {
             RESULTS_SERVICE_UNIT,
         ),
     ];
+    credentials.extend(panel_rules(outputs));
     match scenario {
         Scenario::Boot | Scenario::Rescue => {}
         Scenario::Services => credentials.push(Credential::new(
@@ -390,6 +410,9 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         }
         Scenario::Boot | Scenario::Crash | Scenario::Services => {}
     }
+    if outputs.iter().any(|output| output.built_in) {
+        let _ = write!(cmdline, " systemd.wants={UDEV_CREDENTIALS_SERVICE}");
+    }
     for output in outputs {
         if let Some(orientation) = output.panel_orientation {
             let _ = write!(
@@ -463,6 +486,23 @@ mod tests {
     }
 
     #[test]
+    fn built_in_panels_are_marked_through_udev() {
+        let mut outputs = [
+            parse("Virtual-1=800x1280:right_side_up"),
+            parse("Virtual-2=1920x1080"),
+        ];
+        assert_eq!(panel_rules(&outputs), None);
+        assert!(!kernel_cmdline(Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE));
+        outputs[0].built_in = true;
+        let rules = Credential::new(
+            "udev.rules.90-hearth-vm-panels",
+            "SUBSYSTEM==\"drm\", KERNEL==\"card*-Virtual-1\", ENV{HEARTH_BUILT_IN}=\"1\"\n",
+        );
+        assert!(credentials(Scenario::Boot, &outputs, 1024).contains(&rules));
+        assert!(kernel_cmdline(Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE));
+    }
+
+    #[test]
     fn kernel_cmdline_makes_boot_fail_only_in_failure_scenarios() {
         let outputs = [parse("Virtual-1=1920x1080")];
         assert!(
@@ -521,7 +561,7 @@ mod tests {
     #[test]
     fn credentials_carry_units_and_crash_tmpfiles() {
         let names = |scenario| -> Vec<String> {
-            credentials(scenario, 1024)
+            credentials(scenario, &[], 1024)
                 .into_iter()
                 .map(|credential| credential.name)
                 .collect()
@@ -568,7 +608,7 @@ mod tests {
 
     #[test]
     fn journal_is_forwarded_to_the_host_over_vsock() {
-        let credentials = credentials(Scenario::Boot, 1024);
+        let credentials = credentials(Scenario::Boot, &[], 1024);
         assert_eq!(
             credentials.first(),
             Some(&Credential::new(

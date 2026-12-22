@@ -93,7 +93,7 @@ fn a_game_leaves_the_output_it_moves_from_and_enters_the_one_it_moves_to() -> an
     let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
     foreground_game(&mut shell, "game-a")?;
 
-    shell.set_primary_output(Some(SECOND))?;
+    shell.make_primary(SECOND)?;
     game.client
         .wait_for("the game to move to the second output", |state| {
             state.surface_outputs(&screen.surface) == [SECOND]
@@ -253,6 +253,8 @@ fn a_subsurface_wholly_past_the_placement_enters_no_output() -> anyhow::Result<(
     let mut game = connect_game(&mut shell, "game-a")?;
     game.client.bind_outputs()?;
     let screen = game.client.show(WindowSpec::opaque(GAME_A))?;
+    game.client
+        .set_window_geometry(&screen, (0, 0, 1920, 1080))?;
     let beyond = game
         .client
         .add_subsurface(&screen, (2000, 10, 100, 100), GAME_B)?;
