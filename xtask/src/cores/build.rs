@@ -161,6 +161,10 @@ fn install(core: &Core, source: &Path, destdir: &Path) -> Result<()> {
     for file in &core.recipe.license_files {
         copy(&source.join(file), &licenses.join(file), 0o644)?;
     }
+    for file in &core.licenses {
+        let name = file.file_name().context("a licence file has no name")?;
+        copy(file, &licenses.join(name), 0o644)?;
+    }
     let (manifest, _) = &core.engine;
     let engines = destdir.join("usr/share/hearth/engines");
     copy(

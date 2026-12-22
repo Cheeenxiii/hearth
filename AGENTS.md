@@ -36,8 +36,8 @@ reuse lint
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked   # levels 1 and 2
-cargo clippy -p hearth-emu --test cores --locked -- -D warnings   # `--all-targets` skips it
-HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   # CI only
+cargo clippy -p hearth-emu --test cores --test cores-ps1 --locked -- -D warnings   # `--all-targets` skips it
+HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --test cores-ps1 --locked   # CI only
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores

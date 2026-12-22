@@ -7,6 +7,7 @@
 #![allow(unsafe_code)]
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 use std::path::Path;
 use std::ptr;
@@ -203,12 +204,13 @@ impl Core {
         self.library.environment.pixel_format
     }
 
-    /// Connects `controllers`, the last one winning for each player. One the
-    /// core does not declare is logged, and the player keeps the core's own.
+    /// Connects `controllers`, the last one winning for each player. If the
+    /// core does not declare that one, this is logged and the player keeps the
+    /// core's own.
     pub fn connect(&mut self, controllers: &[Controller]) {
-        for &controller in controllers {
-            let Controller { port, device } = controller;
-            if !self.library.environment.ports.accept(controller) {
+        let chosen: BTreeMap<_, _> = controllers.iter().map(|c| (c.port, c)).collect();
+        for &Controller { port, device } in chosen.into_values() {
+            if !self.library.environment.ports.accept(port, device) {
                 tracing::warn!(
                     player = port + 1,
                     device,

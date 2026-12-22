@@ -209,7 +209,7 @@ index 5adc67f..e7f009c 100644
    if (!DoState(sw, nullptr, update_display, is_memory_state))
      return false;
  
-+  // The state is of a machine past the shell; run-ahead and rewind states may be of one before it.
++  // Taken as past the shell: a state saved before it runs the shell once loaded.
 +  if (!is_memory_state)
 +    CPU::SetSkipBIOSShell(false);
 +

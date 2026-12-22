@@ -25,6 +25,7 @@ One core per system. An engine manifest names the core of each system it runs; t
 | `snes` | Mesen-S | libretro/Mesen-S | GPL-3.0-or-later | none: coprocessor games run on its high-level emulation of the chips (per game, unverified) |
 | `gba` | mGBA | libretro/mgba | MPL-2.0 | none: mGBA's own BIOS replacement |
 | `md` | BlastEm | libretro/blastem | GPL-3.0-only | none |
+| `ps1` | SwanStation | libretro/swanstation | GPL-3.0-only | none: the PCSX-Redux OpenBIOS (MIT) built into the core |
 
 Later systems, each added with its system id, library rows and tests:
 
@@ -32,7 +33,6 @@ Later systems, each added with its system id, library rows and tests:
 |---|---|---|---|
 | Game Boy, Game Boy Color | SameBoy | MIT | none: its own boot ROMs, free software |
 | Nintendo DS | melonDS DS | GPL-3.0-or-later | none: free BIOS replacements and a generated firmware; DSi mode excluded |
-| PlayStation | SwanStation | GPL-3.0-only | none: the PCSX-Redux OpenBIOS (MIT) built into the core |
 | PlayStation 2 | LRPS2 | GPL-3.0-only | the player's BIOS, always |
 | PSP | PPSSPP | GPL-2.0-or-later | none |
 | Dreamcast | Flycast | GPL-2.0-or-later | none: its own BIOS replacement |
@@ -46,7 +46,7 @@ Dolphin's source carries the Wii common key, a constant it needs to read Wii dis
 Alternatives that meet the licence rule, kept as second choices: FCEUmm and Nestopia UE (NES, GPL-2.0-or-later), bsnes (SNES, GPL-3.0-only, once its libretro port exposes its save memory), DeSmuME (DS, GPL-2.0-or-later). A core replaces another only through a record that says why.
 
 ### The licence rule
-A core's licence, and the licence of everything built into it, must be one of: GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-or-later, LGPL-2.1-or-later, MPL-2.0, MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, CC0-1.0, Unlicense, Apache-2.0, BSL-1.0, BSD-1-Clause, OFL-1.1, 0BSD, or a dedication to the public domain without a licence text, written `LicenseRef-public-domain`. All are compatible with the GPL-3.0 according to the FSF; Apache-2.0 is not compatible with GPL-2.0-only, which stays refused. An exception (`WITH`) only adds permissions, so a licence with one is judged as the licence alone. A licence with a non-commercial or no-derivatives clause, and GPL-2.0-only, are refused. A core under the AGPL makes the program it forms AGPL; that changes nothing for a console that serves nothing over a network.
+A core's licence, and the licence of everything built into it, must be one of: GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-or-later, LGPL-2.1-or-later, MPL-2.0, MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, CC0-1.0, Unlicense, Apache-2.0, or a dedication to the public domain without a licence text, written `LicenseRef-public-domain`. Apache-2.0 is compatible with the GPL-3.0, not with GPL-2.0-only. An exception (`WITH`) only adds permissions, so a licence with one is judged as the licence alone. A licence with a non-commercial or no-derivatives clause, and GPL-2.0-only, are refused. A core under the AGPL makes the program it forms AGPL; that changes nothing for a console that serves nothing over a network.
 
 ### Built from pinned sources
 Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.toml`, beside its engine manifest, `cores/<core>/engine.toml`:
@@ -55,6 +55,8 @@ Hearth builds every core itself. Each core has a recipe, `cores/<core>/recipe.to
 - its licence as an SPDX expression, covering what the build includes;
 - its build commands, and the options that leave out anything the licence rule refuses;
 - the path of the built library, the licence files installed beside it, and the files compiled in whose licence could not be checked (`unverified`).
+
+A licence text that the source leaves out is a file of `cores/<core>/licenses/`, installed with the others.
 
 A core is changed only where it cannot do what this record asks of it. The changes are patches in `cores/<core>/patches/`, under the core's licence, applied in name order to the pinned source; one that no longer matches fails the build. Each states what it fixes, and is dropped once the pinned commit includes the fix. Mesen and Mesen-S have one each, for the saves of cartridges that keep them elsewhere than in plain battery RAM, each kind with a level 2 test. SwanStation has two: its fast boot also skips the opening screen of OpenBIOS, and the buttons that switch the analog mode of a controller can be disabled.
 
@@ -87,9 +89,9 @@ A core enters the image only with a level 2 test that runs it in `hearth-emu` wi
 - `build` refuses a core whose library dynamically links against anything but the C and C++ runtimes and the dynamic loader, so a library with a licence of its own cannot enter a core unlisted.
 - The host connects the controllers an engine manifest names (`--controller`), and otherwise leaves the ports to the core. The PlayStation gets two DualShocks, in digital mode until the game switches them ([engine manifest](../../protocols/engine-manifest.md)); its adapter for more players is not connected. Mesen connects what its game database or the header of a NES 2.0 file names, so NES games for four players see four controllers, and games for a light gun or a paddle get one that nothing drives. SNES and Mega Drive games see two controllers: the adapters for more are not connected, and BlastEm's libretro port reads two only.
 - Some rare media stay outside the core's save memory: in Mesen the flash of UNROM 512 and GTROM boards (homebrew), the disks of the Famicom Disk System, and the Turbo File and Battle Box accessories; in Mesen-S the clock of the SPC7110 (one game) and the memory pack of the cartridges with a slot for one (a few Japanese games). The cores write them to files only when the game closes, so a crash or a power cut loses the session's changes to them, and a pause does not keep them. Exposing them is left out to keep the patches small. The memory of the ST010 and ST011 (two games) is not exposed either: the high-level emulation Hearth uses does not run these chips. Flash would bring a problem of its own: its memory is the game's program, and a save of all of it would undo an update of the game.
-- The PlayStation starts with an opening screen in its BIOS. That of OpenBIOS is never seen or heard: when the BIOS calls it, SwanStation returns at once. The BIOS image stays as its authors built it. The screen is black until the game draws, close to 4 seconds in the test, while the emulated drive starts and reads the disc. The authors of OpenBIOS list two games that do not run on it, the NTSC versions of Azure Dreams and Wipeout; what else differs from a console's BIOS is unverified.
+- The PlayStation starts with an opening screen in its BIOS. That of OpenBIOS is never seen or heard: when the BIOS calls it, SwanStation returns at once. The BIOS image stays as its authors built it. The screen is black until the game draws, close to 4 seconds in the test, while the emulated drive starts and reads the disc. Which games OpenBIOS does not run is unverified.
 - The media of the GBA and the Mega Drive other than battery RAM, flash and EEPROM, go through the save memory of mGBA and BlastEm by their source code, but no test covers them yet (unverified).
-- Each later system brings its recipe, manifest, library rows and level 2 test together.
+- Each later system brings its recipe, manifest, library rows and level 2 test together. The PlayStation is the exception: its games are files that go together, so its library rows wait for the storage of such games.
 
 ## What would change this
 - A core's licence changing upstream: the recipe check stops the next bump, and the core is replaced by its second choice.
