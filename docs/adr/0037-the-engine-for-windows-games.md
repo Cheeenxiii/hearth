@@ -1,6 +1,6 @@
 # 0037: The engine for Windows games: Proton's own launch script over three layers
 
-Status: proposed (2026-12-22). Completes [0032](0032-windows-games-through-proton.md), and amends [0013](0013-game-saves.md) for PC games.
+Status: proposed (2026-12-22). Completes [0032](0032-windows-games-through-proton.md), and amends, for PC games, [0013](0013-game-saves.md) and the engine protocols (listed at the end of the decision).
 
 ## Context
 [0032](0032-windows-games-through-proton.md) chose Proton-CachyOS `native` and left to this record how a Windows game starts, pauses, ends and keeps its files. Everything below was measured with that build (11.0-20261204), unpatched, without a network, with a test program and OpenTTD, on the headless compositor with a software Vulkan driver. The three layers were then mounted without privileges in the game sandbox, in a virtual machine: a game was shown and wrote its saves in the player's layer, and the hidden directories were empty for it.
@@ -28,10 +28,14 @@ The game sees one environment, an overlay mounted by the engine in its own mount
 | Game: what its installer wrote outside the game's directory | `games/<game id>/setup/` (record 0031) | the installation only | the game is removed |
 | Player: what the game writes | `{save_dir}` | the game | the player's save is deleted |
 
-- **`C:\windows` is the system's.** It has its own overlay, whose upper layer is in the cache and emptied at every start. The libraries Proton copies there at each launch never reach a player's save, which takes 4 MiB before the game writes anything. What an installer put there is in the game's layer and is kept.
+- **The system layer is prepared beside its place and renamed once complete**, so an interrupted preparation is started again and never used. The engine deletes those of other versions of Proton when it prepares a new one.
+- **`C:\windows` is the system's**, and so is `C:\vrclient`, which Proton also fills at each launch. Each has its own overlay, with its upper layer in the cache and emptied at every start. The libraries Proton copies there at each launch never reach a player's save, which takes 4 MiB before the game writes anything. What an installer put there is in the game's layer and is kept.
 - **The game's own directory** is an overlay of the same kind: `content/` below, a directory of `{save_dir}` above. Many games save beside their program.
-- **An update or a rollback of Hearth changes the system layer only.** A registry written under one version of Proton is then used by another. Proton does the same with its own environments.
-- **A game cannot reach the layers themselves**: the engine hides `{save_dir}`, the cache and `setup/` from the processes it starts, so a game cannot change the environment another game uses.
+- **An update or a rollback of Hearth replaces the system layer and keeps the player's.** Proton's own record of an environment (`version`, `tracked_files`) stays in the system layer and always matches the Proton that runs. Kept with the player's files, it would make an older Proton delete the registry it finds.
+- **The registry is the player's as soon as a game has run**, because Wine rewrites the whole file. When Proton changes version, Wine notices it at the game's next start and refreshes its own entries without touching the others. Measured from 11.0-20261005 to 11.0-20261204 and back: the saves, the game's entries and the crash hook below were kept, and that start took 6 s more. A change of Proton's major version was not tested.
+- **What a later installer writes in the registry** of the game's layer, for a patch or an extension, is hidden by the registry the player already has. The record of the installers of PC games has to settle it before Hearth installs any.
+- **The work directories overlays need** must be beside the upper layers, so they are in `{save_dir}`. The kernel leaves in them a directory nobody can open. The engine removes them when a game ends and before it mounts; the library does it too when it deletes a save, for an engine that was killed.
+- **A game cannot reach the layers themselves**: the engine hides `{save_dir}`, the cache and `setup/` from the processes it starts, so a game cannot change the environment another game uses. The programs it starts have no capability to undo the mounts, and cannot reach the engine's own view through `/proc`.
 
 ### Sockets in the sandbox
 - **The unit of a PC game may create `AF_NETLINK`, `AF_INET` and `AF_INET6` sockets, in its own empty network** (`PrivateNetwork=yes` stays). With `AF_UNIX` alone, SDL fails to start its force feedback and Proton then sees no controller at all. With them, in the game sandbox of the virtual machine, a virtual controller was read and its two motors were driven. Internet sockets are allowed because Windows programs talk to each other through the local address; that use was not tested.
@@ -39,22 +43,33 @@ The game sees one environment, an overlay mounted by the engine in its own mount
 ### Pause, saves and vibration
 - **`Pause()` syncs the file system of `{save_dir}`, then returns**, and the shell freezes the unit, as for any engine. Windows has no pause a game must obey: the freeze is the pause. A frozen game uses no processor time and goes on afterwards (measured with Wine 11.23, [0032](0032-windows-games-through-proton.md)).
 - **What is promised.** Every file the game has written is on the storage when `Pause()` returns, and at the latest 5 s after it was written during play, since the engine also syncs every 5 s. The engine cannot know whether the game had finished writing it: a game cut in the middle of a save is where a power cut would leave it on a computer. The crash notice for a PC game therefore speaks of the last save the game made, never of the last seconds.
+- **A save that fails.** When the sync fails, `Pause()` returns with `SaveError` set. When the storage is full, the write is refused to the game itself, which tells the player in its own way: the engine cannot see it.
 - **The registry** is written by Wine every 30 s and when the environment closes. A setting changed there less than 30 s before a power cut can be lost.
 - **`Vibration`** is applied by the engine on the controllers, whatever the game asks for. How is settled with the implementation.
 - `Picture`, `Surround` and `FillScreen` have no effect on a PC game ([0032](0032-windows-games-through-proton.md)).
 
 ### The end of a game
 - **A game has ended when no Windows program is left**, not when the first one ends: `wineserver -w` returns then. A launcher that ends before its game does not end the game.
-- **A crash is what Windows calls one.** The engine registers itself as the environment's postmortem debugger (the `AeDebug` key), which is started for an unhandled exception and nothing else. An exit code cannot tell: it reaches Linux cut to eight bits, and games return any value when they close normally. Without a crash, the engine exits with status 0, whatever the game returned.
+- **A crash is what Windows calls one.** The engine registers itself as the environment's postmortem debugger (the `AeDebug` key), which is started for an unhandled exception and nothing else, for 64-bit and 32-bit programs, each with its own key. Wine starts it only while its `err+seh` messages are on, and Proton turns every message off by default: the engine sets `WINEDEBUG=-all,err+seh`. An exit code cannot tell: it reaches Linux cut to eight bits, and games return any value when they close normally. A game that handles its own crash, with its own report window, or that asks Windows not to report it, ends normally for Hearth.
+- **Statuses.** Without a crash, the engine exits with status 0, whatever the game returned. When the last sync fails, it exits with status 7. When Proton fails before the game's program starts, it exits with a status the manifest does not list, which the shell shows as a crash.
 - **On SIGTERM** the engine ends the Windows programs with `wineserver -k` (0.75 s measured), which writes the registry, syncs `{save_dir}` and exits with status 0. Games are not asked first: many answer with a dialog.
 - **When the compositor goes**, the game's connections break. The engine holds one of its own, notices it, does the same and exits with status 6.
 - **Connections.** Each Windows program opens its own. The rule of one connection for each engine, and the end of a game seen by the compositor as the end of its last connection, become: a game is gone when its unit has ended.
+
+### Sound
+- **Proton plays through PipeWire**, with the driver it enables by default, on the `pipewire-0` socket the sandbox already gives. This was not tested, with or without the sandbox.
+
+### What changes in the protocols
+The changes are written in the protocols with the engine, for the system `pc` only:
+- [engine-manifest](../../protocols/engine-manifest.md): the address families above, without the `network` key of [0020](0020-offline-first-and-player-engines.md), since the unit still has no network; `setup/` bound read-only; the rule of one Wayland connection.
+- [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml): `Pause()` stops nothing by itself, neither the game nor its sound; the freeze does.
+- [engine-input](../../protocols/engine-input.md): Windows programs use `wl_keyboard`.
 
 ### Where Proton comes from
 - **Hearth takes the package CachyOS publishes for the `native` variant**, pinned by its version and SHA-256, and does not compile Proton. Two addresses serve it: the [repository](https://mirror.cachyos.org/repo/x86_64/cachyos/) holds the current version only, and the [archive](https://archive.cachyos.org/archive/cachyos/) held three older ones, from October 2026, when this was written. CachyOS promises neither that every version reaches the archive nor how long it stays.
 - **It is a known build.** Its [recipe](https://github.com/CachyOS/CachyOS-PKGBUILDS/blob/master/proton-cachyos-native/PKGBUILD) is public, and version 11.0-20261204 was built against the same versions of glibc, FFmpeg and Wayland as the image's Arch snapshot. The version of Proton and the snapshot are raised together, and the tests of the engine run on the result.
 - **`image/third-party.sh` fetches it once per version**, into the build directory that CI keeps, under its SHA-256, as it does for the cores and InputPlumber. Nothing is downloaded again until the version changes.
-- **What Hearth has no use for is deleted as it is installed**, and Proton's script checks for each of these before using it: ZLUDA and the NVIDIA compute libraries, the alternative builds of DXVK and vkd3d-proton, the Vulkan layers, the bridge to Discord, and `zenity`. The test programs and OpenTTD ran without them. Proton then takes 511 MiB in the image instead of 582.
+- **What Hearth has no use for is deleted as it is installed**, and its script starts games without them: ZLUDA and the NVIDIA compute libraries, the alternative builds of DXVK and vkd3d-proton, the Vulkan layers, the bridge to Discord, and `zenity`. The test programs and OpenTTD ran without them. Proton then takes 511 MiB in the image instead of 582.
 - **The licences** of what remains are installed with it, and listed when Proton enters the image.
 
 ## Alternatives rejected
@@ -71,10 +86,10 @@ The game sees one environment, an overlay mounted by the engine in its own mount
 ## Consequences
 - The first Windows game started after an installation or an update of Hearth takes 8 to 20 s more.
 - A game that keeps settings in `C:\windows`, as some did in the 1990s, loses them when it closes.
-- The files that changed in the game's directory and in the environment both belong to the player: two profiles never share settings of a PC game.
+- What a game changes belongs to the player, in its own directory as in the environment: two profiles never share settings of a PC game.
 - A commit of Hearth whose version of Proton is no longer published can only be built with the package kept in a cache, or by compiling that version.
 - [0013](0013-game-saves.md)'s container, generations and checksum do not apply: the files are the game's own.
-- To prove with the implementation: the "Vibration" setting; the InputPlumber controllers in the sandbox; Proton changing version under existing saves.
+- To prove with the implementation: the "Vibration" setting; the InputPlumber controllers in the sandbox; a change of Proton's major version under existing saves; sound.
 
 ## What would change it
 The package or its archive disappearing; Proton gaining a verb that starts a game without preparing its environment and still applies its fixes; overlays that copy up files of another user without privileges.
