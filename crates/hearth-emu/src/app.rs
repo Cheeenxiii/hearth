@@ -21,7 +21,8 @@ const STYLUS_PORT: usize = 0;
 /// How the process ends; the statuses of `protocols/engine-manifest.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
-    /// SIGTERM; the save is written.
+    /// The player closed the game, or the game turned its console off; the
+    /// save is written.
     Stopped,
     /// The GPU failed while the game ran.
     Gpu,
@@ -54,6 +55,8 @@ pub struct Host {
     touch_screen: Option<TouchScreen>,
     /// Timing the core changed during the frame, applied after it.
     timing: Option<Timing>,
+    /// The console was turned off during the frame.
+    powered_off: bool,
     /// The last video error, logged once per kind.
     video_error: Option<String>,
 }
@@ -71,6 +74,7 @@ impl Host {
             gamepads,
             touch_screen,
             timing: None,
+            powered_off: false,
             video_error: None,
         }
     }
@@ -213,6 +217,10 @@ impl Frontend for Host {
             RumbleEffect::Weak => Motor::Weak,
         };
         self.gamepads.set_rumble(port, motor, strength)
+    }
+
+    fn powered_off(&mut self) {
+        self.powered_off = true;
     }
 }
 
@@ -577,7 +585,8 @@ impl App {
         self.present(true);
     }
 
-    /// Runs the frames due.
+    /// Runs the frames due. A game that turns its console off ends as when
+    /// the player closes it.
     fn emulate(&mut self) {
         self.pacing
             .set_refresh_rate(self.wayland.events.refresh_rate());
@@ -586,6 +595,11 @@ impl App {
             self.core.run(&mut self.host);
             self.host.frame_passed();
             self.saves.frame(media(&self.core));
+            if self.host.powered_off {
+                tracing::info!("the game turned the console off");
+                self.stop(Exit::Stopped);
+                return;
+            }
             if let Some(timing) = self.host.timing.take() {
                 self.pacing.set_fps(timing.fps);
                 self.saves.set_frame_rate(timing.fps);
@@ -640,8 +654,12 @@ impl App {
     /// screen" first settles it on the screen it is shown on now, which does
     /// nothing while that is the screen it settled on: a game moved to
     /// another output is settled again at its next frame, whatever order the
-    /// compositor told it in.
+    /// compositor told it in. A game that is ending keeps the picture it last
+    /// showed: what a core draws once the console is off is not the game's.
     fn present(&mut self, paced: bool) {
+        if self.exit.is_some() {
+            return;
+        }
         if matches!(self.placement, Placement::Placed)
             && self.host.screens.settings().picture == Picture::Original
         {
