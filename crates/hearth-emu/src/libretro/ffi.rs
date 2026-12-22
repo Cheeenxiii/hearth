@@ -6,11 +6,16 @@ pub const API_VERSION: c_uint = 1;
 
 pub const DEVICE_JOYPAD: c_uint = 1;
 pub const DEVICE_ANALOG: c_uint = 5;
+pub const DEVICE_POINTER: c_uint = 6;
 pub const DEVICE_ID_JOYPAD_MASK: c_uint = 256;
 pub const DEVICE_INDEX_ANALOG_LEFT: c_uint = 0;
 pub const DEVICE_INDEX_ANALOG_RIGHT: c_uint = 1;
 pub const DEVICE_ID_ANALOG_X: c_uint = 0;
 pub const DEVICE_ID_ANALOG_Y: c_uint = 1;
+pub const DEVICE_ID_POINTER_X: c_uint = 0;
+pub const DEVICE_ID_POINTER_Y: c_uint = 1;
+pub const DEVICE_ID_POINTER_PRESSED: c_uint = 2;
+pub const DEVICE_ID_POINTER_COUNT: c_uint = 3;
 
 pub const MEMORY_SAVE_RAM: c_uint = 0;
 pub const MEMORY_RTC: c_uint = 1;
@@ -41,19 +46,16 @@ pub const ENVIRONMENT_GET_CORE_OPTIONS_VERSION: c_uint = 52;
 pub const ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY: c_uint = 55;
 pub const ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION: c_uint = 59;
 pub const ENVIRONMENT_SET_MESSAGE_EXT: c_uint = 60;
+pub const ENVIRONMENT_GET_TARGET_SAMPLE_RATE: c_uint = 81;
 
 pub const LANGUAGE_ENGLISH: c_uint = 0;
 
 pub const RUMBLE_STRONG: c_uint = 0;
 pub const RUMBLE_WEAK: c_uint = 1;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PixelFormat {
-    Xrgb1555 = 0,
-    Xrgb8888 = 1,
-    Rgb565 = 2,
-}
+pub const PIXEL_FORMAT_0RGB1555: c_uint = 0;
+pub const PIXEL_FORMAT_XRGB8888: c_uint = 1;
+pub const PIXEL_FORMAT_RGB565: c_uint = 2;
 
 #[repr(C)]
 pub struct SystemInfo {
@@ -100,6 +102,20 @@ pub struct GameInfo {
 pub struct Variable {
     pub key: *const c_char,
     pub value: *const c_char,
+}
+
+/// `struct retro_controller_description`.
+#[repr(C)]
+pub struct ControllerDescription {
+    pub desc: *const c_char,
+    pub id: c_uint,
+}
+
+/// `struct retro_controller_info`: the controllers of one port.
+#[repr(C)]
+pub struct ControllerInfo {
+    pub types: *const ControllerDescription,
+    pub num_types: c_uint,
 }
 
 pub type EnvironmentFn = unsafe extern "C" fn(cmd: c_uint, data: *mut c_void) -> bool;

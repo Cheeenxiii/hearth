@@ -1,0 +1,147 @@
+# SPDX-FileCopyrightText: Mednafen Team
+# SPDX-FileCopyrightText: libretro-database contributors
+# SPDX-FileCopyrightText: 2026 The Hearth Authors
+# SPDX-License-Identifier: GPL-3.0-only
+
+# The Mega Drive games made for an adapter, and which one: the titles of
+# `InputDB` in `src/md/system.cpp` of Mednafen 1.32.1 (GPL-2.0-or-later), in
+# every release that libretro-database (CC-BY-SA-4.0) lists at commit 2e90a30e,
+# the one of the image's game catalogs. The Codemasters cartridges with ports of
+# their own are left out: they need no adapter.
+
+# The Team Player in the first port: players 1 to 4, then 5 in the second.
+[[multitap]]
+devices = [257, 1]
+
+[multitap.games]
+fcd1c7fcfb9027ae7baad9c67847ef5f1090991a = "Ah Q Lianhuan Pao (Taiwan)"
+b13f13ccc1a21dacd295f30c66695bf97bbeff8d = "Barkley Shut Up and Jam 2 (USA)"
+fc60a682412b4f7f851c5eb7f6ae68fcee3d2dd1 = "Barkley Shut Up and Jam! (USA, Europe)"
+a3db8661e160e07b09bca03ba0d20ba4e80a4c59 = "College Football's National Championship (USA)"
+9609f9934a80dba183dab603ae07f445f02b919d = "College Football's National Championship II (USA)"
+0dbbe740b14077fe8648955f7e17965ea25f382a = "College Slam (USA)"
+d6fb86d73e1abc7b7f1aecf77a52fa3f759aedb1 = "Dragon - The Bruce Lee Story (Europe)"
+01b45b9865282124253264c5f2e3d3338858ff92 = "Dragon - The Bruce Lee Story (USA)"
+cb312d6617574f5b9cccd56a83a0a45b734671ed = "ESPN National Hockey Night (USA)"
+30208982dd1f50634943d894e7458a556127f8e4 = "Gauntlet (Japan) (En,Ja)"
+26c26ee2bb9571d51537d9328a5fd2a91b4e9dc1 = "Gauntlet IV (USA, Europe) (En,Ja)"
+d05c770312feec38c45b910ad09204b87961c01a = "Jin Guanjun Xiongdi Xiang - Shijie Zhibang Zhengba Zhan (Taiwan)"
+c977a21d287187c3931202b3501063d71fcaf714 = "Lost Vikings, The (Europe) (En,Fr,De)"
+f00464c111b57c8b23698760cbd377c3c8cfe712 = "Lost Vikings, The (USA)"
+1434551cec6f7a9ca6f7f9a8bb4aad4d89b0e3fb = "Lost Vikings, The (USA) (Rev 1)"
+01f76e2f719bdae5f21ff0e5a1ac1262c2def279 = "Mega Bomberman (Europe, Korea) (En)"
+89495a8acbcb0ddcadfe5b7bada50f4d9efd0ddd = "Mega Bomberman (USA)"
+e2b5290d656219636e2422fcf93424ae602c4d29 = "NBA Action '94 (USA)"
+34e2df219e09c24c95c588a37d2a2c5e15814d68 = "NBA Action '95 Starring David Robinson (USA, Europe)"
+4594ba338a07dd79639c11b5b96c7f1a6e283d0c = "NBA Hang Time (Europe)"
+bff36de7e0ca875b1fab84928f00999b48ff8f02 = "NBA Hang Time (USA)"
+2a88b2e1ecf115fa6246397d829448b755a5385e = "NBA Jam (Japan) (En)"
+99c5bc57fdea7f9df0cd8dec54160b162342344d = "NBA Jam (USA, Europe)"
+55f2b26a932c69b2c7cb4f24f56b43f24f113a7c = "NBA Jam (USA, Europe) (Rev 1)"
+ddbf09c5e6ed5d528ef5ec816129a332c685f103 = "NBA Jam - Tournament Edition (World)"
+89b98867c7393371a364de58ba6955e0798fa10f = "NBA Live 98 (USA)"
+99c91fe3a5401e84e7b3fd2218dcb3aeaf10db74 = "NBA Pro Basketball '94 (Japan)"
+6ea532a050ebd601ea3ce530f0395975214550ed = "NCAA Final Four Basketball (USA)"
+227e3c650d01c35a80de8a3ef9b18f96c07ecd38 = "NCAA Football (USA)"
+327249456f96ccb3e9758c0162c5f3e3f389072f = "NFL '95 (USA)"
+27ea0133251e96c091b5a96024eb099cdca21e40 = "NFL 98 (USA)"
+5c8b6eb2934cb97e35af36efd70c39dae899048f = "NFL Quarterback Club (World)"
+2948419532a6079404f05348bc4bbf2dd989622d = "NFL Quarterback Club 96 (USA, Europe)"
+96498065545ed122aa29471d762a2ae1362b2dea = "Pele II - World Tournament Soccer (USA, Europe)"
+7d7a5a920ac30831556b58caac66f4a8dde1632a = "Prime Time NFL Starring Deion Sanders (USA)"
+74e4a3ac4b93e25ace6ec8c3818e0df2390cffa2 = "Pro Striker - Final Stage (Japan)"
+2e43ea1870dd3352e3c153373507554d97d51edf = "Puzzle & Action - Ichidanto-R (Japan)"
+aa0861b531398f46de6b3f7eef2e3286a544376b = "Puzzle & Action - Ichidanto-R (World) (Ja) (Sega Ages)"
+2bf6965ee883a70b4f0842e9efa17c5e20b5cb47 = "Puzzle & Action - Tanto-R (Japan)"
+8eda55c745162e761013a36ba65d007eab2dc7e7 = "Sport Games (Brazil) (En)"
+95aa250ea47d14d60da9f0fed5b1aad1ff2c1862 = "Street Racer (Europe)"
+674e3c5185923a98bd8e9ae9bc0409d0c6503432 = "Street Racer (Europe) (Sample)"
+2672018d9e005a9a3b5006fa8f61e08f2d1909aa = "Tiny Toon Adventures - ACME All-Stars (Europe) (En,Fr,De)"
+d64736a69fca430fc6a84a60335add0c765feb71 = "Tiny Toon Adventures - ACME All-Stars (USA, Korea) (En)"
+7e100cb56c30498c1fee3867ff3612567287b656 = "Unnecessary Roughness '95 (USA)"
+0971dc7edbdd1d19e1da153394e3d16a6a67cfd0 = "WWF RAW (World)"
+0b068f684e206139bcd592daba4613cbf634dd56 = "Wayne Gretzky and the NHLPA All-Stars (USA, Europe)"
+5f5a31a3e8e3b56aa0a3acdb8049246160679a8f = "World Championship Soccer II (Europe)"
+f6ce0b826e028599942957729d72c7a8955c5e35 = "World Championship Soccer II (USA)"
+af0e8fada3db7e746aef2c0070deb19602c6d32a = "World Cup USA 94 (USA, Europe, Korea) (En,Fr,De,Es,It,Nl,Pt,Sv)"
+89a70d374a3f3e2dc5b430e6d444bea243193b74 = "Yu Yu Hakusho - Makyou Toitsusen (Japan)"
+e307363837626d47060f5347d0fccfc568a12b18 = "YuYu Hakusho - Sunset Fighters (Brazil)"
+
+# The Team Player in the second port: players 2 to 5.
+[[multitap]]
+devices = [1, 257]
+
+[multitap.games]
+c5fe0fe967369e9d9e855fd3c7826c8f583c49e3 = "ATP Tour (Europe)"
+1ccd027cac63ee56b24a54a84706646d22d0b610 = "ATP Tour Championship Tennis (USA)"
+8e52a5d0adbff3b2a15f32e9299b4ffdf35f5541 = "Columns III (USA)"
+2e850c2b737098b9926ac0fc9b8b2116fc5aa48a = "Columns III - Taiketsu! Columns World (Japan, Korea) (Ja)"
+49d4a654dd2f393e43a363ed171e73cd4c8ff4f4 = "Dino Dini's Soccer (Europe) (En,Fr,De)"
+d3dcc24e50373234988061d3ef56c16d28e580ad = "J. League Pro Striker (Japan)"
+1e437182fab2980156b101a53623c3c2f27c3a6c = "J. League Pro Striker (Japan) (Rev A)"
+924f1ae3d90bec7326a5531cd1d598cdeba30d36 = "J. League Pro Striker 2 (Japan)"
+7cfd8c9119d0565ee9a7708dc46bb34dd3258e37 = "J. League Pro Striker Perfect (Japan)"
+3f82b2f028345b6fc84801fa38d70475645d6aa2 = "Party Quiz Mega Q (Japan)"
+c88c30d9e1fb6fb3a8aadde047158a3683bb6b1a = "Pepenga Pengo (Japan) (En)"
+ff03bb2aced48c82de0ddfb048b114ec84daf16a = "Sega Sports 1 (Europe)"
+6b7d8aa9d4b9d10c26dc079ab78e11766982cef2 = "Wimbledon (Europe)"
+73a6dad0bedc5552459e8a74a9b8ae242ad5a78e = "Wimbledon Championship Tennis (Japan) (En)"
+db9083fd257d7cb718a010bdc525980f254e2c66 = "Wimbledon Championship Tennis (USA)"
+
+# A Team Player in each port: eight players.
+[[multitap]]
+devices = [257, 257]
+
+[multitap.games]
+e3489b80a4b21049170fedee7630111773fe592c = "Fever Pitch Soccer (Europe) (En,Fr,De,Es,It)"
+440835a94ea7c23fc0b0b86564020337a99514f1 = "Head-On Soccer (USA)"
+ccc60352b43f8c3d536267dd05a8f2c0f3b73df6 = "International Superstar Soccer Deluxe (Europe, Brazil) (En)"
+91781d0561f84de0d304221bbc26f4035f62010f = "Ultimate Soccer (Europe) (En,Fr,De,Es,It)"
+
+# The EA 4-Way Play, which takes both ports.
+[[multitap]]
+devices = [513, 1]
+
+[multitap.games]
+b54754180f22d52fc56bab3aeb7a1edd64c13fef = "Australian Rugby League (Europe)"
+2bbb454900ac99172a2d72d1e6f96a96b8d6840b = "Bill Walsh College Football (USA, Europe)"
+2ae000f45474b3cdedd08eeca7f5e195959ba689 = "Bill Walsh College Football 95 (USA)"
+8ff5d7a7fcc47f030a3ea69f4534d9c892f58ce2 = "Coach K College Basketball (USA)"
+3079bdc5f2d29dcf3798f899a3098736cdc2cd88 = "College Football USA 96 (USA)"
+9b93035ecdc2b6f0815281764ef647f2de039e7b = "College Football USA 97 (USA)"
+5f2c8303099ce13fe1e5760b7ef598a2967bfa8d = "Elitserien 95 (Sweden)"
+085fb8e6f0d2ff0f399de5c57eb13d9c9325dbae = "Elitserien 96 (Sweden)"
+6613f13da5494aaaba3222ed5e730ec9ce3c09a7 = "FIFA 98 - Road to World Cup (Europe) (En,Fr,Es,It,Sv)"
+3464e97d14f4ddae6b15e1246d25e68d063861fc = "FIFA International Soccer (Japan) (En,Ja)"
+1cbef8c4541311b84d7388365d12a93a1f712dc4 = "FIFA International Soccer (USA, Europe) (En,Fr,De,Es)"
+10a5839d7528849e2cd7564259df5b87e5ebfb58 = "FIFA Soccer 95 (China) (En,Fr,De,Es) (Pirate)"
+ad1202a2e4166f8266d5633b8c5beb59c6cbd005 = "FIFA Soccer 95 (Korea) (En,Fr,De,Es)"
+586f9d0f218cf6bb3388a8610b44b6ebb9538fb5 = "FIFA Soccer 95 (USA, Europe) (En,Fr,De,Es)"
+a7fcfe478b368d7d33bcbca65245f5faed9a1e07 = "FIFA Soccer 96 (USA, Europe) (En,Fr,De,Es,It,Sv)"
+2d91cb1c50586723f877cb25a37b5ebcd70d8bcc = "FIFA Soccer 97 (USA, Europe) (En,Fr,De,Es,It,Sv)"
+aea1dfa67b0e583a3d367a67499948998cb92f56 = "General Chaos (USA, Europe)"
+9f205fc916df523ec84e0defbd0f1400a495cf8a = "General Chaos Daikonsen (Japan)"
+1f1b410d17b39851785dee3eee332fff489db395 = "IMG International Tour Tennis (USA, Europe)"
+5a85c659db9dd7485ed1463a252f0941346aba24 = "MLBPA Baseball (USA)"
+856d68d3e8589df3452096434feef823684d11eb = "Madden NFL '94 (USA, Europe)"
+41cde6211da87a8e61e2ffd42cef5de588f9b9fc = "Madden NFL 95 (USA, Europe)"
+35a4241eed51f10de2e63c843f162ce5d92c70a2 = "Madden NFL 96 (USA, Europe)"
+63544d2a0230be102f2558c03a74855fc712b865 = "Madden NFL 97 (USA, Europe)"
+761e0903798a8d0ad9e7ab72e6d2762fc9d366d2 = "Madden NFL 98 (USA)"
+84e203c5226bc1913a485804e59c6418e939bd3d = "Mutant League Hockey (USA, Europe)"
+f86bc9601751ac94119ab2f3ecce2029d5678f01 = "NBA Live 95 (USA, Europe)"
+5fca106c839d3dea11cbf6842d1d7650db06ca72 = "NBA Live 96 (USA, Europe)"
+1671451ab4ab6991e13db70671054c0f2c652a95 = "NBA Live 97 (USA, Europe)"
+115c2e8cfa6bc45767ba47efc00aede424a6de66 = "NBA Live Nong-gu 95 (Korea)"
+3134a3cb63115d2e16e63a76c2708cdaecab83e4 = "NBA Showdown '94 (USA, Europe)"
+7b1489ab501258133bf03e5f0892b77d04312580 = "NHL '94 (USA, Europe)"
+103eb567a145544d9f5d7dd0bdbb87205cb58cea = "NHL '94 (USA, Europe) (NHL 06)"
+09e87b076aa4cd6f057a1d65bb50fd889b509b44 = "NHL 95 (USA, Europe)"
+7204633fbb9966ac637e7966d02ba15c5acdee6b = "NHL 96 (USA, Europe)"
+8a90d7921ab8380c0abb0b5515a6b9f96ca6023c = "NHL 97 (USA, Europe)"
+6771e9b660bde010cf28656cafb70f69249a3591 = "NHL 98 (USA)"
+640615be6891a8457d94bb81b0e8e1fa7c5119a8 = "PGA European Tour (USA, Europe)"
+702707efcbfe229f6e190f2b6c71b6f53ae9ec36 = "PGA Tour Golf III (USA, Europe)"
+9b435c82b612e23cb512efaebf4d35b203339e44 = "Rugby World Cup 95 (USA, Europe) (En,Fr,It)"
+ba60226d02ad0ecf2ed42df1edf84e0119176c9b = "Triple Play - Gold Edition (USA)"
+427e225dde3eaa7f12e94e50f894f35806ad5544 = "Triple Play 96 (USA)"

@@ -3,8 +3,10 @@
 //! the `Hearth.Shell` QML module.
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
-//! ICU, which formats the time and date, through pkg-config.
+//! ICU, which formats the time and date and knows the time zones, through
+//! pkg-config.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -14,8 +16,11 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
+/// The locale of the source text of the interface.
+const SOURCE_LOCALE: &str = "en_GB";
+
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 36] = [
+const QML_FILES: [&str; 55] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
@@ -27,10 +32,26 @@ const QML_FILES: [&str; 36] = [
     "qml/Hearth/Shell/LibraryView.qml",
     "qml/Hearth/Shell/SettingsView.qml",
     "qml/Hearth/Shell/AboutPage.qml",
+    "qml/Hearth/Shell/FirstBootView.qml",
+    "qml/Hearth/Shell/ZonePage.qml",
+    "qml/Hearth/Shell/ImportView.qml",
+    "qml/Hearth/Shell/ImportChoice.qml",
+    "qml/Hearth/Shell/ImportHelp.qml",
+    "qml/Hearth/Shell/StopImportDialog.qml",
+    "qml/Hearth/Shell/StageTemplate.qml",
+    "qml/Hearth/Shell/StepDots.qml",
+    "qml/Hearth/Shell/Wordmark.qml",
+    "qml/Hearth/Shell/ProgressBar.qml",
+    "qml/Hearth/Shell/ScrollIndicator.qml",
     "qml/Hearth/Shell/DialogTemplate.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/ShutdownScene.qml",
+    "qml/Hearth/Shell/TextEntryScreen.qml",
+    "qml/Hearth/Shell/EntryField.qml",
+    "qml/Hearth/Shell/Keyboard.qml",
+    "qml/Hearth/Shell/KeyboardKey.qml",
+    "qml/Hearth/Shell/KeyGlyph.qml",
     "qml/Hearth/Shell/GameTile.qml",
     "qml/Hearth/Shell/LibraryTile.qml",
     "qml/Hearth/Shell/EmptySlot.qml",
@@ -47,6 +68,9 @@ const QML_FILES: [&str; 36] = [
     "qml/Hearth/Shell/MenuRow.qml",
     "qml/Hearth/Shell/LevelRow.qml",
     "qml/Hearth/Shell/LevelIndicator.qml",
+    "qml/Hearth/Shell/ChoiceRow.qml",
+    "qml/Hearth/Shell/ChoiceList.qml",
+    "qml/Hearth/Shell/EditedRow.qml",
     "qml/Hearth/Shell/RowList.qml",
     "qml/Hearth/Shell/Toggle.qml",
     "qml/Hearth/Shell/PillButton.qml",
@@ -95,6 +119,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
+    compile_translations(Path::new(&query(&qmake, "QT_HOST_BINS")?))?;
+
     // QtWaylandClient's window and screen classes are private API; their
     // headers include those of QtGui, QtCore and QtWaylandGlobal.
     let private_includes: Vec<PathBuf> = ["QtCore", "QtGui", "QtWaylandGlobal", "QtWaylandClient"]
@@ -112,23 +138,37 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
         .qml_files(QML_FILES);
     let builder = CxxQtBuilder::new_qml_module(module)
+        // Only the directory of the headers: cxx-qt-build watches it for changes, and
+        // writes `.qmlls.ini` at the root, so the second build would start over.
+        .crate_include_root(Some("cpp".to_owned()))
         .qt_module("Quick")
         .qt_module("WaylandClient")
         .files([
+            "src/bridge/clock.rs",
             "src/bridge/input.rs",
+            "src/bridge/language.rs",
             "src/bridge/controller.rs",
+            "src/bridge/text_entry.rs",
             "src/bridge/host.rs",
         ])
+        .cpp_file("cpp/drive_covers.h")
+        .cpp_file("cpp/drive_covers.cpp")
+        .cpp_file("cpp/language.h")
+        .cpp_file("cpp/language.cpp")
         .cpp_file("cpp/shell_host.h")
         .cpp_file("cpp/shell_host.cpp")
+        .cpp_file("cpp/time_zone.h")
+        .cpp_file("cpp/time_zone.cpp")
         .cpp_file("cpp/wall_clock.h")
-        .cpp_file("cpp/wall_clock.cpp")
-        .cpp_file(generated.join("qwayland-hearth-shell-v1.cpp"));
-    // SAFETY: only include directories are added; cxx-qt's own settings are
-    // left as they are.
+        .cpp_file("cpp/wall_clock.cpp");
+    // SAFETY: only a source file and include directories are added; cxx-qt's own
+    // settings are left as they are.
     #[allow(unsafe_code)]
     let builder = unsafe {
         builder.cc_builder(|cc| {
+            // Not a `cpp_file`, which cxx-qt-build watches: this script writes the
+            // file, so every build would run it again.
+            cc.file(generated.join("qwayland-hearth-shell-v1.cpp"));
             cc.include(&generated);
             cc.includes(&private_includes);
             for library in &icu {
@@ -147,9 +187,48 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     println!("cargo:rerun-if-changed={PROTOCOL}");
-    println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=qml");
+    println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=QMAKE");
+    Ok(())
+}
+
+/// Compiles each `translations/hearth_<locale>.ts`, and lists the locales
+/// with their translations for `src/language.rs`.
+fn compile_translations(host_bins: &Path) -> Result<(), Box<dyn Error>> {
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    let mut translations = BTreeMap::new();
+    for entry in std::fs::read_dir("translations")? {
+        let source = entry?.path();
+        let locale = source
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_prefix("hearth_")?.strip_suffix(".ts"))
+            .ok_or_else(|| format!("{} is not hearth_<locale>.ts", source.display()))?
+            .to_owned();
+        let compiled = out.join(&locale).with_extension("qm");
+        let mut lrelease = Command::new(host_bins.join("lrelease"));
+        lrelease
+            .args(["-silent", "-nounfinished"])
+            .arg(&source)
+            .arg("-qm")
+            .arg(&compiled);
+        run(&mut lrelease)?;
+        translations.insert(locale, compiled);
+    }
+    let source = translations
+        .keys()
+        .position(|locale| locale == SOURCE_LOCALE)
+        .ok_or("the source text has no file for its plural forms")?;
+    let list: String = translations
+        .iter()
+        .map(|(locale, compiled)| format!("({locale:?}, include_bytes!({compiled:?})),\n"))
+        .collect();
+    std::fs::write(
+        out.join("translations.rs"),
+        format!(
+            "static TRANSLATIONS: &[(&str, &[u8])] = &[\n{list}];\nconst SOURCE: usize = {source};\n"
+        ),
+    )?;
     Ok(())
 }
 

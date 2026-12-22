@@ -6,6 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use smithay::desktop::utils::send_frames_surface_tree;
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
 use smithay::reexports::calloop::channel::{self, Sender};
@@ -24,13 +25,16 @@ use smithay::wayland::security_context::SecurityContextState;
 use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::socket::ListeningSocketSource;
+use smithay::wayland::viewporter::ViewporterState;
 
 use crate::accept::Resilient;
 use crate::backend::{Backend, RenderOutcome};
 use crate::controller_protocol::InputStream;
+use crate::decoration_protocol;
 use crate::displays::{DisplayId, Displays};
 use crate::input::controllers::{ControllerId, Registry};
 use crate::input::inputplumber::{Event, InputPlumber};
+use crate::input::touch::Touch;
 use crate::input::{ButtonLabels, ControllerFocus, UiAction};
 use crate::layout::Layer;
 use crate::output_level::{OutputLevel, RESTORE_FADE};
@@ -96,6 +100,7 @@ pub struct Hearth {
     /// The surface that should have keyboard focus; applied after each
     /// dispatch, since the seat needs the whole state to move focus.
     pub keyboard_focus: Option<WlSurface>,
+    pub touch: Touch,
     pub controller_focus: ControllerFocus,
     /// Controller actions forwarded pressed to the shell and not released,
     /// with the number of controllers holding each.
@@ -220,6 +225,8 @@ impl Hearth {
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<State>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<State>(&display_handle);
+        decoration_protocol::create_global(&display_handle);
+        ViewporterState::new::<State>(&display_handle);
         let shm_state = ShmState::new::<State>(&display_handle, Vec::new());
         OutputManagerState::new_with_xdg_output::<State>(&display_handle);
         let mut seat_state = SeatState::new();
@@ -267,6 +274,7 @@ impl Hearth {
             dim_timer: None,
             shell: None,
             keyboard_focus: None,
+            touch: Touch::default(),
             controller_focus,
             shell_pressed: HashMap::new(),
             button_labels: ButtonLabels::Position,
@@ -551,8 +559,8 @@ impl Hearth {
     fn send_frame_callbacks(&self, output: &Output, layers: &[Layer]) {
         let time = self.clock.now();
         let throttle = Some(refresh_interval(output));
-        for window in self.visible_windows(layers) {
-            window.send_frame(output, time, throttle, |_, _| Some(output.clone()));
+        for (tree, _) in self.visible_toplevels(layers).flat_map(Toplevel::trees) {
+            send_frames_surface_tree(&tree, output, time, throttle, |_, _| Some(output.clone()));
         }
     }
 
@@ -875,8 +883,9 @@ impl State {
     }
 
     /// Runs after every dispatch of the event loop: moves keyboard focus
-    /// where the layout put it, forgets the surfaces of clients that are
-    /// gone, and sends the events queued for clients.
+    /// where the layout put it, cancels the touches it took a toplevel away
+    /// from, forgets the surfaces of clients that are gone, and sends the
+    /// events queued for clients.
     pub fn after_dispatch(&mut self) {
         self.hearth.forget_dead_surfaces();
         if let Some(keyboard) = self.hearth.seat.get_keyboard()
@@ -885,12 +894,18 @@ impl State {
             let focus = self.hearth.keyboard_focus.clone();
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
+        self.cancel_misplaced_touches();
         let backend = &self.backend;
         self.hearth
             .retain_frames_held(|id| backend.holds_snapshot(id));
         let hearth = &self.hearth;
         self.backend
             .retain_snapshots(|id| hearth.wants_snapshot(id));
+        self.flush_clients();
+    }
+
+    /// Sends the events queued for clients.
+    pub fn flush_clients(&mut self) {
         if let Err(error) = self.hearth.display_handle.flush_clients() {
             tracing::warn!(%error, "cannot flush clients");
         }

@@ -1,12 +1,13 @@
 //! Building blocks shared by the scenarios: a shell with a home window,
 //! games connected through security contexts, and pixel waits.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
 
 use crate::client::{Client, Fill, GameSocket, Role, ShellEvent, Window, WindowSpec};
-use crate::expected;
+use crate::expected::{self, opaque};
 use crate::harness::{Compositor, Frame};
 
 /// Colour of the home window.
@@ -20,9 +21,6 @@ pub const GAME_ENGINE: &str = "org.hearth";
 
 /// Length of the cross-fade between two foregrounds.
 pub const TRANSITION: Duration = Duration::from_millis(250);
-
-/// Length of the fade of the dimming layer to another opacity.
-pub const DIM_FADE: Duration = Duration::from_millis(150);
 
 /// Opacity of the dimming layer under the overlay of `show_overlay`.
 pub const OVERLAY_DIM: f32 = 0.6;
@@ -127,6 +125,33 @@ pub fn ensure_no_game_mapped(shell: &Client) -> anyhow::Result<()> {
         shell.state.shell_events
     );
     Ok(())
+}
+
+/// How far from the edge of a scaled picture a pixel may show a blend with
+/// what is around it: Pixman filters past the picture's edge.
+const EDGE: u32 = 2;
+
+/// Checks that `frame` shows `boxes`, each a colour with its columns and
+/// rows, the last one on top, and black around them.
+pub fn check_boxes(
+    frame: &Frame,
+    boxes: &[([u8; 3], Range<u32>, Range<u32>)],
+) -> anyhow::Result<()> {
+    let near = |at: u32, range: &Range<u32>| {
+        at.abs_diff(range.start) <= EDGE || at.abs_diff(range.end) <= EDGE
+    };
+    frame.check(|x, y| {
+        if boxes
+            .iter()
+            .any(|(_, columns, rows)| near(x, columns) || near(y, rows))
+        {
+            return frame.pixel(x, y);
+        }
+        boxes
+            .iter()
+            .rfind(|(_, columns, rows)| columns.contains(&x) && rows.contains(&y))
+            .map_or(opaque([0; 3]), |(rgb, ..)| opaque(*rgb))
+    })
 }
 
 /// Waits until the centre of `output` leaves `from` and checks that it is a

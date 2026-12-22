@@ -18,15 +18,18 @@ Working rules for agents and humans.
 
 - Everything in the repository is in English: code, identifiers, documentation, comments, commit messages.
 - Documentation is concise and factual: no filler, no marketing tone, no emojis.
+- A change to a screen follows [the design system](docs/design/design-system.md) and is reviewed against [the review checklist](docs/design/review-checklist.md). In particular, show the art, avatar or icon that helps the player find something, and no other ([rule](docs/design/design-system.md#art-and-icons-or-text-alone)).
 - Short-lived branches, one PR per change, green CI required before merge.
+- Commit messages and PR texts carry no link to an agent's session. CI refuses them.
 - No `unwrap`/`expect` on external input (files, devices, packages, sockets, D-Bus, Wayland clients).
 - `unsafe` is confined to named modules; every block carries a `// SAFETY:` comment.
 - No test hooks in product binaries. The harness acts from outside: signals, systemd, virtual devices.
 - No line-count budgets. Structure prevents giant files, not a cap.
 - No copied status files: progress lives in the forge's issues and milestones.
+- A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
 - Few agents in parallel, never two on the same component, milestones overlap only where their work touches different components.
-- `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
+- `hearth-old` (the earlier project, not public) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
 
 ## Verification
@@ -36,12 +39,15 @@ reuse lint
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked   # levels 1 and 2
-cargo clippy -p hearth-emu --test cores --locked -- -D warnings   # `--all-targets` skips it
-HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   # CI only
+cargo clippy -p hearth-emu --test cores --test cores-ps1 --locked -- -D warnings   # `--all-targets` skips it
+cargo clippy -p hearth-games --test systemd --locked -- -D warnings   # skipped too; the checks themselves run in CI
+HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --test cores-ps1 --locked   # CI only
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
-cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
+cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed
+cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire with a sink in the user session
+cargo xtask text-entry   # the on-screen keyboard under the headless compositor, typed on and timed
 python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
 ```
@@ -55,13 +61,13 @@ cargo xtask update <version>      # an update for a USB drive, for the update sc
 cargo xtask installer             # the installation medium, from the built image
 ```
 
-CI has three stages (ADR 0005):
+`main` is the unstable line, and only snapshots of it that pass every scenario are published (ADR 0033). CI has three stages:
 
 1. **Every push:** `CI`, the fast checks; for documentation, only those that read it. A PR stays a draft while it is written and reviewed.
-2. **Before the merge:** `image`, the shell captures and the scenarios of what a player does. It starts when the PR is marked ready for review, once the review is done and `CI` is green, and starts again on each push from then on: put fixes together in one push. It is skipped for documentation. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
-3. **On main:** the long scenarios (long play, power cuts, faults, rollback, factory reset). Changes merged during a run are tested together in the next. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
+2. **Before the merge:** `image`, once the review is done, `CI` is green and the PR is marked ready for review, and again on each push from then on: put fixes together in one push. It runs the shell captures, and builds the image and plays the scenarios of what a player does only if the PR changes how the image is built, started, installed, updated or tested, or how the compositor drives real displays (the paths are in `image.yml`), or is based on another PR. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
+3. **On main:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
 
-A PR that changes the boot, the partitions, updates or a scenario of the third stage first runs the whole `image` workflow by hand on its branch. A new scenario joins the second stage only if no cheaper test can prove the same.
+A PR that changes the boot, the partitions, updates or a scenario of the third stage, or that fixes a failed run on `main`, first runs the whole `image` workflow by hand on its branch. A new scenario joins the second stage only if no cheaper test can prove the same.
 
 ## Post-mortem rules
 

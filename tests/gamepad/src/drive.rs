@@ -16,9 +16,13 @@ const HOME_SHOWN: Event = shell("home shown");
 const GAME_LAUNCHED: Event = shell("game launched");
 const GAME_RESUMED: Event = shell("game resumed");
 const SHELL_READY: Event = shell("ready");
+const DRIVE_READ: Event = shell("USB drive read");
+const IMPORT_FINISHED: Event = shell("import finished");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
 
+const INPUT_PLUMBER_GONE: Event =
+    compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
 /// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
@@ -46,6 +50,13 @@ const fn shell(message: &'static str) -> Event {
     }
 }
 
+const fn first_boot_step(fields: &'static [(&'static str, &'static str)]) -> Event {
+    Event {
+        fields,
+        ..shell("first boot step")
+    }
+}
+
 const fn engine(message: &'static str) -> Event {
     Event {
         identifier: "hearth-emu",
@@ -64,6 +75,26 @@ const fn compositor(
         fields,
     }
 }
+
+/// The steps of a new console's first boot, and what takes each on, from the focus it
+/// starts with: A on the language, A twice to check the controller and go on, down to Next
+/// under the clock's rows, A on the size, and A on Go to home, or on Import with a drive.
+const FIRST_BOOT: [(Event, &[Press]); 5] = [
+    (first_boot_step(&[("COMPLETED", "Language")]), &[Press::A]),
+    (
+        first_boot_step(&[("COMPLETED", "Controller")]),
+        &[Press::A, Press::A],
+    ),
+    (
+        first_boot_step(&[("COMPLETED", "DateAndTime")]),
+        &[Press::Down, Press::Down, Press::Down, Press::Down, Press::A],
+    ),
+    (
+        first_boot_step(&[("COMPLETED", "InterfaceSize")]),
+        &[Press::A],
+    ),
+    (first_boot_step(&[("COMPLETED", "Games")]), &[Press::A]),
+];
 
 /// Waits from power on, on an emulated machine without hardware acceleration.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
@@ -84,12 +115,22 @@ pub struct Driver {
 }
 
 impl Driver {
-    /// Waits for home, then plugs the gamepad in and waits until the shell
-    /// can be driven with it. On a `handheld`, that is once the gamepad has become the first
-    /// player, before the built-in controller.
+    /// Waits for the shell, plugs the gamepad in and waits until the shell can be driven
+    /// with it, then goes through the first boot, to home. On a `handheld`, the gamepad must
+    /// first have become the first player, before the built-in controller.
     pub fn start(handheld: bool) -> Result<Self> {
+        Self::start_after(&[HOME_SHOWN], handheld)
+    }
+
+    /// As `start`, with a USB drive in the console, which the shell has read for games: the
+    /// first boot leads to Import.
+    pub fn start_with_drive(handheld: bool) -> Result<Self> {
+        Self::start_after(&[HOME_SHOWN, DRIVE_READ], handheld)
+    }
+
+    fn start_after(events: &[Event], handheld: bool) -> Result<Self> {
         let mut journal = Journal::follow()?;
-        journal.wait(&[HOME_SHOWN], BOOT_TIMEOUT)?;
+        journal.wait(events, BOOT_TIMEOUT)?;
         let mut driver = Self {
             controller: Controller::connect()?,
             journal,
@@ -98,7 +139,18 @@ impl Driver {
         if handheld {
             driver.wait(&[CONTROLLERS_REORDERED])?;
         }
+        driver.complete_first_boot()?;
         Ok(driver)
+    }
+
+    fn complete_first_boot(&mut self) -> Result<()> {
+        for (step, presses) in FIRST_BOOT {
+            for &press in presses {
+                self.controller.press(press)?;
+            }
+            self.wait(&[step])?;
+        }
+        Ok(())
     }
 
     /// A on the first game of home's row, which has the focus when home first shows.
@@ -107,6 +159,20 @@ impl Driver {
         self.wait(&[GAME_LAUNCHED, INPUT_TO_GAME])?;
         println!("game launched");
         Ok(())
+    }
+
+    /// From Import, which the first boot opens when a USB drive holds games, imports every
+    /// one of them, with a picture of each screen on the way, and goes to home, where the
+    /// first of them has the focus.
+    pub fn import_games(&mut self) -> Result<()> {
+        self.capture("import")?;
+        // Every new game is chosen, and the button that imports them has the focus.
+        self.controller.press(Press::A)?;
+        self.wait(&[IMPORT_FINISHED])?;
+        self.capture("import-done")?;
+        // Go to home.
+        self.controller.press(Press::A)?;
+        self.capture("home-imported")
     }
 
     /// Replays `recording` over and over for `length`, then to its end.
@@ -119,39 +185,36 @@ impl Driver {
         Ok(())
     }
 
-    /// From the game to home and back.
+    /// From the game to home with a press of HOME, and back with A on its tile.
     pub fn round_trip(&mut self) -> Result<()> {
-        self.open_menu()?;
-        self.go_home()?;
-        self.resume_game()
+        self.controller.press(Press::Home)?;
+        self.wait(&[ENGINE_PAUSED, HOME_SHOWN, INPUT_TO_SHELL])
+            .context("a press of HOME did not show home; a slow machine can make it a hold")?;
+        self.controller.press(Press::A)?;
+        self.wait_for_the_game()?;
+        println!("HOME left the game and A came back to it");
+        Ok(())
     }
 
-    /// As `round_trip`, with a picture of each screen on the way.
+    /// From the game to home through the menu, which a hold of HOME opens over the paused
+    /// game, and back with A, with a picture of each screen on the way.
     pub fn round_trip_with_pictures(&mut self) -> Result<()> {
         self.capture("game")?;
-        self.open_menu()?;
+        self.controller.hold(Press::Home)?;
+        self.wait(&[ENGINE_PAUSED, INPUT_TO_SHELL])?;
         self.capture("home-menu")?;
-        self.go_home()?;
-        self.capture("home")?;
-        self.resume_game()
-    }
-
-    /// HOME opens the menu over the paused game.
-    fn open_menu(&mut self) -> Result<()> {
-        self.controller.press(Press::Home)?;
-        self.wait(&[ENGINE_PAUSED, INPUT_TO_SHELL])
-    }
-
-    /// Down to Home in the menu, then A.
-    fn go_home(&mut self) -> Result<()> {
+        // Down to Home in the menu.
         self.controller.press(Press::Down)?;
         self.controller.press(Press::A)?;
-        self.wait(&[HOME_SHOWN])
+        self.wait(&[HOME_SHOWN])?;
+        self.capture("home")?;
+        // The suspended game has the focus when home shows.
+        self.controller.press(Press::A)?;
+        self.wait_for_the_game()
     }
 
-    /// A on the suspended game, which has the focus when home shows.
-    fn resume_game(&mut self) -> Result<()> {
-        self.controller.press(Press::A)?;
+    /// Waits until the suspended game is back in front and running.
+    fn wait_for_the_game(&mut self) -> Result<()> {
         self.wait(&[GAME_RESUMED, ENGINE_RESUMED, INPUT_TO_GAME])
     }
 
@@ -185,20 +248,32 @@ impl Driver {
 
     /// Kills the shell as a crash would, and waits for its replacement.
     pub fn kill_shell(&mut self) -> Result<()> {
-        let status = Command::new("systemctl")
-            .args([
-                "--user",
-                "--machine=hearth@.host",
-                "kill",
-                "--signal=SIGKILL",
-                "hearth-shell.service",
-            ])
-            .status()
-            .context("running systemctl")?;
-        if !status.success() {
-            bail!("killing the shell failed with {status}");
-        }
-        println!("shell killed");
+        kill(
+            &["--user", "--machine=hearth@.host"],
+            "hearth-shell.service",
+        )?;
         self.wait(&[SHELL_READY])
     }
+
+    /// Kills InputPlumber as a crash would, and waits until the game can be played with the
+    /// gamepad again.
+    pub fn kill_input_plumber(&mut self) -> Result<()> {
+        kill(&[], "inputplumber.service")?;
+        self.wait(&[INPUT_PLUMBER_GONE])?;
+        self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
+    }
+}
+
+/// Kills `unit` of the service manager that `manager`, options of systemctl, selects.
+fn kill(manager: &[&str], unit: &str) -> Result<()> {
+    let status = Command::new("systemctl")
+        .args(manager)
+        .args(["kill", "--signal=SIGKILL", unit])
+        .status()
+        .context("running systemctl")?;
+    if !status.success() {
+        bail!("killing {unit} failed with {status}");
+    }
+    println!("{unit} killed");
+    Ok(())
 }

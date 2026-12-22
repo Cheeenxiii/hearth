@@ -6,6 +6,7 @@
 //! its replacement.
 
 use std::ffi::OsStr;
+use std::fmt;
 use std::path::Path;
 
 use clap::ValueEnum;
@@ -99,6 +100,11 @@ const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
 /// `SYSLOG_IDENTIFIER`s of the shell and of the game host, and what they log as a game
 /// starts, comes back to the front, and as the game host writes its save on its way out.
 const SHELL_IDENTIFIER: &str = "hearth-shell";
+/// The shell's `MESSAGE` when it reads the system locale, with the interface's language
+/// in `LANGUAGE`.
+const SYSTEM_LOCALE: &str = "system locale";
+/// The language the services scenario chooses.
+const CHOSEN_LANGUAGE: &str = "fr_FR";
 const ENGINE_IDENTIFIER: &str = "hearth-emu";
 const GAME_LAUNCHED: &str = "game launched";
 const GAME_RESUMED: &str = "game resumed";
@@ -113,6 +119,14 @@ const POWER_KEY_LONG_PRESS_MESSAGE_ID: &str = "3e0117101eb243c1b9a50db3494ab10b"
 
 /// Trips from the game to home and back in the round trips scenario.
 pub const ROUND_TRIPS: u32 = 50;
+
+/// Names of the pictures the virtual gamepad asks for in the round trips scenario: the game
+/// first, then the HOME menu over it, then home.
+pub const GAME_PICTURE: &str = "game";
+const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "home-menu", "home"];
+/// Names of pictures it asks for in the import scenario: the games to choose from, then home.
+/// The picture of what became of them differs from the first by a few words only.
+const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
 
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
@@ -135,12 +149,15 @@ pub const INSTALLED_UNIT: &str = "hearth-vm-installed.service";
 /// User unit of the services scenario.
 pub const SERVICES_UNIT: &str = "hearth-vm-services.service";
 
+/// User unit of the wireless scenario.
+pub const WIRELESS_UNIT: &str = "hearth-vm-wireless.service";
+
 /// User unit of the games scenario, and the `SYSLOG_IDENTIFIER` it logs its checks under.
 pub const GAMES_CHECK_UNIT: &str = "hearth-vm-games.service";
 pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Scenario {
     /// Every output shows a first frame at the expected size and the shell is ready.
     Boot,
@@ -189,51 +206,65 @@ pub enum Scenario {
     /// events reach a reader is left to the scenarios that run a game or the shell.
     Controller,
     /// The compositor boots as in `boot`, and the player's session sets the time zone and
-    /// mounts a USB drive without a prompt, read-only, after a writable mount is refused.
+    /// the language, which the shell follows, and mounts a USB drive without a prompt,
+    /// read-only, after a writable mount is refused.
     Services,
+    /// The compositor boots as in `boot`, and over simulated radios the player's session
+    /// pairs a Bluetooth gamepad, which InputPlumber hands to the compositor, then joins and
+    /// forgets Wi-Fi networks.
+    Wireless,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
     Games,
-    /// From home, with a gamepad alone, the first game of the library starts and is played
-    /// for ten minutes with replayed input; then the power key is held, and the game writes
-    /// its save as the console powers off. The sound card must have played the game's sound.
+    /// With a gamepad alone, the first boot is done, then the first game of the library
+    /// starts and is played for ten minutes with replayed input; then the power key is held,
+    /// and the game writes its save as the console powers off. The sound card must have
+    /// played the game's sound.
     Play,
     /// As `play`, but instead of playing, the player goes from the game to home and back
-    /// fifty times, then plays on; the same game process carries on throughout.
+    /// fifty times, then plays on; the same game process carries on throughout. The first
+    /// trip goes through the menu that a hold of HOME opens, the others are a press of HOME
+    /// out of the game and A on its tile back into it.
     RoundTrips,
     /// As `play`, but the shell is killed during play: the game carries on, the shell comes
     /// back once, and the player goes to home and back through it.
     ShellKilled,
+    /// With a gamepad alone, the first boot of a console without games leads to the import of
+    /// those of a USB drive; then the first one starts, is played and writes its save as in
+    /// `play`.
+    Import,
+    /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
+    /// comes back with the gamepad, and the player plays on and goes to home and back.
+    InputPlumberKilled,
+}
+
+impl fmt::Display for Scenario {
+    /// Writes the name it has in the evidence, which is also the one the command line takes.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(f)
+    }
 }
 
 impl Scenario {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Boot => "boot",
-            Self::Crash => "crash",
-            Self::EarlyCrash => "early-crash",
-            Self::Hang => "hang",
-            Self::InitrdFailure => "initrd-failure",
-            Self::SystemFailure => "system-failure",
-            Self::Rescue => "rescue",
-            Self::DamagedSystem => "damaged-system",
-            Self::Update => "update",
-            Self::Rollback => "rollback",
-            Self::PowerCuts => "power-cuts",
-            Self::Install => "install",
-            Self::FactoryReset => "factory-reset",
-            Self::Controller => "controller",
-            Self::Services => "services",
-            Self::Games => "games",
-            Self::Play => "play",
-            Self::RoundTrips => "round-trips",
-            Self::ShellKilled => "shell-killed",
-        }
-    }
-
     /// Whether the scenario plays a game until the console powers off.
     pub fn plays(self) -> bool {
-        matches!(self, Self::Play | Self::RoundTrips | Self::ShellKilled)
+        matches!(
+            self,
+            Self::Play
+                | Self::RoundTrips
+                | Self::ShellKilled
+                | Self::Import
+                | Self::InputPlumberKilled
+        )
+    }
+
+    /// Names of the pictures taken during the scenario that show each another screen.
+    pub fn pictures(self) -> &'static [&'static str] {
+        match self {
+            Self::RoundTrips => &ROUND_TRIP_PICTURES,
+            Self::Import => &IMPORT_PICTURES,
+            _ => &[],
+        }
     }
 
     /// Whether the scenario starts an update, and then restarts the guest.
@@ -246,7 +277,7 @@ impl Scenario {
 
     /// Whether a USB drive is plugged in.
     pub fn uses_usb_drive(self) -> bool {
-        self.updates() || matches!(self, Self::Services | Self::Install)
+        self.updates() || matches!(self, Self::Services | Self::Install | Self::Import)
     }
 
     /// Whether the guest restarts by itself.
@@ -331,6 +362,12 @@ pub struct Observations {
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
+    /// The same for the wireless scenario's unit.
+    pub wireless: Option<bool>,
+    /// The language the shell last took from the system locale.
+    pub language: Option<String>,
+    /// The shell changed to the language the services scenario chose.
+    pub language_followed: bool,
     /// The same for the install scenario's unit of each system.
     pub install: Option<bool>,
     pub installed: Option<bool>,
@@ -641,6 +678,12 @@ impl Observations {
             }
         } else if let Some(finished) = unit_end(SERVICES_UNIT, entry) {
             self.services.get_or_insert(finished);
+        } else if let Some(finished) = unit_end(WIRELESS_UNIT, entry) {
+            self.wireless.get_or_insert(finished);
+        } else if let Some(language) = shell_language(entry) {
+            let before = self.language.replace(language.to_owned());
+            self.language_followed |=
+                language == CHOSEN_LANGUAGE && before.is_some_and(|before| before != language);
         } else if let Some(finished) = unit_end(INSTALL_UNIT, entry) {
             self.install.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
@@ -714,6 +757,23 @@ pub enum Verdict {
     Failed(String),
 }
 
+/// The verdict of a scenario that passes once `boot` passes and `unit` finished, given how
+/// that unit ended so far.
+fn boot_and_unit(
+    machine: Machine<'_>,
+    observations: &Observations,
+    unit: &str,
+    finished: Option<bool>,
+) -> Verdict {
+    if finished == Some(false) {
+        return Verdict::Failed(format!("{unit} failed"));
+    }
+    match evaluate(Scenario::Boot, machine, observations) {
+        Verdict::Passed if finished.is_none() => Verdict::Pending,
+        verdict => verdict,
+    }
+}
+
 /// Decides `scenario` from the observations so far.
 ///
 /// - Boot passes once one compositor process showed every output and the user manager
@@ -748,14 +808,18 @@ pub enum Verdict {
 ///   the compositor saw a controller connected and one with the gamepad's button labels,
 ///   which the image's udev hwdb gives it; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
-/// - Services passes once Boot passes and its unit finished; it fails if the unit failed.
+/// - Services passes once Boot passes, its unit finished and the shell took the language it
+///   chose; it fails if the unit failed.
+/// - Wireless passes as Boot does, once its unit finished and the compositor also saw the
+///   gamepad connected.
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
-/// - Play, round trips and shell killed pass once the session is up, one game was launched
-///   in one game host process, the gamepad's drive is done and the game was resumed as
-///   often as the scenario goes home; the shell starts twice in shell killed. They fail if
-///   the drive or a game unit fails, or the game host exits during play.
+/// - Play, round trips, shell killed, import and InputPlumber killed pass once the session is
+///   up, one game was launched in one game host process, the gamepad's drive is done and the
+///   game was resumed as often as the scenario goes home; the shell starts twice in shell
+///   killed. They fail if the drive or a game unit fails, or the game host exits during
+///   play.
 ///
 /// All fail on a first frame on an output the VM does not have or at the wrong size, and
 /// if the session as a whole restarts.
@@ -825,14 +889,20 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 )),
             }
         }
-        Scenario::Services => match observations.services {
-            Some(false) => Verdict::Failed(format!("{SERVICES_UNIT} failed")),
-            Some(true) => evaluate(Scenario::Boot, machine, observations),
-            None => match evaluate(Scenario::Boot, machine, observations) {
-                failed @ Verdict::Failed(_) => failed,
-                _ => Verdict::Pending,
-            },
-        },
+        Scenario::Services => {
+            match boot_and_unit(machine, observations, SERVICES_UNIT, observations.services) {
+                Verdict::Passed if !observations.language_followed => Verdict::Pending,
+                verdict => verdict,
+            }
+        }
+        Scenario::Wireless => {
+            match boot_and_unit(machine, observations, WIRELESS_UNIT, observations.wireless) {
+                Verdict::Passed if observations.controllers_connected <= machine.controllers => {
+                    Verdict::Pending
+                }
+                verdict => verdict,
+            }
+        }
         Scenario::Boot => session(machine, observations, &complete, 1),
         Scenario::FactoryReset => {
             if observations.reset_failed {
@@ -856,7 +926,11 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 other => other,
             }
         }
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::Import
+        | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
@@ -876,7 +950,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 Verdict::Passed => {
                     let resumed = match scenario {
                         Scenario::RoundTrips => ROUND_TRIPS,
-                        Scenario::ShellKilled => 1,
+                        Scenario::ShellKilled | Scenario::InputPlumberKilled => 1,
                         _ => 0,
                     };
                     if observations.gamepad.done
@@ -1361,6 +1435,17 @@ fn unit_end(unit: &str, entry: &Entry) -> Option<bool> {
     }
 }
 
+/// The language an entry reports that the shell took from the system locale.
+fn shell_language(entry: &Entry) -> Option<&str> {
+    if entry.text("_SYSTEMD_USER_UNIT")? != SHELL_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != SHELL_IDENTIFIER
+        || entry.text("MESSAGE")? != SYSTEM_LOCALE
+    {
+        return None;
+    }
+    entry.text("LANGUAGE")
+}
+
 /// The message of an entry logged by the game unit checks.
 fn games_check_message(entry: &Entry) -> Option<&str> {
     if entry.text("_SYSTEMD_USER_UNIT")? != GAMES_CHECK_UNIT
@@ -1382,6 +1467,7 @@ mod tests {
     use super::*;
     use crate::vm::journal::entry;
     use crate::vm::output::parse;
+    use clap::builder::PossibleValue;
 
     const P1: &str = "812";
     const P2: &str = "990";
@@ -1911,6 +1997,18 @@ mod tests {
     }
 
     #[test]
+    fn scenarios_have_one_name() {
+        for scenario in Scenario::value_variants() {
+            let option = scenario.to_possible_value();
+            assert_eq!(
+                option.as_ref().map(PossibleValue::get_name),
+                Some(scenario.to_string().as_str())
+            );
+        }
+        assert_eq!(Scenario::EarlyCrash.to_string(), "early-crash");
+    }
+
+    #[test]
     fn early_crash_expects_the_shell_to_start_once() {
         let crashed = |extra: Vec<Entry>| {
             let mut entries = vec![
@@ -2078,6 +2176,61 @@ mod tests {
     }
 
     #[test]
+    fn services_passes_once_boot_passes_its_unit_finished_and_the_language_changed() {
+        let services = |entries: &[Entry]| {
+            evaluate(Scenario::Services, machine(&outputs()), &observe(entries))
+        };
+        let finished = || services_unit(UNIT_STARTED_MESSAGE_ID, "done");
+        let speaks = |language| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", SHELL_UNIT),
+                ("SYSLOG_IDENTIFIER", SHELL_IDENTIFIER),
+                ("MESSAGE", SYSTEM_LOCALE),
+                ("LANGUAGE", language),
+            ])
+        };
+        assert_eq!(services(&[finished()]), Verdict::Pending);
+        assert_eq!(
+            services(&[frame_1(P1), frame_2(P1), started()]),
+            Verdict::Pending
+        );
+        for language in ["en_GB", CHOSEN_LANGUAGE] {
+            assert_eq!(
+                services(&[
+                    frame_1(P1),
+                    frame_2(P1),
+                    started(),
+                    shell_started(),
+                    speaks(language),
+                    finished()
+                ]),
+                Verdict::Pending
+            );
+        }
+        assert_eq!(
+            services(&[
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                shell_started(),
+                speaks("en_GB"),
+                finished(),
+                speaks(CHOSEN_LANGUAGE)
+            ]),
+            Verdict::Passed
+        );
+        for failure in [
+            services_unit(UNIT_STARTED_MESSAGE_ID, "failed"),
+            services_unit(UNIT_FAILED_MESSAGE_ID, ""),
+        ] {
+            assert!(matches!(
+                services(&[frame_1(P1), frame_2(P1), started(), failure]),
+                Verdict::Failed(reason) if reason.contains(SERVICES_UNIT)
+            ));
+        }
+    }
+
+    #[test]
     fn factory_reset_is_decided_by_the_version_and_the_data_of_the_second_boot() {
         let version = |boot_id: &str, version: &str| {
             entry(&[
@@ -2158,35 +2311,29 @@ mod tests {
     }
 
     #[test]
-    fn services_passes_once_boot_passes_and_its_unit_finished() {
-        let services = |entries: &[Entry]| {
-            evaluate(Scenario::Services, machine(&outputs()), &observe(entries))
+    fn wireless_also_needs_the_gamepad_in_the_compositor() {
+        let wireless = |entries: &[Entry]| {
+            evaluate(Scenario::Wireless, machine(&outputs()), &observe(entries))
         };
-        let finished = || services_unit(UNIT_STARTED_MESSAGE_ID, "done");
-        assert_eq!(services(&[finished()]), Verdict::Pending);
-        assert_eq!(
-            services(&[frame_1(P1), frame_2(P1), started()]),
-            Verdict::Pending
+        let unit = |message_id: &str, job_result: &str| {
+            entry(&[
+                ("USER_UNIT", WIRELESS_UNIT),
+                ("MESSAGE_ID", message_id),
+                ("JOB_RESULT", job_result),
+            ])
+        };
+        let session = || vec![frame_1(P1), frame_2(P1), started(), shell_started()];
+        let mut entries = session();
+        entries.push(unit(UNIT_STARTED_MESSAGE_ID, "done"));
+        assert_eq!(wireless(&entries), Verdict::Pending);
+        entries.push(compositor(P1, CONTROLLER_CONNECTED));
+        assert_eq!(wireless(&entries), Verdict::Passed);
+
+        let mut entries = session();
+        entries.push(unit(UNIT_FAILED_MESSAGE_ID, ""));
+        assert!(
+            matches!(wireless(&entries), Verdict::Failed(reason) if reason.contains(WIRELESS_UNIT))
         );
-        assert_eq!(
-            services(&[
-                frame_1(P1),
-                frame_2(P1),
-                started(),
-                shell_started(),
-                finished()
-            ]),
-            Verdict::Passed
-        );
-        for failure in [
-            services_unit(UNIT_STARTED_MESSAGE_ID, "failed"),
-            services_unit(UNIT_FAILED_MESSAGE_ID, ""),
-        ] {
-            assert!(matches!(
-                services(&[frame_1(P1), frame_2(P1), started(), failure]),
-                Verdict::Failed(reason) if reason.contains(SERVICES_UNIT)
-            ));
-        }
     }
 
     fn system_unit(pid: &str, boot_id: &str, unit: &str, message_id: &str) -> Entry {
@@ -2625,6 +2772,20 @@ mod tests {
             verdict(Scenario::RoundTrips, &trips(ROUND_TRIPS)),
             Verdict::Passed
         );
+    }
+
+    #[test]
+    fn input_plumber_killed_needs_the_trip_home_and_the_same_shell() {
+        let killed = |mut entries: Vec<Entry>| {
+            entries.push(gamepad_done());
+            verdict(Scenario::InputPlumberKilled, &played(entries))
+        };
+        assert_eq!(killed(vec![]), Verdict::Pending);
+        assert_eq!(killed(vec![resumed()]), Verdict::Passed);
+        assert!(matches!(
+            killed(vec![resumed(), shell_failed()]),
+            Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
+        ));
     }
 
     #[test]

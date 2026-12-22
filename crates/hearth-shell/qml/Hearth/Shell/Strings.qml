@@ -5,28 +5,52 @@ import Hearth.Shell
 
 // Interface strings built from state values.
 QtObject {
+    id: root
+
     // In percent; empty while there is nothing to adjust.
     function level(percent, muted) {
         if (percent < 0)
             return "";
-        return muted ? qsTr("Muted") : String(percent);
+        return muted ? root.muted : String(percent);
     }
 
+    //: In place of the volume while the sound is off.
+    readonly property string muted: qsTr("Muted")
+    readonly property string cancel: qsTr("Cancel")
+    readonly property string close: qsTr("Close")
+    readonly property string enterName: qsTr("Enter a name")
+    //: Beside the button that types: held on a letter, it shows its accented forms.
+    readonly property string holdForAccents: qsTr("Hold for accents")
+
     function gameCount(count) {
-        return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
+        return qsTr("%Ln games", "", count);
     }
 
     // Hours and minutes: "12 h 40 min", "1 h 02 min", "47 min".
     function duration(seconds) {
         const hours = Math.floor(seconds / 3600);
         const minutes = Math.floor(seconds / 60) % 60;
-        return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0")) : qsTr("%1 min").arg(minutes);
+        if (hours === 0) {
+            //: A length of time under an hour, in minutes: "47 min".
+            return qsTr("%1 min").arg(minutes);
+        }
+        //: A length of play: %1 hours and %2 minutes, always two digits, "12 h 05 min".
+        return qsTr("%L1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0"));
     }
 
     // "1.4 GB", "384 KB": decimal units, one decimal under 100 unless it is
     // zero.
-    function dataSize(bytes) {
-        const units = [qsTr("%1 KB"), qsTr("%1 MB"), qsTr("%1 GB")];
+    function size(bytes) {
+        const units = [
+            //: A size in kilobytes, of 1000 bytes: "384 KB".
+            qsTr("%1 KB"),
+            //: A size in megabytes: "36 MB".
+            qsTr("%1 MB"),
+            //: A size in gigabytes: "1.4 GB".
+            qsTr("%1 GB"),
+            //: A size in terabytes: "1.8 TB".
+            qsTr("%1 TB")
+        ];
         let unit = 0;
         let value = Math.max(0.1, bytes / 1000);
         while (value >= 999.5 && unit < units.length - 1) {
@@ -37,11 +61,32 @@ QtObject {
         return units[unit].arg(value.toLocaleString(Qt.locale(), "f", decimals));
     }
 
+    function importFailure(reason) {
+        switch (reason) {
+        case Shell.DamagedFile:
+            return qsTr("Damaged file");
+        case Shell.NeedsNewerHearth:
+            return qsTr("Needs a newer Hearth");
+        case Shell.UnreadableFile:
+            return qsTr("Couldn't be read");
+        case Shell.NoSpace:
+            return qsTr("Not enough space");
+        case Shell.NotCopied:
+            return qsTr("Couldn't be copied");
+        default:
+            return qsTr("Not a recognised game");
+        }
+    }
+
     // The product's own name, which some regions change.
     function platform(system) {
         switch (system) {
         case Shell.GameBoyAdvance:
             return qsTr("Game Boy Advance");
+        case Shell.FirstGameBoy:
+            return qsTr("Game Boy");
+        case Shell.GameBoyColor:
+            return qsTr("Game Boy Color");
         case Shell.Nes:
             return qsTr("NES");
         case Shell.SuperNes:
@@ -63,10 +108,13 @@ QtObject {
     function displayMode(mode) {
         switch (mode) {
         case Shell.ExternalScreen:
+            //: The screens in use: the external display alone.
             return qsTr("External");
         case Shell.ThisScreen:
+            //: The screens in use: the console's own alone.
             return qsTr("This screen");
         case Shell.BothScreens:
+            //: The screens in use: the external display and the console's own.
             return qsTr("Both");
         default:
             return "";
@@ -76,11 +124,65 @@ QtObject {
     function interfaceSize(size) {
         switch (size) {
         case Shell.LargeSize:
+            //: A size of the interface, above Standard.
             return qsTr("Large");
         case Shell.LargerSize:
+            //: The biggest size of the interface, above Large.
             return qsTr("Larger");
         default:
+            //: The usual size of the interface, below Large.
             return qsTr("Standard");
+        }
+    }
+
+    // The city and the offset of the time zone in use, on the Julian day
+    // `day`: "Paris (UTC+01:00)".
+    function timeZone(shell, day) {
+        if (shell.timeZone === "")
+            return "";
+        const city = shell.cityOf(shell.timeZone, day);
+        if (city.name === undefined)
+            return "";
+        //: A time zone: %1 is a city and %2 its offset, "Paris (UTC+01:00)".
+        return qsTr("%1 (%2)").arg(city.name).arg(offset(city.offset));
+    }
+
+    // The offset of a time zone, in minutes from UTC: "UTC+01:00".
+    function offset(minutes) {
+        const twoDigits = number => String(number).padStart(2, "0");
+        const size = Math.abs(minutes);
+        return "UTC" + (minutes < 0 ? "\u2212" : "+") + twoDigits(Math.floor(size / 60)) + ":" + twoDigits(size % 60);
+    }
+
+    // Where the player looks for a time zone first.
+    function zoneRegion(region) {
+        switch (region) {
+        case Shell.Africa:
+            return qsTr("Africa");
+        case Shell.America:
+            return qsTr("America");
+        case Shell.Antarctica:
+            return qsTr("Antarctica");
+        case Shell.Asia:
+            return qsTr("Asia");
+        case Shell.Atlantic:
+            //: The islands of the Atlantic Ocean.
+            return qsTr("Atlantic");
+        case Shell.Australia:
+            return qsTr("Australia");
+        case Shell.Europe:
+            return qsTr("Europe");
+        case Shell.Indian:
+            //: The islands of the Indian Ocean.
+            return qsTr("Indian Ocean");
+        case Shell.Pacific:
+            //: The islands of the Pacific Ocean.
+            return qsTr("Pacific");
+        case Shell.UtcRegion:
+            //: Coordinated Universal Time, the time zone of no place.
+            return qsTr("UTC");
+        default:
+            return "";
         }
     }
 
@@ -88,16 +190,23 @@ QtObject {
     function delay(minutes) {
         if (minutes === 0)
             return qsTr("Never");
-        return minutes < 60 ? qsTr("%1 min").arg(minutes) : qsTr("%1 h").arg(minutes / 60);
+        if (minutes < 60)
+            //: A length of time under an hour, in minutes: "47 min".
+            return qsTr("%1 min").arg(minutes);
+        //: A length of time in hours: "2 h".
+        return qsTr("%1 h").arg(minutes / 60);
     }
 
     function picture(picture) {
         switch (picture) {
         case Shell.SoftPicture:
+            //: A look of the picture of games: smoothed.
             return qsTr("Soft");
         case Shell.OriginalPicture:
+            //: A look of the picture of games: as on the screen of their time.
             return qsTr("Original screen");
         default:
+            //: A look of the picture of games: every pixel crisp.
             return qsTr("Sharp");
         }
     }
@@ -106,24 +215,155 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
-    // `name` is the game's title or the display's name.
-    function notice(kind, name) {
+    function entryTitle(subject) {
+        if (subject === TextEntryView.Password)
+            return qsTr("Password");
+        //: The title of the screen where the player types a name.
+        return qsTr("Name");
+    }
+
+    // What a key of the on-screen keyboard reads when it is not a character.
+    // Empty for a key that shows an icon.
+    function keyWord(kind, label, symbols) {
         switch (kind) {
+        case TextEntryView.ArrangementKey:
+            return label;
+        case TextEntryView.PageKey:
+            //: On the key of the on-screen keyboard that shows the letters again.
+            return symbols ? qsTr("abc") : "#+=";
+        case TextEntryView.SpaceKey:
+            //: On the space bar of the on-screen keyboard.
+            return qsTr("Space");
+        case TextEntryView.DoneKey:
+            //: On the key of the on-screen keyboard that accepts the text.
+            return qsTr("Done");
+        default:
+            return "";
+        }
+    }
+
+    // The spoken name of a key that is not a character.
+    function keyName(kind, label, shift, symbols, revealed) {
+        switch (kind) {
+        case TextEntryView.ArrangementKey:
+            //: The spoken name of the key that changes where the letters of the on-screen keyboard stand. %1 is where they stand: "AZERTY".
+            return qsTr("Keyboard layout: %1").arg(label);
+        case TextEntryView.BackspaceKey:
+            //: The spoken name of the key that erases the character before.
+            return qsTr("Backspace");
+        case TextEntryView.ShiftKey:
+            if (shift === TextEntryView.ShiftLock)
+                //: The spoken name of the Shift key while all letters are capitals.
+                return qsTr("Shift, locked");
+            if (shift === TextEntryView.ShiftOnce)
+                //: The spoken name of the Shift key while the next letter is a capital.
+                return qsTr("Shift, on");
+            return qsTr("Shift");
+        case TextEntryView.PageKey:
+            //: The spoken names of the key that changes the page of the keyboard.
+            return symbols ? qsTr("Letters") : qsTr("Symbols");
+        case TextEntryView.LeftKey:
+            //: The spoken name of the key that moves the caret in the text.
+            return qsTr("Caret left");
+        case TextEntryView.RightKey:
+            //: The spoken name of the key that moves the caret in the text.
+            return qsTr("Caret right");
+        case TextEntryView.RevealKey:
+            return revealed ? qsTr("Hide password") : qsTr("Show password");
+        default:
+            return keyWord(kind, label, symbols);
+        }
+    }
+
+    // Why a text that is too short cannot be given back.
+    function atLeast(count) {
+        return qsTr("At least %Ln characters", "", count);
+    }
+
+    function buttonLayout(layout) {
+        return layout === Shell.MatchingLabels ? qsTr("Matching labels") : qsTr("Original layout");
+    }
+
+    // What closing the open game loses.
+    function lostByClosing(saveError, name) {
+        switch (saveError) {
+        case Shell.StorageFull:
+            //: %1 is the title of a game.
+            return qsTr("%1 couldn't save because storage is full. Progress since its last successful save will be lost.").arg(name);
+        case Shell.OtherSaveError:
+            //: %1 is the title of a game.
+            return qsTr("%1 couldn't save. Progress since its last successful save will be lost.").arg(name);
+        default:
+            return qsTr("Progress since the game's last save will be lost.");
+        }
+    }
+
+    // `name` is the game's title or the display's name; `count` and `others`
+    // are games.
+    function notice(kind, name, count, others) {
+        switch (kind) {
+        case Shell.GamesToImport:
+            return count > 0 ? qsTr("USB drive connected · %Ln games to import", "", count) : qsTr("USB drive connected · no new games");
+        case Shell.NoGamesFound:
+            return qsTr("USB drive connected · no games found");
+        case Shell.DriveUnreadable:
+            return qsTr("This USB drive can't be read");
+        case Shell.DriveRemoved:
+            return qsTr("USB drive removed");
+        case Shell.RemovedDuringImport:
+            //: %L1 is how many of the %Ln games are on the console.
+            return qsTr("USB drive removed · %L1 of %Ln games imported", "", others).arg(count);
+        case Shell.ImportFinished:
+            if (others === 0)
+                return count > 0 ? qsTr("%Ln games imported", "", count) : qsTr("No games imported");
+            if (count === 0)
+                return qsTr("%Ln games not imported", "", others);
+            //: %Ln games are on the console; %L1 others are not.
+            return qsTr("%Ln games imported · %L1 not imported", "", count).arg(others);
+        case Shell.NotEnoughSpace:
+            return qsTr("Not enough space on the console");
+        case Shell.NothingSelected:
+            return qsTr("Turn on a game to import it");
+        case Shell.WaitForImport:
+            return qsTr("Wait until the import finishes");
         case Shell.Crashed:
+            //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
+        case Shell.CrashedUnwatched:
+            //: %1 is the title of a game.
+            return qsTr("%1 stopped unexpectedly").arg(name);
         case Shell.DisplayLost:
+            //: %1 is the title of a game.
             return qsTr("%1 was closed when the display restarted, and its save was kept").arg(name);
         case Shell.SaveFailed:
+            //: %1 is the title of a game.
             return qsTr("%1 was closed because its progress couldn't be saved, perhaps because storage is full").arg(name);
+        case Shell.NotSavedStorageFull:
+            //: %1 is the title of a game.
+            return qsTr("Couldn't save %1: storage is full, so keep the game open and free some space").arg(name);
+        case Shell.NotSaved:
+            //: %1 is the title of a game.
+            return qsTr("%1 couldn't save").arg(name);
+        case Shell.ClosedUnsaved:
+            //: %1 is the title of a game.
+            return qsTr("%1 closed without saving its latest progress").arg(name);
+        case Shell.CrashedUnsaved:
+            //: %1 is the title of a game.
+            return qsTr("%1 stopped unexpectedly, and its latest progress couldn't be saved").arg(name);
         case Shell.ContentUnreadable:
+            //: %1 is the title of a game.
             return qsTr("%1 can't be read and may be damaged").arg(name);
         case Shell.DisplayFailed:
+            //: %1 is the title of a game.
             return qsTr("%1 couldn't display its picture").arg(name);
         case Shell.StartFailed:
+            //: %1 is the title of a game.
             return qsTr("%1 couldn't start").arg(name);
         case Shell.Unresponsive:
+            //: %1 is the title of a game.
             return qsTr("%1 stopped responding and was closed").arg(name);
         case Shell.CloseFailed:
+            //: %1 is the title of a game.
             return qsTr("%1 couldn't be closed").arg(name);
         case Shell.SleepFailed:
             return qsTr("The console couldn't go to sleep");
@@ -131,11 +371,16 @@ QtObject {
             return qsTr("The console couldn't restart");
         case Shell.PowerOffFailed:
             return qsTr("The console couldn't power off");
+        case Shell.ClockFailed:
+            return qsTr("The console couldn't set its clock");
+        case Shell.LanguageFailed:
+            return qsTr("The console couldn't change its language");
         case Shell.NowOnThisScreen:
             return qsTr("Now showing on this screen");
         case Shell.NowOnExternalScreen:
             return qsTr("Now showing on the external display");
         case Shell.NowOnDisplay:
+            //: %1 is the name of a display, such as "Samsung S90".
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");

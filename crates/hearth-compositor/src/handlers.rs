@@ -1,9 +1,10 @@
 //! Wayland protocol handlers.
 //!
-//! The standard globals are the minimum a fullscreen client needs: surfaces,
-//! shared memory and dmabuf buffers, outputs, `xdg_shell` toplevels and a
-//! seat with a keyboard. The seat never has a pointer, so no client can show
-//! a cursor. The shell also sees `wp_security_context_manager_v1`, through
+//! The standard globals are the minimum a game needs: surfaces and their
+//! viewports, shared memory and dmabuf buffers, outputs, `xdg_shell`
+//! toplevels, and a seat with a keyboard, and with touch while there is a
+//! touch screen. The seat never has a pointer, so no client can show a
+//! cursor. The shell also sees `wp_security_context_manager_v1`, through
 //! which it connects games.
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
@@ -29,13 +30,14 @@ use smithay::wayland::shell::xdg::{
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::{
     delegate_compositor, delegate_dmabuf, delegate_output, delegate_seat,
-    delegate_security_context, delegate_shm, delegate_xdg_shell,
+    delegate_security_context, delegate_shm, delegate_viewporter, delegate_xdg_shell,
 };
 
 use crate::accept::Resilient;
+use crate::popups;
 use crate::shell_protocol;
 use crate::state::{ClientState, State};
-use crate::windows::{ClientKind, root_surface};
+use crate::windows::ClientKind;
 
 impl CompositorHandler for State {
     fn compositor_state(&mut self) -> &mut CompositorState {
@@ -52,9 +54,10 @@ impl CompositorHandler for State {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
 
-        let root = root_surface(surface);
-        self.hearth.toplevel_committed(&root, surface);
-        self.snapshot_home(&root);
+        self.hearth.popup_committed(surface);
+        let toplevel = self.hearth.toplevel_surface(surface);
+        self.hearth.toplevel_committed(&toplevel, surface);
+        self.snapshot_home(&toplevel);
     }
 }
 
@@ -118,26 +121,34 @@ impl XdgShellHandler for State {
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
         let output = output.as_ref().and_then(Output::from_resource);
-        self.hearth.request_fullscreen_output(&surface, output);
+        self.hearth.request_fullscreen(&surface, true, output);
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        self.hearth.request_fullscreen_output(&surface, None);
+        self.hearth.request_fullscreen(&surface, false, None);
     }
 
-    /// Popups are dismissed.
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        self.hearth.parent_changed(&surface);
+    }
+
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
-        surface.send_popup_done();
+        self.hearth.add_popup(surface);
+    }
+
+    fn popup_destroyed(&mut self, surface: PopupSurface) {
+        self.hearth.remove_popup(&surface);
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
 
     fn reposition_request(
         &mut self,
-        _surface: PopupSurface,
-        _positioner: PositionerState,
-        _token: u32,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
     ) {
+        popups::reposition(&surface, positioner, token);
     }
 }
 
@@ -180,6 +191,7 @@ delegate_compositor!(State);
 delegate_shm!(State);
 delegate_dmabuf!(State);
 delegate_xdg_shell!(State);
+delegate_viewporter!(State);
 delegate_seat!(State);
 delegate_output!(State);
 delegate_security_context!(State);

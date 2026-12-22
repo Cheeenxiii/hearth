@@ -12,12 +12,12 @@ Rectangle {
 
     required property ShellController shell
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
-    // A library row, or -1.
+    // An index, or -1.
     readonly property int focusedGame: {
-        if (playing || shell.settingsOpen || shell.systemFocus !== Shell.NoButton)
+        if (playing || shell.firstBootOpen || shell.settingsOpen || shell.importOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
-            return shell.libraryFocus < shell.rowCount() ? shell.libraryFocus : -1;
+            return shell.gameAtRow(shell.libraryFocus);
         return shell.recentFocus < shell.recentGames.length ? shell.recentGames[shell.recentFocus] : -1;
     }
 
@@ -71,9 +71,18 @@ Rectangle {
         uiScale: root.shell.uiScale
     }
 
+    Wordmark {
+        anchors.centerIn: parent
+        metrics: metrics
+        opacity: root.shell.firstBootOpen ? 1 : 0
+        visible: opacity > 0
+
+        CrossFade on opacity {}
+    }
+
     ClockBlock {
         clockColor: Tokens.textPrimary
-        opacity: !root.playing && root.focusedGame < 0 ? 1 : 0
+        opacity: !root.playing && !root.shell.firstBootOpen && root.focusedGame < 0 ? 1 : 0
 
         UiText {
             metrics: metrics
@@ -105,6 +114,7 @@ Rectangle {
             textStyle: UiText.Heading
             color: Tokens.textTertiary
             elide: Text.ElideRight
+            //: %1 is the title of a game.
             text: qsTr("Now playing: %1").arg(title)
         }
 
@@ -113,7 +123,8 @@ Rectangle {
             metrics: metrics
             textStyle: UiText.Label
             color: Tokens.textTertiary
-            text: qsTr("HOME opens the menu")
+            //: HOME is the name printed on the button; it stays in capitals.
+            text: qsTr("Hold HOME for the menu")
         }
     }
 
@@ -121,9 +132,9 @@ Rectangle {
         model: root.shell
 
         delegate: Loader {
-            id: game
+            id: entry
 
-            required property int index
+            required property int game
             required property string name
             required property int hue
             required property url cover
@@ -133,7 +144,7 @@ Rectangle {
             required property var lastPlayed
 
             anchors.fill: parent
-            opacity: index === root.focusedGame ? 1 : 0
+            opacity: game === root.focusedGame ? 1 : 0
             active: opacity > 0
 
             CrossFade on opacity {}
@@ -147,11 +158,11 @@ Rectangle {
                     width: metrics.companionArt
                     height: metrics.companionArt
                     metrics: metrics
-                    name: game.name
-                    hue: game.hue
-                    cover: game.cover
+                    name: entry.name
+                    hue: entry.hue
+                    cover: entry.cover
                     showsTitle: false
-                    paused: game.index === root.shell.suspendedGame
+                    paused: entry.game === root.shell.suspendedGame
                 }
 
                 Column {
@@ -168,14 +179,14 @@ Rectangle {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
-                        text: game.name
+                        text: entry.name
                     }
 
                     Column {
                         width: parent.width
 
                         Repeater {
-                            model: game.lastPlayed === undefined ? [
+                            model: entry.lastPlayed === undefined ? [
                                 {
                                     label: qsTr("Never played"),
                                     value: ""
@@ -183,11 +194,11 @@ Rectangle {
                             ] : [
                                 {
                                     label: qsTr("Play time"),
-                                    value: Strings.duration(game.playSeconds)
+                                    value: Strings.duration(entry.playSeconds)
                                 },
                                 {
                                     label: qsTr("Last played"),
-                                    value: WallClock.day(game.lastPlayed, WallClock.today)
+                                    value: WallClock.day(entry.lastPlayed, WallClock.today)
                                 }
                             ]
 

@@ -1,0 +1,209 @@
+fix(evdev): release a hat direction when the hat reverses
+
+A hat axis can go from one direction straight to the opposite one without
+reporting its center. Only the press of the new direction was emitted, so
+the first one stayed pressed on the target devices, and the D-Bus target
+dropped its next press as a duplicate.
+
+Add the centered event in between, ahead of both the translation with and
+without a capability map.
+
+diff --git a/src/input/source/evdev/gamepad.rs b/src/input/source/evdev/gamepad.rs
+index b3252fb..722a3e4 100644
+--- a/src/input/source/evdev/gamepad.rs
++++ b/src/input/source/evdev/gamepad.rs
+@@ -88,8 +88,9 @@ impl GamepadEventDevice {
+         })
+     }
+ 
+-    /// Translate the given evdev event into a native event
+-    fn translate(&mut self, event: InputEvent) -> Option<NativeEvent> {
++    /// Translate the given evdev event into a native event. If this is a hat
++    /// axis event, `hat_state` is the previous value of the axis.
++    fn translate(&self, event: InputEvent, hat_state: Option<i32>) -> Option<NativeEvent> {
+         log::trace!("Received event: {:?}", event);
+ 
+         // Block Sync events, we create these at the target anyway and they waste processing.
+@@ -110,26 +111,6 @@ impl GamepadEventDevice {
+             None
+         };
+ 
+-        let state = if event.event_type() == EventType::ABSOLUTE {
+-            let axis = AbsoluteAxisCode(event.code());
+-
+-            let state = match axis {
+-                AbsoluteAxisCode::ABS_HAT0X | AbsoluteAxisCode::ABS_HAT0Y => {
+-                    let value = event.value();
+-                    let last_value = *self.hat_state.get(&axis).unwrap_or(&0);
+-                    self.hat_state
+-                        .entry(axis)
+-                        .and_modify(|v| *v = value)
+-                        .or_insert(value);
+-                    Some(last_value)
+-                }
+-                _ => None,
+-            };
+-            state
+-        } else {
+-            None
+-        };
+-
+         // Convert the event into an [EvdevEvent] and optionally include
+         // the axis information with min/max values
+         let mut evdev_event: EvdevEvent = event.into();
+@@ -138,7 +119,7 @@ impl GamepadEventDevice {
+         }
+ 
+         // Convert the event into a [NativeEvent]
+-        let native_event: NativeEvent = NativeEvent::from_evdev_raw(evdev_event, state);
++        let native_event: NativeEvent = NativeEvent::from_evdev_raw(evdev_event, hat_state);
+ 
+         Some(native_event)
+     }
+@@ -549,6 +530,39 @@ fn translate_digital_trigger(
+     Some(NativeEvent::new(trigger.clone(), InputValue::Float(value)))
+ }
+ 
++/// Pairs each event with the previous value of its axis if it is a hat axis
++/// event, and updates the given state. A hat can go from one direction straight
++/// to the opposite one. The event that centers it is then added in between, so
++/// the first direction is released.
++fn track_hats(
++    hat_state: &mut HashMap<AbsoluteAxisCode, i32>,
++    events: impl IntoIterator<Item = InputEvent>,
++) -> Vec<(InputEvent, Option<i32>)> {
++    let mut tracked = vec![];
++    for event in events {
++        let axis = AbsoluteAxisCode(event.code());
++        let is_hat = event.event_type() == EventType::ABSOLUTE
++            && matches!(
++                axis,
++                AbsoluteAxisCode::ABS_HAT0X | AbsoluteAxisCode::ABS_HAT0Y
++            );
++        if !is_hat {
++            tracked.push((event, None));
++            continue;
++        }
++
++        let mut last_value = hat_state.insert(axis, event.value()).unwrap_or(0);
++        if last_value.signum() * event.value().signum() < 0 {
++            let centered = InputEvent::new(event.event_type().0, event.code(), 0);
++            tracked.push((centered, Some(last_value)));
++            last_value = 0;
++        }
++        tracked.push((event, Some(last_value)));
++    }
++
++    tracked
++}
++
+ impl SourceInputDevice for GamepadEventDevice {
+     /// Poll the given input device for input events
+     fn poll(&mut self) -> Result<Vec<NativeEvent>, InputError> {
+@@ -575,15 +589,14 @@ impl SourceInputDevice for GamepadEventDevice {
+                 },
+             };
+ 
+-            let events: Vec<InputEvent> = events.into_iter().collect();
+-            events
++            track_hats(&mut self.hat_state, events)
+         };
+ 
+         // Convert the events into native events if no translator exists
+         if self.translator.is_none() {
+             let translated_events: Vec<NativeEvent> = events
+                 .into_iter()
+-                .filter_map(|e| self.translate(e))
++                .filter_map(|(event, hat_state)| self.translate(event, hat_state))
+                 .collect();
+             native_events.extend(translated_events);
+             return Ok(native_events);
+@@ -598,11 +611,11 @@ impl SourceInputDevice for GamepadEventDevice {
+                 return Ok(native_events);
+             };
+ 
+-            for event in events {
++            for (event, hat_state) in events {
+                 if translator.has_translation(&event) {
+                     native_events.extend(translator.translate(&event));
+                 } else {
+-                    untranslated_events.push(event);
++                    untranslated_events.push((event, hat_state));
+                 }
+             }
+         }
+@@ -610,7 +623,7 @@ impl SourceInputDevice for GamepadEventDevice {
+         // Translate any untranslated events using the legacy method
+         let translated_events: Vec<NativeEvent> = untranslated_events
+             .into_iter()
+-            .filter_map(|e| self.translate(e))
++            .filter_map(|(event, hat_state)| self.translate(event, hat_state))
+             .collect();
+         native_events.extend(translated_events);
+ 
+@@ -955,4 +968,65 @@ mod tests {
+         let event = InputEvent::new(EventType::KEY.0, KeyCode::BTN_TL.0, 1);
+         assert!(translate_digital_trigger(&triggers, &event).is_none());
+     }
++
++    /// Returns the buttons pressed and released by the given hat axis values
++    fn dpad_events(axis: AbsoluteAxisCode, values: &[i32]) -> Vec<(GamepadButton, bool)> {
++        let mut hat_state = HashMap::new();
++        values
++            .iter()
++            .flat_map(|value| {
++                let event = InputEvent::new(EventType::ABSOLUTE.0, axis.0, *value);
++                track_hats(&mut hat_state, [event])
++            })
++            .map(|(event, state)| {
++                let event = NativeEvent::from_evdev_raw(event.into(), state);
++                let Capability::Gamepad(Gamepad::Button(button)) = event.as_capability() else {
++                    panic!("Not a button event: {event:?}");
++                };
++                (button, event.pressed())
++            })
++            .collect()
++    }
++
++    #[test]
++    fn test_hat_reversal_releases_first_direction() {
++        let axes = [
++            (
++                AbsoluteAxisCode::ABS_HAT0X,
++                GamepadButton::DPadLeft,
++                GamepadButton::DPadRight,
++            ),
++            (
++                AbsoluteAxisCode::ABS_HAT0Y,
++                GamepadButton::DPadUp,
++                GamepadButton::DPadDown,
++            ),
++        ];
++        for (axis, negative, positive) in axes {
++            assert_eq!(
++                dpad_events(axis, &[-1, 1, -1, 0]),
++                vec![
++                    (negative.clone(), true),
++                    (negative.clone(), false),
++                    (positive.clone(), true),
++                    (positive, false),
++                    (negative.clone(), true),
++                    (negative, false),
++                ]
++            );
++        }
++    }
++
++    #[test]
++    fn test_centered_hat_releases_once() {
++        assert_eq!(
++            dpad_events(AbsoluteAxisCode::ABS_HAT0X, &[1, 0, -1, 0]),
++            vec![
++                (GamepadButton::DPadRight, true),
++                (GamepadButton::DPadRight, false),
++                (GamepadButton::DPadLeft, true),
++                (GamepadButton::DPadLeft, false),
++            ]
++        );
++    }
+ }

@@ -76,7 +76,12 @@ Item {
             shell: root.shell
             metrics: root.metrics
             game: root.game
-            captions: root.title.lastPlayed === undefined ? [qsTr("Never played")] : [qsTr("Played %1").arg(Strings.duration(root.title.playSeconds)), qsTr("Last played: %1").arg(WallClock.day(root.title.lastPlayed, WallClock.today))]
+            captions: root.title.lastPlayed === undefined ? [qsTr("Never played")] : [
+                //: %1 is the total time a game has been played, such as "12 h 40 min".
+                qsTr("Played %1").arg(Strings.duration(root.title.playSeconds)),
+                //: %1 is a day, such as "Today" or "18 July 2026".
+                qsTr("Last played: %1").arg(WallClock.day(root.title.lastPlayed, WallClock.today))
+            ]
         }
 
         RowList {

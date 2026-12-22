@@ -3,8 +3,8 @@
 //! the placement of a picture on the physical panel for each panel
 //! orientation.
 
-/// The compositor's image as captured: `bgBase` (`#14110f`) in 8-bit RGBA.
-pub const BG_BASE: [u8; 4] = [0x14, 0x11, 0x0f, 255];
+/// The compositor's image as captured: `bgBase` (`#101113`) in 8-bit RGBA.
+pub const BG_BASE: [u8; 4] = [0x10, 0x11, 0x13, 255];
 
 /// The opaque capture of a pixel painted with `rgb`.
 pub fn opaque(rgb: [u8; 3]) -> [u8; 4] {

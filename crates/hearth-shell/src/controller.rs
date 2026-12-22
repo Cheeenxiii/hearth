@@ -11,6 +11,7 @@
 //! no state of its own.
 
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use async_channel::Sender;
@@ -20,30 +21,40 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
-use hearth_games::{Picture, Surround, SystemId};
-use hearth_library::Game;
+use hearth_games::{
+    ButtonLayout, ButtonMarks, Picture, Position, SaveError, SeenButtons, Surround, SystemId,
+};
+use hearth_library::{Candidate, Game, NotImported, Reason};
 use tracing::{debug, error, info};
 
 use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
-use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
+use crate::clock::{self, ClockCommand, time_zones};
+use crate::drives::DriveId;
+use crate::first_boot_view::FirstBootView;
+use crate::importer::{self, Found, Report};
+use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
+use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::settings::UiScale;
+use crate::state::text_entry::{self, Phase};
 use crate::state::{
-    self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, GameOption, HomeView, Identity, Input, Level, Light,
-    LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Page, Place,
-    PowerRequest, Screen, Section, SettingsRow, Shell, Subject, SystemButton,
+    self, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
+    DialogButton, Display, DisplayEvent, DisplayName, Effect, GameButtons, GameOption, HomeView,
+    Identity, ImportStep, Input, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode,
+    Notice, NoticeKind, Outcome, Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell,
+    Subject, SystemButton,
 };
 use crate::supervisor::Command;
+use crate::text_view::{self, TextEntryView};
 
 pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
 
 /// Roles of the title list model, from `Qt::UserRole`.
-const ROLES: [&str; 5] = ["name", "hue", "cover", "playSeconds", "lastPlayed"];
+const ROLES: [&str; 6] = ["game", "name", "hue", "cover", "playSeconds", "lastPlayed"];
 
 /// What runs the effects outside the interface.
 pub struct Services {
@@ -52,6 +63,9 @@ pub struct Services {
     pub power: Sender<PowerCommand>,
     pub volume: VolumeSender,
     pub brightness: Sender<BrightnessCommand>,
+    pub language: Sender<Language>,
+    pub clock: Sender<ClockCommand>,
+    pub importer: Sender<importer::Command>,
 }
 
 pub struct ShellControllerRust {
@@ -63,6 +77,17 @@ pub struct ShellControllerRust {
     button_labels: ffi::ButtonLabels,
     /// Read once: none of it changes while the shell runs.
     about: About,
+    /// The systems whose games the console runs.
+    systems: Vec<SystemId>,
+    text_entry: UniquePtr<TextEntryView>,
+}
+
+impl ShellControllerRust {
+    fn publish_text_entry(&mut self) {
+        if let Some(view) = self.text_entry.as_mut() {
+            view.publish(self.shell.text_entry());
+        }
+    }
 }
 
 impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
@@ -86,7 +111,8 @@ impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
 }
 
 impl ShellController {
-    pub fn create(shell: Shell, services: Services) -> UniquePtr<Self> {
+    /// `systems` are those whose games the console runs.
+    pub fn create(shell: Shell, services: Services, systems: Vec<SystemId>) -> UniquePtr<Self> {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
@@ -94,6 +120,8 @@ impl ShellController {
                 services,
                 button_labels: ffi::ButtonLabels::Position,
                 about: About::read(),
+                text_entry: TextEntryView::create(),
+                systems,
             }),
         })
     }
@@ -101,10 +129,24 @@ impl ShellController {
     /// Feeds one input, at `now_ms`, to the state machine, publishes what
     /// changed and runs the effects in order.
     pub fn handle(mut self: Pin<&mut Self>, now_ms: u64, input: Input) {
+        // Qt's views must know of a new row before and after it comes.
+        let new_row = match &input {
+            Input::Import(Report::Imported(game)) => self.shell.library().row_to_add(game),
+            _ => None,
+        };
+        if let Some(row) = new_row.map(index) {
+            let list = ffi::QModelIndex::default();
+            self.as_mut().begin_insert_rows(&list, row, row);
+        }
         let effects = self.as_mut().rust_mut().shell.handle(now_ms, input);
+        if new_row.is_some() {
+            self.as_mut().end_insert_rows();
+        }
         let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
         self.as_mut().publish(&before);
+        self.as_mut().rust_mut().publish_text_entry();
+        self.as_mut().request_game_buttons(&before);
         for effect in effects {
             self.as_mut().run(effect);
         }
@@ -116,12 +158,22 @@ impl ShellController {
         self.handle(input::now_ms(), input);
     }
 
+    /// Asks for the buttons the open game is to see, where they differ from
+    /// `before`.
+    fn request_game_buttons(mut self: Pin<&mut Self>, before: &View) {
+        for (marks, seen) in changed_buttons(before.game_buttons, self.view.game_buttons) {
+            self.as_mut()
+                .game_buttons_requested(button_labels(marks), &seen_values(seen));
+        }
+    }
+
     /// Notifies the properties that differ from `before`.
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 55] = [
+        let changes: [(bool, Notify); 75] = [
             (before.screen != after.screen, Self::screen_changed),
+            (before.language != after.language, Self::language_changed),
             (
                 before.library_open != after.library_open,
                 Self::library_open_changed,
@@ -143,6 +195,10 @@ impl ShellController {
                 Self::library_tile_changed,
             ),
             (
+                before.library_games != after.library_games,
+                Self::library_games_changed,
+            ),
+            (
                 before.library_focus != after.library_focus,
                 Self::library_focus_changed,
             ),
@@ -153,6 +209,10 @@ impl ShellController {
             (
                 before.session_game != after.session_game,
                 Self::session_game_changed,
+            ),
+            (
+                before.save_error != after.save_error,
+                Self::save_error_changed,
             ),
             (
                 before.spinner_game != after.spinner_game,
@@ -271,9 +331,70 @@ impl ShellController {
                 Self::system_focus_changed,
             ),
             (
+                before.first_boot.open != after.first_boot.open,
+                Self::first_boot_open_changed,
+            ),
+            (
+                before.first_boot.step != after.first_boot.step,
+                Self::first_boot_step_changed,
+            ),
+            (
+                before.first_boot.focus != after.first_boot.focus,
+                Self::first_boot_focus_changed,
+            ),
+            (
+                before.first_boot.games != after.first_boot.games,
+                Self::first_boot_games_changed,
+            ),
+            (
+                before.first_boot.help != after.first_boot.help,
+                Self::first_boot_help_changed,
+            ),
+            (
+                before.first_boot.controllers != after.first_boot.controllers,
+                Self::controllers_changed,
+            ),
+            (
+                before.first_boot.time_zone != after.first_boot.time_zone,
+                Self::time_zone_changed,
+            ),
+            (
+                before.first_boot.twelve_hour != after.first_boot.twelve_hour,
+                Self::twelve_hour_changed,
+            ),
+            (
+                before.first_boot.zone_regions != after.first_boot.zone_regions,
+                Self::zone_regions_changed,
+            ),
+            (
+                before.first_boot.zone_region != after.first_boot.zone_region,
+                Self::zone_region_changed,
+            ),
+            (
+                before.first_boot.zone_cities != after.first_boot.zone_cities,
+                Self::zone_cities_changed,
+            ),
+            (
+                before.first_boot.zone_city != after.first_boot.zone_city,
+                Self::zone_city_changed,
+            ),
+            (
+                before.first_boot.zone_current_city != after.first_boot.zone_current_city,
+                Self::zone_current_city_changed,
+            ),
+            (
+                before.first_boot.edited_field != after.first_boot.edited_field,
+                Self::edited_field_changed,
+            ),
+            (
+                before.first_boot.edited_values != after.first_boot.edited_values,
+                Self::edited_values_changed,
+            ),
+            (
                 before.settings_open != after.settings_open,
                 Self::settings_open_changed,
             ),
+            (before.import != after.import, Self::import_changed),
             (
                 before.settings_place != after.settings_place,
                 Self::settings_place_changed,
@@ -308,6 +429,10 @@ impl ShellController {
             (
                 before.fill_screen != after.fill_screen,
                 Self::fill_screen_changed,
+            ),
+            (
+                before.buttons_in_games != after.buttons_in_games,
+                Self::buttons_in_games_changed,
             ),
             (before.vibration != after.vibration, Self::vibration_changed),
             (
@@ -352,6 +477,30 @@ impl ShellController {
             Effect::SetBrightness(percent) => {
                 return self.ask_backlight(BrightnessCommand::Set(percent));
             }
+            Effect::SetLanguage(language) => {
+                if self.services.language.try_send(language).is_err() {
+                    error!("nothing sets the language any more");
+                }
+                return;
+            }
+            Effect::SetClock(command) => {
+                if self.services.clock.try_send(command).is_err() {
+                    error!("nothing sets the clock any more");
+                }
+                return;
+            }
+            Effect::ReadTimeZones => match time_zones(self.shell.language()) {
+                Ok(zones) => return self.handle_now(Input::TimeZones(zones)),
+                Err(error) => {
+                    error!(%error, "cannot list the time zones");
+                    return;
+                }
+            },
+            Effect::ReadClock => {
+                let (date, time) = clock::now(self.shell.time_zone());
+                return self.handle_now(Input::Clock { date, time });
+            }
+            Effect::RecordFirstBoot(step) => Command::RecordFirstBoot(step),
             Effect::StoreSettings => Command::StoreSettings(self.shell.settings()),
             Effect::ConfigureDisplays {
                 serial,
@@ -367,11 +516,39 @@ impl ShellController {
             Effect::ShowGame { instance } => {
                 return self.game_requested(&QString::from(instance.as_str()));
             }
+            Effect::ScanDrive {
+                drive,
+                scan,
+                mounts,
+            } => {
+                return self.ask_importer(importer::Command::Scan {
+                    drive,
+                    scan,
+                    mounts,
+                });
+            }
+            Effect::ForgetDrive(drive) => {
+                return self.ask_importer(importer::Command::Forget(drive));
+            }
+            Effect::StartImport => {
+                if let Some(copying) = self.shell.import().copying() {
+                    self.ask_importer(importer::Command::Import {
+                        drive: copying.drive(),
+                        found: Arc::clone(copying.found()),
+                        games: copying.games().to_vec(),
+                    });
+                }
+                return;
+            }
+            Effect::StopImport => return self.ask_importer(importer::Command::Stop),
+            Effect::ReadFreeSpace => {
+                return self.ask_importer(importer::Command::ReadFreeSpace);
+            }
             Effect::MapMenu => return self.menu_requested(true),
             Effect::UnmapMenu => return self.menu_requested(false),
             Effect::MapNotices => return self.notices_requested(true),
             Effect::UnmapNotices => return self.notices_requested(false),
-            Effect::TitleChanged { game } => return self.title_changed(index(game)),
+            Effect::TitleChanged { game } => return self.title_changed(game),
             Effect::Boundary(direction) => return self.boundary_reached(ffi_direction(direction)),
             Effect::LevelBoundary(direction) => {
                 return self.level_boundary_reached(ffi_direction(Some(direction)));
@@ -389,15 +566,24 @@ impl ShellController {
         }
     }
 
+    fn ask_importer(&self, command: importer::Command) {
+        if self.services.importer.try_send(command).is_err() {
+            error!("nothing reads the USB drives any more");
+        }
+    }
+
     fn ask_backlight(&self, command: BrightnessCommand) {
         if self.services.brightness.try_send(command).is_err() {
             error!(?command, "nothing follows the brightness any more");
         }
     }
 
-    /// Every role of the title at `row` may have changed.
-    fn title_changed(self: Pin<&mut Self>, row: i32) {
-        let title = self.index(row, 0, &ffi::QModelIndex::default());
+    /// Every role of the title of `game` may have changed.
+    fn title_changed(self: Pin<&mut Self>, game: usize) {
+        let Some(row) = self.shell.library().row(game) else {
+            return;
+        };
+        let title = self.index(index(row), 0, &ffi::QModelIndex::default());
         self.data_changed(&title, &title, &QList::default());
     }
 
@@ -427,26 +613,35 @@ impl ShellController {
         }
     }
 
-    pub(crate) fn title_name(&self, row: i32) -> QString {
-        self.title(row)
+    pub(crate) fn title_name(&self, game: i32) -> QString {
+        self.title(game)
             .map(|title| QString::from(title.title.as_str()))
             .unwrap_or_default()
     }
 
-    pub(crate) fn title_hue(&self, row: i32) -> i32 {
-        self.title(row)
+    pub(crate) fn title_hue(&self, game: i32) -> i32 {
+        self.title(game)
             .map(|title| i32::from(key_hue(&title.id)))
             .unwrap_or_default()
     }
 
-    pub(crate) fn title_cover(&self, row: i32) -> QUrl {
-        self.title(row).map(cover_url).unwrap_or_default()
+    pub(crate) fn title_cover(&self, game: i32) -> QUrl {
+        self.title(game).map(cover_url).unwrap_or_default()
     }
 
-    fn title(&self, row: i32) -> Option<&Game> {
-        usize::try_from(row)
+    fn title(&self, game: i32) -> Option<&Game> {
+        usize::try_from(game)
             .ok()
-            .and_then(|row| self.shell.library().get(row))
+            .and_then(|game| self.shell.library().get(game))
+    }
+
+    pub(crate) fn game_at_row(&self, row: i32) -> i32 {
+        let rows = self.shell.library().rows();
+        optional_index(
+            usize::try_from(row)
+                .ok()
+                .and_then(|row| rows.get(row).copied()),
+        )
     }
 
     pub(crate) fn set_library_columns(self: Pin<&mut Self>, columns: i32) {
@@ -460,10 +655,54 @@ impl ShellController {
         }
     }
 
-    pub(crate) fn key(self: Pin<&mut Self>, key: Key, pressed: bool, time: u32) {
-        if let Some(action) = input::from_key(key) {
+    pub(crate) fn key(
+        mut self: Pin<&mut Self>,
+        key: Key,
+        text: &QString,
+        pressed: bool,
+        time: u32,
+    ) {
+        if self.shell.is_typing() {
+            let now_ms = input::event_time(time, input::now_ms());
+            for typed in input::typing_from_key(key, &text.to_string(), pressed) {
+                self.as_mut().handle(now_ms, Input::Typing(typed));
+            }
+        } else if let Some(action) = input::from_key(key) {
             self.press(action, pressed, time);
         }
+    }
+
+    pub(crate) fn touch_keyboard(
+        self: Pin<&mut Self>,
+        finger: i32,
+        phase: ffi::TouchPhase,
+        x: f64,
+        y: f64,
+    ) {
+        let phase = match phase {
+            ffi::TouchPhase::TouchDown => Phase::Down,
+            ffi::TouchPhase::TouchMoved => Phase::Moved,
+            ffi::TouchPhase::TouchUp => Phase::Up,
+            _ => Phase::Cancelled,
+        };
+        self.handle_now(Input::Typing(text_entry::Input::Touch {
+            finger,
+            phase,
+            x,
+            y,
+        }));
+    }
+
+    pub(crate) fn place_text_caret(self: Pin<&mut Self>, position: i32) {
+        let Some((_, entry)) = self.shell.text_entry() else {
+            return;
+        };
+        let index = text_view::char_index(&entry.text(), position);
+        self.handle_now(Input::Typing(text_entry::Input::PlaceCaret(index)));
+    }
+
+    pub(crate) fn cancel_text(self: Pin<&mut Self>) {
+        self.handle_now(Input::Typing(text_entry::Input::Cancel));
     }
 
     fn press(self: Pin<&mut Self>, action: state::Action, pressed: bool, time: u32) {
@@ -509,6 +748,33 @@ impl ShellController {
 
     pub(crate) fn controller_player(self: Pin<&mut Self>, id: u32, number: u32) {
         self.handle_now(Input::Controller(ControllerEvent::Player { id, number }));
+    }
+
+    pub(crate) fn controller_named(self: Pin<&mut Self>, id: u32, name: &QString) {
+        let name = name.to_string();
+        self.handle_now(Input::Controller(ControllerEvent::Named { id, name }));
+    }
+
+    pub(crate) fn controller_connection(
+        self: Pin<&mut Self>,
+        id: u32,
+        connection: ffi::ControllerConnection,
+    ) {
+        let connection = match connection {
+            ffi::ControllerConnection::BuiltIn => Connection::BuiltIn,
+            ffi::ControllerConnection::Usb => Connection::Usb,
+            ffi::ControllerConnection::Bluetooth => Connection::Bluetooth,
+            // A later protocol version may know more.
+            _ => Connection::Unknown,
+        };
+        self.handle_now(Input::Controller(ControllerEvent::Connection {
+            id,
+            connection,
+        }));
+    }
+
+    pub(crate) fn controller_active(self: Pin<&mut Self>, id: u32) {
+        self.handle_now(Input::Controller(ControllerEvent::Active { id }));
     }
 
     pub(crate) fn controller_removed(self: Pin<&mut Self>, id: u32) {
@@ -559,16 +825,28 @@ impl ShellController {
         self.view.screen
     }
 
+    pub(crate) fn language(&self) -> Language {
+        self.view.language
+    }
+
+    pub(crate) fn first_boot_view(&self) -> &FirstBootView {
+        &self.view.first_boot
+    }
+
+    pub(crate) fn locale(&self) -> QString {
+        QString::from(self.view.language.locale())
+    }
+
+    pub(crate) fn translation(&self) -> &[u8] {
+        self.view.language.translation()
+    }
+
     pub(crate) fn library_open(&self) -> bool {
         self.view.library_open
     }
 
     pub(crate) fn recent_games(&self) -> QList<i32> {
-        let mut games = QList::default();
-        for &game in &self.view.recent_games {
-            games.append(game);
-        }
-        games
+        list(self.view.recent_games.iter().copied())
     }
 
     pub(crate) fn recent_focus(&self) -> i32 {
@@ -583,6 +861,10 @@ impl ShellController {
         self.view.library_tile
     }
 
+    pub(crate) fn library_games(&self) -> i32 {
+        self.view.library_games
+    }
+
     pub(crate) fn library_focus(&self) -> i32 {
         self.view.library_focus
     }
@@ -593,6 +875,10 @@ impl ShellController {
 
     pub(crate) fn session_game(&self) -> i32 {
         self.view.session_game
+    }
+
+    pub(crate) fn save_error(&self) -> ffi::SaveError {
+        self.view.save_error
     }
 
     pub(crate) fn spinner_game(&self) -> i32 {
@@ -665,11 +951,7 @@ impl ShellController {
     }
 
     pub(crate) fn menu_entries(&self) -> QList<i32> {
-        let mut entries = QList::default();
-        for &entry in &self.view.menu_entries {
-            entries.append(entry.repr);
-        }
-        entries
+        list(self.view.menu_entries.iter().map(|entry| entry.repr))
     }
 
     pub(crate) fn menu_focus(&self) -> i32 {
@@ -681,11 +963,7 @@ impl ShellController {
     }
 
     pub(crate) fn power_rows(&self) -> QList<i32> {
-        let mut rows = QList::default();
-        for &row in &self.view.power_rows {
-            rows.append(row.repr);
-        }
-        rows
+        list(self.view.power_rows.iter().map(|row| row.repr))
     }
 
     pub(crate) fn power_focus(&self) -> i32 {
@@ -725,12 +1003,17 @@ impl ShellController {
         for shown in &self.view.notices {
             let mut notice = QMap::<QMapPair_QString_QVariant>::default();
             notice.insert(QString::from("kind"), QVariant::from(&shown.kind.repr));
-            notice.insert(QString::from("failure"), QVariant::from(&shown.failure));
+            notice.insert(
+                QString::from("noticeClass"),
+                QVariant::from(&shown.class.repr),
+            );
             notice.insert(QString::from("subject"), QVariant::from(&shown.subject));
             notice.insert(
                 QString::from("name"),
                 QVariant::from(&QString::from(shown.name.as_str())),
             );
+            notice.insert(QString::from("count"), QVariant::from(&shown.count));
+            notice.insert(QString::from("others"), QVariant::from(&shown.others));
             notices.append(QVariant::from(&notice));
         }
         notices
@@ -753,11 +1036,7 @@ impl ShellController {
     }
 
     pub(crate) fn players(&self) -> QList<i32> {
-        let mut players = QList::default();
-        for &player in &self.view.players {
-            players.append(player);
-        }
-        players
+        list(self.view.players.iter().copied())
     }
 
     pub(crate) fn button_labels(&self) -> ffi::ButtonLabels {
@@ -772,6 +1051,191 @@ impl ShellController {
         self.view.settings_open
     }
 
+    pub(crate) fn import_open(&self) -> bool {
+        self.view.import.open
+    }
+
+    pub(crate) fn import_step(&self) -> ffi::ImportStep {
+        self.view.import.step
+    }
+
+    pub(crate) fn import_drive(&self) -> QString {
+        QString::from(self.view.import.drive.as_str())
+    }
+
+    pub(crate) fn import_checked(&self) -> i32 {
+        self.view.import.checked
+    }
+
+    pub(crate) fn import_included(&self) -> QList<bool> {
+        self.view.import.included.iter().copied().collect()
+    }
+
+    pub(crate) fn import_focus(&self) -> i32 {
+        self.view.import.focus
+    }
+
+    pub(crate) fn import_selected(&self) -> i32 {
+        self.view.import.selected
+    }
+
+    pub(crate) fn import_selected_bytes(&self) -> f64 {
+        self.view.import.selected_bytes
+    }
+
+    pub(crate) fn import_free_bytes(&self) -> f64 {
+        self.view.import.free_bytes
+    }
+
+    pub(crate) fn import_fits(&self) -> bool {
+        self.view.import.fits
+    }
+
+    pub(crate) fn import_games(&self) -> i32 {
+        self.view.import.games
+    }
+
+    pub(crate) fn import_title(&self) -> QString {
+        QString::from(self.view.import.title.as_str())
+    }
+
+    pub(crate) fn import_index(&self) -> i32 {
+        self.view.import.index
+    }
+
+    pub(crate) fn import_copied_bytes(&self) -> f64 {
+        self.view.import.copied_bytes
+    }
+
+    pub(crate) fn import_total_bytes(&self) -> f64 {
+        self.view.import.total_bytes
+    }
+
+    pub(crate) fn import_remaining_seconds(&self) -> i32 {
+        self.view.import.remaining_seconds
+    }
+
+    pub(crate) fn import_imported(&self) -> i32 {
+        self.view.import.imported
+    }
+
+    pub(crate) fn import_already(&self) -> i32 {
+        self.view.import.already
+    }
+
+    pub(crate) fn import_failures(&self) -> i32 {
+        index(self.view.import.failures.len())
+    }
+
+    pub(crate) fn import_first_line(&self) -> i32 {
+        self.view.import.first_line
+    }
+
+    pub(crate) fn import_drives(&self) -> QList<QVariant> {
+        let mut drives = QList::default();
+        for (label, bytes) in &self.view.import.drives {
+            let mut drive = QMap::<QMapPair_QString_QVariant>::default();
+            drive.insert(
+                QString::from("label"),
+                QVariant::from(&QString::from(label.as_str())),
+            );
+            drive.insert(QString::from("bytes"), QVariant::from(bytes));
+            drives.append(QVariant::from(&drive));
+        }
+        drives
+    }
+
+    /// Tells the scan shown from every other.
+    pub(crate) fn import_scan(&self) -> i32 {
+        let found = self.view.import.found.as_ref();
+        found
+            .and_then(|found| i32::try_from(found.scan.0).ok())
+            .unwrap_or_default()
+    }
+
+    /// How many games the scan found.
+    pub(crate) fn import_found(&self) -> i32 {
+        index(self.found_games().len())
+    }
+
+    /// How many of them are not on the console.
+    pub(crate) fn import_new(&self) -> i32 {
+        let new = self
+            .found_games()
+            .iter()
+            .filter(|game| !game.already_on_console());
+        index(new.count())
+    }
+
+    fn found_games(&self) -> &[Candidate] {
+        let found = self.view.import.found.as_ref();
+        found.map_or(&[], |found| &found.contents.games)
+    }
+
+    fn found_game(&self, found: i32) -> Option<&Candidate> {
+        self.found_games().get(usize::try_from(found).ok()?)
+    }
+
+    pub(crate) fn found_title(&self, found: i32) -> QString {
+        self.found_game(found)
+            .map(|game| QString::from(game.title()))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn found_bytes(&self, found: i32) -> f64 {
+        self.found_game(found)
+            .map_or(0.0, |game| bytes(game.size()))
+    }
+
+    pub(crate) fn found_on_console(&self, found: i32) -> bool {
+        self.found_game(found)
+            .is_some_and(Candidate::already_on_console)
+    }
+
+    pub(crate) fn found_has_cover(&self, found: i32) -> bool {
+        self.found_game(found).is_some_and(Candidate::has_cover)
+    }
+
+    fn failure(&self, failure: i32) -> Option<&NotImported> {
+        let failures = &self.view.import.failures;
+        failures.get(usize::try_from(failure).ok()?)
+    }
+
+    pub(crate) fn failure_name(&self, failure: i32) -> QString {
+        self.failure(failure)
+            .map(|failure| QString::from(failure.file.file.as_str()))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn failure_entry(&self, failure: i32) -> QString {
+        self.failure(failure)
+            .and_then(|failure| failure.file.entry.as_deref())
+            .map(QString::from)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn failure_reason(&self, failure: i32) -> ffi::ImportFailure {
+        self.failure(failure)
+            .map_or(ffi::ImportFailure::NotRecognised, |failure| {
+                import_failure(failure.reason)
+            })
+    }
+
+    pub(crate) fn set_import_lines(self: Pin<&mut Self>, lines: i32) {
+        let lines = usize::try_from(lines).unwrap_or_default();
+        self.handle_now(Input::ImportLines(lines));
+    }
+
+    /// The extensions of the game files the console imports, as the player
+    /// reads them.
+    pub(crate) fn game_extensions(&self) -> QString {
+        let extensions: Vec<_> = hearth_library::extensions(&self.systems)
+            .into_iter()
+            .map(|extension| format!(".{extension}"))
+            .collect();
+        QString::from(extensions.join(", ").as_str())
+    }
+
     pub(crate) fn settings_place(&self) -> ffi::SettingsPlace {
         self.view.settings_place
     }
@@ -781,11 +1245,7 @@ impl ShellController {
     }
 
     pub(crate) fn settings_rows(&self) -> QList<i32> {
-        let mut rows = QList::default();
-        for &row in &self.view.settings_rows {
-            rows.append(row.repr);
-        }
-        rows
+        list(self.view.settings_rows.iter().map(|row| row.repr))
     }
 
     pub(crate) fn settings_focus(&self) -> i32 {
@@ -820,6 +1280,10 @@ impl ShellController {
         self.view.fill_screen
     }
 
+    pub(crate) fn buttons_in_games(&self) -> ffi::ButtonLayout {
+        self.view.buttons_in_games
+    }
+
     pub(crate) fn vibration(&self) -> bool {
         self.view.vibration
     }
@@ -829,11 +1293,11 @@ impl ShellController {
     }
 
     pub(crate) fn settings_sections(&self) -> QList<i32> {
-        let mut sections = QList::default();
-        for section in Section::ALL {
-            sections.append(settings_section(section).repr);
-        }
-        sections
+        list(
+            Section::ALL
+                .into_iter()
+                .map(|section| settings_section(section).repr),
+        )
     }
 
     pub(crate) fn console_version(&self) -> QString {
@@ -851,20 +1315,26 @@ impl ShellController {
             .unwrap_or_default()
     }
 
+    pub(crate) fn text_entry(&self) -> *mut TextEntryView {
+        self.text_entry.as_mut_ptr()
+    }
+
     pub(crate) fn row_count(&self, _parent: &ffi::QModelIndex) -> i32 {
         index(self.shell.library().len())
     }
 
     pub(crate) fn data(&self, model_index: &ffi::QModelIndex, role: i32) -> QVariant {
-        let Some(title) = self.title(model_index.row()) else {
+        let game = self.game_at_row(model_index.row());
+        let Some(title) = self.title(game) else {
             return QVariant::default();
         };
         match role - ItemDataRole::UserRole.repr {
-            0 => QVariant::from(&QString::from(title.title.as_str())),
-            1 => QVariant::from(&i32::from(key_hue(&title.id))),
-            2 => QVariant::from(&cover_url(title)),
-            3 => QVariant::from(&title.play_time.as_secs()),
-            4 => title
+            0 => QVariant::from(&game),
+            1 => QVariant::from(&QString::from(title.title.as_str())),
+            2 => QVariant::from(&i32::from(key_hue(&title.id))),
+            3 => QVariant::from(&cover_url(title)),
+            4 => QVariant::from(&title.play_time.as_secs()),
+            5 => title
                 .last_played
                 .map(|played| QVariant::from(&unix_ms(played)))
                 .unwrap_or_default(),
@@ -885,14 +1355,17 @@ impl ShellController {
 #[derive(Clone, PartialEq)]
 struct View {
     screen: ffi::Screen,
+    language: Language,
     library_open: bool,
     recent_games: Vec<i32>,
     recent_focus: i32,
     recent_slots: i32,
     library_tile: bool,
+    library_games: i32,
     library_focus: i32,
     suspended_game: i32,
     session_game: i32,
+    save_error: ffi::SaveError,
     spinner_game: i32,
     home_dialog: ffi::Dialog,
     home_dialog_focus: i32,
@@ -925,7 +1398,9 @@ struct View {
     indicator_shown: bool,
     players: Vec<i32>,
     system_focus: ffi::SystemButton,
+    first_boot: FirstBootView,
     settings_open: bool,
+    import: ImportView,
     settings_place: ffi::SettingsPlace,
     settings_section: ffi::SettingsSection,
     settings_rows: Vec<ffi::SettingsRow>,
@@ -937,8 +1412,100 @@ struct View {
     picture: ffi::Picture,
     surround: ffi::Surround,
     fill_screen: bool,
+    buttons_in_games: ffi::ButtonLayout,
     vibration: bool,
     reduced_motion: bool,
+    /// What the open game, or the last one, sees for each button; none before
+    /// the first.
+    game_buttons: Option<GameButtons>,
+}
+
+/// The Import screen.
+#[derive(Clone, PartialEq)]
+struct ImportView {
+    open: bool,
+    step: ffi::ImportStep,
+    /// The label and the bytes of each drive.
+    drives: Vec<(String, f64)>,
+    /// The label of the drive read.
+    drive: String,
+    checked: i32,
+    found: Option<Arc<Found>>,
+    /// Whether each game found is chosen.
+    included: Vec<bool>,
+    /// The focused drive or game found; -1 for the button.
+    focus: i32,
+    selected: i32,
+    selected_bytes: f64,
+    /// What games may still take on the console; negative while unknown.
+    free_bytes: f64,
+    fits: bool,
+    /// The games of the import that copies or ended.
+    games: i32,
+    title: String,
+    index: i32,
+    copied_bytes: f64,
+    total_bytes: f64,
+    /// -1 until the rate is steady.
+    remaining_seconds: i32,
+    imported: i32,
+    already: i32,
+    failures: Arc<[NotImported]>,
+    first_line: i32,
+}
+
+impl ImportView {
+    fn of(shell: &Shell) -> Self {
+        let import = shell.import();
+        let copying = import.copying();
+        let outcome = import.outcome();
+        let found = import.found().cloned();
+        let games = found.as_ref().map_or(0, |found| found.contents.games.len());
+        let (selected, selected_bytes) = import.selection();
+        let (copied, total) = copying.map_or((0, 0), Copying::progress);
+        Self {
+            open: shell.import_open(),
+            step: import_step(import.step().unwrap_or(ImportStep::NoDrive)),
+            drives: import
+                .drives()
+                .map(|drive| (drive.label.clone().unwrap_or_default(), bytes(drive.size)))
+                .collect(),
+            drive: import
+                .drive()
+                .and_then(|drive| drive.label.clone())
+                .unwrap_or_default(),
+            checked: i32::try_from(import.files_checked()).unwrap_or(i32::MAX),
+            included: (0..games).map(|game| import.is_included(game)).collect(),
+            found,
+            focus: optional_index(import.focused_drive().or(import.focused_game())),
+            selected: index(selected),
+            selected_bytes: bytes(selected_bytes),
+            free_bytes: import.free().map_or(-1.0, bytes),
+            fits: import.selection_fits(),
+            games: index(
+                copying
+                    .map(|copying| copying.games().len())
+                    .or(outcome.map(Outcome::games))
+                    .unwrap_or_default(),
+            ),
+            title: copying
+                .map(|copying| copying.title().to_owned())
+                .unwrap_or_default(),
+            index: index(copying.map_or(0, Copying::index)),
+            copied_bytes: bytes(copied),
+            total_bytes: bytes(total),
+            remaining_seconds: shell
+                .import_remaining()
+                .map_or(-1, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX)),
+            imported: index(outcome.map_or(0, Outcome::imported)),
+            already: index(outcome.map_or(0, Outcome::already_on_console)),
+            failures: outcome.map_or_else(
+                || Arc::from([]),
+                |outcome| Arc::clone(outcome.not_imported()),
+            ),
+            first_line: index(outcome.map_or(0, Outcome::first_line)),
+        }
+    }
 }
 
 /// What the options panel and the details page tell of a game.
@@ -967,9 +1534,12 @@ impl TitleView {
 #[derive(Clone, PartialEq)]
 struct NoticeView {
     kind: ffi::NoticeKind,
-    failure: bool,
+    class: ffi::NoticeClass,
     subject: i32,
     name: String,
+    /// The games the notice counts, and the others it sets against them.
+    count: i32,
+    others: i32,
 }
 
 impl NoticeView {
@@ -980,17 +1550,36 @@ impl NoticeView {
                 .get(game)
                 .map(|game| game.title.clone())
                 .unwrap_or_default(),
-            (_, Subject::Console | Subject::Displays) => String::new(),
+            _ => String::new(),
+        };
+        let (count, others) = match notice.kind {
+            NoticeKind::GamesToImport(games) => (games, 0),
+            NoticeKind::RemovedDuringImport { imported, games } => (imported, games),
+            NoticeKind::ImportFinished {
+                imported,
+                not_imported,
+            } => (imported, not_imported),
+            _ => (0, 0),
         };
         Self {
             kind: notice_kind(&notice.kind),
-            failure: notice.kind.class() == Class::Failure,
+            class: match notice.kind.class() {
+                Class::Failure => ffi::NoticeClass::FailureNotice,
+                Class::Warning => ffi::NoticeClass::WarningNotice,
+                Class::Info => ffi::NoticeClass::InfoNotice,
+            },
             subject: match notice.subject {
                 Subject::Game(game) => index(game),
                 Subject::Console => -1,
                 Subject::Displays => -2,
+                Subject::Import => -3,
+                Subject::Drive(DriveId(drive)) => {
+                    i32::try_from(drive).map_or(i32::MIN, |drive| -3 - drive)
+                }
             },
             name,
+            count: index(count),
+            others: index(others),
         }
     }
 }
@@ -999,17 +1588,19 @@ impl View {
     fn of(shell: &Shell) -> Self {
         let screen = *shell.screen();
         let (home_dialog, menu_dialog) = match screen {
-            Screen::Home { dialog, .. } => (dialog, None),
+            Screen::Home { dialog, .. } | Screen::Import { dialog } => (dialog, None),
             Screen::HomeMenu {
-                over: MenuOver::Home { dialog: under, .. },
+                over: MenuOver::Home { dialog: under, .. } | MenuOver::Import { dialog: under },
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over: MenuOver::Game | MenuOver::Settings | MenuOver::Launching { .. },
+                over:
+                    MenuOver::Game | MenuOver::Settings | MenuOver::FirstBoot | MenuOver::Launching(_),
                 dialog,
             } => (None, dialog),
             Screen::Settings
-            | Screen::Launching { .. }
+            | Screen::FirstBoot
+            | Screen::Launching(_)
             | Screen::Playing
             | Screen::ShuttingDown => (None, None),
         };
@@ -1034,11 +1625,14 @@ impl View {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
                 Screen::Settings => ffi::Screen::SettingsScreen,
-                Screen::Launching { .. } => ffi::Screen::Launching,
+                Screen::FirstBoot => ffi::Screen::FirstBoot,
+                Screen::Import { .. } => ffi::Screen::ImportScreen,
+                Screen::Launching(_) => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
                 Screen::ShuttingDown => ffi::Screen::ShuttingDown,
             },
+            language: shell.language(),
             library_open: home.view == HomeView::Library,
             menu_over_game: matches!(
                 screen,
@@ -1051,9 +1645,11 @@ impl View {
             recent_focus: index(home.recent_focus),
             recent_slots: index(recent.elements()),
             library_tile: recent.library_tile(),
+            library_games: index(shell.library().len()),
             library_focus: index(home.library_focus),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
+            save_error: save_error(shell.save_error()),
             spinner_game: optional_index(shell.spinner_game()),
             home_dialog: dialog_kind(home_dialog),
             home_dialog_focus: dialog_focus(home_dialog),
@@ -1061,7 +1657,7 @@ impl View {
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
                 Some(Confirm::Switch { to }) => index(to),
-                None | Some(Confirm::Close) => -1,
+                None | Some(Confirm::Close | Confirm::StopImport) => -1,
             },
             options_open: options.is_some(),
             details_open: options.is_some_and(|options| options.details),
@@ -1105,12 +1701,15 @@ impl View {
             indicator_muted,
             indicator_shown: shell.level_indicator().is_some(),
             players: shell
+                .controllers()
                 .players()
-                .iter()
-                .map(|&player| i32::try_from(player).unwrap_or(i32::MAX))
+                .into_iter()
+                .map(count)
                 .collect(),
             system_focus: system_button(home.system_focus),
+            first_boot: FirstBootView::of(shell),
             settings_open: shell.settings_open(),
+            import: ImportView::of(shell),
             settings_place: settings_place(settings.place()),
             settings_section: settings_section(settings.section()),
             settings_focus: optional_index(
@@ -1125,19 +1724,28 @@ impl View {
             picture: picture(preferences.picture.picture),
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
+            buttons_in_games: button_layout(preferences.buttons_in_games),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
             settings_rows: settings_rows.into_iter().map(settings_row).collect(),
+            game_buttons: shell.game_buttons(),
         }
     }
 
-    /// This view as it follows `before`: what a menu, an options panel or
-    /// the level indicator shows stands from its end until the next one,
-    /// since it is still fading out.
+    /// This view as it follows `before`: what a menu, an options panel, the
+    /// Import screen or the level indicator shows stands from its end until
+    /// the next one, since it is still fading out.
     fn after(mut self, before: &Self) -> Self {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
+        }
+        self.first_boot = self.first_boot.after(&before.first_boot);
+        if !self.import.open {
+            self.import = ImportView {
+                open: false,
+                ..before.import.clone()
+            };
         }
         if !self.options_open {
             self.options_game = before.options_game;
@@ -1150,8 +1758,21 @@ impl View {
             self.indicator_percent = before.indicator_percent;
             self.indicator_muted = before.indicator_muted;
         }
+        self.game_buttons = self.game_buttons.or(before.game_buttons);
         self
     }
+}
+
+/// The buttons of `after` that differ from those of `before`.
+fn changed_buttons(
+    before: Option<GameButtons>,
+    after: Option<GameButtons>,
+) -> impl Iterator<Item = (ButtonMarks, SeenButtons)> {
+    let before: Vec<_> = before.into_iter().flatten().collect();
+    after
+        .into_iter()
+        .flatten()
+        .filter(move |buttons| !before.contains(buttons))
 }
 
 /// The game's cover as a local file URL; empty without one.
@@ -1179,6 +1800,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         None => ffi::Dialog::NoDialog,
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
+        Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
     }
 }
 
@@ -1214,6 +1836,8 @@ fn game_option(entry: GameOption) -> ffi::GameOption {
 fn system(system: SystemId) -> ffi::System {
     match system {
         SystemId::Gba => ffi::System::GameBoyAdvance,
+        SystemId::Gb => ffi::System::FirstGameBoy,
+        SystemId::Gbc => ffi::System::GameBoyColor,
         SystemId::Nes => ffi::System::Nes,
         SystemId::Snes => ffi::System::SuperNes,
         SystemId::Md => ffi::System::MegaDrive,
@@ -1247,6 +1871,7 @@ fn display_mode(mode: Option<Mode>) -> ffi::DisplayMode {
 fn system_button(button: Option<SystemButton>) -> ffi::SystemButton {
     match button {
         None => ffi::SystemButton::NoButton,
+        Some(SystemButton::Import) => ffi::SystemButton::ImportButton,
         Some(SystemButton::Settings) => ffi::SystemButton::SettingsButton,
     }
 }
@@ -1276,6 +1901,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
+        SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
@@ -1295,7 +1921,49 @@ fn ffi_light(light: Light) -> ffi::DisplayLight {
     }
 }
 
-fn interface_size(scale: UiScale) -> ffi::InterfaceSize {
+fn button_layout(layout: ButtonLayout) -> ffi::ButtonLayout {
+    match layout {
+        ButtonLayout::Original => ffi::ButtonLayout::OriginalLayout,
+        ButtonLayout::Matching => ffi::ButtonLayout::MatchingLabels,
+    }
+}
+
+fn button_labels(marks: ButtonMarks) -> ffi::ButtonLabels {
+    match marks {
+        ButtonMarks::Unknown => ffi::ButtonLabels::Position,
+        ButtonMarks::Xbox => ffi::ButtonLabels::Xbox,
+        ButtonMarks::PlayStation => ffi::ButtonLabels::PlayStation,
+        ButtonMarks::Nintendo => ffi::ButtonLabels::Nintendo,
+    }
+}
+
+/// The buttons a game sees, as the protocol numbers them.
+fn seen_values(seen: SeenButtons) -> QList<u32> {
+    let mut values = QList::default();
+    for position in seen.0 {
+        values.append(position.map_or(GameButton::Nothing, game_button).repr);
+    }
+    values
+}
+
+fn game_button(position: Position) -> GameButton {
+    match position {
+        Position::South => GameButton::South,
+        Position::East => GameButton::East,
+        Position::North => GameButton::North,
+        Position::West => GameButton::West,
+        Position::L1 => GameButton::L1,
+        Position::R1 => GameButton::R1,
+        Position::L2 => GameButton::L2,
+        Position::R2 => GameButton::R2,
+        Position::L3 => GameButton::L3,
+        Position::R3 => GameButton::R3,
+        Position::Select => GameButton::Select,
+        Position::Start => GameButton::Start,
+    }
+}
+
+pub(crate) fn interface_size(scale: UiScale) -> ffi::InterfaceSize {
     match scale {
         UiScale::Standard => ffi::InterfaceSize::StandardSize,
         UiScale::Large => ffi::InterfaceSize::LargeSize,
@@ -1318,11 +1986,24 @@ fn surround(surround: Surround) -> ffi::Surround {
     }
 }
 
+fn save_error(error: Option<SaveError>) -> ffi::SaveError {
+    match error {
+        None => ffi::SaveError::NoSaveError,
+        Some(SaveError::NoSpace) => ffi::SaveError::StorageFull,
+        Some(SaveError::Failed) => ffi::SaveError::OtherSaveError,
+    }
+}
+
 fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
         NoticeKind::DisplayLost => ffi::NoticeKind::DisplayLost,
         NoticeKind::SaveFailed => ffi::NoticeKind::SaveFailed,
+        NoticeKind::NotSaved(SaveError::NoSpace) => ffi::NoticeKind::NotSavedStorageFull,
+        NoticeKind::NotSaved(SaveError::Failed) => ffi::NoticeKind::NotSaved,
+        NoticeKind::ClosedUnsaved => ffi::NoticeKind::ClosedUnsaved,
+        NoticeKind::CrashedUnsaved => ffi::NoticeKind::CrashedUnsaved,
+        NoticeKind::CrashedUnwatched => ffi::NoticeKind::CrashedUnwatched,
         NoticeKind::ContentUnreadable => ffi::NoticeKind::ContentUnreadable,
         NoticeKind::DisplayFailed => ffi::NoticeKind::DisplayFailed,
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,
@@ -1334,8 +2015,51 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NowShowing(DisplayName::ThisScreen) => ffi::NoticeKind::NowOnThisScreen,
         NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
         NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,
+        NoticeKind::ClockFailed => ffi::NoticeKind::ClockFailed,
+        NoticeKind::LanguageFailed => ffi::NoticeKind::LanguageFailed,
         NoticeKind::SwitchFailed => ffi::NoticeKind::SwitchFailed,
+        NoticeKind::GamesToImport(_) => ffi::NoticeKind::GamesToImport,
+        NoticeKind::NoGamesFound => ffi::NoticeKind::NoGamesFound,
+        NoticeKind::DriveUnreadable => ffi::NoticeKind::DriveUnreadable,
+        NoticeKind::DriveRemoved => ffi::NoticeKind::DriveRemoved,
+        NoticeKind::RemovedDuringImport { .. } => ffi::NoticeKind::RemovedDuringImport,
+        NoticeKind::ImportFinished { .. } => ffi::NoticeKind::ImportFinished,
+        NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
+        NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
+        NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
     }
+}
+
+fn import_step(step: ImportStep) -> ffi::ImportStep {
+    match step {
+        ImportStep::NoDrive => ffi::ImportStep::ImportNoDrive,
+        ImportStep::Reading => ffi::ImportStep::ImportReading,
+        ImportStep::Unreadable => ffi::ImportStep::ImportUnreadable,
+        ImportStep::NothingFound => ffi::ImportStep::ImportNothingFound,
+        ImportStep::SeveralDrives => ffi::ImportStep::ImportSeveralDrives,
+        ImportStep::Choose => ffi::ImportStep::ImportChoose,
+        ImportStep::Copy => ffi::ImportStep::ImportCopy,
+        ImportStep::Done => ffi::ImportStep::ImportDone,
+        ImportStep::DriveRemoved => ffi::ImportStep::ImportDriveRemoved,
+        ImportStep::StorageFull => ffi::ImportStep::ImportStorageFull,
+        ImportStep::Help => ffi::ImportStep::ImportHelp,
+    }
+}
+
+fn import_failure(reason: Reason) -> ffi::ImportFailure {
+    match reason {
+        Reason::Damaged => ffi::ImportFailure::DamagedFile,
+        Reason::NeedsNewerHearth => ffi::ImportFailure::NeedsNewerHearth,
+        Reason::NotRecognised => ffi::ImportFailure::NotRecognised,
+        Reason::Unreadable => ffi::ImportFailure::UnreadableFile,
+        Reason::NotEnoughSpace => ffi::ImportFailure::NoSpace,
+        Reason::NotCopied => ffi::ImportFailure::NotCopied,
+    }
+}
+
+/// A number of bytes as QML's `real`, exact for any storage.
+fn bytes(value: u64) -> f64 {
+    value as f64
 }
 
 fn ffi_direction(direction: Option<state::Direction>) -> ffi::Direction {
@@ -1357,12 +2081,24 @@ fn unix_ms(time: SystemTime) -> i64 {
         .unwrap_or_default()
 }
 
-/// A count or position as Qt's `int`; libraries never come near the limit.
-fn index(value: usize) -> i32 {
+pub(crate) fn list(values: impl Iterator<Item = i32>) -> QList<i32> {
+    let mut list = QList::default();
+    for value in values {
+        list.append(value);
+    }
+    list
+}
+
+pub(crate) fn count(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-fn optional_index(value: Option<usize>) -> i32 {
+/// A count or position as Qt's `int`; libraries never come near the limit.
+pub(crate) fn index(value: usize) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+pub(crate) fn optional_index(value: Option<usize>) -> i32 {
     value.map_or(-1, index)
 }
 
@@ -1371,7 +2107,7 @@ mod tests {
     use hearth_games::{Exit, InvalidGameId};
 
     use super::*;
-    use crate::library::tests::library;
+    use crate::library::tests::{game, library};
     use crate::settings::{Settings, UiScale};
     use crate::state::{Action, INDICATOR_MS, LevelKey, Volume};
 
@@ -1387,6 +2123,8 @@ mod tests {
         let mut shell = Shell::new(library(3)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         press(&mut shell, Action::Down);
+        assert!(View::of(&shell).system_focus == ffi::SystemButton::ImportButton);
+        press(&mut shell, Action::Right);
         let button = View::of(&shell);
         assert!(button.system_focus == ffi::SystemButton::SettingsButton);
         assert!(!button.settings_open);
@@ -1411,7 +2149,7 @@ mod tests {
         press(&mut shell, Action::Left);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Right);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
         assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
@@ -1420,6 +2158,19 @@ mod tests {
         assert_eq!(menu.ui_scale, UiScale::Larger.factor());
         assert_eq!((menu.screen_off_minutes, menu.sleep_minutes), (2, 30));
         assert!(menu.picture == ffi::Picture::SoftPicture);
+        Ok(())
+    }
+
+    #[test]
+    fn an_imported_game_counts_at_once() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(12)?, Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        let before = View::of(&shell);
+        assert_eq!((before.library_games, before.library_tile), (12, false));
+
+        shell.handle(0, Input::Import(Report::Imported(game(12)?)));
+        let after = View::of(&shell);
+        assert_eq!((after.library_games, after.library_tile), (13, true));
         Ok(())
     }
 
@@ -1433,6 +2184,7 @@ mod tests {
         assert!(!home.library_open);
         assert_eq!(home.recent_games, (0..12).collect::<Vec<_>>());
         assert_eq!((home.recent_slots, home.library_tile), (13, true));
+        assert_eq!(home.library_games, 20);
         assert_eq!(
             (home.session_game, home.spinner_game, home.dialog_target),
             (-1, -1, -1)
@@ -1459,7 +2211,7 @@ mod tests {
         );
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(Some(UNIT.into())));
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
@@ -1488,9 +2240,11 @@ mod tests {
             ended.notices
                 == [NoticeView {
                     kind: ffi::NoticeKind::DisplayFailed,
-                    failure: true,
+                    class: ffi::NoticeClass::FailureNotice,
                     subject: 6,
                     name: "0006".into(),
+                    count: 0,
+                    others: 0,
                 }]
         );
         Ok(())
@@ -1505,7 +2259,7 @@ mod tests {
         let home = View::of(&shell);
         assert_eq!(home.recent_slots, 12);
         assert!(!home.library_tile);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu);
         assert_eq!((menu.menu_entries.len(), menu.menu_focus), (2, 0));
@@ -1521,11 +2275,11 @@ mod tests {
         );
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(Some(UNIT.into())));
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
         shell.handle(0, Input::Foreground(None));
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         assert!(
             View::of(&shell).menu_entries[..2]
                 == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame],
@@ -1536,7 +2290,7 @@ mod tests {
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Right);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.home_dialog == ffi::Dialog::SwitchDialog);
         assert_eq!((menu.home_dialog_focus, menu.dialog_target), (1, 1));
@@ -1555,7 +2309,7 @@ mod tests {
             press(&mut shell, Action::Right);
         }
         press(&mut shell, Action::Accept);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.menu_entries[0] == ffi::MenuEntry::ReturnHome);
         press(&mut shell, Action::Accept);
@@ -1564,7 +2318,7 @@ mod tests {
         assert!(closed.menu_entries == menu.menu_entries);
         assert_eq!(closed.menu_focus, 0);
 
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let reopened = View::of(&shell).after(&closed);
         assert_eq!((reopened.menu_entries.len(), reopened.menu_focus), (2, 0));
         Ok(())
@@ -1634,6 +2388,18 @@ mod tests {
             (40, true)
         );
         Ok(())
+    }
+
+    #[test]
+    fn only_the_buttons_that_change_are_asked_for() {
+        let changes = |before, after| changed_buttons(before, after).collect::<Vec<_>>();
+        let in_place = ButtonMarks::ALL.map(|marks| (marks, SeenButtons::default()));
+        let mut moved = in_place;
+        moved[1].1.0.swap(0, 1);
+        assert_eq!(changes(None, Some(in_place)), in_place, "after a start");
+        assert_eq!(changes(Some(in_place), Some(in_place)), []);
+        assert_eq!(changes(Some(in_place), Some(moved)), [moved[1]]);
+        assert_eq!(changes(Some(moved), None), []);
     }
 
     #[test]

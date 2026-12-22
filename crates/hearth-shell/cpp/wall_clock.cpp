@@ -1,4 +1,6 @@
-#include "hearth-shell/cpp/wall_clock.h"
+#include "hearth-shell/wall_clock.h"
+
+#include "hearth-shell/time_zone.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QLocale>
@@ -22,15 +24,28 @@ namespace {
 Q_LOGGING_CATEGORY(lcClock, "hearth.clock")
 
 // ICU skeletons: the fields wanted, which the locale orders and punctuates.
-// "j" is the locale's preferred hour cycle.
-constexpr char timeSkeleton[] = "jmm";
 constexpr char dateSkeleton[] = "EEEEdMMMM";
 constexpr char weekdaySkeleton[] = "EEEE";
 constexpr char dayMonthSkeleton[] = "dMMMM";
 constexpr char dayMonthYearSkeleton[] = "dMMMMy";
 
+// "j" is the locale's preferred hour cycle.
+const char *timeSkeleton(WallClock::HourCycle cycle)
+{
+    switch (cycle) {
+    case WallClock::HourCycle::TwentyFourHour:
+        return "Hmm";
+    case WallClock::HourCycle::TwelveHour:
+        return "hmm";
+    case WallClock::HourCycle::Locale:
+        break;
+    }
+    return "jmm";
+}
+
 std::unique_ptr<icu::SimpleDateFormat> formatFor(icu::DateTimePatternGenerator &generator,
-                                                 const icu::Locale &locale, const char *skeleton)
+                                                 const icu::Locale &locale,
+                                                 const icu::TimeZone &zone, const char *skeleton)
 {
     UErrorCode status = U_ZERO_ERROR;
     const icu::UnicodeString pattern =
@@ -40,6 +55,7 @@ std::unique_ptr<icu::SimpleDateFormat> formatFor(icu::DateTimePatternGenerator &
         qCCritical(lcClock) << "no date format for" << skeleton << u_errorName(status);
         return nullptr;
     }
+    format->setTimeZone(zone);
     // Each stands on its own, not within a sentence.
     format->setContext(UDISPCTX_CAPITALIZATION_FOR_STANDALONE, status);
     if (U_FAILURE(status)) {
@@ -71,22 +87,9 @@ struct WallClock::Formats
 
 WallClock::WallClock(QObject *parent)
     : QObject(parent)
-    , m_formats(std::make_unique<Formats>())
+    , m_zone(icu::TimeZone::detectHostTimeZone())
 {
-    UErrorCode status = U_ZERO_ERROR;
-    const QByteArray tag = QLocale().bcp47Name().toLatin1();
-    const icu::Locale locale = icu::Locale::forLanguageTag(tag.constData(), status);
-    std::unique_ptr<icu::DateTimePatternGenerator> generator(
-        icu::DateTimePatternGenerator::createInstance(locale, status));
-    if (U_FAILURE(status)) {
-        qCCritical(lcClock) << "no date patterns for" << tag << u_errorName(status);
-    } else {
-        m_formats->time = formatFor(*generator, locale, timeSkeleton);
-        m_formats->date = formatFor(*generator, locale, dateSkeleton);
-        m_formats->weekday = formatFor(*generator, locale, weekdaySkeleton);
-        m_formats->dayMonth = formatFor(*generator, locale, dayMonthSkeleton);
-        m_formats->dayMonthYear = formatFor(*generator, locale, dayMonthYearSkeleton);
-    }
+    loadFormats();
 
     m_timer = timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC | TFD_NONBLOCK);
     if (m_timer < 0) {
@@ -106,9 +109,67 @@ WallClock::~WallClock()
     }
 }
 
+void WallClock::followLocale()
+{
+    reformat();
+}
+
+QString WallClock::timeZone() const
+{
+    icu::UnicodeString id;
+    m_zone->getID(id);
+    return QString(reinterpret_cast<const QChar *>(id.getBuffer()), id.length());
+}
+
+void WallClock::setTimeZone(const QString &id)
+{
+    if (id == timeZone()) {
+        return;
+    }
+    m_zone = hearth::timeZone(
+        icu::UnicodeString(reinterpret_cast<const char16_t *>(id.utf16()), id.size()));
+    reformat();
+}
+
+void WallClock::setHourCycle(HourCycle cycle)
+{
+    if (cycle == m_hourCycle) {
+        return;
+    }
+    m_hourCycle = cycle;
+    reformat();
+}
+
+// What `day` answers changes too, whether or not the time does.
+void WallClock::reformat()
+{
+    loadFormats();
+    update();
+    Q_EMIT changed();
+}
+
+void WallClock::loadFormats()
+{
+    m_formats = std::make_unique<Formats>();
+    UErrorCode status = U_ZERO_ERROR;
+    const QByteArray tag = QLocale().bcp47Name().toLatin1();
+    const icu::Locale locale = icu::Locale::forLanguageTag(tag.constData(), status);
+    std::unique_ptr<icu::DateTimePatternGenerator> generator(
+        icu::DateTimePatternGenerator::createInstance(locale, status));
+    if (U_FAILURE(status)) {
+        qCCritical(lcClock) << "no date patterns for" << tag << u_errorName(status);
+    } else {
+        m_formats->time = formatFor(*generator, locale, *m_zone, timeSkeleton(m_hourCycle));
+        m_formats->date = formatFor(*generator, locale, *m_zone, dateSkeleton);
+        m_formats->weekday = formatFor(*generator, locale, *m_zone, weekdaySkeleton);
+        m_formats->dayMonth = formatFor(*generator, locale, *m_zone, dayMonthSkeleton);
+        m_formats->dayMonthYear = formatFor(*generator, locale, *m_zone, dayMonthYearSkeleton);
+    }
+}
+
 QString WallClock::day(qint64 moment, qint64 today) const
 {
-    const QDate date = QDateTime::fromMSecsSinceEpoch(moment).date();
+    const QDate date = civil(*m_zone, moment).date();
     const auto at = static_cast<UDate>(moment);
     const qint64 ago = today - date.toJulianDay();
     if (ago == 0) {
@@ -129,17 +190,26 @@ QString WallClock::timeOf(qint64 moment) const
     return formatted(m_formats->time.get(), static_cast<UDate>(moment));
 }
 
-void WallClock::read()
+bool WallClock::update()
 {
-    const QDateTime moment = QDateTime::currentDateTime();
-    const auto now = static_cast<UDate>(moment.toMSecsSinceEpoch());
+    const qint64 moment = QDateTime::currentMSecsSinceEpoch();
+    const auto now = static_cast<UDate>(moment);
     QString time = formatted(m_formats->time.get(), now);
     QString date = formatted(m_formats->date.get(), now);
-    const qint64 today = moment.date().toJulianDay();
-    if (time != m_time || date != m_date || today != m_today) {
-        m_time = std::move(time);
-        m_date = std::move(date);
-        m_today = today;
+    QString fullDate = formatted(m_formats->dayMonthYear.get(), now);
+    const qint64 today = civil(*m_zone, moment).date().toJulianDay();
+    const bool changes = time != m_time || date != m_date || fullDate != m_fullDate
+        || today != m_today;
+    m_time = std::move(time);
+    m_date = std::move(date);
+    m_fullDate = std::move(fullDate);
+    m_today = today;
+    return changes;
+}
+
+void WallClock::read()
+{
+    if (update()) {
         Q_EMIT changed();
     }
 }

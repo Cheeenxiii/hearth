@@ -47,8 +47,7 @@ runs:
       run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
 
     - name: Install the toolchain pinned in rust-toolchain.toml
-      shell: bash
-      run: rustup toolchain install
+      uses: ./.github/actions/toolchain
 
     # Saved on main only, where every branch finds it: those of the branches
     # would evict it.

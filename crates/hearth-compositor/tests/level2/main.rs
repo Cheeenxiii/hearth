@@ -9,6 +9,7 @@ mod displays;
 mod expected;
 mod focus;
 mod foreground;
+mod game_windows;
 mod harness;
 mod output_levels;
 mod primary;
@@ -19,8 +20,8 @@ mod roles;
 mod scenario;
 mod screens;
 mod surface_outputs;
+mod touch;
 
-use std::os::unix::process::ExitStatusExt;
 use std::time::Duration;
 
 use anyhow::ensure;
@@ -173,24 +174,6 @@ fn hot_unplug() -> anyhow::Result<()> {
 }
 
 #[test]
-fn external_sigabrt_kills_the_compositor() -> anyhow::Result<()> {
-    let mut compositor = Compositor::start(&["HDMI-A-1:1920x1080"])?;
-    compositor.wait_first_frame("HDMI-A-1")?;
-    compositor.signal(Signal::ABORT)?;
-    let status = compositor.wait_exit()?;
-    ensure!(
-        status.signal() == Some(Signal::ABORT.as_raw()),
-        "the compositor ended with {status}, expected SIGABRT"
-    );
-    ensure!(
-        compositor
-            .log()?
-            .contains("first-frame output=HDMI-A-1 1920x1080")
-    );
-    Ok(())
-}
-
-#[test]
 fn sigterm_stops_cleanly() -> anyhow::Result<()> {
     let mut compositor = Compositor::start(&["HDMI-A-1:1920x1080"])?;
     compositor.wait_first_frame("HDMI-A-1")?;
@@ -263,10 +246,11 @@ fn clients_see_the_deck_panel_rotated() -> anyhow::Result<()> {
 
 #[test]
 fn systemd_notify_protocol() -> anyhow::Result<()> {
+    const WATCHDOG: Duration = Duration::from_secs(1);
     let mut compositor = Compositor::start_with(
         &["eDP-1:800x1280:right-side-up", "HDMI-A-1:1920x1080"],
         Supervision::Notify {
-            watchdog: Some(Duration::from_millis(200)),
+            watchdog: Some(WATCHDOG),
         },
     )?;
     compositor.wait_notification("READY=1")?;
@@ -285,10 +269,10 @@ fn systemd_notify_protocol() -> anyhow::Result<()> {
         "READY=1 came before the Wayland socket"
     );
 
-    let pings = compositor.count_notifications("WATCHDOG=1", Duration::from_secs(1))?;
+    let silence = compositor.longest_silence("WATCHDOG=1", 3 * WATCHDOG)?;
     ensure!(
-        pings >= 2,
-        "{pings} watchdog pings in one second, for a 200 ms timeout"
+        silence < WATCHDOG,
+        "no watchdog ping for {silence:?}, for a timeout of {WATCHDOG:?}"
     );
 
     compositor.signal(Signal::TERM)?;

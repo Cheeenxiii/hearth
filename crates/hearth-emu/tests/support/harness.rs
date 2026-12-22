@@ -22,6 +22,9 @@ use hearth_test_pipewire::PipeWire;
 
 /// Upper bound for anything the binaries are asked to do.
 pub const TIMEOUT: Duration = Duration::from_secs(15);
+/// What the console gives an engine to report ready (`hearth-games`): the first
+/// one on a machine reads the GPU driver from the disk.
+const START_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(20);
 
 /// The output every scenario runs on: a Steam Deck LCD panel's size.
@@ -133,11 +136,24 @@ impl Session {
 
     /// Starts the game host as its unit would.
     pub fn start_game(&self, launch: &Launch<'_>) -> anyhow::Result<Game> {
+        self.start_game_with(launch, &[])
+    }
+
+    /// Starts the game host on a game of several files: `companions`, by
+    /// name, are put beside the game file, which refers to them.
+    pub fn start_game_with(
+        &self,
+        launch: &Launch<'_>,
+        companions: &[(&str, &[u8])],
+    ) -> anyhow::Result<Game> {
         let dir = tempfile::Builder::new()
             .prefix("unit")
             .tempdir_in(self.dir.path())?;
         let game = dir.path().join(launch.file_name);
         fs::write(&game, launch.content)?;
+        for (name, content) in companions {
+            fs::write(dir.path().join(name), content)?;
+        }
         let runtime = dir.path().join("run");
         fs::create_dir(&runtime)?;
         let instance_id = dir
@@ -263,13 +279,13 @@ impl Game {
     /// received so far, in order, `state` last.
     pub fn notifications_until(&self, state: &str) -> anyhow::Result<Vec<String>> {
         let mut received = Vec::new();
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + START_TIMEOUT;
         let mut buffer = [0; 4096];
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             ensure!(
                 !remaining.is_zero(),
-                "hearth-emu sent no {state} within {TIMEOUT:?}; its log:\n{}",
+                "hearth-emu sent no {state} within {START_TIMEOUT:?}; its log:\n{}",
                 self.log()
             );
             self.notify.set_read_timeout(Some(remaining))?;
@@ -304,6 +320,14 @@ impl Game {
     /// where the game is shown.
     pub fn move_to(&self, connector: &str) -> anyhow::Result<()> {
         lock(&self.shell).set_primary_output(connector)
+    }
+
+    /// Has the shell turn on the outputs on `primary` and `second`, which is
+    /// where the two screens of a game are shown.
+    pub fn spread_over(&self, primary: &str, second: &str) -> anyhow::Result<()> {
+        let mut shell = lock(&self.shell);
+        shell.wait_display(second)?;
+        shell.set_primary_output(primary)
     }
 
     /// Has the shell show the game, as it does once the game is ready.

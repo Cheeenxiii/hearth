@@ -58,6 +58,12 @@ enum Mode {
     /// Starts the first game, kills the shell during play, plays on, and goes
     /// to home and back through the new shell.
     KillShell { recording: PathBuf },
+    /// Imports the games of the USB drive into the empty console, starts the first one and
+    /// plays it.
+    Import { recording: PathBuf },
+    /// Starts the first game, kills InputPlumber during play, plays on once it is
+    /// back, and goes to home and back.
+    KillInputPlumber { recording: PathBuf },
 }
 
 fn main() -> Result<()> {
@@ -89,6 +95,22 @@ fn main() -> Result<()> {
             driver.launch_first_game()?;
             driver.replay(&recording)?;
             driver.kill_shell()?;
+            driver.replay(&recording)?;
+            driver.round_trip()?;
+        }
+        Mode::Import { recording } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start_with_drive(handheld)?;
+            driver.import_games()?;
+            driver.launch_first_game()?;
+            driver.replay(&recording)?;
+        }
+        Mode::KillInputPlumber { recording } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start(handheld)?;
+            driver.launch_first_game()?;
+            driver.replay(&recording)?;
+            driver.kill_input_plumber()?;
             driver.replay(&recording)?;
             driver.round_trip()?;
         }

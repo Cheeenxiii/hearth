@@ -10,8 +10,8 @@ use crate::client::{Client, Fill, Role, ShellEvent, WindowSpec};
 use crate::expected::{self, Rect, opaque};
 use crate::harness::Compositor;
 use crate::scenario::{
-    DIM_FADE, FADE_ATTEMPTS, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game,
-    foreground_game, show_home, show_overlay, shows_blend, start_shell,
+    FADE_ATTEMPTS, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game, foreground_game,
+    show_home, show_overlay, shows_blend, start_shell,
 };
 
 const OUTPUT: &str = "HDMI-A-1";
@@ -264,7 +264,6 @@ fn a_game_keeps_running_over_a_retained_home_and_gives_it_back() -> anyhow::Resu
 
     drop(game);
     compositor.wait_log("game gone")?;
-    thread::sleep(TRANSITION);
     capture_centre(&compositor, OUTPUT, opaque(HOME), 0)?.check(|_, _| opaque(HOME))
 }
 
@@ -333,7 +332,6 @@ fn an_overlay_and_a_notice_are_withdrawn_with_the_shell() -> anyhow::Result<()> 
 
     drop(shell);
     compositor.wait_log("shell gone")?;
-    thread::sleep(DIM_FADE);
     let frame = capture_centre(&compositor, OUTPUT, opaque(GAME_A), 0)?;
     frame.check(|_, _| opaque(GAME_A))?;
     game.client

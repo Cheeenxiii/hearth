@@ -33,7 +33,7 @@ Language models converge on the most frequent choices in their training data, so
 
 ### Icons, decoration and motion
 
-17. Is there a decorative icon? Icons belong only on navigation entries and device rows, in the round action buttons and the status bar, at Home's bottom left (controllers and display mode), in the HOME menu's bottom row (display mode), and as status markers in notices; each comes from the [icon table](design-system.md#icons), and none sits on a heading, body text or a value row outside the HOME menu.
+17. Does a picture break [Art and icons, or text alone](design-system.md#art-and-icons-or-text-alone): missing where the rule asks for one, present where it asks for text, or on some rows of a group only? The rule's exceptions apply, and each icon comes from the [icon table](design-system.md#icons).
 18. Are there emojis, sparkles, arrows on buttons, decorative dots, lines or badges that carry no state?
 19. Is there a pulsing or blinking element that does not represent a changing state?
 20. Is there bounce or elastic easing, or animation on appearance for its own sake, beyond the short fades of [design-system.md](design-system.md#motion)?
@@ -44,7 +44,7 @@ Language models converge on the most frequent choices in their training data, so
 22. Is there filler or encouragement with no information ("Pick up where you left off", "Let's get started")?
 23. Is there marketing vocabulary (elevate, unleash, seamless, supercharge), "not X, it's Y", or a vague button label ("Continue" where "Close game" is meant)?
 24. Is there a made-up number or state (a status that never changes, an estimate with no source)?
-25. Are the unhappy states designed: empty, loading, error, offline, full storage?
+25. Are the unhappy states designed: empty, loading, error, full storage? Having no network is not one: does anything outside Settings > Network tell the player about it ([feedback.md](feedback.md#network))? That is a defect.
 
 ## Hearth rules
 
@@ -53,7 +53,7 @@ Language models converge on the most frequent choices in their training data, so
 28. Is there a cursor, a desktop-style window, a mouse-sized target or a hover state?
 29. Can every element be reached with the D-pad, with focus visible by shape and not by colour alone?
 30. Does a destructive choice default to the safe button?
-31. Does HOME answer on this screen, by opening the HOME menu?
+31. Does HOME answer on this screen: a press goes home, a hold opens the quick menu?
 32. Is a value hard-coded instead of taken from `Tokens` or `Metrics`?
 33. Can any setting be changed in two places? Only a link to its one place is allowed, except for the display mode, which has two places ([experience.md](experience.md#principles), principle 6).
 34. Does any step of the journey need something other than a controller: a keyboard, a mouse, touch, a phone or a computer? Every journey completes with a controller alone ([experience.md](experience.md#principles), principle 7).
@@ -61,6 +61,7 @@ Language models converge on the most frequent choices in their training data, so
 36. Is there a dead end or a trap: a screen with no B way back that is not in the [list of exceptions](navigation.md#exceptions-to-b), or a focusable element that does nothing ([principle 3](navigation.md#principles) names the three exceptions)? Is the focus on entry the one of its [screen type](navigation.md#focus-on-entry)?
 37. Is a hint shown for an action nothing focused accepts, or an action that matters left without a hint? Hints are derived from the accepted actions, never written per screen, and A reads the label of the focused element's role ([Hints by role](navigation.md#hints-by-role)).
 38. Does [navigation.toml](navigation.toml) describe this screen, with its system events left to the [global events](navigation.md#system-events), and does its check still pass (`python3 -B tools/navigation/check.py docs/design/navigation.toml`, [Navigation graph](navigation.md#navigation-graph))?
+39. Does the screen, or its specification, take the Steam Deck's interface as its model? It is never a design reference ([Models](design-system.md#models)).
 
 ## Limits of this list
 

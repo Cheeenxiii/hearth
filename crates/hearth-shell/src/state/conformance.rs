@@ -6,9 +6,9 @@
 //! inputs it takes: the buttons, the passage of time, and what the
 //! supervisor, the compositor and logind report, each where it can happen.
 //! It follows the graph's navigation stack along, and checks every step
-//! against it: the node the shell shows exists; A, B and HOME lead where the
-//! node's actions, `back` and `home` say, an action counting only while its
-//! `when` holds; the entries, buttons, tiles and rows the shell shows are
+//! against it: the node the shell shows exists; A, B, HOME and its hold lead
+//! where the node's actions, `back`, `home` and `menu` say, an action counting
+//! only while its `when` holds; the entries, buttons, tiles and rows the shell shows are
 //! those the node's actions name while one of them holds, but for the
 //! [`GAPS`]; a system event leads where an `event:` action of a node on
 //! the stack or a global event says; and focus lands on the node's
@@ -20,34 +20,64 @@
 //! The walk stops at a number of inputs other than moves, which it takes
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
-//! rows of the HOME menu, and home's system row with the Settings screen
-//! it opens, and the idle timers each have a walk of their own.
+//! rows of the HOME menu, home's system row with the Settings screen it
+//! opens, the USB drives with the Import screen, the options of a game, the
+//! first boot, and the idle timers each have walks of their own.
+//!
+//! What the graph has and the shell does not is told apart by its kind:
+//! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the
+//! no-controller state and the pairing, are absent from [`IMPLEMENTED`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use hearth_games::{Exit, InvalidGameId};
+use hearth_games::Exit;
+use hearth_library::{
+    Candidate, DriveContents, ImportEnd, ImportReport, Interruption, STORAGE_RESERVE,
+};
 
 use super::*;
+use crate::clock::{City, Region, time_zones};
+use crate::drives::{Drive, DriveId};
+use crate::importer::tests::{Finding, found};
+use crate::importer::{Found, Report};
 use crate::library::tests::library;
-use crate::settings::{ScreenOff, SleepAfter};
+use crate::settings::{ScreenOff, SleepAfter, UiScale};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 /// A walk that reaches more states than this has lost its bounds.
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 16] = [
+const IMPLEMENTED: [&str; 36] = [
     ABOUT,
     "Asleep",
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
+    EDITING,
+    FIRST_BOOT_LANGUAGE,
+    FIRST_BOOT_CONTROLLER,
+    FIRST_BOOT_CLOCK,
+    FIRST_BOOT_SIZE,
+    FIRST_BOOT_GAMES,
     GAME_DETAILS,
     GAME_OPTIONS,
     "HOME menu",
     HOME_LIBRARY,
     HOME_RECENT,
+    IMPORT_CHOOSE,
+    IMPORT_COPY,
+    IMPORT_DONE,
+    IMPORT_DRIVE_REMOVED,
+    "Import: No drive",
+    "Import: Nothing found",
+    IMPORT_READING,
+    "Import: Several drives",
+    IMPORT_STORAGE_FULL,
+    "Import: Unreadable",
+    IMPORT_HELP,
     IDLE,
     LAUNCHING,
     LAUNCHING_SPINNER,
@@ -55,15 +85,17 @@ const IMPLEMENTED: [&str; 16] = [
     POWER_MENU,
     SETTINGS,
     SHUTTING_DOWN,
+    ZONE_REGIONS,
+    ZONE_CITIES,
+    STOP_IMPORTING,
 ];
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 23] = [
+const GAPS: [(&str, &str); 26] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
-    (HOME_RECENT, "button:Import"),
     ("HOME menu", "row:Layout"),
     (SETTINGS, "row:controller"),
     (SETTINGS, "row:Button layout"),
@@ -81,8 +113,26 @@ const GAPS: [(&str, &str); 23] = [
     (SETTINGS, "row:Games on the console"),
     (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
+    (SETTINGS, "row:network"),
+    (SETTINGS, "row:Other network"),
     (ABOUT, "row:Legal notices"),
     (ABOUT, "row:Open-source licences"),
+    (IMPORT_CHOOSE, "row:Manage storage"),
+    (IMPORT_STORAGE_FULL, "row:Manage storage"),
+];
+/// Buttons of the implemented nodes that the shell does not take yet.
+const BUTTON_GAPS: [(&str, &str); 11] = [
+    (HOME_LIBRARY, "Y"),
+    (HOME_LIBRARY, "L1"),
+    (HOME_LIBRARY, "R1"),
+    (HOME_LIBRARY, "L2"),
+    (HOME_LIBRARY, "R2"),
+    (IMPORT_DONE, "L2"),
+    (IMPORT_DONE, "R2"),
+    (ZONE_CITIES, "L2"),
+    (ZONE_CITIES, "R2"),
+    (FIRST_BOOT_LANGUAGE, "L2"),
+    (FIRST_BOOT_LANGUAGE, "R2"),
 ];
 
 /// Where a walk starts: the inputs that lead there from home, the node they
@@ -101,35 +151,43 @@ const AT_HOME: Start = Start {
 /// A walk: a library, its start states, and the inputs other than moves from there.
 struct Plan {
     games: usize,
+    /// The step the first boot starts at, on a console that has not done it.
+    first_boot: Option<Step>,
     starts: &'static [Start],
     depth: usize,
     /// Whether the console has a panel of its own and an external display
     /// comes and goes.
     displays: bool,
     can_sleep: bool,
-    /// Whether the walk goes to home's system row, and to Settings from it.
-    settings: bool,
+    /// Whether the walk goes to home's system row, and to Settings and
+    /// Import from it.
+    system_row: bool,
+    /// Whether USB drives come and go.
+    drives: bool,
     /// Whether the walk presses ≡.
     options: bool,
     /// The values of the idle timers.
     timers: (ScreenOff, SleepAfter),
 }
 
-/// 3 games leave empty slots; one more than the slots brings the Library
+/// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 9] = [
+const PLANS: [Plan; 13] = [
     Plan {
-        games: 3,
+        games: 2,
+        first_boot: None,
         starts: &[AT_HOME],
         depth: 11,
         displays: false,
         can_sleep: true,
-        settings: false,
+        system_row: false,
+        drives: false,
         options: false,
         timers: ATTENDED,
     },
     Plan {
         games: ROW_SLOTS + 1,
+        first_boot: None,
         starts: &[
             AT_HOME,
             Start {
@@ -151,12 +209,14 @@ const PLANS: [Plan; 9] = [
         depth: 5,
         displays: false,
         can_sleep: true,
-        settings: false,
+        system_row: false,
+        drives: false,
         options: false,
         timers: ATTENDED,
     },
     Plan {
         games: 1,
+        first_boot: None,
         starts: &[
             AT_HOME,
             Start {
@@ -168,13 +228,15 @@ const PLANS: [Plan; 9] = [
         depth: 6,
         displays: true,
         can_sleep: true,
-        settings: false,
+        system_row: false,
+        drives: false,
         options: false,
         timers: ATTENDED,
     },
     // The power key opens the power menu instead.
     Plan {
         games: 1,
+        first_boot: None,
         starts: &[
             AT_HOME,
             Start {
@@ -186,12 +248,14 @@ const PLANS: [Plan; 9] = [
         depth: 6,
         displays: false,
         can_sleep: false,
-        settings: false,
+        system_row: false,
+        drives: false,
         options: false,
         timers: ATTENDED,
     },
     Plan {
         games: 1,
+        first_boot: None,
         starts: &[
             Start {
                 path: &SETTINGS_OPEN,
@@ -207,12 +271,42 @@ const PLANS: [Plan; 9] = [
         depth: 5,
         displays: true,
         can_sleep: true,
-        settings: true,
+        system_row: true,
+        drives: false,
+        options: false,
+        timers: ATTENDED,
+    },
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &[
+            Start {
+                path: &IMPORT_OPEN,
+                node: "Import: No drive",
+                game_open: false,
+            },
+            Start {
+                path: &IMPORT_COPIES,
+                node: IMPORT_COPY,
+                game_open: false,
+            },
+            Start {
+                path: &IMPORT_SUSPENDED,
+                node: IMPORT_COPY,
+                game_open: true,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: true,
         options: false,
         timers: ATTENDED,
     },
     Plan {
         games: ROW_SLOTS + 1,
+        first_boot: None,
         starts: &[
             Start {
                 path: &OPTIONS,
@@ -238,41 +332,104 @@ const PLANS: [Plan; 9] = [
         depth: 4,
         displays: false,
         can_sleep: true,
-        settings: false,
+        system_row: false,
+        drives: false,
         options: true,
         timers: ATTENDED,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
         games: 1,
+        first_boot: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: true,
-        settings: true,
+        system_row: true,
+        drives: false,
         options: false,
         timers: DEFAULT_TIMERS,
     },
     Plan {
         games: 1,
+        first_boot: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: false,
-        settings: true,
+        system_row: true,
+        drives: false,
         options: false,
         timers: DEFAULT_TIMERS,
     },
     // Asleep before its screen turns off.
     Plan {
         games: 1,
+        first_boot: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: true,
-        settings: false,
+        system_row: false,
+        drives: false,
         options: false,
         timers: (ScreenOff::Never, SleepAfter::TenMinutes),
+    },
+    Plan {
+        games: 1,
+        first_boot: Some(Step::Language),
+        starts: &[
+            Start {
+                path: &[],
+                node: FIRST_BOOT_LANGUAGE,
+                game_open: false,
+            },
+            Start {
+                path: &TO_CLOCK,
+                node: FIRST_BOOT_CLOCK,
+                game_open: false,
+            },
+        ],
+        depth: 7,
+        displays: true,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: false,
+        timers: ATTENDED,
+    },
+    Plan {
+        games: 0,
+        first_boot: Some(Step::Games),
+        starts: &[Start {
+            path: &[],
+            node: FIRST_BOOT_GAMES,
+            game_open: false,
+        }],
+        depth: 6,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: true,
+        options: false,
+        timers: ATTENDED,
+    },
+    // Resumed: the steps before were not shown in this boot.
+    Plan {
+        games: 0,
+        first_boot: Some(Step::InterfaceSize),
+        starts: &[Start {
+            path: &[],
+            node: FIRST_BOOT_SIZE,
+            game_open: false,
+        }],
+        depth: 7,
+        displays: false,
+        can_sleep: false,
+        system_row: false,
+        drives: false,
+        options: false,
+        timers: DEFAULT_TIMERS,
     },
 ];
 
@@ -331,14 +488,7 @@ impl TestDisplay {
 }
 
 /// The first game of the row, played, then suspended behind home.
-const SUSPENDED: [Symbol; 6] = [
-    Symbol::A,
-    Symbol::Started,
-    Symbol::Mapped,
-    Symbol::Home,
-    Symbol::Move(Direction::Down),
-    Symbol::A,
-];
+const SUSPENDED: [Symbol; 4] = [Symbol::A, Symbol::Started, Symbol::Mapped, Symbol::Home];
 /// The library, opened from its tile.
 const LIBRARY: [Symbol; ROW_SLOTS + 1] = {
     let mut path = [Symbol::Move(Direction::Right); ROW_SLOTS + 1];
@@ -347,9 +497,29 @@ const LIBRARY: [Symbol; ROW_SLOTS + 1] = {
 };
 const LIBRARY_SUSPENDED: [Symbol; SUSPENDED.len() + LIBRARY.len()] = then(SUSPENDED, LIBRARY);
 /// Settings, opened from the system row.
-const SETTINGS_OPEN: [Symbol; 2] = [Symbol::Move(Direction::Down), Symbol::A];
+const SETTINGS_OPEN: [Symbol; 3] = [
+    Symbol::Move(Direction::Down),
+    Symbol::Move(Direction::Right),
+    Symbol::A,
+];
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
+/// Import, opened from the system row.
+const IMPORT_OPEN: [Symbol; 2] = [Symbol::Move(Direction::Down), Symbol::A];
+/// The copy of the games of a drive, but for one that does not fit.
+const IMPORT_COPIES: [Symbol; IMPORT_OPEN.len() + COPY.len()] = then(IMPORT_OPEN, COPY);
+const IMPORT_SUSPENDED: [Symbol; SUSPENDED.len() + IMPORT_COPIES.len()] =
+    then(SUSPENDED, IMPORT_COPIES);
+const COPY: [Symbol; 6] = [
+    Symbol::Plug,
+    Symbol::Scanned(Scanned::Games),
+    Symbol::Move(Direction::Down),
+    Symbol::A,
+    Symbol::Move(Direction::Up),
+    Symbol::A,
+];
+/// The most drives connected at once.
+const DRIVES: usize = 3;
 
 /// The options of the first game of the row, then of the second.
 const OPTIONS: [Symbol; 1] = [Symbol::Options];
@@ -358,6 +528,9 @@ const OPTIONS_OTHER_SUSPENDED: [Symbol; SUSPENDED.len() + 2] =
     then(SUSPENDED, [Symbol::Move(Direction::Right), Symbol::Options]);
 const LIBRARY_OPTIONS_SUSPENDED: [Symbol; LIBRARY_SUSPENDED.len() + 1] =
     then(LIBRARY_SUSPENDED, OPTIONS);
+
+/// The first boot up to its date and time.
+const TO_CLOCK: [Symbol; 3] = [Symbol::A; 3];
 
 /// The path `second` after the path `first`; `LENGTH` is that of both.
 const fn then<const FIRST: usize, const SECOND: usize, const LENGTH: usize>(
@@ -382,6 +555,21 @@ const VOLUME: Volume = Volume {
     muted: false,
 };
 const BRIGHTNESS: u8 = 50;
+/// The controllers of the first boot, by their player numbers.
+const CONTROLLERS: [u32; 2] = [1, 2];
+/// In a region and at a place there that are not the first.
+const TIME_ZONE: &str = "America/Anchorage";
+/// How far down the regions and the cities the walk goes.
+const ZONE_ROWS: usize = 3;
+const DATE: Date = Date {
+    year: 2027,
+    month: 1,
+    day: 31,
+};
+const TIME: Time = Time {
+    hour: 12,
+    minute: 30,
+};
 
 const HOME_RECENT: &str = "Home Recent";
 const HOME_LIBRARY: &str = "Home Library";
@@ -396,6 +584,25 @@ const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
 const IDLE: &str = "Idle";
 const ABOUT: &str = "About";
+const FIRST_BOOT_LANGUAGE: &str = "First boot: Language";
+const FIRST_BOOT_CONTROLLER: &str = "First boot: Controller";
+const FIRST_BOOT_CLOCK: &str = "First boot: Date and time";
+const FIRST_BOOT_SIZE: &str = "First boot: Interface size";
+const FIRST_BOOT_GAMES: &str = "First boot: Your games";
+const ZONE_REGIONS: &str = "Time zone: regions";
+const ZONE_CITIES: &str = "Time zone: cities";
+const EDITING: &str = "Editing (date/time field)";
+
+const SHELL_PHASE: &str = "shell";
+const FIRST_BOOT_PHASE: &str = "first-boot";
+const IMPORT_READING: &str = "Import: Reading";
+const IMPORT_CHOOSE: &str = "Import: Choose";
+const IMPORT_COPY: &str = "Import: Copy";
+const IMPORT_DONE: &str = "Import: Done";
+const IMPORT_DRIVE_REMOVED: &str = "Import: Drive removed";
+const IMPORT_STORAGE_FULL: &str = "Import: Storage full";
+const IMPORT_HELP: &str = "Import help";
+const STOP_IMPORTING: &str = "Stop importing";
 
 type Error = Box<dyn std::error::Error>;
 
@@ -414,10 +621,16 @@ struct Node {
     back: String,
     /// Whether B first leaves an inner level of the node.
     back_inner: bool,
-    home: String,
-    home_else: Option<String>,
+    /// None on a node that is not in the shell phase.
+    home: Option<String>,
+    menu: String,
+    menu_else: Option<String>,
     ends_with_game: bool,
+    /// Whether an event that opens a node over it closes it first.
     ended_by_events: bool,
+    /// The flow it is a state of, and the step it shows there.
+    flow: Option<String>,
+    step: Option<i64>,
     fresh: String,
     back_to: String,
     actions: Vec<Edge>,
@@ -521,7 +734,7 @@ impl Graph {
                 .ok_or("a node without entry")?;
             let mut phases = strings(node.get("phase"));
             if phases.is_empty() {
-                phases.push("shell".into());
+                phases.push(SHELL_PHASE.into());
             }
             let actions = tables(node, "action")
                 .map(|action| {
@@ -543,10 +756,13 @@ impl Graph {
                     phases,
                     back: string(node, "back").unwrap_or_default(),
                     back_inner: node.contains_key("back_inner"),
-                    home: string(node, "home").unwrap_or_default(),
-                    home_else: string(node, "home_else"),
+                    home: string(node, "home"),
+                    menu: string(node, "menu").unwrap_or_default(),
+                    menu_else: string(node, "menu_else"),
                     ends_with_game: flag(node, "ends_with_game"),
                     ended_by_events: flag(node, "ended_by_events"),
+                    flow: string(node, "flow"),
+                    step: node.get("step").and_then(toml::Value::as_integer),
                     fresh: required(entry, "fresh")?,
                     back_to: required(entry, "return")?,
                     actions,
@@ -591,8 +807,53 @@ impl Graph {
                 .any(|global| global.target.as_deref() == Some(id))
     }
 
+    /// Whether a game launches on the node: HOME then asks for it to stay
+    /// behind home.
+    fn is_launch(&self, id: &str) -> bool {
+        self.nodes
+            .get(id)
+            .is_some_and(|node| node.home.as_deref() == Some("launch"))
+    }
+
+    /// Whether two nodes are states of one flow, which replace one another.
+    fn same_flow(&self, one: &str, other: &str) -> bool {
+        let flow = |id| self.nodes.get(id).and_then(|node| node.flow.as_ref());
+        flow(one).is_some_and(|one| flow(other) == Some(one))
+    }
+
+    /// The state of the flow of `node` that shows the step before its own.
+    fn previous_step(&self, node: &Node) -> Option<&str> {
+        let before = node.step? - 1;
+        self.nodes
+            .iter()
+            .find(|(_, other)| other.flow == node.flow && other.step == Some(before))
+            .map(|(id, _)| id.as_str())
+    }
+
     fn is_layer(&self, id: &str) -> bool {
-        self.nodes.get(id).is_some_and(|node| node.kind == "layer")
+        self.is(id, "layer")
+    }
+
+    fn is(&self, id: &str, kind: &str) -> bool {
+        self.nodes.get(id).is_some_and(|node| node.kind == kind)
+    }
+
+    /// Shows `target` on top of `stack`, in place of another state of its
+    /// flow, which stays behind it when B leads back there.
+    fn show(&self, stack: &mut Vec<Entry>, target: &str) {
+        let mut entry = Entry::new(target);
+        let left = stack.pop_if(|top| self.same_flow(&top.node, target));
+        let returns = self
+            .nodes
+            .get(target)
+            .is_some_and(|node| node.back == "previous-step");
+        if let Some(mut left) = left.filter(|_| returns) {
+            entry.passed = std::mem::take(&mut left.passed);
+            entry.passed.push(left);
+        }
+        if stack.last().is_none_or(|top| top.node != target) {
+            stack.push(entry);
+        }
     }
 }
 
@@ -606,27 +867,45 @@ struct Element {
     class: Option<&'static str>,
     /// Whether it is one level into its node, where B goes back out.
     inner: bool,
+    /// Whether it holds the current value of its node.
+    current: bool,
     id: String,
 }
 
 impl Element {
-    fn game(game: usize) -> Self {
+    fn unnamed(kind: &'static str, id: impl std::fmt::Debug) -> Self {
         Self {
-            kind: "game",
+            kind,
             name: None,
             class: None,
             inner: false,
-            id: format!("game:{game}"),
+            current: false,
+            id: format!("{kind}:{id:?}"),
         }
+    }
+
+    fn game(game: usize) -> Self {
+        Self::unnamed("game", game)
+    }
+
+    /// A row of a list, which the graph names by its class.
+    fn listed(class: &'static str, id: impl std::fmt::Debug, current: bool) -> Self {
+        Self {
+            class: Some(class),
+            current,
+            ..Self::unnamed("row", id)
+        }
+    }
+
+    fn controller(id: u32) -> Self {
+        Self::listed("controller", id, false)
     }
 
     fn named(kind: &'static str, name: &'static str) -> Self {
         Self {
-            kind,
             name: Some(name),
-            class: None,
-            inner: false,
             id: format!("{kind}:{name}"),
+            ..Self::unnamed(kind, name)
         }
     }
 
@@ -662,6 +941,7 @@ impl Element {
                     SettingsRow::Surround => "Around the picture",
                     SettingsRow::FillScreen => "Fill the screen",
                     SettingsRow::Screen => "Screen",
+                    SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::Vibration => "Vibration",
                     SettingsRow::ReducedMotion => "Reduced motion",
                     SettingsRow::About => "About",
@@ -708,6 +988,7 @@ fn view(shell: &Shell) -> View {
         let (node, confirm) = match dialog.confirm {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close"),
+            Confirm::StopImport => (STOP_IMPORTING, "Stop"),
         };
         let elements = vec![
             Element::named("button", "Cancel"),
@@ -742,6 +1023,9 @@ fn view(shell: &Shell) -> View {
             dialog: Some(shown),
             ..
         }
+        | Screen::Import {
+            dialog: Some(shown),
+        }
         | Screen::HomeMenu {
             dialog: Some(shown),
             ..
@@ -762,7 +1046,9 @@ fn view(shell: &Shell) -> View {
             }
         }
         Screen::Settings => settings_view(shell),
-        Screen::Launching { game, spinner, .. } => {
+        Screen::FirstBoot => first_boot_view(shell),
+        Screen::Import { dialog: None } => import_view(shell.import()),
+        Screen::Launching(Launch { game, spinner, .. }) => {
             let (_, elements, focus) = home_elements(shell);
             View {
                 node: match spinner {
@@ -852,6 +1138,195 @@ fn settings_view(shell: &Shell) -> View {
     }
 }
 
+/// The first boot, its step or what is open over it; none of its nodes once
+/// it is done.
+fn first_boot_view(shell: &Shell) -> View {
+    if let Some(editor) = shell.editor() {
+        let fields: &[Field] = match editor.edited {
+            Edited::Date => &[Field::Day, Field::Month, Field::Year],
+            Edited::Time => &[Field::Hour, Field::Minute],
+        };
+        let field = |field| Element::unnamed("field", field);
+        return View {
+            node: EDITING,
+            elements: fields.iter().map(field).collect(),
+            focus: Some(field(&editor.field)),
+        };
+    }
+    if let Some(lists) = shell.zone_lists() {
+        return zones_view(shell, lists);
+    }
+    let Some(first_boot) = shell.first_boot() else {
+        return View {
+            node: "no step of the first boot",
+            elements: Vec::new(),
+            focus: None,
+        };
+    };
+    if first_boot.help() {
+        return View {
+            node: IMPORT_HELP,
+            elements: Vec::new(),
+            focus: None,
+        };
+    }
+    let (node, elements, focus) = match first_boot.step() {
+        Step::Language => {
+            let row = |language: Language| {
+                let current = language == shell.language();
+                Element::listed("language", language.locale(), current)
+            };
+            (
+                FIRST_BOOT_LANGUAGE,
+                Language::all().map(row).collect(),
+                Some(row(first_boot.language())),
+            )
+        }
+        Step::Controller => {
+            let controllers = shell.controllers();
+            (
+                FIRST_BOOT_CONTROLLER,
+                controllers
+                    .ids()
+                    .into_iter()
+                    .map(Element::controller)
+                    .collect(),
+                first_boot.controller(controllers).map(Element::controller),
+            )
+        }
+        Step::DateAndTime => {
+            let field = |name| Element {
+                class: Some("field"),
+                ..Element::named("row", name)
+            };
+            let row = |row| match row {
+                ClockRow::TimeZone => Element::named("row", "Time zone"),
+                ClockRow::Date => field("Date"),
+                ClockRow::Time => field("Time"),
+                ClockRow::TimeFormat => Element::named("row", "Time format"),
+                ClockRow::Next => Element::named("button", "Next"),
+            };
+            (
+                FIRST_BOOT_CLOCK,
+                ClockRow::ALL.map(row).into(),
+                Some(row(first_boot.clock_row())),
+            )
+        }
+        Step::InterfaceSize => {
+            let row = |scale: UiScale| {
+                Element::listed("size", scale, scale == shell.preferences().ui_scale)
+            };
+            (
+                FIRST_BOOT_SIZE,
+                UiScale::ALL.map(row).into(),
+                Some(row(first_boot.ui_scale())),
+            )
+        }
+        Step::Games => {
+            let games = shell.import().new_games();
+            let button = |button| {
+                let name = match button {
+                    GamesButton::PrepareDrive => "How to prepare the drive",
+                    GamesButton::Import => "Import <n> games",
+                    GamesButton::Home => "Go to home",
+                };
+                Element::named("button", name)
+            };
+            (
+                FIRST_BOOT_GAMES,
+                GamesButton::shown(games)
+                    .iter()
+                    .copied()
+                    .map(button)
+                    .collect(),
+                Some(button(first_boot.games_button(games))),
+            )
+        }
+    };
+    View {
+        node,
+        elements,
+        focus,
+    }
+}
+
+/// The list on top of those a time zone is chosen from.
+fn zones_view(shell: &Shell, lists: &ZoneLists) -> View {
+    let (node, elements, focus): (_, Vec<_>, _) = match lists.city() {
+        None => {
+            let current = shell.time_zone().split('/').next();
+            let row = |region: Region| {
+                let current = current == Some(format!("{region:?}").as_str());
+                Element::listed("region", region, current)
+            };
+            (
+                ZONE_REGIONS,
+                lists.regions().map(row).collect(),
+                lists.region(),
+            )
+        }
+        Some(focus) => {
+            let row = |city: &City| Element::listed("city", &city.id, city.id == shell.time_zone());
+            (ZONE_CITIES, lists.cities().iter().map(row).collect(), focus)
+        }
+    };
+    View {
+        node,
+        focus: elements.get(focus).cloned(),
+        elements,
+    }
+}
+
+fn import_view(import: &Import) -> View {
+    let help = || vec![Element::named("button", "How to prepare the drive")];
+    let (node, elements) = match import.step() {
+        None | Some(ImportStep::NoDrive) => ("Import: No drive", help()),
+        Some(ImportStep::Reading) => (IMPORT_READING, Vec::new()),
+        Some(ImportStep::Unreadable) => ("Import: Unreadable", help()),
+        Some(ImportStep::NothingFound) => ("Import: Nothing found", help()),
+        Some(ImportStep::SeveralDrives) => {
+            let drives = import.drives();
+            (
+                "Import: Several drives",
+                drives
+                    .map(|drive| Element::listed("drive", drive.id.0, false))
+                    .collect(),
+            )
+        }
+        Some(ImportStep::Choose) => {
+            let games = import.found().map_or(0, |found| found.contents.games.len());
+            let rows = (0..)
+                .take(games)
+                .map(|game| Element::listed("toggle", game, false));
+            let button = Element::named("button", "Import <k> games");
+            (IMPORT_CHOOSE, std::iter::once(button).chain(rows).collect())
+        }
+        Some(ImportStep::Copy) => (
+            IMPORT_COPY,
+            vec![Element::named("button", "Stop importing")],
+        ),
+        Some(ImportStep::Done) => (IMPORT_DONE, vec![Element::named("button", "Go to home")]),
+        Some(ImportStep::DriveRemoved) => (
+            IMPORT_DRIVE_REMOVED,
+            vec![Element::named("button", "Go to home")],
+        ),
+        Some(ImportStep::StorageFull) => (
+            IMPORT_STORAGE_FULL,
+            vec![Element::named("button", "Go to home")],
+        ),
+        Some(ImportStep::Help) => (IMPORT_HELP, Vec::new()),
+    };
+    let focus = import
+        .focused_drive()
+        .or(import.focused_game().map(|game| game + 1))
+        .unwrap_or(0);
+    View {
+        node,
+        focus: elements.get(focus).cloned(),
+        elements,
+    }
+}
+
 /// Home's node, its elements and the position of its focus.
 fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
     match shell.home.view {
@@ -861,24 +1336,19 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
                 .filter_map(|index| row.slot(index).map(|slot| (index, slot)))
                 .map(|(index, slot)| match slot {
                     Slot::Game(game) => Element::game(game),
-                    Slot::Empty => Element {
-                        kind: "slot",
-                        name: None,
-                        class: None,
-                        inner: false,
-                        id: format!("slot:{index}"),
-                    },
+                    Slot::Empty => Element::unnamed("slot", index),
                     Slot::Library => Element::named("tile", "Library"),
                 })
                 .collect();
             let focus = match shell.home.system_focus {
-                Some(SystemButton::Settings) => elements.len(),
+                Some(SystemButton::Import) => elements.len(),
+                Some(SystemButton::Settings) => elements.len() + 1,
                 None => shell.home.recent_focus,
             };
-            elements.push(Element {
+            elements.extend(["Import", "Settings"].map(|button| Element {
                 inner: true,
-                ..Element::named("button", "Settings")
-            });
+                ..Element::named("button", button)
+            }));
             (HOME_RECENT, elements, focus)
         }
         HomeView::Library => (
@@ -894,10 +1364,12 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Entry {
     node: String,
-    focus: Option<String>,
+    focus: Option<Focused>,
     /// Shown again after the stack was cleared to it: its fresh rule
     /// applies.
     cleared: bool,
+    /// The states of its flow that led to it, which B returns to.
+    passed: Vec<Entry>,
 }
 
 impl Entry {
@@ -906,17 +1378,34 @@ impl Entry {
             node: node.to_owned(),
             focus: None,
             cleared: false,
+            passed: Vec::new(),
         }
     }
 }
 
-/// Clears the stack to its root, which shows by its fresh rule.
-fn clear(stack: &mut Vec<Entry>) {
-    stack.truncate(1);
-    if let Some(root) = stack.first_mut() {
-        root.focus = None;
-        root.cleared = true;
+/// The element that had the focus of a node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Focused {
+    id: String,
+    /// Whether it was the primary action.
+    primary: bool,
+}
+
+impl Focused {
+    fn of(view: &View) -> Option<Self> {
+        let id = view.focus.as_ref()?.id.clone();
+        let primary = check_fresh("primary-action", view).is_ok();
+        Some(Self { id, primary })
     }
+}
+
+/// Clears the stack to `root`, which shows by its fresh rule.
+fn clear(stack: &mut Vec<Entry>, root: &str) {
+    stack.clear();
+    stack.push(Entry {
+        cleared: true,
+        ..Entry::new(root)
+    });
 }
 
 /// How the node on top of the stack was reached.
@@ -927,6 +1416,9 @@ enum Entered {
     /// The node on top did not change, and focus went one level into it or
     /// back out.
     Moved,
+    /// The node on top did not change: the row of the controller that pressed
+    /// A has the focus and shows that it responds.
+    Checked,
     /// The node on top did not change.
     Same,
 }
@@ -936,7 +1428,8 @@ enum Entered {
 struct Outcome {
     stack: Vec<Entry>,
     entered: Entered,
-    home_pending: bool,
+    /// Whether the game being launched stays behind home once it maps.
+    behind_home: bool,
 }
 
 /// What the graph allows after an input, from the stack `stack`.
@@ -944,7 +1437,7 @@ struct Outcome {
 struct Expect<'a> {
     graph: &'a Graph,
     stack: &'a [Entry],
-    home_pending: bool,
+    behind_home: bool,
     /// The focused element.
     focus: Option<&'a Element>,
     /// The game of the options panel or of the focused tile.
@@ -964,6 +1457,19 @@ struct Expect<'a> {
     pending: bool,
     /// Whether the focused toggle is on.
     toggled: bool,
+    /// Whether the focused controller has shown that it responds.
+    confirmed: bool,
+    /// The controller that pressed the button.
+    presser: u32,
+    /// The USB drives connected, after a removal those left.
+    drives: usize,
+    /// Whether the drive that a removal takes is the one the node reads.
+    read_drive: bool,
+    /// Whether a drive holds games.
+    drive_with_games: bool,
+    copying: bool,
+    /// The games turned on, and whether they fit.
+    selection: (usize, bool),
 }
 
 impl Expect<'_> {
@@ -971,7 +1477,7 @@ impl Expect<'_> {
         Outcome {
             stack: self.stack.to_vec(),
             entered: Entered::Same,
-            home_pending: self.home_pending,
+            behind_home: self.behind_home,
         }
     }
 
@@ -982,15 +1488,31 @@ impl Expect<'_> {
         }
     }
 
+    /// The phase of the system: the first boot until the stack is cleared of
+    /// it.
+    fn phase(&self) -> &'static str {
+        let in_first_boot = self.stack.iter().any(|entry| {
+            let phases = self.graph.nodes.get(&entry.node).map(|node| &node.phases);
+            phases.is_some_and(|phases| phases == &[FIRST_BOOT_PHASE])
+        });
+        if in_first_boot {
+            FIRST_BOOT_PHASE
+        } else {
+            SHELL_PHASE
+        }
+    }
+
     fn top(&self) -> &str {
         self.stack.last().map_or("", |entry| entry.node.as_str())
     }
 
+    /// What HOME asked of a launch goes with the launch.
     fn with(&self, stack: Vec<Entry>, entered: Entered) -> Outcome {
         Outcome {
+            behind_home: self.behind_home
+                && stack.iter().any(|entry| self.graph.is_launch(&entry.node)),
             stack,
             entered,
-            home_pending: false,
         }
     }
 
@@ -1010,10 +1532,25 @@ impl Expect<'_> {
 
     fn condition(&self, name: &str) -> Result<bool, String> {
         Ok(match name {
-            // The shell has no such phase and writes nothing, yet.
-            "first-boot" | "installer" | "write-in-progress" => false,
+            "first-boot" => self.phase() == FIRST_BOOT_PHASE,
+            // The shell has no such phase yet.
+            "installer" => false,
+            "drive-with-games" => self.drive_with_games,
+            // The languages fit on a screen.
+            "long-list" => false,
+            "write-in-progress" | "copy-running" => self.copying,
+            "import-on-stack" => self
+                .stack
+                .iter()
+                .any(|entry| entry.node.starts_with("Import: ")),
+            "drive-mounted" => self.drives > 0,
+            "several-drives" => self.drives > 1,
+            "read-drive" => self.read_drive,
+            "nothing-selected" => self.selection.0 == 0,
+            "selection-fits" => self.selection.1,
+            "no-games" => self.games == 0,
             "request-pending" => self.pending,
-            "sleep-available" => self.can_sleep,
+            "sleep-available" => self.can_sleep && self.phase() == SHELL_PHASE,
             "backlight" => self.panel,
             "home-recent" => self
                 .stack
@@ -1034,6 +1571,12 @@ impl Expect<'_> {
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "toggled-on" => self.toggled,
+            "focused-row-confirmed" => self.confirmed,
+            "presser-focused" => self
+                .focus
+                .is_some_and(|focus| focus.id == Element::controller(self.presser).id),
+            // The shell has no toggle of a radio.
+            "switch-blocked" => false,
             // Settings shows no section without one.
             "section-has-focusable-row" => true,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
@@ -1074,7 +1617,8 @@ impl Expect<'_> {
             }
         }
         match view.elements.iter().find(|element| {
-            element.name.is_some() && !named.keys().any(|on| element.accepted_by(on))
+            element.name.or(element.class).is_some()
+                && !named.keys().any(|on| element.accepted_by(on))
         }) {
             Some(element) => Err(format!("the graph has no `{}` here", element.id)),
             None => Ok(()),
@@ -1127,14 +1671,21 @@ impl Expect<'_> {
             }
             _ => {}
         }
+        if let Some(ids) = target.strip_prefix("pop-to:") {
+            while stack
+                .last()
+                .is_some_and(|top| ids.split('|').all(|id| id != top.node))
+            {
+                stack.pop();
+            }
+            return self.with(stack, Entered::Return);
+        }
         if edge.clears_stack {
-            clear(&mut stack);
+            clear(&mut stack, &self.graph.root);
         } else if edge.closes_layers {
             self.close_layers(&mut stack, target != self.graph.playing);
         }
-        if stack.last().is_none_or(|top| top.node != target) {
-            stack.push(Entry::new(target));
-        }
+        self.graph.show(&mut stack, target);
         self.with(stack, Entered::Fresh)
     }
 
@@ -1160,6 +1711,10 @@ impl Expect<'_> {
         Ok(match edge.target.as_deref() {
             Some(target) => self.open(edge, target),
             None if edge.on.as_deref() == Some("row:section") => self.moved(),
+            None if edge.on.as_deref() == Some("row:controller") => Outcome {
+                entered: Entered::Checked,
+                ..self.same()
+            },
             None => self.same(),
         })
     }
@@ -1173,40 +1728,98 @@ impl Expect<'_> {
             return Ok(self.moved());
         }
         match node.back.as_str() {
-            "pop" => {
+            // A flow has one entry on the stack.
+            "pop" | "flow-opener" => {
                 let mut stack = self.stack.to_vec();
                 stack.pop();
                 Ok(self.with(stack, Entered::Return))
+            }
+            "previous-step" => {
+                let previous = self
+                    .graph
+                    .previous_step(node)
+                    .ok_or_else(|| format!("no step comes before `{}`", self.top()))?;
+                let mut stack = self.stack.to_vec();
+                let mut passed = stack.pop().map(|left| left.passed).unwrap_or_default();
+                let (entry, entered) = match passed.pop() {
+                    Some(entry) if entry.node == previous => {
+                        (Entry { passed, ..entry }, Entered::Return)
+                    }
+                    Some(entry) => {
+                        return Err(format!("`{}` led to `{}`", entry.node, self.top()));
+                    }
+                    // Not shown in this boot.
+                    None => (Entry::new(previous), Entered::Fresh),
+                };
+                stack.push(entry);
+                Ok(self.with(stack, entered))
             }
             "none" => Ok(self.same()),
             other => Err(format!("`back = {other}` is not walked yet")),
         }
     }
 
-    /// Whether the node on top waits for logind's answer: B and HOME do
-    /// nothing meanwhile.
+    /// Whether the node on top waits for logind's answer: B, HOME and its hold
+    /// do nothing meanwhile.
     fn waits(&self, node: &Node) -> bool {
         self.pending && node.actions.iter().any(|edge| edge.request)
     }
 
+    /// A press of HOME.
     fn home(&self) -> Result<Outcome, String> {
+        let node = self.graph.node(self.top())?;
+        if self.waits(node) || self.phase() == FIRST_BOOT_PHASE {
+            return Ok(self.same());
+        }
+        let mut stack = self.stack.to_vec();
+        match node.home.as_deref() {
+            Some("clear") => {
+                let launch = stack
+                    .iter()
+                    .position(|entry| self.graph.is_launch(&entry.node));
+                if let Some(launch) = launch {
+                    stack.truncate(launch + 1);
+                    return Ok(Outcome {
+                        stack,
+                        entered: Entered::Return,
+                        behind_home: true,
+                    });
+                }
+                clear(&mut stack, &self.graph.root);
+                Ok(self.with(stack, Entered::Fresh))
+            }
+            Some("launch") => Ok(Outcome {
+                behind_home: true,
+                ..self.same()
+            }),
+            Some("none") | None => Ok(self.same()),
+            Some(other) => Err(format!("`home = {other}` is not walked yet")),
+        }
+    }
+
+    /// A hold of HOME, or `quick`.
+    fn menu(&self) -> Result<Outcome, String> {
         if self.waits(self.graph.node(self.top())?) {
             return Ok(self.same());
         }
-        self.home_on(self.stack.to_vec(), false)
+        self.menu_on(self.stack.to_vec())
     }
 
-    /// HOME at the top of `stack`; `after_event` when a deferred HOME acts.
-    fn home_on(&self, mut stack: Vec<Entry>, after_event: bool) -> Result<Outcome, String> {
+    /// A hold of HOME at the top of `stack`.
+    fn menu_on(&self, mut stack: Vec<Entry>) -> Result<Outcome, String> {
         let top = stack
             .last()
             .map(|entry| entry.node.clone())
             .unwrap_or_default();
         let node = self.graph.node(&top)?;
-        match node.home.as_str() {
-            "menu" => {
+        match node.menu.as_str() {
+            "open" => {
                 stack.push(Entry::new(&self.graph.home_menu));
                 Ok(self.with(stack, Entered::Fresh))
+            }
+            "replace" => {
+                stack.pop();
+                self.menu_on(stack)
             }
             "close" => {
                 stack.pop();
@@ -1220,31 +1833,20 @@ impl Expect<'_> {
                 {
                     stack.pop();
                     Ok(self.with(stack, Entered::Return))
-                } else if node.home_else.as_deref() == Some("menu") {
-                    self.home_on(stack, after_event)
+                } else if node.menu_else.as_deref() == Some("open") {
+                    self.menu_on(stack)
                 } else {
                     Err(format!("`{top}` closes all without the HOME menu under it"))
                 }
             }
-            "deferred" if !after_event => {
-                let entered = if stack.len() == self.stack.len() {
-                    Entered::Same
-                } else {
-                    Entered::Return
-                };
-                Ok(Outcome {
-                    home_pending: !self.home_pending,
-                    ..self.with(stack, entered)
-                })
-            }
-            "deferred" | "none" => Ok(self.with(stack, Entered::Same)),
-            other => Err(format!("`home = {other}` is not walked yet")),
+            "none" => Ok(self.same()),
+            other => Err(format!("`menu = {other}` is not walked yet")),
         }
     }
 
     /// A system event, by its names in the graph: the `event:` action of the
     /// topmost node on the stack that has one, otherwise a global event of
-    /// the shell phase; none when the graph does not know the event.
+    /// the phase; none when the graph does not know the event.
     fn event(&self, names: &[&str]) -> Result<Option<Outcome>, String> {
         for position in (0..self.stack.len()).rev() {
             let node = self.graph.node(&self.stack[position].node)?;
@@ -1258,35 +1860,38 @@ impl Expect<'_> {
             }
         }
         let top = self.graph.node(self.top())?;
+        // A node of several phases takes the current one.
+        let phase = self.phase();
+        let phases = match top.phases.iter().find(|of| *of == phase) {
+            Some(current) => std::slice::from_ref(current),
+            None => &top.phases,
+        };
         let mut outcome = None;
         for global in self
             .graph
             .globals
             .iter()
             .filter(|global| names.contains(&global.event.as_str()))
-            .filter(|global| global.phases.iter().any(|phase| top.phases.contains(phase)))
+            .filter(|global| global.phases.iter().any(|phase| phases.contains(phase)))
         {
-            if self.holds(&global.when)? && outcome.replace(self.global(global)).is_some() {
+            if self.holds(&global.when)? && outcome.replace(self.global(global)?).is_some() {
                 return Err(format!("two global events `{}` at once", global.event));
             }
         }
         Ok(outcome)
     }
 
-    fn global(&self, global: &Global) -> Outcome {
+    fn global(&self, global: &Global) -> Result<Outcome, String> {
         let Some(target) = global
             .target
             .as_deref()
-            .filter(|target| !self.on_stack(target))
+            .filter(|target| !self.on_stack(target) && !self.graph.is(target, "overlay"))
         else {
-            return self.same();
+            return Ok(self.same());
         };
         let mut stack = self.stack.to_vec();
-        if self
-            .graph
-            .nodes
-            .get(self.top())
-            .is_some_and(|node| node.ended_by_events)
+        if self.graph.node(self.top())?.ended_by_events
+            && self.graph.node(target)?.kind != "overlay"
         {
             stack.pop();
         }
@@ -1297,7 +1902,7 @@ impl Expect<'_> {
             self.close_layers(&mut stack, true);
         }
         stack.push(Entry::new(target));
-        self.with(stack, Entered::Fresh)
+        Ok(self.with(stack, Entered::Fresh))
     }
 
     /// Where `happening`, which `symbol` is in the graph, leads.
@@ -1306,9 +1911,10 @@ impl Expect<'_> {
             format!("the graph has no event {name:?} on `{}`", self.top())
         };
         match (happening, symbol) {
-            (Happening::Press, Symbol::A) => self.accept(),
+            (Happening::Press, Symbol::A | Symbol::OtherA) => self.accept(),
             (Happening::Press, Symbol::B) => self.back(),
             (Happening::Press, Symbol::Home) => self.home(),
+            (Happening::Press, Symbol::Hold | Symbol::Quick) => self.menu(),
             (Happening::Press, Symbol::Options) => self.press("option"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
@@ -1347,21 +1953,23 @@ impl Expect<'_> {
             self.close_layers(&mut stack, true);
             Vec::new()
         } else {
+            // What a node that stays opened stays with it.
             self.stack[position + 1..]
                 .iter()
-                .filter(|entry| self.graph.stays(&entry.node))
+                .skip_while(|entry| !self.graph.stays(&entry.node))
                 .cloned()
                 .collect()
         };
         let entered = match edge.target.as_deref() {
             None => return Ok(self.same()),
-            Some("pop") => Entered::Return,
+            Some("pop" | "flow-opener") => Entered::Return,
             Some(target) => {
                 if edge.clears_stack {
-                    clear(&mut stack);
+                    clear(&mut stack, &self.graph.root);
                 }
-                if stack.last().is_none_or(|top| top.node != target) {
-                    stack.push(Entry::new(target));
+                // After HOME, the game stays behind home.
+                if !(self.behind_home && target == self.graph.playing) {
+                    self.graph.show(&mut stack, target);
                 }
                 Entered::Fresh
             }
@@ -1376,15 +1984,7 @@ impl Expect<'_> {
                 stack.push(Entry::new(&self.graph.home_menu));
             }
             stack.extend(kept);
-            return Ok(Outcome {
-                stack,
-                entered: Entered::Same,
-                home_pending: self.home_pending,
-            });
-        }
-        // A HOME deferred on the node acts once its event leaves it.
-        if self.home_pending && position + 1 == self.stack.len() {
-            return self.home_on(stack, true);
+            return Ok(self.with(stack, Entered::Same));
         }
         Ok(self.with(stack, entered))
     }
@@ -1397,6 +1997,23 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
         None
     } else if rule == "first" {
         view.elements.first().map(|first| first.id.as_str())
+    } else if rule == "current-value" {
+        view.elements
+            .iter()
+            .find(|element| element.current)
+            .or(view.elements.first())
+            .map(|element| element.id.as_str())
+    } else if rule == "primary-action" {
+        let buttons = || {
+            view.elements
+                .iter()
+                .filter(|element| element.kind == "button")
+        };
+        let named = |name: &str| buttons().find(|button| button.name == Some(name));
+        named("Import <n> games")
+            .or(named("Go to home"))
+            .or(buttons().next())
+            .map(|button| button.id.as_str())
     } else if rule == "safe-choice" {
         return match &view.focus {
             Some(Element {
@@ -1442,15 +2059,21 @@ fn check_return(
     rule: &str,
     fresh: &str,
     view: &View,
-    stored: Option<&str>,
+    stored: Option<&Focused>,
     gone_fresh: bool,
 ) -> Result<(), String> {
     match rule {
         "opener" | "stable-id" => {
             let focus = view.focus.as_ref().map(|focus| focus.id.as_str());
             match stored {
-                Some(id) if view.elements.iter().any(|element| element.id == id) => {
-                    if focus == Some(id) {
+                Some(Focused { id, primary })
+                    if view.elements.iter().any(|element| element.id == *id) =>
+                {
+                    // Another primary action may show: it takes the focus of the
+                    // one before.
+                    let follows =
+                        *primary && fresh == "primary-action" && check_fresh(fresh, view).is_ok();
+                    if focus == Some(id) || follows {
                         Ok(())
                     } else {
                         Err(format!(
@@ -1464,6 +2087,7 @@ fn check_return(
             }
         }
         "fresh" => check_fresh(fresh, view),
+        "current-value" => check_fresh(rule, view),
         other => Err(format!("the return rule `{other}` is not walked yet")),
     }
 }
@@ -1479,6 +2103,15 @@ fn check_moved(before: &View, after: &View) -> Result<(), String> {
             before.focus, after.focus
         ))
     }
+}
+
+/// What the shell asked and the console answers at once.
+#[derive(Debug, Clone, Hash)]
+enum Question {
+    TimeZones,
+    Clock,
+    /// The time zone set, which timedated reports.
+    TimeZone(String),
 }
 
 /// What the outside world knows of the game unit, as far as the walk
@@ -1503,8 +2136,12 @@ struct World {
     /// Whether the console's own panel is on.
     panel: bool,
     can_sleep: bool,
-    /// Whether the walk goes to home's system row, and to Settings from it.
-    settings: bool,
+    system_row: bool,
+    /// The USB drives, in the order they were connected; none on a console
+    /// that no drive is plugged into.
+    drives: Option<Vec<WalkedDrive>>,
+    /// The drive an import copies from.
+    copying: Option<DriveId>,
     /// Whether the walk presses ≡.
     options: bool,
     /// What the shell asked of logind last, until it answers.
@@ -1512,6 +2149,36 @@ struct World {
     /// Whether the shell let the system go on while a game ran that it had
     /// not asked to stop.
     let_go_running: bool,
+    question: Option<Question>,
+}
+
+/// A drive of the walk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct WalkedDrive {
+    id: DriveId,
+    /// What the last scan of it gave; none until it ends.
+    scanned: Option<Scanned>,
+    /// Whether it was connected after the removal that the screen tells of.
+    returned: bool,
+}
+
+/// What a scan gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Scanned {
+    Games,
+    Empty,
+    Unreadable,
+}
+
+impl Scanned {
+    /// Its event in the graph.
+    fn event(self) -> &'static [&'static str] {
+        match self {
+            Self::Games => &["scan-found"],
+            Self::Empty => &["scan-empty"],
+            Self::Unreadable => &["scan-unreadable"],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Hash)]
@@ -1520,8 +2187,8 @@ struct Unit {
     game: usize,
     started: bool,
     toplevel: Toplevel,
-    /// Whether the game came to the front once.
-    shown: bool,
+    /// Whether the game's launch is over, in front or behind home.
+    launched: bool,
     stop_requested: bool,
     /// Whether the game failed: it is closing, its stop asked for or not.
     failed: bool,
@@ -1537,7 +2204,7 @@ impl Unit {
 
     /// Whether a failed stop leaves a game to resume: one the player closed.
     fn resumable(&self) -> bool {
-        self.shown && !self.failed && self.toplevel == Toplevel::Mapped
+        self.launched && !self.failed && self.toplevel == Toplevel::Mapped
     }
 }
 
@@ -1559,7 +2226,7 @@ impl World {
                         game: *game,
                         started: false,
                         toplevel: Toplevel::Unmapped,
-                        shown: false,
+                        launched: false,
                         stop_requested: false,
                         failed: false,
                         killed: false,
@@ -1600,6 +2267,18 @@ impl World {
                     };
                     self.configured = Some((*serial, configuration));
                 }
+                Effect::ReadTimeZones => self.question = Some(Question::TimeZones),
+                Effect::ReadClock => self.question = Some(Question::Clock),
+                Effect::SetClock(ClockCommand::SetTimeZone(id)) => {
+                    self.question = Some(Question::TimeZone(id.clone()));
+                }
+                Effect::ScanDrive { drive, .. } => {
+                    for connected in self.drives.iter_mut().flatten() {
+                        if connected.id == *drive {
+                            connected.scanned = None;
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -1618,8 +2297,14 @@ impl World {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Symbol {
     A,
+    /// A of the second controller, where it matters who presses.
+    OtherA,
     B,
+    /// HOME, released at once.
     Home,
+    /// HOME, held until it opens or closes the menu.
+    Hold,
+    Quick,
     /// ≡.
     Options,
     Move(Direction),
@@ -1647,12 +2332,23 @@ enum Symbol {
     ShutdownCancelled,
     /// The external display connects, or disconnects.
     Display,
+    /// A USB drive is mounted.
+    Plug,
+    /// The USB drive connected first is removed.
+    Unplug,
+    /// The first scan under way ends.
+    Scanned(Scanned),
+    CopyDone,
+    StorageFull,
 }
 
-const SYMBOLS: [Symbol; 25] = [
+const SYMBOLS: [Symbol; 35] = [
     Symbol::A,
+    Symbol::OtherA,
     Symbol::B,
     Symbol::Home,
+    Symbol::Hold,
+    Symbol::Quick,
     Symbol::Options,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
@@ -1675,6 +2371,13 @@ const SYMBOLS: [Symbol; 25] = [
     Symbol::Shutdown,
     Symbol::ShutdownCancelled,
     Symbol::Display,
+    Symbol::Plug,
+    Symbol::Unplug,
+    Symbol::Scanned(Scanned::Games),
+    Symbol::Scanned(Scanned::Empty),
+    Symbol::Scanned(Scanned::Unreadable),
+    Symbol::CopyDone,
+    Symbol::StorageFull,
 ];
 
 /// What a symbol is in the graph.
@@ -1696,30 +2399,66 @@ enum Happening {
 #[derive(Clone)]
 struct State {
     shell: Shell,
+    zones: Arc<TimeZones>,
     now: u64,
     /// Sessions recorded so far, the clock of `last_played`.
     sessions: u64,
     world: World,
     stack: Vec<Entry>,
-    home_pending: bool,
+    behind_home: bool,
     /// What happened to the game while asleep: it acts on waking.
     asleep: Vec<Happening>,
+    /// What the scan of a drive with games finds.
+    found: Arc<Found>,
+    /// Drives connected so far.
+    connections: u32,
 }
 
 impl State {
+    /// The world without what does not tell states apart: a drive counts by
+    /// its place among those connected.
+    fn world_key(&self) -> World {
+        let mut world = self.world.clone();
+        world.copying = world.copying.and_then(|drive| self.place(drive));
+        let removed = self.on_stack(IMPORT_DRIVE_REMOVED);
+        for (id, drive) in (0..).map(DriveId).zip(world.drives.iter_mut().flatten()) {
+            drive.id = id;
+            drive.returned &= removed;
+        }
+        world
+    }
+
+    fn place(&self, drive: DriveId) -> Option<DriveId> {
+        let places = (0..).map(DriveId).zip(self.world.drives.iter().flatten());
+        places
+            .filter(|(_, connected)| connected.id == drive)
+            .map(|(place, _)| place)
+            .next()
+    }
+
     /// A key that tells states apart, without the clock: every input of the
-    /// walk but `Tick` happens at the same time, and `Tick` passes the
-    /// deadlines in turn. The notices and the level indicator, which the
+    /// walk but `Tick` and `Hold` happens at the same time, and `Tick` passes
+    /// the deadlines in turn. The notices and the level indicator, which the
     /// graph does not follow, are left out too.
     fn key(&self) -> u64 {
         let Shell {
             library,
             home,
             screen,
+            // No screen of the walk asks for text.
+            asked_text: _,
             settings_screen,
-            // They tell when the idle timers fire, not where anything leads: a
-            // state is walked on with the first values that reach it.
-            preferences: _,
+            first_boot,
+            zone_lists,
+            editor,
+            time_zone,
+            chosen_zone,
+            chosen_language,
+            import,
+            // They tell when the idle timers fire, and where the buttons of the
+            // first boot lead: elsewhere a state is walked on with the first
+            // values that reach it.
+            preferences,
             menu_entry,
             power_menu,
             pending,
@@ -1729,6 +2468,8 @@ impl State {
             volume: _,
             brightness: _,
             indicator: _,
+            // Only the first boot changes it.
+            language,
             session,
             mapped,
             foreground,
@@ -1740,13 +2481,14 @@ impl State {
             notices_mapped: _,
             spinner_shown,
             notices: _,
+            saves: _,
             controllers,
             displays,
             held,
             held_level_key: _,
             // Past, once `feed` returns.
             accept_from_ms: _,
-            guide_pressed,
+            guide_pressed_ms,
             power_pressed,
             sleep,
             idle,
@@ -1764,10 +2506,12 @@ impl State {
             index.hash(&mut hasher);
         }
         let mut screen = *screen;
-        if let Screen::Launching {
-            spinner: Spinner::Waiting { at },
+        if let Screen::Launching(launch)
+        | Screen::HomeMenu {
+            over: MenuOver::Launching(launch),
             ..
         } = &mut screen
+            && let Spinner::Waiting { at } = &mut launch.spinner
         {
             *at = 0;
         }
@@ -1792,16 +2536,45 @@ impl State {
             (settings_screen.section(), settings_screen.place(), row)
         });
         settings_focus.hash(&mut hasher);
+        let choices = (
+            (language, chosen_language),
+            preferences.ui_scale,
+            (time_zone, chosen_zone),
+        );
+        first_boot
+            .as_ref()
+            .map(|first_boot| (first_boot, choices))
+            .hash(&mut hasher);
+        zone_lists
+            .as_ref()
+            .map(|lists| (lists.region(), lists.city()))
+            .hash(&mut hasher);
+        editor
+            .map(|editor| (editor.edited, editor.field))
+            .hash(&mut hasher);
         (foreground, recovering, recovered, awaited).hash(&mut hasher);
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
         (idle.light, idle.sleep_requested).hash(&mut hasher);
-        (guide_pressed, power_pressed, power_menu).hash(&mut hasher);
+        (guide_pressed_ms.is_some(), power_pressed, power_menu).hash(&mut hasher);
         (pending.map(|pending| pending.request), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
+        // The world tells the rest of the import.
+        let read = self.read_drive().and_then(|drive| self.place(drive));
+        (import.step(), read).hash(&mut hasher);
+        (import.focused_drive(), import.focused_game()).hash(&mut hasher);
+        for game in 0..self.found.contents.games.len() {
+            import.is_included(game).hash(&mut hasher);
+        }
         displays.next_deadline_ms().is_some().hash(&mut hasher);
         displays.memory().hash(&mut hasher);
-        (&self.world, &self.stack, self.home_pending, &self.asleep).hash(&mut hasher);
+        (
+            self.world_key(),
+            &self.stack,
+            self.behind_home,
+            &self.asleep,
+        )
+            .hash(&mut hasher);
         hasher.finish()
     }
 
@@ -1811,6 +2584,7 @@ impl State {
 
     /// What the graph allows from here, `view` being what the shell shows.
     fn expect<'a>(&'a self, graph: &'a Graph, view: &'a View) -> Expect<'a> {
+        let import = self.shell.import();
         let game = match self.shell.options() {
             Some(options) => Some(options.game),
             None => self.shell.focused_game(),
@@ -1818,7 +2592,7 @@ impl State {
         Expect {
             graph,
             stack: &self.stack,
-            home_pending: self.home_pending,
+            behind_home: self.behind_home,
             focus: view.focus.as_ref(),
             game,
             open: self.world.open(),
@@ -1833,10 +2607,49 @@ impl State {
             can_sleep: self.world.can_sleep,
             pending: self.shell.request_pending(),
             toggled: self.toggled(),
+            confirmed: self.confirmed(),
+            presser: CONTROLLERS[0],
+            drives: self.world.drives.as_ref().map_or(0, Vec::len),
+            read_drive: self
+                .first_drive()
+                .is_some_and(|drive| Some(drive) == self.read_drive()),
+            drive_with_games: self
+                .world
+                .drives
+                .iter()
+                .flatten()
+                .any(|drive| drive.scanned == Some(Scanned::Games)),
+            copying: self.world.copying.is_some(),
+            selection: (import.selection().0, import.selection_fits()),
         }
     }
 
+    fn confirmed(&self) -> bool {
+        self.shell.first_boot().is_some_and(|first_boot| {
+            first_boot
+                .controller(self.shell.controllers())
+                .is_some_and(|id| first_boot.responds(id))
+        })
+    }
+
+    fn first_drive(&self) -> Option<DriveId> {
+        Some(self.world.drives.as_ref()?.first()?.id)
+    }
+
+    /// The drive that the state of the import reads, or copied from.
+    fn read_drive(&self) -> Option<DriveId> {
+        if self.on_stack(IMPORT_STORAGE_FULL) {
+            return self.shell.import().outcome().map(|ended| ended.drive());
+        }
+        let read = self.shell.import().drive().map(|drive| drive.id);
+        read.or(self.world.copying)
+    }
+
     fn toggled(&self) -> bool {
+        let import = self.shell.import();
+        if let Some(game) = import.focused_game() {
+            return import.is_included(game);
+        }
         let preferences = self.shell.preferences();
         match self.shell.settings_row() {
             Some(SettingsRow::FillScreen) => preferences.picture.fill_screen,
@@ -1847,13 +2660,20 @@ impl State {
     }
 
     /// Hands `input` to the shell; the compositor reports at once the
-    /// foreground and the displays the shell asks for.
+    /// foreground and the displays the shell asks for, and the console
+    /// answers its questions.
     fn handle(&mut self, input: Input) {
         if let Input::Display(DisplayEvent::Configured { configuration, .. }) = &input {
             self.world.panel = configuration.enabled.contains(&PANEL.id);
         }
         let effects = self.shell.handle(self.now, input);
         self.world.apply(&effects);
+        if effects.contains(&Effect::StartImport) {
+            self.world.copying = self.shell.import().copying().map(Copying::drive);
+        }
+        if effects.contains(&Effect::StopImport) {
+            self.copy_ends(ImportEnd::Interrupted(Interruption::Stopped));
+        }
         if let Some(foreground) = self.world.requested.take() {
             self.report_foreground(foreground);
         }
@@ -1863,6 +2683,32 @@ impl State {
                 configuration,
             }));
         }
+        if let Some(question) = self.world.question.take() {
+            self.handle(match question {
+                Question::TimeZones => Input::TimeZones(TimeZones::clone(&self.zones)),
+                Question::Clock => Input::Clock {
+                    date: DATE,
+                    time: TIME,
+                },
+                Question::TimeZone(id) => Input::ClockAnswered {
+                    command: ClockCommand::SetTimeZone(id),
+                    taken: true,
+                },
+            });
+        }
+    }
+
+    /// A of the controller `id`: the compositor tells first which one acts.
+    fn accept_of(&mut self, id: u32) {
+        self.handle(Input::Controller(ControllerEvent::Active { id }));
+        self.press(Action::Accept);
+    }
+
+    /// The last row the walk goes to in a list of time zones.
+    fn at_last_zone(&self) -> bool {
+        self.shell
+            .zone_lists()
+            .is_some_and(|lists| lists.city().unwrap_or(lists.region()) + 1 >= ZONE_ROWS)
     }
 
     /// The external display connects or disconnects: the compositor says so,
@@ -1875,6 +2721,60 @@ impl State {
             DisplayEvent::Removed(EXTERNAL.id)
         }));
         self.handle(Input::Display(PANEL.enabled_alone()));
+    }
+
+    fn report_drives(&mut self) {
+        let drives = self.world.drives.iter().flatten().map(|drive| Drive {
+            id: drive.id,
+            label: None,
+            size: 0,
+            mounts: vec!["/run/media/drive".into()],
+            plugged_in: true,
+        });
+        let drives = drives.collect();
+        self.handle(Input::Drives(drives));
+    }
+
+    /// The first scan under way ends as `scanned`.
+    fn scan_ends(&mut self, scanned: Scanned) -> Option<Happening> {
+        let drives = self.world.drives.as_mut()?;
+        let drive = drives.iter_mut().find(|drive| drive.scanned.is_none())?;
+        drive.scanned = Some(scanned);
+        let id = drive.id;
+        let returned = drive.returned;
+        let happening = if self.on_stack(IMPORT_READING) && self.read_drive() == Some(id) {
+            Happening::Event(scanned.event())
+        } else if returned && scanned == Scanned::Games && self.on_stack(IMPORT_DRIVE_REMOVED) {
+            Happening::Event(&["drive-present"])
+        } else {
+            Happening::Unseen
+        };
+        let found = match scanned {
+            Scanned::Games => Some(Arc::clone(&self.found)),
+            Scanned::Empty => Some(Arc::new(Found {
+                scan: ScanId(0),
+                contents: DriveContents::default(),
+            })),
+            Scanned::Unreadable => None,
+        };
+        let scan = self.shell.import().running_scan(id)?;
+        self.handle(Input::Import(Report::Scanned {
+            drive: id,
+            scan,
+            found,
+        }));
+        Some(happening)
+    }
+
+    /// The copy ends as `end`.
+    fn copy_ends(&mut self, end: ImportEnd) {
+        self.world.copying = None;
+        self.handle(Input::Import(Report::Finished(ImportReport {
+            end,
+            imported: Vec::new(),
+            already_on_console: 0,
+            not_imported: Vec::new(),
+        })));
     }
 
     fn report_foreground(&mut self, foreground: Option<String>) {
@@ -1929,7 +2829,7 @@ impl State {
     fn launched(&mut self) -> Happening {
         if self.launching() && self.world.open().is_some() {
             if let Some(unit) = &mut self.world.unit {
-                unit.shown = true;
+                unit.launched = true;
             }
             Happening::Event(&["game-mapped"])
         } else {
@@ -1967,16 +2867,27 @@ impl State {
 
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
+        let in_first_boot = self.shell.first_boot().is_some();
         let idle = !asleep && self.shell.idle.is_idle();
         match symbol {
+            Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
+            Symbol::OtherA if view(&self.shell).node != FIRST_BOOT_CONTROLLER => return None,
+            Symbol::OtherA => self.accept_of(CONTROLLERS[1]),
+            Symbol::A if in_first_boot => self.accept_of(CONTROLLERS[0]),
             Symbol::Move(Direction::Down)
-                if !self.world.settings && view(&self.shell).node == HOME_RECENT =>
+                if !self.world.system_row && view(&self.shell).node == HOME_RECENT =>
             {
                 return None;
             }
             Symbol::A => self.press(Action::Accept),
             Symbol::B => self.press(Action::Back),
             Symbol::Home => self.press(Action::Guide),
+            Symbol::Hold => {
+                self.handle(Input::Pressed(Action::Guide));
+                self.now += HOME_HOLD_MS;
+                self.handle(Input::Released(Action::Guide));
+            }
+            Symbol::Quick => self.press(Action::Quick),
             Symbol::Options if !self.world.options => return None,
             Symbol::Options => self.press(Action::Option),
             Symbol::Move(direction) => self.press(match direction {
@@ -1991,12 +2902,8 @@ impl State {
                     .shell
                     .pending
                     .is_some_and(|pending| pending.until_ms <= self.now);
-                let spinner_due = matches!(
-                    self.shell.screen,
-                    Screen::Launching {
-                        spinner: Spinner::Waiting { at },
-                        ..
-                    } if at <= self.now
+                let spinner_due = self.shell.current_launch().is_some_and(
+                    |launch| matches!(launch.spinner, Spinner::Waiting { at } if at <= self.now),
                 );
                 let wait_over = self.shell.session.as_ref().is_some_and(|session| {
                     matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
@@ -2037,8 +2944,13 @@ impl State {
                 });
             }
             Symbol::Sleep => {
-                // logind does one at a time.
-                if asleep || self.shell.screen == Screen::ShuttingDown {
+                // logind does one at a time. The graph has no sleep in the first
+                // boot, nor during a write, which only the lid can start then.
+                if in_first_boot
+                    || asleep
+                    || self.shell.screen == Screen::ShuttingDown
+                    || self.world.copying.is_some()
+                {
                     return None;
                 }
                 self.world.request = None;
@@ -2059,7 +2971,9 @@ impl State {
                 return Some(Happening::Event(&["prepare-for-shutdown"]));
             }
             Symbol::ShutdownCancelled => {
-                if self.shell.screen != Screen::ShuttingDown {
+                // In a first boot, the graph names no target: the step that
+                // showed is not on its stack any more.
+                if in_first_boot || self.shell.screen != Screen::ShuttingDown {
                     return None;
                 }
                 self.handle(Input::ShutdownCancelled);
@@ -2069,6 +2983,76 @@ impl State {
                 let connected = self.world.external?;
                 self.external_display(!connected);
                 return Some(Happening::Unseen);
+            }
+            // What the drives do while no screen shows is not walked.
+            Symbol::Plug
+            | Symbol::Unplug
+            | Symbol::Scanned(_)
+            | Symbol::CopyDone
+            | Symbol::StorageFull
+                if asleep || self.shell.screen == Screen::ShuttingDown =>
+            {
+                return None;
+            }
+            Symbol::Plug => {
+                let returned = self.on_stack(IMPORT_DRIVE_REMOVED);
+                let drives = self.world.drives.as_mut()?;
+                if drives.len() == DRIVES {
+                    return None;
+                }
+                let first = drives.is_empty();
+                self.connections += 1;
+                drives.push(WalkedDrive {
+                    id: DriveId(self.connections),
+                    scanned: None,
+                    returned,
+                });
+                self.report_drives();
+                return Some(if first && self.on_stack("Import: No drive") {
+                    Happening::Event(&["drive-present"])
+                } else {
+                    Happening::Unseen
+                });
+            }
+            Symbol::Unplug => {
+                let gone = self.first_drive()?;
+                let read = self.read_drive() == Some(gone);
+                let drives = self.world.drives.as_mut()?;
+                drives.remove(0);
+                if read {
+                    for drive in drives {
+                        drive.returned = false;
+                    }
+                }
+                self.report_drives();
+                // The graph has nothing that reads a drive in the first boot.
+                if in_first_boot {
+                    return Some(Happening::Unseen);
+                }
+                let copied = self.world.copying == Some(gone);
+                if copied {
+                    self.copy_ends(ImportEnd::Interrupted(Interruption::DriveRemoved));
+                }
+                return Some(if copied && !self.on_stack(IMPORT_COPY) {
+                    Happening::Event(&["copy-drive-removed"])
+                } else {
+                    Happening::Event(&["drive-removed"])
+                });
+            }
+            Symbol::Scanned(scanned) => return self.scan_ends(scanned),
+            Symbol::CopyDone | Symbol::StorageFull => {
+                self.world.copying?;
+                let (end, event) = if symbol == Symbol::CopyDone {
+                    (ImportEnd::Completed, &["copy-done"])
+                } else {
+                    (ImportEnd::StorageFull, &["storage-full"])
+                };
+                self.copy_ends(end);
+                return Some(Happening::Event(if self.on_stack(IMPORT_COPY) {
+                    event
+                } else {
+                    &["notice"]
+                }));
             }
             Symbol::Wake => {
                 if !asleep {
@@ -2195,14 +3179,21 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
     path
 }
 
-/// Walks every state reachable as `plan` says.
-fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
+/// Walks every state reachable as `plan` says; a drive with games holds
+/// `found`.
+fn walk(
+    graph: &Graph,
+    zones: &Arc<TimeZones>,
+    plan: &Plan,
+    found: &Arc<Found>,
+) -> Result<Walk, String> {
     let mut settings = Settings::default();
     (
         settings.preferences.screen_off,
         settings.preferences.sleep_after,
     ) = plan.timers;
-    let mut shell = Shell::new(library(plan.games)?, settings);
+    let library = library(plan.games).map_err(|error| error.to_string())?;
+    let mut shell = Shell::new(library, settings);
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
@@ -2214,30 +3205,52 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
         shell.handle(0, Input::Display(DisplayEvent::Connected(PANEL.display())));
         shell.handle(0, Input::Display(PANEL.enabled_alone()));
     }
-    let home = State {
-        stack: vec![Entry::new(&graph.root)],
+    // All the games of the drive do not fit, one less do.
+    let games = found.contents.games.iter();
+    let needed: u64 = games.map(Candidate::size).sum();
+    let free = Report::FreeSpace(STORAGE_RESERVE + needed - 1);
+    shell.handle(0, Input::Import(free));
+    if let Some(step) = plan.first_boot {
+        shell.handle(0, Input::TimeZone(TIME_ZONE.into()));
+        for id in CONTROLLERS {
+            shell.handle(0, Input::Controller(ControllerEvent::Connected { id }));
+            let player = ControllerEvent::Player { id, number: id };
+            shell.handle(0, Input::Controller(player));
+        }
+        shell.handle(0, Input::Controller(ControllerEvent::Done));
+        shell.begin_first_boot(step);
+    }
+    let first = view(&shell);
+    let origin = State {
+        stack: vec![Entry {
+            focus: Focused::of(&first),
+            ..Entry::new(first.node)
+        }],
         shell,
+        zones: zones.clone(),
         now: 0,
         sessions: 0,
         world: World {
             external: plan.displays.then_some(false),
             panel: plan.displays,
             can_sleep: plan.can_sleep,
-            settings: plan.settings,
+            system_row: plan.system_row,
+            drives: plan.drives.then(Vec::new),
             options: plan.options,
             ..World::default()
         },
-        home_pending: false,
+        behind_home: false,
         asleep: Vec::new(),
+        found: Arc::clone(found),
+        connections: 0,
     };
-    let first = view(&home.shell);
     let mut result = Walk {
         states: 0,
         nodes: HashSet::from([first.node]),
         failures: Vec::new(),
     };
     let checked = graph.node(first.node).and_then(|node| {
-        home.expect(graph, &first).check_elements(&first)?;
+        origin.expect(graph, &first).check_elements(&first)?;
         check_fresh(&node.fresh, &first)
     });
     if let Err(error) = checked {
@@ -2246,7 +3259,7 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
     let mut trace: Trace = vec![None];
     let mut queue = VecDeque::new();
     for start in plan.starts {
-        let mut state = home.clone();
+        let mut state = origin.clone();
         let mut index = 0;
         let path = start.path;
         for &symbol in path {
@@ -2322,6 +3335,30 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
     Ok(result)
 }
 
+/// A root cleared under a menu that stays, with no game in front, has its
+/// fresh focus from then on: what happens to the row before the menu closes
+/// leaves it on the same element.
+fn settle_root(graph: &Graph, shell: &Shell, stack: &mut [Entry]) -> Result<(), String> {
+    if stack.iter().any(|entry| entry.node == graph.playing)
+        || !stack.last().is_some_and(|top| graph.is_layer(&top.node))
+    {
+        return Ok(());
+    }
+    let Some(root) = stack.first_mut().filter(|root| root.cleared) else {
+        return Ok(());
+    };
+    let (node, elements, focus) = home_elements(shell);
+    let home = View {
+        node,
+        focus: elements.get(focus).cloned(),
+        elements,
+    };
+    check_fresh(&graph.node(&root.node)?.fresh, &home)?;
+    root.focus = Focused::of(&home);
+    root.cleared = false;
+    Ok(())
+}
+
 /// Feeds one symbol to the shell in `state`, which shows `before`, checks where it leads against
 /// the graph and moves the graph's stack along; none if the symbol cannot
 /// happen now.
@@ -2341,7 +3378,13 @@ fn step(
             "{symbol:?}: the shutdown goes on over a running game"
         ));
     }
-    let expect = state.expect(graph, before);
+    let mut expect = Expect {
+        drives: next.world.drives.as_ref().map_or(0, Vec::len),
+        ..state.expect(graph, before)
+    };
+    if symbol == Symbol::OtherA {
+        expect.presser = CONTROLLERS[1];
+    }
     if expect.top() != before.node {
         return Err(format!(
             "the shell shows `{}`, the graph's stack `{}`",
@@ -2350,22 +3393,38 @@ fn step(
         ));
     }
     let mut outcome = expect.outcome(happening, symbol)?;
-    if symbol == Symbol::Wake {
-        for happening in next.asleep.drain(..) {
-            let later = Expect {
-                stack: &outcome.stack,
-                home_pending: outcome.home_pending,
-                ..expect
-            }
-            .outcome(happening, symbol)?;
-            outcome = Outcome {
-                entered: match later.entered {
-                    Entered::Same => outcome.entered,
-                    entered => entered,
-                },
-                ..later
-            };
+    let later = if symbol == Symbol::Wake {
+        std::mem::take(&mut next.asleep)
+    } else {
+        // The result of a scan that has ended replaces Reading at once.
+        outcome
+            .stack
+            .iter()
+            .any(|entry| entry.node == IMPORT_READING)
+            .then(|| next.shell.import().drive().map(|drive| drive.id))
+            .flatten()
+            .and_then(|read| {
+                let mut drives = next.world.drives.iter().flatten();
+                drives.find(|drive| drive.id == read)?.scanned
+            })
+            .map(|scanned| Happening::Event(scanned.event()))
+            .into_iter()
+            .collect()
+    };
+    for happening in later {
+        let later = Expect {
+            stack: &outcome.stack,
+            behind_home: outcome.behind_home,
+            ..expect
         }
+        .outcome(happening, symbol)?;
+        outcome = Outcome {
+            entered: match later.entered {
+                Entered::Same => outcome.entered,
+                entered => entered,
+            },
+            ..later
+        };
     }
     let after = view(&next.shell);
     let node = graph.node(after.node)?;
@@ -2389,25 +3448,52 @@ fn step(
             check_fresh(&node.fresh, &after)
         }
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
+        // Nothing changes underneath Idle.
+        Entered::Return if before.node == IDLE => check_return(
+            "stable-id",
+            &node.fresh,
+            &after,
+            top.focus.as_ref(),
+            gone_fresh,
+        ),
         Entered::Return => check_return(
             &node.back_to,
             &node.fresh,
             &after,
-            top.focus.as_deref(),
+            top.focus.as_ref(),
             gone_fresh,
         ),
         Entered::Moved => check_moved(before, &after),
+        Entered::Checked => {
+            let row = Element::controller(expect.presser);
+            if after.focus.as_ref() == Some(&row) && next.confirmed() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "focus on {:?}, not on `{}` that responds",
+                    after.focus, row.id
+                ))
+            }
+        }
         Entered::Same if matches!(symbol, Symbol::Move(_)) => Ok(()),
         Entered::Same => {
-            let stored = before.focus.as_ref().map(|focus| focus.id.as_str());
-            check_return("stable-id", &node.fresh, &after, stored, gone_fresh)
+            let stored = Focused::of(before);
+            check_return(
+                "stable-id",
+                &node.fresh,
+                &after,
+                stored.as_ref(),
+                gone_fresh,
+            )
         }
     }
     .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;
-    top.focus = after.focus.as_ref().map(|focus| focus.id.clone());
+    top.focus = Focused::of(&after);
     top.cleared = false;
+    settle_root(graph, &next.shell, &mut stack)
+        .map_err(|error| format!("{symbol:?}, home under `{}`: {error}", after.node))?;
     next.stack = stack;
-    next.home_pending = outcome.home_pending;
+    next.behind_home = outcome.behind_home;
     next.expect(graph, &after)
         .check_elements(&after)
         .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;
@@ -2418,6 +3504,12 @@ fn step(
 #[test]
 fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
     let graph = Graph::parse(GRAPH)?;
+    let drive = [
+        Finding::new("New"),
+        Finding::new("Newer"),
+        Finding::on_console("Known"),
+    ];
+    let found = found(&drive)?;
     let mut reached = BTreeSet::new();
     let mut failures = Vec::new();
     for (node, on) in GAPS {
@@ -2430,10 +3522,28 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
             failures.push(format!("`{node}` has no `{on}` in the graph"));
         }
     }
+    let mut untaken = BTreeSet::new();
+    for id in IMPLEMENTED {
+        for edge in &graph.node(id)?.actions {
+            let button = edge.button.as_str();
+            if !matches!(button, "A" | "option" | "left-right" | "up-down")
+                && !button.starts_with("event:")
+            {
+                untaken.insert((id, button));
+            }
+        }
+    }
+    assert_eq!(untaken, BTreeSet::from(BUTTON_GAPS));
+    let zones = Arc::new(time_zones(Language::default())?);
     let walks = std::thread::scope(|scope| {
         PLANS
             .each_ref()
-            .map(|plan| (plan.games, scope.spawn(|| walk(&graph, plan))))
+            .map(|plan| {
+                (
+                    plan.games,
+                    scope.spawn(|| walk(&graph, &zones, plan, &found)),
+                )
+            })
             .map(|(games, walk)| (games, walk.join()))
     });
     for (games, walk) in walks {

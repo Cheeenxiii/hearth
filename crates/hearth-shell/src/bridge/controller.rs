@@ -26,8 +26,11 @@ pub mod ffi {
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/qlist.h");
         type QList_i32 = cxx_qt_lib::QList<i32>;
+        type QList_bool = cxx_qt_lib::QList<bool>;
         type QList_u32 = cxx_qt_lib::QList<u32>;
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qmap.h");
         type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
     }
@@ -43,11 +46,18 @@ pub mod ffi {
         type Key = crate::bridge::input::Key;
     }
 
+    // SAFETY: the QObject of the text entry bridge, declared with its header.
+    #[namespace = "hearth"]
+    unsafe extern "C++" {
+        include!("hearth-shell/src/bridge/text_entry.cxxqt.h");
+        type TextEntryView = crate::bridge::text_entry::TextEntryView;
+    }
+
     // SAFETY: the factory is defined in cpp/shell_host.cpp with this
     // signature; it only constructs the object.
     #[namespace = "hearth"]
     unsafe extern "C++" {
-        include!("hearth-shell/cpp/controller_factory.h");
+        include!("hearth-shell/controller_factory.h");
         #[rust_name = "new_shell_controller"]
         fn newShellController(setup: ShellSetup) -> UniquePtr<ShellController>;
     }
@@ -73,6 +83,8 @@ pub mod ffi {
         HomeMenu,
         ShuttingDown,
         SettingsScreen,
+        FirstBoot,
+        ImportScreen,
     }
 
     /// The buttons of home's system row.
@@ -80,6 +92,7 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum SystemButton {
         NoButton,
+        ImportButton,
         SettingsButton,
     }
 
@@ -110,6 +123,7 @@ pub mod ffi {
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
+        ButtonsInGamesRow,
         VibrationRow,
         ReducedMotionRow,
         AboutRow,
@@ -138,6 +152,13 @@ pub mod ffi {
         SharpPicture,
         SoftPicture,
         OriginalPicture,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ButtonLayout {
+        OriginalLayout,
+        MatchingLabels,
     }
 
     #[qenum]
@@ -175,6 +196,8 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum System {
         GameBoyAdvance,
+        FirstGameBoy,
+        GameBoyColor,
         Nes,
         SuperNes,
         MegaDrive,
@@ -211,6 +234,54 @@ pub mod ffi {
         NoDialog,
         SwitchDialog,
         CloseDialog,
+        StopImportDialog,
+    }
+
+    /// What the Import screen shows.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ImportStep {
+        ImportNoDrive,
+        ImportReading,
+        ImportUnreadable,
+        ImportNothingFound,
+        ImportSeveralDrives,
+        ImportChoose,
+        ImportCopy,
+        ImportDone,
+        ImportDriveRemoved,
+        ImportStorageFull,
+        ImportHelp,
+    }
+
+    /// Why a file was not imported.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ImportFailure {
+        DamagedFile,
+        NeedsNewerHearth,
+        NotRecognised,
+        UnreadableFile,
+        NoSpace,
+        NotCopied,
+    }
+
+    /// How much a notice matters.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum NoticeClass {
+        InfoNotice,
+        WarningNotice,
+        FailureNotice,
+    }
+
+    /// Why the open game's last save failed.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SaveError {
+        NoSaveError,
+        StorageFull,
+        OtherSaveError,
     }
 
     /// What a notice says about its subject.
@@ -220,6 +291,13 @@ pub mod ffi {
         Crashed,
         DisplayLost,
         SaveFailed,
+        /// The game could not save, for lack of room.
+        NotSavedStorageFull,
+        /// It could not save, for any other cause.
+        NotSaved,
+        ClosedUnsaved,
+        CrashedUnsaved,
+        CrashedUnwatched,
         ContentUnreadable,
         DisplayFailed,
         StartFailed,
@@ -235,6 +313,75 @@ pub mod ffi {
         /// It moved to the display named.
         NowOnDisplay,
         SwitchFailed,
+        ClockFailed,
+        LanguageFailed,
+        GamesToImport,
+        NoGamesFound,
+        DriveUnreadable,
+        DriveRemoved,
+        RemovedDuringImport,
+        ImportFinished,
+        NotEnoughSpace,
+        NothingSelected,
+        WaitForImport,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum FirstBootStep {
+        LanguageStep,
+        ControllerStep,
+        DateAndTimeStep,
+        InterfaceSizeStep,
+        GamesStep,
+    }
+
+    /// The rows of the date and time step, and its button.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ClockRow {
+        TimeZoneRow,
+        DateRow,
+        TimeRow,
+        TimeFormatRow,
+        NextRow,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ClockField {
+        NoField,
+        DayField,
+        MonthField,
+        YearField,
+        HourField,
+        MinuteField,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ZoneRegion {
+        Africa,
+        America,
+        Antarctica,
+        Asia,
+        Atlantic,
+        Australia,
+        Europe,
+        Indian,
+        Pacific,
+        UtcRegion,
+    }
+
+    /// `hearth_controller_v1.connection`. The C++ side asserts that the values
+    /// match the protocol's.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ControllerConnection {
+        UnknownConnection,
+        BuiltIn,
+        Usb,
+        Bluetooth,
     }
 
     /// What the level indicator shows.
@@ -269,6 +416,16 @@ pub mod ffi {
         InPlace,
     }
 
+    /// What a finger does on the on-screen keyboard.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum TouchPhase {
+        TouchDown,
+        TouchMoved,
+        TouchUp,
+        TouchCancelled,
+    }
+
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
     // implemented in Rust in this file.
     #[auto_cxx_name]
@@ -284,9 +441,11 @@ pub mod ffi {
         #[qproperty(i32, recent_focus, READ = recent_focus, NOTIFY = recent_focus_changed)]
         #[qproperty(i32, recent_slots, READ = recent_slots, NOTIFY = recent_slots_changed)]
         #[qproperty(bool, library_tile, READ = library_tile, NOTIFY = library_tile_changed)]
+        #[qproperty(i32, library_games, READ = library_games, NOTIFY = library_games_changed)]
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
+        #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
         #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
         #[qproperty(Dialog, home_dialog, READ = home_dialog, NOTIFY = home_dialog_changed)]
         #[qproperty(i32, home_dialog_focus, READ = home_dialog_focus, NOTIFY = home_dialog_focus_changed)]
@@ -320,11 +479,53 @@ pub mod ffi {
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
+        #[qproperty(bool, first_boot_open, READ = first_boot_open, NOTIFY = first_boot_open_changed)]
+        #[qproperty(FirstBootStep, first_boot_step, READ = first_boot_step, NOTIFY = first_boot_step_changed)]
+        #[qproperty(i32, first_boot_focus, READ = first_boot_focus, NOTIFY = first_boot_focus_changed)]
+        #[qproperty(i32, first_boot_games, READ = first_boot_games, NOTIFY = first_boot_games_changed)]
+        #[qproperty(bool, first_boot_help, READ = first_boot_help, NOTIFY = first_boot_help_changed)]
+        #[qproperty(i32, first_boot_steps, READ = first_boot_steps, CONSTANT)]
+        #[qproperty(QList_i32, interface_sizes, READ = interface_sizes, CONSTANT)]
+        #[qproperty(QStringList, languages, READ = languages, CONSTANT)]
+        #[qproperty(QList_QVariant, controllers, READ = controllers, NOTIFY = controllers_changed)]
+        #[qproperty(QString, time_zone, READ = time_zone, NOTIFY = time_zone_changed)]
+        #[qproperty(bool, twelve_hour, READ = twelve_hour, NOTIFY = twelve_hour_changed)]
+        #[qproperty(QList_i32, zone_regions, READ = zone_regions, NOTIFY = zone_regions_changed)]
+        #[qproperty(i32, zone_region, READ = zone_region, NOTIFY = zone_region_changed)]
+        #[qproperty(QList_QVariant, zone_cities, READ = zone_cities, NOTIFY = zone_cities_changed)]
+        #[qproperty(i32, zone_city, READ = zone_city, NOTIFY = zone_city_changed)]
+        #[qproperty(i32, zone_current_city, READ = zone_current_city, NOTIFY = zone_current_city_changed)]
+        #[qproperty(ClockField, edited_field, READ = edited_field, NOTIFY = edited_field_changed)]
+        #[qproperty(QList_i32, edited_values, READ = edited_values, NOTIFY = edited_values_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
         #[qproperty(i32, settings_focus, READ = settings_focus, NOTIFY = settings_focus_changed)]
+        #[qproperty(bool, import_open, READ = import_open, NOTIFY = import_changed)]
+        #[qproperty(ImportStep, import_step, READ = import_step, NOTIFY = import_changed)]
+        #[qproperty(QList_QVariant, import_drives, READ = import_drives, NOTIFY = import_changed)]
+        #[qproperty(QString, import_drive, READ = import_drive, NOTIFY = import_changed)]
+        #[qproperty(i32, import_checked, READ = import_checked, NOTIFY = import_changed)]
+        #[qproperty(i32, import_scan, READ = import_scan, NOTIFY = import_changed)]
+        #[qproperty(i32, import_found, READ = import_found, NOTIFY = import_changed)]
+        #[qproperty(i32, import_new, READ = import_new, NOTIFY = import_changed)]
+        #[qproperty(QList_bool, import_included, READ = import_included, NOTIFY = import_changed)]
+        #[qproperty(i32, import_focus, READ = import_focus, NOTIFY = import_changed)]
+        #[qproperty(i32, import_selected, READ = import_selected, NOTIFY = import_changed)]
+        #[qproperty(f64, import_selected_bytes, READ = import_selected_bytes, NOTIFY = import_changed)]
+        #[qproperty(f64, import_free_bytes, READ = import_free_bytes, NOTIFY = import_changed)]
+        #[qproperty(bool, import_fits, READ = import_fits, NOTIFY = import_changed)]
+        #[qproperty(i32, import_games, READ = import_games, NOTIFY = import_changed)]
+        #[qproperty(QString, import_title, READ = import_title, NOTIFY = import_changed)]
+        #[qproperty(i32, import_index, READ = import_index, NOTIFY = import_changed)]
+        #[qproperty(f64, import_copied_bytes, READ = import_copied_bytes, NOTIFY = import_changed)]
+        #[qproperty(f64, import_total_bytes, READ = import_total_bytes, NOTIFY = import_changed)]
+        #[qproperty(i32, import_remaining_seconds, READ = import_remaining_seconds, NOTIFY = import_changed)]
+        #[qproperty(i32, import_imported, READ = import_imported, NOTIFY = import_changed)]
+        #[qproperty(i32, import_already, READ = import_already, NOTIFY = import_changed)]
+        #[qproperty(i32, import_failures, READ = import_failures, NOTIFY = import_changed)]
+        #[qproperty(i32, import_first_line, READ = import_first_line, NOTIFY = import_changed)]
         #[qproperty(InterfaceSize, interface_size, READ = interface_size, NOTIFY = interface_size_changed)]
         #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
         #[qproperty(i32, screen_off_minutes, READ = screen_off_minutes, NOTIFY = screen_off_minutes_changed)]
@@ -332,19 +533,21 @@ pub mod ffi {
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
+        #[qproperty(QString, game_extensions, READ = game_extensions, CONSTANT)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
         #[qproperty(i32, memory_gb, READ = memory_gb, CONSTANT)]
+        #[qproperty(*mut TextEntryView, text_entry, READ = text_entry, CONSTANT)]
         type ShellController = super::ShellControllerRust;
 
         fn screen(self: &ShellController) -> Screen;
         /// Whether home shows the library grid rather than the recent row.
         fn library_open(self: &ShellController) -> bool;
-        /// The games of the recent row, as library rows; empty slots
-        /// follow them.
+        /// The games of the recent row; empty slots follow them.
         fn recent_games(self: &ShellController) -> QList_i32;
         /// A position in the recent row, of `recentSlots` elements.
         fn recent_focus(self: &ShellController) -> i32;
@@ -353,11 +556,13 @@ pub mod ffi {
         fn recent_slots(self: &ShellController) -> i32;
         /// Whether the recent row ends with the Library tile.
         fn library_tile(self: &ShellController) -> bool;
+        fn library_games(self: &ShellController) -> i32;
         fn library_focus(self: &ShellController) -> i32;
         /// The game A resumes; -1 for none.
         fn suspended_game(self: &ShellController) -> i32;
         /// The game whose unit is alive, whatever it does; -1 for none.
         fn session_game(self: &ShellController) -> i32;
+        fn save_error(self: &ShellController) -> SaveError;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
         /// The dialog over home, kept under the HOME menu.
@@ -432,8 +637,76 @@ pub mod ffi {
         /// The focused button of home's system row; `NoButton` while the focus is
         /// elsewhere.
         fn system_focus(self: &ShellController) -> SystemButton;
+        /// Whether the first boot shows, under the HOME menu or not.
+        fn first_boot_open(self: &ShellController) -> bool;
+        /// The step that shows, or showed last.
+        fn first_boot_step(self: &ShellController) -> FirstBootStep;
+        /// The focused element of the step, from the top. On the date and time step, a `ClockRow`.
+        fn first_boot_focus(self: &ShellController) -> i32;
+        /// How many new games the USB drives hold; the last step offers to import
+        /// them while there are any.
+        fn first_boot_games(self: &ShellController) -> i32;
+        /// Whether the help on preparing a drive shows over the last step.
+        fn first_boot_help(self: &ShellController) -> bool;
+        fn first_boot_steps(self: &ShellController) -> i32;
+        /// The sizes of the interface, as `InterfaceSize` values.
+        fn interface_sizes(self: &ShellController) -> QList_i32;
+        /// The languages of the interface, each in itself.
+        fn languages(self: &ShellController) -> QStringList;
+        /// The connected controllers in the order of their players, each `{ player:
+        /// int, name: string, connection: ControllerConnection, responds: bool }`:
+        /// `responds` once it was checked in the first boot.
+        fn controllers(self: &ShellController) -> QList_QVariant;
+        /// The id of the time zone; empty until it is known.
+        fn time_zone(self: &ShellController) -> QString;
+        /// Whether the time shows in twelve hours.
+        fn twelve_hour(self: &ShellController) -> bool;
+        /// The regions of the time zones, as `ZoneRegion` values.
+        fn zone_regions(self: &ShellController) -> QList_i32;
+        /// The focused or open region of `zoneRegions`; -1 while they are closed.
+        fn zone_region(self: &ShellController) -> i32;
+        /// The cities of the open region, each `{ name: string, offset: int }`, in
+        /// minutes from UTC.
+        fn zone_cities(self: &ShellController) -> QList_QVariant;
+        /// The focused city of `zoneCities`; -1 while they are closed.
+        fn zone_city(self: &ShellController) -> i32;
+        /// The city of `zoneCities` whose time zone is in use; -1 for none.
+        fn zone_current_city(self: &ShellController) -> i32;
+        /// The part of the date or the time being edited.
+        fn edited_field(self: &ShellController) -> ClockField;
+        /// The day, month, year, hour and minute being edited.
+        fn edited_values(self: &ShellController) -> QList_i32;
+        /// The city of a time zone, `{ name: string, offset: int }`, the offset
+        /// that of a Julian day, in minutes from UTC.
+        #[qinvokable]
+        fn city_of(self: &ShellController, time_zone: &QString, day: i64) -> QMap_QString_QVariant;
         /// Whether the Settings screen shows, under the HOME menu or not.
         fn settings_open(self: &ShellController) -> bool;
+        fn game_extensions(self: &ShellController) -> QString;
+        fn import_open(self: &ShellController) -> bool;
+        fn import_step(self: &ShellController) -> ImportStep;
+        fn import_drives(self: &ShellController) -> QList_QVariant;
+        fn import_drive(self: &ShellController) -> QString;
+        fn import_checked(self: &ShellController) -> i32;
+        fn import_scan(self: &ShellController) -> i32;
+        fn import_found(self: &ShellController) -> i32;
+        fn import_new(self: &ShellController) -> i32;
+        fn import_included(self: &ShellController) -> QList_bool;
+        fn import_focus(self: &ShellController) -> i32;
+        fn import_selected(self: &ShellController) -> i32;
+        fn import_selected_bytes(self: &ShellController) -> f64;
+        fn import_free_bytes(self: &ShellController) -> f64;
+        fn import_fits(self: &ShellController) -> bool;
+        fn import_games(self: &ShellController) -> i32;
+        fn import_title(self: &ShellController) -> QString;
+        fn import_index(self: &ShellController) -> i32;
+        fn import_copied_bytes(self: &ShellController) -> f64;
+        fn import_total_bytes(self: &ShellController) -> f64;
+        fn import_remaining_seconds(self: &ShellController) -> i32;
+        fn import_imported(self: &ShellController) -> i32;
+        fn import_already(self: &ShellController) -> i32;
+        fn import_failures(self: &ShellController) -> i32;
+        fn import_first_line(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
         /// The section whose rows show.
@@ -457,6 +730,8 @@ pub mod ffi {
         fn surround(self: &ShellController) -> Surround;
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
+        /// Where a console's buttons are on the player's controller.
+        fn buttons_in_games(self: &ShellController) -> ButtonLayout;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
@@ -469,9 +744,14 @@ pub mod ffi {
         fn processor(self: &ShellController) -> QString;
         /// The memory as sold; 0 when unknown.
         fn memory_gb(self: &ShellController) -> i32;
+        /// Text entry over home, and whether it is open.
+        fn text_entry(self: &ShellController) -> *mut TextEntryView;
 
         #[qsignal]
         fn screen_changed(self: Pin<&mut ShellController>);
+        /// `locale` and `translation` changed.
+        #[qsignal]
+        fn language_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn library_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -483,11 +763,15 @@ pub mod ffi {
         #[qsignal]
         fn library_tile_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn library_games_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn library_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn suspended_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn session_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn save_error_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn spinner_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -555,7 +839,39 @@ pub mod ffi {
         #[qsignal]
         fn system_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn first_boot_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn first_boot_step_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn first_boot_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn first_boot_games_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn first_boot_help_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn controllers_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn time_zone_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn twelve_hour_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_regions_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_region_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_cities_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_city_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_current_city_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn edited_field_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn edited_values_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn settings_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn import_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_place_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -578,6 +894,8 @@ pub mod ffi {
         fn surround_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn fill_screen_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn buttons_in_games_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -617,6 +935,14 @@ pub mod ffi {
             light: DisplayLight,
             undimmed: bool,
         );
+        /// What games see for each button of the controllers with `labels`
+        /// changed: `GameButton` values, one per button.
+        #[qsignal]
+        fn game_buttons_requested(
+            self: Pin<&mut ShellController>,
+            labels: ButtonLabels,
+            buttons: &QList_u32,
+        );
         /// The next `Input::Tick` is due in `delay_ms`.
         #[qsignal]
         fn tick_scheduled(self: Pin<&mut ShellController>, delay_ms: i32);
@@ -624,25 +950,72 @@ pub mod ffi {
         #[qsignal]
         fn tick_cancelled(self: Pin<&mut ShellController>);
 
-        /// The title of the game at a library row.
+        /// The title of the game of this index.
         #[qinvokable]
-        fn title_name(self: &ShellController, row: i32) -> QString;
-        /// The hue, in degrees, of the key colour of the game at a library
-        /// row.
+        fn title_name(self: &ShellController, game: i32) -> QString;
+        /// The hue, in degrees, of the key colour of the game of this index.
         #[qinvokable]
-        fn title_hue(self: &ShellController, row: i32) -> i32;
-        /// The cover of the game at a library row, a local file; empty for a
+        fn title_hue(self: &ShellController, game: i32) -> i32;
+        /// The cover of the game of this index, a local file; empty for a
         /// game without one.
         #[qinvokable]
-        fn title_cover(self: &ShellController, row: i32) -> QUrl;
+        fn title_cover(self: &ShellController, game: i32) -> QUrl;
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
+        /// The index of the game at a library row; -1 without one.
+        #[qinvokable]
+        fn game_at_row(self: &ShellController, row: i32) -> i32;
+        /// The title of a game found on the drive.
+        #[qinvokable]
+        fn found_title(self: &ShellController, found: i32) -> QString;
+        /// The bytes of a game found on the drive.
+        #[qinvokable]
+        fn found_bytes(self: &ShellController, found: i32) -> f64;
+        /// Whether a game found on the drive is on the console already.
+        #[qinvokable]
+        fn found_on_console(self: &ShellController, found: i32) -> bool;
+        /// Whether the drive holds a cover for a game found on it.
+        #[qinvokable]
+        fn found_has_cover(self: &ShellController, found: i32) -> bool;
+        /// The name of a file that was not imported.
+        #[qinvokable]
+        fn failure_name(self: &ShellController, failure: i32) -> QString;
+        /// For a game in an archive, its name there.
+        #[qinvokable]
+        fn failure_entry(self: &ShellController, failure: i32) -> QString;
+        #[qinvokable]
+        fn failure_reason(self: &ShellController, failure: i32) -> ImportFailure;
+        /// The number of lines the view shows at once of the files that were
+        /// not imported.
+        #[qinvokable]
+        fn set_import_lines(self: Pin<&mut ShellController>, lines: i32);
+
+        /// A finger on the on-screen keyboard, whose sides are 0 and 1.
+        #[qinvokable]
+        fn touch_keyboard(
+            self: Pin<&mut ShellController>,
+            finger: i32,
+            phase: TouchPhase,
+            x: f64,
+            y: f64,
+        );
+        /// A finger on the field of text entry: `position` counts UTF-16
+        /// units of the text shown.
+        #[qinvokable]
+        fn place_text_caret(self: Pin<&mut ShellController>, position: i32);
+        /// A finger on the Cancel button of text entry.
+        #[qinvokable]
+        fn cancel_text(self: Pin<&mut ShellController>);
+        /// The locale of the interface's language, such as "en_GB".
+        fn locale(self: &ShellController) -> QString;
+        /// The translation into it, which lives as long as the process.
+        fn translation(self: &ShellController) -> &[u8];
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);
-        /// A key of a keyboard, without auto-repeat.
-        fn key(self: Pin<&mut ShellController>, key: Key, pressed: bool, time: u32);
+        /// A key of a keyboard, without auto-repeat, and the text it types.
+        fn key(self: Pin<&mut ShellController>, key: Key, text: &QString, pressed: bool, time: u32);
         /// `hearth_shell_v1.system_key`.
         fn system_key(self: Pin<&mut ShellController>, key: SystemKey, pressed: bool, time: u32);
         /// `hearth_shell_v1.foreground`.
@@ -655,6 +1028,16 @@ pub mod ffi {
         fn game_gone(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.controller`.
         fn controller_connected(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_controller_v1.name`.
+        fn controller_named(self: Pin<&mut ShellController>, id: u32, name: &QString);
+        /// `hearth_controller_v1.connection`.
+        fn controller_connection(
+            self: Pin<&mut ShellController>,
+            id: u32,
+            connection: ControllerConnection,
+        );
+        /// `hearth_controller_v1.active`.
+        fn controller_active(self: Pin<&mut ShellController>, id: u32);
         /// `hearth_controller_v1.player`.
         fn controller_player(self: Pin<&mut ShellController>, id: u32, number: u32);
         /// `hearth_controller_v1.removed`.
@@ -684,6 +1067,15 @@ pub mod ffi {
         #[rust_name = "role_names"]
         fn roleNames(self: &ShellController) -> QHash_i32_QByteArray;
 
+        #[inherit]
+        fn begin_insert_rows(
+            self: Pin<&mut ShellController>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        fn end_insert_rows(self: Pin<&mut ShellController>);
         #[inherit]
         fn index(
             self: &ShellController,

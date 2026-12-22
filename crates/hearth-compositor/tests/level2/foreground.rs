@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure};
 
-use crate::client::{ButtonLabels, Client, Fill, Role, ShellEvent, WindowSpec};
+use crate::client::{ButtonLabels, Client, Fill, Role, ShellEvent, SystemKey, WindowSpec};
 use crate::expected::{dimmed, opaque};
 use crate::harness::Compositor;
 use crate::scenario::{
@@ -16,6 +16,9 @@ use crate::scenario::{
 const NO_FRAME_WINDOW: Duration = Duration::from_millis(300);
 
 const OUTPUT: &str = "HDMI-A-1";
+
+/// The volume down key, in the kernel's `input-event-codes.h`.
+const KEY_VOLUMEDOWN: u32 = 114;
 
 fn start() -> anyhow::Result<Compositor> {
     let compositor = Compositor::start(&[&format!("{OUTPUT}:1920x1080")])?;
@@ -345,4 +348,26 @@ fn a_cross_fade_completes_with_no_output_left_to_draw_it() -> anyhow::Result<()>
         requested.elapsed()
     );
     compositor.check_alive()
+}
+
+#[test]
+fn a_volume_key_goes_to_the_shell_while_a_game_has_the_focus() -> anyhow::Result<()> {
+    let compositor = start()?;
+    let mut shell = start_shell(&compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+
+    for (action, pressed) in [("down", true), ("up", false)] {
+        compositor.control_ok(&format!("key {KEY_VOLUMEDOWN} {action}"))?;
+        shell.wait_shell_event("the volume key", |event| {
+            *event
+                == ShellEvent::SystemKey {
+                    key: SystemKey::VolumeDown,
+                    pressed,
+                }
+        })?;
+    }
+    Ok(())
 }

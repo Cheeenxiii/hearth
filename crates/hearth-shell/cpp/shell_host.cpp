@@ -1,10 +1,13 @@
-#include "hearth-shell/cpp/shell_host.h"
+#include "hearth-shell/shell_host.h"
 
-#include "hearth-shell/cpp/controller_factory.h"
+#include "hearth-shell/controller_factory.h"
+#include "hearth-shell/drive_covers.h"
+#include "hearth-shell/wall_clock.h"
 #include "hearth-shell/src/bridge/controller.cxxqt.h"
 #include "hearth-shell/src/bridge/host.cxx.h"
 #include "hearth-shell/src/bridge/input.cxx.h"
 
+#include <QtCore/QLocale>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QPointer>
 #include <QtGui/QGuiApplication>
@@ -30,6 +33,7 @@ namespace {
 Q_LOGGING_CATEGORY(lcHost, "hearth.shell")
 
 using Protocol = QtWayland::hearth_shell_v1;
+using ControllerProtocol = QtWayland::hearth_controller_v1;
 
 static_assert(static_cast<std::uint32_t>(ShellAction::Accept) == Protocol::action_accept);
 static_assert(static_cast<std::uint32_t>(ShellAction::Back) == Protocol::action_back);
@@ -57,11 +61,27 @@ static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Position) == Proto
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Xbox) == Protocol::button_labels_xbox);
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::PlayStation) == Protocol::button_labels_playstation);
 static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Nintendo) == Protocol::button_labels_nintendo);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::UnknownConnection) == ControllerProtocol::connection_type_unknown);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::BuiltIn) == ControllerProtocol::connection_type_built_in);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::Usb) == ControllerProtocol::connection_type_usb);
+static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::Bluetooth) == ControllerProtocol::connection_type_bluetooth);
+static_assert(static_cast<std::uint32_t>(GameButton::South) == Protocol::game_button_south);
+static_assert(static_cast<std::uint32_t>(GameButton::East) == Protocol::game_button_east);
+static_assert(static_cast<std::uint32_t>(GameButton::North) == Protocol::game_button_north);
+static_assert(static_cast<std::uint32_t>(GameButton::West) == Protocol::game_button_west);
+static_assert(static_cast<std::uint32_t>(GameButton::L1) == Protocol::game_button_l1);
+static_assert(static_cast<std::uint32_t>(GameButton::R1) == Protocol::game_button_r1);
+static_assert(static_cast<std::uint32_t>(GameButton::L2) == Protocol::game_button_l2);
+static_assert(static_cast<std::uint32_t>(GameButton::R2) == Protocol::game_button_r2);
+static_assert(static_cast<std::uint32_t>(GameButton::L3) == Protocol::game_button_l3);
+static_assert(static_cast<std::uint32_t>(GameButton::R3) == Protocol::game_button_r3);
+static_assert(static_cast<std::uint32_t>(GameButton::Select) == Protocol::game_button_select);
+static_assert(static_cast<std::uint32_t>(GameButton::Start) == Protocol::game_button_start);
+static_assert(static_cast<std::uint32_t>(GameButton::Nothing) == Protocol::game_button_none);
 
 } // namespace
 
-// One hearth_controller_v1. Its player number and its removal go to the
-// controller; the shell shows nothing else of it yet. The object is
+// One hearth_controller_v1, whose events go to the controller. The object is
 // destroyed once removed, as the protocol asks.
 class ControllerProxy : public QtWayland::hearth_controller_v1
 {
@@ -81,6 +101,9 @@ public:
     ControllerProxy &operator=(const ControllerProxy &) = delete;
 
 protected:
+    void hearth_controller_v1_name(const QString &name) override;
+    void hearth_controller_v1_connection(std::uint32_t connection) override;
+    void hearth_controller_v1_active() override;
     void hearth_controller_v1_player(std::uint32_t number) override;
     void hearth_controller_v1_removed() override;
 
@@ -132,6 +155,13 @@ private:
     DisplayInfo m_info;
 };
 
+// A protocol array of 32-bit integers.
+QByteArray words(const QList<std::uint32_t> &values)
+{
+    return QByteArray(reinterpret_cast<const char *>(values.constData()),
+                      values.size() * qsizetype(sizeof(std::uint32_t)));
+}
+
 // The hearth_shell_v1 object. Its events go to the controller, except the
 // output events, which are the host's.
 class ShellProtocol : public QWaylandClientExtensionTemplate<ShellProtocol, &Protocol::destroy>,
@@ -160,10 +190,12 @@ public:
     void configureOutputs(std::uint32_t serial, const QList<std::uint32_t> &enabled,
                           std::uint32_t primary)
     {
-        configure_outputs(serial,
-                          QByteArray(reinterpret_cast<const char *>(enabled.constData()),
-                                     enabled.size() * qsizetype(sizeof(std::uint32_t))),
-                          primary);
+        configure_outputs(serial, words(enabled), primary);
+    }
+
+    void setGameButtons(Shell::ButtonLabels labels, const QList<std::uint32_t> &buttons)
+    {
+        set_game_buttons(static_cast<std::uint32_t>(labels), words(buttons));
     }
 
     // The connector of a display, by which Qt names its screen; empty once it
@@ -294,6 +326,21 @@ private:
     QList<std::uint32_t> m_newDisplays;
 };
 
+void ControllerProxy::hearth_controller_v1_name(const QString &name)
+{
+    m_controller.controllerNamed(m_id, name);
+}
+
+void ControllerProxy::hearth_controller_v1_connection(std::uint32_t connection)
+{
+    m_controller.controllerConnection(m_id, static_cast<Shell::ControllerConnection>(connection));
+}
+
+void ControllerProxy::hearth_controller_v1_active()
+{
+    m_controller.controllerActive(m_id);
+}
+
 void ControllerProxy::hearth_controller_v1_player(std::uint32_t number)
 {
     m_controller.controllerPlayer(m_id, number);
@@ -309,12 +356,15 @@ void DisplayProxy::hearth_display_v1_removed()
     m_protocol.displayRemoved(m_info.id);
 }
 
-ShellHost::ShellHost(ShellController &controller)
+ShellHost::ShellHost(ShellController &controller, ::rust::Box<Finds> finds)
     : m_controller(controller)
     , m_home(&m_engine, nullptr)
     , m_menu(&m_engine, nullptr)
     , m_notices(&m_engine, nullptr)
 {
+    // The engine owns the provider.
+    m_engine.addImageProvider(QStringLiteral("drive"), new DriveCovers(std::move(finds)));
+
     m_tick.setSingleShot(true);
     m_tick.setTimerType(Qt::PreciseTimer);
     connect(&m_tick, &QTimer::timeout, this, [this] { m_controller.tick(); });
@@ -377,6 +427,13 @@ bool ShellHost::bind()
                 m_protocol->configureOutputs(serial, enabled, primary);
             },
             Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::gameButtonsRequested, this,
+            [this](Shell::ButtonLabels labels, const QList<std::uint32_t> &buttons) {
+                m_protocol->setGameButtons(labels, buttons);
+            },
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::languageChanged, this, &ShellHost::applyLanguage,
+            Qt::QueuedConnection);
     connect(&m_controller, &ShellController::lightRequested, this, &ShellHost::lightDisplay,
             Qt::QueuedConnection);
     connect(qGuiApp, &QGuiApplication::screenAdded, this, &ShellHost::lightScreens);
@@ -385,6 +442,8 @@ bool ShellHost::bind()
 
 bool ShellHost::load()
 {
+    QCoreApplication::installTranslator(&m_translator);
+    applyLanguage();
     if (!prepare(m_home, "HomeScreen", Protocol::role_home)
         || !prepare(m_menu, "HomeMenu", Protocol::role_overlay)
         || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
@@ -446,6 +505,24 @@ bool ShellHost::prepare(QQuickView &view, const char *component, std::uint32_t r
     connect(window, &QtWaylandClient::QWaylandWindow::wlSurfaceCreated, this, setRole,
             Qt::DirectConnection);
     return true;
+}
+
+// Every string on screen changes at once: the clock's, then those of the
+// views, which are evaluated again.
+void ShellHost::applyLanguage()
+{
+    const QString locale = m_controller.locale();
+    QLocale::setDefault(QLocale(locale));
+    const auto translation = m_controller.translation();
+    if (!m_translator.load(translation.data(), static_cast<int>(translation.size()))) {
+        qCCritical(lcHost) << "the translation for" << locale << "cannot be read";
+    }
+    if (auto *clock = m_engine.singletonInstance<WallClock *>("Hearth.Shell", "WallClock")) {
+        clock->followLocale();
+    } else {
+        qCCritical(lcHost) << "the wall clock is not available";
+    }
+    m_engine.retranslate();
 }
 
 void ShellHost::showHome()
@@ -557,18 +634,19 @@ bool ShellHost::eventFilter(QObject *watched, QEvent *event)
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) {
         return QObject::eventFilter(watched, event);
     }
-    // The state machine repeats held directions itself.
+    // The state machine repeats held directions and editing keys itself.
     const auto *key = static_cast<QKeyEvent *>(event);
     if (!key->isAutoRepeat()) {
-        m_controller.key(static_cast<Qt::Key>(key->key()), event->type() == QEvent::KeyPress,
+        m_controller.key(static_cast<Qt::Key>(key->key()), key->text(),
+                         event->type() == QEvent::KeyPress,
                          static_cast<std::uint32_t>(key->timestamp()));
     }
     return true;
 }
 
-std::unique_ptr<ShellHost> newShellHost(ShellController &controller)
+std::unique_ptr<ShellHost> newShellHost(ShellController &controller, ::rust::Box<Finds> finds)
 {
-    return std::make_unique<ShellHost>(controller);
+    return std::make_unique<ShellHost>(controller, std::move(finds));
 }
 
 std::unique_ptr<ShellController> newShellController(ShellSetup setup)

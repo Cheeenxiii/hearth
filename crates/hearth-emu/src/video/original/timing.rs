@@ -1,5 +1,5 @@
-//! GPU timer queries, which the game host uses once to find out how much
-//! of the television the GPU can draw (ADR 0024).
+//! GPU timer queries, which the game host uses to find out how much of the
+//! television the GPU can draw (ADR 0024).
 #![allow(unsafe_code)]
 
 use std::time::Duration;
