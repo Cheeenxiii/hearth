@@ -28,7 +28,9 @@ use hearth_shell::importer::Report;
 use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
-use hearth_shell::state::{Action, ControllerEvent, Input, PowerRequest, ScanId, TextSubject};
+use hearth_shell::state::{
+    Action, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
+};
 
 use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, first_boot, found};
 
@@ -664,5 +666,20 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         found: Some(found(ScanId(1))?),
     });
     notice(&mut console, "notices of a display and a drive");
+
+    let mut console = Console::new(3, scale)?;
+    console.input(Input::LevelKey {
+        key: LevelKey::Step {
+            level: Level::Volume,
+            up: false,
+        },
+        pressed: true,
+    });
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "LevelIndicator",
+        "level indicator, muted",
+    );
     Ok(())
 }

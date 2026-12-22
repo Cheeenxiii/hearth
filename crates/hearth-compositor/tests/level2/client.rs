@@ -161,11 +161,13 @@ impl ToplevelInfo {
     }
 }
 
-/// Keyboard focus moving to or from a surface.
+/// Keyboard focus moving to or from a surface, or a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyboardEvent {
     Enter(ObjectId),
     Leave(ObjectId),
+    /// A key pressed or released, by its evdev code.
+    Key(u32),
 }
 
 /// An event of `wl_touch`, with positions relative to the surface touched.
@@ -224,7 +226,7 @@ pub struct ClientState {
     /// The controller objects the shell was given, by the id of their
     /// controller.
     controllers: Vec<(u32, hearth_controller_v1::HearthControllerV1)>,
-    /// `wl_keyboard` focus events, in arrival order.
+    /// `wl_keyboard` focus and key events, in arrival order.
     pub keyboard_events: Vec<KeyboardEvent>,
     /// `wl_touch` events, in arrival order.
     pub touch_events: Vec<TouchEvent>,
@@ -1511,6 +1513,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for ClientState {
             wl_keyboard::Event::Leave { surface, .. } => state
                 .keyboard_events
                 .push(KeyboardEvent::Leave(surface.id())),
+            wl_keyboard::Event::Key { key, .. } => {
+                state.keyboard_events.push(KeyboardEvent::Key(key));
+            }
             _ => {}
         }
     }

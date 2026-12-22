@@ -346,8 +346,8 @@ Sounds with the same peak are not equally loud, so the peak is what gives each t
 
 | Sound | File | Heard for | Loudness | Peak | When |
 |---|---|---|---|---|---|
-| move | `navigation_forward-selection-minimal.wav` | 58 ms | −39 LUFS | −26.4 dB | Focus moves, left and right change a value, or a key of the keyboard is pressed; at most one per 50 ms during repeat |
-| boundary | `ui_tap-variant-01.wav` | 28 ms | −36 LUFS | −24.4 dB | Edge reached |
+| move | `navigation_forward-selection-minimal.wav` | 58 ms | −39 LUFS | −26.4 dB | Focus moves, left and right or a level key change a value, or a key of the keyboard is pressed; at most one per 50 ms during repeat |
+| boundary | `ui_tap-variant-01.wav` | 28 ms | −36 LUFS | −24.4 dB | Edge or limit of a level reached |
 | accept | `notification_simple-01.wav` | 131 ms | −33 LUFS | −25.7 dB | A on any element |
 | back | `navigation-cancel.wav` | 150 ms | −33 LUFS | −19.8 dB | B, or HOME that leaves a screen or a game |
 | tab | `navigation_hover-tap.wav` | 22 ms | −36 LUFS | to set | L1, R1, L2, R2. Not implemented |

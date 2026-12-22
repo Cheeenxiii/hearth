@@ -335,4 +335,14 @@ Item {
             nudge.play(direction);
         }
     }
+
+    // The level keys act on the rows, whichever has the focus.
+    Connections {
+        target: root.shell
+        enabled: root.shell.screen === Shell.HomeMenu
+
+        function onLevelBoundaryReached(direction) {
+            nudge.play(direction);
+        }
+    }
 }

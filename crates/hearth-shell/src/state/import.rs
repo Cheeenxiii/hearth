@@ -646,7 +646,7 @@ impl Shell {
             None
         };
         if let Some(kind) = refusal {
-            self.notices.push(kind, Subject::Import, self.now_ms);
+            self.notify(kind, Subject::Import);
             return Vec::new();
         }
         let (Some(Step::Drive { id, choice }), Some(found)) =
@@ -753,8 +753,7 @@ impl Shell {
             Some(Step::Drive { id, .. }) if !connected(*id) => {
                 let id = *id;
                 self.leave_import();
-                self.notices
-                    .push(NoticeKind::DriveRemoved, Subject::Drive(id), self.now_ms);
+                self.notify(NoticeKind::DriveRemoved, Subject::Drive(id));
             }
             Some(Step::NoDrive) if !ids.is_empty() => {
                 self.import.help = false;
@@ -812,7 +811,7 @@ impl Shell {
             Scan::Ended(found) if found.contents.games.is_empty() => NoticeKind::NoGamesFound,
             Scan::Ended(found) => NoticeKind::GamesToImport(found.contents.new_games().count()),
         };
-        self.notices.push(kind, Subject::Drive(id), self.now_ms);
+        self.notify(kind, Subject::Drive(id));
     }
 
     pub(super) fn import_reported(&mut self, report: Report) -> Vec<Effect> {
@@ -888,7 +887,7 @@ impl Shell {
                     not_imported: outcome.not_imported.len(),
                 },
             };
-            self.notices.push(kind, Subject::Import, self.now_ms);
+            self.notify(kind, Subject::Import);
         }
         let mut effects = Vec::new();
         let mut drives = std::mem::take(&mut self.import.drives);
