@@ -7,7 +7,9 @@ use tracing::error;
 
 use crate::bridge::controller::ffi;
 use crate::clock::{self, City, Region};
-use crate::controller::{ShellController, count, index, interface_size, list, optional_index};
+use crate::controller::{
+    ShellController, count, index, interface_size, language_index, list, optional_index,
+};
 use crate::language::Language;
 use crate::settings::{HourCycle, UiScale};
 use crate::state::{ClockRow, Connection, Field, FirstBoot, GamesButton, Shell, Step};
@@ -120,9 +122,7 @@ fn step(step: Step) -> ffi::FirstBootStep {
 
 fn focus(shell: &Shell, first_boot: &FirstBoot) -> i32 {
     match first_boot.step() {
-        Step::Language => {
-            optional_index(Language::all().position(|language| language == first_boot.language()))
-        }
+        Step::Language => language_index(first_boot.language()),
         Step::Controller => {
             let controllers = shell.controllers();
             let focused = first_boot.controller(controllers);

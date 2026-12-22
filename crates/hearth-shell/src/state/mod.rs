@@ -1552,11 +1552,19 @@ impl Shell {
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
-        let first_boot_was_covered = !self.first_boot_in_front();
+        let choices_were_covered = !self.choices_in_front();
         let layers = self.layers();
         let mut effects = self.dispatch(input);
-        if first_boot_was_covered && self.first_boot_in_front() {
-            self.return_to_first_boot();
+        if choices_were_covered && self.choices_in_front() {
+            self.return_to_choices();
+        }
+        // What covers an editor ends it, and a time zone is chosen under a
+        // menu only.
+        if !self.choices_in_front() {
+            self.editor = None;
+        }
+        if !self.settings_open() && self.first_boot.is_none() {
+            self.zone_lists = None;
         }
         if !menu_was_open && self.menu_open() {
             effects.push(Effect::ReadConsole);
@@ -2122,7 +2130,6 @@ impl Shell {
         if self.power_menu.is_some() {
             return Vec::new();
         }
-        self.editor = None;
         self.open_power_menu();
         match &mut self.screen {
             Screen::Playing => self.pause_to_menu(),
@@ -2757,14 +2764,20 @@ impl Shell {
     /// B goes up one place: from a page to the row that opened it, from the
     /// rows to the sections, and from there to home.
     fn act_settings(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if action == Act::Home {
+            self.screen = Screen::HomeMenu {
+                over: MenuOver::Settings,
+                dialog: None,
+            };
+            return Vec::new();
+        }
+        if self.editor.is_some() {
+            return self.act_editor(action, repeat);
+        }
+        if self.zone_lists.is_some() {
+            return self.act_zone_lists(action, repeat);
+        }
         match (self.settings_screen.place(), action) {
-            (_, Act::Home) => {
-                self.screen = Screen::HomeMenu {
-                    over: MenuOver::Settings,
-                    dialog: None,
-                };
-                Vec::new()
-            }
             (Place::Sections, Act::Back) => {
                 self.screen = Screen::HOME;
                 Vec::new()
@@ -2782,14 +2795,36 @@ impl Shell {
                 Vec::new()
             }
             (Place::Rows, _) => self.act_settings_row(action, repeat),
-            (Place::Page(_), Act::Back) => {
+            (Place::Page(page), _) => self.act_settings_page(page, action, repeat),
+            (Place::Sections, Act::Move(direction)) => self.boundary(Some(direction), repeat),
+            (Place::Sections, Act::Home) => Vec::new(),
+        }
+    }
+
+    /// A language chosen applies at once, and its page closes.
+    fn act_settings_page(&mut self, page: Page, action: Act, repeat: bool) -> Vec<Effect> {
+        match (action, page) {
+            (Act::Move(direction), _) => {
+                if self.settings_screen.move_on_page(page, direction) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            (Act::Accept, Page::Language) => {
                 self.settings_screen.place = Place::Rows;
+                self.stop_repeat();
+                let language = self.settings_screen.language();
+                self.chosen_language = Some(language);
+                vec![Effect::SetLanguage(language)]
+            }
+            (Act::Accept, Page::DateAndTime) => vec![Effect::ReadClock],
+            (Act::Back, _) => {
+                self.settings_screen.place = Place::Rows;
+                self.stop_repeat();
                 Vec::new()
             }
-            (Place::Page(_), Act::Accept) => Vec::new(),
-            (Place::Sections | Place::Page(_), Act::Move(direction)) => {
-                self.boundary(Some(direction), repeat)
-            }
+            (Act::Accept, Page::About) | (Act::Home, _) => Vec::new(),
         }
     }
 
@@ -2809,9 +2844,11 @@ impl Shell {
             }
             (Act::Accept, Some(RowKind::Toggle)) => self.change_setting(row, true),
             (Act::Accept, Some(RowKind::Page(page))) => {
-                self.settings_screen.place = Place::Page(page);
+                self.settings_screen.open(page, self.language());
+                self.stop_repeat();
                 Vec::new()
             }
+            (Act::Accept, Some(RowKind::TimeZones)) => vec![Effect::ReadTimeZones],
             (Act::Back | Act::Move(Direction::Left), _) => {
                 self.settings_screen.place = Place::Sections;
                 self.stop_repeat();
@@ -2846,15 +2883,20 @@ impl Shell {
         }
     }
 
-    /// Whether the first boot shows, with no menu over it.
-    fn first_boot_in_front(&self) -> bool {
-        self.screen == Screen::FirstBoot && self.power_menu.is_none()
+    /// Whether the first boot or Settings shows, with no menu over it, on a
+    /// console awake.
+    fn choices_in_front(&self) -> bool {
+        matches!(self.screen, Screen::FirstBoot | Screen::Settings)
+            && self.power_menu.is_none()
+            && self.sleep != Sleep::Asleep
     }
 
-    /// The first boot shows again once a menu over it closes: a list of
-    /// choices focuses the current one, the rest keeps its focus.
-    fn return_to_first_boot(&mut self) {
+    /// The first boot or Settings shows again once a menu over it closes or
+    /// the console wakes: a list of choices focuses the current one, the rest
+    /// keeps its focus.
+    fn return_to_choices(&mut self) {
         let language = self.language();
+        self.settings_screen.language = language;
         if let Some(first_boot) = &mut self.first_boot {
             first_boot.focus_choices(language, self.preferences.ui_scale);
         }
@@ -2863,16 +2905,26 @@ impl Shell {
         }
     }
 
-    /// The row of the date and time step that has the focus, with nothing
-    /// over it.
+    /// The row of the clock that has the focus, in the first boot or in
+    /// Settings, with nothing over it.
     fn focused_clock_row(&self) -> Option<ClockRow> {
-        let first_boot = self
-            .first_boot
+        if !self.choices_in_front() || self.zone_lists.is_some() || self.editor.is_some() {
+            return None;
+        }
+        if self.screen == Screen::Settings {
+            return match self.settings_screen.place() {
+                Place::Rows => self
+                    .settings_row()
+                    .filter(|&row| row == SettingsRow::TimeZone)
+                    .map(|_| ClockRow::TimeZone),
+                Place::Page(Page::DateAndTime) => Some(self.settings_screen.clock_row()),
+                Place::Sections | Place::Page(Page::Language | Page::About) => None,
+            };
+        }
+        self.first_boot
             .as_ref()
-            .filter(|_| self.first_boot_in_front())
-            .filter(|_| self.zone_lists.is_none() && self.editor.is_none())
-            .filter(|first_boot| first_boot.step() == Step::DateAndTime)?;
-        Some(first_boot.clock_row())
+            .filter(|first_boot| first_boot.step() == Step::DateAndTime)
+            .map(FirstBoot::clock_row)
     }
 
     /// The focused button of the last step, a menu over it or not; none under
@@ -2902,7 +2954,6 @@ impl Shell {
 
     fn act_first_boot(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         if action == Act::Home {
-            self.editor = None;
             return self.open_menu();
         }
         if self.editor.is_some() {
@@ -2930,11 +2981,7 @@ impl Shell {
             }
             Act::Move(_) if clock_row == Some(ClockRow::TimeFormat) => {
                 self.stop_repeat();
-                self.preferences.hour_cycle = Some(match self.hour_cycle() {
-                    HourCycle::TwentyFour => HourCycle::Twelve,
-                    HourCycle::Twelve => HourCycle::TwentyFour,
-                });
-                vec![Effect::StoreSettings]
+                self.change_time_format()
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
             Act::Back => {
@@ -3069,6 +3116,14 @@ impl Shell {
         }
     }
 
+    fn change_time_format(&mut self) -> Vec<Effect> {
+        self.preferences.hour_cycle = Some(match self.hour_cycle() {
+            HourCycle::TwentyFour => HourCycle::Twelve,
+            HourCycle::Twelve => HourCycle::TwentyFour,
+        });
+        vec![Effect::StoreSettings]
+    }
+
     /// Applies the next value of a row at once, but for the Screen row, whose
     /// value rests first. A value that cycles changes once per press.
     fn change_setting(&mut self, row: Option<SettingsRow>, forward: bool) -> Vec<Effect> {
@@ -3078,6 +3133,7 @@ impl Shell {
                 self.displays.step(forward, self.now_ms);
                 Vec::new()
             }
+            Some(SettingsRow::TimeFormat) => self.change_time_format(),
             Some(row) => {
                 self.preferences.change(row, forward);
                 vec![Effect::StoreSettings]
@@ -3822,8 +3878,6 @@ impl Shell {
         self.session = Some(Session::new(game, Some(instance)));
         // A game started: the first boot was done, even if its record was lost.
         self.first_boot = None;
-        self.zone_lists = None;
-        self.editor = None;
         self.tell_save_error();
         if self.screen == Screen::ShuttingDown {
             return self.adopt_to_stop(mapped, paused);
