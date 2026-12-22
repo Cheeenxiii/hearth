@@ -723,7 +723,7 @@ fn the_stylus_of_the_controller_touches_the_pixel_it_points_at() -> anyhow::Resu
 /// Starts the plain game with this program for the ARM7, which ends it.
 fn start_ending(session: &Session, ending: &[u32]) -> anyhow::Result<harness::Game> {
     let arguments = manifest_arguments(MELONDS_DS.name)?;
-    let mut game = session.start_game(&Launch {
+    let game = session.start_game(&Launch {
         core: &core_library(MELONDS_DS.name)?,
         system: MELONDS_DS.system,
         file_name: FILE_NAME,
