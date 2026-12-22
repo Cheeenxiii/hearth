@@ -22,7 +22,7 @@ The compositor must tell the HOME menu from the other overlays: it dims every ou
 
 ### Failure screen
 
-When `hearth-shell.service` reaches its start limit, `hearth-recovery` draws the failure screens and acts on them; the compositor draws no text and reads no input for them ([lifecycle.md](lifecycle.md#unrecoverable-failure)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) (M2). To implement: the `hearth-recovery` crate and binary, which shares the design module, the typeface, the translations and `hearth-games` with the shell and nothing else; it binds `hearth_shell_v1`, so controller actions and system keys reach it like the shell, and does not take the [output policy](#output-configuration); the design module, assets and translations move to a crate of their own; `hearth-recovery.service` started by `OnFailure=` of the shell unit; restart through logind and the factory reset through its system unit ([Factory reset request](#factory-reset-request)), with the session user's polkit rights. While a game is in the foreground it waits for HOME or the game's end, then stops the game through `hearth-games`.
+When `hearth-shell.service` reaches its start limit, `hearth-recovery` draws the failure screens and acts on them; the compositor draws no text and reads no input for them ([lifecycle.md](lifecycle.md#unrecoverable-failure)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) (M2). To implement: the `hearth-recovery` crate and binary, which shares the design module, the typeface, the translations and `hearth-games` with the shell and nothing else; it binds `hearth_shell_v1`, so controller actions and system keys reach it like the shell, and does not take the [output policy](#output-configuration); the translations move to a crate shared with the shell; `hearth-recovery.service` started by `OnFailure=` of the shell unit; restart through logind and the factory reset through its system unit ([Factory reset request](#factory-reset-request)), with the session user's polkit rights. While a game is in the foreground it waits for HOME or the game's end, then stops the game through `hearth-games`.
 
 ### Controller list and player order
 
@@ -40,13 +40,17 @@ The family of the active controller, so that hints show the matching button glyp
 
 Button and axis events of a single controller, for the test page ([content.md](content.md#controller-test)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_controller_v1.start_input` returns a `hearth_controller_input_v1` with `button` and `axis` events, fed from an InputPlumber debug target while that controller is in intercept mode 1; granted only while no game is connected, because that input also reaches the controller's virtual gamepad. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: the debug target, its report format and its re-creation by a write of `GamepadOrder` in the pinned InputPlumber.
 
+### Buttons games see
+
+Each controller shows its buttons to games as the chosen layout wants them, and to the shell as they are ([content.md](content.md#controllers)). State: `hearth_shell_v1.set_game_buttons` carries the choice for each family of labels, and the compositor has InputPlumber apply it while a game has focus ([ADR 0034](../adr/0034-button-layouts-of-games.md)). Unverified until level 3: a real event through a loaded profile, and that the left and top face buttons of each controller are where [ADR 0034](../adr/0034-button-layouts-of-games.md) says.
+
 ### Mute and brightness keys
 
 `system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified).
 
 ### Output configuration
 
-Every connected display advertised, enabled or not, with its built-in flag, identity and enabled state, and one request that chooses the enabled displays and the primary one ([multi-screen.md](multi-screen.md#compositor-contract), [feedback.md](feedback.md#displays)). State: decided by [ADR 0026](../adr/0026-display-switching-without-dialogs.md) and implemented in the compositor: `hearth_display_v1`, `take_output_policy`, `configure_outputs` and `output_configuration` of [`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml), with the default without a policy, the invariant, the starting level and the held frame, tested at level 2; level 3 checks that the external display is primary on the docked twin. The shell takes the output policy and has the display modes, their memory, the lid, the HOME menu's Screen row and the notices, tested in its state; `cargo xtask shell-screens` connects a display to the real shell, changes the screen from the menu and disconnects it. To implement: the companion of the secondary output, Settings > Display and Screen arrangement. Unverified: enabling an external display while the panel is still lit, then turning the panel off, on each driver.
+Every connected display advertised, enabled or not, with its built-in flag, identity and enabled state, and one request that chooses the enabled displays and the primary one ([multi-screen.md](multi-screen.md#compositor-contract), [feedback.md](feedback.md#displays)). State: decided by [ADR 0026](../adr/0026-display-switching-without-dialogs.md) and implemented in the compositor: `hearth_display_v1`, `take_output_policy`, `configure_outputs` and `output_configuration` of [`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml), with the default without a policy, the invariant, the starting level and the held frame, tested at level 2; level 3 checks that the external display is primary on the docked twin. The shell takes the output policy and has the display modes, their memory, the lid, the HOME menu's Screen row, Settings > Display and the notices, tested in its state; `cargo xtask shell-screens` connects a display to the real shell, changes the screen from the menu and disconnects it. To implement: Screen arrangement. Unverified: enabling an external display while the panel is still lit, then turning the panel off, on each driver.
 
 ### Built-in flag for the game host
 
@@ -73,6 +77,10 @@ The game host draws the picture, its rendering, the fill of the bars and "Fill t
 ### Atomic saves
 
 `hearth-emu` writes a save to a temporary file, then renames it, so that the last save is intact after a crash or a power cut ([experience.md](experience.md#notices), [lifecycle.md](lifecycle.md#power-off-and-restart)). State: decided in [ADR 0013](../adr/0013-game-saves.md) and stated in [engine-manifest.md](../../protocols/engine-manifest.md#saves): two generations, each written, synced and renamed into place; durable within 5 s of the game writing it and before `Pause()` returns.
+
+### Date and size of a save
+
+Game details tells when a game's save was last written, and its size ([content.md](content.md#game-details)). The save directory belongs to the engine, and the shell never reads inside it ([engine-manifest.md](../../protocols/engine-manifest.md#saves)), so the engine has to state both, for a game that is not running too. State: to design; the Save row is absent until then.
 
 ### Save failure report
 

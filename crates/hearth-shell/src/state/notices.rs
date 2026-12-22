@@ -6,30 +6,24 @@ use std::collections::VecDeque;
 use hearth_games::{Exit, SaveError};
 
 use super::displays::DisplayName;
+use crate::drives::DriveId;
 
-/// How long a notice shows, by its class.
+/// How long an info notice of one part shows.
 pub const INFO_MS: u64 = 3000;
+/// How long the others show.
 pub const FAILURE_MS: u64 = 6000;
 /// How often the notice of a game whose saves keep failing shows at most.
 pub const SAVE_ERROR_EVERY_MS: u64 = 5 * 60 * 1000;
 /// Notices shown at once.
 pub const MAX_NOTICES: usize = 3;
 
-/// The classes of notices, in the order they stack
-/// (`docs/design/feedback.md`, "Classes, durations and sound").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// The classes of notices (`docs/design/feedback.md`, "Classes, durations
+/// and sound").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Class {
     Failure,
+    Warning,
     Info,
-}
-
-impl Class {
-    fn duration_ms(self) -> u64 {
-        match self {
-            Self::Failure => FAILURE_MS,
-            Self::Info => INFO_MS,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -70,12 +64,44 @@ pub enum NoticeKind {
     NowShowing(DisplayName),
     /// The compositor could not apply a choice of screens.
     SwitchFailed,
+    /// A USB drive connected holds this many games that are not on the
+    /// console.
+    GamesToImport(usize),
+    /// A USB drive connected holds no game.
+    NoGamesFound,
+    DriveUnreadable,
+    /// The USB drive that the Import screen read went.
+    DriveRemoved,
+    /// The USB drive of an import went before its end.
+    RemovedDuringImport {
+        imported: usize,
+        games: usize,
+    },
+    ImportFinished {
+        imported: usize,
+        not_imported: usize,
+    },
+    /// The games chosen do not fit on the console.
+    NotEnoughSpace,
+    /// No game is chosen.
+    NothingSelected,
+    /// The console cannot sleep or power off while an import copies.
+    WaitForImport,
 }
 
 impl NoticeKind {
     pub fn class(&self) -> Class {
         match self {
-            Self::NowShowing(_) => Class::Info,
+            Self::NowShowing(_)
+            | Self::GamesToImport(_)
+            | Self::NoGamesFound
+            | Self::DriveRemoved
+            | Self::RemovedDuringImport { .. }
+            | Self::ImportFinished { .. }
+            | Self::NotEnoughSpace
+            | Self::NothingSelected
+            | Self::WaitForImport => Class::Info,
+            Self::DriveUnreadable => Class::Warning,
             Self::Crashed
             | Self::DisplayLost
             | Self::SaveFailed
@@ -93,6 +119,19 @@ impl NoticeKind {
             | Self::PowerOffFailed
             | Self::ResetFailed
             | Self::SwitchFailed => Class::Failure,
+        }
+    }
+
+    /// How long it shows: an info notice of two parts takes as long to read
+    /// as a failure.
+    fn duration_ms(&self) -> u64 {
+        match self {
+            Self::NowShowing(_)
+            | Self::DriveRemoved
+            | Self::NotEnoughSpace
+            | Self::NothingSelected
+            | Self::WaitForImport => INFO_MS,
+            _ => FAILURE_MS,
         }
     }
 
@@ -120,12 +159,16 @@ impl NoticeKind {
 /// queueing").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Subject {
-    /// A game, as a library position.
+    /// A game, by its index in the library.
     Game(usize),
     /// The console itself.
     Console,
     /// Which display shows the picture.
     Displays,
+    /// The import of games.
+    Import,
+    /// A USB drive.
+    Drive(DriveId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,7 +190,7 @@ struct Waiting {
 /// for room.
 ///
 /// A new notice takes the place of the oldest info notice when three are
-/// shown. It waits when all three are failures, and shows when one of them
+/// shown. It waits when none of the three is an info notice, and shows when one of them
 /// expires, its time counted from then; an info notice that has waited for
 /// its own duration is dropped. Pushed notices wait until
 /// [`Notices::show_waiting`], which the shell calls while the console is
@@ -165,7 +208,7 @@ impl Notices {
             .iter_mut()
             .find(|notice| notice.subject == subject)
         {
-            notice.expires_ms = now_ms + kind.class().duration_ms();
+            notice.expires_ms = now_ms + kind.duration_ms();
             notice.kind = kind;
             self.stack();
         } else {
@@ -207,8 +250,8 @@ impl Notices {
     /// Shows waiting notices, oldest first, while there is room.
     pub fn show_waiting(&mut self, now_ms: u64) {
         self.waiting.retain(|waiting| match waiting.kind.class() {
-            Class::Failure => true,
-            Class::Info => now_ms < waiting.since_ms + INFO_MS,
+            Class::Failure | Class::Warning => true,
+            Class::Info => now_ms < waiting.since_ms + waiting.kind.duration_ms(),
         });
         while !self.waiting.is_empty() && self.make_room() {
             let Some(Waiting { kind, subject, .. }) = self.waiting.pop_front() else {
@@ -217,7 +260,7 @@ impl Notices {
             self.shown.insert(
                 0,
                 Notice {
-                    expires_ms: now_ms + kind.class().duration_ms(),
+                    expires_ms: now_ms + kind.duration_ms(),
                     kind,
                     subject,
                 },
@@ -229,16 +272,20 @@ impl Notices {
     /// Whether one more notice can show, once the oldest info notice has
     /// made room for it if need be.
     fn make_room(&mut self) -> bool {
-        self.shown.len() < MAX_NOTICES
-            || self
-                .shown
-                .pop_if(|oldest| oldest.kind.class() == Class::Info)
-                .is_some()
+        if self.shown.len() < MAX_NOTICES {
+            return true;
+        }
+        let oldest = self
+            .shown
+            .iter()
+            .rposition(|notice| notice.kind.class() == Class::Info);
+        oldest.map(|oldest| self.shown.remove(oldest)).is_some()
     }
 
-    /// Failures go above the others; each class keeps the newest first.
+    /// Failures go above the others; both keep the newest first.
     fn stack(&mut self) {
-        self.shown.sort_by_key(|notice| notice.kind.class());
+        self.shown
+            .sort_by_key(|notice| notice.kind.class() != Class::Failure);
     }
 
     pub fn next_expiry_ms(&self) -> Option<u64> {

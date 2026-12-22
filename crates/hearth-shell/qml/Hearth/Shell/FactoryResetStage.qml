@@ -33,17 +33,22 @@ StageTemplate {
         return qsTr("Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version %1.").arg(version);
     }
 
-    PillButton {
-        width: root.metrics.buttonStackWidth
-        metrics: root.metrics
-        focused: root.showsFocus && root.shell.resetFocus === 0
-        text: qsTr("Back")
-    }
+    Column {
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: root.metrics.space3
 
-    PillButton {
-        width: root.metrics.buttonStackWidth
-        metrics: root.metrics
-        focused: root.showsFocus && root.shell.resetFocus === 1
-        text: root.erase
+        PillButton {
+            width: root.metrics.buttonStackWidth
+            metrics: root.metrics
+            focused: root.showsFocus && root.shell.resetFocus === 0
+            text: qsTr("Back")
+        }
+
+        PillButton {
+            width: root.metrics.buttonStackWidth
+            metrics: root.metrics
+            focused: root.showsFocus && root.shell.resetFocus === 1
+            text: root.erase
+        }
     }
 }

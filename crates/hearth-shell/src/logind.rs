@@ -17,7 +17,7 @@ use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
 
-use crate::bus::{RECONNECT_AFTER, connect, system, within};
+use crate::bus::{RECONNECT_AFTER, system, system_waiting, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
 use crate::system_units;
 
@@ -96,7 +96,7 @@ pub enum PowerCommand {
 /// back. The inhibitor, released after the game commands, keeps the order
 /// that saves need.
 pub async fn serve(commands: async_channel::Receiver<PowerCommand>, report: impl Fn(Input)) {
-    serve_through(connect, commands, report).await;
+    serve_through(system_waiting, commands, report).await;
 }
 
 async fn serve_through(

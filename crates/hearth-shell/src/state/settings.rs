@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use hearth_games::{Picture, Surround};
+use hearth_games::{ButtonLayout, Picture, Surround};
 
 use super::{Direction, step_in};
 use crate::settings::{Preferences, ScreenOff, SleepAfter, UiScale};
@@ -54,6 +54,7 @@ pub enum SettingsRow {
     FillScreen,
     /// Which screens are on; shows while there is a choice.
     Screen,
+    ButtonsInGames,
     Vibration,
     ReducedMotion,
     About,
@@ -72,7 +73,7 @@ pub enum RowKind {
 }
 
 impl SettingsRow {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::InterfaceSize,
         Self::ScreenOff,
         Self::SleepAfter,
@@ -80,6 +81,7 @@ impl SettingsRow {
         Self::Surround,
         Self::FillScreen,
         Self::Screen,
+        Self::ButtonsInGames,
         Self::Vibration,
         Self::ReducedMotion,
         Self::About,
@@ -95,7 +97,7 @@ impl SettingsRow {
             | Self::Surround
             | Self::FillScreen
             | Self::Screen => Section::Display,
-            Self::Vibration => Section::Controllers,
+            Self::ButtonsInGames | Self::Vibration => Section::Controllers,
             Self::ReducedMotion | Self::About | Self::FactoryReset => Section::System,
         }
     }
@@ -107,7 +109,8 @@ impl SettingsRow {
             | Self::SleepAfter
             | Self::Picture
             | Self::Surround
-            | Self::Screen => RowKind::Value,
+            | Self::Screen
+            | Self::ButtonsInGames => RowKind::Value,
             Self::FillScreen | Self::Vibration | Self::ReducedMotion => RowKind::Toggle,
             Self::About => RowKind::Page(Place::About),
             Self::FactoryReset => RowKind::Page(Place::FactoryReset(ResetButton::Back)),
@@ -138,6 +141,11 @@ impl Preferences {
                 forward,
             ),
             SettingsRow::FillScreen => self.picture.fill_screen = !self.picture.fill_screen,
+            SettingsRow::ButtonsInGames => cycle(
+                &mut self.buttons_in_games,
+                &[ButtonLayout::Original, ButtonLayout::Matching],
+                forward,
+            ),
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
             SettingsRow::Screen | SettingsRow::About | SettingsRow::FactoryReset => {}
@@ -275,7 +283,7 @@ mod tests {
         assert!(!screen.move_row(Direction::Up, FEW));
         assert!(screen.move_row(Direction::Down, FEW));
         assert!(screen.move_section(Direction::Down));
-        assert_eq!(screen.row(FEW), Some(SettingsRow::Vibration));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::ButtonsInGames));
         assert!(screen.move_section(Direction::Up));
         assert_eq!(screen.row(FEW), Some(SettingsRow::ScreenOff));
         assert!(!screen.move_section(Direction::Up));

@@ -6,6 +6,7 @@
 //! mode from what is on screen and receives the intercepted actions.
 
 pub mod actions;
+pub mod buttons;
 pub mod controllers;
 pub mod inputplumber;
 pub mod raw;
@@ -53,11 +54,34 @@ impl UiAction {
     pub fn reaches_shell_in_every_state(self) -> bool {
         matches!(self, UiAction::Guide | UiAction::Quick)
     }
+
+    /// Whether the action comes from a button that games may see as another
+    /// ([`buttons::Position`]).
+    pub fn is_movable_button(self) -> bool {
+        match self {
+            UiAction::Accept
+            | UiAction::Back
+            | UiAction::Context
+            | UiAction::Action
+            | UiAction::Option
+            | UiAction::Select
+            | UiAction::L1
+            | UiAction::R1
+            | UiAction::L2
+            | UiAction::R2 => true,
+            UiAction::Up
+            | UiAction::Down
+            | UiAction::Left
+            | UiAction::Right
+            | UiAction::Guide
+            | UiAction::Quick => false,
+        }
+    }
 }
 
 /// The labels printed on a controller's face buttons, as
 /// `hearth_shell_v1.button_labels` names them.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ButtonLabels {
     /// Unknown: hints use position glyphs.
     #[default]

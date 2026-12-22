@@ -1967,14 +1967,20 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "button:Import <k> games"
-when = "selection-fits"
+when = "selection-fits, not nothing-selected"
 target = "Import: Copy"
 hint = "Import <k> games"
 [[node.action]]
 button = "A"
 on = "button:Import <k> games"
 when = "not selection-fits"
-effect = "greyed: notice Not enough space for these games"
+effect = "greyed: notice Not enough space on the console"
+hint = "Import <k> games"
+[[node.action]]
+button = "A"
+on = "button:Import <k> games"
+when = "selection-fits, nothing-selected"
+effect = "greyed: notice Turn on a game to import it"
 hint = "Import <k> games"
 [[node.action]]
 button = "A"

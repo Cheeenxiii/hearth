@@ -135,6 +135,11 @@ QString WallClock::day(qint64 moment, qint64 today) const
     return formatted((thisYear ? m_formats->dayMonth : m_formats->dayMonthYear).get(), at);
 }
 
+QString WallClock::timeOf(qint64 moment) const
+{
+    return formatted(m_formats->time.get(), static_cast<UDate>(moment));
+}
+
 void WallClock::read()
 {
     const QDateTime moment = QDateTime::currentDateTime();

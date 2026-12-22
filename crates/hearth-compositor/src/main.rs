@@ -16,6 +16,7 @@ mod input;
 mod layout;
 mod orientation;
 mod output_level;
+mod popups;
 mod protocols;
 mod retained;
 mod scene;

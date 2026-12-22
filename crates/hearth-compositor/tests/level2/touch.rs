@@ -10,7 +10,8 @@ use crate::client::{Client, Role, TouchEvent, WindowSpec};
 use crate::expected::{Orientation, Rect};
 use crate::harness::Compositor;
 use crate::scenario::{
-    GAME_A, HOME, connect_game, foreground_game, return_home, show_home, show_overlay, start_shell,
+    GAME_A, GAME_B, HOME, connect_game, foreground_game, return_home, show_home, show_overlay,
+    start_shell,
 };
 
 const OUTPUT: &str = "HDMI-A-1";
@@ -256,6 +257,56 @@ fn a_dialog_takes_the_touches_on_its_picture() -> anyhow::Result<()> {
             down(&window.surface, 1, (240.0, 270.0)),
             TouchEvent::Frame,
         ],
+    )
+}
+
+#[test]
+fn a_popup_takes_the_touches_on_it() -> anyhow::Result<()> {
+    let (compositor, mut shell) = start()?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_touch()?;
+    let window = game
+        .client
+        .show(WindowSpec::opaque(GAME_A).windowed(960, 540))?;
+    let dialog = game
+        .client
+        .show_dialog(&window, WindowSpec::opaque(HOME).windowed(200, 100))?;
+    // Drawn twice as large, the dialog is from 760 to 1160 across and from
+    // 440 to 640 down, and its list goes on to 740.
+    let list = game.client.show_popup(&dialog, (0, 50, 200, 100), GAME_B)?;
+    foreground_game(&mut shell, "game-a")?;
+
+    let y = |pixel: f64| pixel / 1080.0;
+    touch(&compositor, &format!("down 0 0.5 {}", y(500.0)))?;
+    touch(&compositor, &format!("down 1 0.5 {}", y(600.0)))?;
+    touch(&compositor, &format!("down 2 0.5 {}", y(700.0)))?;
+    touch(&compositor, &format!("down 3 0.5 {}", y(800.0)))?;
+    ensure_touches(
+        &mut game.client,
+        &[
+            down(&dialog.surface, 0, (100.0, 30.0)),
+            TouchEvent::Frame,
+            down(&list.surface, 1, (100.0, 30.0)),
+            TouchEvent::Frame,
+            down(&list.surface, 2, (100.0, 80.0)),
+            TouchEvent::Frame,
+            down(&window.surface, 3, (480.0, 400.0)),
+            TouchEvent::Frame,
+        ],
+    )?;
+
+    // Finger 2 has nothing of the dialog under it any more, and a client's
+    // touches are cancelled together.
+    game.client.close_popup(list)?;
+    ensure_touches(&mut game.client, &[TouchEvent::Cancel])?;
+    for finger in 0..4 {
+        touch(&compositor, &format!("up {finger}"))?;
+    }
+    touch(&compositor, &format!("down 0 0.5 {}", y(700.0)))?;
+    ensure_touches(
+        &mut game.client,
+        &[down(&window.surface, 0, (480.0, 350.0)), TouchEvent::Frame],
     )
 }
 
