@@ -28,6 +28,8 @@ pub mod ffi {
         type QList_i32 = cxx_qt_lib::QList<i32>;
         type QList_u32 = cxx_qt_lib::QList<u32>;
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
+        include!("cxx-qt-lib/qmap.h");
+        type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
     }
 
     // SAFETY: the shared types of the input bridge, declared with its header.
@@ -167,6 +169,30 @@ pub mod ffi {
         PowerEntry,
     }
 
+    /// The entries of a game's options panel.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum GameOption {
+        PlayOption,
+        DetailsOption,
+        CloseOption,
+    }
+
+    /// The platform a game was made for.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum System {
+        GameBoyAdvance,
+        FirstGameBoy,
+        GameBoyColor,
+        Nes,
+        SuperNes,
+        MegaDrive,
+        FirstPlayStation,
+        NintendoDs,
+        Nintendo3ds,
+    }
+
     /// The rows of the power menu.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -188,7 +214,7 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over home or over the HOME menu.
+    /// A confirm dialog, over home, its options panel or the HOME menu.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Dialog {
@@ -286,6 +312,12 @@ pub mod ffi {
         #[qproperty(Dialog, menu_dialog, READ = menu_dialog, NOTIFY = menu_dialog_changed)]
         #[qproperty(i32, menu_dialog_focus, READ = menu_dialog_focus, NOTIFY = menu_dialog_focus_changed)]
         #[qproperty(i32, dialog_target, READ = dialog_target, NOTIFY = dialog_target_changed)]
+        #[qproperty(bool, options_open, READ = options_open, NOTIFY = options_open_changed)]
+        #[qproperty(bool, details_open, READ = details_open, NOTIFY = details_open_changed)]
+        #[qproperty(i32, options_game, READ = options_game, NOTIFY = options_game_changed)]
+        #[qproperty(QList_i32, option_entries, READ = option_entries, NOTIFY = option_entries_changed)]
+        #[qproperty(i32, option_focus, READ = option_focus, NOTIFY = option_focus_changed)]
+        #[qproperty(QMap_QString_QVariant, option_title, READ = option_title, NOTIFY = option_title_changed)]
         #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
@@ -355,6 +387,22 @@ pub mod ffi {
         fn menu_dialog_focus(self: &ShellController) -> i32;
         /// The game a switch dialog would start; -1 for none.
         fn dialog_target(self: &ShellController) -> i32;
+        /// Whether the options panel of a game is open over home, under the
+        /// HOME menu or not.
+        fn options_open(self: &ShellController) -> bool;
+        /// Whether the details page of that game is open over the panel.
+        fn details_open(self: &ShellController) -> bool;
+        /// The game of the panel; once it has closed, the last one.
+        fn options_game(self: &ShellController) -> i32;
+        /// The entries of the panel, as `GameOption` values.
+        fn option_entries(self: &ShellController) -> QList_i32;
+        /// The focused entry of `optionEntries`.
+        fn option_focus(self: &ShellController) -> i32;
+        /// What the panel and the details page tell of the game: `{ system:
+        /// System, size: int, added: int, playSeconds: int, lastPlayed: int }`,
+        /// sizes in bytes and moments in milliseconds since the Unix epoch,
+        /// without `lastPlayed` for a game never played.
+        fn option_title(self: &ShellController) -> QMap_QString_QVariant;
         /// Whether the HOME menu shows over the paused game.
         fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
@@ -468,6 +516,18 @@ pub mod ffi {
         fn menu_dialog_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn dialog_target_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn options_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn details_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn options_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn option_entries_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn option_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn option_title_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn menu_over_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]

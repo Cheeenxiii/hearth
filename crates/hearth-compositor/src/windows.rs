@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
-use smithay::desktop::utils::output_update;
+use smithay::desktop::utils::{output_update, under_from_surface_tree};
 use smithay::desktop::{Window, WindowSurfaceType};
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -19,13 +19,14 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, Size};
-use smithay::wayland::compositor::{TraversalAction, get_parent, with_surface_tree_downward};
+use smithay::wayland::compositor::{TraversalAction, with_surface_tree_downward};
 use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
 use crate::game_protocol;
 use crate::input::{ControllerFocus, InputSource, ShellInput, UiAction, monotonic_ms};
 use crate::layout::{self, Entry, Fit, Layer, Placement, Role};
+use crate::popups::Popup;
 use crate::retained::ToplevelId;
 use crate::shell_protocol::{self, ShellRole};
 use crate::stage::{DIM_FADE, Foreground, Request, TRANSITION, eased_progress};
@@ -64,6 +65,8 @@ pub struct Toplevel {
     pub id: ToplevelId,
     pub window: Window,
     pub kind: ClientKind,
+    /// Its popups, in the order they were opened.
+    pub popups: Vec<Popup>,
     /// Whether the client asked to be fullscreen.
     pub fullscreen: bool,
     /// The output asked for with `xdg_toplevel.set_fullscreen`.
@@ -91,15 +94,17 @@ impl Toplevel {
         self.window.toplevel().map(ToplevelSurface::wl_surface)
     }
 
-    /// The surface of the tree that takes input at `position` of the root
-    /// surface, and where it is in the root surface.
+    /// The surface that takes touches at `position` of the root surface, in
+    /// the topmost of the trees there, and where it is in the root surface.
     pub fn surface_under(
         &self,
         position: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let kinds = WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE;
-        let (surface, offset) = self.window.surface_under(position, kinds)?;
-        Some((surface, offset.to_f64()))
+        self.trees().into_iter().find_map(|(tree, origin)| {
+            let (surface, offset) = under_from_surface_tree(&tree, position, origin, kinds)?;
+            Some((surface, offset.to_f64()))
+        })
     }
 
     /// Whether the toplevel is a window of a game that chooses its own size.
@@ -151,6 +156,7 @@ impl Hearth {
             id,
             window: Window::new_wayland_window(surface),
             kind,
+            popups: Vec::new(),
             fullscreen: false,
             requested_output: None,
             configure_due: Cell::new(false),
@@ -173,6 +179,7 @@ impl Hearth {
             return;
         };
         let removed = self.toplevels.remove(index);
+        removed.popups.iter().for_each(Popup::dismiss);
         self.leave_all_outputs(&removed.surfaces);
         self.arrange();
     }
@@ -347,15 +354,27 @@ impl Hearth {
         Some(in_picture + toplevel.window.geometry().loc.to_f64())
     }
 
-    /// What toplevel `index` covers of its `place`: a dialog the picture of
-    /// its window, any other all of it, as a game is on black.
-    fn covered(&self, index: usize, place: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+    /// Whether toplevel `index` covers `position` of its `place`: a dialog
+    /// where its picture or something it shows beyond it is, any other
+    /// all of it, as a game is on black.
+    fn covers(
+        &self,
+        index: usize,
+        place: Rectangle<i32, Logical>,
+        position: Point<f64, Logical>,
+    ) -> bool {
         if self.dialog_of(index).is_none() {
-            return place;
+            return place.to_f64().contains(position);
         }
-        let size = self.toplevels[index].window.geometry().size;
+        let toplevel = &self.toplevels[index];
         let fit = self.fit(index, place);
-        Rectangle::new(fit.origin, size.to_f64().upscale(fit.scale).to_i32_round())
+        let size = toplevel.window.geometry().size.to_f64().upscale(fit.scale);
+        Rectangle::new(fit.origin, size.to_i32_round())
+            .to_f64()
+            .contains(position)
+            || self
+                .root_position(index, position)
+                .is_some_and(|position| toplevel.surface_under(position).is_some())
     }
 
     /// Starts the fade-in of the toplevel just mapped, the last one, when it
@@ -598,6 +617,12 @@ impl Hearth {
         }
     }
 
+    /// Shows that the toplevel at `index` lost popups.
+    pub fn popups_changed(&mut self, index: usize) {
+        self.send_surface_outputs(index);
+        self.queue_redraw_showing(index);
+    }
+
     /// Puts the surfaces of the toplevel at `index`, where they overlap the
     /// output it is placed on, on that output and no other: its surfaces
     /// leave the other outputs first. Nothing is on an output while the
@@ -605,24 +630,27 @@ impl Hearth {
     /// to show it, and neither is a surface that left the tree.
     fn send_surface_outputs(&mut self, index: usize) {
         let toplevel = &self.toplevels[index];
-        let Some(root) = toplevel.surface() else {
-            return;
-        };
-        let surfaces = surface_tree(root);
+        let geometry = toplevel.window.geometry();
+        let trees = toplevel.trees();
+        let surfaces = trees
+            .iter()
+            .flat_map(|(root, _)| surface_tree(root))
+            .collect();
         self.leave_all_outputs(&toplevel.surfaces);
         let shown = toplevel.placement.filter(|_| {
             toplevel.mapped && (toplevel.kind != ClientKind::Shell || self.shell_bound())
         });
         for (position, output) in self.layout_outputs().enumerate() {
             if shown.is_none_or(|p| p.output != position) {
-                output_update(output, None, root);
+                for (root, _) in &trees {
+                    output_update(output, None, root);
+                }
             }
         }
         if let Some(placement) = shown
             && let Some(output) = self.layout_outputs().nth(placement.output)
         {
-            // The output, in the coordinates of the root surface.
-            let geometry = toplevel.window.geometry();
+            // The output, in the coordinates of the toplevel's surface.
             let fit = self.fit(index, placement.rect);
             let to_surface = 1.0 / fit.scale;
             let region = Rectangle::new(
@@ -632,7 +660,13 @@ impl Hearth {
                     .upscale(to_surface)
                     .to_i32_round(),
             );
-            output_update(output, Some(region), root);
+            for (root, origin) in &trees {
+                output_update(
+                    output,
+                    Some(Rectangle::new(region.loc - *origin, region.size)),
+                    root,
+                );
+            }
         }
         self.toplevels[index].surfaces = surfaces;
     }
@@ -645,10 +679,12 @@ impl Hearth {
         }
     }
 
-    /// Whether `surface` is in the tree of some toplevel.
+    /// Whether `surface` is in the tree of some toplevel or of its popups.
     fn is_in_a_toplevel(&self, surface: &WlSurface) -> bool {
-        let root = root_surface(surface);
-        self.toplevels.iter().any(|t| t.surface() == Some(&root))
+        let toplevel = self.toplevel_surface(surface);
+        self.toplevels
+            .iter()
+            .any(|t| t.surface() == Some(&toplevel))
     }
 
     /// Drops the surfaces that are gone from the outputs' record of the
@@ -810,12 +846,11 @@ impl Hearth {
     pub fn touch_target(&self, output: &Output, position: Point<f64, Logical>) -> Option<usize> {
         layout::touch_target(
             self.layout_outputs().position(|o| o == output)?,
-            position,
             &self.output_sizes(),
             &self.entries(Instant::now()),
             self.stage.foreground(),
             self.shell_bound(),
-            |index, place| self.covered(index, place),
+            |index, place| self.covers(index, place, position),
         )
     }
 
@@ -903,11 +938,12 @@ impl Hearth {
     }
 
     /// The toplevels `layers` show.
-    pub fn visible_windows<'a>(&'a self, layers: &'a [Layer]) -> impl Iterator<Item = &'a Window> {
+    pub fn visible_toplevels<'a>(
+        &'a self,
+        layers: &'a [Layer],
+    ) -> impl Iterator<Item = &'a Toplevel> {
         layers.iter().filter_map(|layer| match layer {
-            Layer::Window { window, alpha, .. } if *alpha > 0.0 => {
-                self.toplevels.get(*window).map(|t| &t.window)
-            }
+            Layer::Window { window, alpha, .. } if *alpha > 0.0 => self.toplevels.get(*window),
             Layer::Window { .. } | Layer::Retained { .. } | Layer::Dim { .. } => None,
         })
     }
@@ -933,15 +969,6 @@ impl Hearth {
             }
         }
     }
-}
-
-/// The surface at the root of the tree `surface` is in.
-pub fn root_surface(surface: &WlSurface) -> WlSurface {
-    let mut root = surface.clone();
-    while let Some(parent) = get_parent(&root) {
-        root = parent;
-    }
-    root
 }
 
 /// The surfaces of the tree of `root`, itself included.

@@ -24,6 +24,53 @@ QtObject {
         return qsTr("%L1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0"));
     }
 
+    // "1.4 GB", "384 KB": decimal units, one decimal under 100 unless it is
+    // zero.
+    function dataSize(bytes) {
+        const units = [
+            //: A size in kilobytes, of 1000 bytes: "384 KB".
+            qsTr("%1 KB"),
+            //: A size in megabytes: "36 MB".
+            qsTr("%1 MB"),
+            //: A size in gigabytes: "1.4 GB".
+            qsTr("%1 GB")
+        ];
+        let unit = 0;
+        let value = Math.max(0.1, bytes / 1000);
+        while (value >= 999.5 && unit < units.length - 1) {
+            value /= 1000;
+            unit += 1;
+        }
+        const decimals = value < 99.95 && Math.round(value * 10) % 10 !== 0 ? 1 : 0;
+        return units[unit].arg(value.toLocaleString(Qt.locale(), "f", decimals));
+    }
+
+    // The product's own name, which some regions change.
+    function platform(system) {
+        switch (system) {
+        case Shell.GameBoyAdvance:
+            return qsTr("Game Boy Advance");
+        case Shell.FirstGameBoy:
+            return qsTr("Game Boy");
+        case Shell.GameBoyColor:
+            return qsTr("Game Boy Color");
+        case Shell.Nes:
+            return qsTr("NES");
+        case Shell.SuperNes:
+            return qsTr("Super NES");
+        case Shell.MegaDrive:
+            return qsTr("Mega Drive");
+        case Shell.FirstPlayStation:
+            return qsTr("PlayStation");
+        case Shell.NintendoDs:
+            return qsTr("Nintendo DS");
+        case Shell.Nintendo3ds:
+            return qsTr("Nintendo 3DS");
+        default:
+            return "";
+        }
+    }
+
     // Which screens are on beside an external display.
     function displayMode(mode) {
         switch (mode) {
