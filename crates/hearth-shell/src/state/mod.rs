@@ -1422,6 +1422,18 @@ impl Shell {
         }
     }
 
+    /// Whether B cancels the launch: its own spinner shows, with nothing
+    /// over it.
+    pub fn launch_cancellable(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Launching {
+                spinner: Spinner::Shown,
+                ..
+            }
+        ) && self.power_menu().is_none()
+    }
+
     fn launching_with_spinner(&self) -> bool {
         matches!(
             self.screen,

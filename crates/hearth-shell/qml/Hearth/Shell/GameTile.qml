@@ -14,14 +14,17 @@ Rectangle {
     required property int hue
     // Empty for a game without a cover.
     property url cover
-    // The size a cover much larger than the tile is read at.
-    property alias coverSize: art.sourceSize
+    // The longest side a larger cover is read at. The same for every tile of
+    // a window by default, so that they share one reading of a cover: at twice
+    // the side of home's tiles, a cover up to twice as long as wide is still
+    // sharp once cropped.
+    property real coverSize: 2 * metrics.homeTile
     property bool focused: false
     property bool paused: false
     property bool spinner: false
     property bool showsTitle: true
     // Width over height of the cover; 1 without one.
-    readonly property real coverRatio: art.status === Image.Ready ? art.implicitWidth / Math.max(1, art.implicitHeight) : 1
+    readonly property real coverRatio: art.drawn ? art.implicitWidth / Math.max(1, art.implicitHeight) : 1
     property int titleStyle: UiText.Heading
 
     radius: metrics.radiusLarge
@@ -30,8 +33,21 @@ Rectangle {
     Image {
         id: art
 
+        // Without a size, a cover would be read whole.
+        readonly property url wanted: sourceSize.width > 0 ? root.cover : ""
+        // Whether there is a cover to draw, an earlier reading included.
+        readonly property bool drawn: implicitWidth > 0 && status !== Image.Error
+
+        // Read again at another size, a cover stays until the new reading is
+        // there; another game's goes at once.
+        onWantedChanged: {
+            source = "";
+            source = wanted;
+        }
+
         visible: false
-        source: root.cover
+        sourceSize: Qt.size(root.coverSize, root.coverSize)
+        retainWhileLoading: true
         asynchronous: true
         mipmap: true
     }
@@ -40,7 +56,7 @@ Rectangle {
     // own size; the transform scales it to cover the tile, and centres it.
     Shape {
         anchors.fill: parent
-        visible: art.status === Image.Ready
+        visible: art.drawn
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
