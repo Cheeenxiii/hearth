@@ -16,6 +16,8 @@
     pause:  map the overlay; Pause(); FreezeUnit. If Pause() has not
             returned within 2 s, the shell freezes the unit anyway.
     resume: ThawUnit; Resume(); unmap the overlay.
+    settings: ThawUnit; write the writable properties; FreezeUnit. The game
+            stays paused.
     home:   pause first, then hearth_shell_v1.show_home. A game is never
             hidden while running.
     stop:   ThawUnit if frozen; StopUnit. On SIGTERM the engine writes its

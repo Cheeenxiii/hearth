@@ -801,6 +801,29 @@ impl Game {
         Ok(())
     }
 
+    /// Gives the open game the shell's settings within 2 s. A frozen unit is thawed for
+    /// that time: its engine stays paused, and draws the picture the game comes back with.
+    pub async fn configure(&self, picture: PictureSettings, vibration: bool) -> Result<()> {
+        let _operation = self.0.operation.lock().await;
+        let unit = &self.0.unit;
+        let frozen = unit.frozen().await?;
+        if frozen {
+            unit.manager.thaw_unit(unit.name.as_str()).await?;
+        }
+        let control = &self.0.control;
+        let writes = async {
+            control.set_picture(picture.picture.as_str()).await?;
+            control.set_surround(picture.surround.as_str()).await?;
+            control.set_fill_screen(picture.fill_screen).await?;
+            control.set_vibration(vibration).await
+        };
+        cooperate("Setting the properties", unit, writes).await;
+        if frozen {
+            unit.manager.freeze_unit(unit.name.as_str()).await?;
+        }
+        Ok(())
+    }
+
     /// Stops the unit and waits until it has ended. The engine gets SIGTERM and 5 s to
     /// write its save; systemd then kills every process left in the unit.
     pub async fn stop(&self) -> Result<Exit> {
