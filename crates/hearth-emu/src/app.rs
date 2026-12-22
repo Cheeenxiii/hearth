@@ -140,10 +140,7 @@ pub struct App {
     pub saves: Saves,
     wayland: Wayland,
     loop_signal: LoopSignal,
-    timing: Timing,
     pacing: Pacing,
-    /// The display speed last given to the audio resampler.
-    speed: f64,
     state: State,
     /// Time the game ran before the current run.
     played: Duration,
@@ -192,9 +189,7 @@ impl App {
             saves,
             wayland,
             loop_signal,
-            timing,
             pacing: Pacing::new(timing.fps),
-            speed: 1.0,
             state: State::Running,
             played: Duration::ZERO,
             running_since: None,
@@ -493,20 +488,12 @@ impl App {
             self.core.run(&mut self.host);
             self.saves.frame(media(&self.core));
             if let Some(timing) = self.host.timing.take() {
-                self.timing = timing;
                 self.pacing.set_fps(timing.fps);
                 self.saves.set_frame_rate(timing.fps);
-                // Forces the resampler to take the new rate below.
-                self.speed = f64::NAN;
+                self.host.audio.set_source_rate(timing.sample_rate);
             }
         }
-        let speed = self.pacing.speed();
-        if speed != self.speed {
-            self.speed = speed;
-            self.host
-                .audio
-                .set_source_rate(self.timing.sample_rate * speed);
-        }
+        self.host.audio.set_speed(self.pacing.speed());
     }
 
     /// Shows the latest frame again, without emulating, when the window

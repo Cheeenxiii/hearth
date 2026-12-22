@@ -12,6 +12,7 @@ use rubato::{
 };
 
 use super::rate::{MAX_DEVIATION, RateController};
+use crate::pacing::LOCK_TOLERANCE;
 
 /// Sample rate of the PipeWire stream.
 pub const OUTPUT_RATE: u32 = 48_000;
@@ -24,17 +25,19 @@ pub const CHANNELS: usize = 2;
 /// before samples reach the ring; larger ones cost less per frame.
 const CHUNK_FRAMES: usize = 256;
 
-/// Headroom above the controller's deviation so rounding never leaves the
-/// range the resampler accepts.
-const MAX_RELATIVE_RATIO: f64 = 1.0 + 2.0 * MAX_DEVIATION;
+/// The range the resampler accepts around its nominal ratio: the controller's
+/// deviation and the game's speed, with headroom so rounding never leaves it.
+const MAX_RELATIVE_RATIO: f64 = 1.0 + 2.0 * (MAX_DEVIATION + LOCK_TOLERANCE);
 
 /// Writes resampled audio to the ring and steers the resampling ratio from
-/// the ring's fill level.
+/// the ring's fill level and the game's speed.
 pub struct Producer {
     ring: rtrb::Producer<f32>,
     ring_samples: usize,
     resampler: Async<f32>,
     controller: RateController,
+    /// How fast the game runs, relative to its own rate.
+    speed: f64,
     pending: Vec<f32>,
     resampled: Vec<f32>,
     frames_produced: u64,
@@ -80,6 +83,7 @@ impl Producer {
             ring_samples,
             resampler,
             controller: RateController::new(target_frames),
+            speed: 1.0,
             pending: Vec::with_capacity(8 * CHUNK_FRAMES * CHANNELS),
             resampled,
             frames_produced: 0,
@@ -115,7 +119,7 @@ impl Producer {
     }
 
     fn process_chunk(&mut self) -> Result<()> {
-        let ratio = self.controller.update(self.fill_frames());
+        let ratio = self.controller.update(self.fill_frames()) / self.speed;
         self.resampler.set_resample_ratio_relative(ratio, true)?;
 
         let input = InterleavedSlice::new(
@@ -151,7 +155,14 @@ impl Producer {
         (self.ring_samples - self.ring.slots()) / CHANNELS
     }
 
-    /// Switches to a new source rate. Buffered samples are kept.
+    /// Follows a change of the game's speed, which stays within
+    /// [`LOCK_TOLERANCE`] of 1. The resampler carries on, so the sound does too.
+    pub fn set_speed(&mut self, speed: f64) {
+        self.speed = speed;
+    }
+
+    /// Switches to a new source rate. Buffered samples are kept, the
+    /// resampler's history is not.
     pub fn set_source_rate(&mut self, source_rate: f64) -> Result<()> {
         self.resampler = build_resampler(source_rate)?;
         self.resampled
@@ -269,6 +280,48 @@ mod tests {
         samples.push(1);
         producer.push(&samples);
         assert_eq!(drain(&mut consumer)?.len() % 2, 0);
+        Ok(())
+    }
+
+    /// The speed is measured at every displayed frame, so it is never quite the
+    /// same twice.
+    #[test]
+    fn a_speed_that_changes_at_every_frame_leaves_no_gap() -> Result<()> {
+        let (mut producer, mut consumer) = setup(32_768.0)?;
+        let mut output = Vec::new();
+        let tone = sine(1_000.0, 32_768.0, 32_768);
+        for (frame, samples) in tone.chunks(548 * CHANNELS).enumerate() {
+            let jitter = if frame % 2 == 0 { 0.0005 } else { -0.0005 };
+            producer.set_speed(1.0046 + jitter);
+            producer.push(samples);
+            output.extend(drain(&mut consumer)?);
+        }
+        let left: Vec<f32> = output.iter().step_by(CHANNELS).copied().collect();
+        // The resampler starts from silence. A tone of 1 kHz peaks in every
+        // stretch of a millisecond.
+        for (index, period) in left[200..].chunks_exact(48).enumerate() {
+            let peak = period.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
+            assert!(peak > 0.45, "peak {peak} at {index} ms");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn follows_the_display_at_both_ends_of_the_tolerance() -> Result<()> {
+        for speed in [1.0 / (1.0 + LOCK_TOLERANCE), 1.0 / (1.0 - LOCK_TOLERANCE)] {
+            let (mut producer, mut consumer) = setup(32_768.0)?;
+            producer.set_speed(speed);
+            let mut frames = 0;
+            for _ in 0..10 {
+                producer.push(&sine(440.0, 32_768.0, 32_768 / 10));
+                frames += drain(&mut consumer)?.len() / CHANNELS;
+            }
+            let expected = 48_000.0 / speed * (1.0 - CHUNK_FRAMES as f64 / 32_768.0);
+            assert!(
+                (frames as f64 - expected).abs() < 0.008 * 48_000.0,
+                "{frames} frames at speed {speed}, expected {expected}"
+            );
+        }
         Ok(())
     }
 

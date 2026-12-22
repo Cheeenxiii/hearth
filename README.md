@@ -4,7 +4,7 @@ Hearth is a game-console operating system, in development, for retro emulation o
 
 ## Status
 
-Milestone M1 (one game) is complete: in a VM, the image boots to the home screen, and with a gamepad alone a Game Boy Advance game starts, plays for ten minutes, goes to home and back, survives a crash of the shell and keeps its save when the console powers off. Sound is not checked in the VM yet, and Hearth has not run on real hardware.
+Milestone M1 (one game) is complete: in a VM, the image boots to the home screen, and with a gamepad alone a Game Boy Advance game starts, plays for ten minutes, goes to home and back, survives a crash of the shell and keeps its save when the console powers off. Hearth has not run on real hardware.
 
 Milestone M2 (installation and updates) is in progress: until it is done, Hearth cannot be installed.
 

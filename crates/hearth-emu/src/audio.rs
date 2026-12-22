@@ -5,9 +5,9 @@
 //! 48 kHz is Hearth's graph rate, so the stream adapter has nothing to convert;
 //! on a graph at another rate PipeWire's own adapter converts.
 //!
-//! Emulation is paced by the wall clock while the device clock drifts, so the
-//! resampling ratio follows the ring's fill level by at most 0.5 % (see
-//! [`rate`]). The fill target is [`TARGET_LATENCY_MS`].
+//! Emulation follows the display or the wall clock while the device clock
+//! drifts, so the resampling ratio follows the game's speed, and the ring's
+//! fill level by at most 0.5 % (see [`rate`]). The fill target is [`TARGET_LATENCY_MS`].
 
 mod playout;
 mod producer;
@@ -175,6 +175,13 @@ impl Audio {
         if let Err(error) = self.producer.set_source_rate(rate) {
             tracing::error!(error = %format!("{error:#}"), "keeping the previous audio sample rate");
         }
+    }
+
+    /// The game runs `speed` times as fast as its own rate, to follow the
+    /// display. Called for every displayed frame: the speed is measured, so it
+    /// changes a little each time.
+    pub fn set_speed(&mut self, speed: f64) {
+        self.producer.set_speed(speed);
     }
 
     /// Corks the stream and discards every buffered sample, including what
