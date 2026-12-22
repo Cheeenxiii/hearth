@@ -9,7 +9,7 @@ use crate::svg::attribute;
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
 /// is only lines. An icon in both styles names its other one.
-const ICONS: [(&str, &str); 31] = [
+const ICONS: [(&str, &str); 32] = [
     (
         "arrow-clockwise",
         include_str!("../assets/phosphor/arrow-clockwise-bold.svg"),
@@ -76,6 +76,7 @@ const ICONS: [(&str, &str); 31] = [
         "gear-six",
         include_str!("../assets/phosphor/gear-six-fill.svg"),
     ),
+    ("globe", include_str!("../assets/phosphor/globe-bold.svg")),
     (
         "hard-drive",
         include_str!("../assets/phosphor/hard-drive-fill.svg"),

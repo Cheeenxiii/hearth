@@ -22,9 +22,10 @@ use cxx_qt_lib::{
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
 use hearth_games::{
-    ButtonLayout, ButtonMarks, Picture, Position, SaveError, SeenButtons, Surround, SystemId,
+    ButtonLayout, ButtonMarks, GameButton as ConsoleButton, Picture, Position, SaveError,
+    SeenButtons, Surround, SystemId,
 };
-use hearth_library::{Candidate, Game, NotImported, Reason};
+use hearth_library::{Candidate, Game, NotImported, Play, Reason};
 use tracing::{debug, error, info};
 
 use crate::about::About;
@@ -38,14 +39,14 @@ use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
-use crate::settings::UiScale;
+use crate::settings::{LayoutChoice, UiScale};
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
-    self, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
-    DialogButton, Display, DisplayEvent, DisplayName, Effect, GameButtons, GameOption, HomeView,
-    Identity, ImportStep, Input, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice,
-    NoticeKind, Outcome, Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell, Subject,
-    SystemButton,
+    self, ButtonsRow, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
+    DialogButton, Display, DisplayEvent, DisplayName, Edited, Effect, GameButtons, GameOption,
+    GamePage, HomeView, Identity, ImportStep, Input, Light, LightChange, MenuEntry, MenuOver,
+    Milestone, Mode, Notice, NoticeKind, Outcome, Place, PowerRequest, ResetButton, Screen,
+    Section, SettingsRow, SettingsScreen, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -73,8 +74,6 @@ pub struct ShellControllerRust {
     /// What the properties show, as last published.
     view: View,
     services: Services,
-    /// Presentation only, so not part of the state machine.
-    button_labels: ffi::ButtonLabels,
     /// Read once: none of it changes while the shell runs.
     about: About,
     /// The systems whose games the console runs.
@@ -118,7 +117,6 @@ impl ShellController {
                 view: View::of(&shell),
                 shell,
                 services,
-                button_labels: ffi::ButtonLabels::Position,
                 about: About::read(),
                 text_entry: TextEntryView::create(),
                 systems,
@@ -171,7 +169,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 71] = [
+        let changes: [(bool, Notify); 76] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -219,6 +217,10 @@ impl ShellController {
                 Self::spinner_game_changed,
             ),
             (
+                before.launch_cancellable != after.launch_cancellable,
+                Self::launch_cancellable_changed,
+            ),
+            (
                 before.home_dialog != after.home_dialog,
                 Self::home_dialog_changed,
             ),
@@ -263,6 +265,14 @@ impl ShellController {
                 Self::option_title_changed,
             ),
             (
+                before.buttons_page != after.buttons_page,
+                Self::buttons_page_changed,
+            ),
+            (
+                before.button_labels != after.button_labels,
+                Self::button_labels_changed,
+            ),
+            (
                 before.menu_over_game != after.menu_over_game,
                 Self::menu_over_game_changed,
             ),
@@ -278,6 +288,7 @@ impl ShellController {
                 before.request_pending != after.request_pending,
                 Self::request_pending_changed,
             ),
+            (before.writing != after.writing, Self::writing_changed),
             (
                 before.power_rows != after.power_rows,
                 Self::power_rows_changed,
@@ -396,6 +407,10 @@ impl ShellController {
                 Self::settings_focus_changed,
             ),
             (
+                before.settings_page_focus != after.settings_page_focus,
+                Self::settings_page_focus_changed,
+            ),
+            (
                 before.interface_size != after.interface_size,
                 Self::interface_size_changed,
             ),
@@ -434,7 +449,10 @@ impl ShellController {
     fn run(self: Pin<&mut Self>, effect: Effect) {
         let command = match effect {
             Effect::StartGame { game } => match self.shell.library().get(game) {
-                Some(title) => Command::Start(title.clone()),
+                Some(title) => Command::Start {
+                    profile: self.shell.library().profile(),
+                    game: title.clone(),
+                },
                 None => {
                     error!(game, "no such title to start");
                     return;
@@ -446,6 +464,7 @@ impl ShellController {
             Effect::KillGame => Command::Kill,
             Effect::GameShown => Command::Shown,
             Effect::Request(request) => return self.ask_logind(PowerCommand::Request(request)),
+            Effect::RequestReset => return self.ask_logind(PowerCommand::RequestReset),
             Effect::ReadConsole => {
                 self.ask_logind(PowerCommand::ReadSleepAvailable);
                 return self.ask_backlight(BrightnessCommand::Read);
@@ -617,6 +636,12 @@ impl ShellController {
             .and_then(|game| self.shell.library().get(game))
     }
 
+    fn play(&self, game: i32) -> Play {
+        usize::try_from(game)
+            .map(|game| self.shell.library().play(game))
+            .unwrap_or_default()
+    }
+
     pub(crate) fn game_at_row(&self, row: i32) -> i32 {
         let rows = self.shell.library().rows();
         optional_index(
@@ -708,12 +733,8 @@ impl ShellController {
         self.handle_now(Input::Foreground(instance));
     }
 
-    pub(crate) fn set_button_labels(mut self: Pin<&mut Self>, labels: ffi::ButtonLabels) {
-        let labels = known_labels(labels);
-        if labels != self.button_labels {
-            self.as_mut().rust_mut().button_labels = labels;
-            self.button_labels_changed();
-        }
+    pub(crate) fn set_button_labels(self: Pin<&mut Self>, labels: ffi::ButtonLabels) {
+        self.handle_now(Input::Marks(button_marks(labels)));
     }
 
     pub(crate) fn game_mapped(self: Pin<&mut Self>, instance: &QString) {
@@ -807,6 +828,10 @@ impl ShellController {
         self.view.screen
     }
 
+    pub(crate) fn language_index(&self) -> i32 {
+        language_index(self.view.language)
+    }
+
     pub(crate) fn language(&self) -> Language {
         self.view.language
     }
@@ -865,6 +890,10 @@ impl ShellController {
 
     pub(crate) fn spinner_game(&self) -> i32 {
         self.view.spinner_game
+    }
+
+    pub(crate) fn launch_cancellable(&self) -> bool {
+        self.view.launch_cancellable
     }
 
     pub(crate) fn home_dialog(&self) -> ffi::Dialog {
@@ -928,6 +957,34 @@ impl ShellController {
         title
     }
 
+    pub(crate) fn buttons_open(&self) -> bool {
+        self.view.buttons_page.open
+    }
+
+    pub(crate) fn game_layout(&self) -> ffi::GameLayout {
+        self.view.buttons_page.layout
+    }
+
+    /// The buttons of the game's console, each `{ mark, place }`.
+    pub(crate) fn button_rows(&self) -> QList<QVariant> {
+        let mut buttons = QList::default();
+        for (mark, place) in &self.view.buttons_page.buttons {
+            let mut button = QMap::<QMapPair_QString_QVariant>::default();
+            button.insert(QString::from("mark"), QVariant::from(&mark.repr));
+            button.insert(QString::from("place"), QVariant::from(&place.repr));
+            buttons.append(QVariant::from(&button));
+        }
+        buttons
+    }
+
+    pub(crate) fn buttons_focus(&self) -> i32 {
+        self.view.buttons_page.focus
+    }
+
+    pub(crate) fn choosing_button(&self) -> bool {
+        self.view.buttons_page.choosing
+    }
+
     pub(crate) fn menu_over_game(&self) -> bool {
         self.view.menu_over_game
     }
@@ -942,6 +999,10 @@ impl ShellController {
 
     pub(crate) fn request_pending(&self) -> bool {
         self.view.request_pending
+    }
+
+    pub(crate) fn writing(&self) -> bool {
+        self.view.writing
     }
 
     pub(crate) fn power_rows(&self) -> QList<i32> {
@@ -1006,7 +1067,7 @@ impl ShellController {
     }
 
     pub(crate) fn button_labels(&self) -> ffi::ButtonLabels {
-        self.button_labels
+        self.view.button_labels
     }
 
     pub(crate) fn system_focus(&self) -> ffi::SystemButton {
@@ -1218,6 +1279,10 @@ impl ShellController {
         self.view.settings_focus
     }
 
+    pub(crate) fn settings_page_focus(&self) -> i32 {
+        self.view.settings_page_focus
+    }
+
     pub(crate) fn interface_size(&self) -> ffi::InterfaceSize {
         self.view.interface_size
     }
@@ -1299,8 +1364,9 @@ impl ShellController {
             1 => QVariant::from(&QString::from(title.title.as_str())),
             2 => QVariant::from(&i32::from(key_hue(&title.id))),
             3 => QVariant::from(&cover_url(title)),
-            4 => QVariant::from(&title.play_time.as_secs()),
-            5 => title
+            4 => QVariant::from(&self.play(game).play_time.as_secs()),
+            5 => self
+                .play(game)
                 .last_played
                 .map(|played| QVariant::from(&unix_ms(played)))
                 .unwrap_or_default(),
@@ -1333,6 +1399,7 @@ struct View {
     session_game: i32,
     save_error: ffi::SaveError,
     spinner_game: i32,
+    launch_cancellable: bool,
     home_dialog: ffi::Dialog,
     home_dialog_focus: i32,
     menu_dialog: ffi::Dialog,
@@ -1344,10 +1411,13 @@ struct View {
     option_entries: Vec<ffi::GameOption>,
     option_focus: i32,
     option_title: Option<TitleView>,
+    buttons_page: ButtonsPageView,
+    button_labels: ffi::ButtonLabels,
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
     request_pending: bool,
+    writing: bool,
     power_rows: Vec<ffi::PowerRow>,
     power_focus: i32,
     volume: i32,
@@ -1367,6 +1437,7 @@ struct View {
     settings_section: ffi::SettingsSection,
     settings_rows: Vec<ffi::SettingsRow>,
     settings_focus: i32,
+    settings_page_focus: i32,
     interface_size: ffi::InterfaceSize,
     ui_scale: f64,
     screen_off_minutes: i32,
@@ -1380,6 +1451,50 @@ struct View {
     /// What the open game, or the last one, sees for each button; none before
     /// the first.
     game_buttons: Option<GameButtons>,
+}
+
+/// The page of the buttons of a game.
+#[derive(Clone, PartialEq)]
+struct ButtonsPageView {
+    open: bool,
+    layout: ffi::GameLayout,
+    /// The buttons of the game's console, each with its place.
+    buttons: Vec<(ffi::GameButtonMark, ffi::ControllerButton)>,
+    /// The focused button; -1 for the layout.
+    focus: i32,
+    choosing: bool,
+}
+
+impl ButtonsPageView {
+    fn of(shell: &Shell) -> Self {
+        let options = shell.options();
+        let page = options.and_then(|options| options.buttons_page());
+        let buttons: Vec<_> = shell
+            .button_rows()
+            .into_iter()
+            .filter_map(|(row, place)| match (row, place) {
+                (ButtonsRow::Button(button), Some(place)) => Some((button, place)),
+                _ => None,
+            })
+            .collect();
+        let focused = page.and_then(|page| {
+            buttons
+                .iter()
+                .position(|&(button, _)| page.focus == ButtonsRow::Button(button))
+        });
+        Self {
+            open: page.is_some(),
+            layout: options.map_or(ffi::GameLayout::ConsoleLayout, |options| {
+                game_layout(shell.layout_choice(options.game))
+            }),
+            focus: optional_index(focused),
+            choosing: shell.choosing_for().is_some(),
+            buttons: buttons
+                .into_iter()
+                .map(|(button, place)| (game_button_mark(button), controller_button(place)))
+                .collect(),
+        }
+    }
 }
 
 /// The Import screen.
@@ -1481,13 +1596,13 @@ struct TitleView {
 }
 
 impl TitleView {
-    fn of(game: &Game) -> Self {
+    fn of(game: &Game, play: Play) -> Self {
         Self {
             system: system(game.system),
             size: game.size,
             added: unix_ms(game.added),
-            play_seconds: game.play_time.as_secs(),
-            last_played: game.last_played.map(unix_ms),
+            play_seconds: play.play_time.as_secs(),
+            last_played: play.last_played.map(unix_ms),
         }
     }
 }
@@ -1550,21 +1665,23 @@ impl View {
     fn of(shell: &Shell) -> Self {
         let screen = *shell.screen();
         let (home_dialog, menu_dialog) = match screen {
-            Screen::Home { dialog, .. } | Screen::Import { dialog } => (dialog, None),
+            Screen::Home { dialog, .. }
+            | Screen::Settings { dialog }
+            | Screen::Import { dialog } => (dialog, None),
             Screen::HomeMenu {
-                over: MenuOver::Home { dialog: under, .. } | MenuOver::Import { dialog: under },
+                over:
+                    MenuOver::Home { dialog: under, .. }
+                    | MenuOver::Settings { dialog: under }
+                    | MenuOver::Import { dialog: under },
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over:
-                    MenuOver::Game | MenuOver::Settings | MenuOver::FirstBoot | MenuOver::Launching(_),
+                over: MenuOver::Game | MenuOver::FirstBoot | MenuOver::Launching(_),
                 dialog,
             } => (None, dialog),
-            Screen::Settings
-            | Screen::FirstBoot
-            | Screen::Launching(_)
-            | Screen::Playing
-            | Screen::ShuttingDown => (None, None),
+            Screen::FirstBoot | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
+                (None, None)
+            }
         };
         let home = shell.home();
         let recent = shell.recent();
@@ -1579,7 +1696,7 @@ impl View {
         Self {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
-                Screen::Settings => ffi::Screen::SettingsScreen,
+                Screen::Settings { .. } => ffi::Screen::SettingsScreen,
                 Screen::FirstBoot => ffi::Screen::FirstBoot,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
                 Screen::Launching(_) => ffi::Screen::Launching,
@@ -1606,16 +1723,17 @@ impl View {
             session_game: optional_index(shell.session_game()),
             save_error: save_error(shell.save_error()),
             spinner_game: optional_index(shell.spinner_game()),
+            launch_cancellable: shell.launch_cancellable(),
             home_dialog: dialog_kind(home_dialog),
             home_dialog_focus: dialog_focus(home_dialog),
             menu_dialog: dialog_kind(menu_dialog),
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
                 Some(Confirm::Switch { to }) => index(to),
-                None | Some(Confirm::Close | Confirm::StopImport) => -1,
+                None | Some(Confirm::Close | Confirm::StopImport | Confirm::Erase) => -1,
             },
             options_open: options.is_some(),
-            details_open: options.is_some_and(|options| options.details),
+            details_open: options.is_some_and(|options| options.page == Some(GamePage::Details)),
             options_game: optional_index(options.map(|options| options.game)),
             option_focus: optional_index(options.and_then(|options| {
                 option_entries
@@ -1623,9 +1741,12 @@ impl View {
                     .position(|&entry| entry == options.focus)
             })),
             option_entries: option_entries.into_iter().map(game_option).collect(),
-            option_title: options
-                .and_then(|options| shell.library().get(options.game))
-                .map(TitleView::of),
+            option_title: options.map(|options| options.game).and_then(|game| {
+                let library = shell.library();
+                Some(TitleView::of(library.get(game)?, library.play(game)))
+            }),
+            buttons_page: ButtonsPageView::of(shell),
+            button_labels: button_labels(shell.marks()),
             menu_focus: optional_index(
                 shell
                     .menu_entry()
@@ -1633,6 +1754,7 @@ impl View {
             ),
             menu_entries: menu_entries.into_iter().map(menu_entry).collect(),
             request_pending: shell.request_pending(),
+            writing: shell.writing(),
             power_focus: optional_index(
                 shell
                     .power_menu()
@@ -1668,6 +1790,7 @@ impl View {
                     .settings_row()
                     .and_then(|focused| settings_rows.iter().position(|&row| row == focused)),
             ),
+            settings_page_focus: settings_page_focus(settings),
             interface_size: interface_size(preferences.ui_scale),
             ui_scale: preferences.ui_scale.factor(),
             screen_off_minutes: minutes(preferences.screen_off.minutes()),
@@ -1696,6 +1819,13 @@ impl View {
             self.import = ImportView {
                 open: false,
                 ..before.import.clone()
+            };
+        }
+        if !self.buttons_page.open {
+            self.buttons_page = ButtonsPageView {
+                open: false,
+                choosing: false,
+                ..before.buttons_page.clone()
             };
         }
         if !self.options_open {
@@ -1732,12 +1862,12 @@ fn cover_url(game: &Game) -> QUrl {
 
 /// Labels of a later protocol version are unknown: hints fall back to
 /// positions.
-fn known_labels(labels: ffi::ButtonLabels) -> ffi::ButtonLabels {
+fn button_marks(labels: ffi::ButtonLabels) -> ButtonMarks {
     match labels {
-        ffi::ButtonLabels::Xbox | ffi::ButtonLabels::PlayStation | ffi::ButtonLabels::Nintendo => {
-            labels
-        }
-        _ => ffi::ButtonLabels::Position,
+        ffi::ButtonLabels::Xbox => ButtonMarks::Xbox,
+        ffi::ButtonLabels::PlayStation => ButtonMarks::PlayStation,
+        ffi::ButtonLabels::Nintendo => ButtonMarks::Nintendo,
+        _ => ButtonMarks::Unknown,
     }
 }
 
@@ -1747,6 +1877,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
+        Some(Confirm::Erase) => ffi::Dialog::EraseDialog,
     }
 }
 
@@ -1773,6 +1904,7 @@ fn game_option(entry: GameOption) -> ffi::GameOption {
     match entry {
         GameOption::Play => ffi::GameOption::PlayOption,
         GameOption::Details => ffi::GameOption::DetailsOption,
+        GameOption::Buttons => ffi::GameOption::ButtonsOption,
         GameOption::Close => ffi::GameOption::CloseOption,
     }
 }
@@ -1824,14 +1956,34 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
     match place {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
-        Place::Page(Page::About) => ffi::SettingsPlace::AtAbout,
+        Place::Language(_) => ffi::SettingsPlace::AtLanguage,
+        Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
+        Place::About => ffi::SettingsPlace::AtAbout,
+        Place::FactoryReset(_) => ffi::SettingsPlace::AtFactoryReset,
     }
+}
+
+fn settings_page_focus(settings: &SettingsScreen) -> i32 {
+    match settings.place() {
+        Place::Language(language) => language_index(language),
+        Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
+        Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
+        Place::FactoryReset(ResetButton::Back) => 0,
+        Place::FactoryReset(ResetButton::Erase) => 1,
+        Place::Sections | Place::Rows | Place::About => -1,
+    }
+}
+
+/// Its place in the list of the languages.
+pub fn language_index(language: Language) -> i32 {
+    optional_index(Language::all().position(|other| other == language))
 }
 
 fn settings_section(section: Section) -> ffi::SettingsSection {
     match section {
         Section::Display => ffi::SettingsSection::DisplaySection,
         Section::Controllers => ffi::SettingsSection::ControllersSection,
+        Section::Region => ffi::SettingsSection::RegionSection,
         Section::System => ffi::SettingsSection::SystemSection,
     }
 }
@@ -1847,8 +1999,13 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
+        SettingsRow::Language => ffi::SettingsRow::LanguageRow,
+        SettingsRow::TimeZone => ffi::SettingsRow::ZoneRow,
+        SettingsRow::DateAndTime => ffi::SettingsRow::DateAndTimeRow,
+        SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
+        SettingsRow::FactoryReset => ffi::SettingsRow::FactoryResetRow,
     }
 }
 
@@ -1878,6 +2035,58 @@ fn button_labels(marks: ButtonMarks) -> ffi::ButtonLabels {
         ButtonMarks::Xbox => ffi::ButtonLabels::Xbox,
         ButtonMarks::PlayStation => ffi::ButtonLabels::PlayStation,
         ButtonMarks::Nintendo => ffi::ButtonLabels::Nintendo,
+    }
+}
+
+fn game_layout(choice: LayoutChoice) -> ffi::GameLayout {
+    match choice {
+        LayoutChoice::Console => ffi::GameLayout::ConsoleLayout,
+        LayoutChoice::Original => ffi::GameLayout::OriginalGameLayout,
+        LayoutChoice::Matching => ffi::GameLayout::MatchingGameLayout,
+        LayoutChoice::Custom => ffi::GameLayout::CustomGameLayout,
+    }
+}
+
+fn game_button_mark(button: ConsoleButton) -> ffi::GameButtonMark {
+    match button {
+        ConsoleButton::A => ffi::GameButtonMark::MarkA,
+        ConsoleButton::B => ffi::GameButtonMark::MarkB,
+        ConsoleButton::C => ffi::GameButtonMark::MarkC,
+        ConsoleButton::X => ffi::GameButtonMark::MarkX,
+        ConsoleButton::Y => ffi::GameButtonMark::MarkY,
+        ConsoleButton::Z => ffi::GameButtonMark::MarkZ,
+        ConsoleButton::L => ffi::GameButtonMark::MarkL,
+        ConsoleButton::R => ffi::GameButtonMark::MarkR,
+        ConsoleButton::Mode => ffi::GameButtonMark::MarkMode,
+        ConsoleButton::Cross => ffi::GameButtonMark::MarkCross,
+        ConsoleButton::Circle => ffi::GameButtonMark::MarkCircle,
+        ConsoleButton::Square => ffi::GameButtonMark::MarkSquare,
+        ConsoleButton::Triangle => ffi::GameButtonMark::MarkTriangle,
+        ConsoleButton::L1 => ffi::GameButtonMark::MarkL1,
+        ConsoleButton::R1 => ffi::GameButtonMark::MarkR1,
+        ConsoleButton::L2 => ffi::GameButtonMark::MarkL2,
+        ConsoleButton::R2 => ffi::GameButtonMark::MarkR2,
+        ConsoleButton::L3 => ffi::GameButtonMark::MarkL3,
+        ConsoleButton::R3 => ffi::GameButtonMark::MarkR3,
+        ConsoleButton::Select => ffi::GameButtonMark::MarkSelect,
+        ConsoleButton::Start => ffi::GameButtonMark::MarkStart,
+    }
+}
+
+fn controller_button(place: Position) -> ffi::ControllerButton {
+    match place {
+        Position::South => ffi::ControllerButton::BottomButton,
+        Position::East => ffi::ControllerButton::RightButton,
+        Position::North => ffi::ControllerButton::TopButton,
+        Position::West => ffi::ControllerButton::LeftButton,
+        Position::L1 => ffi::ControllerButton::L1Button,
+        Position::R1 => ffi::ControllerButton::R1Button,
+        Position::L2 => ffi::ControllerButton::L2Button,
+        Position::R2 => ffi::ControllerButton::R2Button,
+        Position::L3 => ffi::ControllerButton::L3Button,
+        Position::R3 => ffi::ControllerButton::R3Button,
+        Position::Select => ffi::ControllerButton::SelectButton,
+        Position::Start => ffi::ControllerButton::StartButton,
     }
 }
 
@@ -1956,6 +2165,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
         NoticeKind::PowerOffFailed => ffi::NoticeKind::PowerOffFailed,
+        NoticeKind::ResetFailed => ffi::NoticeKind::ResetFailed,
         NoticeKind::NowShowing(DisplayName::ThisScreen) => ffi::NoticeKind::NowOnThisScreen,
         NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
         NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,
@@ -2267,7 +2477,13 @@ mod tests {
 
     #[test]
     fn labels_of_a_later_protocol_show_positions() {
-        assert!(known_labels(ffi::ButtonLabels::Nintendo) == ffi::ButtonLabels::Nintendo);
-        assert!(known_labels(ffi::ButtonLabels { repr: 4 }) == ffi::ButtonLabels::Position);
+        assert_eq!(
+            button_marks(ffi::ButtonLabels::Nintendo),
+            ButtonMarks::Nintendo
+        );
+        assert_eq!(
+            button_marks(ffi::ButtonLabels { repr: 4 }),
+            ButtonMarks::Unknown
+        );
     }
 }

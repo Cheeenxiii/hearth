@@ -1,16 +1,21 @@
 //! Partitions of a disk image.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
+use memchr::memmem;
 
 use crate::spawn_error;
 
 /// GPT types of the EFI system partition and of the x86-64 system partition (`usr-x86-64`).
 pub const BOOT_PARTITION: &str = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
 pub const SYSTEM_PARTITION: &str = "8484680C-9521-48C6-9C11-B0720656F69E";
+
+/// How much of an image is searched at a time.
+const SEARCH_CHUNK: u64 = 4 << 20;
 
 /// A new random UUID at each read.
 const RANDOM_UUID: &str = "/proc/sys/kernel/random/uuid";
@@ -28,6 +33,36 @@ pub fn partition_offset(image: &Path, kind: &str) -> Result<u64> {
     }
     offset_in_table(&output.stdout, kind)
         .with_context(|| format!("no partition of type {kind} in {}", image.display()))
+}
+
+/// Offset in bytes of the first occurrence of `pattern` in the disk image `image`, from
+/// `start` on.
+pub fn find(image: &Path, start: u64, pattern: &[u8]) -> Result<u64> {
+    let context = || format!("failed to read {}", image.display());
+    let mut file = File::open(image).with_context(context)?;
+    file.seek(SeekFrom::Start(start)).with_context(context)?;
+    let mut offset = start;
+    let mut window = Vec::new();
+    loop {
+        let read = (&mut file)
+            .take(SEARCH_CHUNK)
+            .read_to_end(&mut window)
+            .with_context(context)?;
+        if let Some(position) = memmem::find(&window, pattern) {
+            return Ok(offset + position as u64);
+        }
+        if read == 0 {
+            bail!(
+                "no {:?} in {}",
+                String::from_utf8_lossy(pattern),
+                image.display()
+            );
+        }
+        // The pattern may straddle two chunks.
+        let searched = window.len().saturating_sub(pattern.len());
+        window.drain(..searched);
+        offset += searched as u64;
+    }
 }
 
 /// Gives the first partition of the disk image `image` a new unique identifier.
@@ -59,7 +94,22 @@ fn offset_in_table(table: &[u8], kind: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use super::*;
+
+    #[test]
+    fn finds_bytes_across_chunks_from_an_offset() -> Result<()> {
+        let mut image = tempfile::NamedTempFile::new()?;
+        let mut content = vec![0; SEARCH_CHUNK as usize - 3];
+        content[..4].copy_from_slice(b"here");
+        content.extend_from_slice(b"here");
+        image.write_all(&content)?;
+        assert_eq!(find(image.path(), 0, b"here")?, 0);
+        assert_eq!(find(image.path(), 1, b"here")?, SEARCH_CHUNK - 3);
+        assert!(find(image.path(), 0, b"there").is_err());
+        Ok(())
+    }
 
     #[test]
     fn finds_a_partition_by_its_type() {

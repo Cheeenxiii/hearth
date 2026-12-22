@@ -9,10 +9,10 @@ runs:
         packages: >-
           dosfstools mtools
           qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
-          qemu-img edk2-ovmf
+          qemu-img edk2-ovmf virt-firmware
           python python-cryptography python-pyee
 
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
       with:
         name: vm-inputs
         path: out

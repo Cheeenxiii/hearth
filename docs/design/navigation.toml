@@ -14,13 +14,13 @@ sections = ["Display", "Sound", "Controllers", "Network", "Games", "Storage", "L
 [[global_event]]
 event = "power-key-short"
 phases = ["shell"]
-when = "sleep-available, not write-in-progress"
+when = "sleep-available, not write-in-progress, not request-pending"
 effect = "request sleep from logind"
 
 [[global_event]]
 event = "power-key-short"
 phases = ["shell", "first-boot", "installer"]
-when = "not sleep-available, not write-in-progress"
+when = "not sleep-available, not write-in-progress, not request-pending"
 target = "Power menu"
 over = "home-menu-if-playing"
 
@@ -475,6 +475,12 @@ target = "Game details"
 hint = "Choose"
 [[node.action]]
 button = "A"
+on = "entry:Buttons"
+when = "buttons-placed"
+target = "Game buttons"
+hint = "Choose"
+[[node.action]]
+button = "A"
 on = "entry:Close game"
 when = "game-suspended"
 target = "Confirm (close)"
@@ -545,6 +551,45 @@ on = "row:Remove game"
 when = "not game-suspended, not game-closing"
 target = "Remove game"
 hint = "Choose"
+
+[[node]]
+id = "Game buttons"
+kind = "screen"
+template = "T3"
+spec = "content.md#buttons-of-a-game"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "left-right"
+on = "row:value"
+effect = "change the layout of the buttons"
+hint = "Adjust"
+[[node.action]]
+button = "A"
+on = "row:game-button"
+target = "Choose a button"
+hint = "Choose"
+
+[[node]]
+id = "Choose a button"
+kind = "layer"
+template = "T6"
+spec = "content.md#buttons-of-a-game"
+entry.fresh = "none"
+entry.return = "none"
+back = "pop"
+home = "clear"
+menu = "replace"
+ended_by_events = true
+any_button = true
+[[node.action]]
+button = "event:wait-over"
+target = "pop"
+effect = "5 s after it opened: nothing changes"
+hint = ""
 
 [[node]]
 id = "Remove game"
@@ -1842,7 +1887,7 @@ menu = "open"
 button = "A"
 on = "button:Erase"
 when = "not write-in-progress, not request-pending"
-effect = "request the factory reset, a write in progress until logind restarts"
+effect = "request the factory reset, which restarts"
 request = "reset"
 hint = "Erase"
 [[node.action]]

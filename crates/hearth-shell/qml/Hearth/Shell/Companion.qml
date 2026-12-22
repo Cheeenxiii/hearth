@@ -23,13 +23,6 @@ Rectangle {
 
     color: Tokens.bgBase
 
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
-
     // The time over what goes with it, moved every minute to spare the
     // panel.
     component ClockBlock: Column {
@@ -161,6 +154,7 @@ Rectangle {
                     name: entry.name
                     hue: entry.hue
                     cover: entry.cover
+                    coverSize: 2 * width
                     showsTitle: false
                     paused: entry.game === root.shell.suspendedGame
                 }

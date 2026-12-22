@@ -7,6 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 
+use crate::boot_key::BootKey;
 use crate::{recreate_dir, repo_root, run_command, update};
 
 #[derive(clap::Args)]
@@ -87,13 +88,17 @@ pub fn build(
     databases.check_keyring()?;
     let generated = root.join(GENERATED_TREE);
     update::export_key(root, &generated)?;
+    let boot_key = BootKey::open(root)?;
     // The partitions' file names hold their UUIDs, so an earlier build's would stay.
     recreate_dir(output_dir)?;
     run_command(Command::new("mkosi").args(mkosi_args(
-        &image_dir,
-        &generated,
+        &Inputs {
+            image_dir: &image_dir,
+            generated: &generated,
+            boot_key: &boot_key,
+            databases: &databases,
+        },
         output_dir,
-        &databases,
         workspace_dir,
         variant,
         version,
@@ -180,26 +185,37 @@ fn section(config: &str, header: &str) -> String {
         .join("\n")
 }
 
+/// What mkosi builds an image from.
+struct Inputs<'a> {
+    image_dir: &'a Path,
+    /// Files to add to the image.
+    generated: &'a Path,
+    boot_key: &'a BootKey,
+    databases: &'a Databases,
+}
+
 fn mkosi_args(
-    image_dir: &Path,
-    generated: &Path,
+    inputs: &Inputs<'_>,
     output_dir: &Path,
-    databases: &Databases,
     workspace_dir: Option<&Path>,
     variant: Variant,
     version: Option<&str>,
 ) -> Vec<String> {
     let mut args = vec![
         "--directory".to_owned(),
-        image_dir.display().to_string(),
+        inputs.image_dir.display().to_string(),
         "--extra-tree".to_owned(),
-        generated.display().to_string(),
+        inputs.generated.display().to_string(),
+        "--secure-boot-key".to_owned(),
+        inputs.boot_key.private_key.display().to_string(),
+        "--secure-boot-certificate".to_owned(),
+        inputs.boot_key.certificate.display().to_string(),
         "--output-directory".to_owned(),
         output_dir.display().to_string(),
         "--cache-directory".to_owned(),
-        databases.dir.display().to_string(),
+        inputs.databases.dir.display().to_string(),
     ];
-    if databases.complete {
+    if inputs.databases.complete {
         args.extend(["--cache-only".to_owned(), "metadata".to_owned()]);
     }
     if let Some(dir) = workspace_dir {
@@ -222,6 +238,13 @@ fn mkosi_args(
 mod tests {
     use super::*;
 
+    fn boot_key() -> BootKey {
+        BootKey {
+            private_key: "/r/key.pem".into(),
+            certificate: "/r/certificate.pem".into(),
+        }
+    }
+
     fn args(workspace_dir: Option<&str>, variant: Variant, version: Option<&str>) -> Vec<String> {
         let databases = Databases {
             dir: PathBuf::from("/r/databases"),
@@ -229,10 +252,13 @@ mod tests {
             complete: false,
         };
         mkosi_args(
-            Path::new("/r/image"),
-            Path::new("/r/generated"),
+            &Inputs {
+                image_dir: Path::new("/r/image"),
+                generated: Path::new("/r/generated"),
+                boot_key: &boot_key(),
+                databases: &databases,
+            },
             Path::new("/r/o"),
-            &databases,
             workspace_dir.map(Path::new),
             variant,
             version,
@@ -248,6 +274,10 @@ mod tests {
                 "/r/image",
                 "--extra-tree",
                 "/r/generated",
+                "--secure-boot-key",
+                "/r/key.pem",
+                "--secure-boot-certificate",
+                "/r/certificate.pem",
                 "--output-directory",
                 "/r/o",
                 "--cache-directory",
@@ -335,14 +365,14 @@ mod tests {
     #[test]
     fn dev_build_enables_dev_profile() {
         let args = args(None, Variant::Dev, None);
-        assert_eq!(args[8..], ["--profile", "dev", "--force", "build"]);
+        assert_eq!(args[12..], ["--profile", "dev", "--force", "build"]);
     }
 
     #[test]
     fn workspace_directory_and_version_are_passed_through() {
         let args = args(Some("/tmp/w"), Variant::Prod, Some("1.2"));
         assert_eq!(
-            args[8..12],
+            args[12..16],
             ["--workspace-directory", "/tmp/w", "--image-version", "1.2"]
         );
     }
@@ -355,15 +385,18 @@ mod tests {
             complete: true,
         };
         let args = mkosi_args(
-            Path::new("/r/image"),
-            Path::new("/r/generated"),
+            &Inputs {
+                image_dir: Path::new("/r/image"),
+                generated: Path::new("/r/generated"),
+                boot_key: &boot_key(),
+                databases: &databases,
+            },
             Path::new("/r/o"),
-            &databases,
             None,
             Variant::Prod,
             None,
         );
-        assert_eq!(args[8..], ["--cache-only", "metadata", "--force", "build"]);
+        assert_eq!(args[12..], ["--cache-only", "metadata", "--force", "build"]);
     }
 
     #[test]

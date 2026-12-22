@@ -44,7 +44,7 @@ use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SETTINGS_SECTIONS,
 };
 use crate::{recreate_dir, repo_root, run_command};
 
@@ -70,6 +70,9 @@ const LEFT_ALONE: (usize, &str) = (0, "1280x800");
 const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
+/// The first city of its region, and the place of that region in the list.
+const TIME_ZONE: &str = "Europe/Amsterdam";
+const ZONE_REGION: usize = 6;
 /// The library games are imported into, some of which it holds.
 const IMPORT_LIBRARY: usize = fixture::TITLES.len();
 /// What a line of the shell's log holds when the QML engine warns.
@@ -297,13 +300,14 @@ impl Session<'_> {
     }
 
     /// Captures home, the HOME menu's choice of screens and the companion
-    /// while a display is connected, the HOME menu over home, the system row
-    /// and Settings, for `LEFT_ALONE` its picture dimmed and off, the recent
-    /// row scrolled to its end, then, past the row's slots, the library and
-    /// the HOME menu over it, and from `PLAYED_LIBRARY` a game played, moved
-    /// to the display and back, and closed, with its options before it is
-    /// played and while it is paused, or into `IMPORT_LIBRARY` an import from
-    /// a USB drive; returns what the checks found.
+    /// while a display is connected, the HOME menu over home, a game with a
+    /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
+    /// and off, the recent row scrolled to its end, then, past the row's
+    /// slots, the library and the HOME menu over it, and from
+    /// `PLAYED_LIBRARY` a game played, moved to the display and back, and
+    /// closed, with its options before it is played and while it is paused,
+    /// and a slow launch cancelled, or into `IMPORT_LIBRARY` an import from a
+    /// USB drive; returns what the checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -439,6 +443,19 @@ impl Session<'_> {
             "home after the HOME menu",
         )?;
 
+        if games == PLAYED_LIBRARY {
+            press(plumber, "ui_right")?;
+            let covered = capture(
+                "home-cover",
+                STILL,
+                &|frame| layout.check_row(frame, fixture::COVERED, tiles).is_empty(),
+                "focus on the game with a cover",
+            )?;
+            failures.extend(layout.check_title(&covered, fixture::COVERED, tiles, true));
+            failures.extend(layout.check_cover(&covered, fixture::COVERED, fixture::COVER_HALVES));
+            press(plumber, "ui_left")?;
+        }
+
         press(plumber, "ui_down")?;
         let system = capture(
             "home-system",
@@ -543,7 +560,58 @@ impl Session<'_> {
         }
         press(plumber, "ui_right")?;
         press(plumber, "ui_back")?;
-        for _ in 1..SETTINGS_SECTIONS {
+        self.timedated.set_time_zone(TIME_ZONE)?;
+        for _ in 0..REGION_SECTION {
+            press(plumber, "ui_down")?;
+        }
+        capture(
+            "settings-region",
+            STILL,
+            &|frame| {
+                layout
+                    .check_sections(frame, REGION_SECTION, true)
+                    .is_empty()
+            },
+            "the Language and region section",
+        )?;
+        press(plumber, "ui_right")?;
+        press(plumber, "ui_accept")?;
+        let shows_list = |frame: &Frame| layout.shows_settings_list(frame, 0);
+        capture("settings-language", STILL, &shows_list, "the languages")?;
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "settings-zone-regions",
+            STILL,
+            &|frame| layout.shows_settings_list(frame, ZONE_REGION),
+            "the regions of the time zones",
+        )?;
+        press(plumber, "ui_accept")?;
+        press(plumber, "ui_down")?;
+        capture(
+            "settings-zone-cities",
+            STILL,
+            &|frame| layout.shows_settings_list(frame, 1),
+            "the second city of a region",
+        )?;
+        for _ in ["the regions", "the row"] {
+            press(plumber, "ui_back")?;
+        }
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture("settings-clock", STILL, &shows_list, "the date and time")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "settings-clock-edited",
+            STILL,
+            &|frame| layout.edits_settings_list(frame),
+            "the date being edited",
+        )?;
+        for _ in ["the date", "the row", "the section"] {
+            press(plumber, "ui_back")?;
+        }
+        for _ in REGION_SECTION + 1..SETTINGS_SECTIONS {
             press(plumber, "ui_down")?;
         }
         capture(
@@ -566,6 +634,24 @@ impl Session<'_> {
             "About",
         )?;
         failures.extend(layout.check_sections(&about, SETTINGS_SECTIONS - 1, false));
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset",
+            STILL,
+            &|frame| layout.check_stage(frame, 0).is_empty(),
+            "the factory reset",
+        )?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset-confirm",
+            STILL,
+            &|frame| layout.check_dialog(frame, 0).is_empty(),
+            "the dialog that confirms the factory reset",
+        )?;
+        press(plumber, "ui_back")?;
         for _ in ["the row", "the section", "home"] {
             press(plumber, "ui_back")?;
         }
@@ -728,13 +814,37 @@ impl Session<'_> {
             )?;
             press(plumber, "ui_back")?;
             press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "buttons",
+                STILL,
+                &|frame| layout.shows_buttons(frame),
+                "the buttons of the paused game",
+            )?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "buttons-choice",
+                STILL,
+                &|frame| layout.shows_button_choice(frame),
+                "the choice of a button",
+            )?;
+            press(plumber, "ui_l1")?;
+            capture(
+                "buttons-custom",
+                STILL,
+                &|frame| layout.shows_buttons_focused(frame, 1),
+                "the buttons after a choice",
+            )?;
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_down")?;
             let options = capture(
                 "options-paused",
                 STILL,
                 &|frame| layout.shows_options(frame),
                 "the options of the paused game",
             )?;
-            failures.extend(layout.check_option_entries(&options, true, 2));
+            failures.extend(layout.check_option_entries(&options, true, 3));
             press(plumber, "ui_accept")?;
             capture(
                 "options-close",
@@ -838,6 +948,41 @@ impl Session<'_> {
                         .any(|line| line.contains("game ended") && line.contains("exit=Normal")))
                 },
                 "the end of the game's unit",
+            )?;
+
+            for _ in 0..fixture::SLOW {
+                press(plumber, "ui_right")?;
+            }
+            press(plumber, "ui_accept")?;
+            let slow = capture(
+                "launch-slow",
+                MOVING,
+                &|frame| layout.shows_spinner(frame, &home, fixture::SLOW),
+                "the spinner of a slow launch",
+            )?;
+            if !layout.shows_hint(&slow) {
+                failures.push("no hint shows with the spinner".to_owned());
+            }
+            press(plumber, "ui_back")?;
+            capture(
+                "launch-cancelled",
+                STILL,
+                &|frame| {
+                    layout.check_row(frame, fixture::SLOW, tiles).is_empty()
+                        && !layout.shows_spinner(frame, &home, fixture::SLOW)
+                },
+                "home after a launch cancelled",
+            )?;
+            wait_until(
+                || {
+                    let log = read_log(&shell_log)?;
+                    Ok(log
+                        .lines()
+                        .filter(|line| line.contains("game ended"))
+                        .count()
+                        == 2)
+                },
+                "the end of the cancelled game's unit",
             )?;
         }
 
