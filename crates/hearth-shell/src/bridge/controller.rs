@@ -429,7 +429,7 @@ pub mod ffi {
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
-        #[qproperty(QString, game_extensions, READ = game_extensions, CONSTANT)]
+        #[qproperty(QString, game_extensions, READ = game_extensions, NOTIFY = library_opened)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
         #[qproperty(i32, memory_gb, READ = memory_gb, CONSTANT)]
         type ShellController = super::ShellControllerRust;

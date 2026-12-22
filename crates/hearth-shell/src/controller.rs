@@ -70,8 +70,6 @@ pub struct ShellControllerRust {
     button_labels: ffi::ButtonLabels,
     /// Read once: none of it changes while the shell runs.
     about: About,
-    /// The systems whose games the console runs.
-    systems: Vec<SystemId>,
 }
 
 impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
@@ -95,8 +93,7 @@ impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
 }
 
 impl ShellController {
-    /// `systems` are those whose games the console runs.
-    pub fn create(shell: Shell, services: Services, systems: Vec<SystemId>) -> UniquePtr<Self> {
+    pub fn create(shell: Shell, services: Services) -> UniquePtr<Self> {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
@@ -104,7 +101,6 @@ impl ShellController {
                 services,
                 button_labels: ffi::ButtonLabels::Position,
                 about: About::read(),
-                systems,
             }),
         })
     }
@@ -1039,7 +1035,7 @@ impl ShellController {
     /// The extensions of the game files the console imports, as the player
     /// reads them.
     pub(crate) fn game_extensions(&self) -> QString {
-        let extensions: Vec<_> = hearth_library::extensions(&self.systems)
+        let extensions: Vec<_> = hearth_library::extensions(self.shell.library().systems())
             .into_iter()
             .map(|extension| format!(".{extension}"))
             .collect();

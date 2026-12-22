@@ -14,7 +14,7 @@ use clap::Parser;
 use cxx_qt::CxxQtThread;
 use cxx_qt_lib::QGuiApplication;
 use futures_util::future::{self, Either};
-use hearth_games::{Engines, Games, SystemId};
+use hearth_games::{Engines, Games};
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::importer::{Finds, Importer};
@@ -88,8 +88,6 @@ fn init_logging() {
 fn run(cli: Cli) -> anyhow::Result<i32> {
     let paths = Paths::new(cli.engines, cli.catalog, &cli.data_dir);
     let settings = Settings::load(&paths.settings);
-    let engines = Engines::load(&paths.engines)
-        .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
 
     // The supervisor thread opens the library and connects to systemd while
     // Qt starts and shows the boot scene.
@@ -98,24 +96,20 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (brightness, brightnesses) = async_channel::unbounded();
     let (power, power_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
-    let systems: Vec<_> = SystemId::ALL
-        .into_iter()
-        .filter(|&system| engines.for_system(system).is_some())
-        .collect();
     let finds = Finds::default();
     let supervised = settings.clone();
-    let (imported_systems, importer_finds) = (systems.clone(), finds.clone());
+    let importer_finds = finds.clone();
     let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
     let supervisor = thread::Builder::new()
         .name("supervisor".into())
         .spawn(move || {
             async_io::block_on(async move {
-                let (opened, language) =
-                    future::join(open(&engines, &paths), language::current()).await;
+                let (opened, language) = future::join(open(&paths), language::current()).await;
                 let Ok(qt_thread) = controller_ready.recv() else {
                     return;
                 };
                 let Opened {
+                    engines,
                     games,
                     store,
                     library,
@@ -151,7 +145,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 }
                 let importer = Importer::new(
                     Arc::clone(&store),
-                    imported_systems,
+                    library.systems().to_vec(),
                     importer_finds,
                     report.clone(),
                 );
@@ -192,7 +186,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         brightness,
         importer,
     };
-    let controller = ShellController::create(shell, services, systems);
+    let controller = ShellController::create(shell, services);
     let mut host = Host::bind(controller, finds)?;
     let qt_thread = host
         .qt_thread()
@@ -219,14 +213,17 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
 
 /// What the supervisor works with, and the games the interface shows.
 struct Opened {
+    engines: Engines,
     games: Games,
     store: Arc<hearth_library::Library>,
     library: Library,
 }
 
-/// Opens the library and connects to systemd: without them the shell has
-/// nothing to offer.
-async fn open(engines: &Engines, paths: &Paths) -> anyhow::Result<Opened> {
+/// Loads the engines, opens the library and connects to systemd: without
+/// them the shell has nothing to offer.
+async fn open(paths: &Paths) -> anyhow::Result<Opened> {
+    let engines = Engines::load(&paths.engines)
+        .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
     let (root, catalog) = (paths.library.clone(), paths.catalog.clone());
     let store = blocking::unblock(move || hearth_library::Library::open(&root, &catalog))
         .await
@@ -240,7 +237,8 @@ async fn open(engines: &Engines, paths: &Paths) -> anyhow::Result<Opened> {
         .await
         .context("cannot reach systemd")?;
     Ok(Opened {
-        library: Library::playable(titles, engines),
+        library: Library::playable(titles, &engines),
+        engines,
         games,
         store,
     })

@@ -16,6 +16,8 @@ pub struct Library {
     games: Vec<Game>,
     /// The index of the game at each row.
     rows: Vec<usize>,
+    /// The systems whose games the console runs.
+    systems: Vec<SystemId>,
     /// The buttons of each system whose engine places them.
     buttons: HashMap<SystemId, ConsoleButtons>,
 }
@@ -31,21 +33,27 @@ impl Library {
         Self {
             games,
             rows,
+            systems: Vec::new(),
             buttons: HashMap::new(),
         }
     }
 
     /// The games of `games` that an engine of `engines` runs.
     pub fn playable(mut games: Vec<Game>, engines: &Engines) -> Self {
-        games.retain(|game| engines.for_system(game.system).is_some());
-        let buttons = SystemId::ALL
+        let systems: Vec<_> = SystemId::ALL
             .into_iter()
-            .filter_map(|system| {
+            .filter(|&system| engines.for_system(system).is_some())
+            .collect();
+        games.retain(|game| systems.contains(&game.system));
+        let buttons = systems
+            .iter()
+            .filter_map(|&system| {
                 let buttons = engines.for_system(system)?.buttons(system)?;
                 Some((system, buttons.clone()))
             })
             .collect();
         Self {
+            systems,
             buttons,
             ..Self::new(games)
         }
@@ -61,6 +69,11 @@ impl Library {
 
     pub fn get(&self, index: usize) -> Option<&Game> {
         self.games.get(index)
+    }
+
+    /// The systems whose games the console runs.
+    pub fn systems(&self) -> &[SystemId] {
+        &self.systems
     }
 
     /// The buttons of the console of the game at `index`, if its engine
