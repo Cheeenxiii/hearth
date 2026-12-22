@@ -103,8 +103,7 @@ const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 /// `dialogWidth`.
 const DIALOG_WIDTH: f64 = 800.0;
-/// `stageControlOffset`, `panelArt`.
-const STAGE_CONTROL_OFFSET: f64 = 32.0;
+/// `panelArt`.
 const PANEL_ART: f64 = 96.0;
 /// `stepDot`, also the gap between two, and `stepDotActive`.
 const STEP_DOT: f64 = 12.0;
