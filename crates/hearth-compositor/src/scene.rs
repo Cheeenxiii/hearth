@@ -29,8 +29,8 @@ use crate::windows::ClientKind;
 /// Colour of the dimming layer; its opacity comes from the layout.
 const DIM: Color32F = Color32F::new(0.0, 0.0, 0.0, 1.0);
 
-/// The design system's `bgBase` (`#14110f`): the compositor's image.
-pub const BG_BASE: Color32F = Color32F::new(20.0 / 255.0, 17.0 / 255.0, 15.0 / 255.0, 1.0);
+/// The design system's `bgBase` (`#101113`): the compositor's image.
+pub const BG_BASE: Color32F = Color32F::new(16.0 / 255.0, 17.0 / 255.0, 19.0 / 255.0, 1.0);
 
 render_elements! {
     pub OutputRenderElements<R> where R: ImportAll + ImportMem;
@@ -171,16 +171,21 @@ where
 mod tests {
     use super::*;
 
+    /// The design tokens the shell draws with.
+    const TOKENS: &str = include_str!("../../hearth-design/qml/Tokens.qml");
+
     #[test]
-    fn the_compositor_image_is_bg_base() {
+    fn the_compositor_image_is_the_design_systems_bg_base() {
         let channel = |value: f32| (value * 255.0).round() as u8;
-        assert_eq!(
-            [
-                channel(BG_BASE.r()),
-                channel(BG_BASE.g()),
-                channel(BG_BASE.b())
-            ],
-            [0x14, 0x11, 0x0f]
+        let token = format!(
+            "readonly property color bgBase: \"#{:02x}{:02x}{:02x}\"",
+            channel(BG_BASE.r()),
+            channel(BG_BASE.g()),
+            channel(BG_BASE.b())
+        );
+        assert!(
+            TOKENS.lines().any(|line| line.trim() == token),
+            "Tokens.qml has no line `{token}`"
         );
         assert_eq!(BG_BASE.a(), 1.0);
     }
