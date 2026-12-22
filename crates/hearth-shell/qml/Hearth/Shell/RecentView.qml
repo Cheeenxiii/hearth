@@ -131,7 +131,7 @@ Item {
         y: root.systemRowTop - root.metrics.space3
         width: settings.width + 2 * root.metrics.space3
         height: settings.height + 2 * root.metrics.space3
-        radius: root.metrics.radiusDialog
+        radius: height / 2
         color: Tokens.bgRaised
         transform: Nudge {
             id: systemNudge
