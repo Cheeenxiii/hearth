@@ -168,10 +168,13 @@ impl AccessPoint {
         }
     }
 
-    /// Whether it takes WPA2 clients: a profile made for it suits the WPA3 access points of
-    /// the same network too, not the other way round.
-    fn takes_psk(&self) -> bool {
-        (self.wpa | self.rsn) & KEY_PSK != 0
+    fn takes_wpa3(&self) -> bool {
+        self.rsn & KEY_SAE != 0
+    }
+
+    /// Whether it takes a password, but not over WPA2.
+    fn is_wpa3_only(&self) -> bool {
+        self.takes_wpa3() && (self.wpa | self.rsn) & KEY_PSK == 0
     }
 
     /// The network it belongs to, unless it hides its name.
@@ -240,6 +243,15 @@ impl Profile {
     }
 }
 
+/// The saved profile of a network.
+struct Known<'a> {
+    profile: &'a Path,
+    /// The network is looked for by name.
+    hidden: bool,
+    /// It is joined over WPA3 only.
+    wpa3: bool,
+}
+
 /// A join the player asked for, until it succeeds or fails.
 #[derive(Debug)]
 struct Attempt {
@@ -281,8 +293,9 @@ pub struct Model {
     search: Option<Search>,
     /// The end of a search, not told yet.
     found: Option<(Ssid, Option<NetworkId>)>,
-    /// The networks that only a search by name found. Their access points go soon after it.
-    hidden: HashSet<NetworkId>,
+    /// The networks that only a search by name found, and whether they are to be joined over
+    /// WPA3 only. Their access points go soon after it.
+    hidden: HashMap<NetworkId, bool>,
     /// The signal steps last shown.
     signals: HashMap<NetworkId, Signal>,
 }
@@ -308,7 +321,7 @@ impl Model {
             failure: None,
             search: None,
             found: None,
-            hidden: HashSet::new(),
+            hidden: HashMap::new(),
             signals: HashMap::new(),
         };
         for (path, interfaces) in objects {
@@ -445,7 +458,10 @@ impl Model {
             && let Some(network) = self.in_range(&search.ssid)
         {
             if search.scanned {
-                self.hidden.insert(network.clone());
+                let wpa3 = self
+                    .access_point(&network, false)
+                    .is_some_and(|(_, access_point)| access_point.is_wpa3_only());
+                self.hidden.insert(network.clone(), wpa3);
             }
             self.found = Some((search.ssid.clone(), Some(network)));
             self.search = None;
@@ -659,8 +675,8 @@ impl Model {
         due
     }
 
-    /// The saved profile of a network that worked last, and whether it is looked for by name.
-    fn known(&self, network: &NetworkId) -> Option<(&Path, bool)> {
+    /// The saved profile of a network that worked last.
+    fn known(&self, network: &NetworkId) -> Option<Known<'_>> {
         self.profiles
             .iter()
             .filter(|(_, profile)| profile.is_kept())
@@ -669,12 +685,21 @@ impl Model {
                     network: of,
                     last_used,
                     hidden,
+                    wpa3,
                     ..
-                }) if of == network => Some((last_used, path, *hidden)),
+                }) if of == network => {
+                    let (hidden, wpa3) = (*hidden, *wpa3);
+                    let known = Known {
+                        profile: path,
+                        hidden,
+                        wpa3,
+                    };
+                    Some((last_used, known))
+                }
                 _ => None,
             })
-            .max_by_key(|(last_used, ..)| *last_used)
-            .map(|(_, path, hidden)| (path, hidden))
+            .max_by_key(|(last_used, _)| *last_used)
+            .map(|(_, known)| known)
     }
 
     /// The device to scan with, if it can.
@@ -783,12 +808,12 @@ impl Model {
         now: Instant,
     ) -> Result<Call, Refusal> {
         self.check_wifi()?;
-        let (device, adapter) = self.device(Kind::Wifi).ok_or(Refusal::Unavailable)?;
+        let (device, _) = self.device(Kind::Wifi).ok_or(Refusal::Unavailable)?;
         let device = device.clone();
         let known = self.known(network);
-        let call = if let (Some((profile, _)), None) = (known, passphrase) {
+        let call = if let (Some(known), None) = (&known, passphrase) {
             Call::Activate {
-                profile: profile.clone(),
+                profile: known.profile.clone(),
                 device,
             }
         } else {
@@ -800,14 +825,19 @@ impl Model {
                     return Err(Refusal::Unsupported);
                 }
             };
-            let access_point = self.access_point(adapter, network).cloned();
-            let hidden = self.hidden.contains(network) || known.is_some_and(|(_, hidden)| hidden);
+            let found = self.hidden.get(network);
+            let hidden = found.is_some() || known.as_ref().is_some_and(|known| known.hidden);
+            // What was joined or found over WPA3 is not joined over WPA2 without a word.
+            let wpa3 = found == Some(&true) || known.as_ref().is_some_and(|known| known.wpa3);
+            let access_point = self.access_point(network, wpa3);
+            let wpa3 = wpa3 || access_point.is_some_and(|(_, it)| it.is_wpa3_only());
+            let access_point = access_point.map(|(path, _)| path.clone());
             if access_point.is_none() && known.is_none() && !hidden {
                 return Err(Refusal::OutOfRange);
             }
             let in_range = access_point.is_some();
             Call::AddAndActivate {
-                settings: profile::wifi(&network.ssid, passphrase, in_range, hidden),
+                settings: profile::wifi(&network.ssid, passphrase, in_range, hidden, wpa3),
                 device,
                 access_point,
             }
@@ -822,16 +852,17 @@ impl Model {
         Ok(call)
     }
 
-    /// The access point that stands for a network: the strongest of those that take the most
-    /// clients.
-    fn access_point<'a>(&self, adapter: &'a Device, network: &NetworkId) -> Option<&'a Path> {
+    /// The access point that stands for a network, of those that take WPA3 if `wpa3` says so:
+    /// the strongest, so that a weak one that offers only WPA2 does not lower the protection.
+    fn access_point(&self, network: &NetworkId, wpa3: bool) -> Option<(&Path, &AccessPoint)> {
+        let (_, adapter) = self.device(Kind::Wifi)?;
         adapter
             .access_points
             .iter()
             .filter_map(|path| Some((path, self.access_points.get(path)?)))
             .filter(|(_, access_point)| access_point.network().as_ref() == Some(network))
-            .max_by_key(|(_, access_point)| (access_point.takes_psk(), access_point.strength))
-            .map(|(path, _)| path)
+            .filter(|(_, access_point)| !wpa3 || access_point.takes_wpa3())
+            .max_by_key(|(_, access_point)| (access_point.strength, access_point.is_wpa3_only()))
     }
 
     /// Takes in that NetworkManager started the join, as an active connection.
@@ -1063,7 +1094,10 @@ mod tests {
             network: network.clone(),
             passphrase: Some(Passphrase::new("a password")?),
         };
-        match model.plan(&command, Instant::now()) {
+        let call = model.plan(&command, Instant::now());
+        // A call is logged, but never its password.
+        assert!(!format!("{call:?}").contains("a password"));
+        match call {
             Ok(Some(Call::AddAndActivate { .. })) => Ok(()),
             call => Err(format!("{call:?}").into()),
         }

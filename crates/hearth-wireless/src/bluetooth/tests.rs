@@ -13,7 +13,8 @@ use tempfile::TempDir;
 use zbus::connection::Builder;
 
 use super::*;
-use fake::{FakeBluez, Script, path};
+use crate::test_log::Log;
+use fake::{ADAPTER, FakeBluez, OTHER_ADAPTER, Script, path};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Long enough for what must not happen to happen.
@@ -39,6 +40,12 @@ const SHORT: Delays = Delays {
     connect: Duration::from_millis(10),
 };
 
+/// For the pairings that fail when their time is up.
+const HASTY: Delays = Delays {
+    pairing: Duration::from_secs(1),
+    ..SHORT
+};
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 /// The client, on a thread of its own, and the bus it is on.
@@ -46,20 +53,28 @@ struct Console {
     commands: Sender<Command>,
     events: Receiver<Event>,
     bus: SystemBus,
+    log: Log,
     _dir: TempDir,
 }
 
 impl Console {
     fn start() -> TestResult<Console> {
+        Console::start_with(SHORT)
+    }
+
+    fn start_with(delays: Delays) -> TestResult<Console> {
         let dir = tempfile::tempdir()?;
         let bus = SystemBus::start(dir.path())?;
         let (commands, receiver) = async_channel::unbounded();
         let (sender, events) = mpsc::channel();
         let address = bus.address().to_owned();
+        let log = Log::default();
+        let recorded = log.clone();
         thread::spawn(move || {
+            let _guard = recorded.record();
             block_on(serve_through(
                 async || Builder::address(address.as_str()).build().await,
-                SHORT,
+                delays,
                 receiver,
                 |event| {
                     // The test may have ended.
@@ -71,12 +86,17 @@ impl Console {
             commands,
             events,
             bus,
+            log,
             _dir: dir,
         })
     }
 
     fn with_bluez() -> TestResult<(Console, FakeBluez)> {
-        let console = Console::start()?;
+        Console::with_bluez_and(SHORT)
+    }
+
+    fn with_bluez_and(delays: Delays) -> TestResult<(Console, FakeBluez)> {
+        let console = Console::start_with(delays)?;
         let bluez = FakeBluez::start(console.bus.address())?;
         bluez.wait_for_agent()?;
         Ok((console, bluez))
@@ -305,7 +325,7 @@ fn a_failed_pairing_has_a_reason_and_can_be_tried_again() -> TestResult {
         (Script::DoesNotConnect, Failure::NotConnected),
     ];
     for (script, failure) in cases {
-        let (console, bluez) = Console::with_bluez()?;
+        let (console, bluez) = Console::with_bluez_and(HASTY)?;
         bluez.bring(PAD, "Pad", "input-gaming", &[script, Script::JustWorks])?;
         console.pair(PAD, "Pad")?;
         assert_eq!(console.wait_end()?, (id(PAD), Err(failure)));
@@ -407,23 +427,23 @@ fn a_gamepad_that_nobody_presses_is_forgotten_and_paired_again() -> TestResult {
 #[test]
 fn the_adapter_is_pairable_only_for_a_search_or_a_pairing() -> TestResult {
     let (console, bluez) = Console::with_bluez()?;
-    bluez.wait_pairable(false)?;
+    bluez.wait_pairable(None)?;
     bluez.bring(PAD, "Pad", "input-gaming", &[Script::Hangs])?;
     console.pair(PAD, "Pad")?;
     bluez.wait_for_call("Pair", PAD)?;
-    bluez.wait_pairable(true)?;
+    bluez.wait_pairable(Some(ADAPTER))?;
     console.send(Command::StopSearch)?;
     bluez.wait_for_call("StopDiscovery", "")?;
     thread::sleep(QUIET);
     assert_eq!(bluez.count("Pairable", "false"), 1);
     bluez.type_code(PAD);
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
-    bluez.wait_pairable(false)
+    bluez.wait_pairable(None)
 }
 
 #[test]
 fn automatic_pairing_tries_the_only_gamepad_again() -> TestResult {
-    let (console, bluez) = Console::with_bluez()?;
+    let (console, bluez) = Console::with_bluez_and(HASTY)?;
     let scripts = [
         Script::DoesNotAnswer,
         Script::DoesNotConnect,
@@ -449,6 +469,12 @@ fn a_gamepad_that_lost_its_pairing_is_paired_anew() -> TestResult {
     bluez.bring_paired(PAD, "Pad")?;
     console.wait_paired(&["Pad"])?;
     console.send(Command::StartAutomaticPairing)?;
+    bluez.wait_for_call("StartDiscovery", "")?;
+    let deadline = Instant::now() + TIMEOUT;
+    while bluez.count("RemoveDevice", PAD) == 0 && Instant::now() < deadline {
+        bluez.sight(PAD)?;
+        thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
     assert_eq!(bluez.count("RemoveDevice", PAD), 1);
     assert_eq!(bluez.count("Pair", PAD), 1);
@@ -483,7 +509,7 @@ fn an_adapter_removed_ends_the_pairing_and_a_new_one_is_searched() -> TestResult
     assert_eq!(console.wait_end()?, (id(PAD), Err(Failure::Unavailable)));
     console.wait_for(&Event::Adapter(Adapter::Absent))?;
     console.wait_found(&[])?;
-    bluez.add_adapter()?;
+    bluez.add_adapter(ADAPTER, true)?;
     console.wait_for(&Event::Adapter(Adapter::On))?;
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
     Ok(())
@@ -500,5 +526,74 @@ fn a_restart_of_bluez_ends_the_pairing_and_automatic_pairing_goes_on() -> TestRe
     let bluez = FakeBluez::start(console.bus.address())?;
     bluez.bring(PAD, "Pad", "input-gaming", &[])?;
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
+    Ok(())
+}
+
+#[test]
+fn a_pairing_waits_for_bluez_to_connect_the_device() -> TestResult {
+    let (console, bluez) = Console::with_bluez()?;
+    let late = Script::ConnectsLate(8);
+    bluez.bring(PAD, "Pad", "input-gaming", &[late])?;
+    console.pair(PAD, "Pad")?;
+    let paired = console.wait_paired(&["Pad"])?;
+    assert!(paired[0].connected);
+    assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
+    assert_eq!(bluez.count("Connect", PAD), 8);
+    assert_eq!(bluez.count("RemoveDevice", PAD), 0);
+    Ok(())
+}
+
+#[test]
+fn an_adapter_that_does_not_work_makes_way_for_another() -> TestResult {
+    let (console, bluez) = Console::with_bluez()?;
+    bluez.set_works(ADAPTER, false);
+    bluez.bring(PAD, "Pad", "input-gaming", &[])?;
+    console.send(Command::StartAutomaticPairing)?;
+    console.wait_for(&Event::SearchFailed(Failure::Unavailable))?;
+    bluez.add_adapter(OTHER_ADAPTER, true)?;
+    assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
+    bluez.wait_pairable(Some(OTHER_ADAPTER))
+}
+
+#[test]
+fn adapters_that_do_not_work_take_turns_and_say_so_once() -> TestResult {
+    let (console, bluez) = Console::with_bluez()?;
+    bluez.set_works(ADAPTER, false);
+    bluez.add_adapter(OTHER_ADAPTER, false)?;
+    bluez.bring(PAD, "Pad", "input-gaming", &[])?;
+    console.send(Command::StartSearch)?;
+    console.wait_for(&Event::SearchFailed(Failure::Unavailable))?;
+    let deadline = Instant::now() + TIMEOUT;
+    while bluez.count("Powered", ADAPTER) < 4 || bluez.count("Powered", OTHER_ADAPTER) < 4 {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
+    // The first one works at last, and its turn comes.
+    bluez.set_works(ADAPTER, true);
+    loop {
+        match console.events.recv_timeout(TIMEOUT)? {
+            Event::Found(found) if names(&found) == ["Pad"] => return Ok(()),
+            Event::Adapter(Adapter::On) => {}
+            event => return Err(format!("{event:?}").into()),
+        }
+    }
+}
+
+#[test]
+fn the_log_tells_devices_apart_without_their_address_or_name() -> TestResult {
+    let (console, bluez) = Console::with_bluez_and(HASTY)?;
+    let scripts = [Script::Refuses, Script::DoesNotConnect, Script::JustWorks];
+    bluez.bring(PAD, "Secret name", "input-gaming", &scripts)?;
+    console.pair(PAD, "Secret name")?;
+    for expected in [Err(Failure::Refused), Err(Failure::NotConnected), Ok(())] {
+        assert_eq!(console.wait_end()?, (id(PAD), expected));
+        console.send(Command::Pair(id(PAD)))?;
+    }
+    assert!(!bluez.asks("RequestAuthorization", &(path(OTHER_PAD)?,)));
+    let log = console.log.text();
+    assert!(log.contains("00_01") && log.contains("00_02"), "{log}");
+    for personal in ["AA_00", "AA:00", "aa:00", "Secret"] {
+        assert!(!log.contains(personal), "{log}");
+    }
     Ok(())
 }

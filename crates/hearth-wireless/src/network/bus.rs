@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 
 use serde::Serialize;
 use tracing::{debug, info, warn};
+use zbus::DBusError;
 use zbus::message::{Message, Type};
 use zbus::names::OwnedUniqueName;
 use zbus::{Connection, DynamicType, MatchRule, MessageStream, OwnedObjectPath, Variant};
@@ -12,6 +13,7 @@ use zbus::{Connection, DynamicType, MatchRule, MessageStream, OwnedObjectPath, V
 use super::model::{self, Call, Change, Interfaces, Task};
 use super::profile::{self, Purpose, ReadSettings};
 use super::state::{Refusal, Ssid};
+use crate::errors::is_gone;
 
 pub const NAME: &str = "org.freedesktop.NetworkManager";
 const MANAGER_PATH: &str = "/org/freedesktop/NetworkManager";
@@ -26,7 +28,7 @@ const TO_DISK: u32 = 0x1;
 /// `NM_SETTINGS_UPDATE2_FLAG_NO_REAPPLY`: the connection in use is left alone.
 const NO_REAPPLY: u32 = 0x40;
 /// The signals that may wait to be read. A scan in a crowded place brings hundreds at once.
-const QUEUE: NonZeroUsize = NonZeroUsize::MIN.saturating_add(4095);
+const QUEUE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 type Options = HashMap<&'static str, Variant<'static>>;
 
@@ -82,7 +84,7 @@ impl NetworkManager {
         match self.settings(profile).await {
             Ok(settings) => Some(Purpose::of(&settings)),
             Err(error) => {
-                debug!(%profile, %error, "cannot read a profile");
+                debug!(%profile, error = name(&error), "cannot read a profile");
                 None
             }
         }
@@ -123,7 +125,7 @@ impl NetworkManager {
             .call(device.as_str(), model::WIRELESS, "RequestScan", &options)
             .await
         {
-            debug!(%error, "no scan");
+            debug!(error = name(&error), "no scan");
         }
     }
 
@@ -141,14 +143,19 @@ impl NetworkManager {
         };
         match result {
             Ok(()) => info!(?task, "done"),
-            Err(error) => warn!(?task, %error, "not done"),
+            Err(error) => warn!(?task, error = name(&error), "not done"),
         }
     }
 
+    /// Deletes a profile, which may be gone already.
     async fn delete(&self, profile: &OwnedObjectPath) -> zbus::Result<()> {
-        self.call(profile.as_str(), model::PROFILE, "Delete", &())
-            .await?;
-        Ok(())
+        match self
+            .call(profile.as_str(), model::PROFILE, "Delete", &())
+            .await
+        {
+            Err(error) if !is_gone(&error) => Err(error),
+            _ => Ok(()),
+        }
     }
 
     async fn deactivate(&self, active: &OwnedObjectPath) -> zbus::Result<()> {
@@ -168,8 +175,9 @@ impl NetworkManager {
 
     /// Carries out a command; gives the active connection that a join starts.
     pub async fn perform(&self, call: Call) -> Result<Option<OwnedObjectPath>, Refusal> {
+        debug!(?call, "asked");
         self.request(call).await.map_err(|error| {
-            warn!(%error, "NetworkManager refused");
+            warn!(error = name(&error), "NetworkManager refused");
             refusal(&error)
         })
     }
@@ -204,7 +212,7 @@ impl NetworkManager {
                         MANAGER_PATH,
                         model::MANAGER,
                         "AddAndActivateConnection2",
-                        &(settings, device, access_point.unwrap_or(none), options),
+                        &(settings.0, device, access_point.unwrap_or(none), options),
                     )
                     .await?;
                 let body = reply.body();
@@ -218,16 +226,18 @@ impl NetworkManager {
                 self.deactivate(&active).await?;
             }
             Call::Delete(profiles) => {
+                let mut result = Ok(());
                 for profile in profiles {
-                    self.delete(&profile).await?;
+                    result = result.and(self.delete(&profile).await);
                 }
+                result?;
             }
             Call::Add(settings) => {
                 self.call(
                     SETTINGS_PATH,
                     SETTINGS,
                     "AddConnection2",
-                    &(settings, TO_DISK, Options::new()),
+                    &(settings.0, TO_DISK, Options::new()),
                 )
                 .await?;
             }
@@ -240,6 +250,15 @@ impl NetworkManager {
 fn has_name(error: &zbus::Error, name: &str) -> bool {
     matches!(error, zbus::Error::MethodError(it, _, _)
         if it.strip_prefix(NAME).and_then(|it| it.rsplit('.').next()) == Some(name))
+}
+
+/// An error without NetworkManager's text, which may hold the name of a network.
+fn name(error: &zbus::Error) -> String {
+    match error {
+        zbus::Error::MethodError(name, _, _) => name.to_string(),
+        zbus::Error::FDO(error) => error.name().to_string(),
+        error => error.to_string(),
+    }
 }
 
 fn refusal(error: &zbus::Error) -> Refusal {

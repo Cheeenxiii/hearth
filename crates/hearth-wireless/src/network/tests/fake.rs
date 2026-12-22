@@ -54,6 +54,8 @@ struct World {
     calls: Vec<String>,
     /// Methods that polkit does not allow.
     denied: Vec<&'static str>,
+    /// Profiles that cannot be deleted.
+    locked: Vec<OwnedObjectPath>,
     last_id: u32,
 }
 
@@ -165,12 +167,13 @@ impl Fake {
         if member != "GetManagedObjects" && member != "GetSettings" {
             world.calls.push(member.clone());
         }
-        if world.denied.contains(&member.as_str()) {
+        let locked = member == "Delete" && world.locked.contains(&path);
+        if locked || world.denied.contains(&member.as_str()) {
             return self.refuse(
                 call,
                 (
                     "org.freedesktop.NetworkManager.PermissionDenied",
-                    "Not authorized".into(),
+                    "Not authorized for the connection 'Home'".into(),
                 ),
             );
         }
@@ -275,6 +278,10 @@ impl Fake {
                 self.emit(&path, PROFILE, "Updated", &())
             }
             "Delete" => {
+                if !world.settings.contains_key(&path) {
+                    self.unknown(call)?;
+                    return self.remove(world, &path, PROFILE);
+                }
                 self.reply(call, &())?;
                 for device in [WIFI_DEVICE, WIRED_DEVICE] {
                     if active_profile(world, device).as_ref() == Some(&path) {
@@ -511,6 +518,25 @@ impl Fake {
         self.world().denied.push(method);
     }
 
+    /// Saves this many copies of the only profile.
+    pub fn copy_profile(&self, copies: usize) -> Result<Vec<OwnedObjectPath>> {
+        let world = &mut *self.world();
+        let settings = world.settings.values().next().ok_or("no profile")?.clone();
+        (0..copies)
+            .map(|_| self.add(world, settings.clone(), 0))
+            .collect()
+    }
+
+    /// Something else deletes a profile. The news comes with the answer to the next call about
+    /// it.
+    pub fn lose_profile(&self, profile: &OwnedObjectPath) {
+        self.world().settings.remove(profile);
+    }
+
+    pub fn lock_profile(&self, profile: &OwnedObjectPath) {
+        self.world().locked.push(profile.clone());
+    }
+
     /// Makes NetworkManager connect to its only profile by itself, if it is allowed to.
     pub fn autoconnect(&self) -> Result {
         if self.setting("connection", "autoconnect") == Some(false) {
@@ -637,7 +663,9 @@ fn complete(
         (name, text.to_owned())
     };
     let secured = settings.get("802-11-wireless-security");
-    let key_management = secured.and_then(|security| security.get("key-mgmt"));
+    let key_management = secured
+        .and_then(|security| <&str>::try_from(security.get("key-mgmt")?).ok())
+        .map(str::to_owned);
     if *access_point == no_path() {
         let hidden = settings
             .get("802-11-wireless")
@@ -655,15 +683,12 @@ fn complete(
     if secured.is_some() != (security != 0) {
         return Err(invalid("security does not match access point"));
     }
-    if key_management.is_some() && security & PSK == 0 {
+    if key_management.as_deref() == Some("wpa-psk") && security & PSK == 0 {
         return Err(invalid("access point does not support PSK"));
     }
     if let Some(secured) = settings.get_mut("802-11-wireless-security") {
-        let key_management = if security & PSK != 0 {
-            "wpa-psk"
-        } else {
-            "sae"
-        };
+        let sae = security & PSK == 0 || key_management.as_deref() == Some("sae");
+        let key_management = if sae { "sae" } else { "wpa-psk" };
         let value = Variant::from(key_management)
             .try_to_owned()
             .map_err(|error| invalid(&error.to_string()))?;

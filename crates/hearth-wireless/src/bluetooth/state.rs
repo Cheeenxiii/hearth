@@ -2,7 +2,7 @@
 //! the effects to carry out.
 
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
 use async_channel::Sender;
@@ -11,8 +11,9 @@ use zbus::OwnedObjectPath;
 use zbus::fdo::ManagedObjects;
 
 use super::agent::{AgentCall, Question, digits};
-use super::objects::{DeviceObject, Objects, Signal, clean};
+use super::objects::{DeviceObject, Objects, Signal, short};
 use super::{Adapter, Code, Command, Delays, Device, DeviceId, Event, Failure, Kind};
+use crate::names::clean;
 
 /// What the state wants done. A `serial` comes back with the end of the work.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,13 +52,20 @@ pub enum Removal {
     GivenUp,
 }
 
-/// The adapter's `Pairable` property, on its way to what the search and the pairing call for.
+/// The `Pairable` property of an adapter, on its way to what the search and the pairing call
+/// for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pairable {
-    Settled,
     Asked,
     /// BlueZ refused; it is asked again then.
     Again(Instant),
+}
+
+/// The last search that could not start on an adapter.
+#[derive(Debug)]
+struct SearchFailure {
+    serial: u64,
+    failure: Failure,
 }
 
 /// The search as BlueZ carries it out.
@@ -113,10 +121,20 @@ struct Attempts {
 /// A gamepad that automatic pairing may take.
 struct Candidate {
     id: DeviceId,
+    path: OwnedObjectPath,
+    passed_over: u32,
     attempts: u32,
     seen: Instant,
     rssi: Option<i16>,
     ready: Instant,
+}
+
+impl Candidate {
+    /// Those tried least go first, but nobody waits for ever: each time another one is chosen
+    /// counts more.
+    fn priority(&self) -> (u32, Reverse<u32>) {
+        (self.passed_over, Reverse(self.attempts))
+    }
 }
 
 /// The lists last reported.
@@ -132,6 +150,7 @@ pub struct State {
     delays: Delays,
     /// None while BlueZ is away.
     objects: Option<Objects>,
+    /// The one in use.
     adapter: Option<OwnedObjectPath>,
     search_asked: bool,
     automatic_asked: bool,
@@ -139,8 +158,12 @@ pub struct State {
     searching: bool,
     search: Search,
     search_serial: u64,
+    /// The failure last reported, while no adapter can search.
     search_failure: Option<Failure>,
-    pairable: Pairable,
+    /// The adapters whose last search could not start.
+    failures: HashMap<OwnedObjectPath, SearchFailure>,
+    /// The adapters whose property is to change.
+    pairable: HashMap<OwnedObjectPath, Pairable>,
     found: Vec<Device>,
     /// The devices found whose pairing failed. BlueZ may drop them, but the player is told to
     /// try them again.
@@ -167,7 +190,8 @@ impl State {
             search: Search::Off,
             search_serial: 0,
             search_failure: None,
-            pairable: Pairable::Settled,
+            failures: HashMap::new(),
+            pairable: HashMap::new(),
             found: Vec::new(),
             failed: HashSet::new(),
             pairing: None,
@@ -195,7 +219,8 @@ impl State {
 
     /// BlueZ is there, with `objects`.
     pub fn attach(&mut self, objects: ManagedObjects, now: Instant) {
-        self.objects = Some(Objects::new(objects));
+        // Three sightings at least before a gamepad is paired anew.
+        self.objects = Some(Objects::new(objects, self.delays.repair / 2));
         self.settle(now);
     }
 
@@ -208,8 +233,10 @@ impl State {
     pub fn signal(&mut self, signal: Signal, now: Instant) {
         if let Some(objects) = &mut self.objects {
             let discovering = |objects: &Objects| {
-                let adapter = objects.adapter();
-                adapter.is_some_and(|(_, adapter)| adapter.powered && adapter.discovering)
+                let adapter = self.adapter.as_ref();
+                adapter
+                    .and_then(|path| objects.adapter(path))
+                    .is_some_and(|adapter| adapter.powered && adapter.discovering)
             };
             let before = discovering(objects);
             objects.apply(signal, self.searching, now);
@@ -270,7 +297,7 @@ impl State {
 
     fn begin(&mut self, id: DeviceId, kind: Kind, automatic: bool, now: Instant) {
         self.serial += 1;
-        info!(device = %id.0, ?kind, automatic, "pairing");
+        info!(device = short(&id.0), ?kind, automatic, "pairing");
         self.report(Event::PairingStarted(id.clone()));
         // Paired, but seen in pairing mode: it has lost its side of the pairing.
         if let Some(path) = self.device_path(&id)
@@ -316,12 +343,14 @@ impl State {
     fn forget(&mut self, id: DeviceId, now: Instant) {
         let failure = if self.is_being_paired(&id) {
             Failure::Busy
-        } else if let Some(device) = self.device_path(&id) {
-            self.note_attempt(id.clone(), now + self.delays.release);
-            self.effects.push(Effect::Remove {
-                device,
-                removal: Removal::Forget(id),
-            });
+        } else if let (Some(objects), true) = (&self.objects, self.adapter.is_some()) {
+            let pairings = objects.paired().into_iter().filter(|(_, of, ..)| *of == id);
+            self.effects
+                .extend(pairings.map(|(device, ..)| Effect::Remove {
+                    device: device.clone(),
+                    removal: Removal::Forget(id.clone()),
+                }));
+            self.note_attempt(id, now + self.delays.release);
             return;
         } else {
             Failure::Unavailable
@@ -340,16 +369,37 @@ impl State {
             Ok(()) => {
                 self.search = Search::On;
                 self.search_failure = None;
+                self.failures
+                    .retain(|path, _| Some(path) != self.adapter.as_ref());
             }
-            Err(failure) => {
-                self.search = Search::Again(now + self.delays.search);
-                if self.searching && self.search_failure.replace(failure) != Some(failure) {
-                    warn!(%failure, "cannot search for devices");
-                    self.report(Event::SearchFailed(failure));
-                }
-            }
+            Err(failure) => self.search_failed(SearchFailure { serial, failure }, now),
         }
         self.settle(now);
+    }
+
+    /// Goes on with an adapter that has not failed yet, or tells that there is none.
+    fn search_failed(&mut self, failure: SearchFailure, now: Instant) {
+        let (Some(objects), Some(adapter)) = (&self.objects, &self.adapter) else {
+            return;
+        };
+        self.failures.insert(adapter.clone(), failure);
+        let failures: Option<Vec<Failure>> = objects
+            .adapters()
+            .iter()
+            .map(|(path, _)| Some(self.failures.get(*path)?.failure))
+            .collect();
+        let can_change = failures.is_none() && self.pairing.is_none();
+        self.search = Search::Again(match can_change {
+            true => now,
+            false => now + self.delays.search,
+        });
+        let failure = failures.and_then(|failures| failures.first().copied());
+        if let Some(failure) = failure.filter(|_| self.searching)
+            && self.search_failure.replace(failure) != Some(failure)
+        {
+            warn!(%failure, "cannot search for devices");
+            self.report(Event::SearchFailed(failure));
+        }
     }
 
     pub fn search_stopped(&mut self, serial: u64, now: Instant) {
@@ -369,11 +419,10 @@ impl State {
         if let (Ok(()), Some(objects)) = (result, &mut self.objects) {
             objects.set_pairable(adapter, on);
         }
-        if self.adapter.as_ref() == Some(adapter) {
-            self.pairable = match result {
-                Ok(()) => Pairable::Settled,
-                Err(_) => Pairable::Again(now + self.delays.pairable),
-            };
+        self.pairable.remove(adapter);
+        if result.is_err() {
+            let again = Pairable::Again(now + self.delays.pairable);
+            self.pairable.insert(adapter.clone(), again);
         }
         self.settle(now);
     }
@@ -453,7 +502,10 @@ impl State {
         });
         let (Some(device), Some(pairing), true) = (device, &mut self.pairing, pairing_here) else {
             let trusted = question == Question::Service && device.is_some_and(|d| d.trusted);
-            info!(device = %path, trusted, "a device that is not being paired asks");
+            info!(
+                device = short(path),
+                trusted, "a device that is not being paired asks"
+            );
             answer(&reply, trusted);
             return;
         };
@@ -513,7 +565,7 @@ impl State {
         let Some(pairing) = self.pairing.take() else {
             return;
         };
-        info!(device = %pairing.id.0, ?result, "pairing ended");
+        info!(device = short(&pairing.id.0), ?result, "pairing ended");
         if result.is_err() {
             self.failed.insert(pairing.id.clone());
         } else {
@@ -555,7 +607,7 @@ impl State {
     /// Brings everything in line with what is asked and what BlueZ says.
     fn settle(&mut self, now: Instant) {
         self.wake = None;
-        self.follow_adapter();
+        self.follow_adapter(now);
         self.follow_wishes(now);
         self.advance_pairing(now);
         self.pair_automatically(now);
@@ -565,41 +617,66 @@ impl State {
         self.report_devices();
     }
 
+    /// The adapter to use. The one in use stays until its search fails or ends; then the one
+    /// whose last failure is the oldest comes, those without a failure first, and those that
+    /// are on before the others.
+    fn choose_adapter(&self, now: Instant) -> Option<OwnedObjectPath> {
+        let objects = self.objects.as_ref()?;
+        let busy = self.pairing.is_some()
+            || match self.search {
+                Search::Off => false,
+                Search::Again(at) => at > now,
+                Search::Starting | Search::On | Search::Stopping => true,
+            };
+        let current = self
+            .adapter
+            .as_ref()
+            .filter(|path| objects.adapter(path).is_some());
+        if let Some(current) = current.filter(|_| busy) {
+            return Some(current.clone());
+        }
+        objects
+            .adapters()
+            .into_iter()
+            .min_by_key(|(path, adapter)| {
+                let failed = self.failures.get(*path).map(|failure| failure.serial);
+                (failed, !adapter.powered)
+            })
+            .map(|(path, _)| path.clone())
+    }
+
     /// Starts anew when the adapter in use changes.
-    fn follow_adapter(&mut self) {
-        let adapter = self.objects.as_ref().and_then(Objects::adapter);
-        let path = adapter.map(|(path, _)| path.clone());
-        let reported = match (&self.objects, adapter) {
-            (_, Some((_, adapter))) if adapter.powered => Adapter::On,
-            (_, Some(_)) => Adapter::Off,
-            (_, None) => Adapter::Absent,
+    fn follow_adapter(&mut self, now: Instant) {
+        let objects = self.objects.as_ref();
+        let adapters = objects.map(Objects::adapters).unwrap_or_default();
+        let reported = if adapters.is_empty() {
+            Adapter::Absent
+        } else if adapters.iter().any(|(_, adapter)| adapter.powered) {
+            Adapter::On
+        } else {
+            Adapter::Off
         };
+        let is_there =
+            |path: &OwnedObjectPath| objects.is_some_and(|it| it.adapter(path).is_some());
+        self.failures.retain(|path, _| is_there(path));
+        self.pairable.retain(|path, _| is_there(path));
+        let path = self.choose_adapter(now);
         if path != self.adapter {
-            info!(
-                adapter = path.as_ref().map(|path| path.as_str()),
-                "Bluetooth adapter"
-            );
+            // Once none can search, they take turns.
+            if self.search_failure.is_none() {
+                info!(
+                    adapter = path.as_ref().map(|path| path.as_str()),
+                    "Bluetooth adapter"
+                );
+            }
             if self.pairing.is_some() {
                 self.effects.push(Effect::CancelPairing);
                 self.end_pairing(Err(Failure::Unavailable));
-            }
-            if let Some(old) = self.adapter.take()
-                && self
-                    .objects
-                    .as_ref()
-                    .is_some_and(|objects| objects.has_adapter(&old))
-                && matches!(self.search, Search::On | Search::Starting)
-            {
-                self.effects.push(Effect::StopSearch {
-                    serial: self.search_serial,
-                    adapter: old,
-                });
             }
             self.adapter = path;
             // The search under way there ends with another serial.
             self.search_serial += 1;
             self.search = Search::Off;
-            self.pairable = Pairable::Settled;
             self.end_lists();
             self.searching = false;
         }
@@ -617,6 +694,9 @@ impl State {
             .is_some_and(|pairing| matches!(pairing.phase, Phase::Finding { .. }));
         let wanted =
             self.adapter.is_some() && (self.search_asked || self.automatic_asked || finding);
+        if !wanted {
+            self.search_failure = None;
+        }
         if wanted == self.searching {
             return;
         }
@@ -629,29 +709,31 @@ impl State {
 
     /// Drops what belongs to one search.
     fn end_lists(&mut self) {
-        self.search_failure = None;
         self.found.clear();
         self.failed.clear();
     }
 
-    /// The adapter takes part in new pairings during a search or a pairing only. BlueZ makes it
-    /// pairable by itself when an agent registers.
+    /// The adapter in use takes part in new pairings, during a search or a pairing only. BlueZ
+    /// makes every adapter pairable by itself when an agent registers.
     fn follow_pairable(&mut self, now: Instant) {
-        let on = self.searching || self.pairing.is_some();
-        let Some((adapter, object)) = self.objects.as_ref().and_then(Objects::adapter) else {
-            return;
-        };
-        if object.pairable == on {
-            return;
+        let pairs = self.searching || self.pairing.is_some();
+        let adapters = self.objects.as_ref().map(Objects::adapters);
+        let changes: Vec<(OwnedObjectPath, bool)> = adapters
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(path, adapter)| (path, adapter, pairs && self.adapter.as_ref() == Some(path)))
+            .filter(|(_, adapter, on)| adapter.pairable != *on)
+            .map(|(path, _, on)| (path.clone(), on))
+            .collect();
+        for (adapter, on) in changes {
+            match self.pairable.get(&adapter).copied() {
+                Some(Pairable::Asked) => continue,
+                Some(Pairable::Again(at)) if !self.due(at, now) => continue,
+                Some(Pairable::Again(_)) | None => {}
+            }
+            self.pairable.insert(adapter.clone(), Pairable::Asked);
+            self.effects.push(Effect::SetPairable { adapter, on });
         }
-        let (adapter, pairable) = (adapter.clone(), self.pairable);
-        match pairable {
-            Pairable::Asked => return,
-            Pairable::Again(at) if !self.due(at, now) => return,
-            Pairable::Settled | Pairable::Again(_) => {}
-        }
-        self.pairable = Pairable::Asked;
-        self.effects.push(Effect::SetPairable { adapter, on });
     }
 
     /// Pairs a device as soon as BlueZ knows it unpaired, and gives up a pairing that takes
@@ -669,7 +751,12 @@ impl State {
             Phase::Finding { until } => until,
             Phase::Running => {
                 if self.due(limit, now) {
-                    self.give_up(Failure::NoAnswer, now);
+                    let device = self.device_path(&id).and_then(|path| self.device(&path));
+                    let failure = match device.is_some_and(|device| device.paired) {
+                        true => Failure::NotConnected,
+                        false => Failure::NoAnswer,
+                    };
+                    self.give_up(failure, now);
                 }
                 return;
             }
@@ -689,7 +776,7 @@ impl State {
         }
     }
 
-    /// Picks a gamepad in pairing mode: of those tried least, the one with the strongest
+    /// Picks a gamepad in pairing mode: of those whose turn it is, the one with the strongest
     /// signal, the nearest as a rule.
     fn pair_automatically(&mut self, now: Instant) {
         if !self.automatic_asked || self.pairing.is_some() || self.search != Search::On {
@@ -697,10 +784,10 @@ impl State {
         }
         let mut ready = self.candidates();
         ready.retain(|candidate| self.due(candidate.ready, now));
-        let fewest = ready.iter().map(|candidate| candidate.attempts).min();
-        ready.retain(|candidate| Some(candidate.attempts) == fewest);
+        let first = ready.iter().map(Candidate::priority).max();
+        let next = || ready.iter().filter(|it| Some(it.priority()) == first);
         // Those that are found together are compared.
-        let Some(first) = ready.iter().map(|candidate| candidate.seen).min() else {
+        let Some(first) = next().map(|candidate| candidate.seen).min() else {
             return;
         };
         let compared = self.compared_at.is_some_and(|at| first <= at);
@@ -708,10 +795,19 @@ impl State {
             return;
         }
         self.compared_at = Some(now);
-        let nearest = ready
-            .into_iter()
-            .max_by_key(|candidate| (candidate.rssi, Reverse(candidate.seen)));
-        if let Some(Candidate { id, .. }) = nearest {
+        let nearest = next()
+            .max_by_key(|candidate| (candidate.rssi, Reverse(candidate.seen)))
+            .map(|candidate| candidate.id.clone());
+        for candidate in &ready {
+            let objects = self.objects.as_mut();
+            if let Some(device) = objects.and_then(|it| it.device_mut(&candidate.path)) {
+                device.passed_over = match Some(&candidate.id) == nearest.as_ref() {
+                    true => 0,
+                    false => candidate.passed_over + 1,
+                };
+            }
+        }
+        if let Some(id) = nearest {
             self.begin(id, Kind::Gamepad, true, now);
             self.advance_pairing(now);
         }
@@ -728,18 +824,16 @@ impl State {
                     && device.name().is_some()
                     && device.in_pairing_mode()
                     && !(device.paired && device.connected)
+                    && (!device.paired || device.pairing_mode_for >= self.delays.repair)
             })
             .filter_map(|(id, _, device)| {
                 let seen = device.seen?;
-                let ready = if device.paired {
-                    seen + self.delays.repair
-                } else {
-                    seen
-                };
                 let attempts = self.attempts.get(&id);
                 Some(Candidate {
                     attempts: attempts.map_or(0, |attempts| attempts.count),
-                    ready: attempts.map_or(ready, |attempts| attempts.again.max(ready)),
+                    ready: attempts.map_or(seen, |attempts| attempts.again.max(seen)),
+                    passed_over: device.passed_over,
+                    path: id.path(adapter)?,
                     seen,
                     rssi: device.rssi,
                     id,
@@ -798,19 +892,20 @@ impl State {
     }
 
     fn list_paired(&self) -> Vec<Device> {
-        let (Some(objects), Some(adapter)) = (&self.objects, &self.adapter) else {
+        let Some(objects) = &self.objects else {
             return Vec::new();
         };
-        let mut paired: Vec<Device> = objects
-            .devices(adapter)
+        let mut paired = BTreeMap::<DeviceId, Device>::new();
+        for (path, id, kind, device) in objects.paired() {
             // A failed pairing is undone, which BlueZ may announce late.
-            .filter(|(id, _, device)| {
-                device.paired
-                    && !self.is_being_paired(id)
-                    && (device.connected || !self.failed.contains(id))
-            })
-            .map(|(id, kind, device)| device.describe(&id, kind))
-            .collect();
+            let unfinished = self.device_path(&id).as_ref() == Some(path)
+                && (self.is_being_paired(&id) || !device.connected && self.failed.contains(&id));
+            let better = |known: &Device| device.connected && !known.connected;
+            if !unfinished && paired.get(&id).is_none_or(better) {
+                paired.insert(id.clone(), device.describe(&id, kind));
+            }
+        }
+        let mut paired: Vec<Device> = paired.into_values().collect();
         paired.sort_by_cached_key(|device| (device.name.to_lowercase(), device.id.clone()));
         paired
     }
@@ -1098,23 +1193,168 @@ mod tests {
         Ok(())
     }
 
+    /// A signal of BlueZ about a property.
+    fn change(path: &str, interface: &str, property: (&str, Variant<'_>)) -> Outcome<Signal> {
+        let changed = HashMap::from([property]);
+        let body = (interface, changed, Vec::<&str>::new());
+        let signal = Message::signal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged")
+            .sender(":1.1")
+            .build(&body)?;
+        Ok(Signal::read(&signal).ok_or("no signal")?)
+    }
+
+    fn removes(effects: &[Effect]) -> usize {
+        let is_removal = |effect: &&Effect| matches!(effect, Effect::Remove { .. });
+        effects.iter().filter(is_removal).count()
+    }
+
     #[test]
-    fn a_paired_gamepad_has_time_to_connect_before_it_is_paired_anew() -> TestResult {
+    fn a_pairing_is_removed_unasked_only_for_a_gamepad_that_insists() -> TestResult {
+        let second = Duration::from_secs(1);
+        let path = format!("/org/bluez/hci0/{PAD}");
+        // When it is seen in pairing mode, in seconds, and whether that is enough.
+        for (sightings, enough) in [
+            (vec![0], false),
+            (vec![0, 1, 2, 3, 4, 5, 6], false),
+            // Only announced twice, however far apart.
+            (vec![0, 600], false),
+            ((0..=20).collect(), true),
+            // Two short moments of pairing mode.
+            (vec![0, 8, 16, 300, 304], true),
+        ] {
+            let start = Instant::now();
+            let mut state = searching(&pad(true, 0b10), start)?;
+            let mut last = start;
+            for at in &sightings {
+                last = start + second * *at;
+                state.signal(change(&path, DEVICE, ("RSSI", (-50_i16).into()))?, last);
+            }
+            state.tick(last + DELAYS.repair * 10);
+            let effects = state.take_effects();
+            assert_eq!(removes(&effects), usize::from(enough), "{sightings:?}");
+            assert_eq!(started(&effects).len(), usize::from(enough));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_gamepad_that_connects_does_not_insist() -> TestResult {
+        let start = Instant::now();
+        let path = format!("/org/bluez/hci0/{PAD}");
+        let mut state = searching(&pad(true, 0b10), start)?;
+        for second in 0..60 {
+            let now = start + Duration::from_secs(second);
+            state.signal(change(&path, DEVICE, ("RSSI", (-50_i16).into()))?, now);
+            if second % 15 == 0 {
+                for connected in [true, false] {
+                    state.signal(change(&path, DEVICE, ("Connected", connected.into()))?, now);
+                }
+            }
+        }
+        assert_eq!(removes(&state.take_effects()), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn the_player_chooses_a_paired_gamepad_without_a_wait() -> TestResult {
         let now = Instant::now();
         let mut state = searching(&pad(true, 0b10), now)?;
-        assert_eq!(started(&state.take_effects()), [""; 0]);
-        let later = now + DELAYS.repair;
-        assert_eq!(state.wake(), Some(later));
-        state.tick(later);
-        let effects = state.take_effects();
-        assert_eq!(started(&effects), [PAD]);
-        assert!(effects.iter().any(|effect| matches!(
-            effect,
-            Effect::Remove {
-                removal: Removal::Repair(_),
-                ..
+        state.command(Command::Pair(DeviceId(PAD.to_owned())), now);
+        assert_eq!(removes(&state.take_effects()), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_gamepad_has_its_turn_among_devices_that_change_address() -> TestResult {
+        // It fails once, or is always the farthest.
+        for (rssi, fails) in [(-30_i16, true), (-90, false)] {
+            let mut now = Instant::now();
+            let mut gamepad = pad(false, 0b10);
+            gamepad[3].1 = rssi.into();
+            let mut state = searching(&gamepad, now)?;
+            let mut tried = Vec::new();
+            for index in 0..12 {
+                let stranger = format!("dev_BB_00_00_00_00_{index:02}");
+                find(&mut state, &stranger, -40, now)?;
+                now += DELAYS.gather;
+                state.tick(now);
+                tried.extend(started(&state.take_effects()).iter().map(|id| *id == PAD));
+                now += DELAYS.attempt;
+                state.paired(state.serial, Err(Failure::Refused), now);
+                tried.extend(started(&state.take_effects()).iter().map(|id| *id == PAD));
             }
-        )));
+            let turns = tried.iter().filter(|gamepad| **gamepad).count();
+            assert!(turns > usize::from(fails), "{tried:?}");
+        }
+        Ok(())
+    }
+
+    /// A state with two adapters, each on or not, and "Pad" paired on both.
+    fn two_adapters(powered: [bool; 2]) -> Outcome<State> {
+        let [first, second] = powered.map(|on| [("Powered", Variant::from(on))]);
+        let [near, far] = [pad(true, 0b10), pad(true, 0b10)];
+        let mut state = State::new(DELAYS);
+        let objects = listing(&[
+            ("/org/bluez/hci0", ADAPTER, &first),
+            ("/org/bluez/hci1", ADAPTER, &second),
+            (&format!("/org/bluez/hci0/{PAD}"), DEVICE, &near),
+            (&format!("/org/bluez/hci1/{PAD}"), DEVICE, &far),
+        ])?;
+        state.attach(objects, Instant::now());
+        Ok(state)
+    }
+
+    #[test]
+    fn an_adapter_that_is_on_comes_first() -> TestResult {
+        for (powered, expected) in [
+            ([true, true], "/org/bluez/hci0"),
+            ([false, true], "/org/bluez/hci1"),
+            ([false, false], "/org/bluez/hci0"),
+        ] {
+            let mut state = two_adapters(powered)?;
+            state.command(Command::StartSearch, Instant::now());
+            let effects = state.take_effects();
+            let searched = effects.iter().find_map(|effect| match effect {
+                Effect::StartSearch { adapter, .. } => Some(adapter.as_str()),
+                _ => None,
+            });
+            assert_eq!(searched, Some(expected));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_device_paired_on_two_adapters_is_one_and_is_forgotten_on_both() -> TestResult {
+        let now = Instant::now();
+        let mut state = two_adapters([true, true])?;
+        let far = format!("/org/bluez/hci1/{PAD}");
+        state.signal(change(&far, DEVICE, ("Connected", true.into()))?, now);
+        let effects = state.take_effects();
+        let paired = effects.iter().rev().find_map(|effect| match effect {
+            Effect::Report(Event::Paired(paired)) => Some(paired.as_slice()),
+            _ => None,
+        });
+        assert!(matches!(paired, Some([pad]) if pad.connected), "{paired:?}");
+        state.command(Command::Forget(DeviceId(PAD.to_owned())), now);
+        assert_eq!(removes(&state.take_effects()), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn a_device_paired_that_never_connects_says_so() -> TestResult {
+        let now = Instant::now();
+        let id = DeviceId(PAD.to_owned());
+        let mut state = searching(&pad(false, 0b10), now)?;
+        state.command(Command::Pair(id.clone()), now);
+        let path = format!("/org/bluez/hci0/{PAD}");
+        state.signal(change(&path, DEVICE, ("Paired", true.into()))?, now);
+        state.tick(now + DELAYS.pairing);
+        state.paired(state.serial, Err(Failure::Cancelled), now);
+        let ended = Effect::Report(Event::PairingEnded {
+            device: id,
+            result: Err(Failure::NotConnected),
+        });
+        assert!(state.take_effects().contains(&ended));
         Ok(())
     }
 
