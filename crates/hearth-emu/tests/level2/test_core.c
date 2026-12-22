@@ -13,7 +13,8 @@
  * count in binary, least significant bit first, white for 1; and a 16x16
  * marker at (28, 8), yellow when the frontend answered the request for the
  * rumble interface and refused to vibrate a controller that is not there,
- * else black.
+ * else black. A pointer that presses draws a 16x16 magenta square centred on
+ * the pixel it points at, for as long as it presses.
  *
  * Save: SAVE_SIZE bytes. The body, all but the last STAMP_SIZE bytes, is
  * written as save_byte(i) from frame SAVE_FRAME on, one quarter per frame.
@@ -40,6 +41,10 @@
 #define RETRO_PIXEL_FORMAT_RGB565 2
 #define RETRO_MEMORY_SAVE_RAM 0
 #define RETRO_RUMBLE_STRONG 0
+#define RETRO_DEVICE_POINTER 6
+#define RETRO_DEVICE_ID_POINTER_X 0
+#define RETRO_DEVICE_ID_POINTER_Y 1
+#define RETRO_DEVICE_ID_POINTER_PRESSED 2
 
 #define WIDTH 240
 #define HEIGHT 160
@@ -56,6 +61,7 @@
 #define COUNTER_BITS 24
 #define CELL_WIDTH 10
 #define CELL_HEIGHT 8
+#define POINTER_SIZE 16
 
 struct retro_system_info {
     const char *library_name;
@@ -103,6 +109,7 @@ static retro_environment_t environment;
 static retro_video_refresh_t video_refresh;
 static retro_audio_sample_batch_t audio_batch;
 static retro_input_poll_t input_poll;
+static retro_input_state_t input_state;
 
 static uint16_t picture[WIDTH * TALL_HEIGHT];
 static unsigned height = HEIGHT;
@@ -138,7 +145,7 @@ void retro_set_video_refresh(retro_video_refresh_t cb) { video_refresh = cb; }
 void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch = cb; }
 void retro_set_input_poll(retro_input_poll_t cb) { input_poll = cb; }
-void retro_set_input_state(retro_input_state_t cb) { (void)cb; }
+void retro_set_input_state(retro_input_state_t cb) { input_state = cb; }
 void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
@@ -178,11 +185,32 @@ bool retro_load_game(const struct retro_game_info *game)
     if (!environment(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble))
         rumble.set_rumble_state = NULL;
     snprintf(core_file, sizeof(core_file), "%s/%s", save_directory, CORE_FILE);
+    return true;
+}
+
+static void draw_quadrants(void)
+{
     fill(0, 0, WIDTH / 2, height / 2, 0xF800);
     fill(WIDTH / 2, 0, WIDTH / 2, height / 2, 0x07E0);
     fill(0, height / 2, WIDTH / 2, height / 2, 0x001F);
     fill(WIDTH / 2, height / 2, WIDTH / 2, height / 2, 0xFFFF);
-    return true;
+}
+
+/* The pixel of an axis of `length` pixels that a pointer coordinate, from
+ * -0x7fff to 0x7fff, is on; its square is kept within the picture. */
+static unsigned pointed(unsigned id, unsigned length)
+{
+    int position = input_state(0, RETRO_DEVICE_POINTER, 0, id) + 0x7fff;
+    unsigned pixel = (unsigned)position * length / 0xfffe;
+    unsigned half = POINTER_SIZE / 2;
+    return pixel < half ? 0 : pixel > length - half ? length - POINTER_SIZE : pixel - half;
+}
+
+static void draw_pointer(void)
+{
+    if (input_state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED))
+        fill(pointed(RETRO_DEVICE_ID_POINTER_X, WIDTH),
+             pointed(RETRO_DEVICE_ID_POINTER_Y, height), POINTER_SIZE, POINTER_SIZE, 0xF81F);
 }
 
 void retro_unload_game(void) {}
@@ -195,6 +223,8 @@ void retro_run(void)
         rumble_refused = rumble.set_rumble_state &&
                          !rumble.set_rumble_state(0, RETRO_RUMBLE_STRONG, 0xFFFF);
     }
+    draw_quadrants();
+    draw_pointer();
     fill(8, 8, 16, 16, loaded_save ? 0x07E0 : 0x0000);
     fill(28, 8, 16, 16, rumble_refused ? 0xFFE0 : 0x0000);
 

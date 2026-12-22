@@ -26,7 +26,7 @@ use evdev::{
 use inotify::{EventMask, Inotify, WatchMask};
 use tracing::{debug, info, warn};
 
-pub use self::layout::{Button, Layout};
+pub use self::layout::{Button, Layout, Position};
 pub use self::pad::{Pad, Stick};
 pub use self::rumble::Motor;
 use self::{
@@ -44,6 +44,7 @@ const WATCH_BUFFER_LEN: usize = 4096;
 /// What a player without a gamepad reads.
 static NEUTRAL: Pad = Pad {
     buttons: 0,
+    held: 0,
     left: Stick { x: 0, y: 0 },
     right: Stick { x: 0, y: 0 },
 };
