@@ -19,7 +19,8 @@ use zbus::{Connection, OwnedFd, OwnedObjectPath, proxy};
 
 use crate::about::About;
 use crate::drives::DriveId;
-use crate::{bus, files, logind, system_units};
+use crate::logind::{self, Inhibit};
+use crate::{bus, files, system_units};
 
 /// Where the transfers of the image look for updates.
 pub const SOURCE: &str = "/run/hearth/update";
@@ -532,7 +533,7 @@ fn is_source(mount: &Path) -> bool {
 
 /// Keeps the console awake, or else lets a sleep delay the update.
 async fn stay_awake(bus: &Connection) -> Option<OwnedFd> {
-    logind::stay_awake(bus)
+    logind::inhibit_through(bus, Inhibit::Sleep)
         .await
         .inspect_err(|error| warn!(%error, "cannot keep the console awake"))
         .ok()

@@ -6,7 +6,7 @@ Rules that hold for every moment below:
 
 - **One path to sleep and power off.** Whatever starts it (power key, menu, idle timer, lid, battery, update, the long press), sleep and power off go through logind, and the shell reacts to logind's `PrepareForSleep` and `PrepareForShutdown` signals while holding a `delay` inhibitor for `sleep:shutdown`. The same sequence therefore runs whoever asked.
 - **A game is never lost silently.** Before sleep, the game is paused (`Pause()` writes its save, then the unit is frozen). Before power off or restart, the game is paused, then stopped. The confirmation that warns about lost progress appears only when the player chose the action.
-- **Writes block sleep.** While a [write is in progress](navigation.md#system-events), the shell holds a `block` inhibitor for `sleep`; the power key then shows a notice instead of sleeping.
+- **Writes block sleep.** While a [write is in progress](navigation.md#system-events), the shell holds a `block` inhibitor for `sleep`: the power key then shows a notice instead of sleeping, and a lid that closes puts the console to sleep only once the write ends.
 - **No black frame, no text.** Nothing draws between the firmware and the compositor, or after it; every glyph on screen comes from a client of the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md), [ADR 0015](../adr/0015-text-is-a-client-surface.md)). The picture before the compositor is the firmware's or a dark screen, then a flat `bgBase` until the shell's boot scene ([Boot](#boot)). The exceptions are the screen while asleep and the screen after the session has stopped ([Power off and restart](#power-off-and-restart)), which are dark (after the session, the kernel's screen: usually dark, possibly the firmware's logo).
 
 ## Boot
@@ -85,7 +85,7 @@ Details:
 
 ## Sleep and wake
 
-**Availability.** Sleep exists only in the shell phase, where logind's `CanSuspend` answers `yes`, and never while a write is in progress ([System events](navigation.md#system-events)). Elsewhere every Sleep entry is hidden, the power key's short press opens the [power menu](#power-menu) (during a write it shows a notice), and idle stops at screen off. Sleep on any given device is unverified until tested on it.
+**Availability.** Sleep exists only in the shell phase, where logind's `CanSuspend` answers `yes` (or `inhibited`, its answer while a write holds the inhibitor), and never while a write is in progress ([System events](navigation.md#system-events)). Elsewhere every Sleep entry is hidden, the power key's short press opens the [power menu](#power-menu) (during a write it shows a notice), and idle stops at screen off. Sleep on any given device is unverified until tested on it.
 
 **Triggers.**
 
@@ -94,7 +94,7 @@ Details:
 | Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` ([system event](navigation.md#system-events)) |
 | Sleep in the HOME menu or the power menu, or in the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the menu or dialog stays until sleep starts |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
-| Lid closed with no external display connected and no docking station attached, battery critical | logind or UPower act on their own; the shell sees only `PrepareForSleep`. The lid is logind's alone: with an external display connected it does not sleep the console, and logind re-checks it when the last external display disconnects (unverified). logind also counts a docking station as docked (unverified on target devices). The shell's only role is the display mode while the lid is closed and docked ([multi-screen.md](multi-screen.md#lid)) |
+| Lid closed with no external display connected and no docking station attached, battery critical | logind or UPower act on their own (the lid not during a write, which logind waits for); the shell sees only `PrepareForSleep`. The lid is logind's alone: with an external display connected it does not sleep the console, and logind re-checks it when the last external display disconnects (unverified). logind also counts a docking station as docked (unverified on target devices). The shell's only role is the display mode while the lid is closed and docked ([multi-screen.md](multi-screen.md#lid)) |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
 
