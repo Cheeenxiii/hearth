@@ -8,6 +8,9 @@ exec = [
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
+    # The upper screen, then the lower one, in the core's 400x480 frame.
+    "--screen", "0,0,400x240",
+    "--screen", "40,240,320x240",
     # The core swaps the screens and presses the console's HOME button with it.
     "--button", "l3=none",
     "--option", "citra_graphics_api=OpenGL",
