@@ -73,7 +73,9 @@ type Properties = HashMap<String, OwnedValue>;
 
 /// Delay after a Guide or Quick event in pass mode before the modes are
 /// written again: in pass mode, InputPlumber switches a device to mode 2 by
-/// itself on these buttons, and does not announce it.
+/// itself on these buttons, and does not announce it. They are not written
+/// while one of the two is held: InputPlumber reports a release for every
+/// input held when pass mode is written (ADR 0033).
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// Delay between attempts to reach a system bus that is not there.
@@ -917,7 +919,7 @@ impl Bridge {
             _ => None,
         };
         [
-            self.reassert_at,
+            self.reassert_due_at(),
             self.list_retry.at,
             self.order_retry.at,
             creation,
@@ -927,11 +929,18 @@ impl Bridge {
         .min()
     }
 
+    /// When the modes are written again, once Guide and Quick are released.
+    fn reassert_due_at(&self) -> Option<Instant> {
+        self.reassert_at
+            .filter(|_| !self.decoder.holds_pass_mode_input())
+    }
+
     /// Does the delayed actions whose time has come.
     fn act_on_due(&mut self, calls: &Calls) {
         let now = Instant::now();
         let is_due = |at: Instant| at <= now;
-        if self.reassert_at.take_if(|at| is_due(*at)).is_some() {
+        if self.reassert_due_at().is_some_and(is_due) {
+            self.reassert_at = None;
             self.apply_modes(calls);
         }
         if matches!(

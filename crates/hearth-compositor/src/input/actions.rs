@@ -97,9 +97,10 @@ pub struct Decoder {
 struct DeviceState {
     pressed: HashSet<Input>,
     /// Pressed inputs that were held when pass mode was entered and have
-    /// reported no value since. InputPlumber may give their release to the
-    /// game rather than report it (unverified), so their next press is
-    /// decoded as a release followed by a press.
+    /// reported no value since. InputPlumber gives the release of the button
+    /// itself to the game. It reports one of its own when the mode changes
+    /// (version 0.86.1, from its source); should that one miss, their next
+    /// press is decoded as a release followed by a press.
     held_into_pass_mode: HashSet<Input>,
 }
 
@@ -138,6 +139,17 @@ impl Decoder {
             events.push(input.event(false, time_ms));
         }
         events
+    }
+
+    /// Whether a device holds down Guide or Quick, pressed since it entered
+    /// pass mode: its release is still to come.
+    pub fn holds_pass_mode_input(&self) -> bool {
+        self.devices.values().any(|device| {
+            device.pressed.iter().any(|input| {
+                matches!(input, Input::Action(action) if action.reaches_shell_in_every_state())
+                    && !device.held_into_pass_mode.contains(input)
+            })
+        })
     }
 
     /// Forgets every device for which `gone` holds, releasing what it held
@@ -459,6 +471,33 @@ mod tests {
                 action(UiAction::Guide, true)
             ]
         );
+    }
+
+    #[test]
+    fn guide_and_quick_are_held_in_pass_mode_until_their_release() {
+        for name in [GUIDE_EVENT, QUICK_EVENT] {
+            let mut decoder = Decoder::default();
+            decoder.decode("other", "ui_accept", 1.0, 7);
+            assert!(!decoder.holds_pass_mode_input());
+            decoder.decode("pad", name, 1.0, 7);
+            assert!(decoder.holds_pass_mode_input(), "{name}");
+            decoder.decode("pad", name, 0.0, 7);
+            assert!(!decoder.holds_pass_mode_input(), "{name}");
+
+            decoder.decode("pad", name, 1.0, 7);
+            decoder.forget_where(|device| device == "pad", 7);
+            assert!(!decoder.holds_pass_mode_input(), "{name}: device gone");
+        }
+    }
+
+    #[test]
+    fn a_guide_held_into_pass_mode_has_no_release_to_come() {
+        let mut decoder = Decoder::default();
+        decoder.decode("pad", "ui_guide", 1.0, 7);
+        decoder.forget_all_but_pass_mode_inputs(|_| true, 7);
+        assert!(!decoder.holds_pass_mode_input());
+        decoder.decode("pad", "ui_guide", 1.0, 7);
+        assert!(decoder.holds_pass_mode_input(), "pressed again");
     }
 
     #[test]

@@ -51,6 +51,8 @@
 //!   same way, as the image configures InputPlumber's intercept activation
 //!   for it (ADR 0012; unverified until the image runs the Steam Deck
 //!   controller twin);
+//!   A write that enters the mode reports a release for every input still
+//!   held;
 //! - `2`: every event is intercepted;
 //! - `3`: every gamepad event is intercepted.
 //!
@@ -170,6 +172,8 @@ impl Drop for SystemBus {
 struct ModeState {
     current: u32,
     writes: Vec<u32>,
+    /// The events reported to the D-Bus target as pressed.
+    held: BTreeSet<String>,
 }
 
 impl ModeState {
@@ -183,6 +187,17 @@ impl ModeState {
             }
             2 | 3 => true,
             _ => false,
+        }
+    }
+
+    /// Writes the mode; returns the inputs that writing it releases.
+    fn write(&mut self, mode: u32) -> BTreeSet<String> {
+        let changes = std::mem::replace(&mut self.current, mode) != mode;
+        self.writes.push(mode);
+        if changes && mode == 1 {
+            std::mem::take(&mut self.held)
+        } else {
+            BTreeSet::new()
         }
     }
 }
@@ -329,11 +344,32 @@ impl CompositeDevice {
     }
 
     #[zbus(property)]
-    fn set_intercept_mode(&mut self, mode: u32) {
-        let mut state = self.shared.lock();
-        let state = state.modes.entry(self.index).or_default();
-        state.current = mode;
-        state.writes.push(mode);
+    async fn set_intercept_mode(
+        &mut self,
+        mode: u32,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) {
+        let released = self
+            .shared
+            .lock()
+            .modes
+            .entry(self.index)
+            .or_default()
+            .write(mode);
+        for event in released {
+            let emitted = connection
+                .emit_signal(
+                    None::<()>,
+                    target_path(self.index),
+                    DBUS_DEVICE,
+                    "InputEvent",
+                    &(event.as_str(), 0.0_f64),
+                )
+                .await;
+            if let Err(error) = emitted {
+                eprintln!("the fake InputPlumber cannot release {event}: {error}");
+            }
+        }
     }
 }
 
@@ -996,8 +1032,14 @@ impl FakeInputPlumber {
     fn send(&self, index: u32, event: &str, value: f64) -> anyhow::Result<bool> {
         let connection = self.connection()?;
         let mut state = self.shared.lock();
-        let intercepted = state.modes.entry(index).or_default().intercept(event);
+        let mode = state.modes.entry(index).or_default();
+        let intercepted = mode.intercept(event);
         if intercepted {
+            if value > 0.0 {
+                mode.held.insert(event.to_owned());
+            } else {
+                mode.held.remove(event);
+            }
             connection.emit_signal(
                 None::<()>,
                 target_path(index),
