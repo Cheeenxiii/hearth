@@ -20,7 +20,7 @@ Item {
     readonly property bool takesFocus: shell.screen === Shell.HomeMenu && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
-    readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
+    readonly property string gameName: shell.titleName(game)
 
     signal dismissed
 
@@ -185,9 +185,9 @@ Item {
             // The last entry stays clear of the hints.
             endRoom: metrics.panelFade + metrics.space4
             transform: Nudge {
-                id: nudge
-
+                shell: root.shell
                 metrics: metrics
+                active: root.takesFocus
             }
 
             Repeater {
@@ -283,8 +283,8 @@ Item {
                     height: metrics.panelArt
                     metrics: metrics
                     name: root.gameName
-                    hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-                    cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
+                    hue: root.shell.titleHue(root.game)
+                    cover: root.shell.titleCover(root.game)
                     showsTitle: false
                 }
 
@@ -372,14 +372,5 @@ Item {
         metrics: metrics
         panelWidth: metrics.overlayPanelWidth
         here: root.shell.screen === Shell.HomeMenu
-    }
-
-    Connections {
-        target: root.shell
-        enabled: root.takesFocus
-
-        function onBoundaryReached(direction) {
-            nudge.play(direction);
-        }
     }
 }

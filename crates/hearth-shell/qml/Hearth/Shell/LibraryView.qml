@@ -69,9 +69,9 @@ Item {
         highlightFollowsCurrentItem: false
         contentY: scroll - topMargin
         transform: Nudge {
-            id: nudge
-
+            shell: root.shell
             metrics: root.metrics
+            active: root.active
         }
 
         Behavior on scroll {
@@ -145,15 +145,6 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             text: qsTr("Copy your games onto a USB drive, then plug it into the console.")
-        }
-    }
-
-    Connections {
-        target: root.shell
-        enabled: root.active
-
-        function onBoundaryReached(direction) {
-            nudge.play(direction);
         }
     }
 }

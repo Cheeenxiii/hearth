@@ -199,9 +199,9 @@ Item {
         y: root.metrics.contentTop
         width: root.metrics.settingsNavWidth
         transform: Nudge {
-            id: sectionsNudge
-
+            shell: root.shell
             metrics: root.metrics
+            active: root.active && root.inSections
         }
 
         Repeater {
@@ -240,9 +240,9 @@ Item {
         anchors.rightMargin: root.metrics.marginX
         height: parent.height
         transform: Nudge {
-            id: contentNudge
-
+            shell: root.shell
             metrics: root.metrics
+            active: root.active && !root.inSections
         }
 
         Item {
@@ -341,15 +341,6 @@ Item {
         NumberAnimation {
             duration: Tokens.durationSlow
             easing.type: Tokens.easingMove
-        }
-    }
-
-    Connections {
-        target: root.shell
-        enabled: root.active
-
-        function onBoundaryReached(direction) {
-            (root.inSections ? sectionsNudge : contentNudge).play(direction);
         }
     }
 }

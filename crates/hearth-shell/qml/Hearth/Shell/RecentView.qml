@@ -60,9 +60,9 @@ Item {
         y: root.rowTop
         spacing: root.metrics.homeTileGap
         transform: Nudge {
-            id: rowNudge
-
+            shell: root.shell
             metrics: root.metrics
+            active: root.active && !root.inSystemRow
         }
 
         Repeater {
@@ -86,7 +86,7 @@ Item {
                     metrics: root.metrics
                     textStyle: UiText.Label
                     elide: Text.ElideRight
-                    text: slot.library ? qsTr("Library") : slot.game >= 0 ? root.shell.titleName(slot.game) : ""
+                    text: slot.library ? qsTr("Library") : root.shell.titleName(slot.game)
                     opacity: slot.focused ? 1 : 0
 
                     Behavior on opacity {
@@ -100,9 +100,9 @@ Item {
                     anchors.fill: parent
                     visible: slot.game >= 0
                     metrics: root.metrics
-                    name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
-                    hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
-                    cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
+                    name: root.shell.titleName(slot.game)
+                    hue: root.shell.titleHue(slot.game)
+                    cover: root.shell.titleCover(slot.game)
                     paused: slot.game >= 0 && slot.game === root.shell.suspendedGame
                     spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
                     focused: slot.focused
@@ -134,9 +134,9 @@ Item {
         radius: root.metrics.radiusDialog
         color: Tokens.bgRaised
         transform: Nudge {
-            id: systemNudge
-
+            shell: root.shell
             metrics: root.metrics
+            active: root.active && root.inSystemRow
         }
 
         SystemButton {
@@ -147,15 +147,6 @@ Item {
             icon: "gear-six"
             text: qsTr("Settings")
             focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
-        }
-    }
-
-    Connections {
-        target: root.shell
-        enabled: root.active
-
-        function onBoundaryReached(direction) {
-            (root.inSystemRow ? systemNudge : rowNudge).play(direction);
         }
     }
 }

@@ -13,7 +13,7 @@ DialogTemplate {
     // 0 for the safe button, 1 for the other.
     required property int focusIndex
     readonly property int game: shell.sessionGame
-    readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
+    readonly property string gameName: shell.titleName(game)
     //: A button: closes the open game, to play another.
     readonly property string confirmation: kind === Shell.SwitchDialog ? qsTr("Close and play") : qsTr("Close")
 
@@ -42,8 +42,8 @@ DialogTemplate {
             radius: root.metrics.radiusMedium
             metrics: root.metrics
             name: root.gameName
-            hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-            cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
+            hue: root.shell.titleHue(root.game)
+            cover: root.shell.titleCover(root.game)
             showsTitle: false
         }
 

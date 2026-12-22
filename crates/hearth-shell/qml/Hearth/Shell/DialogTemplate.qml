@@ -43,9 +43,9 @@ Item {
         radius: root.metrics.radiusDialog
         color: Tokens.bgElevated
         transform: Nudge {
-            id: nudge
-
+            shell: root.shell
             metrics: root.metrics
+            active: root.shown && root.active
         }
 
         Column {
@@ -64,14 +64,5 @@ Item {
         metrics: root.metrics
         buttonLabels: root.shell.buttonLabels
         hints: root.hints
-    }
-
-    Connections {
-        target: root.shell
-        enabled: root.shown && root.active
-
-        function onBoundaryReached(direction) {
-            nudge.play(direction);
-        }
     }
 }

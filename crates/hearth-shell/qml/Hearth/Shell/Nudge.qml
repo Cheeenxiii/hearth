@@ -8,7 +8,10 @@ import Hearth.Shell
 Translate {
     id: root
 
+    required property ShellController shell
     required property Metrics metrics
+    // Whether what moves has the focus, and its edges answer.
+    required property bool active
 
     function play(direction) {
         const distance = metrics.boundaryNudge;
@@ -17,6 +20,15 @@ Translate {
         root.x = 0;
         root.y = 0;
         push.restart();
+    }
+
+    property Connections presses: Connections {
+        target: root.shell
+        enabled: root.active
+
+        function onBoundaryReached(direction) {
+            root.play(direction);
+        }
     }
 
     property SequentialAnimation push: SequentialAnimation {
