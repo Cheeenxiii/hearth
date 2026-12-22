@@ -114,6 +114,7 @@ and reads controllers as described in [engine input](engine-input.md).
 | `ps1` | PlayStation | 1 | M6 |
 | `nds` | Nintendo DS | 2 | M6 |
 | `3ds` | Nintendo 3DS | 2 | M6 |
+| `psp` | PlayStation Portable | 1 | M6 |
 
 ## Saves
 
