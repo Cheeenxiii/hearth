@@ -49,6 +49,12 @@ pub struct Environment {
     pub(super) ports: Ports,
     /// The rendering context the core asked for, if it draws with the GPU.
     pub(super) hardware: Option<HardwareRequest>,
+    /// The core is loading its game: only then may it ask for a rendering
+    /// context, since the format of its frames is settled after.
+    pub(super) loading: bool,
+    /// Width and height of the framebuffer the core was given, if it draws
+    /// with the GPU.
+    pub(super) framebuffer: Option<(u32, u32)>,
     save_directory: CString,
     system_directory: CString,
     /// What the manifest sets: option key to value.
@@ -71,6 +77,8 @@ impl Environment {
             pixel_format: PixelFormat::Xrgb1555,
             ports: Ports::default(),
             hardware: None,
+            loading: false,
+            framebuffer: None,
             save_directory,
             system_directory,
             overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
@@ -118,9 +126,7 @@ impl Environment {
                 // True would say that the host provides others too.
                 false
             }
-            // A core asks while it loads its game: the format of its frames is
-            // settled after.
-            ffi::ENVIRONMENT_SET_HW_RENDER if frontend.is_none() => {
+            ffi::ENVIRONMENT_SET_HW_RENDER if self.loading => {
                 // SAFETY: the command takes a `struct retro_hw_render_callback *`
                 // that the core owns and in which the host sets two functions.
                 unsafe { self.set_hardware(data.cast::<ffi::HwRenderCallback>()) }
@@ -213,8 +219,15 @@ impl Environment {
                 let Some(info) = (unsafe { read(data.cast::<ffi::SystemAvInfo>()) }) else {
                     return false;
                 };
+                let geometry = Geometry::from(info.geometry);
+                if self.framebuffer.is_some_and(|(width, height)| {
+                    geometry.max_width > width || geometry.max_height > height
+                }) {
+                    tracing::warn!(?geometry, "the core asks for a larger framebuffer");
+                    return false;
+                }
                 if let Some(frontend) = frontend {
-                    frontend.geometry_changed(Geometry::from(info.geometry));
+                    frontend.geometry_changed(geometry);
                     frontend.timing_changed(Timing::from(info.timing));
                 }
                 true
@@ -605,6 +618,41 @@ mod tests {
         };
         assert!(answered);
         assert_eq!(version, 0);
+    }
+
+    #[test]
+    fn a_core_is_told_to_draw_with_opengl_es_3_and_nothing_else() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        let mut kind: c_uint = 0;
+        // SAFETY: the command takes an `unsigned *`.
+        let others = unsafe {
+            environment.handle(
+                ffi::ENVIRONMENT_GET_PREFERRED_HW_RENDER,
+                (&raw mut kind).cast(),
+                None,
+            )
+        };
+        assert_eq!((kind, others), (ffi::HW_CONTEXT_OPENGLES3, false));
+    }
+
+    #[test]
+    fn a_picture_larger_than_the_framebuffer_is_refused() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        let mut declare = |width, height| {
+            let mut info = ffi::SystemAvInfo::default();
+            (info.geometry.max_width, info.geometry.max_height) = (width, height);
+            environment.framebuffer = Some((400, 480));
+            // SAFETY: the command takes a `struct retro_system_av_info *`.
+            unsafe {
+                environment.handle(
+                    ffi::ENVIRONMENT_SET_SYSTEM_AV_INFO,
+                    (&raw mut info).cast(),
+                    None,
+                )
+            }
+        };
+        assert!(declare(400, 480));
+        assert!(!declare(401, 480) && !declare(400, 481));
     }
 
     #[test]

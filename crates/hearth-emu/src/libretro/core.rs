@@ -164,7 +164,9 @@ impl CoreLibrary {
         let load_game = self.api.load_game;
         // SAFETY: `info` and the strings and bytes it points to outlive the
         // call, and stay alive in `Core` while the game is loaded.
+        self.environment.loading = true;
         let loaded = self.call(None, || unsafe { load_game(&info) });
+        self.environment.loading = false;
         ensure!(loaded, "the core refused the content");
         Ok(Core {
             library: self,
@@ -199,7 +201,8 @@ impl CoreLibrary {
     }
 
     /// Takes the core's rendering context back, once the core has released
-    /// what it made in it.
+    /// what it made in it. Without a context to enter, the core has nothing
+    /// left to release and is not told.
     fn stop_hardware(&mut self) -> anyhow::Result<()> {
         let Some(hardware) = &mut self.hardware else {
             return Ok(());
@@ -273,19 +276,26 @@ impl Core {
         Some(request.version)
     }
 
-    /// Gives the core the rendering context it asked for. The core must be
-    /// dropped before what `context` depends on.
-    pub fn start_hardware(&mut self, mut context: Box<dyn HardwareContext>) -> anyhow::Result<()> {
+    /// Gives the core the rendering context it asked for; it may already call
+    /// back into `frontend`. The core must be dropped before what `context`
+    /// depends on.
+    pub fn start_hardware(
+        &mut self,
+        mut context: Box<dyn HardwareContext>,
+        frontend: &mut dyn Frontend,
+    ) -> anyhow::Result<()> {
         let request = self.library.environment.hardware;
         let request = request.context("the core asked for no rendering context")?;
         context.enter()?;
+        self.library.environment.framebuffer = Some(context.size());
         self.library.hardware = Some(Hardware {
             context,
             drawn: None,
         });
         // SAFETY: the context the core asked for is current, and its functions
         // are reachable through the session.
-        self.library.call(None, || unsafe { (request.reset)() });
+        self.library
+            .call(Some(frontend), || unsafe { (request.reset)() });
         self.library.leave_hardware().map(drop)
     }
 

@@ -106,14 +106,8 @@ impl CoreContext {
             context,
         };
         let target = core.make(&egl).and_then(|()| {
-            // SAFETY: the context just made current is one of OpenGL ES 3, and the loader
-            // returns its functions.
-            let gl = unsafe {
-                glow::Context::from_loader_function(|name| {
-                    egl.get_proc_address(name)
-                        .map_or(std::ptr::null(), |f| f as *const c_void)
-                })
-            };
+            // SAFETY: the context just made current is one of OpenGL ES 3.
+            let gl = unsafe { functions(&egl) };
             // SAFETY: the core's context is current.
             unsafe { create_target(&gl, size) }.map(|target| (gl, target))
         });
@@ -146,12 +140,16 @@ impl CoreContext {
         unsafe {
             let fence = self.gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0);
             self.gl.flush();
-            next.make(&self.egl)?;
-            let fence = fence.map_err(anyhow::Error::msg).context("no fence")?;
-            self.gl.wait_sync(fence, 0, glow::TIMEOUT_IGNORED);
-            self.gl.delete_sync(fence);
+            let switched = next.make(&self.egl);
+            let fence = fence.map_err(anyhow::Error::msg).context("no fence");
+            if let (Ok(()), Ok(fence)) = (&switched, &fence) {
+                self.gl.wait_sync(*fence, 0, glow::TIMEOUT_IGNORED);
+            }
+            if let Ok(fence) = fence {
+                self.gl.delete_sync(fence);
+            }
+            switched.and(fence.map(drop))
         }
-        Ok(())
     }
 }
 
@@ -190,7 +188,8 @@ impl Drop for CoreContext {
     fn drop(&mut self) {
         // The framebuffer goes with its context; the texture is shared, and any context
         // that shares it can delete it.
-        // SAFETY: the host's context, which shares the texture, is current.
+        // SAFETY: a context that shares the texture is current: the host's, or the
+        // core's own when EGL refused to leave it.
         unsafe { self.gl.delete_texture(self.texture) };
         if let Err(error) = self
             .egl
@@ -198,6 +197,20 @@ impl Drop for CoreContext {
         {
             tracing::warn!(%error, "cannot destroy the core's rendering context");
         }
+    }
+}
+
+/// The OpenGL ES functions of the current context.
+///
+/// # Safety
+/// An OpenGL ES 3 context is current, and is again whenever they are called.
+pub unsafe fn functions(egl: &Instance) -> glow::Context {
+    // SAFETY: guaranteed by the caller; the loader returns the context's functions.
+    unsafe {
+        glow::Context::from_loader_function(|name| {
+            egl.get_proc_address(name)
+                .map_or(std::ptr::null(), |f| f as *const c_void)
+        })
     }
 }
 

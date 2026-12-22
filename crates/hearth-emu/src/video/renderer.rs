@@ -1,6 +1,7 @@
 //! Draws core frames with OpenGL ES 3.
 //!
-//! A frame goes from the core's buffer straight into a texture; the GPU
+//! A frame goes from the core's buffer straight into a texture, or is copied
+//! from the texture the core drew it in with the GPU; the GPU
 //! converts its pixel format and scales it. Sharp-bilinear filtering keeps
 //! each source pixel a solid block and blends only the one-screen-pixel seam
 //! between blocks, so the picture is crisp at any size without uneven pixels;

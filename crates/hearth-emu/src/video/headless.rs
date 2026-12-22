@@ -1,11 +1,12 @@
 //! A context for the tests that read back what the GPU drew.
 #![allow(unsafe_code)]
 
-use std::ffi::c_void;
 use std::rc::Rc;
 
 use anyhow::Context as _;
 use khronos_egl as egl;
+
+use super::hardware::functions;
 
 /// `EGL_PLATFORM_SURFACELESS_MESA`.
 const PLATFORM_SURFACELESS: egl::Enum = 0x31DD;
@@ -57,13 +58,8 @@ impl Headless {
         )?;
         egl.make_current(display, Some(surface), Some(surface), Some(context))?;
         // SAFETY: the context is current on this thread for the life of the
-        // value, and the loader returns its functions.
-        let gl = Rc::new(unsafe {
-            glow::Context::from_loader_function(|name| {
-                egl.get_proc_address(name)
-                    .map_or(std::ptr::null(), |f| f as *const c_void)
-            })
-        });
+        // value.
+        let gl = Rc::new(unsafe { functions(&egl) });
         Ok(Headless {
             egl,
             display,

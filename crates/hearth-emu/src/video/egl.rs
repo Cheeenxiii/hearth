@@ -14,12 +14,14 @@ use wayland_client::Proxy;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_egl::WlEglSurface;
 
+use super::hardware::functions;
+
 /// `EGL_PLATFORM_WAYLAND_KHR`, from `EGL_KHR_platform_wayland`.
 const PLATFORM_WAYLAND: egl::Enum = 0x31D8;
 
 type Instance = egl::Instance<egl::Static>;
 
-/// The OpenGL ES 3 context of the process, which draws to every [`Surface`].
+/// The OpenGL ES 3 context the host draws with, on every [`Surface`].
 pub struct Gpu {
     egl: Instance,
     display: egl::Display,
@@ -143,15 +145,9 @@ impl Surface {
         gpu.egl
             .swap_interval(gpu.display, 0)
             .context("cannot disable the swap interval")?;
-        // SAFETY: the context is current on this thread, and the loader
-        // returns its functions, which are called only while it is.
-        let gl = Rc::new(unsafe {
-            glow::Context::from_loader_function(|name| {
-                gpu.egl
-                    .get_proc_address(name)
-                    .map_or(std::ptr::null(), |f| f as *const c_void)
-            })
-        });
+        // SAFETY: the context is current on this thread, and its functions
+        // are called only while it is.
+        let gl = Rc::new(unsafe { functions(&gpu.egl) });
         Ok(Surface {
             surface: egl_surface,
             window,

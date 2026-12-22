@@ -139,9 +139,7 @@ impl Host {
             _ => 0,
         }
     }
-}
 
-impl Host {
     /// Records whether the latest frame reached the windows, and logs a new
     /// error.
     fn shown(&mut self, result: anyhow::Result<()>) {
@@ -310,7 +308,8 @@ impl App {
         };
         let (geometry, _) = self.core.av_info();
         let context = CoreContext::new(version, (geometry.max_width, geometry.max_height))?;
-        self.core.start_hardware(Box::new(context))?;
+        self.core
+            .start_hardware(Box::new(context), &mut self.host)?;
         tracing::info!("the core draws with the GPU");
         Ok(())
     }

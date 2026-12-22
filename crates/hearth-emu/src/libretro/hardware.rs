@@ -28,16 +28,12 @@ impl HardwareRequest {
     /// The request of a `SET_HW_RENDER`, or `None` for a context the host does not provide:
     /// it draws with OpenGL ES 3 itself, which shares textures with no other API.
     pub(super) fn from_raw(callback: &ffi::HwRenderCallback) -> Option<HardwareRequest> {
+        let version = (callback.version_major, callback.version_minor);
         let version = match callback.context_type {
-            ffi::HW_CONTEXT_OPENGLES3 | ffi::HW_CONTEXT_OPENGLES_VERSION => {
-                (callback.version_major, callback.version_minor)
-            }
+            // This type says OpenGL ES 3.0 without the version.
+            ffi::HW_CONTEXT_OPENGLES3 if version == (0, 0) => (3, 0),
+            ffi::HW_CONTEXT_OPENGLES3 | ffi::HW_CONTEXT_OPENGLES_VERSION => version,
             _ => return None,
-        };
-        // The first of the two types says OpenGL ES 3.0 without the version.
-        let version = match (callback.context_type, version) {
-            (ffi::HW_CONTEXT_OPENGLES3, (0, 0)) => (3, 0),
-            _ => version,
         };
         if version.0 != 3 || callback.depth || callback.stencil {
             return None;
