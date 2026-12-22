@@ -196,6 +196,9 @@ pub enum Scenario {
     /// As `play`, but the shell is killed during play: the game carries on, the shell comes
     /// back once, and the player goes to home and back through it.
     ShellKilled,
+    /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
+    /// comes back with the gamepad, and the player plays on and goes to home and back.
+    InputPlumberKilled,
 }
 
 impl Scenario {
@@ -220,12 +223,16 @@ impl Scenario {
             Self::Play => "play",
             Self::RoundTrips => "round-trips",
             Self::ShellKilled => "shell-killed",
+            Self::InputPlumberKilled => "input-plumber-killed",
         }
     }
 
     /// Whether the scenario plays a game until the console powers off.
     pub fn plays(self) -> bool {
-        matches!(self, Self::Play | Self::RoundTrips | Self::ShellKilled)
+        matches!(
+            self,
+            Self::Play | Self::RoundTrips | Self::ShellKilled | Self::InputPlumberKilled
+        )
     }
 
     /// Whether the scenario starts an update, and then restarts the guest.
@@ -739,10 +746,11 @@ pub enum Verdict {
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
-/// - Play, round trips and shell killed pass once the session is up, one game was launched
-///   in one game host process, the gamepad's drive is done and the game was resumed as
-///   often as the scenario goes home; the shell starts twice in shell killed. They fail if
-///   the drive or a game unit fails, or the game host exits during play.
+/// - Play, round trips, shell killed and InputPlumber killed pass once the session is up,
+///   one game was launched in one game host process, the gamepad's drive is done and the
+///   game was resumed as often as the scenario goes home; the shell starts twice in shell
+///   killed. They fail if the drive or a game unit fails, or the game host exits during
+///   play.
 ///
 /// All fail on a first frame on an output the VM does not have or at the wrong size, and
 /// if the session as a whole restarts.
@@ -841,7 +849,10 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 other => other,
             }
         }
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
@@ -861,7 +872,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 Verdict::Passed => {
                     let resumed = match scenario {
                         Scenario::RoundTrips => ROUND_TRIPS,
-                        Scenario::ShellKilled => 1,
+                        Scenario::ShellKilled | Scenario::InputPlumberKilled => 1,
                         _ => 0,
                     };
                     if observations.gamepad.done
@@ -2566,6 +2577,20 @@ mod tests {
             verdict(Scenario::RoundTrips, &trips(ROUND_TRIPS)),
             Verdict::Passed
         );
+    }
+
+    #[test]
+    fn input_plumber_killed_needs_the_trip_home_and_the_same_shell() {
+        let killed = |mut entries: Vec<Entry>| {
+            entries.push(gamepad_done());
+            verdict(Scenario::InputPlumberKilled, &played(entries))
+        };
+        assert_eq!(killed(vec![]), Verdict::Pending);
+        assert_eq!(killed(vec![resumed()]), Verdict::Passed);
+        assert!(matches!(
+            killed(vec![resumed(), shell_failed()]),
+            Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
+        ));
     }
 
     #[test]
