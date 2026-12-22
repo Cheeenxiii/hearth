@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -81,13 +82,17 @@ fn check(shell: &Path, files: &[PathBuf]) -> Result<()> {
 
 /// Brings `file` up to date with the strings of the sources.
 fn extract(shell: &Path, file: &Path) -> Result<()> {
+    // The headers of `cpp` are included from `hearth-shell/`, as cxx-qt-build
+    // exports them.
+    let includes = tempfile::tempdir()?;
+    symlink(shell.join("cpp"), includes.path().join("hearth-shell"))?;
     let mut lupdate = Command::new(host_tool("lupdate")?);
     lupdate
         .current_dir(shell)
         .args(["-silent", "-no-obsolete", "-locations", "none"])
         .args(["-source-language", "en"])
-        // The headers are included from the crate's parent directory.
-        .args(["-I", ".."])
+        .arg("-I")
+        .arg(includes.path())
         .args(SOURCES);
     if file.file_stem().is_some_and(|name| name == SOURCE_LANGUAGE) {
         lupdate.arg("-pluralonly");
