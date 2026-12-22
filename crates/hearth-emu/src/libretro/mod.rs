@@ -69,9 +69,9 @@ pub enum PixelFormat {
 impl PixelFormat {
     fn from_raw(value: c_uint) -> Option<PixelFormat> {
         match value {
-            v if v == ffi::PixelFormat::Xrgb1555 as c_uint => Some(PixelFormat::Xrgb1555),
-            v if v == ffi::PixelFormat::Xrgb8888 as c_uint => Some(PixelFormat::Xrgb8888),
-            v if v == ffi::PixelFormat::Rgb565 as c_uint => Some(PixelFormat::Rgb565),
+            ffi::PIXEL_FORMAT_0RGB1555 => Some(PixelFormat::Xrgb1555),
+            ffi::PIXEL_FORMAT_XRGB8888 => Some(PixelFormat::Xrgb8888),
+            ffi::PIXEL_FORMAT_RGB565 => Some(PixelFormat::Rgb565),
             _ => None,
         }
     }

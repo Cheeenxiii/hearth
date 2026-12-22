@@ -135,9 +135,9 @@ impl Frontend for Host {
 }
 
 pub struct App {
-    pub core: Core,
-    pub host: Host,
-    pub saves: Saves,
+    core: Core,
+    host: Host,
+    saves: Saves,
     wayland: Wayland,
     loop_signal: LoopSignal,
     pacing: Pacing,
@@ -374,7 +374,6 @@ impl App {
         }
     }
 
-    /// Writes the cartridge save and every file the core wrote.
     /// Ends the game: commits its media, unloads the core, which may write
     /// files of its own as it goes, and makes those durable too. Returns
     /// why the game ended, if something did end it.
@@ -481,7 +480,7 @@ impl App {
     }
 
     /// Emulates the frames due and shows the latest.
-    pub fn display_frame(&mut self) {
+    fn display_frame(&mut self) {
         if self.state == State::Paused {
             return;
         }
