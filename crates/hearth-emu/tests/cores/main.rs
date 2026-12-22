@@ -26,6 +26,7 @@ mod layout;
 )]
 mod libretro;
 mod machine;
+mod psp;
 mod saves;
 // The paths below are relative to this file rather than to a directory `input`.
 #[path = "."]
