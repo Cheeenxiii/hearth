@@ -15,6 +15,10 @@ pub use self::ffi::{
     DEVICE_INDEX_ANALOG_LEFT, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_JOYPAD,
 };
 
+/// The sample rate the host plays, in Hz, and asks of the cores that can
+/// choose theirs: SameBoy otherwise gives two million samples a second.
+pub const TARGET_SAMPLE_RATE: c_uint = 48_000;
+
 /// What a core calls back into while it runs a frame.
 pub trait Frontend {
     /// A new frame, or `None` when the core repeats the previous one.

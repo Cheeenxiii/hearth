@@ -189,6 +189,15 @@ pub mod ffi {
         CloseDialog,
     }
 
+    /// Why the open game's last save failed.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SaveError {
+        NoSaveError,
+        StorageFull,
+        OtherSaveError,
+    }
+
     /// What a notice says about its subject.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -196,6 +205,13 @@ pub mod ffi {
         Crashed,
         DisplayLost,
         SaveFailed,
+        /// The game could not save, for lack of room.
+        NotSavedStorageFull,
+        /// It could not save, for any other cause.
+        NotSaved,
+        ClosedUnsaved,
+        CrashedUnsaved,
+        CrashedUnwatched,
         ContentUnreadable,
         DisplayFailed,
         StartFailed,
@@ -255,6 +271,7 @@ pub mod ffi {
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
+        #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
         #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
         #[qproperty(Dialog, home_dialog, READ = home_dialog, NOTIFY = home_dialog_changed)]
         #[qproperty(i32, home_dialog_focus, READ = home_dialog_focus, NOTIFY = home_dialog_focus_changed)]
@@ -316,6 +333,7 @@ pub mod ffi {
         fn suspended_game(self: &ShellController) -> i32;
         /// The game whose unit is alive, whatever it does; -1 for none.
         fn session_game(self: &ShellController) -> i32;
+        fn save_error(self: &ShellController) -> SaveError;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
         /// The dialog over home, kept under the HOME menu.
@@ -406,6 +424,9 @@ pub mod ffi {
 
         #[qsignal]
         fn screen_changed(self: Pin<&mut ShellController>);
+        /// `locale` and `translation` changed.
+        #[qsignal]
+        fn language_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn library_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -422,6 +443,8 @@ pub mod ffi {
         fn suspended_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn session_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn save_error_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn spinner_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -549,6 +572,11 @@ pub mod ffi {
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
+
+        /// The locale of the interface's language, such as "en_GB".
+        fn locale(self: &ShellController) -> QString;
+        /// The translation into it, which lives as long as the process.
+        fn translation(self: &ShellController) -> &[u8];
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);

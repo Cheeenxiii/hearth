@@ -9,6 +9,7 @@ mod displays;
 mod expected;
 mod focus;
 mod foreground;
+mod game_windows;
 mod harness;
 mod output_levels;
 mod primary;
@@ -19,6 +20,7 @@ mod roles;
 mod scenario;
 mod screens;
 mod surface_outputs;
+mod touch;
 
 use std::os::unix::process::ExitStatusExt;
 use std::time::Duration;

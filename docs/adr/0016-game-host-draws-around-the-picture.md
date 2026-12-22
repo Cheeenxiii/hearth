@@ -1,6 +1,6 @@
 # 0016: The game host draws what surrounds the picture
 
-Status: accepted (2026-12-21). Amends [0006](0006-in-house-smithay-compositor.md) and [0010](0010-ui-toolkit-by-prototype.md): the compositor dims the game under the overlay and does not blur it. Amended by [0024](0024-original-screen.md): the setting "Sharpness" becomes "Picture", with a third value.
+Status: accepted (2026-12-21). Amends [0006](0006-in-house-smithay-compositor.md) and [0010](0010-ui-toolkit-by-prototype.md): the compositor dims the game under the overlay and does not blur it. Amended by [0024](0024-original-screen.md): the setting "Sharpness" becomes "Picture", with a third value. Amended by [0032](0032-windows-games-through-proton.md): a game window that is not fullscreen is scaled and centred by the compositor, on black.
 
 ## Context
 A game's picture rarely has the shape of the screen. The bars beside it are black by default; a global option fills them with the game's own frame, blurred and darkened. Two more global options shape the picture: sharpness and stretching to the full screen. The game's toplevel covers the whole output, which is what lets the compositor hand its buffer straight to a display plane ([0006](0006-in-house-smithay-compositor.md)). Hearth ships no art of its own; a fill derived at run time from the game's frame is the game's art, not Hearth's.

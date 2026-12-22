@@ -9,8 +9,9 @@ How Hearth looks, sounds and responds. The shell (`hearth-shell`) implements thi
 | [navigation.md](navigation.md) | The navigation model: button grammar, stack, focus on entry, layers, Back and HOME and their exceptions |
 | [navigation.toml](navigation.toml) | The navigation graph of every screen and layer, walked by the shell's tests |
 | [design-system.md](design-system.md) | Colour, type, spacing, components, motion, sound, accessibility; the names of the `Hearth.Design` QML tokens (M1) |
-| [templates.md](templates.md) | The seven screen templates and four layers every screen is built from |
+| [templates.md](templates.md) | The eight screen templates and four layers every screen is built from |
 | [assets.md](assets.md) | Third-party typeface, icons, button glyphs and sounds, with sources and licences |
+| [keyboard.md](keyboard.md) | The on-screen keyboard: text entry, keys, controller, touch, sizes, latency |
 | [multi-screen.md](multi-screen.md) | Display modes, hotplug, secondary outputs, two-screen games, layouts, the compositor contract |
 | [inventory.md](inventory.md) | Every visible and audible moment, with its template and the document that specifies it |
 | [lifecycle.md](lifecycle.md) | Boot, first boot, sleep, idle, power menu, update, factory reset, installation, failure screens |
@@ -34,6 +35,6 @@ Each needs a decision outside the shell before the feature it blocks:
 7. **Atomic saves** (M1). The crash notice promises the last save is intact. Decided in [ADR 0013](../adr/0013-game-saves.md): `hearth-emu` keeps two generations, each written, synced and renamed into place, durable within 5 s of the game writing it and before `Pause()` returns.
 8. **Boot splash before the compositor.** Decided in [ADR 0014](../adr/0014-no-splash-before-the-compositor.md): nothing draws before the compositor or after it. The firmware's picture or a dark screen shows until the compositor's first frame, a flat `bgBase`; the wordmark arrives with the shell's boot scene.
 9. **Text drawn without the shell.** Decided in [ADR 0015](../adr/0015-text-is-a-client-surface.md): the compositor draws no text. The shell's first frame is the boot scene, the compositor keeps the shell's last frame while none is bound, a separate recovery client shows the failure screens, and Plymouth shows one English sentence when no session can start. [lifecycle.md](lifecycle.md#unrecoverable-failure) and [technical-needs.md](technical-needs.md#failure-screen) follow that record.
-10. **On-screen keyboard.** Needed by the first journey that asks for text: naming a profile (M5), then Wi-Fi, accounts and developer mode under [ADR 0020](../adr/0020-offline-first-and-player-engines.md). It is designed in M5, for touch and controller; no journey asks for text before it exists ([principle 7](experience.md#principles)).
+10. **On-screen keyboard** (M5). Decided in [ADR 0035](../adr/0035-on-screen-keyboard.md) and designed in [keyboard.md](keyboard.md): the shell draws it, for touch and controller. No journey asks for text before it is built ([principle 7](experience.md#principles)). Still open: text in Windows programs that draw their own fields and read keys.
 11. **Games through Proton and a change of output.** Whether a game that does not handle a resize shows a wrong picture, stays on the old size or must restart is unverified ([multi-screen.md](multi-screen.md#open-questions)).
 12. **Machines that cannot drive two displays at once.** A change of display enables the new output before it disables the old one; whether any target machine refuses that is unverified ([multi-screen.md](multi-screen.md#open-questions)).
