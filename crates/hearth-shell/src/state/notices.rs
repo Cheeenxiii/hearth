@@ -40,9 +40,12 @@ pub enum NoticeKind {
     DisplayLost,
     /// The game ended because its save could not be written.
     SaveFailed,
-    /// The game's save could not be written; the game goes on, or the player
-    /// closed it.
+    /// The game's save could not be written; the game goes on.
     NotSaved(SaveError),
+    /// The game the player closed could not write its save.
+    ClosedUnsaved,
+    /// The game ended unexpectedly while its saves were failing.
+    CrashedUnsaved,
     /// The game's content cannot be read.
     ContentUnreadable,
     /// The game could not set up its picture.
@@ -73,6 +76,8 @@ impl NoticeKind {
             | Self::DisplayLost
             | Self::SaveFailed
             | Self::NotSaved(_)
+            | Self::ClosedUnsaved
+            | Self::CrashedUnsaved
             | Self::ContentUnreadable
             | Self::DisplayFailed
             | Self::StartFailed

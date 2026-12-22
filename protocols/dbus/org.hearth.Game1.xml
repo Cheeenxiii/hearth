@@ -75,8 +75,8 @@
       the storage, or the quota used up); "failed" when it failed for any
       other cause, or when a file the game's core wrote may not have reached
       the storage. The game keeps running when a save fails: the engine
-      retries at its next write, and the value goes back to "" once a write
-      succeeds. A file the core wrote that could not be synced keeps the
+      retries at its next write and every few seconds, and the value goes
+      back to "" once a write succeeds. A file the core wrote that could not be synced keeps the
       value at "failed" until the game ends: syncing it again can succeed
       without its data. Changes are announced with PropertiesChanged, also
       during play.

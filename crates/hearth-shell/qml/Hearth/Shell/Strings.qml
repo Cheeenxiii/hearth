@@ -90,6 +90,10 @@ QtObject {
             return qsTr("Couldn't save %1: storage is full, so keep the game open and free some space").arg(name);
         case Shell.NotSaved:
             return qsTr("%1 couldn't save").arg(name);
+        case Shell.ClosedUnsaved:
+            return qsTr("%1 closed without saving its latest progress").arg(name);
+        case Shell.CrashedUnsaved:
+            return qsTr("%1 stopped unexpectedly, and its latest progress couldn't be saved").arg(name);
         case Shell.ContentUnreadable:
             return qsTr("%1 can't be read and may be damaged").arg(name);
         case Shell.DisplayFailed:

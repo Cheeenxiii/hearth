@@ -149,11 +149,13 @@ One global setting group, Settings > Display > "Game picture" ([content.md](cont
 
 Notices are drawn on the notice layer, top right of the primary output, and never take focus. Anatomy, stacking, durations and sounds are specified in [feedback.md](feedback.md#notice-rules). Notices for game exits and the shell's other game events:
 
-A failure notice is shown only for an exit the shell did not request: a game the player closed or cancelled, even one systemd had to kill after `TimeoutStopSec`, ends silently, unless it could not write its save: "<title> couldn't save".
+A failure notice is shown only for an exit the shell did not request: a game the player closed or cancelled, even one systemd had to kill after `TimeoutStopSec`, ends silently, unless its save could not be written.
 
 | Event | Text | Duration |
 |---|---|---|
 | Game crashed, or the supervisor lost it | "<title> stopped unexpectedly, and your last save is safe" (a save is durable within 5 s of the game writing it, [ADR 0013](../adr/0013-game-saves.md)) | 6 s |
+| The same, while its saves were failing | "<title> stopped unexpectedly, and its latest progress couldn't be saved" | 6 s |
+| Closed by the player, its save not written | "<title> closed without saving its latest progress" | 6 s |
 | Display connection lost (status 6) | "<title> was closed when the display restarted, and its save was kept" | 6 s |
 | Save failed at the end of the game (status 7) | "<title> was closed because its progress couldn't be saved, perhaps because storage is full" | 6 s |
 | Content unreadable | "<title> can't be read and may be damaged" | 6 s |

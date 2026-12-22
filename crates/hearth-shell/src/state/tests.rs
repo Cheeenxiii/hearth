@@ -1287,14 +1287,16 @@ fn a_save_that_fails_as_the_game_is_suspended_is_told_over_home_once() -> TestRe
     assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
     console.wait(FAILURE_MS);
     let shown = console.notices();
-    console.wait(SAVE_ERROR_EVERY_MS - FAILURE_MS);
+    console.wait(SAVE_ERROR_EVERY_MS);
     assert_eq!((shown, console.notices()), (vec![], vec![]));
 
     console.press(Action::Accept);
     console.input(Input::Foreground(Some(UNIT.into())));
-    console.wait(0);
     assert_eq!(console.screen(), &Screen::Playing);
-    assert_eq!(console.notices(), [(NOT_SAVED, 3)], "it plays, unsaved");
+    console.wait(SAVE_ERROR_EVERY_MS - 1);
+    assert_eq!(console.notices(), [], "it had no time to save again");
+    console.wait(1);
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
     Ok(())
 }
 
@@ -1311,14 +1313,29 @@ fn a_game_closed_without_its_save_written_says_so() -> TestResult {
     console.press(Action::Right);
     assert!(console.press(Action::Accept).contains(&Effect::StopGame));
     console.exit(Exit::SaveFailed, UNIT);
-    let told = NoticeKind::NotSaved(SaveError::Failed);
-    assert_eq!(console.notices(), [(told, 3)]);
+    assert_eq!(console.notices(), [(NoticeKind::ClosedUnsaved, 3)]);
     assert_eq!(console.shell.save_error(), None);
 
     console.play(5, OTHER_UNIT);
     assert_eq!(console.shell.save_error(), None);
     console.input(Input::SaveError(Some(SaveError::NoSpace)));
     assert!(console.notices().contains(&(NOT_SAVED, 5)));
+    Ok(())
+}
+
+#[test]
+fn a_crash_promises_the_last_save_only_if_it_was_written() -> TestResult {
+    let crash = Exit::Crashed(Termination::Signal(11));
+    for (error, told) in [
+        (None, NoticeKind::Crashed),
+        (Some(SaveError::Failed), NoticeKind::CrashedUnsaved),
+    ] {
+        let mut console = Console::new(20)?;
+        console.play(3, UNIT);
+        console.input(Input::SaveError(error));
+        console.exit(crash, UNIT);
+        assert_eq!(console.notices(), [(told, 3)]);
+    }
     Ok(())
 }
 

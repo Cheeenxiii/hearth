@@ -38,7 +38,7 @@ pub(crate) trait Game1 {
 }
 
 /// Why the engine's last attempt to write the game's save failed. The game keeps running
-/// and the engine retries at its next write.
+/// and the engine retries at its next write and every few seconds.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum SaveError {
     /// No room left on the storage, or the quota used up.

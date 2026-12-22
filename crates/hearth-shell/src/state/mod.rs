@@ -529,7 +529,8 @@ impl Session {
 struct Saves {
     /// Why the last one failed, or none while they reach the storage.
     error: Option<SaveError>,
-    /// When the player was last told that one failed.
+    /// When the player was last told that one failed, or resumed the game
+    /// since.
     told_ms: Option<u64>,
 }
 
@@ -1947,8 +1948,13 @@ impl Shell {
         self.show_game(instance, then)
     }
 
-    /// The milestone of the open game resuming in front.
-    fn resumed(&self) -> Option<Effect> {
+    /// The open game resumes in front: its milestone. The wait before the
+    /// player is told again of failing saves starts anew, since none was
+    /// tried meanwhile.
+    fn resumed(&mut self) -> Option<Effect> {
+        if let Some(told) = &mut self.saves.told_ms {
+            *told = self.now_ms;
+        }
         self.session_game()
             .map(|game| Effect::Milestone(Milestone::GameResumed { game }))
     }
@@ -2651,7 +2657,7 @@ impl Shell {
     /// for, or of its exit when it ended by itself.
     fn ended(&mut self, exit: Option<Exit>) -> Vec<Effect> {
         let focused = self.recent().slot(self.home.recent_focus);
-        self.saves = Saves::default();
+        let saves = std::mem::take(&mut self.saves);
         let Some(session) = self.session.take() else {
             // The game a previous shell left can end before the first
             // `Foreground` lets it be adopted: there is nothing to adopt.
@@ -2670,12 +2676,21 @@ impl Shell {
         {
             self.home.recent_focus = position;
         }
+        // Every other exit follows a last save that was written.
+        let unsaved = match exit {
+            Some(Exit::SaveFailed) => true,
+            Some(Exit::Crashed(_)) | None => saves.error.is_some(),
+            Some(_) => false,
+        };
         let notice = match (session.stopping, session.failed) {
-            (Some(_), failed) if session.stop_at.is_none() => failed.or_else(|| {
-                (exit == Some(Exit::SaveFailed)).then_some(NoticeKind::NotSaved(SaveError::Failed))
-            }),
+            (Some(_), failed) if session.stop_at.is_none() => {
+                failed.or(unsaved.then_some(NoticeKind::ClosedUnsaved))
+            }
             (None, _) if launching => Some(NoticeKind::of_start(exit)),
-            _ => exit.map_or(Some(NoticeKind::Crashed), NoticeKind::of),
+            _ => match exit.map_or(Some(NoticeKind::Crashed), NoticeKind::of) {
+                Some(NoticeKind::Crashed) if unsaved => Some(NoticeKind::CrashedUnsaved),
+                notice => notice,
+            },
         };
         if let Some(kind) = notice {
             self.notices

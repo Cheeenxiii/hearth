@@ -209,6 +209,8 @@ pub mod ffi {
         NotSavedStorageFull,
         /// It could not save, for any other cause.
         NotSaved,
+        ClosedUnsaved,
+        CrashedUnsaved,
         ContentUnreadable,
         DisplayFailed,
         StartFailed,

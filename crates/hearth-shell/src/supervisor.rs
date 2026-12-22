@@ -12,7 +12,8 @@
 //! instead. A stop that finds no game is not answered: the game already ended
 //! by itself, and that exit was reported. A game whose end can no longer be
 //! watched is stopped, or killed if it cannot be, then reported as
-//! `GameLost`. Each time a game stops running, paused or ended, its play
+//! `GameLost`. While a game is open, `SaveError` reports whether its saves
+//! reach the storage, at first and at each change. Each time a game stops running, paused or ended, its play
 //! time is recorded and `Played` reports its new record in the library,
 //! before the end if it ended.
 
@@ -238,8 +239,9 @@ impl<R: Fn(Input)> Supervisor<R> {
         Some(recovered)
     }
 
-    /// Serves commands until the channel closes, and reports a game that
-    /// ends by itself.
+    /// Serves commands until the channel closes, and reports what happens to
+    /// the game by itself: its saves failing or reaching the storage again,
+    /// and its end.
     pub async fn run(mut self, commands: async_channel::Receiver<Command>) {
         self.take_inhibitor().await;
         let mut events = self.watch().await;
