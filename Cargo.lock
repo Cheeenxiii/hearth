@@ -1276,8 +1276,10 @@ name = "hearth-library"
 version = "0.0.0"
 dependencies = [
  "hearth-games",
+ "libc",
  "rusqlite",
  "rustix 1.1.6",
+ "seccompiler",
  "serde",
  "sha1",
  "sha2 0.11.3",
@@ -1309,6 +1311,8 @@ dependencies = [
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-pipewire",
+ "hearth-test-udisks",
+ "libc",
  "pipewire",
  "pkg-config",
  "rustix 1.1.6",
@@ -1372,6 +1376,14 @@ dependencies = [
 [[package]]
 name = "hearth-test-save"
 version = "0.0.0"
+
+[[package]]
+name = "hearth-test-udisks"
+version = "0.0.0"
+dependencies = [
+ "async-io",
+ "zbus 6.8.0",
+]
 
 [[package]]
 name = "hearth-wireless"
@@ -2326,6 +2338,15 @@ name = "sd-notify"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e4ef7359e694bfaf1dd27a30f9d760b54c00dfae9f19bd0c05a39bc9128fe76"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "seccompiler"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4ae55de56877481d112a559bbc12667635fdaf5e005712fd4e2b2fa50ffc884"
 dependencies = [
  "libc",
 ]
@@ -3414,6 +3435,7 @@ dependencies = [
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-save",
+ "hearth-test-udisks",
  "png",
  "roxmltree",
  "serde",

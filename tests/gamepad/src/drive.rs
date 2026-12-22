@@ -16,6 +16,8 @@ const HOME_SHOWN: Event = shell("home shown");
 const GAME_LAUNCHED: Event = shell("game launched");
 const GAME_RESUMED: Event = shell("game resumed");
 const SHELL_READY: Event = shell("ready");
+const DRIVE_READ: Event = shell("USB drive read");
+const IMPORT_FINISHED: Event = shell("import finished");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
 
@@ -88,8 +90,17 @@ impl Driver {
     /// can be driven with it. On a `handheld`, that is once the gamepad has become the first
     /// player, before the built-in controller.
     pub fn start(handheld: bool) -> Result<Self> {
+        Self::start_after(&[HOME_SHOWN], handheld)
+    }
+
+    /// As `start`, with a USB drive in the console, which the shell has read for games.
+    pub fn start_with_drive(handheld: bool) -> Result<Self> {
+        Self::start_after(&[HOME_SHOWN, DRIVE_READ], handheld)
+    }
+
+    fn start_after(events: &[Event], handheld: bool) -> Result<Self> {
         let mut journal = Journal::follow()?;
-        journal.wait(&[HOME_SHOWN], BOOT_TIMEOUT)?;
+        journal.wait(events, BOOT_TIMEOUT)?;
         let mut driver = Self {
             controller: Controller::connect()?,
             journal,
@@ -107,6 +118,22 @@ impl Driver {
         self.wait(&[GAME_LAUNCHED, INPUT_TO_GAME])?;
         println!("game launched");
         Ok(())
+    }
+
+    /// From home, imports every game of the USB drive, with a picture of each screen on the
+    /// way, and goes back to home, where the first of them has the focus.
+    pub fn import_games(&mut self) -> Result<()> {
+        // Import is under the recent row.
+        self.controller.press(Press::Down)?;
+        self.controller.press(Press::A)?;
+        self.capture("import")?;
+        // Every new game is chosen, and the button that imports them has the focus.
+        self.controller.press(Press::A)?;
+        self.wait(&[IMPORT_FINISHED])?;
+        self.capture("import-done")?;
+        // Go to home.
+        self.controller.press(Press::A)?;
+        self.capture("home-imported")
     }
 
     /// Replays `recording` over and over for `length`, then to its end.

@@ -223,6 +223,10 @@ fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
             0o644,
         )?;
     }
+    for file in &core.licenses {
+        let name = file.file_name().context("a licence file has no name")?;
+        copy(file, &licenses.join(name), 0o644)?;
+    }
     let (manifest, _) = &core.engine;
     let engines = destdir.join("usr/share/hearth/engines");
     copy(

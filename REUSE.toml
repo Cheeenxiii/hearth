@@ -40,6 +40,38 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2014-2019 M. Bibaud", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
+# Changes to SwanStation, whose licence they take.
+[[annotations]]
+path = "cores/swanstation/patches/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["SwanStation contributors", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-3.0-only"
+
+# Licence texts that SwanStation leaves out of its source.
+[[annotations]]
+path = "cores/swanstation/licenses/libretro-common.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2010-2026 The RetroArch team"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "cores/swanstation/licenses/miniz.txt"
+precedence = "override"
+SPDX-FileCopyrightText = ["2013-2014 RAD Game Tools and Valve Software", "2010-2014 Rich Geldreich and Tenacious Software LLC"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "cores/swanstation/licenses/vulkan-headers.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2015-2020 The Khronos Group Inc."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "cores/swanstation/licenses/zstd.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Meta Platforms, Inc. and affiliates"
+SPDX-License-Identifier = "BSD-3-Clause"
+
 # Changes to BlastEm, whose licence they take.
 [[annotations]]
 path = "cores/blastem/patches/**"

@@ -33,7 +33,7 @@ use crate::app::{App, Exit, Host};
 use crate::audio::Audio;
 use crate::control::{Control, State, Status};
 use crate::input::{Button, Gamepads, Layout};
-use crate::libretro::{Core, CoreLibrary, Environment, Memory, OptionOverride};
+use crate::libretro::{Controller, Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::multitap::Multitaps;
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Surround};
@@ -90,6 +90,11 @@ struct Cli {
     /// Let the left stick move the D-pad too.
     #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
     stick_moves_dpad: bool,
+
+    /// The libretro device connected for a player, in place of the core's
+    /// default; given again for the same player, the last one wins.
+    #[arg(long = "controller", value_name = "PLAYER=DEVICE")]
+    controllers: Vec<Controller>,
 
     /// The file that names the games made for more than two controllers, and
     /// the adapter of each.
@@ -181,6 +186,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         )
     };
     let mut core: Core = library.load(&cli.content, data).status(STATUS_CONTENT)?;
+    core.connect(&cli.controllers);
     if let Some(path) = &cli.multitaps {
         match Multitaps::read(path) {
             Ok(multitaps) => {
@@ -190,7 +196,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
                 let devices = multitaps.devices(&digest);
                 if !devices.is_empty() {
                     tracing::info!(?devices, "the game is made for a multitap");
-                    core.connect(devices);
+                    core.connect(&Controller::of_ports(devices));
                 }
             }
             Err(error) => {

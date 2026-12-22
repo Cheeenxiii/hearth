@@ -121,7 +121,10 @@ const GAMEPAD_RECORDING: &str = "every-control.rec";
 /// library, built like the gamepad, and the games to import.
 const PLAY_RECORDING: &str = "play.rec";
 const LIBRARY_BINARY: &str = "hearth-test-library";
-pub const TEST_ROM: &str = "games/hearth-test.gba";
+const TEST_ROM: &str = "games/hearth-test.gba";
+
+/// Folder of the payload that holds the games to import.
+pub const PAYLOAD_GAMES: &str = "games";
 
 /// Seconds of play in the play scenario.
 pub const PLAY_SECONDS: u32 = 600;
@@ -135,6 +138,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
+        Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -230,6 +234,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
             format!("round-trips /run/payload/{PLAY_RECORDING} --count {ROUND_TRIPS}")
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
+        Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
     };
     format!(
@@ -252,12 +257,17 @@ ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 }
 
 /// User unit of the services scenario: does, as the shell will, what the player's session
-/// may do without a prompt, once the shell shows, and checks that a USB drive cannot be
-/// mounted writable. It waits for udisks2 to know the drive, which it learns after udev.
-/// systemd would expand `$`, so the shell's own are written `$$`.
+/// may do without a prompt, and checks that a USB drive cannot be mounted writable. The
+/// shell mounts the drive as soon as it sees it: the unit checks that mount, then ends it,
+/// once the shell no longer reads the drive, to ask for its own. systemd would expand `$`,
+/// so the shell's own are written `$$`.
 fn services_unit() -> String {
     let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
+    let read_only = format!(
+        "/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec"
+    );
+    let wait_for_the_mount = wait_for_the_mount();
     format!(
         "\
 [Unit]
@@ -270,10 +280,20 @@ Wants={device_unit}
 Type=oneshot
 ExecStart=/usr/bin/timedatectl --no-ask-password set-timezone Europe/Paris
 ExecStart=/usr/bin/localectl --no-ask-password set-locale LANG=fr_FR.UTF-8
-ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
+{wait_for_the_mount}ExecStart={read_only}
+ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl unmount --no-user-interaction --block-device {drive}; do sleep 0.2; done'
 ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options rw 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'
 ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
-ExecStart=/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec
+ExecStart={read_only}
+"
+    )
+}
+
+/// Command of a user unit that waits until the shell mounted the USB drive.
+fn wait_for_the_mount() -> String {
+    format!(
+        "\
+ExecStart=/usr/bin/timeout 30 sh -c 'until findmnt --source LABEL={USB_DRIVE_LABEL} >/dev/null; do sleep 0.2; done'
 "
     )
 }
@@ -324,15 +344,13 @@ ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/sla
 const ON_TRIAL: &str =
     "/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
 
-/// Commands of a user unit that mount the USB drive and offer its update to the system, as
-/// the shell will.
-fn mount_update() -> String {
-    let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
+/// Commands of a user unit that offer to the system the update on the USB drive, which the
+/// shell mounted, as the shell will.
+fn offer_update() -> String {
+    let wait_for_the_mount = wait_for_the_mount();
     format!(
         "\
-ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
-ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
-ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
+{wait_for_the_mount}ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
 "
     )
 }
@@ -347,7 +365,7 @@ fn update_unit(scenario: Scenario) -> String {
         _ => ("", ON_TRIAL),
     };
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
-    let mount_update = mount_update();
+    let offer_update = offer_update();
     format!(
         "\
 [Unit]
@@ -359,7 +377,7 @@ ConditionPathExists=!{done}
 
 [Service]
 Type=oneshot
-{mount_update}ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
+{offer_update}ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
 ExecStart=/usr/bin/updatectl --no-ask-password update
 ExecStart=/usr/bin/touch {UPDATE_APPLIED}
 ExecStart=/usr/bin/systemctl --no-ask-password reboot
@@ -374,7 +392,7 @@ const UPDATE_APPLIED: &str = "/var/lib/hearth/.vm-update-applied";
 /// factory reset, as the shell will, once the update writes to the free slot, then restarts.
 fn reset_unit() -> String {
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
-    let mount_update = mount_update();
+    let offer_update = offer_update();
     format!(
         "\
 [Unit]
@@ -387,7 +405,7 @@ ConditionPathExists=!/run/systemd/factory-reset-complete
 [Service]
 Type=oneshot
 TimeoutStartSec=90
-{mount_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; systemctl --no-ask-password start systemd-factory-reset-request.service'
+{offer_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; systemctl --no-ask-password start systemd-factory-reset-request.service'
 ExecStart=/usr/bin/systemctl --no-ask-password reboot
 "
     )
@@ -632,6 +650,17 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
+        Scenario::Import => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{SAVES_SERVICE}"),
+                SAVES_SERVICE_UNIT,
+            ),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
+        ]),
         Scenario::InitrdFailure | Scenario::SystemFailure => credentials.push(Credential::new(
             format!("systemd.extra-unit.{FAILURE_UNIT}"),
             failure_unit(scenario),
@@ -703,6 +732,12 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
                 cmdline,
                 " systemd.wants={LIBRARY_SERVICE} systemd.wants={SAVES_SERVICE} \
                  systemd.wants={GAMEPAD_UNIT}"
+            );
+        }
+        Scenario::Import => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
             );
         }
         Scenario::Boot
@@ -909,6 +944,12 @@ mod tests {
             "ExecStart=/run/payload/{GAMEPAD_BINARY} --handheld round-trips /run/payload/{PLAY_RECORDING} \
              --count {ROUND_TRIPS}\n"
         )));
+        assert!(
+            !names(Scenario::Import)
+                .iter()
+                .any(|name| name.contains(LIBRARY_SERVICE)),
+            "the games come from the USB drive alone"
+        );
         assert!(LIBRARY_SERVICE_UNIT.contains(&format!(
             "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/games\n"
         )));
