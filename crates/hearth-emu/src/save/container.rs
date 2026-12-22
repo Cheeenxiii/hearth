@@ -8,15 +8,26 @@
 //! least one whole generation. Each file carries a checksum; loading takes
 //! the newest generation that checks out.
 //!
+//! A save that exists is never replaced unread. A damaged file is renamed
+//! to `<slot>.damaged-<n>` and kept. A file that cannot be read, or that
+//! another version of the host wrote, makes [`Store::open`] fail.
+//!
 //! Layout, little-endian: the magic `HEARTHSV`, a `u32` version (1), a `u64`
 //! generation, a `u32` count of media; per medium a `u32` kind and a `u64`
 //! length followed by the bytes; then the CRC-32 of everything before it.
+//! Every version starts with the magic and its number and ends with that
+//! CRC-32, which is how a container of another version is told from a
+//! damaged one.
 
 use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, bail, ensure};
+use anyhow::Context as _;
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::io::Errno;
+
+use super::watcher::sync_dir;
 
 const MAGIC: &[u8; 8] = b"HEARTHSV";
 const VERSION: u32 = 1;
@@ -109,52 +120,74 @@ impl Snapshot {
     }
 
     /// Reads a file; returns its generation and media.
-    fn decode(bytes: &[u8]) -> anyhow::Result<(u64, Snapshot)> {
-        let (body, checksum) = bytes
-            .split_at_checked(bytes.len().saturating_sub(4))
-            .context("truncated")?;
-        ensure!(checksum.len() == 4, "truncated");
-        ensure!(
-            crc32fast::hash(body).to_le_bytes() == checksum,
-            "checksum mismatch"
-        );
+    fn decode(bytes: &[u8]) -> Result<(u64, Snapshot), DecodeError> {
+        let (body, checksum) = bytes.split_last_chunk().ok_or(DecodeError::TRUNCATED)?;
+        if crc32fast::hash(body).to_le_bytes() != *checksum {
+            return Err(DecodeError::Damaged("checksum mismatch"));
+        }
         let mut reader = Reader(body);
-        ensure!(reader.take(8)? == MAGIC, "not a save container");
+        if reader.take(MAGIC.len())? != MAGIC {
+            return Err(DecodeError::Damaged("not a save container"));
+        }
         let version = reader.u32()?;
-        ensure!(version == VERSION, "unknown version {version}");
+        if version != VERSION {
+            return Err(DecodeError::UnknownVersion(version));
+        }
         let generation = reader.u64()?;
         let mut snapshot = Snapshot::default();
         for _ in 0..reader.u32()? {
             let kind = reader.u32()?;
-            let len = usize::try_from(reader.u64()?)?;
-            let data = reader.take(len)?;
-            match Medium::from_kind(kind) {
-                Some(medium) => {
-                    snapshot.update(medium, Some(data));
-                }
-                None => bail!("unknown medium {kind}"),
-            }
+            let len = reader.u64()?;
+            let data = reader.take(usize::try_from(len).map_err(|_| DecodeError::TRUNCATED)?)?;
+            let medium = Medium::from_kind(kind).ok_or(DecodeError::UnknownMedium(kind))?;
+            snapshot.update(medium, Some(data));
         }
-        ensure!(reader.0.is_empty(), "trailing bytes");
+        if !reader.0.is_empty() {
+            return Err(DecodeError::Damaged("trailing bytes"));
+        }
         Ok((generation, snapshot))
     }
+}
+
+/// Why a file gives no save.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+enum DecodeError {
+    /// The bytes are not the ones a host wrote.
+    #[error("{0}")]
+    Damaged(&'static str),
+    /// The file is whole, and another version of the host reads it.
+    #[error("unknown version {0}")]
+    UnknownVersion(u32),
+    /// As [`DecodeError::UnknownVersion`].
+    #[error("unknown medium {0}")]
+    UnknownMedium(u32),
+}
+
+impl DecodeError {
+    const TRUNCATED: DecodeError = DecodeError::Damaged("truncated");
 }
 
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize) -> anyhow::Result<&'a [u8]> {
-        let (head, tail) = self.0.split_at_checked(len).context("truncated")?;
+    fn take(&mut self, len: usize) -> Result<&'a [u8], DecodeError> {
+        let (head, tail) = self.0.split_at_checked(len).ok_or(DecodeError::TRUNCATED)?;
         self.0 = tail;
         Ok(head)
     }
 
-    fn u32(&mut self) -> anyhow::Result<u32> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into()?))
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
+        let (head, tail) = self.0.split_first_chunk().ok_or(DecodeError::TRUNCATED)?;
+        self.0 = tail;
+        Ok(*head)
     }
 
-    fn u64(&mut self) -> anyhow::Result<u64> {
-        Ok(u64::from_le_bytes(self.take(8)?.try_into()?))
+    fn u32(&mut self) -> Result<u32, DecodeError> {
+        self.array().map(u32::from_le_bytes)
+    }
+
+    fn u64(&mut self) -> Result<u64, DecodeError> {
+        self.array().map(u64::from_le_bytes)
     }
 }
 
@@ -168,17 +201,24 @@ pub struct Store {
 
 impl Store {
     /// Reads both slots and keeps the newest generation that checks out.
+    /// Fails, with both slots as they are, when one holds a save that
+    /// cannot be read now or by this version: a commit would replace it.
     pub fn open(dir: &Path) -> anyhow::Result<Store> {
         let mut current: Option<(u64, Snapshot)> = None;
+        let mut damaged = Vec::new();
         for slot in SLOTS {
             let path = dir.join(slot);
             let bytes = match fs::read(&path) {
                 Ok(bytes) => bytes,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                // The other slot may hold a good generation.
-                Err(error) => {
-                    tracing::warn!(path = %path.display(), %error, "ignoring an unreadable save");
+                // It holds no save, and a commit fails on it instead of
+                // replacing it.
+                Err(error) if error.kind() == io::ErrorKind::IsADirectory => {
+                    tracing::warn!(path = %path.display(), "a directory is in the save's place");
                     continue;
+                }
+                Err(error) => {
+                    return Err(error).with_context(|| format!("cannot read {}", path.display()));
                 }
             };
             match Snapshot::decode(&bytes) {
@@ -190,11 +230,15 @@ impl Store {
                         current = Some((generation, snapshot));
                     }
                 }
-                // The other slot holds the previous generation.
+                Err(DecodeError::Damaged(reason)) => damaged.push((slot, reason)),
                 Err(error) => {
-                    tracing::warn!(path = %path.display(), "ignoring a damaged save: {error:#}")
+                    return Err(error).with_context(|| format!("cannot load {}", path.display()));
                 }
             }
+        }
+        for (slot, reason) in damaged {
+            let kept = set_aside(dir, slot)?;
+            tracing::error!(slot, reason, kept = %kept.display(), "the save is damaged");
         }
         if let Some((generation, _)) = &current {
             tracing::info!(generation, "save loaded");
@@ -230,11 +274,30 @@ impl Store {
             let _ = fs::remove_file(&temporary);
             return Err(error);
         }
-        File::open(&self.dir)
-            .and_then(|dir| dir.sync_all())
-            .context("cannot sync the save directory")?;
+        sync_dir(&self.dir)?;
         self.current = Some((generation, snapshot.clone()));
         Ok(())
+    }
+}
+
+/// Renames `slot`, durably, to the first name in `dir` that keeps every file
+/// set aside before it.
+fn set_aside(dir: &Path, slot: &str) -> anyhow::Result<PathBuf> {
+    let path = dir.join(slot);
+    let mut number = 0u32;
+    loop {
+        let kept = dir.join(format!("{slot}.damaged-{number}"));
+        match renameat_with(CWD, &path, CWD, &kept, RenameFlags::NOREPLACE) {
+            Ok(()) => {
+                sync_dir(dir)?;
+                return Ok(kept);
+            }
+            Err(Errno::EXIST) => number += 1,
+            Err(error) => {
+                return Err(io::Error::from(error))
+                    .with_context(|| format!("cannot set {} aside", path.display()));
+            }
+        }
     }
 }
 
@@ -326,6 +389,77 @@ mod tests {
         assert_eq!(
             Store::open(dir.path())?.current(),
             Some(&snapshot(&[3; 8], None))
+        );
+        Ok(())
+    }
+
+    /// `container` as another version of the host would write it.
+    fn patched(mut container: Vec<u8>, at: usize, value: u32) -> Vec<u8> {
+        container.truncate(container.len() - 4);
+        container[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        let checksum = crc32fast::hash(&container);
+        container.extend_from_slice(&checksum.to_le_bytes());
+        container
+    }
+
+    #[test]
+    fn a_whole_container_of_another_version_is_not_taken_for_a_damaged_one() -> anyhow::Result<()> {
+        let bytes = snapshot(&[1; 8], None).encode(0)?;
+        assert_eq!(
+            Snapshot::decode(&patched(bytes.clone(), 8, 2)),
+            Err(DecodeError::UnknownVersion(2))
+        );
+        assert_eq!(
+            Snapshot::decode(&patched(bytes, 24, 9)),
+            Err(DecodeError::UnknownMedium(9))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_save_of_another_version_stops_the_launch_and_stays() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        Store::open(dir.path())?.commit(&snapshot(&[1; 8], None))?;
+        let newer = patched(snapshot(&[2; 8], None).encode(1)?, 8, 2);
+        fs::write(dir.path().join("save.1"), &newer)?;
+        assert!(Store::open(dir.path()).is_err());
+        assert_eq!(fs::read(dir.path().join("save.1"))?, newer);
+        Ok(())
+    }
+
+    #[test]
+    fn a_save_that_cannot_be_read_stops_the_launch_and_leaves_both_slots() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("save.0"), b"garbage")?;
+        // Reading a link to itself fails with ELOOP, for root too.
+        std::os::unix::fs::symlink("save.1", dir.path().join("save.1"))?;
+        assert!(Store::open(dir.path()).is_err());
+        assert_eq!(fs::read(dir.path().join("save.0"))?, b"garbage");
+        assert!(dir.path().join("save.1").is_symlink());
+        Ok(())
+    }
+
+    #[test]
+    fn damaged_saves_are_kept_whatever_is_committed_after_them() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for round in ["first", "second"] {
+            for slot in SLOTS {
+                fs::write(dir.path().join(slot), format!("{round} {slot}"))?;
+            }
+            let mut store = Store::open(dir.path())?;
+            assert!(store.current().is_none());
+            store.commit(&snapshot(&[1; 8], None))?;
+            store.commit(&snapshot(&[2; 8], None))?;
+        }
+        for (number, round) in ["first", "second"].iter().enumerate() {
+            for slot in SLOTS {
+                let kept = dir.path().join(format!("{slot}.damaged-{number}"));
+                assert_eq!(fs::read_to_string(kept)?, format!("{round} {slot}"));
+            }
+        }
+        assert_eq!(
+            Store::open(dir.path())?.current(),
+            Some(&snapshot(&[2; 8], None))
         );
         Ok(())
     }
