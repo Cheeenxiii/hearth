@@ -3,6 +3,7 @@
 mod core;
 mod environment;
 mod ffi;
+mod hardware;
 
 use std::ffi::c_uint;
 
@@ -13,6 +14,7 @@ pub use self::ffi::{
     DEVICE_ID_POINTER_COUNT, DEVICE_ID_POINTER_PRESSED, DEVICE_ID_POINTER_X, DEVICE_ID_POINTER_Y,
     DEVICE_INDEX_ANALOG_LEFT, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_JOYPAD, DEVICE_POINTER,
 };
+pub use self::hardware::{HardwareContext, HardwareFrame, HardwareRequest};
 
 /// What a core calls back into while it runs a frame.
 pub trait Frontend {

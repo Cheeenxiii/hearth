@@ -16,6 +16,7 @@ use libloading::Library;
 
 use super::environment::Environment;
 use super::ffi;
+use super::hardware::{Hardware, HardwareContext, HardwareFrame, HardwareRequest};
 use super::{Frame, Frontend, Geometry, Memory, PixelFormat, RumbleEffect, Timing};
 
 thread_local! {
@@ -26,6 +27,7 @@ thread_local! {
 struct Session<'a> {
     environment: &'a mut Environment,
     frontend: Option<&'a mut (dyn Frontend + 'a)>,
+    hardware: Option<&'a mut Hardware>,
 }
 
 struct Api {
@@ -51,6 +53,8 @@ struct Api {
 pub struct CoreLibrary {
     api: Api,
     environment: Box<Environment>,
+    /// The rendering context of a core that draws with the GPU.
+    hardware: Option<Hardware>,
     // Dropped last: every function pointer in `api` points into it.
     _library: Library,
 }
@@ -88,6 +92,7 @@ impl CoreLibrary {
         let mut library = CoreLibrary {
             api,
             environment: Box::new(environment),
+            hardware: None,
             _library: library,
         };
         let set_environment = library.api.set_environment;
@@ -173,9 +178,38 @@ impl CoreLibrary {
         let mut session = Session {
             environment: &mut self.environment,
             frontend,
+            hardware: self.hardware.as_mut(),
         };
         let _active = Activation::new((&raw mut session).cast());
         f()
+    }
+}
+
+impl CoreLibrary {
+    /// Makes the host's context current again after a call into the core, and
+    /// returns what the core drew.
+    fn leave_hardware(&mut self) -> anyhow::Result<Option<HardwareFrame>> {
+        let Some(hardware) = &mut self.hardware else {
+            return Ok(None);
+        };
+        hardware.context.leave()?;
+        hardware.frame()
+    }
+
+    /// Takes the core's rendering context back, once the core has released
+    /// what it made in it.
+    fn stop_hardware(&mut self) -> anyhow::Result<()> {
+        let Some(hardware) = &mut self.hardware else {
+            return Ok(());
+        };
+        hardware.context.enter()?;
+        if let Some(destroy) = hardware.request.destroy {
+            // SAFETY: the context is current and goes after this call.
+            self.call(None, || unsafe { destroy() });
+        }
+        self.leave_hardware()?;
+        self.hardware = None;
+        Ok(())
     }
 }
 
@@ -201,11 +235,42 @@ impl Core {
         self.library.environment.pixel_format
     }
 
-    /// Runs one emulated frame, calling back into `frontend`.
-    pub fn run(&mut self, frontend: &mut dyn Frontend) {
+    /// The rendering context the core asked for while it loaded, which
+    /// [`Core::start_hardware`] must give it before it runs.
+    pub fn hardware_request(&self) -> Option<HardwareRequest> {
+        self.library.environment.hardware
+    }
+
+    /// Gives the core the rendering context it asked for with `request`.
+    pub fn start_hardware(
+        &mut self,
+        request: HardwareRequest,
+        mut context: Box<dyn HardwareContext>,
+    ) -> anyhow::Result<()> {
+        context.enter()?;
+        self.library.hardware = Some(Hardware {
+            context,
+            request,
+            drawn: None,
+        });
+        // SAFETY: the context the core asked for is current, and its functions
+        // are reachable through the session.
+        self.library.call(None, || unsafe { (request.reset)() });
+        self.library.leave_hardware().map(drop)
+    }
+
+    /// Runs one emulated frame, calling back into `frontend`, and returns the
+    /// new frame if the core drew one with the GPU. Fails only when its
+    /// rendering context does.
+    pub fn run(&mut self, frontend: &mut dyn Frontend) -> anyhow::Result<Option<HardwareFrame>> {
+        if let Some(hardware) = &mut self.library.hardware {
+            hardware.context.enter()?;
+        }
         let run = self.library.api.run;
-        // SAFETY: a game is loaded and every callback is set.
+        // SAFETY: a game is loaded, every callback is set, and the rendering
+        // context the core was given, if any, is current.
         self.library.call(Some(frontend), || unsafe { run() });
+        self.library.leave_hardware()
     }
 
     /// A memory region of the game, if it has one.
@@ -240,6 +305,9 @@ impl Core {
 
 impl Drop for Core {
     fn drop(&mut self) {
+        if let Err(error) = self.library.stop_hardware() {
+            tracing::error!("cannot release the core's rendering context: {error:#}");
+        }
         let unload = self.library.api.unload_game;
         // SAFETY: the game is loaded; this is its matching unload, before
         // the library's `retro_deinit`.
@@ -331,6 +399,12 @@ unsafe extern "C" fn video_refresh(
     pitch: usize,
 ) {
     with_session(|session| {
+        if data == ffi::HW_FRAME_BUFFER_VALID {
+            if let Some(hardware) = session.hardware.as_deref_mut() {
+                hardware.drawn = Some((width, height));
+            }
+            return;
+        }
         let format = session.environment.pixel_format;
         let Some(frontend) = session.frontend.as_deref_mut() else {
             return;
@@ -417,6 +491,28 @@ pub(super) unsafe extern "C" fn set_rumble_state(
         frontend.set_rumble(port, effect, strength)
     })
     .unwrap_or(false)
+}
+
+/// The `get_current_framebuffer` given to a core that draws with the GPU: 0,
+/// the default framebuffer, outside a call into the core.
+pub(super) unsafe extern "C" fn current_framebuffer() -> usize {
+    with_session(|session| {
+        let hardware = session.hardware.as_deref()?;
+        usize::try_from(hardware.context.framebuffer().get()).ok()
+    })
+    .flatten()
+    .unwrap_or(0)
+}
+
+/// The `get_proc_address` given to a core that draws with the GPU.
+pub(super) unsafe extern "C" fn proc_address(name: *const c_char) -> *const c_void {
+    with_session(|session| {
+        // SAFETY: libretro defines `name` as a NUL-terminated string.
+        let name = unsafe { c_str(name) }?;
+        Some(session.hardware.as_deref()?.context.proc_address(name))
+    })
+    .flatten()
+    .unwrap_or(ptr::null())
 }
 
 /// Reads a NUL-terminated string a core passed in.

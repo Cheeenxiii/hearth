@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 use std::str::FromStr;
 
-use super::core::{c_str, set_rumble_state};
-use super::{Frontend, Geometry, PixelFormat, Timing, ffi};
+use super::core::{c_str, current_framebuffer, proc_address, set_rumble_state};
+use super::{Frontend, Geometry, HardwareRequest, PixelFormat, Timing, ffi};
 
 /// A value for one of the core's options, in place of the core's default:
 /// `--option <key>=<value>`.
@@ -39,6 +39,8 @@ impl FromStr for OptionOverride {
 /// The host's side of the environment, alive as long as the core.
 pub struct Environment {
     pub pixel_format: PixelFormat,
+    /// The rendering context the core asked for, if it draws with the GPU.
+    pub hardware: Option<HardwareRequest>,
     save_directory: CString,
     system_directory: CString,
     /// What the manifest sets: option key to value.
@@ -59,6 +61,7 @@ impl Environment {
     ) -> Environment {
         Environment {
             pixel_format: PixelFormat::Xrgb1555,
+            hardware: None,
             save_directory,
             system_directory,
             overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
@@ -99,6 +102,16 @@ impl Environment {
                     }
                     None => false,
                 }
+            }
+            ffi::ENVIRONMENT_GET_PREFERRED_HW_RENDER => {
+                // SAFETY: the command takes `unsigned *`.
+                unsafe { write(data.cast::<c_uint>(), ffi::HW_CONTEXT_OPENGLES3) };
+                true
+            }
+            ffi::ENVIRONMENT_SET_HW_RENDER => {
+                // SAFETY: the command takes a `struct retro_hw_render_callback *`
+                // that the core owns and in which the host sets two functions.
+                unsafe { self.set_hardware(data.cast::<ffi::HwRenderCallback>()) }
             }
             ffi::ENVIRONMENT_GET_SYSTEM_DIRECTORY => {
                 // The image ships no firmware: the directory is empty.
@@ -182,11 +195,13 @@ impl Environment {
                 true
             }
             // Accepted and not needed: the host maps controllers by
-            // position, and keeps no performance or memory-map policy.
+            // position, keeps no performance or memory-map policy, and always
+            // gives a core that draws with the GPU a context of its own.
             ffi::ENVIRONMENT_SET_PERFORMANCE_LEVEL
             | ffi::ENVIRONMENT_SET_INPUT_DESCRIPTORS
             | ffi::ENVIRONMENT_SET_CONTROLLER_INFO
             | ffi::ENVIRONMENT_SET_MEMORY_MAPS
+            | ffi::ENVIRONMENT_SET_HW_SHARED_CONTEXT
             | ffi::ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY => true,
             // Version 0: cores declare their options with SET_VARIABLES.
             ffi::ENVIRONMENT_GET_CORE_OPTIONS_VERSION => {
@@ -200,6 +215,30 @@ impl Environment {
                 false
             }
         }
+    }
+
+    /// Records the rendering context the core asks for, when the host provides it.
+    ///
+    /// # Safety
+    /// `callback` is null or a valid `retro_hw_render_callback`.
+    unsafe fn set_hardware(&mut self, callback: *mut ffi::HwRenderCallback) -> bool {
+        // SAFETY: guaranteed by the caller.
+        let Some(callback) = (unsafe { callback.as_mut() }) else {
+            return false;
+        };
+        let Some(request) = HardwareRequest::from_raw(callback) else {
+            tracing::warn!(
+                context = callback.context_type,
+                major = callback.version_major,
+                minor = callback.version_minor,
+                "the core asks for a rendering context the host does not provide"
+            );
+            return false;
+        };
+        callback.get_current_framebuffer = Some(current_framebuffer);
+        callback.get_proc_address = Some(proc_address);
+        self.hardware = Some(request);
+        true
     }
 
     /// Records the core's declaration of its options, which replaces any
