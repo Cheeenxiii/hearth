@@ -15,11 +15,11 @@ use hearth_games::GameId;
 use rustix::fs::statvfs;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use crate::catalog::Catalog;
 use crate::cover::ArtFormat;
-use crate::interrupt::{Interrupt, Interruption};
+use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Error, Game, Installed, Library, Result, lock, sync_dir};
 use crate::package::{self, Archive, Package, PackageError};
 use crate::scan::{Candidate, NotImported, Reason, Source};
@@ -96,15 +96,14 @@ impl Library {
     /// Imports `candidates`, found by [`Library::scan`], until done or until `interrupt`
     /// is set, calling `on_event` as it goes. Another import waits for this one to end;
     /// reads, updates and removals do not.
-    /// Fails only when the console's own storage fails; problems with a candidate or the
-    /// drive are in the report, and each game imported before a failure was reported by
-    /// an [`ImportEvent::Imported`].
+    /// When the console's own storage fails, the import ends there, and the candidates
+    /// left are not imported for [`Reason::NotCopied`].
     pub fn import(
         &self,
         candidates: &[Candidate],
         interrupt: &Interrupt,
         mut on_event: impl FnMut(ImportEvent<'_>),
-    ) -> Result<ImportReport> {
+    ) -> ImportReport {
         let _import = lock(&self.import_lock);
         let mut catalog = Catalog::new(self.catalog_dir());
         let total = candidates
@@ -118,6 +117,8 @@ impl Library {
             already_on_console: 0,
             not_imported: Vec::new(),
         };
+        // Since a read last succeeded.
+        let mut waited_for_removal = false;
         for (index, candidate) in candidates.iter().enumerate() {
             if let Some(interruption) = interrupt.get() {
                 report.end = ImportEnd::Interrupted(interruption);
@@ -127,6 +128,7 @@ impl Library {
             let start = copied;
             let outcome = self.import_one(candidate, &mut catalog, interrupt, &mut |bytes| {
                 copied = start.saturating_add(bytes);
+                waited_for_removal = false;
                 on_event(ImportEvent::Progress { copied, total });
             });
             copied = start.saturating_add(candidate.size());
@@ -134,6 +136,17 @@ impl Library {
                 file: candidate.file_name(),
                 reason,
             };
+            // A read error does not tell a damaged file from a drive that went: the shell
+            // has the time to report the removal, once for files that fail in a row.
+            let unreadable = matches!(outcome, Err(Failure::Skip(Reason::Unreadable)));
+            if unreadable
+                && !waited_for_removal
+                && let Some(interruption) = interrupt.wait(REMOVAL_REPORTED_WITHIN)
+            {
+                report.end = ImportEnd::Interrupted(interruption);
+                break;
+            }
+            waited_for_removal = unreadable;
             match outcome {
                 Ok(Some(game)) => {
                     on_event(ImportEvent::Imported(&game));
@@ -146,7 +159,15 @@ impl Library {
                     report.end = end;
                     break;
                 }
-                Err(Failure::Library(error)) => return Err(error),
+                Err(Failure::Library(error)) => {
+                    error!(%error, "the console's storage failed: the import ends");
+                    let left = candidates[index..].iter().map(|candidate| NotImported {
+                        file: candidate.file_name(),
+                        reason: Reason::NotCopied,
+                    });
+                    report.not_imported.extend(left);
+                    break;
+                }
             }
         }
         info!(
@@ -156,7 +177,12 @@ impl Library {
             failed = report.not_imported.len(),
             "import finished"
         );
-        Ok(report)
+        report
+    }
+
+    /// Bytes free on the console's storage, [`STORAGE_RESERVE`] included.
+    pub fn free_space(&self) -> Result<u64> {
+        Ok(free_space(self.root())?)
     }
 
     /// Imports one candidate: its game, or `None` when it is already installed.
@@ -174,7 +200,7 @@ impl Library {
         let source = candidate.path();
         let staging = Staging::create(&self.incoming_dir())?;
         let game_file = staging.path.join(format!("game.{}", format.extension));
-        let fail = |failure: CopyFailure| failure.at(source, interrupt);
+        let fail = |failure: CopyFailure| failure.at(source);
 
         let (copied, cover) = match &candidate.source {
             Source::File { .. } => {
@@ -302,16 +328,14 @@ impl From<PackageError> for CopyFailure {
 }
 
 impl CopyFailure {
-    /// The failure of copying from `source`. A read error once the shell reported the
-    /// drive removed, or on a file that is gone, ends the import as a removal.
-    fn at(self, source: &Path, interrupt: &Interrupt) -> Failure {
-        let removed = || interrupt.get() == Some(Interruption::DriveRemoved) || !source.exists();
+    /// The failure of copying from `source`. A file that is gone went with its drive.
+    fn at(self, source: &Path) -> Failure {
         match self {
             Self::Interrupted(interruption) => {
                 Failure::End(ImportEnd::Interrupted(interruption), None)
             }
-            Self::Read(error) => Self::Package(package::from_io(error)).at(source, interrupt),
-            Self::Package(PackageError::Unreadable) if removed() => {
+            Self::Read(error) => Self::Package(package::from_io(error)).at(source),
+            Self::Package(PackageError::Unreadable) if matches!(source.try_exists(), Ok(false)) => {
                 Failure::End(ImportEnd::Interrupted(Interruption::DriveRemoved), None)
             }
             Self::Package(error) => Failure::Skip(error.into()),
@@ -409,4 +433,25 @@ fn is_storage_full(error: &io::Error) -> bool {
 fn free_space(path: &Path) -> io::Result<u64> {
     let stats = statvfs(path)?;
     Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_storage_ends_the_import() -> Result<(), io::Error> {
+        let full = File::options()
+            .write(true)
+            .open("/dev/full")?
+            .write_all(b"game");
+        let Err(error) = full else {
+            return Err(io::Error::other("/dev/full took a write"));
+        };
+        assert!(matches!(
+            CopyFailure::Write(error).at(Path::new("game.gba")),
+            Failure::End(ImportEnd::StorageFull, Some(Reason::NotEnoughSpace))
+        ));
+        Ok(())
+    }
 }

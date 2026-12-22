@@ -255,6 +255,259 @@
     </message>
 </context>
 <context>
+    <name>ImportChoice</name>
+    <message>
+        <source>No game is turned on</source>
+        <translation>Aucun jeu n’est activé</translation>
+    </message>
+    <message>
+        <source>Not enough space</source>
+        <translation>Pas assez d’espace</translation>
+    </message>
+    <message numerus="yes">
+        <source>Import %Ln games · %1</source>
+        <extracomment>%1 is the size of the games, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>
+            <numerusform>Importer %Ln&#xa0;jeu · %1</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux · %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Import games</source>
+        <translation>Importer des jeux</translation>
+    </message>
+    <message>
+        <source>On the drive</source>
+        <translation>Sur la clé</translation>
+    </message>
+    <message>
+        <source>Already on the console</source>
+        <translation>Déjà sur la console</translation>
+    </message>
+</context>
+<context>
+    <name>ImportHelp</name>
+    <message>
+        <source>Prepare a USB drive</source>
+        <translation>Préparer une clé USB</translation>
+    </message>
+    <message>
+        <source>On a computer, format the drive as exFAT or FAT32.</source>
+        <translation>Sur un ordinateur, formatez la clé en exFAT ou en FAT32.</translation>
+    </message>
+    <message>
+        <source>Copy your games anywhere on the drive: .hearth packages, or game files (%1). To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
+        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
+        <translation>Copiez vos jeux n’importe où sur la clé&#xa0;: des paquets .hearth ou des fichiers de jeu (%1). Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
+    </message>
+    <message>
+        <source>Plug the drive into the console and choose Import.</source>
+        <translation>Branchez la clé sur la console et choisissez Importer.</translation>
+    </message>
+</context>
+<context>
+    <name>ImportView</name>
+    <message numerus="yes">
+        <source>%L1 of %Ln games were imported.</source>
+        <extracomment>%L1 is how many of the %Ln games are on the console.</extracomment>
+        <translation>
+            <numerusform>Jeux importés&#xa0;: %L1 sur %Ln.</numerusform>
+            <numerusform>Jeux importés&#xa0;: %L1 sur %Ln.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Go to home</source>
+        <translation>Aller à l’accueil</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message numerus="yes">
+        <source>Import %Ln games</source>
+        <translation>
+            <numerusform>Importer %Ln&#xa0;jeu</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Import games</source>
+        <translation>Importer des jeux</translation>
+    </message>
+    <message>
+        <source>Exclude</source>
+        <extracomment>Whether the focused game is among those to import.</extracomment>
+        <translation>Exclure</translation>
+    </message>
+    <message>
+        <source>Include</source>
+        <translation>Inclure</translation>
+    </message>
+    <message>
+        <source>Stop importing</source>
+        <translation>Arrêter l’importation</translation>
+    </message>
+    <message>
+        <source>Reading the USB drive</source>
+        <translation>Lecture de la clé USB</translation>
+    </message>
+    <message>
+        <source>This USB drive can&apos;t be read</source>
+        <translation>Cette clé USB est illisible</translation>
+    </message>
+    <message>
+        <source>No games found</source>
+        <translation>Aucun jeu trouvé</translation>
+    </message>
+    <message>
+        <source>Choose a USB drive</source>
+        <translation>Choisissez une clé USB</translation>
+    </message>
+    <message>
+        <source>No new games</source>
+        <translation>Aucun nouveau jeu</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln new games</source>
+        <translation>
+            <numerusform>%Ln&#xa0;nouveau jeu</numerusform>
+            <numerusform>%Ln&#xa0;nouveaux jeux</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Importing games</source>
+        <translation>Importation des jeux</translation>
+    </message>
+    <message>
+        <source>No games imported</source>
+        <translation>Aucun jeu importé</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games imported</source>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu importé</numerusform>
+            <numerusform>%Ln&#xa0;jeux importés</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The USB drive was removed</source>
+        <translation>La clé USB a été retirée</translation>
+    </message>
+    <message>
+        <source>Storage is full</source>
+        <translation>Le stockage est plein</translation>
+    </message>
+    <message>
+        <source>Copy your games onto a USB drive, then plug it into the console.</source>
+        <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console.</translation>
+    </message>
+    <message>
+        <source>Leave the drive plugged in.</source>
+        <translation>Laissez la clé branchée.</translation>
+    </message>
+    <message>
+        <source>Prepare it on a computer as described in the help, then copy your games again.</source>
+        <translation>Préparez-la sur un ordinateur en suivant l’aide, puis copiez-y à nouveau vos jeux.</translation>
+    </message>
+    <message>
+        <source>Hearth looks for games anywhere on the drive.</source>
+        <translation>Hearth cherche des jeux partout sur la clé.</translation>
+    </message>
+    <message>
+        <source>Several USB drives are connected.</source>
+        <translation>Plusieurs clés USB sont branchées.</translation>
+    </message>
+    <message>
+        <source>On the USB drive “%1”. Choose the games to copy to the console.</source>
+        <extracomment>%1 is the name of the USB drive.</extracomment>
+        <translation>Sur la clé USB «&#xa0;%1&#xa0;». Choisissez les jeux à copier sur la console.</translation>
+    </message>
+    <message>
+        <source>Choose the games to copy from the USB drive to the console.</source>
+        <translation>Choisissez les jeux à copier de la clé USB vers la console.</translation>
+    </message>
+    <message>
+        <source>Free space after import: %1</source>
+        <extracomment>%1 is a size, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>Espace libre après l’importation&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Leave the drive plugged in until the end. You can go back home and play while games are copied.</source>
+        <translation>Laissez la clé branchée jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
+    </message>
+    <message numerus="yes">
+        <source>They are at the front of home. You can unplug the drive.</source>
+        <translation>
+            <numerusform>Vous le trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
+            <numerusform>Vous les trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>You can unplug the drive.</source>
+        <translation>Vous pouvez débrancher la clé.</translation>
+    </message>
+    <message>
+        <source>Plug the drive back in to import the rest.</source>
+        <translation>Rebranchez la clé pour importer le reste.</translation>
+    </message>
+    <message>
+        <source>Not enough space: %1 needed, %2 free. Turn off some games.</source>
+        <extracomment>%1 and %2 are sizes, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>Pas assez d’espace&#xa0;: %1 nécessaires, %2 libres. Désactivez des jeux.</translation>
+    </message>
+    <message>
+        <source>How to prepare the drive</source>
+        <translation>Comment préparer la clé</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln files checked</source>
+        <translation>
+            <numerusform>%Ln&#xa0;fichier vérifié</numerusform>
+            <numerusform>%Ln&#xa0;fichiers vérifiés</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>USB drive</source>
+        <translation>Clé USB</translation>
+    </message>
+    <message>
+        <source>Game %L1 of %L2</source>
+        <extracomment>Which game is being copied: %L1 is its place among the %L2 games.</extracomment>
+        <translation>Jeu %L1 sur %L2</translation>
+    </message>
+    <message>
+        <source>%L1 % · %2 of %3</source>
+        <extracomment>Progress of the copy: %L1 is a percentage, %2 the size copied and %3 the whole size.</extracomment>
+        <translation>%L1&#xa0;% · %2 sur %3</translation>
+    </message>
+    <message>
+        <source>About %1</source>
+        <extracomment>Time left; %1 is a length of time, such as &quot;12 min&quot;.</extracomment>
+        <translation>Environ %1</translation>
+    </message>
+    <message>
+        <source>Already on the console</source>
+        <translation>Déjà sur la console</translation>
+    </message>
+    <message>
+        <source>Not imported</source>
+        <translation>Non importés</translation>
+    </message>
+    <message>
+        <source>%1 in %2</source>
+        <extracomment>A file inside another: %1 is its name, %2 the archive&apos;s.</extracomment>
+        <translation>%1 dans %2</translation>
+    </message>
+</context>
+<context>
     <name>LibraryView</name>
     <message>
         <source>No games yet</source>
@@ -308,6 +561,11 @@
     <message>
         <source>Settings</source>
         <translation>Paramètres</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <extracomment>A button of home: opens the import of games from a USB drive.</extracomment>
+        <translation>Importer</translation>
     </message>
 </context>
 <context>
@@ -452,6 +710,26 @@
     <message>
         <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
         <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
+</context>
+<context>
+    <name>StopImportDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <extracomment>Stops the import.</extracomment>
+        <translation>Arrêter</translation>
+    </message>
+    <message>
+        <source>Stop importing?</source>
+        <translation>Arrêter l’importation&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Games already copied stay on the console.</source>
+        <translation>Les jeux déjà copiés restent sur la console.</translation>
     </message>
 </context>
 <context>
@@ -664,8 +942,110 @@
         <translation>%1&#xa0;Go</translation>
     </message>
     <message>
+        <source>%1 TB</source>
+        <extracomment>A size in terabytes: &quot;1.8 TB&quot;.</extracomment>
+        <translation>%1&#xa0;To</translation>
+    </message>
+    <message>
+        <source>Damaged file</source>
+        <translation>Fichier endommagé</translation>
+    </message>
+    <message>
+        <source>Needs a newer Hearth</source>
+        <translation>Nécessite une version plus récente de Hearth</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t be read</source>
+        <translation>Lecture impossible</translation>
+    </message>
+    <message>
+        <source>Not enough space</source>
+        <translation>Pas assez d’espace</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t be copied</source>
+        <translation>Copie impossible</translation>
+    </message>
+    <message>
+        <source>Not a recognised game</source>
+        <translation>Jeu non reconnu</translation>
+    </message>
+    <message numerus="yes">
+        <source>USB drive connected · %Ln games to import</source>
+        <translation>
+            <numerusform>Clé USB branchée · %Ln&#xa0;jeu à importer</numerusform>
+            <numerusform>Clé USB branchée · %Ln&#xa0;jeux à importer</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>USB drive connected · no new games</source>
+        <translation>Clé USB branchée · aucun nouveau jeu</translation>
+    </message>
+    <message>
+        <source>USB drive connected · no games found</source>
+        <translation>Clé USB branchée · aucun jeu trouvé</translation>
+    </message>
+    <message>
+        <source>This USB drive can&apos;t be read</source>
+        <translation>Cette clé USB est illisible</translation>
+    </message>
+    <message>
+        <source>USB drive removed</source>
+        <translation>Clé USB retirée</translation>
+    </message>
+    <message numerus="yes">
+        <source>USB drive removed · %L1 of %Ln games imported</source>
+        <extracomment>%L1 is how many of the %Ln games are on the console.</extracomment>
+        <translation>
+            <numerusform>Clé USB retirée · jeux importés&#xa0;: %L1 sur %Ln</numerusform>
+            <numerusform>Clé USB retirée · jeux importés&#xa0;: %L1 sur %Ln</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games imported</source>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu importé</numerusform>
+            <numerusform>%Ln&#xa0;jeux importés</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No games imported</source>
+        <translation>Aucun jeu importé</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games not imported</source>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu non importé</numerusform>
+            <numerusform>%Ln&#xa0;jeux non importés</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games imported · %L1 not imported</source>
+        <extracomment>%Ln games are on the console; %L1 others are not.</extracomment>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu importé · non importés&#xa0;: %L1</numerusform>
+            <numerusform>%Ln&#xa0;jeux importés · non importés&#xa0;: %L1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Turn on a game to import it</source>
+        <translation>Activez un jeu pour l’importer</translation>
+    </message>
+    <message>
+        <source>Wait until the import finishes</source>
+        <translation>Attendez la fin de l’importation</translation>
+    </message>
+    <message>
         <source>Game Boy Advance</source>
         <translation>Game Boy Advance</translation>
+    </message>
+    <message>
+        <source>Game Boy</source>
+        <translation>Game Boy</translation>
+    </message>
+    <message>
+        <source>Game Boy Color</source>
+        <translation>Game Boy Color</translation>
     </message>
     <message>
         <source>NES</source>
@@ -692,20 +1072,16 @@
         <translation>Nintendo 3DS</translation>
     </message>
     <message>
-        <source>Game Boy</source>
-        <translation>Game Boy</translation>
-    </message>
-    <message>
-        <source>Game Boy Color</source>
-        <translation>Game Boy Color</translation>
-    </message>
-    <message>
         <source>Matching labels</source>
         <translation>Lettres de la manette</translation>
     </message>
     <message>
         <source>Original layout</source>
         <translation>Disposition d’origine</translation>
+    </message>
+    <message>
+        <source>Not enough space on the console</source>
+        <translation>Pas assez d’espace sur la console</translation>
     </message>
 </context>
 <context>

@@ -10,13 +10,15 @@ Rectangle {
     required property Metrics metrics
     // A Phosphor name; empty for a row without an icon.
     property string icon: ""
+    // What the row places there instead of an icon; 0 for nothing.
+    property real leadingWidth: icon !== "" ? metrics.iconRow : 0
     property bool focused: false
     property bool selected: false
     // Whether a pending request holds the row, which does nothing meanwhile.
     property bool held: false
     property color tint: held ? Tokens.textDisabled : Tokens.textPrimary
-    // Where the content starts, past the icon.
-    readonly property real contentX: metrics.rowPadding + (icon !== "" ? metrics.iconRow + metrics.iconGap : 0)
+    // Where the content starts, past what leads it.
+    readonly property real contentX: metrics.rowPadding + (leadingWidth > 0 ? leadingWidth + metrics.iconGap : 0)
 
     height: metrics.rowHeight
     radius: metrics.radiusMedium

@@ -14,9 +14,11 @@ pub enum HomeView {
     Library,
 }
 
-/// A button of the system row, under the recent row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A button of the system row, under the recent row, in its order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum SystemButton {
+    #[default]
+    Import,
     Settings,
 }
 
@@ -81,7 +83,10 @@ pub struct Home {
     pub recent_focus: usize,
     /// The focused button of the system row, while the focus is there.
     pub system_focus: Option<SystemButton>,
-    /// A position in the library.
+    /// The button that takes the focus when it comes down to the row: the
+    /// one that had it last.
+    system_button: SystemButton,
+    /// A row of the library.
     pub library_focus: usize,
     /// Columns of the library grid, as the view lays it out.
     pub columns: usize,
@@ -110,9 +115,17 @@ impl Home {
                 self.system_focus = None;
                 return true;
             }
+            (Some(SystemButton::Import), Direction::Right) => {
+                self.focus_button(SystemButton::Settings);
+                return true;
+            }
+            (Some(SystemButton::Settings), Direction::Left) => {
+                self.focus_button(SystemButton::Import);
+                return true;
+            }
             (Some(_), _) => return false,
             (None, Direction::Down) => {
-                self.system_focus = Some(SystemButton::Settings);
+                self.focus_button(self.system_button);
                 return true;
             }
             (None, _) => {}
@@ -123,6 +136,11 @@ impl Home {
             Direction::Up | Direction::Down => None,
         };
         next.inspect(|&focus| self.recent_focus = focus).is_some()
+    }
+
+    fn focus_button(&mut self, button: SystemButton) {
+        self.system_focus = Some(button);
+        self.system_button = button;
     }
 
     /// Moves in the grid of a library of `len` games; false at an edge. Up
@@ -214,12 +232,21 @@ mod tests {
             ..Home::default()
         };
         assert!(home.move_recent(Direction::Down, ROW_SLOTS));
-        assert_eq!(home.system_focus, Some(SystemButton::Settings));
-        for direction in [Direction::Down, Direction::Left, Direction::Right] {
+        assert_eq!(home.system_focus, Some(SystemButton::Import));
+        for direction in [Direction::Down, Direction::Left] {
             assert!(!home.move_recent(direction, ROW_SLOTS));
         }
+        assert!(home.move_recent(Direction::Right, ROW_SLOTS));
+        assert_eq!(home.system_focus, Some(SystemButton::Settings));
+        assert!(!home.move_recent(Direction::Right, ROW_SLOTS));
         assert!(home.move_recent(Direction::Up, ROW_SLOTS));
         assert_eq!((home.system_focus, home.recent_focus), (None, 3));
+        assert!(home.move_recent(Direction::Down, ROW_SLOTS));
+        assert_eq!(
+            home.system_focus,
+            Some(SystemButton::Settings),
+            "the system row keeps its place too"
+        );
     }
 
     #[test]
