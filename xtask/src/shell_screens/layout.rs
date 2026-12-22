@@ -42,8 +42,11 @@ const HOME_TILE_GAP: f64 = 28.0;
 const HOME_ROW_GAP: f64 = 74.0;
 /// `systemRowBottom`.
 const SYSTEM_ROW_BOTTOM: f64 = 146.0;
-/// `systemButton`.
+/// `systemButton`, `systemButtonGap`.
 const SYSTEM_BUTTON: f64 = 96.0;
+const SYSTEM_BUTTON_GAP: f64 = 40.0;
+/// The buttons of the system row: Import, then Settings.
+const SYSTEM_BUTTONS: usize = 2;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
@@ -70,6 +73,8 @@ const SPACE5: f64 = 32.0;
 const SPACE6: f64 = 48.0;
 /// The line of label type: design-system.md, "Type".
 const LABEL_LINE: f64 = 38.0;
+/// The line of title type.
+const TITLE_LINE: f64 = 52.0;
 /// The line of heading type.
 const HEADING_LINE: f64 = 46.0;
 /// `iconSize`.
@@ -78,10 +83,12 @@ const ICON_SIZE: f64 = 48.0;
 const PLAYER_DOT: f64 = 40.0;
 /// `radiusLarge`, the corner of a tile.
 const RADIUS_LARGE: f64 = 22.0;
-/// `overlayPanelWidth`, the HOME menu's panel.
+/// `overlayPanelWidth`, the panel of the HOME menu and of the options of a
+/// game.
 const OVERLAY_PANEL_WIDTH: f64 = 640.0;
-/// `panelPaddingX`.
+/// `panelPaddingX`, `panelPaddingY`.
 const PANEL_PADDING_X: f64 = 32.0;
+const PANEL_PADDING_Y: f64 = 40.0;
 /// The lines of caption type under the game's title in the HOME menu.
 const CAPTION_LINE: f64 = 32.0;
 /// `companionArt`.
@@ -94,6 +101,11 @@ const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
+/// `stepDot`, also the gap between two, and `stepDotActive`.
+const STEP_DOT: f64 = 12.0;
+const STEP_DOT_ACTIVE: f64 = 36.0;
+/// The steps of an import.
+const IMPORT_STEPS: usize = 3;
 
 /// `settingsNavWidth`, `contentTop`, `descriptionBottom`: the columns of
 /// Settings.
@@ -136,6 +148,11 @@ const CONTROLLERS: usize = 2;
 
 /// Pixels inside an edge where a sample no longer touches its antialiasing.
 const INSET: f64 = 3.0;
+
+/// A colour under `scrim`.
+fn under_scrim(colour: [u8; 3]) -> [u8; 3] {
+    colour.map(|channel| (f64::from(channel) * 0.4).round() as u8)
+}
 
 /// A capture, 8-bit RGBA.
 #[derive(Clone, PartialEq, Eq)]
@@ -485,42 +502,54 @@ impl Home {
         failures
     }
 
-    /// The system row: the Settings button on its shape, centred, with its
-    /// label under it only when `focused`, and nothing beside them.
-    pub fn check_system_row(&self, frame: &Frame, focused: bool) -> Vec<String> {
+    /// Whether home's system row shows: the fill of its first button, between the
+    /// button's edge and its icon.
+    pub fn shows_system_row(&self, frame: &Frame) -> bool {
+        let row = SYSTEM_BUTTONS as f64 * (SYSTEM_BUTTON + SYSTEM_BUTTON_GAP) - SYSTEM_BUTTON_GAP;
+        let x = self.width / 2.0 - self.px(row / 2.0) + self.px(SPACE3);
+        let y = self.system_row_top() + self.px(SYSTEM_BUTTON / 2.0);
+        frame.is_background(x, y) == Some(false)
+    }
+
+    /// The system row: its buttons on their shape, centred, the one at
+    /// `focus` alone focused, with its label under it, and nothing beside
+    /// them.
+    pub fn check_system_row(&self, frame: &Frame, focus: Option<usize>) -> Vec<String> {
         let top = self.system_row_top();
         let middle = top + self.px(SYSTEM_BUTTON / 2.0);
         let centre = self.width / 2.0;
-        let button = centre - self.px(SYSTEM_BUTTON / 2.0);
-        let shape = button - self.px(SPACE3);
+        let pitch = SYSTEM_BUTTON + SYSTEM_BUTTON_GAP;
+        let row = SYSTEM_BUTTONS as f64 * pitch - SYSTEM_BUTTON_GAP;
+        let shape = centre - self.px(row / 2.0 + SPACE3);
+        let label = top + self.px(SYSTEM_BUTTON + SPACE4);
         let mut failures = Vec::new();
-        let fill = if focused { FOCUS_FILL } else { BG_ELEVATED };
-        // Between the button's edge and its icon.
-        if frame.is(button + self.px(SPACE3), middle, fill) != Some(true) {
-            failures.push(format!("the Settings button is not as focused: {focused}"));
-        }
-        if self.ringed(frame, button, middle) != Some(focused) {
-            failures.push(format!(
-                "the focus ring of the Settings button is not as focused: {focused}"
-            ));
+        for index in 0..SYSTEM_BUTTONS {
+            let focused = focus == Some(index);
+            let button = centre - self.px(row / 2.0) + self.px(index as f64 * pitch);
+            let fill = if focused { FOCUS_FILL } else { BG_ELEVATED };
+            // Between the button's edge and its icon.
+            if frame.is(button + self.px(SPACE3), middle, fill) != Some(true) {
+                failures.push(format!(
+                    "system button {index} is not as focused: {focused}"
+                ));
+            }
+            if self.ringed(frame, button, middle) != Some(focused) {
+                failures.push(format!(
+                    "the focus ring of system button {index} is not as focused: {focused}"
+                ));
+            }
+            let right = button + self.px(SYSTEM_BUTTON);
+            if frame.draws_in(button, label, right, label + self.px(LABEL_LINE)) != focused {
+                failures.push(format!(
+                    "the label of system button {index} is not as focused: {focused}"
+                ));
+            }
         }
         if frame.is(shape + INSET, middle, BG_RAISED) != Some(true)
             || frame.is_background(shape - INSET, middle) != Some(true)
         {
             failures.push(format!(
                 "the shape of the system row does not start at x = {shape:.0}"
-            ));
-        }
-        let label = top + self.px(SYSTEM_BUTTON + SPACE4);
-        if frame.draws_in(
-            button,
-            label,
-            2.0 * centre - button,
-            label + self.px(LABEL_LINE),
-        ) != focused
-        {
-            failures.push(format!(
-                "the Settings button's label is not as focused: {focused}"
             ));
         }
         let beside = self.px(SYSTEM_BUTTON + SPACE3 + INSET);
@@ -533,6 +562,21 @@ impl Home {
             }
         }
         failures
+    }
+
+    /// Whether the Import screen shows its `step`th step of three, from 0,
+    /// with no layer over it.
+    pub fn shows_import_step(&self, frame: &Frame, step: usize) -> bool {
+        let middle = self.height - self.px(MARGIN_BOTTOM + LABEL_LINE / 2.0);
+        let mut left = MARGIN_X;
+        (0..IMPORT_STEPS).all(|index| {
+            let current = index == step;
+            let width = if current { STEP_DOT_ACTIVE } else { STEP_DOT };
+            let dot = self.px(left + width / 2.0);
+            left += width + STEP_DOT;
+            frame.is_background(dot, middle) == Some(false)
+                && frame.is(dot, middle, FOCUS_FILL) == Some(current)
+        })
     }
 
     /// The left edge of the Settings sections, and that of the rows.
@@ -758,8 +802,42 @@ impl Home {
 
     /// Whether a dialog shows over the HOME menu: its scrim dims the panel.
     pub fn shows_menu_dialog(&self, frame: &Frame) -> bool {
-        self.panel_colour(frame)
-            == Some(BG_RAISED.map(|channel| (f64::from(channel) * 0.4).round() as u8))
+        self.panel_colour(frame) == Some(under_scrim(BG_RAISED))
+    }
+
+    /// The options panel above its header.
+    fn options_colour(&self, frame: &Frame) -> Option<[u8; 3]> {
+        frame.colour(
+            self.px(OVERLAY_PANEL_WIDTH / 2.0),
+            self.px(MARGIN_TOP) / 2.0,
+        )
+    }
+
+    /// Whether the options of a game show, with no dialog over them.
+    pub fn shows_options(&self, frame: &Frame) -> bool {
+        self.options_colour(frame) == Some(BG_RAISED)
+    }
+
+    /// Whether a dialog shows over the options of a game.
+    pub fn shows_options_dialog(&self, frame: &Frame) -> bool {
+        self.options_colour(frame) == Some(under_scrim(BG_RAISED))
+    }
+
+    /// Whether the details of a game show: its title and first row at the
+    /// left, its art against the right margin, and no focus.
+    pub fn shows_details(&self, frame: &Frame) -> bool {
+        let top = self.px(CONTENT_TOP);
+        let row = top + self.px(TITLE_LINE + SPACE4);
+        let left = self.px(MARGIN_X);
+        let label = left + self.px(ROW_PADDING);
+        let middle = self.width / 2.0;
+        let art = self.width - self.px(MARGIN_X);
+        let inside = top + self.px(RADIUS_LARGE);
+        frame.draws_in(label, top, middle, top + self.px(TITLE_LINE))
+            && frame.draws_in(label, row, middle, row + self.px(ROW_HEIGHT))
+            && !frame.draws_in(left, top, label - INSET, row + self.px(ROW_HEIGHT))
+            && frame.is_background(art + INSET, inside) == Some(true)
+            && frame.is_background(art - INSET, inside) == Some(false)
     }
 
     /// Whether the test core's game shows, its picture centred.
@@ -890,14 +968,46 @@ impl Home {
             .collect()
     }
 
-    /// The HOME menu over a game: each entry in its place with its icon,
-    /// only the entry `focused` filled and framed, and nothing drawn where
-    /// one more would be.
+    /// The entries of the HOME menu over a game.
     pub fn check_menu_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
-        let left = self.menu_left();
+        let tops = self.menu_tops();
+        self.check_entries(frame, "the HOME menu", self.menu_left(), &tops, focused)
+    }
+
+    /// The top of each entry of the options of a game whose title is on one
+    /// line, played before: Play and Game details, or, `paused`, Resume, Game
+    /// details and Close game, which stands apart.
+    fn option_tops(&self, paused: bool) -> Vec<f64> {
+        // Lines of text are whole pixels.
+        let line = |units| self.px(units).round();
+        let header = line(HEADING_LINE) + 2.0 * line(CAPTION_LINE);
+        let first = self.px(PANEL_PADDING_Y) + header + self.px(SPACE5);
+        let row = self.px(ROW_HEIGHT);
+        let mut tops = vec![first, first + row];
+        tops.extend(paused.then_some(first + 2.0 * row + self.px(SPACE4)));
+        tops
+    }
+
+    /// The entries of the options of a game, `paused` or not running.
+    pub fn check_option_entries(&self, frame: &Frame, paused: bool, focused: usize) -> Vec<String> {
+        let left = self.px(PANEL_PADDING_X);
+        let tops = self.option_tops(paused);
+        self.check_entries(frame, "the options panel", left, &tops, focused)
+    }
+
+    /// The entries of a panel, which start at `left`: each at its top with
+    /// its icon, only the entry `focused` filled and framed, and nothing
+    /// drawn where one more would be.
+    fn check_entries(
+        &self,
+        frame: &Frame,
+        panel: &str,
+        left: f64,
+        tops: &[f64],
+        focused: usize,
+    ) -> Vec<String> {
         let icon = left + self.px(ROW_PADDING);
         let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
-        let tops = self.menu_tops();
         let mut failures = Vec::new();
         for (entry, &top) in tops.iter().enumerate() {
             let bottom = top + self.px(ROW_HEIGHT);
@@ -909,14 +1019,14 @@ impl Home {
             // Between the entry's edge, past its corner, and its icon.
             if frame.is(left + self.px(RADIUS_MEDIUM), (top + bottom) / 2.0, fill) != Some(true) {
                 failures.push(format!(
-                    "the HOME menu's entry {entry} is not as focus on {focused} fills it"
+                    "{panel}'s entry {entry} is not as focus on {focused} fills it"
                 ));
             }
             let edge = top + self.px(FOCUS_FRAME_WIDTH / 2.0);
             let framed = frame.is(icon, edge, FOCUS_RING) == Some(true);
             if framed != (entry == focused) {
                 failures.push(format!(
-                    "the HOME menu's entry {entry} has {} frame, focus on {focused}",
+                    "{panel}'s entry {entry} has {} frame, focus on {focused}",
                     if framed { "a" } else { "no" }
                 ));
             }
@@ -927,7 +1037,7 @@ impl Home {
                 bottom - inside,
                 fill,
             ) {
-                failures.push(format!("the HOME menu has no entry {entry}"));
+                failures.push(format!("{panel} has no entry {entry}"));
             }
         }
         let end = tops.last().map_or(0.0, |top| top + self.px(ROW_HEIGHT));
@@ -938,7 +1048,7 @@ impl Home {
             end + self.px(ROW_HEIGHT),
             BG_RAISED,
         ) {
-            failures.push("the HOME menu has one entry too many".to_owned());
+            failures.push(format!("{panel} has one entry too many"));
         }
         failures
     }

@@ -34,9 +34,10 @@ use smithay::{
 };
 
 use crate::accept::Resilient;
+use crate::popups;
 use crate::shell_protocol;
 use crate::state::{ClientState, State};
-use crate::windows::{ClientKind, root_surface};
+use crate::windows::ClientKind;
 
 impl CompositorHandler for State {
     fn compositor_state(&mut self) -> &mut CompositorState {
@@ -53,9 +54,10 @@ impl CompositorHandler for State {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
 
-        let root = root_surface(surface);
-        self.hearth.toplevel_committed(&root, surface);
-        self.snapshot_home(&root);
+        self.hearth.popup_committed(surface);
+        let toplevel = self.hearth.toplevel_surface(surface);
+        self.hearth.toplevel_committed(&toplevel, surface);
+        self.snapshot_home(&toplevel);
     }
 }
 
@@ -130,19 +132,23 @@ impl XdgShellHandler for State {
         self.hearth.parent_changed(&surface);
     }
 
-    /// Popups are dismissed.
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
-        surface.send_popup_done();
+        self.hearth.add_popup(surface);
+    }
+
+    fn popup_destroyed(&mut self, surface: PopupSurface) {
+        self.hearth.remove_popup(&surface);
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
 
     fn reposition_request(
         &mut self,
-        _surface: PopupSurface,
-        _positioner: PositionerState,
-        _token: u32,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
     ) {
+        popups::reposition(&surface, positioner, token);
     }
 }
 

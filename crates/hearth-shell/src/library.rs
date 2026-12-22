@@ -1,30 +1,54 @@
 //! The games the shell shows: the games of `hearth-library` that an
 //! installed engine runs, in title order, then by id.
 //!
-//! The state refers to a game by its position here. Positions stay valid
-//! while the shell runs: the set of games only changes with an import,
-//! which the shell does not offer yet.
+//! The state refers to a game by its index, which never changes while the
+//! shell runs: an import adds games after the others. The library lists them
+//! in title order, by their row.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 
-use hearth_games::{Engines, GameId};
+use hearth_games::{ConsoleButtons, Engines, GameId, SystemId};
 use hearth_library::Game;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Library {
     games: Vec<Game>,
+    /// The index of the game at each row.
+    rows: Vec<usize>,
+    /// The buttons of each system whose engine places them.
+    buttons: HashMap<SystemId, ConsoleButtons>,
+}
+
+fn title_order(game: &Game) -> (String, GameId) {
+    (game.title.to_lowercase(), game.id)
 }
 
 impl Library {
     pub fn new(mut games: Vec<Game>) -> Self {
-        games.sort_by_cached_key(|game| (game.title.to_lowercase(), game.id));
-        Self { games }
+        games.sort_by_cached_key(title_order);
+        let rows = (0..games.len()).collect();
+        Self {
+            games,
+            rows,
+            buttons: HashMap::new(),
+        }
     }
 
     /// The games of `games` that an engine of `engines` runs.
     pub fn playable(mut games: Vec<Game>, engines: &Engines) -> Self {
         games.retain(|game| engines.for_system(game.system).is_some());
-        Self::new(games)
+        let buttons = SystemId::ALL
+            .into_iter()
+            .filter_map(|system| {
+                let buttons = engines.for_system(system)?.buttons(system)?;
+                Some((system, buttons.clone()))
+            })
+            .collect();
+        Self {
+            buttons,
+            ..Self::new(games)
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -39,12 +63,49 @@ impl Library {
         self.games.get(index)
     }
 
+    /// The buttons of the console of the game at `index`, if its engine
+    /// places them.
+    pub fn buttons(&self, index: usize) -> Option<&ConsoleButtons> {
+        self.buttons.get(&self.get(index)?.system)
+    }
+
     pub fn position(&self, id: &GameId) -> Option<usize> {
         self.games.iter().position(|game| &game.id == id)
     }
 
+    /// The indexes of the games, in title order.
+    pub fn rows(&self) -> &[usize] {
+        &self.rows
+    }
+
+    /// The row of the game at `index`.
+    pub fn row(&self, index: usize) -> Option<usize> {
+        self.rows.iter().position(|&game| game == index)
+    }
+
+    /// The row that [`Library::add`] would give `game`; none for a game
+    /// already listed.
+    pub fn row_to_add(&self, game: &Game) -> Option<usize> {
+        if self.position(&game.id).is_some() {
+            return None;
+        }
+        let key = title_order(game);
+        Some(
+            self.rows
+                .partition_point(|&listed| title_order(&self.games[listed]) < key),
+        )
+    }
+
+    /// Lists a new game; its row, returned, moves those after it down.
+    pub fn add(&mut self, game: Game) -> Option<usize> {
+        let row = self.row_to_add(&game)?;
+        self.rows.insert(row, self.games.len());
+        self.games.push(game);
+        Some(row)
+    }
+
     /// Replaces the record of a game already listed, as the library holds
-    /// it after play; its position, returned, does not change.
+    /// it after play; its index, returned, and its row do not change.
     pub fn update(&mut self, game: Game) -> Option<usize> {
         let index = self.position(&game.id)?;
         self.games[index] = game;
@@ -55,7 +116,7 @@ impl Library {
     /// game never played the time it was added. Equal times keep the
     /// library's order.
     pub fn by_activity(&self) -> Vec<usize> {
-        let mut games: Vec<usize> = (0..self.games.len()).collect();
+        let mut games = self.rows.clone();
         games.sort_by_key(|&index| {
             let game = &self.games[index];
             Reverse(game.last_played.unwrap_or(game.added))
@@ -149,6 +210,28 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// `len` GBA games of an engine that reads A at the right and B at the
+    /// bottom.
+    pub(crate) fn library_with_buttons(len: usize) -> Result<Library, Box<dyn std::error::Error>> {
+        let engines = tempfile::tempdir()?;
+        std::fs::write(
+            engines.path().join("hearth-emu.toml"),
+            "systems = [\"gba\"]\nexec = [\"/usr/bin/hearth-emu\", \"{content}\"]\n\
+             [buttons.gba.original]\na = \"east\"\nb = \"south\"\n",
+        )?;
+        let games = (0..len).map(game).collect::<Result<_, _>>()?;
+        Ok(Library::playable(games, &Engines::load(engines.path())?))
+    }
+
+    #[test]
+    fn a_game_has_the_buttons_its_engine_places() -> Result<(), Box<dyn std::error::Error>> {
+        let placed = library_with_buttons(1)?;
+        assert!(placed.buttons(0).is_some());
+        assert_eq!(placed.buttons(1), None);
+        assert_eq!(library(1)?.buttons(0), None);
+        Ok(())
+    }
+
     /// Game `index`, never played, added `seconds` after the epoch.
     fn added(index: usize, seconds: u64) -> Result<Game, InvalidGameId> {
         Ok(Game {
@@ -174,6 +257,23 @@ pub(crate) mod tests {
         assert_eq!(library.update(played(1, 40)?), Some(1));
         assert_eq!(library.get(1), Some(&played(1, 40)?));
         assert_eq!(library.by_activity(), [1, 2, 3, 0]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_added_takes_its_row_and_leaves_the_indexes() -> Result<(), InvalidGameId> {
+        let mut library = Library::new(vec![titled(0, "Advance Wars")?, titled(1, "Zelda")?]);
+        let new = titled(2, "metroid")?;
+        assert_eq!(library.row_to_add(&new), Some(1));
+        assert_eq!(library.add(new.clone()), Some(1));
+        assert_eq!(library.rows(), [0, 2, 1]);
+        assert_eq!(
+            (library.row(1), library.position(&new.id)),
+            (Some(2), Some(2))
+        );
+        assert_eq!(library.add(new), None, "listed once");
+        assert_eq!(library.len(), 3);
+        assert_eq!(library.by_activity(), [0, 2, 1], "equal times: by title");
         Ok(())
     }
 

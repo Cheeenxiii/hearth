@@ -21,7 +21,7 @@ exec = [
 ```
 
 This is the manifest of mGBA, `cores/mgba/engine.toml` in the repository
-without its `[saves]` table; the manifests of the cores Hearth ships are
+without its `[saves]` and `[buttons]` tables; the manifests of the cores Hearth ships are
 there, one per core, and the image installs each as
 `/usr/share/hearth/engines/<core>.toml`
 ([ADR 0022](../docs/adr/0022-libretro-cores.md)).
@@ -31,6 +31,7 @@ there, one per core, and the image installs each as
 | `systems` | array of system ids | Systems the engine runs. Two manifests claiming the same system are an error: the shell refuses both. |
 | `exec` | array of strings | Command line. An argument that is exactly a placeholder is replaced; any other argument is passed unchanged. |
 | `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
+| `buttons` | table of tables | Where each system's buttons are; see [Buttons](#buttons). |
 
 | Placeholder | Value |
 |---|---|
@@ -42,7 +43,7 @@ there, one per core, and the image installs each as
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
 | `{vibration}` | The shell's setting "Vibration": `true` or `false`. |
 
-The last three are the picture settings
+`{picture}`, `{surround}` and `{fill_screen}` are the picture settings
 ([ADR 0016](../docs/adr/0016-game-host-draws-around-the-picture.md)): their
 values at launch, so that the engine's first frame already has them. An
 engine that does not take them omits the placeholders. `hearth-emu` takes
@@ -53,11 +54,12 @@ of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 
 With `original` the engine draws the screen the game's system was made for
 ([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
-systems `nes`, `snes`, `md` (a television), `gb`, `gbc` and `gba` (an LCD),
-and draws `soft` for the others. It settles that rendering once, from the output the
+systems `nes`, `snes`, `md`, `ps1` (a television), `gb`, `gbc` and `gba` (an
+LCD), and draws `soft` for the others. It settles that rendering from the output the
 compositor says the game is on and from a short measurement of the GPU,
 before it reports ready if the launch value is `original`, and at the first
-write of `original` otherwise; it keeps it until the game ends. The levels
+write of `original` otherwise. It settles it again when what it depends on
+changes, such as the output the game is on. The levels
 of the television are in the log line `original screen settled`.
 
 `{vibration}` is the setting "Vibration" (default on): whether the game may
@@ -99,6 +101,46 @@ the same position unless the manifest says otherwise:
   stick. A direction held on the D-pad wins over the stick. The
   stick's own position is still reported to a core that asks for it.
 
+And so are the controllers of the emulated console:
+
+- `"--controller", "<player>=<device>"`, any number of times, the last one for
+  a player winning, connects a controller other than the core's default. The
+  first player is 1; `<device>` is the number libretro gives the controller,
+  the core's own when it has several (`256 * (n + 1) + <base device>` for its
+  variant `n`). `hearth-emu` connects them once the game is loaded and before
+  its first frame. A controller the core does not declare for the player
+  (`SET_CONTROLLER_INFO`) is not connected, and logged as a warning that names
+  it, as an option is.
+
+SwanStation's manifest uses it for two DualShocks (device 261). A DualShock
+starts in digital mode, where it answers as the first PlayStation controller
+does, and a game that knows it switches it to analog mode. So a game for the
+first controller, which may ignore one in analog mode, works, and so does a
+game that switches the mode itself. In digital mode the core lets the left
+stick move the D-pad. A game that reads the sticks but expects the player to
+press the controller's Analog button is played with the D-pad: Hearth has no
+such button, and analog mode from the start would leave the older games without
+a controller.
+
+For more than two players, `"--multitaps", "<path>"` names the file of the games
+made for an adapter that connects more than two controllers,
+`/usr/share/hearth/multitaps/<core>.toml` for the cores Hearth ships
+(`cores/<core>/multitaps.toml` in the repository):
+
+```toml
+[[multitap]]
+devices = [257, 513] # the libretro device of each port, from the first
+
+[multitap.games]     # SHA-1 of the whole game file, and its title
+5670308f143087f1ca6e19978e3fe1e776cdf249 = "Bakukyuu Renpatsu!! Super B-Daman (Japan)"
+```
+
+`hearth-emu` connects these devices when it starts one of the games, in place of
+those of `--controller`, and leaves the ports of any other game as they are. The
+player is told nothing: each controller is a player, in the order the
+controllers were connected. A file that cannot be read is logged, and the game
+starts without an adapter.
+
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
 and reads controllers as described in [engine input](engine-input.md).
@@ -116,6 +158,45 @@ and reads controllers as described in [engine input](engine-input.md).
 | `ps1` | PlayStation | 1 | M6 |
 | `nds` | Nintendo DS | 2 | M6 |
 | `3ds` | Nintendo 3DS | 2 | M6 |
+
+## Buttons
+
+Where the buttons of each system's own controller are on the player's, for the
+shell: what the setting "Buttons in games" moves
+([ADR 0034](../docs/adr/0034-button-layouts-of-games.md)). The engine always
+reads the original layout, and never learns of another: the compositor has
+InputPlumber present the buttons moved. A table per system id the engine runs;
+the games of a system without one keep their buttons where they are. A table
+for a system the engine does not list is an error.
+
+```toml
+[buttons.md.original]
+a = "west"
+b = "south"
+c = "east"
+x = "l1"
+y = "north"
+z = "r1"
+mode = "select"
+start = "start"
+
+[buttons.md.matching]
+c = "r1"
+z = "l1"
+```
+
+| Key | Meaning |
+|---|---|
+| `original` | The position at which the engine reads each button, as `exec` places it. |
+| `matching` | Optional. Where the matching layout has the buttons whose mark no controller has, when it is not their original position. Those that controllers mark go to the button with the same mark and are not listed. |
+
+Buttons: `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `cross`, `circle`,
+`square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`, `select`, `start`.
+Positions are those of `--button`. Two buttons at one position, in the original
+layout or in the matching one of a family of controllers, are an error. The
+D-pad and the sticks are not listed: they never move. `cargo xtask cores check`
+asks for the table of every system of the cores Hearth ships, and the cores'
+controls test compares it with what a game reads.
 
 ## Saves
 
@@ -147,8 +228,7 @@ writes is durable once the core closes it. Both are durable before
 ## Game ids
 
 A game id is the SHA-256 of the content file, in lowercase hexadecimal. The
-library (M3) keys games by it; in M1 the shell computes it when it lists a
-folder.
+library keys games by it and computes it while it copies the file.
 
 ## Exit statuses
 
@@ -158,7 +238,7 @@ folder.
 | 2 | Content unreadable or not recognized. |
 | 4 | GPU or EGL failed. |
 | 6 | Wayland connection lost; save written. |
-| 7 | The game ended and its save could not be written. |
+| 7 | The game ended and its save could not be written, or it did not start because its save could not be read or kept safe. |
 
 Any other status, or a signal, is a crash.
 

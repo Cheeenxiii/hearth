@@ -237,6 +237,10 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario services --label services
 
+      - name: Games are imported from a USB drive with a gamepad, then played
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin steam-deck-lcd --scenario import --label import --payload out/payload --timeout 600
+
       - name: The shell is killed during play and the game carries on
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario shell-killed --label shell-killed --payload out/payload --timeout 600

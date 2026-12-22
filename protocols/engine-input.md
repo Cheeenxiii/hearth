@@ -5,15 +5,21 @@ They never read keyboards, never read InputPlumber's D-Bus API, and do not
 use `wl_keyboard`.
 
 - **Devices**: InputPlumber takes the physical controllers and hides them;
-  each composite device presents one virtual gamepad as an evdev node. The
-  target type is set by Hearth's InputPlumber profiles to an Xbox-layout
-  gamepad (the exact InputPlumber target id is chosen and checked in M1).
-- **Codes**: engines rely only on the Linux gamepad specification
+  each composite device presents one virtual gamepad as an evdev node, of the
+  kind InputPlumber's configuration gives the controller: Xbox for most, a
+  DualSense for Sony's, one of its own for a few others (whose codes are
+  unverified).
+- **Codes**: engines rely on the Linux gamepad specification
   (`Documentation/input/gamepad.rst` in the kernel tree): `BTN_SOUTH`,
   `BTN_EAST`, `BTN_NORTH`, `BTN_WEST`, `BTN_TL`, `BTN_TR`, `BTN_SELECT`,
   `BTN_START`, `BTN_THUMBL`, `BTN_THUMBR`, `ABS_X`, `ABS_Y`, `ABS_RX`,
-  `ABS_RY`, `ABS_Z`, `ABS_RZ`, `ABS_HAT0X`, `ABS_HAT0Y`. Positions, not
-  labels: the label rule is applied by InputPlumber's capability maps.
+  `ABS_RY`, `ABS_Z`, `ABS_RZ`, `ABS_HAT0X`, `ABS_HAT0Y`. The two
+  names that drivers disagree on are read as SDL does: `BTN_NORTH` is the left
+  face button and `BTN_WEST` the top one, as on an Xbox controller, except on a
+  gamepad with Sony's vendor id, where they are what they say. Positions, not
+  labels: a layout that follows the labels is applied before the engine, by the
+  InputPlumber profile the compositor loads while the game has focus
+  ([ADR 0034](../docs/adr/0034-button-layouts-of-games.md)).
 - **Layout**: where a console's buttons are on those positions is data of the
   engine manifest ([engine-manifest.md](engine-manifest.md)), never code.
 - **Discovery**: every `/dev/input/event*` node the engine can open that

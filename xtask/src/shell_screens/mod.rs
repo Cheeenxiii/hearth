@@ -44,6 +44,7 @@ use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 use hearth_test_localed::FakeLocaled;
+use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
@@ -73,6 +74,8 @@ const LEFT_ALONE: (usize, (u32, u32)) = (0, (1280, 800));
 const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
+/// The library games are imported into, some of which it holds.
+const IMPORT_LIBRARY: usize = fixture::TITLES.len();
 /// What a line of the shell's log holds when the QML engine warns.
 const QML_WARNINGS: [&str; 4] = ["qrc:/", "TypeError", "ReferenceError", "Binding loop"];
 
@@ -143,6 +146,7 @@ pub fn run(args: &Args) -> Result<()> {
     let mut plumber = FakeInputPlumber::start(&bus)?;
     plumber.add_device()?;
     plumber.add_device()?;
+    let udisks = FakeUdisks::start(bus.address())?;
     let localed = FakeLocaled::start(bus.address())?;
     localed.set_locale(ENGLISH)?;
 
@@ -150,6 +154,11 @@ pub fn run(args: &Args) -> Result<()> {
         &SIZES[..]
     } else {
         &args.sizes
+    };
+    let services = Services {
+        plumber,
+        localed,
+        udisks,
     };
     let mut failures = lifecycle::capture(
         &bin,
@@ -162,19 +171,14 @@ pub fn run(args: &Args) -> Result<()> {
     )?;
     for games in LIBRARIES {
         let library = format!("{games}-games");
-        let data = games_dir.path().join(&library).join("data");
         let catalog = games_dir.path().join(&library).join("catalog");
-        fixture::create(&data, &catalog, games)?;
         fs::create_dir_all(out.join(&library))?;
         for &(width, height) in sizes {
             let size = format!("{width}x{height}");
+            let data = games_dir.path().join(&library).join(&size).join("data");
+            fixture::create(&data, &catalog, games)?;
             let runtime = work.path().join(format!("run-{library}-{size}"));
             fs::create_dir(&runtime)?;
-            // What the size before stored.
-            let settings = data.join("settings.toml");
-            if settings.exists() {
-                fs::remove_file(&settings)?;
-            }
             fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
             let session = Session {
                 bin: &bin,
@@ -185,14 +189,7 @@ pub fn run(args: &Args) -> Result<()> {
                 left_alone: (games, (width, height)) == LEFT_ALONE,
             };
             let mut found = session
-                .capture_all(
-                    &plumber,
-                    &localed,
-                    &data,
-                    &catalog,
-                    engine.manifests(),
-                    games,
-                )
+                .capture_all(&services, &data, &catalog, engine.manifests(), games)
                 .with_context(|| format!("{library} at {size}"))?;
             failures.extend(
                 found
@@ -206,6 +203,13 @@ pub fn run(args: &Args) -> Result<()> {
         bail!("layout checks failed:\n{}", failures.join("\n"));
     }
     Ok(())
+}
+
+/// The stand-ins for the system services that the captures drive.
+struct Services {
+    plumber: FakeInputPlumber,
+    localed: FakeLocaled,
+    udisks: FakeUdisks,
 }
 
 /// One output size: its compositor, its shell and their files.
@@ -226,12 +230,17 @@ impl Session<'_> {
     /// system row and Settings, its picture dimmed and off when `left_alone`,
     /// the recent row scrolled to its end, then, past the row's slots, the
     /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
-    /// played, moved to the display and back, and closed; returns what the
-    /// checks found.
+    /// played, moved to the display and back, and closed, with its options
+    /// before it is played and while it is paused, or into `IMPORT_LIBRARY` an
+    /// import from a USB drive; returns what the checks
+    /// found.
     fn capture_all(
         &self,
-        plumber: &FakeInputPlumber,
-        localed: &FakeLocaled,
+        Services {
+            plumber,
+            localed,
+            udisks,
+        }: &Services,
         data: &Path,
         catalog: &Path,
         engines: &Path,
@@ -274,7 +283,7 @@ impl Session<'_> {
         failures.extend(layout.check_row(&home, 0, tiles));
         failures.extend(layout.check_slots(&home, 0, tiles, in_row, library_tile));
         failures.extend(layout.check_title(&home, 0, tiles, in_row > 0));
-        failures.extend(layout.check_system_row(&home, false));
+        failures.extend(layout.check_system_row(&home, None));
         failures.extend(layout.check_controllers(&home));
         let mut contract = ServiceContract::default();
         contract.read(&notify, &shell_log)?;
@@ -371,10 +380,17 @@ impl Session<'_> {
         let system = capture(
             "home-system",
             STILL,
-            &|frame| layout.check_system_row(frame, true).is_empty(),
+            &|frame| layout.check_system_row(frame, Some(0)).is_empty(),
             "the system row",
         )?;
         failures.extend(layout.check_title(&system, 0, tiles, false));
+        press(plumber, "ui_right")?;
+        capture(
+            "home-system-settings",
+            STILL,
+            &|frame| layout.check_system_row(frame, Some(1)).is_empty(),
+            "the Settings button",
+        )?;
         press(plumber, "ui_accept")?;
         let sections = capture(
             "settings",
@@ -557,11 +573,20 @@ impl Session<'_> {
             for _ in 1..tiles {
                 press(plumber, "ui_left")?;
             }
+            press(plumber, "ui_option")?;
+            let options = capture(
+                "options",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the options of a game",
+            )?;
+            failures.extend(layout.check_option_entries(&options, false, 0));
+            press(plumber, "ui_option")?;
             capture(
                 "home-english",
                 STILL,
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
-                "home back on its first game",
+                "home back on its first game, after its options",
             )?;
             localed.set_locale(FRENCH)?;
             wait_until(
@@ -621,6 +646,34 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home with the game paused",
             )?;
+            press(plumber, "ui_option")?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "details",
+                STILL,
+                &|frame| layout.shows_details(frame),
+                "the details of the paused game",
+            )?;
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_down")?;
+            let options = capture(
+                "options-paused",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the options of the paused game",
+            )?;
+            failures.extend(layout.check_option_entries(&options, true, 2));
+            press(plumber, "ui_accept")?;
+            capture(
+                "options-close",
+                STILL,
+                &|frame| layout.shows_options_dialog(frame),
+                "the close dialog over the options",
+            )?;
+            for _ in ["the dialog", "the options"] {
+                press(plumber, "ui_back")?;
+            }
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
             press(plumber, "ui_accept")?;
@@ -699,6 +752,47 @@ impl Session<'_> {
                         .any(|line| line.contains("game ended") && line.contains("exit=Normal")))
                 },
                 "the end of the game's unit",
+            )?;
+        }
+
+        if games == IMPORT_LIBRARY {
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_left")?;
+            press(plumber, "ui_accept")?;
+            let of_import = |frame: &Frame| !layout.shows_system_row(frame);
+            capture("import", STILL, &of_import, "Import without a drive")?;
+            press(plumber, "ui_accept")?;
+            capture("import-help", STILL, &of_import, "the help of Import")?;
+            press(plumber, "ui_back")?;
+            let drive = fixture::usb_drive(data)?;
+            udisks.plug(&FakeDrive {
+                name: "sda",
+                bus: "usb",
+                label: "GAMES",
+                size: 64_000_000_000,
+                mounts_at: Some(&drive),
+            })?;
+            let layout = &layout;
+            let step = |step| move |frame: &Frame| layout.shows_import_step(frame, step);
+            capture("import-choose", STILL, &step(0), "the games of the drive")?;
+            for _ in 0..fixture::USB_GAMES {
+                press(plumber, "ui_down")?;
+            }
+            capture("import-last", STILL, &step(0), "the last game of the drive")?;
+            for _ in 0..fixture::USB_GAMES {
+                press(plumber, "ui_up")?;
+            }
+            press(plumber, "ui_accept")?;
+            capture("import-copy", MOVING, &step(1), "the copy")?;
+            capture("import-done", STILL, &step(2), "the end of the import")?;
+            udisks.unplug("sda")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "home-imported",
+                STILL,
+                &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+                "home after the import",
             )?;
         }
 

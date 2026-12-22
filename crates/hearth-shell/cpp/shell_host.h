@@ -10,6 +10,8 @@
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickView>
 
+#include <rust/cxx.h>
+
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -20,6 +22,7 @@ namespace hearth {
 
 class ShellController;
 class ShellProtocol;
+struct Finds;
 
 namespace Shell {
 enum class DisplayLight : std::int32_t;
@@ -36,7 +39,7 @@ class ShellHost : public QObject
     Q_OBJECT
 
 public:
-    explicit ShellHost(ShellController &controller);
+    ShellHost(ShellController &controller, ::rust::Box<Finds> finds);
     ~ShellHost() override;
 
     // Binds hearth_shell_v1 on Qt's own Wayland connection; false when the
@@ -122,6 +125,6 @@ private:
     bool m_noticesMapped = false;
 };
 
-std::unique_ptr<ShellHost> newShellHost(ShellController &controller);
+std::unique_ptr<ShellHost> newShellHost(ShellController &controller, ::rust::Box<Finds> finds);
 
 } // namespace hearth

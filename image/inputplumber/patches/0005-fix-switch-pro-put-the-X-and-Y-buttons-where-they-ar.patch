@@ -1,0 +1,44 @@
+From 252d498cc1897e9f53e445c8202ca57f0b0d2048 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:58:53 +0000
+Subject: [PATCH] fix(switch-pro): put the X and Y buttons where they are
+
+The hid-nintendo driver reports BTN_NORTH for the top button and BTN_WEST
+for the left one, while North and West are the X and Y of an Xbox controller
+in InputPlumber: the left and the top button. The right Joy-Con, a pair of
+them and the Super Nintendo controller have the same driver and get the same
+map.
+---
+ .../inputplumber/devices/60-switch_pro.yaml      | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/rootfs/usr/share/inputplumber/devices/60-switch_pro.yaml b/rootfs/usr/share/inputplumber/devices/60-switch_pro.yaml
+index a036916..9cd197c 100644
+--- a/rootfs/usr/share/inputplumber/devices/60-switch_pro.yaml
++++ b/rootfs/usr/share/inputplumber/devices/60-switch_pro.yaml
+@@ -25,6 +25,22 @@ source_devices:
+       product_id: "2009"
+       name: "*Pro Controller"
+       handler: event*
++    # The driver reports the buttons by position, not by the Xbox labels.
++    capability_map_id: swap_west_north
++  - group: gamepad
++    udev:
++      attributes:
++        - name: id/vendor
++          value: "057e"
++        - name: id/product
++          # Right Joy-Con, a pair of Joy-Con, Super Nintendo controller
++          value: "{2007,200e,2017}"
++      properties:
++        - name: ID_INPUT_JOYSTICK
++          value: "1"
++      sys_name: "event*"
++      subsystem: input
++    capability_map_id: swap_west_north
+   #- group: imu
+   #  evdev:
+   #    name: Nintendo Co., Ltd. Pro Controller (IMU)
+-- 
+2.43.0
+
