@@ -852,6 +852,36 @@ fn a_lost_database_never_deletes_games() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn games_the_catalog_knows_survive_a_lost_database() -> TestResult {
+    let console = Console::new()?;
+    console.put("a.sfc", b"a")?;
+    console.put("a.png", PNG)?;
+    console.put("b.sfc", b"b")?;
+    fs::write(
+        console.catalog.join("snes.dat"),
+        dat_entry("Known Game (USA)", b"a"),
+    )?;
+    console.import_all()?;
+    let before = console.library.game(&id_of(b"a"))?.ok_or("a")?;
+    let written = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&before.content)?
+        .set_modified(written)?;
+
+    let console = console.reopen_after(|root| Ok(fs::remove_file(root.join("library.sqlite"))?))?;
+    let recovered = hearth_library::Game {
+        added: written,
+        ..before
+    };
+    assert!(recovered.cover.is_some());
+    assert_eq!(console.library.games()?, [recovered]);
+    console.import_all()?;
+    assert_eq!(console.titles()?, ["Known Game", "b"]);
+    Ok(())
+}
+
 /// The files set aside in the library directory, by name, with their content.
 fn set_aside(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, Box<dyn std::error::Error>> {
     let mut files = BTreeMap::new();

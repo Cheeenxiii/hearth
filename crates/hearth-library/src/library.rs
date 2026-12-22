@@ -18,17 +18,20 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, SystemId};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
+use sha1::{Digest, Sha1};
 use tracing::{info, warn};
 
+use crate::catalog::Catalog;
 use crate::cover::ArtFormat;
 use crate::database;
+use crate::format::{self, GameFormat};
 
 const GAME_COLUMNS: &str =
     "id, system, title, extension, cover, size, added, favourite, play_seconds, last_played";
@@ -261,6 +264,11 @@ impl Library {
     /// Records a game about to be moved into place, not installed yet, keeping the
     /// favourite and play time of an earlier installation.
     pub(crate) fn record_pending(&self, game: &Installed<'_>) -> Result<()> {
+        self.record(game, SystemTime::now())
+    }
+
+    /// Writes the row of a game, not installed if it is new.
+    fn record(&self, game: &Installed<'_>, added: SystemTime) -> Result<()> {
         self.db().execute(
             "INSERT INTO games (id, system, title, extension, cover, size, added, installed)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)
@@ -273,7 +281,7 @@ impl Library {
                 game.extension,
                 game.cover.map(ArtFormat::extension),
                 sql_size(game.size),
-                unix_seconds(SystemTime::now()),
+                unix_seconds(added),
             ],
         )?;
         Ok(())
@@ -299,11 +307,11 @@ impl Library {
     }
 
     /// Completes what a crash interrupted: a row whose directory is in `games/` is
-    /// installed, an installed row whose game file is gone is removed. Rows of a system
-    /// this version does not know, and directories without a row (a lost database), are
-    /// left as they are.
+    /// installed, an installed row whose game file is gone is removed. A directory without
+    /// a row (a lost database) gets one when the catalog knows its game. Rows of a system
+    /// this version does not know, and other directories, are left as they are.
     fn reconcile(&self) -> Result<()> {
-        let rows: Vec<(String, String, String, bool)> = {
+        let mut rows: Vec<(String, String, String, bool)> = {
             let db = self.db();
             let mut statement = db.prepare("SELECT id, system, extension, installed FROM games")?;
             statement
@@ -312,9 +320,46 @@ impl Library {
                 })?
                 .collect::<Result<_, _>>()?
         };
-        let mut recorded = HashSet::new();
+        let recorded: HashSet<String> = rows.iter().map(|(id, ..)| id.clone()).collect();
+        let mut catalog = Catalog::new(&self.catalog);
+        for entry in fs::read_dir(self.root.join("games"))? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name.to_str().is_some_and(|name| recorded.contains(name)) {
+                continue;
+            }
+            let Some(id) = name.to_str().and_then(|name| name.parse::<GameId>().ok()) else {
+                warn!(?name, "not a game directory; left in place");
+                continue;
+            };
+            match Unrecorded::identify(&entry.path(), &mut catalog) {
+                Ok(Some(game)) => {
+                    let GameFormat { system, extension } = game.format;
+                    self.record(
+                        &Installed {
+                            id,
+                            system,
+                            title: &game.title,
+                            extension,
+                            cover: game.cover,
+                            size: game.size,
+                        },
+                        game.added,
+                    )?;
+                    rows.push((
+                        id.to_string(),
+                        system.as_str().to_owned(),
+                        extension.to_owned(),
+                        false,
+                    ));
+                }
+                Ok(None) => warn!(%id, "unknown game without a record; left in place"),
+                Err(error) => {
+                    warn!(%id, %error, "cannot read a game without a record; left in place");
+                }
+            }
+        }
         for (id, system, extension, installed) in rows {
-            recorded.insert(id.clone());
             if system.parse::<SystemId>().is_err() {
                 continue;
             }
@@ -334,12 +379,6 @@ impl Library {
                     "UPDATE games SET installed = ?2 WHERE id = ?1",
                     params![id, present],
                 )?;
-            }
-        }
-        for entry in fs::read_dir(self.root.join("games"))? {
-            let name = entry?.file_name();
-            if !name.to_str().is_some_and(|name| recorded.contains(name)) {
-                warn!(?name, "game directory without a record; left in place");
             }
         }
         Ok(())
@@ -379,6 +418,65 @@ impl Library {
             play_time: Duration::from_secs(u64::try_from(play_seconds).unwrap_or(0)),
             last_played: last_played.map(from_unix_seconds),
         }))
+    }
+}
+
+/// A game directory without a row, described from its files and the catalog.
+struct Unrecorded {
+    format: GameFormat,
+    title: String,
+    cover: Option<ArtFormat>,
+    size: u64,
+    /// When the game file was written.
+    added: SystemTime,
+}
+
+impl Unrecorded {
+    /// The game in `dir`, or `None` when the catalog does not know it: nothing else on
+    /// the console holds its title.
+    fn identify(dir: &Path, catalog: &mut Catalog) -> io::Result<Option<Self>> {
+        let mut game = None;
+        let mut cover = None;
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            match format::stem(name) {
+                "game" => game = format::game_format(name).map(|format| (format, entry.path())),
+                "cover" => cover = ArtFormat::of_name(name),
+                _ => {}
+            }
+        }
+        let Some((format, path)) = game else {
+            return Ok(None);
+        };
+        let mut file = fs::File::open(path)?;
+        let metadata = file.metadata()?;
+        let Some(title) = catalog.title(format.system, &sha1(&mut file)?) else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            format,
+            title,
+            cover,
+            size: metadata.len(),
+            added: metadata.modified()?,
+        }))
+    }
+}
+
+fn sha1(reader: &mut impl Read) -> io::Result<[u8; 20]> {
+    let mut hasher = Sha1::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(hasher.finalize().into()),
+            Ok(read) => hasher.update(&buffer[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
     }
 }
 
