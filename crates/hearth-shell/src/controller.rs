@@ -663,10 +663,21 @@ impl ShellController {
         self.handle_now(Input::LibraryColumns(columns));
     }
 
-    pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
-        if self.shell.ignores_active_controller() {
+    pub(crate) fn controller_action(
+        self: Pin<&mut Self>,
+        id: u32,
+        action: ShellAction,
+        pressed: bool,
+        time: u32,
+    ) {
+        // A press before this one may still be to release.
+        if pressed && self.shell.ignores_controller(id) {
             return;
         }
+        self.action(action, pressed, time);
+    }
+
+    pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
         if let Some(action) = input::from_action(action) {
             self.press(action, pressed, time);
         }
@@ -804,6 +815,10 @@ impl ShellController {
 
     pub(crate) fn controller_removed(self: Pin<&mut Self>, id: u32) {
         self.handle_now(Input::Controller(ControllerEvent::Removed { id }));
+    }
+
+    pub(crate) fn controllers_interrupted(self: Pin<&mut Self>) {
+        self.handle_now(Input::ControllersInterrupted);
     }
 
     pub(crate) fn controllers_done(self: Pin<&mut Self>) {

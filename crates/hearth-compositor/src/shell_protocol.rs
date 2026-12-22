@@ -15,6 +15,7 @@ use smithay::wayland::compositor::with_states;
 
 use crate::displays::DisplayId;
 use crate::input::buttons::GameButtons;
+use crate::input::controllers::ControllerId;
 use crate::input::{ButtonLabels, ShellInput, SystemKey, UiAction};
 use crate::protocols::hearth_shell::hearth_display_v1::{self, HearthDisplayV1};
 use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
@@ -461,7 +462,8 @@ fn send_primary_output_to(shell: &HearthShellV1, primary: &Output) {
     }
 }
 
-pub fn send_input(hearth: &Hearth, input: ShellInput) {
+/// `controller` is the one the input comes from, if it comes from one.
+pub fn send_input(hearth: &Hearth, input: ShellInput, controller: Option<ControllerId>) {
     let Some(shell) = &hearth.shell else {
         return;
     };
@@ -477,7 +479,12 @@ pub fn send_input(hearth: &Hearth, input: ShellInput) {
             action,
             pressed,
             time_ms,
-        } => shell.action(protocol_action(action), state(pressed), time_ms),
+        } => shell.action(
+            protocol_action(action),
+            state(pressed),
+            time_ms,
+            controller.and_then(|id| hearth.controller_objects.get(&id)),
+        ),
         ShellInput::SystemKey {
             key,
             pressed,

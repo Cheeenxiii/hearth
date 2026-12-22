@@ -20,6 +20,7 @@
 #include <QtWaylandClient/private/qwaylandscreen_p.h>
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 
+#include <algorithm>
 #include <iterator>
 #include <map>
 #include <utility>
@@ -239,6 +240,11 @@ protected:
         m_host.m_controller.controllerConnected(id);
     }
 
+    void hearth_shell_v1_controllers_interrupted() override
+    {
+        m_host.m_controller.controllersInterrupted();
+    }
+
     void hearth_shell_v1_controllers_done() override
     {
         m_host.m_controller.controllersDone();
@@ -293,9 +299,18 @@ protected:
         m_host.m_controller.gameGone(instance_id);
     }
 
-    void hearth_shell_v1_action(std::uint32_t action, std::uint32_t state, std::uint32_t time) override
+    void hearth_shell_v1_action(std::uint32_t action, std::uint32_t state, std::uint32_t time,
+                                ::hearth_controller_v1 *controller) override
     {
-        m_host.m_controller.action(static_cast<ShellAction>(action), state == state_pressed, time);
+        const auto shellAction = static_cast<ShellAction>(action);
+        const bool pressed = state == state_pressed;
+        const auto source = std::find_if(
+            m_controllers.cbegin(), m_controllers.cend(), [&](const auto &it) { return it.second->object() == controller; });
+        if (source == m_controllers.cend()) {
+            m_host.m_controller.action(shellAction, pressed, time);
+        } else {
+            m_host.m_controller.controllerAction(source->first, shellAction, pressed, time);
+        }
     }
 
     void hearth_shell_v1_system_key(std::uint32_t key, std::uint32_t state, std::uint32_t time) override

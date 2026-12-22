@@ -494,6 +494,8 @@ fn the_active_controller_is_told_before_the_action_and_only_when_it_changes() ->
             &action(Action::Back, false),
         ]
     );
+    let sources = [1, 1, 1, 1, 0, 0].map(Some);
+    assert_eq!(shell.state.action_sources, sources);
     Ok(())
 }
 
@@ -716,6 +718,11 @@ fn the_stream_ends_when_inputplumber_restarts() -> anyhow::Result<()> {
         state.input_events == [InputEvent::Ended]
     })?;
     wait_players(&mut shell, &[(1, 1)])?;
+    let events = &shell.state.shell_events;
+    let at = |wanted: &ShellEvent| events.iter().position(|event| event == wanted);
+    let interrupted = at(&ShellEvent::ControllersInterrupted);
+    assert!(interrupted.is_some());
+    assert!(interrupted < at(&controller(0, ControllerEvent::Removed)));
 
     shell.start_input(1)?;
     shell.roundtrip()?;

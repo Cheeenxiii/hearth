@@ -81,6 +81,7 @@ pub enum ShellEvent {
         id: u32,
         event: ControllerEvent,
     },
+    ControllersInterrupted,
     ControllersDone,
     Keyboard {
         id: u32,
@@ -222,6 +223,8 @@ pub struct ClientState {
     pub toplevels: Vec<ToplevelInfo>,
     popups: Vec<PopupInfo>,
     pub shell_events: Vec<ShellEvent>,
+    /// Which controller each `Action` of `shell_events` came from, by id.
+    pub action_sources: Vec<Option<u32>>,
     /// The displays the shell was given, in the order it was.
     pub displays: Vec<DisplayInfo>,
     /// Events of the raw input streams, in arrival order.
@@ -1739,11 +1742,17 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
             hearth_shell_v1::Event::Action {
                 action: WEnum::Value(action),
                 state: WEnum::Value(pressed),
+                controller,
                 ..
-            } => ShellEvent::Action {
-                action,
-                pressed: pressed == hearth_shell_v1::State::Pressed,
-            },
+            } => {
+                let mut controllers = state.controllers.iter();
+                let source = controllers.find(|(_, it)| Some(it) == controller.as_ref());
+                state.action_sources.push(source.map(|(id, _)| *id));
+                ShellEvent::Action {
+                    action,
+                    pressed: pressed == hearth_shell_v1::State::Pressed,
+                }
+            }
             hearth_shell_v1::Event::SystemKey {
                 key: WEnum::Value(key),
                 state: WEnum::Value(pressed),
@@ -1759,6 +1768,7 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
                     event: ControllerEvent::Created,
                 }
             }
+            hearth_shell_v1::Event::ControllersInterrupted => ShellEvent::ControllersInterrupted,
             hearth_shell_v1::Event::ControllersDone => ShellEvent::ControllersDone,
             hearth_shell_v1::Event::Keyboard { id, syspath } => {
                 ShellEvent::Keyboard { id, syspath }

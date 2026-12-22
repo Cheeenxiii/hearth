@@ -1102,6 +1102,15 @@ pub mod ffi {
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);
+        /// An action of the controller `id`.
+        #[cxx_name = "controllerAction"]
+        fn controller_action(
+            self: Pin<&mut ShellController>,
+            id: u32,
+            action: ShellAction,
+            pressed: bool,
+            time: u32,
+        );
         /// A key of a keyboard, without auto-repeat, and the text it types.
         fn key(self: Pin<&mut ShellController>, key: Key, text: &QString, pressed: bool, time: u32);
         /// `hearth_shell_v1.system_key`.
@@ -1132,6 +1141,8 @@ pub mod ffi {
         fn controller_player(self: Pin<&mut ShellController>, id: u32, number: u32);
         /// `hearth_controller_v1.removed`.
         fn controller_removed(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_shell_v1.controllers_interrupted`.
+        fn controllers_interrupted(self: Pin<&mut ShellController>);
         /// `hearth_shell_v1.controllers_done`.
         fn controllers_done(self: Pin<&mut ShellController>);
         /// `hearth_shell_v1.keyboard`.

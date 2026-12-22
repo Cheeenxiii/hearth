@@ -136,6 +136,8 @@ const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
 /// cannot take a controller's input away from games.
 const CONTROLLER_CONNECTED: &str = "controller connected";
 const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
+/// What the compositor logs when it learns of a keyboard.
+const KEYBOARD_CONNECTED: &str = "keyboard connected";
 /// What the compositor logs when it learns a controller's button labels, the journal field
 /// that holds them, and the labels of the virtual gamepad, an Xbox 360 controller.
 const CONTROLLER_LABELS: &str = "controller labels";
@@ -1437,6 +1439,12 @@ pub fn refuses_kernel(console: &str) -> bool {
     console
         .lines()
         .any(|line| line.contains(r"\EFI\Linux\hearth_") && line.contains("Access denied"))
+}
+
+/// Whether the compositor reports a keyboard in `entry`.
+pub fn connects_keyboard(entry: &Entry) -> bool {
+    entry.text("SYSLOG_IDENTIFIER") == Some(COMPOSITOR_IDENTIFIER)
+        && entry.text("MESSAGE") == Some(KEYBOARD_CONNECTED)
 }
 
 /// Name of the screen the virtual gamepad asks a picture of, if `entry` asks for one with

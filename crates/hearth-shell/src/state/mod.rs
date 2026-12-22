@@ -290,6 +290,8 @@ pub enum Input {
     },
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
+    /// Every controller goes, and comes back by itself.
+    ControllersInterrupted,
     /// It reported a change of the keyboards.
     Keyboard(KeyboardEvent),
     /// BlueZ reported a change of the Bluetooth devices, or of a pairing.
@@ -1600,7 +1602,7 @@ impl Shell {
         }
         // What covers an editor ends it, and a time zone is chosen under a
         // menu only.
-        if !self.choices_in_front() {
+        if !self.choices_in_front() || self.no_controller.is_open() {
             self.editor = None;
         }
         if !self.settings_open() && self.first_boot.is_none() {
@@ -1747,14 +1749,11 @@ impl Shell {
             .push(kind, Subject::Controller(number), self.now_ms);
     }
 
-    /// Whether the controller used last does not drive the interface, which
-    /// another one or a keyboard does: a gamepad paired here that nobody
-    /// pressed in time, until it is gone.
-    pub fn ignores_active_controller(&self) -> bool {
-        !self.awaits_controller()
-            && self
-                .active_controller()
-                .is_some_and(|controller| self.no_controller.is_stranger(controller))
+    /// Whether the controller `id` does not drive the interface, which another
+    /// one or a keyboard does: a gamepad paired here that nobody pressed in
+    /// time, until it is gone.
+    pub fn ignores_controller(&self, id: u32) -> bool {
+        !self.awaits_controller() && self.no_controller.is_stranger(id)
     }
 
     /// The controller used last.
@@ -1977,6 +1976,12 @@ impl Shell {
                 self.controllers.apply(event);
                 if done {
                     self.controllers_changed();
+                }
+                Vec::new()
+            }
+            Input::ControllersInterrupted => {
+                if !self.no_controller.is_alone() {
+                    self.no_controller.expect_back(self.now_ms);
                 }
                 Vec::new()
             }
@@ -2484,7 +2489,7 @@ impl Shell {
         };
         self.release_due = false;
         self.idle.activity(self.now_ms);
-        self.no_controller.woke(self.now_ms);
+        self.no_controller.expect_back(self.now_ms);
         self.notices.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
@@ -3066,7 +3071,11 @@ impl Shell {
     /// The row of the clock that has the focus, in the first boot or in
     /// Settings, with nothing over it.
     fn focused_clock_row(&self) -> Option<ClockRow> {
-        if !self.choices_in_front() || self.zone_lists.is_some() || self.editor.is_some() {
+        if !self.choices_in_front()
+            || self.no_controller.is_open()
+            || self.zone_lists.is_some()
+            || self.editor.is_some()
+        {
             return None;
         }
         if self.screen == Screen::Settings {

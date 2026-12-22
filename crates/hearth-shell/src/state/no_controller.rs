@@ -112,7 +112,8 @@ impl NoController {
         self.grace_until_ms = Some(now_ms + GRACE_MS);
     }
 
-    pub(super) fn woke(&mut self, now_ms: u64) {
+    /// Controllers that go now, or have gone, are to come back by themselves.
+    pub(super) fn expect_back(&mut self, now_ms: u64) {
         self.grace_until_ms = self.started.then_some(now_ms + GRACE_MS);
     }
 
@@ -182,8 +183,8 @@ impl NoController {
 
     /// Whether `controller` must be pressed while nothing else drives the
     /// interface before it does.
-    pub(super) fn is_stranger(&self, controller: &Controller) -> bool {
-        self.strangers.contains(&controller.id)
+    pub(super) fn is_stranger(&self, id: u32) -> bool {
+        self.strangers.contains(&id)
     }
 
     /// The connected controllers changed, or what BlueZ says of them.

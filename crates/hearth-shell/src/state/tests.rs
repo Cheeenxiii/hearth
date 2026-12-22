@@ -5995,6 +5995,53 @@ fn controllers_that_come_back_in_time_show_nothing() -> TestResult {
 }
 
 #[test]
+fn a_game_goes_on_while_the_controllers_come_back_by_themselves() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::FirstFrame);
+    console.connect(1, None);
+    console.wait(GRACE_MS);
+    console.play(0, UNIT);
+    console.input(Input::ControllersInterrupted);
+    assert_eq!(console.disconnect(1), []);
+    console.wait(GRACE_MS - 1);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert_eq!(console.connect(2, None), []);
+    console.wait(GRACE_MS);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert_eq!((console.prompt(), console.shell.notices()), (None, &[][..]));
+
+    // One that does not come back is missed in the end.
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(2);
+    console.wait(GRACE_MS);
+    assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
+    assert!(console.prompt().is_some());
+
+    // Nothing was left to come back: the pairing goes on.
+    assert_eq!(console.input(Input::ControllersInterrupted), []);
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn the_end_of_the_last_controller_ends_an_edit() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.input(Input::FirstFrame);
+    console.wait(GRACE_MS);
+    console.edit_date();
+    console.disconnect(1);
+    assert!(console.shell.editor().is_some());
+    console.disconnect(2);
+    assert!(console.prompt().is_some());
+    assert_eq!(console.shell.editor(), None);
+    assert_eq!(console.input(NOON), []);
+    assert_eq!(console.shell.editor(), None);
+    console.connect(3, None);
+    assert_eq!(console.clock_row(), Some(ClockRow::Date));
+    Ok(())
+}
+
+#[test]
 fn a_keyboard_drives_the_console_alone() -> TestResult {
     let mut console = Console::without_controller(3)?;
     let keyboard = |id| {
@@ -6104,9 +6151,8 @@ fn the_gamepads_nobody_presses_lose_their_pairing() -> TestResult {
         ]
     );
     // Until it leaves, without a word, the other does nothing.
-    assert!(!console.shell.ignores_active_controller());
-    console.controller(ControllerEvent::Active { id: 1 });
-    assert!(console.shell.ignores_active_controller());
+    assert!(console.shell.ignores_controller(1));
+    assert!(!console.shell.ignores_controller(2));
     console.wait(INFO_MS);
     console.disconnect(1);
     assert_eq!(console.shell.notices(), []);

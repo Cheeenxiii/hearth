@@ -51,6 +51,9 @@ const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// cuts do not work.
 const MAX_RUNS_WITHOUT_CUT: u32 = 5;
 
+/// Longest wait for the guest to see the keyboard plugged in.
+const KEYBOARD_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// logind's long press is 5 s, timed from when it reads the key down; the margin covers
 /// a guest that a slow emulator stalls.
 const POWER_KEY_HOLD: Duration = Duration::from_secs(8);
@@ -537,6 +540,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         _ => None,
     };
     let kernel_cmdline = guest::kernel_cmdline(args.scenario, &outputs);
+    let keyboard = args.scenario != Scenario::Wireless;
     let qemu_args = qemu::args(&qemu::Config {
         accel,
         cpu_model: twin.as_ref().and_then(|twin| twin.cpu.as_deref()),
@@ -547,7 +551,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         payload: payload.as_deref(),
         usb_drive: usb_drive.as_deref(),
         bluetooth: gamepad.as_ref().map(|gamepad| gamepad.adapter.as_path()),
-        keyboard: args.scenario != Scenario::Wireless,
+        keyboard,
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
         guest_cid,
         outputs: &outputs,
@@ -620,7 +624,13 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 Ok(names) => screenshots.extend(names),
                 Err(err) => eprintln!("warning: {err:#}"),
             }
-            let result = power_off(&mut vm, &mut qmp, Duration::from_secs(shutdown_timeout));
+            let plugged = if keyboard {
+                Ok(())
+            } else {
+                plug_keyboard(&mut qmp, &mut journal, &mut journal_files)
+            };
+            let shutdown_timeout = Duration::from_secs(shutdown_timeout);
+            let result = plugged.and_then(|()| power_off(&mut vm, &mut qmp, shutdown_timeout));
             if result.is_err() {
                 // QEMU completes the sound file on the way out.
                 let _ = qmp.execute("quit", None);
@@ -805,6 +815,28 @@ fn take_screenshots(
         );
     }
     Ok(written)
+}
+
+/// Plugs a keyboard into a machine without one, for its power key, and waits until the guest
+/// sees it.
+fn plug_keyboard(
+    qmp: &mut Qmp,
+    journal: &mut JournalReceiver,
+    files: &mut JournalFiles,
+) -> Result<()> {
+    let keyboard = json!({ "driver": "usb-kbd", "bus": "usb.0" });
+    qmp.execute("device_add", Some(keyboard))?;
+    let deadline = Instant::now() + KEYBOARD_TIMEOUT;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        ensure!(!remaining.is_zero(), "the guest does not see its keyboard");
+        if let Some(record) = journal.next(remaining)? {
+            files.append(&record)?;
+            if scenario::connects_keyboard(&record.entry) {
+                return Ok(());
+            }
+        }
+    }
 }
 
 /// Has the guest power off, so that it exports its results, and fails if QEMU ends in any
