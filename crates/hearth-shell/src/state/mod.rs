@@ -2545,8 +2545,9 @@ impl Shell {
     }
 
     /// HOME goes home, its row first focused; every layer closes without
-    /// acting. The first boot has no home to go to. Over a launch, it asks for the game to stay behind home, and
-    /// only the layers over the launch close.
+    /// acting. The first boot has no home to go to. Over a launch, it asks for
+    /// the game to stay behind home, and only the layers over the launch
+    /// close.
     fn press_home(&mut self) -> Vec<Effect> {
         if self.request_pending() || self.first_boot.is_some() {
             return Vec::new();
