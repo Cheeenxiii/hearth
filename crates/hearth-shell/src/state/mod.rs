@@ -858,17 +858,14 @@ impl Shell {
         let Some(asked) = &mut self.asked_text else {
             return Vec::new();
         };
-        let before = asked.entry.arrangement();
-        let reply = asked.entry.handle(self.now_ms, input);
-        let arrangement = asked.entry.arrangement();
-        if arrangement != before {
-            let of_language = Arrangement::of_locale(self.language.locale());
-            self.preferences.keyboard = (arrangement != of_language).then_some(arrangement);
-            return vec![Effect::StoreSettings];
-        }
-        match reply {
+        match asked.entry.handle(self.now_ms, input) {
             Reply::Nothing => Vec::new(),
             Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
+            Reply::Arranged(arrangement) => {
+                let of_language = Arrangement::of_locale(self.language.locale());
+                self.preferences.keyboard = (arrangement != of_language).then_some(arrangement);
+                vec![Effect::StoreSettings]
+            }
             Reply::Done(text) => self.answer_text(Some(text)),
             Reply::Cancelled => self.answer_text(None),
         }

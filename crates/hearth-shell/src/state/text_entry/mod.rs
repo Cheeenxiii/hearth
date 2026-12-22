@@ -142,6 +142,7 @@ impl fmt::Debug for Reply {
             Self::Nothing => f.write_str("Nothing"),
             Self::Boundary(direction) => f.debug_tuple("Boundary").field(direction).finish(),
             Self::Done(_) => f.write_str("Done"),
+            Self::Arranged(arrangement) => write!(f, "Arranged({arrangement:?})"),
             Self::Cancelled => f.write_str("Cancelled"),
         }
     }
@@ -223,6 +224,8 @@ pub enum Reply {
     /// the chosen variant, nudges. Without one, the press has nothing to do
     /// or its character is refused: the field nudges.
     Boundary(Option<Direction>),
+    /// The letters now stand this way.
+    Arranged(Arrangement),
     /// The text is given back and the screen closes.
     Done(String),
     /// The screen closes and gives nothing back.
@@ -414,7 +417,7 @@ impl TextEntry {
     pub fn focus_has_forms(&self) -> bool {
         self.focus()
             .is_some_and(|index| match self.keys[index].key {
-                Key::Char(c) => keys::forms(c).chars().any(|form| self.allows(form)),
+                Key::Char(c) => keys::forms(c).chars().any(|form| self.text.accepts(form)),
                 _ => false,
             })
     }
@@ -680,7 +683,7 @@ impl TextEntry {
             Key::Arrangement => {
                 self.arrangement = self.arrangement.next();
                 self.keys = keys::layout(self.arrangement, self.page, self.is_password());
-                Reply::Nothing
+                Reply::Arranged(self.arrangement)
             }
             Key::Reveal => {
                 self.revealed = !self.revealed;

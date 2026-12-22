@@ -652,8 +652,8 @@
     </message>
     <message>
         <source>Keyboard layout: %1</source>
-        <extracomment>%1 is where the letters of the on-screen keyboard stand: &quot;AZERTY&quot;.</extracomment>
-        <translation>Disposition du clavier : %1</translation>
+        <extracomment>The spoken name of the key that changes where the letters of the on-screen keyboard stand. %1 is where they stand: &quot;AZERTY&quot;.</extracomment>
+        <translation>Disposition du clavier&#xa0;: %1</translation>
     </message>
 </context>
 <context>

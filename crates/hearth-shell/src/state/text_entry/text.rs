@@ -44,13 +44,18 @@ impl Text {
         self.caret = index.min(self.chars.len());
     }
 
-    /// Types a character at the caret; false when it is refused.
-    pub(super) fn insert(&mut self, c: char) -> bool {
+    /// Whether `c` can be typed.
+    pub(super) fn accepts(&self, c: char) -> bool {
         let fits = match self.max {
             Limit::Chars(max) => self.chars.len() < max,
             Limit::Bytes(max) => self.bytes() + c.len_utf8() <= max,
         };
-        let accepted = fits && self.allows(c);
+        fits && self.allows(c)
+    }
+
+    /// Types a character at the caret; false when it is refused.
+    pub(super) fn insert(&mut self, c: char) -> bool {
+        let accepted = self.accepts(c);
         if accepted {
             self.chars.insert(self.caret, c);
             self.caret += 1;

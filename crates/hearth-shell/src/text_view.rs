@@ -86,7 +86,7 @@ impl Default for TextEntryViewRust {
 }
 
 impl TextEntryViewRust {
-    /// `before` gives its faces, which most inputs leave as they are.
+    /// `before` gives its faces and labels, which most inputs leave as they are.
     fn of(subject: TextSubject, entry: &TextEntry, before: &Self) -> Self {
         let text = entry.text();
         let variants = entry.variants();
@@ -420,6 +420,42 @@ mod tests {
         let closed = open.closed();
         assert_eq!(closed.text, "•••••••");
         assert!(!closed.open && closed.forms.forms.is_empty() && closed.pressed.is_empty());
+    }
+
+    #[test]
+    fn the_arrangement_changes_the_labels_alone() {
+        for charset in [Charset::Any, Charset::PrintableAscii] {
+            let view = |arrangement, before: &TextEntryViewRust| {
+                let request = Request {
+                    text: String::new(),
+                    kind: Kind::Password,
+                    min_chars: 0,
+                    max: Limit::Chars(63),
+                    charset,
+                };
+                let entry = TextEntry::new(request, arrangement);
+                TextEntryViewRust::of(TextSubject::Password, &entry, before)
+            };
+            let drawn = |view: &TextEntryViewRust| {
+                let keys = view.faces.iter().map(|face| {
+                    let keys = face.iter().map(|KeyView { placed, allowed }| {
+                        let place = (placed.row, placed.column, placed.columns);
+                        (key_kind(placed.key), place, *allowed)
+                    });
+                    keys.collect::<Vec<_>>()
+                });
+                keys.collect::<Vec<_>>()
+            };
+            let mut before = TextEntryViewRust::default();
+            for arrangement in Arrangement::ALL {
+                let fresh = view(arrangement, &TextEntryViewRust::default());
+                let kept = view(arrangement, &before);
+                assert!(drawn(&kept) == drawn(&fresh), "{arrangement:?}");
+                assert_eq!(kept.labels, fresh.labels);
+                assert_ne!(kept.labels, before.labels);
+                before = kept;
+            }
+        }
     }
 
     #[test]

@@ -214,7 +214,7 @@ fn type_in_french(console: &Console, plumber: &FakeInputPlumber) -> Result<()> {
     click(plumber, "ui_accept")?;
     // To QWERTZ, where z is on the right of t.
     console.touch("down", (4, 2))?;
-    console.capture_when("arrangement", |_| true)?;
+    console.capture("arrangement", (4, 2))?;
     console.touch("up", (4, 2))?;
     thread::sleep(REST);
     console.tap(1, 5)?;
@@ -306,15 +306,12 @@ impl Console {
     /// Captures the screen once it is still and a cell of the keyboard is
     /// lit.
     fn capture(&self, screen: &str, (row, column): (u8, u8)) -> Result<()> {
-        self.capture_when(screen, |frame: &Frame| {
+        let ready = |frame: &Frame| {
             let (x, y) = self.point(Home::new(frame).px(1.0), (row, column));
             // Beside the character.
             let beside = Home::new(frame).px(40.0);
             frame.colour(x - beside, y) == Some(FOCUS_FILL)
-        })
-    }
-
-    fn capture_when(&self, screen: &str, ready: impl Fn(&Frame) -> bool) -> Result<()> {
+        };
         let path = self.out.join(format!("{}-{screen}.png", self.name));
         await_capture(&self.control, OUTPUT, &path, STILL, &ready)
             .with_context(|| format!("waiting for {screen}"))?;

@@ -38,7 +38,7 @@ One grammar, on every screen, in every state where the shell has input.
 
 - **Text entry.** One screen gives more to its buttons, so that a controller types without crossing the keyboard for each space: X, Y, L1, R1, L2, R2 and ≡ press the keys that show their glyph ([keyboard.md](keyboard.md#controller)). A, B, HOME and the directions keep their meaning there; A held on a letter also opens its accented forms.
 - **Timing.** HOME (`guide`) acts on release; every other button, `quick` included, acts on press. Only directions and jumps (L2, R2) repeat, and in text entry the directions and the buttons that delete or move the caret ([Navigation repeat](interaction.md#navigation-repeat)).
-- **Hints.** At most three, in priority order with the primary action rightmost, derived from the actions the focused element and the screen accept ([Button glyphs](interaction.md#button-glyphs)). A's label follows the role of the focused element ([Hints by role](#hints-by-role)). When A and B would read the same (Cancel focused), the bar shows it once, on B. A panel's opener button (≡, Y) closes the panel without a hint of its own, because B's "Close" says it. HOME has a hint on one screen only: the controller test, where B may be the button under test, shows "HOME Menu". A hint without an action, or an action that matters without a hint, is a defect ([review-checklist.md](review-checklist.md)). Where a screen draws an action in its own control (the library's tab bar shows the glyph of Y and L1, R1), the bar does not repeat it.
+- **Hints.** At most three, in priority order with the primary action rightmost (in text entry B is, so that it keeps its place as A's hint comes and goes), derived from the actions the focused element and the screen accept ([Button glyphs](interaction.md#button-glyphs)). A's label follows the role of the focused element ([Hints by role](#hints-by-role)). When A and B would read the same (Cancel focused), the bar shows it once, on B. A panel's opener button (≡, Y) closes the panel without a hint of its own, because B's "Close" says it. HOME has a hint on one screen only: the controller test, where B may be the button under test, shows "HOME Menu". A hint without an action, or an action that matters without a hint, is a defect ([review-checklist.md](review-checklist.md)). Where a screen draws an action in its own control (the library's tab bar shows the glyph of Y and L1, R1), the bar does not repeat it.
 - **One element, one meaning.** On a focused element, a button has at most one action at a time: where an element accepts A in several ways (Play or Resume on a game), the conditions of the ways exclude one another ([invariant 7](#invariants)).
 - **Keyboard.** Keys map to the same actions ([Actions](interaction.md#actions)); nothing in the model depends on a keyboard.
 
@@ -50,7 +50,7 @@ An A action with an `on` value ([Schema](#schema)) reads one of these labels, by
 |---|---|
 | A game (`game`) | "Play" or "Resume", by the game's state |
 | A tile (`tile`) | "Open" |
-| A key of the on-screen keyboard (`key`) | Nothing: the key shows what it types |
+| A key of the on-screen keyboard (`key`) | "Hold for accents" on a letter that has variants, else nothing: the key shows what it types |
 | An empty slot of Home's row (`slot`) | Nothing: A has no action there ([Home](experience.md#home)) |
 | An entry of a menu or panel (`entry`) | "Choose" |
 | A row (`row`): by label, a section, a choice, a value row or a row of a list | "Choose" |

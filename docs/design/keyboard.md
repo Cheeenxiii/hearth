@@ -68,13 +68,13 @@ Together the pages hold every printable ASCII character.
 
 - Backspace, Left and Right repeat while held, with the curve of the navigation repeat. No other key repeats. Of several keys held, only the last pressed repeats or opens its forms.
 - A character that the request does not allow is greyed. Control characters, line breaks and the characters that change the direction of the text are never allowed.
-- **Arrangement of the letters.** At first the one that players of the interface's language know. The Arrangement key reads its name and goes to the next one; the letters change at once and the text stays. The console keeps the choice, for every text and every player, until the player returns to the language's own, which then follows the language again. All hold the same characters; the digits, the symbols and every other key stay where they are. The table above is QWERTY.
+- **Arrangement of the letters.** At first the one that players of the interface's language know. The Arrangement key reads its name and goes to the next one; the letters change at once and the text stays. The console keeps the choice, for every text and every player, until the key returns to the language's own; the arrangement then follows the language again. All hold the same characters; the digits, the symbols and every other key stay where they are. The table above is QWERTY.
 
 | Arrangement | Languages | Row 2 | Row 3 | Row 4, after Shift |
 |---|---|---|---|---|
-| QWERTY | English, Canadian French, every other | q w e r t y u i o p - _ | a s d f g h j k l ' @ / | z x c v b n m , . ! |
+| QWERTY | English, and every other but French | q w e r t y u i o p - _ | a s d f g h j k l ' @ / | z x c v b n m , . ! |
 | AZERTY | French | a z e r t y u i o p - _ | q s d f g h j k l m ' @ | w x c v b n / , . ! |
-| QWERTZ | German, Swiss French | q w e r t z u i o p - _ | a s d f g h j k l ' @ / | y x c v b n m , . ! |
+| QWERTZ | None: chosen with the key | q w e r t z u i o p - _ | a s d f g h j k l ' @ / | y x c v b n m , . ! |
 
 ## Controller
 
@@ -92,7 +92,7 @@ Together the pages hold every printable ASCII character.
 
 In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter; its hint then reads "Close". The other buttons are boundaries. Releasing the A that opened the row does nothing.
 
-The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph and the focused key shows what A types, so the hint bar holds B alone, and "Hold for accents" with A before it while the focused letter has variants. Every key and every variant can be reached with the directions and A. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch. After a touch, the first direction or A only brings the focused key back. The ring leaves while the focused key is held, which shows the press.
+The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph and the focused key shows what A types, so the hint bar holds B alone, and "Hold for accents" with A before it while the focused letter has variants that the text can take: B keeps its place as the focus crosses the letters. Every key and every variant can be reached with the directions and A. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch. After a touch, the first direction or A only brings the focused key back. The ring leaves while the focused key is held, which shows the press.
 
 ## Touch
 

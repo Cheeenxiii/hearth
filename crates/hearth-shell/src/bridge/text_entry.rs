@@ -104,8 +104,9 @@ pub mod ffi {
         /// bool }` on the twelve by five grid; `allowed` tells whether the
         /// text may hold the character.
         fn faces(self: &TextEntryView) -> QList_QVariant;
-        /// What each key of each face reads, when it is a character or the
-        /// name of the arrangement of the letters, which changes nothing else.
+        /// What each key of each face reads: its character or the name of the
+        /// arrangement, empty for the others. Only this changes with the
+        /// arrangement.
         fn labels(self: &TextEntryView) -> QList_QVariant;
         /// The one that shows, an index in `faces`.
         fn face(self: &TextEntryView) -> Face;

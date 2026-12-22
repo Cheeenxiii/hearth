@@ -36,8 +36,8 @@ pub struct Preferences {
     pub vibration: bool,
     /// Whether the interface fades where it would move.
     pub reduced_motion: bool,
-    /// Where the letters of the on-screen keyboard stand, when it is not as
-    /// the language has them.
+    /// Where the player put the letters of the on-screen keyboard; none
+    /// follows the language.
     pub keyboard: Option<Arrangement>,
 }
 

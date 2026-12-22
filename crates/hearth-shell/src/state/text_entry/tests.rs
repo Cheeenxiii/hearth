@@ -202,8 +202,9 @@ fn a_key_changes_the_arrangement_and_keeps_the_text() {
         Arrangement::Qwerty,
     ] {
         entry.focus_on(Key::Arrangement);
-        entry.handle(0, Input::Pressed(Action::Accept));
+        let reply = entry.handle(0, Input::Pressed(Action::Accept));
         entry.handle(0, Input::Released(Action::Accept));
+        assert_eq!(reply, Reply::Arranged(arrangement));
         assert_eq!(entry.arrangement(), arrangement);
         assert_eq!(entry.keys(), layout(arrangement, Page::Letters, false));
         assert_eq!(entry.focused(), Some(Key::Arrangement));
@@ -224,6 +225,39 @@ fn a_letter_tells_that_it_has_forms() {
     });
     ascii.focus_on(Key::Char('e'));
     assert!(!ascii.focus_has_forms());
+    let mut full = entry_of(Request {
+        text: "ab".to_owned(),
+        max: Limit::Bytes(3),
+        ..TEXT
+    });
+    full.focus_on(Key::Char('e'));
+    assert!(!full.focus_has_forms());
+}
+
+#[test]
+fn a_letter_held_as_the_arrangement_changes_opens_nothing() {
+    let mut entry = text();
+    entry.touch_key(0, 1, Key::Char('a'));
+    let reply = entry.touch_key(100, 2, Key::Arrangement);
+    assert_eq!(reply, Reply::Arranged(Arrangement::Azerty));
+    let pressed = entry.pressed();
+    assert_eq!(pressed, [entry.index_of(Key::Arrangement)]);
+    entry.tick(1000);
+    assert_eq!((entry.text().as_str(), entry.variants()), ("a", None));
+}
+
+#[test]
+fn the_arrangement_changes_from_the_symbols_too() {
+    let mut entry = text();
+    entry.tap(0, Key::Page);
+    let symbols = entry.keys().to_vec();
+    entry.tap(100, Key::Arrangement);
+    assert_eq!(entry.keys(), symbols);
+    entry.tap(200, Key::Page);
+    assert_eq!(
+        entry.keys(),
+        layout(Arrangement::Azerty, Page::Letters, false)
+    );
 }
 
 #[test]
@@ -231,11 +265,6 @@ fn the_arrangement_is_that_of_the_locale() {
     for (locale, expected) in [
         ("en_GB", Arrangement::Qwerty),
         ("fr_FR", Arrangement::Azerty),
-        ("fr_BE", Arrangement::Azerty),
-        ("fr_CA", Arrangement::Qwerty),
-        ("fr_CH", Arrangement::Qwertz),
-        ("de_DE", Arrangement::Qwertz),
-        ("C", Arrangement::Qwerty),
     ] {
         assert_eq!(Arrangement::of_locale(locale), expected, "{locale}");
     }
