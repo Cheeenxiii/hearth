@@ -785,7 +785,7 @@ fn the_games_of_an_import_are_added_at_the_same_time() -> TestResult {
     console
         .library
         .import(&contents.games, &Interrupt::new(), |event| {
-            if let ImportEvent::Imported(_) = event {
+            if let ImportEvent::Copying { index: 1, .. } = event {
                 // Times are kept in whole seconds.
                 std::thread::sleep(Duration::from_millis(1_100));
             }
