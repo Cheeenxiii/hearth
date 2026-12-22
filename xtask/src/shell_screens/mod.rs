@@ -44,7 +44,7 @@ use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SETTINGS_SECTIONS,
 };
 use crate::{recreate_dir, repo_root, run_command};
 
@@ -70,6 +70,9 @@ const LEFT_ALONE: (usize, &str) = (0, "1280x800");
 const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
+/// The first city of its region, and the place of that region in the list.
+const TIME_ZONE: &str = "Europe/Amsterdam";
+const ZONE_REGION: usize = 6;
 /// The library games are imported into, some of which it holds.
 const IMPORT_LIBRARY: usize = fixture::TITLES.len();
 /// What a line of the shell's log holds when the QML engine warns.
@@ -538,7 +541,58 @@ impl Session<'_> {
         }
         press(plumber, "ui_right")?;
         press(plumber, "ui_back")?;
-        for _ in 1..SETTINGS_SECTIONS {
+        self.timedated.set_time_zone(TIME_ZONE)?;
+        for _ in 0..REGION_SECTION {
+            press(plumber, "ui_down")?;
+        }
+        capture(
+            "settings-region",
+            STILL,
+            &|frame| {
+                layout
+                    .check_sections(frame, REGION_SECTION, true)
+                    .is_empty()
+            },
+            "the Language and region section",
+        )?;
+        press(plumber, "ui_right")?;
+        press(plumber, "ui_accept")?;
+        let shows_list = |frame: &Frame| layout.shows_settings_list(frame, 0);
+        capture("settings-language", STILL, &shows_list, "the languages")?;
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "settings-zone-regions",
+            STILL,
+            &|frame| layout.shows_settings_list(frame, ZONE_REGION),
+            "the regions of the time zones",
+        )?;
+        press(plumber, "ui_accept")?;
+        press(plumber, "ui_down")?;
+        capture(
+            "settings-zone-cities",
+            STILL,
+            &|frame| layout.shows_settings_list(frame, 1),
+            "the second city of a region",
+        )?;
+        for _ in ["the regions", "the row"] {
+            press(plumber, "ui_back")?;
+        }
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture("settings-clock", STILL, &shows_list, "the date and time")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "settings-clock-edited",
+            STILL,
+            &|frame| layout.edits_settings_list(frame),
+            "the date being edited",
+        )?;
+        for _ in ["the date", "the row", "the section"] {
+            press(plumber, "ui_back")?;
+        }
+        for _ in REGION_SECTION + 1..SETTINGS_SECTIONS {
             press(plumber, "ui_down")?;
         }
         capture(
