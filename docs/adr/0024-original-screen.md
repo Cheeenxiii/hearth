@@ -44,13 +44,15 @@ The game host owns the map from system id to screen, since it owns the picture. 
 
 | System | Screen | Rendering |
 |---|---|---|
-| `nes`, `snes`, `md` | NTSC television on composite video | cathode-retro's composite signal (encode, artifacts, decode), then a television level from the ladder below |
+| `nes`, `snes`, `md`, `ps1` | NTSC television on composite video | cathode-retro's composite signal (encode, artifacts, decode), then a television level from the ladder below |
 | `gba` | Game Boy Advance LCD, unlit | gba-color colours, LCD grid, response time |
 | `gb`, `gbc` | Game Boy Color LCD, unlit | the colours as the core corrects them, response time, the subpixels of authentic_gbc |
 
 A Game Boy Color plays the games of both consoles, so both have its screen; those of the Game Boy are drawn in greys, as their core gives them. authentic_gbc is drawn at its highest brightness: lower ones, closer to the console, darken a picture that has no sun to light it. Even so its stripes leave white with about 60 % of the light, which no shader can give back in SDR.
 
-Later systems bring their row: DS and PSP (their colour shaders and grid), PlayStation and Nintendo 64 (television, composite). A system without a row draws "Original screen" as "Soft".
+Later systems bring their row: DS and PSP (their colour shaders and grid), Nintendo 64 (television, composite). A system without a row draws "Original screen" as "Soft".
+
+The colorburst phase from one line to the next is the console's: a PlayStation line lasts 3413 clocks of 1/15 of a cycle, 227 8/15 cycles. Its interlaced pictures of 480 lines are drawn as pictures of 480 lines, whose scanlines a television did not show; their look is unverified.
 
 Composite blending is part of the television screen, not an option: the games of these systems were drawn for it, and RGB-clean rendering is what "Sharp" and "Soft" already offer.
 

@@ -158,7 +158,8 @@ fn a_multitap_is_connected_only_for_the_games_made_for_one() -> anyhow::Result<(
     let connected = |content| -> anyhow::Result<bool> {
         let game = session.launch_as("snes", content, &["--multitaps", path])?;
         game.connect()?;
-        Ok(game.log().contains("multitap devices=[1, 513]"))
+        let log = game.log();
+        Ok(log.contains("port 1 has device 1\n") && log.contains("port 2 has device 513\n"))
     };
     ensure!(connected(test_core::CONTENT)?);
     ensure!(!connected(test_core::TALL_CONTENT)?);

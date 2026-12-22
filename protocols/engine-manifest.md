@@ -54,8 +54,8 @@ of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 
 With `original` the engine draws the screen the game's system was made for
 ([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
-systems `nes`, `snes`, `md` (a television), `gb`, `gbc` and `gba` (an LCD),
-and draws `soft` for the others. It settles that rendering once, from the output the
+systems `nes`, `snes`, `md`, `ps1` (a television), `gb`, `gbc` and `gba` (an
+LCD), and draws `soft` for the others. It settles that rendering once, from the output the
 compositor says the game is on and from a short measurement of the GPU,
 before it reports ready if the launch value is `original`, and at the first
 write of `original` otherwise; it keeps it until the game ends. The levels
@@ -100,6 +100,27 @@ the same position unless the manifest says otherwise:
   stick. A direction held on the D-pad wins over the stick. The
   stick's own position is still reported to a core that asks for it.
 
+And so are the controllers of the emulated console:
+
+- `"--controller", "<player>=<device>"`, any number of times, the last one for
+  a player winning, connects a controller other than the core's default. The
+  first player is 1; `<device>` is the number libretro gives the controller,
+  the core's own when it has several (`256 * (n + 1) + <base device>` for its
+  variant `n`). `hearth-emu` connects them once the game is loaded and before
+  its first frame. A controller the core does not declare for the player
+  (`SET_CONTROLLER_INFO`) is not connected, and logged as a warning that names
+  it, as an option is.
+
+SwanStation's manifest uses it for two DualShocks (device 261). A DualShock
+starts in digital mode, where it answers as the first PlayStation controller
+does, and a game that knows it switches it to analog mode. So a game for the
+first controller, which may ignore one in analog mode, works, and so does a
+game that switches the mode itself. In digital mode the core lets the left
+stick move the D-pad. A game that reads the sticks but expects the player to
+press the controller's Analog button is played with the D-pad: Hearth has no
+such button, and analog mode from the start would leave the older games without
+a controller.
+
 For more than two players, `"--multitaps", "<path>"` names the file of the games
 made for an adapter that connects more than two controllers,
 `/usr/share/hearth/multitaps/<core>.toml` for the cores Hearth ships
@@ -107,16 +128,17 @@ made for an adapter that connects more than two controllers,
 
 ```toml
 [[multitap]]
-devices = [1, 513]   # the libretro device of each port, from the first
+devices = [257, 513] # the libretro device of each port, from the first
 
 [multitap.games]     # SHA-1 of the whole game file, and its title
 5670308f143087f1ca6e19978e3fe1e776cdf249 = "Bakukyuu Renpatsu!! Super B-Daman (Japan)"
 ```
 
-`hearth-emu` connects these devices when it starts one of the games, and leaves
-the ports of any other game as the core sets them. The player is told nothing:
-each controller is a player, in the order the controllers were connected. A file
-that cannot be read is logged, and the game starts with the core's own ports.
+`hearth-emu` connects these devices when it starts one of the games, in place of
+those of `--controller`, and leaves the ports of any other game as they are. The
+player is told nothing: each controller is a player, in the order the
+controllers were connected. A file that cannot be read is logged, and the game
+starts without an adapter.
 
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
@@ -167,7 +189,8 @@ z = "l1"
 | `original` | The position at which the engine reads each button, as `exec` places it. |
 | `matching` | Optional. Where the matching layout has the buttons whose mark no controller has, when it is not their original position. Those that controllers mark go to the button with the same mark and are not listed. |
 
-Buttons: `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `select`, `start`.
+Buttons: `a`, `b`, `c`, `x`, `y`, `z`, `l`, `r`, `mode`, `cross`, `circle`,
+`square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`, `select`, `start`.
 Positions are those of `--button`. Two buttons at one position, in the original
 layout or in the matching one of a family of controllers, are an error. The
 D-pad and the sticks are not listed: they never move. `cargo xtask cores check`

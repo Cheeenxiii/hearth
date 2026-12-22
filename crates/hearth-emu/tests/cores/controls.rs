@@ -10,7 +10,7 @@ use hearth_games::{GameButton, Position};
 use crate::games::{self, GameBoy, GameBoyBoard, Region};
 use crate::input::layout::{Button, Layout};
 use crate::input::pad::{FaceCodes, Mapper};
-use crate::libretro::Memory;
+use crate::libretro::{Controller, Memory};
 use crate::machine::Machine;
 use crate::multitap::Multitaps;
 use crate::{
@@ -388,7 +388,7 @@ impl Running {
             let multitaps = Multitaps::read(&path)?;
             let devices = multitaps.devices(game);
             ensure!(!devices.is_empty(), "{} has no {game}", path.display());
-            machine.core.connect(devices);
+            machine.core.connect(&Controller::of_ports(devices));
         }
         machine.run(START_FRAMES);
         Ok(Running { console, machine })
