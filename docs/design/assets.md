@@ -1,6 +1,6 @@
 # Third-party assets
 
-Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for the pictures of player profiles, which are cropped, scaled and set on a plain background ([Avatars](#avatars)). The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). Game art comes from the player's games, never from Hearth.
+Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and sound in the shell is an existing work published under a licence compatible with GPL-3.0-or-later, used unchanged but for the pictures of player profiles, which are adapted as [below](#adding-an-asset). The shell draws only interface primitives: rectangles, rounded rectangles, rings and bars, coloured with the [design tokens](design-system.md#colour). Game art comes from the player's games, never from Hearth.
 
 | Asset | Use | Version | Source | Licence |
 |---|---|---|---|---|
@@ -37,4 +37,4 @@ Each vendored directory gets its own annotation in `REUSE.toml`, which overrides
 
 ## Adding an asset
 
-An asset is added only when the interface needs it and an existing free work provides it. The pull request names the asset, its version, its source and its licence in the table above. A drawing, sound or typeface made for Hearth is not accepted, and neither is a modified copy of an existing one, but for a picture of a profile, which may be cropped, scaled, rendered from a model or set on a plain background, as its licence allows: when no existing work fits, the design changes instead.
+An asset is added only when the interface needs it and an existing free work provides it. The pull request names the asset, its version, its source and its licence in the table above. A drawing, sound or typeface made for Hearth is not accepted, and neither is a modified copy of an existing one, but for a picture of a profile, which may be cropped, scaled, rendered from the author's model, assembled from the author's own parts or set on a plain background, as its licence allows: when no existing work fits, the design changes instead.

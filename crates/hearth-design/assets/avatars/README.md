@@ -11,3 +11,7 @@ and these READMEs and the licences under `/usr/share/licenses/hearth-avatars/`.
 
 In every collection but Prints, a flat tone with a slight vertical gradient,
 one of six, was put behind the drawing.
+
+The files carry Content Credentials (C2PA) that name Claude, the tool that
+cropped, scaled and saved them. The drawings are by the authors that each README
+names.

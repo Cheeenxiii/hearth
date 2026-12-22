@@ -247,7 +247,7 @@ pub const COLLECTIONS: [Collection; 7] = [
         name: "prints",
         pictures: &[
             "prints/cockatoo",
-            "prints/owl",
+            "prints/owl-on-bare-branch",
             "prints/roaring-tiger",
             "prints/tiger",
             "prints/rabbit",
@@ -261,7 +261,7 @@ pub const COLLECTIONS: [Collection; 7] = [
             "prints/white-rooster",
             "prints/rooster",
             "prints/great-tit",
-            "prints/long-eared-owl",
+            "prints/owl-in-ginkgo",
             "prints/woodpecker",
             "prints/pigeon",
             "prints/kingfisher",
