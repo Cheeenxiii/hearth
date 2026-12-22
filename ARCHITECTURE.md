@@ -102,7 +102,7 @@ The harness acts from outside, through signals and systemd. Product binaries car
 
 ## Unproven until real hardware
 
-The one list of what the cloud's four levels cannot show ([0005](docs/adr/0005-four-level-cloud-validation.md)). It is published with the beta. An entry leaves it only through a session recorded in [`docs/hardware-log.md`](docs/hardware-log.md), on a real machine or, for the entries marked so, on a rented one.
+The one list of what levels 1 to 3 cannot show ([0005](docs/adr/0005-four-level-cloud-validation.md)). It is published with the beta. An entry leaves it only through a session recorded in [`docs/hardware-log.md`](docs/hardware-log.md), on a real machine or, for the entry marked so, on a rented one.
 
 - The picture on a real display: scan-out without tearing, the orientation of a handheld's panel, televisions that go to standby or are plugged in again.
 - Real sound: speakers, HDMI output, audio delay.
@@ -114,7 +114,7 @@ The one list of what the cloud's four levels cannot show ([0005](docs/adr/0005-f
 - Heat, noise and battery life.
 - A real GPU driver, the frame rate of a 3D game and the cost of the picture filters (rented machine).
 
-A rented machine is a server with a Mesa-supported GPU that runs levels 1 and 2, on reviewed code only, as a CI runner; it has no display, speaker, battery or radio. Unverified: that such a runner can be set up and that its measurements hold for consoles. Whether to rent one is the project owner's decision when M4 starts.
+A rented machine is a server with a Mesa-supported GPU that runs the level 2 binaries with the shell and the games drawing through its GPU instead of the pinned software renderer, on reviewed code only, as a CI runner; it has no display, speaker, battery or radio. Unverified: that such a runner can be set up and that its measurements hold for consoles. Whether to rent one is the project owner's decision when M4 starts.
 
 ## Milestones
 
