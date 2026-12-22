@@ -74,6 +74,8 @@ Column {
                 return qsTr("Ready, restart to finish");
             if (end !== "")
                 return qsTr("Update stopped") + "\n" + end;
+            if (root.shell.updateDamaged)
+                return Strings.updateEnd(Shell.UpdateFilesDamaged);
             return root.hasRow ? "" : qsTr("Plug in a USB drive that holds an update.");
         }
     }

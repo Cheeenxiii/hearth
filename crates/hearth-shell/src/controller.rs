@@ -1253,6 +1253,10 @@ impl ShellController {
         self.view.update.percent
     }
 
+    pub(crate) fn update_damaged(&self) -> bool {
+        self.view.update.damaged
+    }
+
     pub(crate) fn update_end(&self) -> ffi::UpdateEnd {
         self.view.update.end
     }
@@ -1559,6 +1563,7 @@ struct UpdateView {
     /// -1 unless it is being applied.
     percent: i32,
     end: ffi::UpdateEnd,
+    damaged: bool,
 }
 
 impl UpdateView {
@@ -1588,6 +1593,7 @@ impl UpdateView {
                     Stop::Failed(Failure::NotWritten) => ffi::UpdateEnd::UpdateNotWritten,
                 },
             },
+            damaged: update.damaged(),
         }
     }
 }
@@ -1651,9 +1657,8 @@ impl NoticeView {
                 Subject::Displays => -2,
                 Subject::Import => -3,
                 Subject::Update => -4,
-                Subject::Drive(DriveId(drive)) => {
-                    i32::try_from(drive).map_or(i32::MIN, |drive| -4 - drive)
-                }
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -5),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -6),
             },
             name,
             count: index(count),
@@ -2187,6 +2192,14 @@ pub(crate) fn count(value: u32) -> i32 {
 }
 
 /// A count or position as Qt's `int`; libraries never come near the limit.
+/// A number of its own for one of the two subjects about each drive, `first`
+/// for drive 0.
+fn drive_subject(drive: u32, first: i32) -> i32 {
+    i32::try_from(drive).map_or(i32::MIN, |drive| {
+        first.saturating_sub(drive.saturating_mul(2))
+    })
+}
+
 pub(crate) fn index(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }

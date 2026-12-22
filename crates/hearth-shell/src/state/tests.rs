@@ -156,7 +156,8 @@ impl Console {
                 | Subject::Displays
                 | Subject::Import
                 | Subject::Drive(_)
-                | Subject::Update => None,
+                | Subject::Update
+                | Subject::UpdateOn(_) => None,
             })
             .collect()
     }
@@ -5850,6 +5851,72 @@ fn an_update_cut_short_names_the_removal_of_its_drive_reported_after() -> TestRe
         console.drives(&[]);
         assert_eq!(console.update_stop(), expected, "{wait_ms} ms after");
     }
+    Ok(())
+}
+
+#[test]
+fn the_removal_of_the_drive_leaves_the_notice_of_the_end() -> TestResult {
+    let ready = updates::Report::Ready {
+        version: NEXT.into(),
+    };
+    let stopped = updates::Report::Stopped(Failure::NotWritten);
+    for (end, told) in [
+        (ready, NoticeKind::UpdateReady),
+        (stopped, NoticeKind::UpdateStopped),
+    ] {
+        let mut console = Console::new(3)?;
+        console.apply_update();
+        console.press(Action::Back);
+        console.update(end);
+        console.drives(&[]);
+        assert_eq!(console.kinds(), [told]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_damaged_update_shows_on_its_page() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_page();
+    console.drives(&[1]);
+    console.update(updates::Report::Untrusted(DriveId(1)));
+    assert!(console.shell.system_update().damaged());
+    assert_eq!(console.kinds(), [], "the page tells it");
+
+    console.drives(&[1, 2]);
+    console.update(updates::Report::Found(update_on(2)));
+    assert!(!console.shell.system_update().damaged());
+    console.drives(&[1, 2, 3]);
+    console.update(updates::Report::Untrusted(DriveId(3)));
+    assert_eq!(console.kinds(), [NoticeKind::UpdateDamaged]);
+    Ok(())
+}
+
+#[test]
+fn only_the_last_look_at_a_drive_counts() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.drives(&[1]);
+    let mut drive = usb(1);
+    drive.mounts.push("/run/media/1/late".into());
+    console.input(Input::Drives(vec![drive]));
+    console.update(updates::Report::NotFound(DriveId(1)));
+    console.update(updates::Report::Found(update_on(1)));
+    assert_eq!(console.kinds(), [NoticeKind::UpdateFound(NEXT.into())]);
+    Ok(())
+}
+
+#[test]
+fn the_end_of_a_copy_tells_of_the_removal_of_its_drive() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.update(updates::Report::Found(update_on(1)));
+    console.press(Action::Back);
+    console.open_update_page();
+    console.press(Action::Accept);
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    console.drives(&[]);
+    assert_eq!(console.place().1, Place::Update);
+    assert!(!console.kinds().contains(&NoticeKind::DriveRemoved));
     Ok(())
 }
 

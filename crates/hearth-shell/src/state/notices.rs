@@ -195,6 +195,8 @@ pub enum Subject {
     Import,
     /// The update of the system.
     Update,
+    /// The update that a USB drive holds.
+    UpdateOn(DriveId),
     /// A USB drive.
     Drive(DriveId),
 }
