@@ -159,15 +159,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let ui_scale = settings.ui_scale;
-    let shell = Shell::new(library, settings.displays);
+    let shell = Shell::new(library, settings);
     let services = Services {
         supervisor: commands,
         power,
         volume,
         brightness,
     };
-    let controller = ShellController::create(shell, services, ui_scale);
+    let controller = ShellController::create(shell, services);
     let mut host = Host::bind(controller)?;
     let qt_thread = host
         .qt_thread()

@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Directory of the engine manifests shipped by the image.
 pub const ENGINES_DIR: &str = "/usr/share/hearth/engines";
@@ -102,7 +102,8 @@ impl Arg {
 }
 
 /// How the game's pixels are drawn.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Picture {
     /// Sharp-bilinear: crisp pixels at any size.
     #[default]
@@ -125,7 +126,8 @@ impl Picture {
 }
 
 /// What fills the screen around the picture.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Surround {
     #[default]
     Black,

@@ -15,13 +15,15 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 27] = [
+const QML_FILES: [&str; 32] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
     "qml/Hearth/Shell/Companion.qml",
     "qml/Hearth/Shell/RecentView.qml",
     "qml/Hearth/Shell/LibraryView.qml",
+    "qml/Hearth/Shell/SettingsView.qml",
+    "qml/Hearth/Shell/AboutPage.qml",
     "qml/Hearth/Shell/DialogTemplate.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
@@ -29,6 +31,7 @@ const QML_FILES: [&str; 27] = [
     "qml/Hearth/Shell/GameTile.qml",
     "qml/Hearth/Shell/LibraryTile.qml",
     "qml/Hearth/Shell/EmptySlot.qml",
+    "qml/Hearth/Shell/SystemButton.qml",
     "qml/Hearth/Shell/FocusRing.qml",
     "qml/Hearth/Shell/Nudge.qml",
     "qml/Hearth/Shell/HintBar.qml",
@@ -40,6 +43,8 @@ const QML_FILES: [&str; 27] = [
     "qml/Hearth/Shell/RowFrame.qml",
     "qml/Hearth/Shell/MenuRow.qml",
     "qml/Hearth/Shell/LevelRow.qml",
+    "qml/Hearth/Shell/RowList.qml",
+    "qml/Hearth/Shell/Toggle.qml",
     "qml/Hearth/Shell/PillButton.qml",
     "qml/Hearth/Shell/Spinner.qml",
     "qml/Hearth/Shell/UiText.qml",
