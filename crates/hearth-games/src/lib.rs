@@ -17,7 +17,8 @@ mod systemd;
 mod unit;
 
 pub use buttons::{
-    ButtonLayout, ButtonMarks, ButtonsError, ConsoleButtons, GameButton, Position, SeenButtons,
+    ButtonLayout, ButtonMarks, ButtonPlaces, ButtonsError, ConsoleButtons, GameButton, Position,
+    SeenButtons,
 };
 pub use control::SaveError;
 pub use games::{

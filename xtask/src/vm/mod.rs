@@ -36,7 +36,7 @@ use self::scenario::{Boot, CompositorRun, CoreDump, Machine, Observations, Scena
 use self::sound::Sound;
 use self::twin::{TWINS_DIR, Twin};
 use crate::disk::{self, BOOT_PARTITION, SYSTEM_PARTITION};
-use crate::{installer, recreate_dir, repo_root, run_command, spawn_error};
+use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -83,6 +83,10 @@ pub struct Args {
     /// Disk image to boot [default: out/image/prod/hearth.raw]
     #[arg(long, value_name = "PATH")]
     image: Option<PathBuf>,
+    /// Certificate of the key that signed the image, the only one the machine trusts
+    /// [default: out/boot-key/certificate.pem]
+    #[arg(long, value_name = "PATH")]
+    certificate: Option<PathBuf>,
     /// Hardware twin to boot as, from tests/twins/<NAME>.toml.
     #[arg(long, value_name = "NAME", conflicts_with = "outputs")]
     twin: Option<String>,
@@ -363,6 +367,7 @@ struct Plan<'a> {
     machine: Machine<'a>,
     timeout: Duration,
     qmp_socket: PathBuf,
+    serial_log: PathBuf,
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -474,8 +479,17 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let timeout = Duration::from_secs(args.timeout.unwrap_or(default_timeout));
 
     let firmware = Firmware::find()?;
-    fs::copy(&firmware.vars, results.vars())
-        .with_context(|| format!("failed to copy {}", firmware.vars.display()))?;
+    let certificate = args
+        .certificate
+        .clone()
+        .unwrap_or_else(|| boot_key::certificate(&root));
+    if !certificate.is_file() {
+        bail!(
+            "{} not found; it comes with the image",
+            certificate.display()
+        );
+    }
+    firmware.trust(&certificate, &results.vars())?;
     let used_disk = results.used_disk();
     let disk_content = if args.scenario == Scenario::Install {
         make_used_disk(&image, &used_disk)?;
@@ -492,6 +506,9 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     )?;
     if args.scenario == Scenario::DamagedSystem {
         damage_system(&image, &results.disk())?;
+    }
+    if args.scenario == Scenario::AlteredKernel {
+        alter_kernel(&image, &results.disk())?;
     }
     let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
     match &usb_drive {
@@ -577,6 +594,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             machine,
             timeout,
             qmp_socket: results.qmp_socket(),
+            serial_log: results.serial_log(),
         },
         &mut power_cuts,
         |name| {
@@ -592,8 +610,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     // QMP serves one connection at a time, and an armed cut holds it.
     let power_cuts = power_cuts.into_done();
 
-    // A guest whose boots end before the session restarts until it is stopped; there is
-    // nothing to show or power off.
+    // A guest that never reaches the session runs until it is stopped; there is nothing
+    // to show or power off.
     let power_off = if args.scenario.ends_before_session() {
         None
     } else {
@@ -741,13 +759,19 @@ fn watch(
             {
                 return Ok((no_power_cut(&err), observations));
             }
-            match scenario::evaluate(plan.scenario, plan.machine, &observations) {
-                Verdict::Passed => {
-                    settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
-                }
-                Verdict::Pending => settled_at = None,
-                failed @ Verdict::Failed(_) => return Ok((failed, observations)),
+        }
+        // The journal says nothing of a kernel image that never started.
+        if plan.scenario == Scenario::AlteredKernel {
+            let console = fs::read(&plan.serial_log).unwrap_or_default();
+            observations.kernel_refused =
+                scenario::refuses_kernel(&String::from_utf8_lossy(&console));
+        }
+        match scenario::evaluate(plan.scenario, plan.machine, &observations) {
+            Verdict::Passed => {
+                settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
             }
+            Verdict::Pending => settled_at = None,
+            failed @ Verdict::Failed(_) => return Ok((failed, observations)),
         }
     }
 }
@@ -966,6 +990,21 @@ fn damage_system(image: &Path, disk: &Path) -> Result<()> {
         Command::new("qemu-io")
             .args(["-f", "qcow2", "-c"])
             .arg(format!("write -P 0x5a {offset} 512"))
+            .arg(disk)
+            .stdout(Stdio::null()),
+    )
+}
+
+/// Changes, in the overlay `disk` of `image`, one digit of the kernel command line inside the
+/// kernel image: without a signature the system would start as usual.
+fn alter_kernel(image: &Path, disk: &Path) -> Result<()> {
+    const OPTION: &[u8] = b" loglevel=3";
+    let start = disk::partition_offset(image, BOOT_PARTITION)?;
+    let digit = disk::find(image, start, OPTION)? + OPTION.len() as u64 - 1;
+    run_command(
+        Command::new("qemu-io")
+            .args(["-f", "qcow2", "-c"])
+            .arg(format!("write -P {} {digit} 1", b'4'))
             .arg(disk)
             .stdout(Stdio::null()),
     )

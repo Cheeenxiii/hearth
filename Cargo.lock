@@ -3471,6 +3471,7 @@ dependencies = [
  "hearth-test-save",
  "hearth-test-timedated",
  "hearth-test-udisks",
+ "memchr",
  "png",
  "roxmltree",
  "serde",

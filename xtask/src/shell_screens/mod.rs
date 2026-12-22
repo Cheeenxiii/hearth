@@ -724,13 +724,37 @@ impl Session<'_> {
             )?;
             press(plumber, "ui_back")?;
             press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "buttons",
+                STILL,
+                &|frame| layout.shows_buttons(frame),
+                "the buttons of the paused game",
+            )?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "buttons-choice",
+                STILL,
+                &|frame| layout.shows_button_choice(frame),
+                "the choice of a button",
+            )?;
+            press(plumber, "ui_l1")?;
+            capture(
+                "buttons-custom",
+                STILL,
+                &|frame| layout.shows_buttons_focused(frame, 1),
+                "the buttons after a choice",
+            )?;
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_down")?;
             let options = capture(
                 "options-paused",
                 STILL,
                 &|frame| layout.shows_options(frame),
                 "the options of the paused game",
             )?;
-            failures.extend(layout.check_option_entries(&options, true, 2));
+            failures.extend(layout.check_option_entries(&options, true, 3));
             press(plumber, "ui_accept")?;
             capture(
                 "options-close",

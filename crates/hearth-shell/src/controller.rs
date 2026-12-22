@@ -23,7 +23,8 @@ use cxx_qt_lib::{
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
 use hearth_games::{
-    ButtonLayout, ButtonMarks, Picture, Position, SaveError, SeenButtons, Surround, SystemId,
+    ButtonLayout, ButtonMarks, GameButton as ConsoleButton, Picture, Position, SaveError,
+    SeenButtons, Surround, SystemId,
 };
 use hearth_library::{Candidate, Game, NotImported, Reason};
 use hearth_wireless::bluetooth;
@@ -41,14 +42,14 @@ use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
-use crate::settings::UiScale;
+use crate::settings::{LayoutChoice, UiScale};
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
-    self, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
-    DialogButton, Display, DisplayEvent, DisplayName, Effect, GameButtons, GameOption, HomeView,
-    Identity, ImportStep, Input, KeyboardEvent, Light, LightChange, MenuEntry, MenuOver, Milestone,
-    Mode, Notice, NoticeKind, Outcome, Page, Place, PowerRequest, Prompt, Screen, Section,
-    SettingsRow, Shell, Subject, SystemButton,
+    self, ButtonsRow, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
+    DialogButton, Display, DisplayEvent, DisplayName, Effect, GameButtons, GameOption, GamePage,
+    HomeView, Identity, ImportStep, Input, KeyboardEvent, Light, LightChange, MenuEntry, MenuOver,
+    Milestone, Mode, Notice, NoticeKind, Outcome, Page, Place, PowerRequest, Prompt, Screen,
+    Section, SettingsRow, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -77,8 +78,6 @@ pub struct ShellControllerRust {
     /// What the properties show, as last published.
     view: View,
     services: Services,
-    /// Presentation only, so not part of the state machine.
-    button_labels: ffi::ButtonLabels,
     /// Read once: none of it changes while the shell runs.
     about: About,
     /// The systems whose games the console runs.
@@ -122,7 +121,6 @@ impl ShellController {
                 view: View::of(&shell),
                 shell,
                 services,
-                button_labels: ffi::ButtonLabels::Position,
                 about: About::read(),
                 text_entry: TextEntryView::create(),
                 systems,
@@ -175,7 +173,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 73] = [
+        let changes: [(bool, Notify); 75] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -265,6 +263,14 @@ impl ShellController {
             (
                 before.option_title != after.option_title,
                 Self::option_title_changed,
+            ),
+            (
+                before.buttons_page != after.buttons_page,
+                Self::buttons_page_changed,
+            ),
+            (
+                before.button_labels != after.button_labels,
+                Self::button_labels_changed,
             ),
             (
                 before.menu_over_game != after.menu_over_game,
@@ -736,12 +742,8 @@ impl ShellController {
         self.handle_now(Input::Foreground(instance));
     }
 
-    pub(crate) fn set_button_labels(mut self: Pin<&mut Self>, labels: ffi::ButtonLabels) {
-        let labels = known_labels(labels);
-        if labels != self.button_labels {
-            self.as_mut().rust_mut().button_labels = labels;
-            self.button_labels_changed();
-        }
+    pub(crate) fn set_button_labels(self: Pin<&mut Self>, labels: ffi::ButtonLabels) {
+        self.handle_now(Input::Marks(button_marks(labels)));
     }
 
     pub(crate) fn game_mapped(self: Pin<&mut Self>, instance: &QString) {
@@ -993,6 +995,34 @@ impl ShellController {
         title
     }
 
+    pub(crate) fn buttons_open(&self) -> bool {
+        self.view.buttons_page.open
+    }
+
+    pub(crate) fn game_layout(&self) -> ffi::GameLayout {
+        self.view.buttons_page.layout
+    }
+
+    /// The buttons of the game's console, each `{ mark, place }`.
+    pub(crate) fn button_rows(&self) -> QList<QVariant> {
+        let mut buttons = QList::default();
+        for (mark, place) in &self.view.buttons_page.buttons {
+            let mut button = QMap::<QMapPair_QString_QVariant>::default();
+            button.insert(QString::from("mark"), QVariant::from(&mark.repr));
+            button.insert(QString::from("place"), QVariant::from(&place.repr));
+            buttons.append(QVariant::from(&button));
+        }
+        buttons
+    }
+
+    pub(crate) fn buttons_focus(&self) -> i32 {
+        self.view.buttons_page.focus
+    }
+
+    pub(crate) fn choosing_button(&self) -> bool {
+        self.view.buttons_page.choosing
+    }
+
     pub(crate) fn menu_over_game(&self) -> bool {
         self.view.menu_over_game
     }
@@ -1071,7 +1101,7 @@ impl ShellController {
     }
 
     pub(crate) fn button_labels(&self) -> ffi::ButtonLabels {
-        self.button_labels
+        self.view.button_labels
     }
 
     pub(crate) fn system_focus(&self) -> ffi::SystemButton {
@@ -1409,6 +1439,8 @@ struct View {
     option_entries: Vec<ffi::GameOption>,
     option_focus: i32,
     option_title: Option<TitleView>,
+    buttons_page: ButtonsPageView,
+    button_labels: ffi::ButtonLabels,
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
@@ -1449,6 +1481,50 @@ struct View {
     /// What the open game, or the last one, sees for each button; none before
     /// the first.
     game_buttons: Option<GameButtons>,
+}
+
+/// The page of the buttons of a game.
+#[derive(Clone, PartialEq)]
+struct ButtonsPageView {
+    open: bool,
+    layout: ffi::GameLayout,
+    /// The buttons of the game's console, each with its place.
+    buttons: Vec<(ffi::GameButtonMark, ffi::ControllerButton)>,
+    /// The focused button; -1 for the layout.
+    focus: i32,
+    choosing: bool,
+}
+
+impl ButtonsPageView {
+    fn of(shell: &Shell) -> Self {
+        let options = shell.options();
+        let page = options.and_then(|options| options.buttons_page());
+        let buttons: Vec<_> = shell
+            .button_rows()
+            .into_iter()
+            .filter_map(|(row, place)| match (row, place) {
+                (ButtonsRow::Button(button), Some(place)) => Some((button, place)),
+                _ => None,
+            })
+            .collect();
+        let focused = page.and_then(|page| {
+            buttons
+                .iter()
+                .position(|&(button, _)| page.focus == ButtonsRow::Button(button))
+        });
+        Self {
+            open: page.is_some(),
+            layout: options.map_or(ffi::GameLayout::ConsoleLayout, |options| {
+                game_layout(shell.layout_choice(options.game))
+            }),
+            focus: optional_index(focused),
+            choosing: shell.choosing_for().is_some(),
+            buttons: buttons
+                .into_iter()
+                .map(|(button, place)| (game_button_mark(button), controller_button(place)))
+                .collect(),
+        }
+    }
 }
 
 /// The Import screen.
@@ -1694,7 +1770,7 @@ impl View {
                 None | Some(Confirm::Close | Confirm::StopImport) => -1,
             },
             options_open: options.is_some(),
-            details_open: options.is_some_and(|options| options.details),
+            details_open: options.is_some_and(|options| options.page == Some(GamePage::Details)),
             options_game: optional_index(options.map(|options| options.game)),
             option_focus: optional_index(options.and_then(|options| {
                 option_entries
@@ -1705,6 +1781,8 @@ impl View {
             option_title: options
                 .and_then(|options| shell.library().get(options.game))
                 .map(TitleView::of),
+            buttons_page: ButtonsPageView::of(shell),
+            button_labels: button_labels(shell.marks()),
             menu_focus: optional_index(
                 shell
                     .menu_entry()
@@ -1798,6 +1876,13 @@ impl View {
                 ..before.import.clone()
             };
         }
+        if !self.buttons_page.open {
+            self.buttons_page = ButtonsPageView {
+                open: false,
+                choosing: false,
+                ..before.buttons_page.clone()
+            };
+        }
         if !self.options_open {
             self.options_game = before.options_game;
             self.option_entries.clone_from(&before.option_entries);
@@ -1832,12 +1917,12 @@ fn cover_url(game: &Game) -> QUrl {
 
 /// Labels of a later protocol version are unknown: hints fall back to
 /// positions.
-fn known_labels(labels: ffi::ButtonLabels) -> ffi::ButtonLabels {
+fn button_marks(labels: ffi::ButtonLabels) -> ButtonMarks {
     match labels {
-        ffi::ButtonLabels::Xbox | ffi::ButtonLabels::PlayStation | ffi::ButtonLabels::Nintendo => {
-            labels
-        }
-        _ => ffi::ButtonLabels::Position,
+        ffi::ButtonLabels::Xbox => ButtonMarks::Xbox,
+        ffi::ButtonLabels::PlayStation => ButtonMarks::PlayStation,
+        ffi::ButtonLabels::Nintendo => ButtonMarks::Nintendo,
+        _ => ButtonMarks::Unknown,
     }
 }
 
@@ -1875,6 +1960,7 @@ fn game_option(entry: GameOption) -> ffi::GameOption {
     match entry {
         GameOption::Play => ffi::GameOption::PlayOption,
         GameOption::Details => ffi::GameOption::DetailsOption,
+        GameOption::Buttons => ffi::GameOption::ButtonsOption,
         GameOption::Close => ffi::GameOption::CloseOption,
     }
 }
@@ -1980,6 +2066,58 @@ fn button_labels(marks: ButtonMarks) -> ffi::ButtonLabels {
         ButtonMarks::Xbox => ffi::ButtonLabels::Xbox,
         ButtonMarks::PlayStation => ffi::ButtonLabels::PlayStation,
         ButtonMarks::Nintendo => ffi::ButtonLabels::Nintendo,
+    }
+}
+
+fn game_layout(choice: LayoutChoice) -> ffi::GameLayout {
+    match choice {
+        LayoutChoice::Console => ffi::GameLayout::ConsoleLayout,
+        LayoutChoice::Original => ffi::GameLayout::OriginalGameLayout,
+        LayoutChoice::Matching => ffi::GameLayout::MatchingGameLayout,
+        LayoutChoice::Custom => ffi::GameLayout::CustomGameLayout,
+    }
+}
+
+fn game_button_mark(button: ConsoleButton) -> ffi::GameButtonMark {
+    match button {
+        ConsoleButton::A => ffi::GameButtonMark::MarkA,
+        ConsoleButton::B => ffi::GameButtonMark::MarkB,
+        ConsoleButton::C => ffi::GameButtonMark::MarkC,
+        ConsoleButton::X => ffi::GameButtonMark::MarkX,
+        ConsoleButton::Y => ffi::GameButtonMark::MarkY,
+        ConsoleButton::Z => ffi::GameButtonMark::MarkZ,
+        ConsoleButton::L => ffi::GameButtonMark::MarkL,
+        ConsoleButton::R => ffi::GameButtonMark::MarkR,
+        ConsoleButton::Mode => ffi::GameButtonMark::MarkMode,
+        ConsoleButton::Cross => ffi::GameButtonMark::MarkCross,
+        ConsoleButton::Circle => ffi::GameButtonMark::MarkCircle,
+        ConsoleButton::Square => ffi::GameButtonMark::MarkSquare,
+        ConsoleButton::Triangle => ffi::GameButtonMark::MarkTriangle,
+        ConsoleButton::L1 => ffi::GameButtonMark::MarkL1,
+        ConsoleButton::R1 => ffi::GameButtonMark::MarkR1,
+        ConsoleButton::L2 => ffi::GameButtonMark::MarkL2,
+        ConsoleButton::R2 => ffi::GameButtonMark::MarkR2,
+        ConsoleButton::L3 => ffi::GameButtonMark::MarkL3,
+        ConsoleButton::R3 => ffi::GameButtonMark::MarkR3,
+        ConsoleButton::Select => ffi::GameButtonMark::MarkSelect,
+        ConsoleButton::Start => ffi::GameButtonMark::MarkStart,
+    }
+}
+
+fn controller_button(place: Position) -> ffi::ControllerButton {
+    match place {
+        Position::South => ffi::ControllerButton::BottomButton,
+        Position::East => ffi::ControllerButton::RightButton,
+        Position::North => ffi::ControllerButton::TopButton,
+        Position::West => ffi::ControllerButton::LeftButton,
+        Position::L1 => ffi::ControllerButton::L1Button,
+        Position::R1 => ffi::ControllerButton::R1Button,
+        Position::L2 => ffi::ControllerButton::L2Button,
+        Position::R2 => ffi::ControllerButton::R2Button,
+        Position::L3 => ffi::ControllerButton::L3Button,
+        Position::R3 => ffi::ControllerButton::R3Button,
+        Position::Select => ffi::ControllerButton::SelectButton,
+        Position::Start => ffi::ControllerButton::StartButton,
     }
 }
 
@@ -2386,7 +2524,13 @@ mod tests {
 
     #[test]
     fn labels_of_a_later_protocol_show_positions() {
-        assert!(known_labels(ffi::ButtonLabels::Nintendo) == ffi::ButtonLabels::Nintendo);
-        assert!(known_labels(ffi::ButtonLabels { repr: 4 }) == ffi::ButtonLabels::Position);
+        assert_eq!(
+            button_marks(ffi::ButtonLabels::Nintendo),
+            ButtonMarks::Nintendo
+        );
+        assert_eq!(
+            button_marks(ffi::ButtonLabels { repr: 4 }),
+            ButtonMarks::Unknown
+        );
     }
 }

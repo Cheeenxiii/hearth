@@ -101,6 +101,8 @@ const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
+/// `dialogWidth`.
+const DIALOG_WIDTH: f64 = 800.0;
 /// `stepDot`, also the gap between two, and `stepDotActive`.
 const STEP_DOT: f64 = 12.0;
 const STEP_DOT_ACTIVE: f64 = 36.0;
@@ -822,6 +824,43 @@ impl Home {
             && frame.is_background(art - INSET, inside) == Some(false)
     }
 
+    /// Whether the page of the buttons of a game shows, focus on its layout.
+    pub fn shows_buttons(&self, frame: &Frame) -> bool {
+        self.shows_buttons_focused(frame, 0)
+    }
+
+    /// Whether the page of the buttons of a game shows with focus on `row`:
+    /// the layout, then the buttons, `space4` apart from it, each with its
+    /// drawing at the right.
+    pub fn shows_buttons_focused(&self, frame: &Frame, row: usize) -> bool {
+        let right = self.width / 2.0 - self.px(ROW_PADDING);
+        (0..=2).all(|at| {
+            let gap = if at > 0 { SPACE4 } else { 0.0 };
+            let top = self.px(CONTENT_TOP + at as f64 * ROW_HEIGHT + gap);
+            let bottom = top + self.px(ROW_HEIGHT);
+            let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
+            let fill = if at == row { BG_ELEVATED } else { BG_BASE };
+            let left = self.px(MARGIN_X + RADIUS_MEDIUM);
+            frame.is(left, (top + bottom) / 2.0, fill) == Some(true)
+                && frame.differs_in(
+                    right - self.px(ICON_ROW),
+                    top + inside,
+                    right,
+                    bottom - inside,
+                    fill,
+                )
+        })
+    }
+
+    /// Whether the choice of a button shows: its card over a page that its
+    /// scrim dims.
+    pub fn shows_button_choice(&self, frame: &Frame) -> bool {
+        let middle = self.height / 2.0;
+        let card = (self.width - self.px(DIALOG_WIDTH)) / 2.0;
+        frame.colour(self.px(MARGIN_X) / 2.0, middle) == Some(under_scrim(BG_BASE))
+            && frame.is(card + self.px(SPACE6) / 2.0, middle, BG_ELEVATED) == Some(true)
+    }
+
     /// Whether the test core's game shows, its picture centred.
     pub fn shows_the_game(&self, frame: &Frame) -> bool {
         let (x, y) = (self.width / 2.0, self.height / 2.0);
@@ -957,16 +996,16 @@ impl Home {
     }
 
     /// The top of each entry of the options of a game whose title is on one
-    /// line, played before: Play and Game details, or, `paused`, Resume, Game
-    /// details and Close game, which stands apart.
+    /// line, played before: Play, Game details and Buttons, or, `paused`,
+    /// Resume, the same two and Close game, which stands apart.
     fn option_tops(&self, paused: bool) -> Vec<f64> {
         // Lines of text are whole pixels.
         let line = |units| self.px(units).round();
         let header = line(HEADING_LINE) + 2.0 * line(CAPTION_LINE);
         let first = self.px(PANEL_PADDING_Y) + header + self.px(SPACE5);
         let row = self.px(ROW_HEIGHT);
-        let mut tops = vec![first, first + row];
-        tops.extend(paused.then_some(first + 2.0 * row + self.px(SPACE4)));
+        let mut tops = vec![first, first + row, first + 2.0 * row];
+        tops.extend(paused.then_some(first + 3.0 * row + self.px(SPACE4)));
         tops
     }
 
