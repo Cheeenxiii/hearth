@@ -5,15 +5,16 @@
 
 use anyhow::{Context as _, ensure};
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode};
+use hearth_games::{GameButton, Position};
 
 use crate::games::{self, GameBoy, GameBoyBoard, Region};
 use crate::input::layout::{Button, Layout};
-use crate::input::pad::Mapper;
+use crate::input::pad::{FaceCodes, Mapper};
 use crate::libretro::Memory;
 use crate::machine::Machine;
 use crate::multitap::Multitaps;
 use crate::{
-    BLASTEM, Core, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL, core_directory,
+    BLASTEM, Core, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL, core_directory, manifest,
     manifest_values,
 };
 
@@ -38,6 +39,8 @@ struct Console {
     players: usize,
     /// The game whose adapter the players' controllers are on.
     multitap: Option<Listed>,
+    /// The marks on the console's own controller, and the buttons they press.
+    marks: &'static [(GameButton, u32)],
     /// Every control of the player's controller but the right stick, and the
     /// buttons it presses.
     controls: &'static [(Control, u32)],
@@ -47,7 +50,7 @@ struct Console {
 type Listed = &'static str;
 
 /// A control of the player's controller.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Control {
     Key(KeyCode),
     /// An axis moved to a value; at rest it is 0.
@@ -69,8 +72,9 @@ impl Control {
 
 const SOUTH: Control = Control::Key(KeyCode::BTN_SOUTH);
 const EAST: Control = Control::Key(KeyCode::BTN_EAST);
-const WEST: Control = Control::Key(KeyCode::BTN_WEST);
-const NORTH: Control = Control::Key(KeyCode::BTN_NORTH);
+// The codes of the left and top buttons on an Xbox controller.
+const WEST: Control = Control::Key(KeyCode::BTN_NORTH);
+const NORTH: Control = Control::Key(KeyCode::BTN_WEST);
 const L1: Control = Control::Key(KeyCode::BTN_TL);
 const R1: Control = Control::Key(KeyCode::BTN_TR);
 const L2: Control = Control::Axis(AbsoluteAxisCode::ABS_Z, TRIGGER_MAX);
@@ -97,6 +101,12 @@ const NES: Console = Console {
     buttons: |ram, port| ram[port].into(),
     players: 2,
     multitap: None,
+    marks: &[
+        (GameButton::A, 0x80),
+        (GameButton::B, 0x40),
+        (GameButton::Select, 0x20),
+        (GameButton::Start, 0x10),
+    ],
     controls: &[
         (EAST, 0x80),
         (SOUTH, 0x40),
@@ -137,6 +147,16 @@ const SNES: Console = Console {
     buttons: |ram, port| u16::from_be_bytes([ram[2 * port], ram[2 * port + 1]]).into(),
     players: 2,
     multitap: None,
+    marks: &[
+        (GameButton::B, 0x8000),
+        (GameButton::Y, 0x4000),
+        (GameButton::Select, 0x2000),
+        (GameButton::Start, 0x1000),
+        (GameButton::A, 0x0080),
+        (GameButton::X, 0x0040),
+        (GameButton::L, 0x0020),
+        (GameButton::R, 0x0010),
+    ],
     controls: &[
         (SOUTH, 0x8000),
         (WEST, 0x4000),
@@ -170,6 +190,14 @@ const GBA: Console = Console {
     buttons: |ram, _| u32::from(u16::from_le_bytes([ram[0], ram[1]])) & 0x3FF,
     players: 1,
     multitap: None,
+    marks: &[
+        (GameButton::A, 0x001),
+        (GameButton::B, 0x002),
+        (GameButton::Select, 0x004),
+        (GameButton::Start, 0x008),
+        (GameButton::R, 0x100),
+        (GameButton::L, 0x200),
+    ],
     controls: &[
         (EAST, 0x001),
         (SOUTH, 0x002),
@@ -203,6 +231,12 @@ const GAME_BOY: Console = Console {
     buttons: |ram, _| ram[0].into(),
     players: 1,
     multitap: None,
+    marks: &[
+        (GameButton::A, 0x01),
+        (GameButton::B, 0x02),
+        (GameButton::Select, 0x04),
+        (GameButton::Start, 0x08),
+    ],
     controls: &[
         (EAST, 0x01),
         (SOUTH, 0x02),
@@ -247,6 +281,16 @@ const MD: Console = Console {
     },
     players: 2,
     multitap: None,
+    marks: &[
+        (GameButton::A, 0x00_10_00),
+        (GameButton::B, 0x10_00_00),
+        (GameButton::C, 0x20_00_00),
+        (GameButton::X, 0x00_00_04),
+        (GameButton::Y, 0x00_00_02),
+        (GameButton::Z, 0x00_00_01),
+        (GameButton::Mode, 0x00_00_08),
+        (GameButton::Start, 0x00_20_00),
+    ],
     controls: &[
         (WEST, 0x00_10_00),
         (SOUTH, 0x10_00_00),
@@ -373,6 +417,7 @@ fn controller(name: &str) -> anyhow::Result<Mapper> {
     let stick = manifest_values(name, "--stick-moves-dpad")? == ["true"];
     let axis = |axis, min, max| (axis, AbsInfo::new(0, min, max, 0, 0, 0));
     Ok(Mapper::from_snapshot(
+        FaceCodes::Xbox,
         Layout::new(&buttons, stick),
         &AttributeSet::new(),
         &[
@@ -382,6 +427,57 @@ fn controller(name: &str) -> anyhow::Result<Mapper> {
             axis(AbsoluteAxisCode::ABS_RZ, 0, TRIGGER_MAX),
         ],
     ))
+}
+
+/// The control at a position of the player's controller.
+fn control_at(position: Position) -> Control {
+    match position {
+        Position::South => SOUTH,
+        Position::East => EAST,
+        Position::North => NORTH,
+        Position::West => WEST,
+        Position::L1 => L1,
+        Position::R1 => R1,
+        Position::L2 => L2,
+        Position::R2 => R2,
+        Position::L3 => L3,
+        Position::R3 => R3,
+        Position::Select => SELECT,
+        Position::Start => START,
+    }
+}
+
+/// The engine manifest names every button of the console at the place where
+/// [`check_controls`] finds it.
+fn check_marks(console: &Console) -> anyhow::Result<()> {
+    let engine = manifest(console.core.name)?;
+    for &system in engine.systems() {
+        let buttons = engine
+            .buttons(system)
+            .with_context(|| format!("no buttons of {system}"))?;
+        let placed: Vec<_> = buttons
+            .original()
+            .map(|(button, position)| {
+                let control = control_at(position);
+                let pressed = console
+                    .controls
+                    .iter()
+                    .find(|&&(other, _)| other == control);
+                (button, pressed.map(|&(_, pressed)| pressed))
+            })
+            .collect();
+        let mut expected: Vec<_> = console
+            .marks
+            .iter()
+            .map(|&(button, pressed)| (button, Some(pressed)))
+            .collect();
+        expected.sort();
+        ensure!(
+            placed == expected,
+            "{system}: the manifest places {placed:x?}, not {expected:x?}"
+        );
+    }
+    Ok(())
 }
 
 fn check_controls(console: &'static Console) -> anyhow::Result<()> {
@@ -446,6 +542,14 @@ fn check_speed_and_sound(
             swing > 1000,
             "{region:?}: channel {channel} swings by {swing}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn manifests_name_the_buttons_where_games_read_them() -> anyhow::Result<()> {
+    for console in [&NES, &SNES, &GBA, &GAME_BOY, &MD] {
+        check_marks(console)?;
     }
     Ok(())
 }

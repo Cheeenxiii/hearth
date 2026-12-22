@@ -140,8 +140,8 @@ fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// Checks that the engine manifest of core `name` parses as the shell reads
-/// it, runs the recipe's systems, loads the core the recipe builds, and names
-/// the core's list of multitap games if it has one.
+/// it, runs the recipe's systems, places the buttons of each, loads the core the
+/// recipe builds, and names the core's list of multitap games if it has one.
 fn check_engine(name: &str, recipe: &Recipe, manifest: &str, multitaps: bool) -> Result<()> {
     let engine = Engine::parse(name, manifest)?;
     let mut expected: Vec<SystemId> = recipe.systems.clone();
@@ -152,6 +152,12 @@ fn check_engine(name: &str, recipe: &Recipe, manifest: &str, multitaps: bool) ->
         expected == actual,
         "the manifest runs systems {actual:?}, the recipe {expected:?}"
     );
+    for &system in engine.systems() {
+        ensure!(
+            engine.buttons(system).is_some(),
+            "no `[buttons.{system}]` places the buttons of the system"
+        );
+    }
     let library = format!("{LIBRARY_DIR}/{name}_libretro.so");
     let cores = engine.flag_values("--core");
     if cores != [library.as_str()] {
