@@ -128,13 +128,34 @@ udisks2 mounts removable drives read-only (`ro,nosuid,nodev,noexec`) for the ses
 
 The shell sets the clock and the time zone through timedated (`SetTime`, `SetTimezone`) without a prompt ([lifecycle.md](lifecycle.md#first-boot), [content.md](content.md#settings)). State: the polkit rule is in the image; the level 3 services scenario sets the time zone from the session.
 
+From M7, systemd-timesyncd keeps the clock while the console is connected ([content.md](content.md#language-and-region)). timedated refuses `SetTime` while network time is on, even without a network, so the shell turns it off (`SetNTP(false)`), sets the time and turns it on again; `org.freedesktop.timedate1.set-ntp` joins the polkit rule. `network-time` holds while NetworkManager reports a connection and timedated's `NTPSynchronized` is true: that property alone stays true for hours after the network has gone. State: to implement. Open: the time servers, since a product should not use the distribution's. Unverified: that timesyncd stays quiet without a network when NetworkManager, not systemd-networkd, manages the links.
+
 ### Interface language
 
 The interface language is the system locale: the shell sets it through localed (`SetLocale`) and keeps no copy in its own settings; `hearth-recovery` reads it the same way ([content.md](content.md#language-and-region), [lifecycle.md](lifecycle.md#first-boot)). State: decided by [ADR 0015](../adr/0015-text-is-a-client-surface.md) and [ADR 0030](../adr/0030-interface-translations.md). The shell reads the locale from localed and changes language as soon as it changes, in English and French; the image has the locales of both and the localed polkit rule, and the level 3 services scenario changes the language from the session. To implement: the pages that set it, and `hearth-recovery`.
 
 ### Bluetooth
 
-BlueZ runs on the system bus; the shell registers one agent and drives discovery and pairing ([feedback.md](feedback.md#bluetooth-pairing)). The first gamepad-class device in pairing mode is paired without a question while the first-boot controller step shows ([lifecycle.md](lifecycle.md#first-boot)). State: BlueZ is in the image and starts when an adapter appears; the agent and pairing are not specified beyond the design and are unverified, since the VM twins have no adapter.
+BlueZ runs on the system bus; the shell registers one agent and drives discovery and pairing ([feedback.md](feedback.md#bluetooth-pairing)). While the no-controller state shows, gamepads in pairing mode are paired without a question, one at a time ([feedback.md](feedback.md#pairing-without-a-controller)). The shell matches a BlueZ device to the controller the compositor reports, to know that it works and which one was pressed: by the Bluetooth address, which the kernel gives as `HID_UNIQ` of the input device under the reported `device` path (unverified through InputPlumber). A paired gamepad seen in pairing mode for 20 s and still not connected has lost its pairing: it is removed and paired again. The log names a device by the last two bytes of its address only. State: BlueZ is in the image and starts when an adapter appears; `hearth-wireless` is the client, which paired an emulated low-energy gamepad against the real BlueZ; the shell does not use it yet. Unverified: real adapters and controllers, and controllers that do not use low energy.
+
+### Network
+
+NetworkManager with wpa_supplicant, on the system bus, driven by the shell over D-Bus and authorized by polkit ([content.md](content.md#network)). State: decided by [ADR 0036](../adr/0036-networkmanager-for-an-optional-network.md); `hearth-wireless` is the client, checked against the real NetworkManager and wpa_supplicant over the kernel's simulated radios; the image's services and the shell's pages are to come.
+
+- **Off until the player sets it up.** The image's defaults leave Wi-Fi disabled, although NetworkManager's own default is enabled, and create no wired connection by themselves (`no-auto-default=*`). The Wi-Fi toggle is `WirelessEnabled`, which NetworkManager keeps; the wired toggle is the presence of the one wired profile, which Hearth creates and removes. The shell stores neither.
+- **Never waited for.** No boot target wants NetworkManager or systemd-resolved. The shell asks the bus to start the first (`StartServiceByName`), again every minute while that fails, and nothing on screen waits for it; NetworkManager starts the second. The image has to add the activation file of NetworkManager, which the package lacks, and the alias `dbus-org.freedesktop.resolve1.service`; it comes with the network services. Wanted at boot, both would come before `network.target`, for which logins wait, and one that hangs would hold the first screen.
+- **No connectivity check.** `[connectivity] enabled=false`: the distribution's package turns on a periodic request to its own server.
+- **No listening service.** systemd-resolved's LLMNR and multicast DNS are off, under the rule of [ADR 0020](../adr/0020-offline-first-and-player-engines.md) that nothing of the console listens.
+- **polkit.** For the session user, without a prompt: `org.freedesktop.NetworkManager.enable-disable-wifi`, `network-control`, `wifi.scan` and `settings.modify.system`.
+- **Saved networks** are system connections, in files that only root reads, on the state partition; a factory reset deletes them with it. They are not encrypted, and the polkit rule lets the processes of the player's session read them, passwords included, through NetworkManager; a game's sandbox does not reach the system bus. The log holds no network name.
+- **No secret agent.** The shell registers none, so that a password NetworkManager wants outside a join fails silently. A join passes the password with the connection.
+- **Joining.** A new connection is added in memory and saved only once it is active, so that a failed or cancelled one leaves nothing; a new password for a saved network replaces the old one only then. A hidden network is first searched by its name (`RequestScan` with `ssids`), which tells whether it asks for a password; the search ends after two scans or 60 s, and the profile is marked hidden. Each step of the address configuration has a limit of 20 s, and the whole join 60 s.
+- **Failures** come from the device's `StateReason`: no secrets (wrong password), `SSID_NOT_FOUND` (out of range), the IP configuration and DHCP reasons (no address), anything else (other). A wrong password is recognised with WPA2 and WPA3 on the simulated radio; unverified on real drivers.
+- **Disconnect** turns off the profile's `autoconnect` and deactivates the connection, so that another known network may still be joined; Connect turns it on again.
+- **Reading.** Names are bytes, not text: the shell keeps the bytes and shows a cleaned form (invalid UTF-8 replaced; control, invisible and direction characters removed).
+- **Radio rules.** Without a country, some channels are searched passively or not used, so a network may be missing. How the console learns its country is open.
+
+Unverified: that NetworkManager's own searches while disconnected do not disturb a game.
 
 ### Update source
 
@@ -158,7 +179,7 @@ The kernel command line holds `hearth.installer` when the installer profile of t
 
 ### polkit rules
 
-For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone`; localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-update-prepare.service` and `systemd-factory-reset-request.service`; `hearth-install@.service`, which refuses to start outside the installer ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds all of them.
+For the session user, without a prompt: logind power and inhibitors (already granted to the active local session; verified only in the documentation); timedated `set-time` and `set-timezone` (and `set-ntp`, with [the network](#network)); NetworkManager's `settings.modify.system` ([Network](#network)); localed `set-locale`; `org.freedesktop.systemd1.manage-units` limited to `hearth-update-prepare.service` and `systemd-factory-reset-request.service`; `hearth-install@.service`, which refuses to start outside the installer ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)); udisks2's own policy already lets the active local session mount removable drives. State: `usr/share/polkit-1/rules.d/50-hearth.rules` holds all of them but `set-ntp` and NetworkManager's, which come with the network services.
 
 ### Log size
 
