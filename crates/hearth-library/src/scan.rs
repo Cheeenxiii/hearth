@@ -14,15 +14,20 @@ use std::path::{Path, PathBuf};
 use hearth_games::SystemId;
 use tracing::{debug, warn};
 
-use crate::cover::{Cover, CoverAt, Images};
-use crate::format::{self, GameFormat, PACKAGE_EXTENSION, ZIP_EXTENSION};
+use crate::cover::{Cover, Images};
+use crate::files::{self, ArchiveFolder, At, DriveFolder, GameFile, Names};
+use crate::format::{self, GameFormat, Layout, PACKAGE_EXTENSION, ZIP_EXTENSION};
 use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, Result};
-use crate::package::{self, Entry, Package, PackageError};
+use crate::package::{self, Archive, Entry, Package, PackageError};
 use crate::title;
 
 /// Deepest folder level searched, the drive's root being level 0.
 const MAX_DEPTH: usize = 16;
+
+/// Most files listed for the games of several files of one archive, whose sheets may each
+/// name the same ones.
+const ARCHIVE_FILES_LIMIT: usize = 10_000;
 
 /// A game found on a drive.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -31,6 +36,9 @@ pub struct Candidate {
     size: u64,
     already_on_console: bool,
     pub(crate) source: Source,
+    /// The files of a game of several, the one the engine opens first; empty for a game of
+    /// one file.
+    pub(crate) files: Vec<GameFile>,
     pub(crate) cover: Option<Cover>,
 }
 
@@ -69,6 +77,13 @@ impl FileName {
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             entry: None,
+        }
+    }
+
+    fn of_entry(path: &Path, entry: &Entry) -> Self {
+        Self {
+            entry: Some(format::base_name(&entry.name).to_owned()),
+            ..Self::of(path)
         }
     }
 }
@@ -110,10 +125,7 @@ impl Candidate {
     pub fn file_name(&self) -> FileName {
         match &self.source {
             Source::File { path, .. } | Source::Package { path, .. } => FileName::of(path),
-            Source::ZipEntry { path, entry } => FileName {
-                entry: Some(format::base_name(&entry.name).to_owned()),
-                ..FileName::of(path)
-            },
+            Source::ZipEntry { path, entry } => FileName::of_entry(path, entry),
         }
     }
 
@@ -133,12 +145,22 @@ impl Candidate {
         }
     }
 
+    /// The archive the game is in, if it is in one.
+    pub(crate) fn open_archive(&self) -> Result<Option<Archive>, PackageError> {
+        match &self.source {
+            Source::File { .. } => Ok(None),
+            Source::ZipEntry { path, .. } | Source::Package { path, .. } => {
+                package::open(path).map(Some)
+            }
+        }
+    }
+
     /// The name and size that identify the source for the duplicate heuristic.
     pub(crate) fn source_key(&self) -> (String, u64) {
         match &self.source {
             Source::File { .. } => (self.file_name().file, self.size),
             Source::ZipEntry { entry, .. } => {
-                (format::base_name(&entry.name).to_owned(), entry.size)
+                (format::base_name(&entry.name).to_owned(), self.size)
             }
             Source::Package { file_size, .. } => (self.file_name().file, *file_size),
         }
@@ -235,6 +257,7 @@ impl Library {
             };
             // The whole folder is listed first, so that a game file finds the image
             // beside it wherever the folder lists it.
+            let mut folder = DriveFolder::new(dir.clone());
             let mut images = Images::default();
             let mut found = Vec::new();
             for entry in entries {
@@ -275,11 +298,22 @@ impl Library {
                     return Ok(None);
                 }
                 files += 1;
-                unread |= !examine(&path, systems, &images, &mut contents);
+                unread |= !examine(
+                    &path,
+                    systems,
+                    &mut folder,
+                    &images,
+                    interrupt,
+                    &mut contents,
+                );
                 checked(files);
             }
         }
 
+        // The last file may have ended early.
+        if interrupt.get().is_some() {
+            return Ok(None);
+        }
         // What could not be read may be the start of a removal.
         if unread && interrupt.wait(REMOVAL_REPORTED_WITHIN).is_some() {
             return Ok(None);
@@ -311,11 +345,13 @@ fn may_hold_games(name: &str) -> bool {
 }
 
 /// Adds what the file at `path` holds to `contents`; false when the drive failed a read.
-/// `images` are those of its folder.
+/// `images` are those of its `folder`. Ends early once `interrupt` is set.
 fn examine(
     path: &Path,
     systems: &[SystemId],
+    folder: &mut DriveFolder,
     images: &Images<PathBuf>,
+    interrupt: &Interrupt,
     contents: &mut DriveContents,
 ) -> bool {
     let name = path
@@ -323,7 +359,7 @@ fn examine(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let beside = images.beside(&name).map(|(path, art)| Cover {
-        at: CoverAt::File(path.clone()),
+        at: At::File(path.clone()),
         art,
         declared: false,
     });
@@ -342,10 +378,15 @@ fn examine(
         let Ok(metadata) = fs::metadata(path) else {
             return refuse(contents, Reason::Unreadable);
         };
+        let files = match files::of_game(format, &name, folder) {
+            Ok(files) => files,
+            Err(error) => return refuse(contents, error.into()),
+        };
         contents.games.push(Candidate {
             title: title::clean(format::stem(&name)),
-            size: metadata.len(),
+            size: size_of(metadata.len(), &files),
             already_on_console: false,
+            files,
             source: Source::File {
                 path: path.to_owned(),
                 format,
@@ -375,10 +416,16 @@ fn examine(
             Ok(package) => package,
             Err(error) => return refuse(contents, error.into()),
         };
+        let mut names = None;
+        let files = match entry_files(path, &mut archive, &package.game, &mut names) {
+            Ok(files) => files,
+            Err(error) => return refuse(contents, error.into()),
+        };
         contents.games.push(Candidate {
             title: package.title.clone(),
-            size: package.game.size,
+            size: size_of(package.game.size, &files),
             already_on_console: false,
+            files,
             cover: package.cover.clone().or(beside),
             source: Source::Package {
                 path: path.to_owned(),
@@ -389,16 +436,39 @@ fn examine(
         return true;
     }
     // The image beside an archive is the cover of the one game it holds.
-    let (games, read) = package::games(&mut archive, systems);
+    let (games, mut read) = package::games(&mut archive, systems);
     if !read {
         warn!(path = %path.display(), "cannot read all of a ZIP archive");
     }
     let alone = games.len() == 1;
+    let mut names = None;
+    let mut listed = 0;
+    let mut too_many = false;
     for (entry, cover) in games {
+        if interrupt.get().is_some() {
+            break;
+        }
+        let files = match entry_files(path, &mut archive, &entry, &mut names) {
+            Ok(files) if listed + files.len() > ARCHIVE_FILES_LIMIT => {
+                too_many = true;
+                continue;
+            }
+            Ok(files) => files,
+            Err(error) => {
+                read &= error != PackageError::Unreadable;
+                contents.refused.push(NotImported {
+                    file: FileName::of_entry(path, &entry),
+                    reason: error.into(),
+                });
+                continue;
+            }
+        };
+        listed += files.len();
         contents.games.push(Candidate {
             title: title::clean(format::stem(&entry.name)),
-            size: entry.size,
+            size: size_of(entry.size, &files),
             already_on_console: false,
+            files,
             cover: cover.or_else(|| beside.clone().filter(|_| alone)),
             source: Source::ZipEntry {
                 path: path.to_owned(),
@@ -406,5 +476,44 @@ fn examine(
             },
         });
     }
+    if too_many {
+        refuse(contents, Reason::NotRecognised);
+    }
     read
+}
+
+/// The files of the game whose entry file is `game` in the archive at `path`, none for a
+/// game of one file. `names` keeps the names of the archive from one game to the next.
+fn entry_files(
+    path: &Path,
+    archive: &mut Archive,
+    game: &Entry,
+    names: &mut Option<Names<usize>>,
+) -> Result<Vec<GameFile>, PackageError> {
+    if game.format.layout == Layout::OneFile {
+        return Ok(Vec::new());
+    }
+    let names = match names {
+        Some(names) => names,
+        None => names.insert(package::names(archive)?),
+    };
+    let name = game.name.replace('\\', "/");
+    let base = format::base_name(&name);
+    let mut folder = ArchiveFolder {
+        source: path,
+        archive,
+        names,
+        folder: &name[..name.len() - base.len()],
+    };
+    files::of_game(game.format, base, &mut folder)
+}
+
+/// The size of a game: of its one file, or of all its files.
+fn size_of(one: u64, files: &[GameFile]) -> u64 {
+    if files.is_empty() {
+        return one;
+    }
+    files
+        .iter()
+        .fold(0, |size, file| size.saturating_add(file.found.size))
 }

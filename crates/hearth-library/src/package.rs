@@ -1,9 +1,11 @@
 //! Reading `.hearth` packages and ZIP archives found on a drive.
 //!
-//! A package is a ZIP archive holding `hearth.toml`, one game file and optionally a cover
+//! A package is a ZIP archive holding `hearth.toml`, one game and optionally a cover
 //! image; its format is specified in [ADR 0018](../../../docs/adr/0018-game-library.md).
 //! A ZIP archive that is not a package contributes each game file it holds, imported
-//! like a raw file. Entry names are never used as paths on the console.
+//! like a raw file. The names of the files of a game of several come from its own sheet,
+//! checked by [`crate::files`]; no other name of an archive is used as a path on the
+//! console.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -15,7 +17,8 @@ use zip::ZipArchive;
 use zip::read::{ArchiveOffset, Config};
 use zip::result::ZipError;
 
-use crate::cover::{ArtFormat, COVER_LIMIT, Cover, CoverAt, Images};
+use crate::cover::{ArtFormat, COVER_LIMIT, Cover, Images};
+use crate::files::{At, Found, Names};
 use crate::format::{self, GameFormat};
 use crate::title;
 
@@ -161,7 +164,7 @@ pub(crate) fn read_package(
                 return Err(PackageError::Damaged);
             }
             Some(Cover {
-                at: CoverAt::Entry(index),
+                at: At::Entry(index),
                 art,
                 declared: true,
             })
@@ -212,7 +215,7 @@ pub(crate) fn games(
         .into_iter()
         .map(|entry| {
             let cover = images.beside(&entry.name).map(|(&index, art)| Cover {
-                at: CoverAt::Entry(index),
+                at: At::Entry(index),
                 art,
                 declared: false,
             });
@@ -220,6 +223,36 @@ pub(crate) fn games(
         })
         .collect();
     (games, read)
+}
+
+/// Every file of an archive by its name with `/` as separator, for the games that need
+/// others beside them.
+pub(crate) fn names(archive: &mut Archive) -> Result<Names<usize>, PackageError> {
+    let mut names = Vec::new();
+    for index in 0..archive.len() {
+        let file = match archive.by_index_raw(index).map_err(from_zip) {
+            Ok(file) => file,
+            Err(PackageError::Unreadable) => return Err(PackageError::Unreadable),
+            Err(_) => continue,
+        };
+        if let Ok(name) = file.name()
+            && file.is_file()
+        {
+            names.push((name.replace('\\', "/"), index));
+        }
+    }
+    Ok(Names::new(names))
+}
+
+/// The entry at `index`, if it can be read, as its archive declares it.
+pub(crate) fn found(archive: &mut Archive, index: usize) -> Result<Found, PackageError> {
+    let file = archive.by_index_raw(index).map_err(from_zip)?;
+    check_readable(&file)?;
+    Ok(Found {
+        at: At::Entry(index),
+        size: file.size(),
+        version: file.crc32().into(),
+    })
 }
 
 /// Whether the archive holds a package manifest.

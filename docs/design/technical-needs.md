@@ -66,7 +66,7 @@ During play the shell receives no input, so it cannot tell that the player is id
 
 ### HOME and quick button during a game
 
-Delivery of the device's quick button, which opens the HOME menu like HOME, and of the keyboard's Super key, to the shell while a game has focus ([interaction.md](interaction.md#actions)). State: `quick` reaches the shell in every state like `guide`, and Super is sent as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)); the image's InputPlumber profile delivers the quick button in every intercept mode, unverified until the image runs the Steam Deck controller twin.
+Delivery of HOME with the real times of its press and of its release, which tell a press from a hold ([interaction.md](interaction.md#holding-home)), of the device's quick button, which opens the quick menu, and of the keyboard's Super key, to the shell while a game has focus. State: `quick` reaches the shell in every state like `guide`, and Super is sent as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)); the compositor writes no intercept mode while HOME is held in pass mode, since the write would make up its release ([ADR 0038](../adr/0038-home-goes-home.md)); the image's InputPlumber profile delivers the quick button in every intercept mode, unverified until the image runs the Steam Deck controller twin.
 
 ## Game host (hearth-emu, org.hearth.Game1)
 
@@ -110,7 +110,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### logind configuration
 
-`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `HandleLidSwitchDocked=ignore` (a closed lid does not sleep the console while an external display is connected, [multi-screen.md](multi-screen.md#lid); the lid stays logind's, which is expected to re-check it when the docked state changes and to apply `HandleLidSwitch` once the last external display is gone and no docking station is attached, unverified; logind counts a system with more than one display as docked, unverified on the image, and also a docking station, unverified on target devices), `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: in the image (`logind.conf.d/50-hearth.conf`); every level 3 scenario ends by holding the power key, which proves logind's long press handling; the short press, the suspend key and the lid (with and without an external display, and logind's re-check of the lid when the last external display goes while the lid is closed) are unverified until level 4.
+`HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`, `HandleSuspendKey=ignore`, `HandleLidSwitch=suspend`, `HandleLidSwitchDocked=ignore` (a closed lid does not sleep the console while an external display is connected, [multi-screen.md](multi-screen.md#lid); the lid stays logind's, which is expected to re-check it when the docked state changes and to apply `HandleLidSwitch` once the last external display is gone and no docking station is attached, unverified; logind counts a system with more than one display as docked, unverified on the image, and also a docking station, unverified on target devices), `LidSwitchIgnoreInhibited=no` (the lid respects the inhibitor of a [write](lifecycle.md); logind ignores it by default, and looks at a closed lid again after each of its events, so it sleeps once the inhibitor goes: read in the source of logind 262), `IdleAction=ignore` (the shell owns idle) and `InhibitDelayMaxSec=5` ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: in the image (`logind.conf.d/50-hearth.conf`); every level 3 scenario ends by holding the power key, which proves logind's long press handling; the short press, the suspend key and the lid (with and without an external display, during a write, and logind's re-check of the lid when the last external display goes while the lid is closed) are unverified until level 4.
 
 ### Backlight
 
@@ -172,7 +172,7 @@ An update read from a USB drive is checked before it can be started, so that a d
 
 ### Factory reset request
 
-systemd's `systemd-factory-reset-request.service` requests a factory reset for the next boot, after `hearth-update-prepare.service` ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)), so that systemd-repart re-creates the state partition (`FactoryReset=yes`) before it is mounted; the shell then calls logind `Reboot` ([lifecycle.md](lifecycle.md#factory-reset)). State: in the image; level 3 requests a reset from the player's session while an update is being written, and proves that the same version starts again without the player's data. To implement: the shell's side.
+systemd's `systemd-factory-reset-request.service` requests a factory reset for the next boot, after `hearth-update-prepare.service` ([ADR 0028](../adr/0028-updates-and-installation-by-systemd.md)), so that systemd-repart re-creates the state partition (`FactoryReset=yes`) before it is mounted; the unit then restarts the console ([lifecycle.md](lifecycle.md#factory-reset)). State: in the image; requested from Settings. Level 3 goes there with a gamepad while an update is being written, and proves that the same version starts again without the player's data, and leads to the first boot.
 
 ### Installation service
 

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use zbus::Variant;
 
-use crate::GameId;
+use crate::{GameId, ProfileId};
 
 const PREFIX: &str = "hearth-game-";
 const SUFFIX: &str = ".service";
@@ -191,13 +191,16 @@ pub(crate) struct UnitPlan<'a> {
     /// The command line, program first.
     pub command: Vec<String>,
     pub game: GameId,
+    pub profile: ProfileId,
     pub engine: &'a str,
-    pub content: &'a str,
+    /// The game's file, or the directory of its files.
+    pub files: &'a str,
     pub save_dir: &'a str,
     pub paths: &'a RuntimePaths,
 }
 
 pub(crate) const ENV_GAME: &str = "HEARTH_GAME";
+pub(crate) const ENV_PROFILE: &str = "HEARTH_PROFILE";
 pub(crate) const ENV_ENGINE: &str = "HEARTH_ENGINE";
 
 impl UnitPlan<'_> {
@@ -243,6 +246,7 @@ impl UnitPlan<'_> {
                 Variant::from(vec![
                     format!("WAYLAND_DISPLAY={wayland_socket}"),
                     format!("{ENV_GAME}={}", self.game),
+                    format!("{ENV_PROFILE}={}", self.profile),
                     format!("{ENV_ENGINE}={}", self.engine),
                 ]),
             ),
@@ -269,7 +273,7 @@ impl UnitPlan<'_> {
                         .collect::<Vec<_>>(),
                 ),
             ),
-            ("BindReadOnlyPaths", Variant::from(vec![bind(self.content)])),
+            ("BindReadOnlyPaths", Variant::from(vec![bind(self.files)])),
             (
                 "BindPaths",
                 Variant::from(
@@ -356,6 +360,7 @@ mod tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+    const PROFILE: &str = "936da01f9abd4d9d80c702af85c822a8";
     const GAME: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
     #[test]
@@ -462,8 +467,9 @@ mod tests {
                 program: "/usr/bin/hearth-emu",
                 command: vec!["/usr/bin/hearth-emu".to_owned(), "/games/a.gba".to_owned()],
                 game: GAME.parse()?,
+                profile: PROFILE.parse()?,
                 engine: "hearth-emu",
-                content: &self.content,
+                files: &self.content,
                 save_dir: &self.save_dir,
                 paths: &self.paths,
             };
@@ -559,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn environment_names_the_game_engine_and_display() -> TestResult {
+    fn environment_names_the_game_profile_engine_and_display() -> TestResult {
         let fixture = Fixture::new();
         let properties = fixture.properties()?;
         let expected = Variant::from(vec![
@@ -568,6 +574,7 @@ mod tests {
                 fixture.unit
             ),
             format!("HEARTH_GAME={GAME}"),
+            format!("HEARTH_PROFILE={PROFILE}"),
             "HEARTH_ENGINE=hearth-emu".to_owned(),
         ]);
         assert_eq!(find(&properties, "Environment")?, &expected);

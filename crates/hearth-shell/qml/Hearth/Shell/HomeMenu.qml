@@ -25,10 +25,6 @@ Item {
 
     function icon(entry) {
         switch (entry) {
-        case Shell.Resume:
-            return "play";
-        case Shell.ReturnHome:
-            return "house";
         case Shell.CloseGame:
             return "x";
         case Shell.VolumeRow:
@@ -48,11 +44,6 @@ Item {
 
     function label(entry) {
         switch (entry) {
-        case Shell.Resume:
-            return qsTr("Resume");
-        case Shell.ReturnHome:
-            //: The console's first screen.
-            return qsTr("Home");
         case Shell.CloseGame:
             return qsTr("Close game");
         case Shell.ScreenRow:
@@ -77,19 +68,19 @@ Item {
         return entry === Shell.VolumeRow ? shell.volume : shell.brightness;
     }
 
-    // The game and Home, then the levels and the screen, then the ways to
-    // stop the console.
+    // The levels and the screen, then the game, then the ways to stop the
+    // console.
     function group(entry) {
         switch (entry) {
         case Shell.VolumeRow:
         case Shell.ScreenRow:
         case Shell.BrightnessRow:
-            return 1;
+            return 0;
         case Shell.SleepEntry:
         case Shell.PowerEntry:
             return 2;
         default:
-            return 0;
+            return 1;
         }
     }
 
@@ -179,19 +170,6 @@ Item {
             metrics: metrics
             shell: root.shell
             focusIndex: root.shell.menuFocus
-            // The groups apart.
-            places: {
-                const list = root.shell.menuEntries;
-                let y = 0;
-                return list.map((entry, i) => {
-                    if (i > 0)
-                        y += metrics.rowHeight + (root.group(entry) !== root.group(list[i - 1]) ? metrics.space4 : 0);
-                    return {
-                        top: y,
-                        stop: y
-                    };
-                });
-            }
             // The last entry stays clear of the hints.
             endRoom: metrics.panelFade + metrics.space4
             transform: Nudge {
@@ -211,11 +189,16 @@ Item {
                     readonly property bool isLevel: root.isLevel(modelData)
                     readonly property bool focused: index === root.shell.menuFocus && root.showsFocus
 
+                    // The groups apart.
+                    readonly property real gapAbove: index > 0 && root.group(modelData) !== root.group(root.shell.menuEntries[index - 1]) ? metrics.space4 : 0
+
                     y: entries.places[index]?.top ?? 0
                     width: entries.width
-                    height: metrics.rowHeight
+                    height: (isLevel ? levelRow : menuRow).implicitHeight
 
                     MenuRow {
+                        id: menuRow
+
                         visible: !entry.isLevel
                         width: parent.width
                         metrics: metrics
@@ -228,6 +211,8 @@ Item {
                     }
 
                     LevelRow {
+                        id: levelRow
+
                         visible: entry.isLevel
                         width: parent.width
                         metrics: metrics

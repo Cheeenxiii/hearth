@@ -21,6 +21,15 @@ const IMPORT_FINISHED: Event = shell("import finished");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
 
+const UPDATE_BEING_WRITTEN: Event = Event {
+    identifier: "hearth-vm-write-update",
+    message: "update being written",
+    fields: &[],
+};
+
+/// The options of systemctl that select the player's service manager.
+const PLAYER: [&str; 2] = ["--user", "--machine=hearth@.host"];
+
 const INPUT_PLUMBER_GONE: Event =
     compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
@@ -103,6 +112,8 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Longer than any transition of the shell, so that a picture shows a screen at rest.
 const REST_TIME: Duration = Duration::from_secs(2);
+/// More than a list of the settings holds, so that Down as many times ends on its last item.
+const LIST_END: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Directory shared with the harness, which creates `captured-<name>` there once it has
@@ -185,40 +196,70 @@ impl Driver {
         Ok(())
     }
 
-    /// From the game to home and back.
+    /// From the game to home with a press of HOME, and back with A on its tile.
     pub fn round_trip(&mut self) -> Result<()> {
-        self.open_menu()?;
-        self.go_home()?;
-        self.resume_game()
+        self.controller.press(Press::Home)?;
+        self.wait(&[ENGINE_PAUSED, HOME_SHOWN, INPUT_TO_SHELL])
+            .context("a press of HOME did not show home; a slow machine can make it a hold")?;
+        self.controller.press(Press::A)?;
+        self.wait_for_the_game()?;
+        println!("HOME left the game and A came back to it");
+        Ok(())
     }
 
-    /// As `round_trip`, with a picture of each screen on the way.
+    /// From the game to the menu, which a hold of HOME opens over it, to home with a press of
+    /// HOME, and back with A, with a picture of each screen on the way.
     pub fn round_trip_with_pictures(&mut self) -> Result<()> {
         self.capture("game")?;
-        self.open_menu()?;
+        self.controller.hold(Press::Home)?;
+        self.wait_without(&[INPUT_TO_SHELL], &[ENGINE_PAUSED])
+            .context("the menu did not open over the running game")?;
         self.capture("home-menu")?;
-        self.go_home()?;
-        self.capture("home")?;
-        self.resume_game()
-    }
-
-    /// HOME opens the menu over the paused game.
-    fn open_menu(&mut self) -> Result<()> {
+        self.journal
+            .refuse(&[ENGINE_PAUSED])
+            .context("the game stopped under the menu")?;
         self.controller.press(Press::Home)?;
-        self.wait(&[ENGINE_PAUSED, INPUT_TO_SHELL])
+        self.wait(&[ENGINE_PAUSED, HOME_SHOWN])?;
+        self.capture("home")?;
+        // The suspended game has the focus when home shows.
+        self.controller.press(Press::A)?;
+        self.wait_for_the_game()
     }
 
-    /// Down to Home in the menu, then A.
-    fn go_home(&mut self) -> Result<()> {
-        self.controller.press(Press::Down)?;
-        self.controller.press(Press::A)?;
-        self.wait(&[HOME_SHOWN])
-    }
-
-    /// A on the suspended game, which has the focus when home shows.
-    fn resume_game(&mut self) -> Result<()> {
-        self.controller.press(Press::A)?;
+    /// Waits until the suspended game is back in front and running.
+    fn wait_for_the_game(&mut self) -> Result<()> {
         self.wait(&[GAME_RESUMED, ENGINE_RESUMED, INPUT_TO_GAME])
+    }
+
+    /// Starts writing the update on the USB drive to the slot that is not running.
+    pub fn write_update(&mut self) -> Result<()> {
+        systemctl(
+            &PLAYER,
+            &["start", "--no-block", "hearth-vm-write-update.service"],
+        )?;
+        self.wait(&[UPDATE_BEING_WRITTEN])
+    }
+
+    /// From home: Settings, the last section, its last row, Factory reset, the button that
+    /// erases, then the same one in the dialog, which takes the focus.
+    pub fn open_reset_dialog(&mut self) -> Result<()> {
+        // Settings is under the recent row, right of Import.
+        self.press_all(&[Press::Down, Press::Right, Press::A])?;
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.controller.press(Press::Right)?;
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::A, Press::Down, Press::A, Press::Right])
+    }
+
+    /// A on the button of the dialog that erases.
+    pub fn erase(&mut self) -> Result<()> {
+        self.controller.press(Press::A)
+    }
+
+    fn press_all(&mut self, presses: &[Press]) -> Result<()> {
+        presses
+            .iter()
+            .try_for_each(|&press| self.controller.press(press))
     }
 
     /// Has the harness take a picture of the screen, once at rest, under `name`.
@@ -244,39 +285,45 @@ impl Driver {
     /// Waits for `events`, saying so first, so that the journal shows where a failed drive
     /// stopped.
     fn wait(&mut self, events: &[Event]) -> Result<()> {
+        self.wait_without(events, &[])
+    }
+
+    /// Waits as [`Self::wait`] does, and fails if any of `refused` is logged first.
+    fn wait_without(&mut self, events: &[Event], refused: &[Event]) -> Result<()> {
         let messages: Vec<&str> = events.iter().map(|event| event.message).collect();
         println!("waiting for: {}", messages.join(", "));
-        self.journal.wait(events, STEP_TIMEOUT)
+        self.journal.wait_without(events, refused, STEP_TIMEOUT)
     }
 
     /// Kills the shell as a crash would, and waits for its replacement.
     pub fn kill_shell(&mut self) -> Result<()> {
-        kill(
-            &["--user", "--machine=hearth@.host"],
-            "hearth-shell.service",
+        systemctl(
+            &PLAYER,
+            &["kill", "--signal=SIGKILL", "hearth-shell.service"],
         )?;
+        println!("shell killed");
         self.wait(&[SHELL_READY])
     }
 
     /// Kills InputPlumber as a crash would, and waits until the game can be played with the
     /// gamepad again.
     pub fn kill_input_plumber(&mut self) -> Result<()> {
-        kill(&[], "inputplumber.service")?;
+        systemctl(&[], &["kill", "--signal=SIGKILL", "inputplumber.service"])?;
+        println!("InputPlumber killed");
         self.wait(&[INPUT_PLUMBER_GONE])?;
         self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
     }
 }
 
-/// Kills `unit` of the service manager that `manager`, options of systemctl, selects.
-fn kill(manager: &[&str], unit: &str) -> Result<()> {
+/// Has the service manager that `manager`, options of systemctl, selects do `command`.
+fn systemctl(manager: &[&str], command: &[&str]) -> Result<()> {
     let status = Command::new("systemctl")
         .args(manager)
-        .args(["kill", "--signal=SIGKILL", unit])
+        .args(command)
         .status()
         .context("running systemctl")?;
     if !status.success() {
-        bail!("killing {unit} failed with {status}");
+        bail!("systemctl {} failed with {status}", command.join(" "));
     }
-    println!("{unit} killed");
     Ok(())
 }

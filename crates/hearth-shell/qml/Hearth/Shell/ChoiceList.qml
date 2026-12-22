@@ -4,8 +4,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// A list of ChoiceRows, as high as its rows and at most `maxHeight`, past
-// which it scrolls.
+// A list of ChoiceRows, each as high as the tallest. The list is as high as its
+// rows and at most `maxHeight`, past which it scrolls.
 RowList {
     id: root
 
@@ -15,11 +15,13 @@ RowList {
     // text may be left out.
     required property var rows
     property color checkColor: Tokens.textPrimary
+    readonly property real tallest: Math.max(0, ...items.map(item => item.implicitHeight))
 
     height: Math.min(contentHeight, maxHeight)
     places: rows.map((row, i) => ({
-                top: i * metrics.rowHeight,
-                stop: i * metrics.rowHeight
+                top: i * tallest,
+                bottom: (i + 1) * tallest,
+                stop: i * tallest
             }))
 
     Repeater {
@@ -29,8 +31,9 @@ RowList {
             required property int index
             required property var modelData
 
-            y: index * root.metrics.rowHeight
+            y: index * root.tallest
             width: root.width
+            height: root.tallest
             metrics: root.metrics
             player: modelData.player ?? 0
             text: modelData.text

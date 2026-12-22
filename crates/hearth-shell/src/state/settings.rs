@@ -5,8 +5,12 @@ use std::collections::BTreeMap;
 
 use hearth_games::{ButtonLayout, Picture, Surround};
 
-use super::{Direction, step_in};
+use super::{Direction, Edited, step_in};
+use crate::language::Language;
 use crate::settings::{Preferences, ScreenOff, SleepAfter, UiScale};
+
+/// The rows of the page of the date and the time.
+pub(super) const CLOCK_ROWS: [Edited; 2] = [Edited::Date, Edited::Time];
 
 /// What the rows that do not always show depend on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,11 +27,19 @@ pub enum Section {
     Display,
     Sound,
     Controllers,
+    /// Language and region.
+    Region,
     System,
 }
 
 impl Section {
-    pub const ALL: [Self; 4] = [Self::Display, Self::Sound, Self::Controllers, Self::System];
+    pub const ALL: [Self; 5] = [
+        Self::Display,
+        Self::Sound,
+        Self::Controllers,
+        Self::Region,
+        Self::System,
+    ];
 
     /// Its rows that show under the `conditions`.
     pub(super) fn rows(self, conditions: Conditions) -> Vec<SettingsRow> {
@@ -58,8 +70,13 @@ pub enum SettingsRow {
     InterfaceSounds,
     ButtonsInGames,
     Vibration,
+    Language,
+    TimeZone,
+    DateAndTime,
+    TimeFormat,
     ReducedMotion,
     About,
+    FactoryReset,
 }
 
 /// What the buttons do on a row.
@@ -71,16 +88,24 @@ pub enum RowKind {
     Toggle,
     /// A opens a page.
     Page(Page),
+    /// A opens the lists of the time zones, once they are read.
+    TimeZones,
 }
 
 /// A page opened from a row, in place of the content column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
+    /// The languages, one of which is chosen.
+    Language,
+    /// The date and the time, edited there.
+    DateAndTime,
     About,
+    /// The stage of the factory reset, on its safe choice.
+    FactoryReset,
 }
 
 impl SettingsRow {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 17] = [
         Self::InterfaceSize,
         Self::ScreenOff,
         Self::SleepAfter,
@@ -91,8 +116,13 @@ impl SettingsRow {
         Self::InterfaceSounds,
         Self::ButtonsInGames,
         Self::Vibration,
+        Self::Language,
+        Self::TimeZone,
+        Self::DateAndTime,
+        Self::TimeFormat,
         Self::ReducedMotion,
         Self::About,
+        Self::FactoryReset,
     ];
 
     fn section(self) -> Section {
@@ -106,7 +136,10 @@ impl SettingsRow {
             | Self::Screen => Section::Display,
             Self::InterfaceSounds => Section::Sound,
             Self::ButtonsInGames | Self::Vibration => Section::Controllers,
-            Self::ReducedMotion | Self::About => Section::System,
+            Self::Language | Self::TimeZone | Self::DateAndTime | Self::TimeFormat => {
+                Section::Region
+            }
+            Self::ReducedMotion | Self::About | Self::FactoryReset => Section::System,
         }
     }
 
@@ -118,18 +151,24 @@ impl SettingsRow {
             | Self::Picture
             | Self::Surround
             | Self::Screen
-            | Self::ButtonsInGames => RowKind::Value,
+            | Self::ButtonsInGames
+            | Self::TimeFormat => RowKind::Value,
             Self::FillScreen | Self::InterfaceSounds | Self::Vibration | Self::ReducedMotion => {
                 RowKind::Toggle
             }
+            Self::Language => RowKind::Page(Page::Language),
+            Self::TimeZone => RowKind::TimeZones,
+            Self::DateAndTime => RowKind::Page(Page::DateAndTime),
             Self::About => RowKind::Page(Page::About),
+            Self::FactoryReset => RowKind::Page(Page::FactoryReset),
         }
     }
 }
 
 impl Preferences {
     /// Moves the value of `row` one on or one back, past its last value to
-    /// the first, and switches a toggle. The displays keep the Screen row's.
+    /// the first, and switches a toggle. The displays keep the Screen row's,
+    /// and that of the time format is at first the language's.
     pub(super) fn change(&mut self, row: SettingsRow, forward: bool) {
         match row {
             SettingsRow::InterfaceSize => cycle(&mut self.ui_scale, &UiScale::ALL, forward),
@@ -154,7 +193,13 @@ impl Preferences {
             SettingsRow::InterfaceSounds => self.interface_sounds = !self.interface_sounds,
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
-            SettingsRow::Screen | SettingsRow::About => {}
+            SettingsRow::Screen
+            | SettingsRow::Language
+            | SettingsRow::TimeZone
+            | SettingsRow::DateAndTime
+            | SettingsRow::TimeFormat
+            | SettingsRow::About
+            | SettingsRow::FactoryReset => {}
         }
     }
 }
@@ -172,8 +217,27 @@ pub enum Place {
     #[default]
     Sections,
     Rows,
-    /// On a page, over the row that opened it.
-    Page(Page),
+    /// On the page of the languages, on one of them.
+    Language(Language),
+    /// On the page of the date and the time, on one of them.
+    DateAndTime(Edited),
+    /// On the page, which takes no focus.
+    About,
+    /// On the stage, in place of the whole screen, which explains the reset.
+    FactoryReset(ResetButton),
+}
+
+/// The buttons of the factory reset's stage, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResetButton {
+    /// The safe choice, focused when the stage opens.
+    Back,
+    /// Asks to confirm.
+    Erase,
+}
+
+impl ResetButton {
+    pub(super) const ALL: [Self; 2] = [Self::Back, Self::Erase];
 }
 
 /// The Settings screen, from its opening until it is left.
@@ -192,6 +256,37 @@ impl SettingsScreen {
 
     pub fn place(&self) -> Place {
         self.place
+    }
+
+    /// Opens a page, on the `language` in use or its first row.
+    pub(super) fn open(&mut self, page: Page, language: Language) {
+        self.place = match page {
+            Page::Language => Place::Language(language),
+            Page::DateAndTime => Place::DateAndTime(CLOCK_ROWS[0]),
+            Page::About => Place::About,
+            Page::FactoryReset => Place::FactoryReset(ResetButton::Back),
+        };
+    }
+
+    /// Moves in a page; false at an end.
+    pub(super) fn move_on_page(&mut self, direction: Direction) -> bool {
+        if matches!(direction, Direction::Left | Direction::Right) {
+            return false;
+        }
+        let moved = match self.place {
+            Place::Language(language) => {
+                let languages: Vec<_> = Language::all().collect();
+                step_in(&languages, Some(language), direction).map(Place::Language)
+            }
+            Place::DateAndTime(row) => {
+                step_in(&CLOCK_ROWS, Some(row), direction).map(Place::DateAndTime)
+            }
+            Place::FactoryReset(button) => {
+                step_in(&ResetButton::ALL, Some(button), direction).map(Place::FactoryReset)
+            }
+            Place::Sections | Place::Rows | Place::About => None,
+        };
+        moved.inspect(|&place| self.place = place).is_some()
     }
 
     /// The rows of the section shown.

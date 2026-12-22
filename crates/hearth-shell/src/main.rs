@@ -20,7 +20,9 @@ use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::language::{self, Language};
 use hearth_shell::library::Library;
+use hearth_shell::logind::Inhibit;
 use hearth_shell::paths::{CATALOG_DIR, Paths};
+use hearth_shell::profiles;
 use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
@@ -154,6 +156,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     imported_systems,
                     importer_finds,
                     report.clone(),
+                    || {
+                        async_io::block_on(logind::inhibit(Inhibit::Sleep)).inspect_err(
+                            |error| warn!(%error, "the console may sleep during an import"),
+                        )
+                    },
                 );
                 let language_report = report.clone();
                 let language_answer = report.clone();
@@ -243,22 +250,29 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
 }
 
 /// Opens the library and connects to systemd: without them the shell has
-/// nothing to offer. Returns the games the state starts with.
+/// nothing to offer. Returns the games the state starts with, and the current
+/// profile's history of them.
 async fn open(
     engines: &Engines,
     paths: &Paths,
 ) -> anyhow::Result<(Games, Arc<hearth_library::Library>, Library)> {
-    let (root, catalog) = (paths.library.clone(), paths.catalog.clone());
-    let store = blocking::unblock(move || hearth_library::Library::open(&root, &catalog))
+    let (data, catalog) = (paths.data.clone(), paths.catalog.clone());
+    let store = blocking::unblock(move || hearth_library::Library::open(&data, &catalog))
         .await
-        .with_context(|| format!("cannot open the library in {}", paths.library.display()))?;
+        .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
     let store = Arc::new(store);
     let reader = Arc::clone(&store);
-    let games = blocking::unblock(move || reader.games())
-        .await
-        .context("cannot read the library")?;
+    let (profile, games, history) = blocking::unblock(move || {
+        let profile = profiles::current(&reader)?;
+        let games = reader.games()?;
+        let history = reader.history(&profile.id)?;
+        Ok::<_, hearth_library::Error>((profile, games, history))
+    })
+    .await
+    .context("cannot read the library")?;
     let systemd = Games::connect(&paths.data)
         .await
         .context("cannot reach systemd")?;
-    Ok((systemd, store, Library::playable(games, engines)))
+    let library = Library::playable(profile.id, games, history, engines);
+    Ok((systemd, store, library))
 }

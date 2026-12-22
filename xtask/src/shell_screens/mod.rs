@@ -44,7 +44,7 @@ use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SETTINGS_SECTIONS,
 };
 use crate::{recreate_dir, repo_root, run_command};
 
@@ -70,6 +70,9 @@ const LEFT_ALONE: (usize, &str) = (0, "1280x800");
 const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
+/// The first city of its region, and the place of that region in the list.
+const TIME_ZONE: &str = "Europe/Amsterdam";
+const ZONE_REGION: usize = 6;
 /// The library games are imported into, some of which it holds.
 const IMPORT_LIBRARY: usize = fixture::TITLES.len();
 /// What a line of the shell's log holds when the QML engine warns.
@@ -88,11 +91,16 @@ pub(crate) const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
 /// in front (ADR 0023): every gamepad event reaches the shell.
 pub(crate) const SHELL_MODE: u32 = 3;
+/// `InterceptMode` it gives them while a game is: only HOME and the quick
+/// menu button reach the shell.
+const GAME_MODE: u32 = 1;
 /// The shell ignores A this soon after an event changed what it does, as the
 /// end of an import (`ACCEPT_SWALLOW_MS`).
 const ACCEPT_SWALLOW: Duration = Duration::from_millis(500);
 /// Time between a press and its release.
 pub(crate) const PRESS: Duration = Duration::from_millis(60);
+/// How long HOME is held to open or close the HOME menu, which takes 500 ms.
+const HOLD: Duration = Duration::from_millis(700);
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -292,13 +300,14 @@ impl Session<'_> {
     }
 
     /// Captures home, the HOME menu's choice of screens and the companion
-    /// while a display is connected, the HOME menu over home, the system row
-    /// and Settings, for `LEFT_ALONE` its picture dimmed and off, the recent
-    /// row scrolled to its end, then, past the row's slots, the library and
-    /// the HOME menu over it, and from `PLAYED_LIBRARY` a game played, moved
-    /// to the display and back, and closed, with its options before it is
-    /// played and while it is paused, or into `IMPORT_LIBRARY` an import from
-    /// a USB drive; returns what the checks found.
+    /// while a display is connected, the HOME menu over home, a game with a
+    /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
+    /// and off, the recent row scrolled to its end, then, past the row's
+    /// slots, the library and the HOME menu over it, and from
+    /// `PLAYED_LIBRARY` a game played, moved to the display and back, and
+    /// closed, with its options before it is played and while it is paused,
+    /// and a slow launch cancelled, or into `IMPORT_LIBRARY` an import from a
+    /// USB drive; returns what the checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -357,7 +366,7 @@ impl Session<'_> {
         await_capture(&control, DISPLAY, &path, STILL, &shows_home)
             .context("waiting for home on the display")?;
         plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
-        press(plumber, "ui_guide")?;
+        press(plumber, "ui_quick")?;
         press(plumber, "ui_down")?;
         // The Screen row, under Volume, goes from External to This screen and
         // back, then on to Both. The compositor alone would leave both on. The
@@ -399,7 +408,7 @@ impl Session<'_> {
             || Ok(fs::read_to_string(&settings).is_ok_and(|text| text.contains("\"both\""))),
             "the mode Both to be stored",
         )?;
-        press(plumber, "ui_guide")?;
+        press(plumber, "ui_quick")?;
         let path = self.out.join(format!("{}-display-both.png", self.name));
         await_capture(&control, DISPLAY, &path, STILL, &shows_home)
             .context("waiting for home on the display beside the panel")?;
@@ -418,7 +427,7 @@ impl Session<'_> {
         await_capture(&control, OUTPUT, &path, STILL, &shows_home)
             .context("waiting for home back on the panel")?;
 
-        press(plumber, "ui_guide")?;
+        hold_home(plumber)?;
         let under_menu = capture(
             "home-menu",
             STILL,
@@ -426,13 +435,26 @@ impl Session<'_> {
             "the HOME menu over home",
         )?;
         failures.extend(layout.check_unfocused(&under_menu, 0, tiles));
-        press(plumber, "ui_guide")?;
+        hold_home(plumber)?;
         capture(
             "home-again",
             STILL,
             &|frame| layout.check_row(frame, 0, tiles).is_empty(),
             "home after the HOME menu",
         )?;
+
+        if games == PLAYED_LIBRARY {
+            press(plumber, "ui_right")?;
+            let covered = capture(
+                "home-cover",
+                STILL,
+                &|frame| layout.check_row(frame, fixture::COVERED, tiles).is_empty(),
+                "focus on the game with a cover",
+            )?;
+            failures.extend(layout.check_title(&covered, fixture::COVERED, tiles, true));
+            failures.extend(layout.check_cover(&covered, fixture::COVERED, fixture::COVER_HALVES));
+            press(plumber, "ui_left")?;
+        }
 
         press(plumber, "ui_down")?;
         let system = capture(
@@ -538,7 +560,58 @@ impl Session<'_> {
         }
         press(plumber, "ui_right")?;
         press(plumber, "ui_back")?;
-        for _ in 1..SETTINGS_SECTIONS {
+        self.timedated.set_time_zone(TIME_ZONE)?;
+        for _ in 0..REGION_SECTION {
+            press(plumber, "ui_down")?;
+        }
+        capture(
+            "settings-region",
+            STILL,
+            &|frame| {
+                layout
+                    .check_sections(frame, REGION_SECTION, true)
+                    .is_empty()
+            },
+            "the Language and region section",
+        )?;
+        press(plumber, "ui_right")?;
+        press(plumber, "ui_accept")?;
+        let shows_list = |frame: &Frame| layout.shows_settings_list(frame, 0);
+        capture("settings-language", STILL, &shows_list, "the languages")?;
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "settings-zone-regions",
+            STILL,
+            &|frame| layout.shows_settings_list(frame, ZONE_REGION),
+            "the regions of the time zones",
+        )?;
+        press(plumber, "ui_accept")?;
+        press(plumber, "ui_down")?;
+        capture(
+            "settings-zone-cities",
+            STILL,
+            &|frame| layout.shows_settings_list(frame, 1),
+            "the second city of a region",
+        )?;
+        for _ in ["the regions", "the row"] {
+            press(plumber, "ui_back")?;
+        }
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture("settings-clock", STILL, &shows_list, "the date and time")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "settings-clock-edited",
+            STILL,
+            &|frame| layout.edits_settings_list(frame),
+            "the date being edited",
+        )?;
+        for _ in ["the date", "the row", "the section"] {
+            press(plumber, "ui_back")?;
+        }
+        for _ in REGION_SECTION + 1..SETTINGS_SECTIONS {
             press(plumber, "ui_down")?;
         }
         capture(
@@ -561,6 +634,24 @@ impl Session<'_> {
             "About",
         )?;
         failures.extend(layout.check_sections(&about, SETTINGS_SECTIONS - 1, false));
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset",
+            STILL,
+            &|frame| layout.check_stage(frame, 0).is_empty(),
+            "the factory reset",
+        )?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset-confirm",
+            STILL,
+            &|frame| layout.check_dialog(frame, 0).is_empty(),
+            "the dialog that confirms the factory reset",
+        )?;
+        press(plumber, "ui_back")?;
         for _ in ["the row", "the section", "home"] {
             press(plumber, "ui_back")?;
         }
@@ -594,7 +685,7 @@ impl Session<'_> {
                 &|frame| layout.shows_library(frame),
                 "the library grid",
             )?;
-            press(plumber, "ui_guide")?;
+            press(plumber, "ui_quick")?;
             let menu = capture(
                 "menu",
                 STILL,
@@ -602,7 +693,7 @@ impl Session<'_> {
                 "the HOME menu",
             )?;
             failures.extend(layout.check_library_unfocused(&menu));
-            press(plumber, "ui_guide")?;
+            press(plumber, "ui_quick")?;
             capture(
                 "library-again",
                 STILL,
@@ -686,18 +777,26 @@ impl Session<'_> {
                 layout.shows_the_game(frame)
             })
             .context("waiting for the game back on the panel")?;
-            press(plumber, "ui_guide")?;
+            hold_home(plumber)?;
             let menu = capture(
                 "game-menu",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, 0),
                 "the HOME menu over the game",
             )?;
-            failures.extend(layout.check_menu_entries(&menu, 0));
+            plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+            capture(
+                "game-menu-later",
+                MOVING,
+                &|frame| layout.shows_menu_over_running_game(frame, &menu),
+                "the game to go on under the HOME menu",
+            )?;
+            press(plumber, "ui_quick")?;
+            plumber.wait_mode(CONTROLLER, GAME_MODE)?;
+            hold_home(plumber)?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             // A setting changed while the game is paused shows on its return.
-            press(plumber, "ui_down")?;
-            press(plumber, "ui_accept")?;
+            press(plumber, "ui_guide")?;
             capture(
                 "home-paused",
                 STILL,
@@ -776,49 +875,64 @@ impl Session<'_> {
             )?;
             press(plumber, "ui_guide")?;
             capture(
-                "game-menu-again",
+                "home-from-game",
                 STILL,
-                &|frame| layout.shows_menu(frame),
+                &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+                "home after HOME in the game",
+            )?;
+            plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+            // The game may be in front before the button is released, and then
+            // the release goes to the game.
+            plumber.emit_intercepted(CONTROLLER, "ui_accept", 1.0)?;
+            thread::sleep(PRESS);
+            plumber.emit(CONTROLLER, "ui_accept", 0.0)?;
+            capture(
+                "game-from-home",
+                MOVING,
+                &|frame| layout.shows_the_game_stretched(frame),
+                "the game back from home",
+            )?;
+            hold_home(plumber)?;
+            capture(
+                "game-menu-again",
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, 0),
                 "the HOME menu over the stretched game",
             )?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             for _ in 0..POWER {
                 press(plumber, "ui_down")?;
             }
-            let last = capture(
+            capture(
                 "game-menu-last",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, POWER),
                 "the last entry of the HOME menu",
             )?;
-            failures.extend(layout.check_menu_entries(&last, POWER));
             press(plumber, "ui_accept")?;
-            let power = capture(
+            capture(
                 "game-power",
-                STILL,
+                MOVING,
                 &|frame| layout.shows_menu_dialog(frame),
                 "the power menu",
             )?;
-            failures.extend(layout.check_menu_unfocused(&power));
             press(plumber, "ui_back")?;
             for _ in CLOSE_GAME..POWER {
                 press(plumber, "ui_up")?;
             }
-            let entry = capture(
+            capture(
                 "game-menu-close",
-                STILL,
-                &|frame| layout.shows_menu(frame),
+                MOVING,
+                &|frame| layout.shows_menu_entry(frame, CLOSE_GAME),
                 "Close game in the HOME menu",
             )?;
-            failures.extend(layout.check_menu_entries(&entry, CLOSE_GAME));
             press(plumber, "ui_accept")?;
-            let close = capture(
+            capture(
                 "game-close",
-                STILL,
+                MOVING,
                 &|frame| layout.shows_menu_dialog(frame),
                 "the close dialog",
             )?;
-            failures.extend(layout.check_menu_unfocused(&close));
             press(plumber, "ui_right")?;
             press(plumber, "ui_accept")?;
             capture(
@@ -834,6 +948,41 @@ impl Session<'_> {
                         .any(|line| line.contains("game ended") && line.contains("exit=Normal")))
                 },
                 "the end of the game's unit",
+            )?;
+
+            for _ in 0..fixture::SLOW {
+                press(plumber, "ui_right")?;
+            }
+            press(plumber, "ui_accept")?;
+            let slow = capture(
+                "launch-slow",
+                MOVING,
+                &|frame| layout.shows_spinner(frame, &home, fixture::SLOW),
+                "the spinner of a slow launch",
+            )?;
+            if !layout.shows_hint(&slow) {
+                failures.push("no hint shows with the spinner".to_owned());
+            }
+            press(plumber, "ui_back")?;
+            capture(
+                "launch-cancelled",
+                STILL,
+                &|frame| {
+                    layout.check_row(frame, fixture::SLOW, tiles).is_empty()
+                        && !layout.shows_spinner(frame, &home, fixture::SLOW)
+                },
+                "home after a launch cancelled",
+            )?;
+            wait_until(
+                || {
+                    let log = read_log(&shell_log)?;
+                    Ok(log
+                        .lines()
+                        .filter(|line| line.contains("game ended"))
+                        .count()
+                        == 2)
+                },
+                "the end of the cancelled game's unit",
             )?;
         }
 
@@ -866,7 +1015,11 @@ impl Session<'_> {
                 press(plumber, "ui_up")?;
             }
             press(plumber, "ui_accept")?;
-            capture("import-copy", MOVING, &step(1), "the copy")?;
+            let copies = |frame: &Frame| {
+                layout.shows_import_step(frame, 1)
+                    && layout.shows_imported_cover(frame, fixture::COVER_HALVES)
+            };
+            capture("import-copy", MOVING, &copies, "the copy, with a cover")?;
             capture("import-done", STILL, &step(2), "the end of the import")?;
             thread::sleep(ACCEPT_SWALLOW);
             udisks.unplug("sda")?;
@@ -983,6 +1136,15 @@ pub(crate) fn press(plumber: &FakeInputPlumber, event: &str) -> Result<()> {
     for value in [1.0, 0.0] {
         plumber.emit_intercepted(CONTROLLER, event, value)?;
         thread::sleep(PRESS);
+    }
+    Ok(())
+}
+
+/// Holds HOME until the HOME menu opens or closes, then releases it.
+fn hold_home(plumber: &FakeInputPlumber) -> Result<()> {
+    for (value, pause) in [(1.0, HOLD), (0.0, PRESS)] {
+        plumber.emit_intercepted(CONTROLLER, "ui_guide", value)?;
+        thread::sleep(pause);
     }
     Ok(())
 }

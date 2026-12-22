@@ -58,12 +58,17 @@ impl Scene {
     fn launching(&self) -> bool {
         matches!(
             self.screen,
-            Screen::Launching { .. }
+            Screen::Launching(_)
                 | Screen::HomeMenu {
-                    over: MenuOver::Launching { .. },
+                    over: MenuOver::Launching(_),
                     ..
                 }
         )
+    }
+
+    /// Whether the HOME menu or the options of a game closed since.
+    fn closed_a_panel(&self, after: &Self) -> bool {
+        self.home_menu() && !after.home_menu() || self.options() && after.screen == Screen::HOME
     }
 
     /// Whether another element has the focus, on another screen or not.
@@ -125,33 +130,22 @@ impl Shell {
         effects: &[Effect],
     ) -> Option<Sound> {
         let after = self.scene();
-        if effects
-            .iter()
-            .any(|effect| matches!(effect, Effect::Boundary(_)))
-        {
-            return Some(Sound::Boundary);
-        }
-        if after.home_menu() && !before.home_menu()
-            || after.power_menu.is_some() && before.power_menu.is_none()
-        {
-            return Some(Sound::PanelOpen);
+        if let Some(sound) = Self::layer_answer(before, &after, effects) {
+            return Some(sound);
         }
         if after.launching() && !before.launching() {
             return Some(Sound::Launch);
         }
-        let panel_closed = before.home_menu() && !after.home_menu()
-            || before.options() && after.screen == Screen::HOME;
         match action {
             Act::Accept => match before.accepts {
-                Accepts::Nothing => None,
+                Accepts::Nothing => after.moved(before).then_some(Sound::Accept),
                 Accepts::Game { .. } if self.recovering => None,
                 Accepts::Row(row) if row.kind() == RowKind::Toggle => Some(Sound::Toggle),
                 Accepts::Import(ImportAccept::Toggle(_)) => Some(Sound::Toggle),
                 _ => Some(Sound::Accept),
             },
-            Act::Back | Act::Home if panel_closed => Some(Sound::PanelClose),
+            Act::Back if before.closed_a_panel(&after) => Some(Sound::PanelClose),
             Act::Back => after.moved(before).then_some(Sound::Back),
-            Act::Home => None,
             Act::Move(_) => {
                 let changed = after.moved(before)
                     || after.screen_choice != before.screen_choice
@@ -164,6 +158,33 @@ impl Shell {
                 changed.then(|| self.move_sound(repeat)).flatten()
             }
         }
+    }
+
+    /// The sound of HOME or `quick`, from what it did since `before`: it goes
+    /// home, or opens or closes the HOME menu.
+    pub(super) fn home_answer(&self, before: &Scene, effects: &[Effect]) -> Option<Sound> {
+        let after = self.scene();
+        Self::layer_answer(before, &after, effects).or_else(|| {
+            if before.closed_a_panel(&after) {
+                Some(Sound::PanelClose)
+            } else {
+                // Over a launch, HOME only keeps the game behind home.
+                (!after.launching() && after.moved(before)).then_some(Sound::Back)
+            }
+        })
+    }
+
+    /// The sound of an edge, or of a menu that opens over the place.
+    fn layer_answer(before: &Scene, after: &Scene, effects: &[Effect]) -> Option<Sound> {
+        if effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Boundary(_)))
+        {
+            return Some(Sound::Boundary);
+        }
+        (after.home_menu() && !before.home_menu()
+            || after.power_menu.is_some() && before.power_menu.is_none())
+        .then_some(Sound::PanelOpen)
     }
 
     /// The sound of the button that opens the options panel of a game and
