@@ -10,6 +10,9 @@
 //!   `InterceptMode` and the `TargetDevices` they list, which InputPlumber
 //!   never announces as changed; a gamepad target is a separate object with
 //!   `org.shadowblip.Input.Gamepad`, which exists before it is attached;
+//! - the device profile of a composite device, which it starts with and which
+//!   `LoadProfileFromYaml` replaces. The fake does not translate events by it:
+//!   a scenario sends them as they come out of the profile;
 //! - `StopTargetDevice` drops the target from its composite device, so that
 //!   `TargetDevices` no longer lists it and the device's next suspension
 //!   works. This is the behaviour of the InputPlumber Hearth pins in its
@@ -187,6 +190,29 @@ impl ModeState {
     }
 }
 
+/// The device profile a device starts with.
+pub const DEFAULT_PROFILE: &str = "\
+version: 1
+kind: DeviceProfile
+name: Default
+mapping:
+- name: LeftTop
+  source_event:
+    gamepad:
+      button: LeftTop
+  target_events:
+  - gamepad:
+      button: LeftPaddle1
+";
+
+/// A profile loaded into a device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileLoad {
+    pub yaml: String,
+    /// The device's intercept mode when it was loaded.
+    pub mode: u32,
+}
+
 /// A debug target the manager created.
 struct DebugTarget {
     /// Tells it from the targets that had the same path before it.
@@ -216,6 +242,11 @@ struct Targets {
 struct State {
     /// Intercept modes of every device, by device index.
     modes: BTreeMap<u32, ModeState>,
+    /// The profile of every device that has another than
+    /// [`DEFAULT_PROFILE`].
+    profiles: BTreeMap<u32, String>,
+    /// Every profile loaded into a device, by device index, oldest first.
+    profile_loads: BTreeMap<u32, Vec<ProfileLoad>>,
     /// The targets of every device.
     targets: BTreeMap<u32, Targets>,
     /// The manager's own list: the devices that had a gamepad target
@@ -233,6 +264,10 @@ struct State {
     listing_blocked: bool,
     /// How many of the next reads of `GamepadOrder` fail.
     failing_order_reads: u32,
+    /// How many of the next writes of an intercept mode fail.
+    failing_mode_writes: u32,
+    /// How many of the next loads of a device profile fail.
+    failing_profile_loads: u32,
     /// Whether the replies to the creation of debug targets wait.
     creation_replies_held: bool,
     /// Every order written to `GamepadOrder`, oldest first, with the
@@ -320,6 +355,42 @@ impl CompositeDevice {
     }
 
     #[zbus(property)]
+    fn profile_name(&self) -> String {
+        self.get_profile_yaml()
+            .lines()
+            .find_map(|line| line.strip_prefix("name: "))
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    fn get_profile_yaml(&self) -> String {
+        self.shared
+            .lock()
+            .profiles
+            .get(&self.index)
+            .map_or_else(|| DEFAULT_PROFILE.to_owned(), String::clone)
+    }
+
+    fn load_profile_from_yaml(&self, profile: String) -> fdo::Result<()> {
+        let mut state = self.shared.lock();
+        if state.failing_profile_loads > 0 {
+            state.failing_profile_loads -= 1;
+            return Err(fdo::Error::Failed("profile not loaded".to_owned()));
+        }
+        let mode = state.modes.entry(self.index).or_default().current;
+        state.profiles.insert(self.index, profile.clone());
+        state
+            .profile_loads
+            .entry(self.index)
+            .or_default()
+            .push(ProfileLoad {
+                yaml: profile,
+                mode,
+            });
+        Ok(())
+    }
+
+    #[zbus(property)]
     fn intercept_mode(&self) -> u32 {
         self.shared
             .lock()
@@ -329,11 +400,16 @@ impl CompositeDevice {
     }
 
     #[zbus(property)]
-    fn set_intercept_mode(&mut self, mode: u32) {
+    fn set_intercept_mode(&mut self, mode: u32) -> zbus::Result<()> {
         let mut state = self.shared.lock();
+        if state.failing_mode_writes > 0 {
+            state.failing_mode_writes -= 1;
+            return Err(zbus::Error::Failure("not authorized".to_owned()));
+        }
         let state = state.modes.entry(self.index).or_default();
         state.current = mode;
         state.writes.push(mode);
+        Ok(())
     }
 }
 
@@ -1228,6 +1304,44 @@ impl FakeInputPlumber {
             .unwrap_or_default()
     }
 
+    /// Makes the next `count` writes of an intercept mode fail. They change
+    /// nothing and are not recorded.
+    pub fn fail_mode_writes(&self, count: u32) {
+        self.shared.lock().failing_mode_writes = count;
+    }
+
+    /// Makes the next load of a device profile fail.
+    pub fn fail_profile_load(&self) {
+        self.shared.lock().failing_profile_loads = 1;
+    }
+
+    /// Every profile loaded into the controller, oldest first.
+    pub fn profile_loads(&self, index: u32) -> Vec<ProfileLoad> {
+        self.shared
+            .lock()
+            .profile_loads
+            .get(&index)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Waits until `count` profiles have been loaded into the controller in
+    /// all, and returns the last one.
+    pub fn wait_profile_load(&self, index: u32, count: usize) -> anyhow::Result<ProfileLoad> {
+        self.wait_until(
+            |state| {
+                state
+                    .profile_loads
+                    .get(&index)
+                    .is_some_and(|loads| loads.len() >= count)
+            },
+            &format!("{count} profiles loaded into controller {index}"),
+        )?;
+        self.profile_loads(index)
+            .pop()
+            .context("no profile was loaded")
+    }
+
     /// Every order written to `GamepadOrder`, oldest first.
     pub fn order_writes(&self) -> Vec<Vec<u32>> {
         self.shared.lock().order_writes.clone()
@@ -1341,8 +1455,8 @@ impl FakeInputPlumber {
         self.shared.listing_released.notify_all();
     }
 
-    /// Drops the connection: the controllers go back to mode `0` and no debug
-    /// target survives.
+    /// Drops the connection: the controllers go back to mode `0` and to
+    /// their first profile, and no debug target survives.
     fn stop(&mut self) {
         self.connection = None;
         {
@@ -1350,6 +1464,7 @@ impl FakeInputPlumber {
             for mode in state.modes.values_mut() {
                 mode.current = 0;
             }
+            state.profiles.clear();
             state.debug_targets.clear();
             state.leaving_debug_targets.clear();
             for targets in state.targets.values_mut() {

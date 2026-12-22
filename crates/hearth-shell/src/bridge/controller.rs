@@ -108,6 +108,7 @@ pub mod ffi {
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
+        ButtonsInGamesRow,
         VibrationRow,
         ReducedMotionRow,
         AboutRow,
@@ -136,6 +137,13 @@ pub mod ffi {
         SharpPicture,
         SoftPicture,
         OriginalPicture,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ButtonLayout {
+        OriginalLayout,
+        MatchingLabels,
     }
 
     #[qenum]
@@ -307,6 +315,7 @@ pub mod ffi {
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
@@ -409,6 +418,8 @@ pub mod ffi {
         fn surround(self: &ShellController) -> Surround;
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
+        /// Where a console's buttons are on the player's controller.
+        fn buttons_in_games(self: &ShellController) -> ButtonLayout;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
@@ -516,6 +527,8 @@ pub mod ffi {
         #[qsignal]
         fn fill_screen_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn buttons_in_games_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn reduced_motion_changed(self: Pin<&mut ShellController>);
@@ -550,6 +563,14 @@ pub mod ffi {
             display: u32,
             light: DisplayLight,
             undimmed: bool,
+        );
+        /// What games see for each button of the controllers with `labels`
+        /// changed: `GameButton` values, one per button.
+        #[qsignal]
+        fn game_buttons_requested(
+            self: Pin<&mut ShellController>,
+            labels: ButtonLabels,
+            buttons: &QList_u32,
         );
         /// The next `Input::Tick` is due in `delay_ms`.
         #[qsignal]

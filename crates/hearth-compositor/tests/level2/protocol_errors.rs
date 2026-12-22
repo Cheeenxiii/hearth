@@ -4,7 +4,7 @@
 use anyhow::ensure;
 use wayland_client::backend::protocol::ProtocolError;
 
-use crate::client::{Client, Role, WindowSpec};
+use crate::client::{ButtonLabels, Client, Role, WindowSpec};
 use crate::harness::Compositor;
 use crate::protocols::hearth_game::hearth_game_v1;
 use crate::protocols::hearth_shell::hearth_shell_v1;
@@ -133,6 +133,23 @@ fn a_player_order_holds_whole_ids() -> anyhow::Result<()> {
         hearth_shell_v1::Error::PlayerOrder as u32,
     )?;
     compositor.check_alive()
+}
+
+#[test]
+fn game_buttons_are_one_button_or_none_for_every_button() -> anyhow::Result<()> {
+    for buttons in [[0; 11].as_slice(), [13; 12].as_slice()] {
+        let compositor = start()?;
+        let mut shell = start_shell(&compositor)?;
+        shell.set_game_buttons(ButtonLabels::Xbox, buttons)?;
+        let error = shell.expect_protocol_error()?;
+        ensure_error(
+            &error,
+            "hearth_shell_v1",
+            hearth_shell_v1::Error::GameButtons as u32,
+        )?;
+        compositor.check_alive()?;
+    }
+    Ok(())
 }
 
 #[test]
