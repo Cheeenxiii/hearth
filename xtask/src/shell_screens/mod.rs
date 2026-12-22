@@ -1015,7 +1015,11 @@ impl Session<'_> {
                 press(plumber, "ui_up")?;
             }
             press(plumber, "ui_accept")?;
-            capture("import-copy", MOVING, &step(1), "the copy")?;
+            let copies = |frame: &Frame| {
+                layout.shows_import_step(frame, 1)
+                    && layout.shows_imported_cover(frame, fixture::COVER_HALVES)
+            };
+            capture("import-copy", MOVING, &copies, "the copy, with a cover")?;
             capture("import-done", STILL, &step(2), "the end of the import")?;
             thread::sleep(ACCEPT_SWALLOW);
             udisks.unplug("sda")?;

@@ -1,8 +1,8 @@
 import QtQuick
 import Hearth.Design
 
-// What every row of a list shares: its size, an optional leading icon or
-// player dot, and, focused, a background and a frame inside its edge;
+// What every row of a list shares: a height that holds its text, an optional
+// leading icon or player dot, and, focused, a background and a frame inside its edge;
 // selected, the background alone.
 Rectangle {
     id: root
@@ -17,10 +17,15 @@ Rectangle {
     // Whether a pending request holds the row, which does nothing meanwhile.
     property bool held: false
     property color tint: held ? Tokens.textDisabled : Tokens.textPrimary
+    // The height of its lines of text.
+    property real textHeight: metrics.bodyLine
+    // For a RowList: the gap above the row, then the header above it.
+    property real gapAbove: 0
+    property real headerHeight: 0
     // Where the content starts, past what leads it.
     readonly property real contentX: metrics.rowPadding + (leadingWidth > 0 ? leadingWidth + metrics.iconGap : 0)
 
-    height: metrics.rowHeight
+    implicitHeight: Math.max(metrics.rowHeight, textHeight + 2 * metrics.space3)
     radius: metrics.radiusMedium
     color: focused || selected ? Tokens.bgElevated : "transparent"
     border.color: Tokens.focusRing

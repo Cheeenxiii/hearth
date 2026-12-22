@@ -196,30 +196,16 @@ Rectangle {
                                 }
                             ]
 
-                            delegate: Item {
-                                id: row
-
+                            // Its text is level with the title.
+                            delegate: MenuRow {
                                 required property var modelData
 
-                                width: parent.width
-                                height: metrics.rowHeight
-
-                                UiText {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    text: row.modelData.label
-                                }
-
-                                UiText {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    color: Tokens.textSecondary
-                                    font.features: {
-                                        "pnum": 1
-                                    }
-                                    text: row.modelData.value
-                                }
+                                x: -metrics.rowPadding
+                                width: parent.width + 2 * metrics.rowPadding
+                                metrics: metrics
+                                text: modelData.label
+                                value: modelData.value
+                                cycles: false
                             }
                         }
                     }

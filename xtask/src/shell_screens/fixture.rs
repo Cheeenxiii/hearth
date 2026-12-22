@@ -127,16 +127,18 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     Ok(())
 }
 
-/// Fills a USB drive beside `data`: new games, one with a cover, two that
+/// Fills a USB drive beside `data`: new games with a cover, two that
 /// [`create`] imported, and a damaged package. Returns where it is.
 pub fn usb_drive(data: &Path) -> Result<PathBuf> {
     let drive = data.with_file_name("usb");
     fs::create_dir(&drive)?;
+    let cover = data.with_file_name("cover.png");
+    write_cover(&cover)?;
     for (index, title) in NEW_TITLES.iter().enumerate() {
         let game = File::create(drive.join(format!("{title}.gba")))?;
         game.set_len(NEW_GAME_SIZE - u64::try_from(index)?)?;
+        fs::copy(&cover, drive.join(format!("{title}.png")))?;
     }
-    write_cover(&drive.join(format!("{}.png", NEW_TITLES[0])))?;
     for (index, title) in TITLES.iter().take(USB_GAMES - NEW_TITLES.len()).enumerate() {
         fs::write(
             drive.join(format!("{title}.gba")),

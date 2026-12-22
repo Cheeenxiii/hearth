@@ -168,7 +168,7 @@ Item {
                             player: controller.player,
                             //: %1 is the number of a player, from 1.
                             text: qsTr("Controller %L1").arg(controller.player),
-                            detail: [controller.name, root.connectionName(controller.connection)].filter(part => part !== "").join(" · "),
+                            detail: [root.connectionName(controller.connection), controller.name].filter(part => part !== "").join(" · "),
                             //: The controller works: its button was pressed.
                             value: controller.responds ? qsTr("Responds") : "",
                             checked: controller.responds
@@ -222,7 +222,8 @@ Item {
                 }
 
                 PillButton {
-                    width: root.metrics.buttonStackWidth
+                    minWidth: root.metrics.buttonStackWidth
+                    width: Math.min(implicitWidth, parent.width)
                     metrics: root.metrics
                     //: Goes on to the next step.
                     text: qsTr("Next")
@@ -257,6 +258,11 @@ Item {
             body: qsTr("Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.")
 
             Column {
+                id: buttons
+
+                // As wide as the longest label asks.
+                readonly property real buttonWidth: Math.min(parent.width, Math.max(...Array.from(children).map(button => button.implicitWidth)))
+
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: root.metrics.space3
 
@@ -267,7 +273,8 @@ Item {
                         required property int index
                         required property var modelData
 
-                        width: root.metrics.buttonStackWidth
+                        minWidth: root.metrics.buttonStackWidth
+                        width: buttons.buttonWidth
                         metrics: root.metrics
                         text: modelData.text
                         focused: root.shell.firstBootStep === Shell.GamesStep && root.shell.firstBootFocus === index && root.showsFocus

@@ -1,0 +1,296 @@
+//! A console without a screen: the real state and its controller, driven by the
+//! inputs of a player and of the system.
+
+use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use cxx::UniquePtr;
+use hearth_games::{ButtonMarks, Engines, ProfileId, SystemId};
+use hearth_library::{DriveContents, Game, Interrupt, Play};
+use hearth_shell::audio;
+use hearth_shell::clock::{self, Date, Time};
+use hearth_shell::controller::{Services, ShellController};
+use hearth_shell::drives::{Drive, DriveId};
+use hearth_shell::first_boot::Step;
+use hearth_shell::importer::{Found, Report};
+use hearth_shell::language::Language;
+use hearth_shell::library::Library;
+use hearth_shell::settings::{Settings, UiScale};
+use hearth_shell::state::{
+    Action, Configuration, Connection, ControllerEvent, Display, DisplayEvent, Identity, Input,
+    ScanId, Shell, Volume,
+};
+
+/// The names the console is given, as long as they come.
+pub const GAME: &str = "The Extraordinary Voyage of the Lantern Bearers: Return to the Drowned Kingdom of Aldermoor – Definitive Edition";
+pub const OTHER_GAME: &str =
+    "Rowan Court and the Seventeen Clockmakers of the Old Harbour District";
+pub const CONTROLLER: &str = "Sony Interactive Entertainment DualSense Edge Wireless Controller";
+pub const DISPLAY: &str = "Goldstar Company Ltd OLED65C3PLA Television in the Living Room";
+pub const DRIVE: &str = "HOLIDAY BACKUP DRIVE OF THE WHOLE FAMILY 2027";
+pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hearth";
+
+/// Every engine manifest of `cores/`.
+fn engines() -> Result<Engines, Box<dyn Error>> {
+    let cores = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cores");
+    let dir = tempfile::tempdir()?;
+    for entry in fs::read_dir(cores)? {
+        let core = entry?;
+        let manifest = core.path().join("engine.toml");
+        if manifest.exists() {
+            let name = dir.path().join(core.file_name()).with_extension("toml");
+            fs::copy(manifest, name)?;
+        }
+    }
+    Ok(Engines::load(dir.path())?)
+}
+
+/// Game `index` of the console: long names, then short ones.
+fn game(index: usize) -> Result<Game, Box<dyn Error>> {
+    let title = match index {
+        0 => GAME.to_owned(),
+        1 => OTHER_GAME.to_owned(),
+        _ => format!("Copper Tide {index}"),
+    };
+    Ok(Game {
+        id: format!("{index:064x}").parse()?,
+        // The console whose controller has the most buttons.
+        system: SystemId::Ps1,
+        title,
+        content: PathBuf::from(format!("/library/games/{index}/game.chd")),
+        cover: None,
+        size: 734_003_200,
+        added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+    })
+}
+
+/// The history of game `index`: the first two were played.
+fn play(index: usize) -> Play {
+    Play {
+        favourite: false,
+        play_time: Duration::from_secs(1234 * 3600 + 56 * 60),
+        last_played: (index < 2)
+            .then(|| SystemTime::UNIX_EPOCH + Duration::from_secs(1_726_000_000 - index as u64)),
+    }
+}
+
+/// What the scan of a drive with long file names finds: games, one of them on the
+/// console already, then files that are none.
+pub fn found(scan: ScanId) -> Result<Arc<Found>, Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let (library, drive) = (dir.path().join("library"), dir.path().join("drive"));
+    let library = hearth_library::Library::open(&library, &dir.path().join("catalog"))?;
+    fs::create_dir(&drive)?;
+    let drive = [drive];
+    let read = || -> Result<DriveContents, Box<dyn Error>> {
+        let contents = library.scan(&drive, &[SystemId::Gba], &Interrupt::new(), |_| {})?;
+        Ok(contents.ok_or("the scan was interrupted")?)
+    };
+    fs::write(drive[0].join(format!("{OTHER_GAME}.gba")), "known")?;
+    library.import(&read()?.games, &Interrupt::new(), |_| {});
+    for title in [GAME, "Copper Tide", "Moss Hollow", "Opal Ridge", "Quartz"] {
+        fs::write(drive[0].join(format!("{title}.gba")), title)?;
+    }
+    for index in 0..9 {
+        let name = format!("{index} {ARCHIVE}");
+        fs::write(drive[0].join(name), "not a package")?;
+    }
+    Ok(Arc::new(Found {
+        scan,
+        contents: read()?,
+    }))
+}
+
+pub struct Console {
+    pub controller: UniquePtr<ShellController>,
+    now: u64,
+}
+
+impl Console {
+    /// A console with `games` games and two controllers, at home.
+    pub fn new(games: usize, scale: UiScale) -> Result<Self, Box<dyn Error>> {
+        Self::prepared(games, scale, |_| {})
+    }
+
+    /// The same, `prepare`d before it starts.
+    pub fn prepared(
+        games: usize,
+        scale: UiScale,
+        prepare: impl FnOnce(&mut Shell),
+    ) -> Result<Self, Box<dyn Error>> {
+        let games = (0..games).map(game).collect::<Result<Vec<_>, _>>()?;
+        let ids = games.iter().map(|game| game.id);
+        let history = ids.enumerate().map(|(index, id)| (id, play(index)));
+        let history = history.collect();
+        let mut settings = Settings::default();
+        settings.preferences.ui_scale = scale;
+        // Lists are at their place at once.
+        settings.preferences.reduced_motion = true;
+        let mut shell = Shell::new(
+            Library::playable(ProfileId::generate(), games, history, &engines()?),
+            settings,
+        );
+        shell.set_language(language());
+        prepare(&mut shell);
+        // Nothing carries the effects out.
+        let services = Services {
+            supervisor: async_channel::unbounded().0,
+            power: async_channel::unbounded().0,
+            volume: audio::channel().0,
+            brightness: async_channel::unbounded().0,
+            language: async_channel::unbounded().0,
+            clock: async_channel::unbounded().0,
+            importer: async_channel::unbounded().0,
+        };
+        let mut console = Self {
+            controller: ShellController::create(shell, services, SystemId::ALL.to_vec()),
+            now: 10_000,
+        };
+        console.input(Input::Recovered(None));
+        console.input(Input::Foreground(None));
+        console.input(Input::SleepAvailable(true));
+        console.input(Input::Volume(Some(Volume {
+            percent: 100,
+            muted: true,
+        })));
+        console.input(Input::Brightness(Some(100)));
+        console.input(Input::Marks(ButtonMarks::Unknown));
+        console.input(Input::TimeZone(
+            "America/Argentina/ComodRivadavia".to_owned(),
+        ));
+        for (id, connection) in [(1, Connection::Bluetooth), (2, Connection::BuiltIn)] {
+            for event in [
+                ControllerEvent::Connected { id },
+                ControllerEvent::Named {
+                    id,
+                    name: CONTROLLER.to_owned(),
+                },
+                ControllerEvent::Connection { id, connection },
+                ControllerEvent::Player { id, number: id },
+                ControllerEvent::Active { id },
+                ControllerEvent::Done,
+            ] {
+                console.input(Input::Controller(event));
+            }
+        }
+        Ok(console)
+    }
+
+    pub fn input(&mut self, input: Input) {
+        self.now += 1000;
+        let now = self.now;
+        self.controller.pin_mut().handle(now, input);
+    }
+
+    pub fn press(&mut self, action: Action) {
+        self.now += 1000;
+        let now = self.now;
+        let mut controller = self.controller.pin_mut();
+        controller.as_mut().handle(now, Input::Pressed(action));
+        controller.handle(now, Input::Released(action));
+    }
+
+    pub fn presses(&mut self, actions: &[Action]) {
+        for &action in actions {
+            self.press(action);
+        }
+    }
+
+    /// Connects a television beside the console's own panel.
+    pub fn connect_display(&mut self) {
+        let displays = [
+            Display {
+                id: 1,
+                connector: "eDP-1".to_owned(),
+                built_in: true,
+                identity: None,
+            },
+            Display {
+                id: 2,
+                connector: "HDMI-A-1".to_owned(),
+                built_in: false,
+                identity: Some(Identity {
+                    make: String::new(),
+                    model: DISPLAY.to_owned(),
+                    serial: String::new(),
+                }),
+            },
+        ];
+        for display in displays {
+            let id = display.id;
+            self.input(Input::Display(DisplayEvent::Connected(display)));
+            self.input(Input::Display(DisplayEvent::Configured {
+                serial: id,
+                configuration: Configuration {
+                    enabled: vec![id],
+                    primary: Some(id),
+                },
+            }));
+        }
+    }
+
+    /// Plays the first game of the recent row.
+    pub fn play(&mut self) {
+        let unit = "game".to_owned();
+        self.press(Action::Accept);
+        self.input(Input::GameStarted {
+            instance: unit.clone(),
+        });
+        self.input(Input::GameMapped(unit.clone()));
+        self.input(Input::Foreground(Some(unit)));
+    }
+
+    /// Plays it, then leaves it for home.
+    pub fn suspend(&mut self) {
+        self.play();
+        self.press(Action::Guide);
+        self.input(Input::Foreground(None));
+    }
+
+    pub fn plug(&mut self, drives: u32) {
+        let drives = (1..=drives).map(|id| Drive {
+            id: DriveId(id),
+            label: (id != 2).then(|| DRIVE.to_owned()),
+            size: 2_000_398_934_016,
+            mounts: vec![PathBuf::from("/run/media/drive")],
+            plugged_in: true,
+        });
+        self.input(Input::Drives(drives.collect()));
+    }
+
+    pub fn import(&mut self, report: Report) {
+        self.input(Input::Import(report));
+    }
+
+    /// Lists the time zones, at noon on the longest date.
+    pub fn read_clock(&mut self) -> Result<(), Box<dyn Error>> {
+        self.input(Input::TimeZones(clock::time_zones(language())?));
+        self.input(Input::Clock {
+            date: Date {
+                year: 2028,
+                month: 9,
+                day: 28,
+            },
+            time: Time {
+                hour: 12,
+                minute: 58,
+            },
+        });
+        Ok(())
+    }
+}
+
+pub fn first_boot(step: Step) -> impl FnOnce(&mut Shell) {
+    move |shell| shell.begin_first_boot(step)
+}
+
+/// The language of the process.
+pub fn language() -> Language {
+    let locale = std::env::var("LC_ALL").unwrap_or_default();
+    Language::all()
+        .find(|language| locale.starts_with(language.locale()))
+        .unwrap_or_default()
+}
