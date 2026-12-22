@@ -41,6 +41,37 @@ QtObject {
         }
     }
 
+    function interfaceSize(size) {
+        switch (size) {
+        case Shell.LargeSize:
+            //: A size of the interface, above Standard.
+            return qsTr("Large");
+        case Shell.LargerSize:
+            //: The biggest size of the interface, above Large.
+            return qsTr("Larger");
+        default:
+            return qsTr("Standard");
+        }
+    }
+
+    function picture(picture) {
+        switch (picture) {
+        case Shell.SoftPicture:
+            //: A look of the picture of games: smoothed.
+            return qsTr("Soft");
+        case Shell.OriginalPicture:
+            //: A look of the picture of games: as on the screen of their time.
+            return qsTr("Original screen");
+        default:
+            //: A look of the picture of games: every pixel crisp.
+            return qsTr("Sharp");
+        }
+    }
+
+    function surround(surround) {
+        return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
+    }
+
     // `name` is the game's title or the display's name.
     function notice(kind, name) {
         switch (kind) {

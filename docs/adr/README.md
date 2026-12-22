@@ -16,12 +16,12 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted, amended by 0016 |
 | [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, extended by 0023 |
 | [0012](0012-shell-protocol-input-and-outputs.md) | Controller labels, primary output, idleness and HOME keys in the shell protocol | accepted, amended by 0026 |
-| [0013](0013-game-saves.md) | Game saves: one atomic container per game, committed shortly after each change | accepted |
+| [0013](0013-game-saves.md) | Game saves: one atomic container per game, committed shortly after each change | accepted, amended by 0029 |
 | [0014](0014-no-splash-before-the-compositor.md) | Nothing draws between the firmware and the compositor | accepted |
 | [0015](0015-text-is-a-client-surface.md) | Text is always a client's surface | accepted, amended by 0026 |
 | [0016](0016-game-host-draws-around-the-picture.md) | The game host draws what surrounds the picture | accepted, amended by 0024 |
 | [0017](0017-shell-restart-and-output-power.md) | Retained frames across shell restarts, output power from the shell | accepted, amended by 0026 |
-| [0018](0018-game-library.md) | Game library: one database, games by id, titles from an open catalog, packages for art | accepted, amended by 0021 |
+| [0018](0018-game-library.md) | Game library: one database, games by id, titles from an open catalog, packages for art | accepted, amended by 0021 and 0029 |
 | [0019](0019-usr-image-and-state-partition.md) | The image carries /usr; state lives on a root partition created at first boot | accepted, amended by 0027 |
 | [0020](0020-offline-first-and-player-engines.md) | Offline first, online as a bonus; player engines in developer mode | accepted |
 | [0021](0021-game-visuals.md) | Game visuals: the package's cover, then an image beside the game, then the key-colour tile | accepted |
@@ -32,4 +32,5 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0026](0026-display-switching-without-dialogs.md) | Display switching without dialogs | accepted |
 | [0027](0027-verified-system-in-two-slots.md) | The system is a verified image in one of two fixed slots | accepted |
 | [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted |
+| [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted |
 | [0030](0030-interface-translations.md) | Interface translations with Qt Linguist, following the system locale | accepted |

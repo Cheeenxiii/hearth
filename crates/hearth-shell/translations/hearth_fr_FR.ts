@@ -2,6 +2,35 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="fr_FR" sourcelanguage="en">
 <context>
+    <name>AboutPage</name>
+    <message>
+        <source>About</source>
+        <translation>À propos</translation>
+    </message>
+    <message>
+        <source>Version</source>
+        <translation>Version</translation>
+    </message>
+    <message>
+        <source>Hearth %1</source>
+        <extracomment>%1 is the version of the system, such as &quot;1.0&quot;.</extracomment>
+        <translation>Hearth %1</translation>
+    </message>
+    <message>
+        <source>Processor</source>
+        <translation>Processeur</translation>
+    </message>
+    <message>
+        <source>Memory</source>
+        <translation>Mémoire</translation>
+    </message>
+    <message>
+        <source>%1 GB</source>
+        <extracomment>The console&apos;s memory: %1 is a number of gigabytes.</extracomment>
+        <translation>%1&#xa0;Go</translation>
+    </message>
+</context>
+<context>
     <name>Companion</name>
     <message>
         <source>Now playing: %1</source>
@@ -157,6 +186,10 @@
         <source>Back</source>
         <translation>Retour</translation>
     </message>
+    <message>
+        <source>Settings</source>
+        <translation>Paramètres</translation>
+    </message>
 </context>
 <context>
     <name>LibraryView</name>
@@ -209,6 +242,124 @@
         <source>Library</source>
         <translation>Bibliothèque</translation>
     </message>
+    <message>
+        <source>Settings</source>
+        <translation>Paramètres</translation>
+    </message>
+</context>
+<context>
+    <name>SettingsView</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Turn off</source>
+        <translation>Désactiver</translation>
+    </message>
+    <message>
+        <source>Turn on</source>
+        <translation>Activer</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <translation>Changer</translation>
+    </message>
+    <message>
+        <source>Display</source>
+        <extracomment>The section of the settings of the picture and the screens.</extracomment>
+        <translation>Affichage</translation>
+    </message>
+    <message>
+        <source>Controllers</source>
+        <translation>Manettes</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>Système</translation>
+    </message>
+    <message>
+        <source>Interface size</source>
+        <translation>Taille de l’interface</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <extracomment>The look of the picture of games.</extracomment>
+        <translation>Image</translation>
+    </message>
+    <message>
+        <source>Around the picture</source>
+        <translation>Autour de l’image</translation>
+    </message>
+    <message>
+        <source>Fill the screen</source>
+        <translation>Remplir l’écran</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <extracomment>Which screens are on.</extracomment>
+        <translation>Écran</translation>
+    </message>
+    <message>
+        <source>Vibration</source>
+        <translation>Vibrations</translation>
+    </message>
+    <message>
+        <source>Reduced motion</source>
+        <translation>Animations réduites</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>À propos</translation>
+    </message>
+    <message>
+        <source>Makes text and controls larger on all screens.</source>
+        <translation>Agrandit le texte et les éléments de l’interface sur tous les écrans.</translation>
+    </message>
+    <message>
+        <source>Sharp keeps every pixel crisp. Soft smooths the picture. Original screen shows each game as it looked on its console&apos;s own screen.</source>
+        <translation>«&#xa0;Nette&#xa0;» garde chaque pixel bien net. «&#xa0;Douce&#xa0;» lisse l’image. «&#xa0;Écran d’origine&#xa0;» montre chaque jeu tel qu’il apparaissait sur l’écran de sa console.</translation>
+    </message>
+    <message>
+        <source>What fills the screen around the picture when its shape differs from the screen&apos;s.</source>
+        <translation>Ce qui remplit l’écran autour de l’image quand elle n’a pas la même forme que lui.</translation>
+    </message>
+    <message>
+        <source>Stretches the picture to the whole screen.</source>
+        <translation>Étire l’image sur tout l’écran.</translation>
+    </message>
+    <message>
+        <source>Chooses which screens are on while an external display is connected.</source>
+        <translation>Choisit les écrans allumés quand un écran externe est branché.</translation>
+    </message>
+    <message>
+        <source>Lets games make controllers vibrate.</source>
+        <translation>Permet aux jeux de faire vibrer les manettes.</translation>
+    </message>
+    <message>
+        <source>Replaces slides with short fades.</source>
+        <translation>Remplace les glissements par de courts fondus.</translation>
+    </message>
+    <message>
+        <source>Game picture</source>
+        <translation>Image des jeux</translation>
+    </message>
+    <message>
+        <source>Screens</source>
+        <translation>Écrans</translation>
+    </message>
+    <message>
+        <source>Accessibility</source>
+        <translation>Accessibilité</translation>
+    </message>
+    <message>
+        <source>Software</source>
+        <translation>Logiciel</translation>
+    </message>
 </context>
 <context>
     <name>Strings</name>
@@ -231,7 +382,7 @@
     </message>
     <message>
         <source>%1 min</source>
-        <extracomment>A length of play under an hour, in minutes: &quot;47 min&quot;. %1 is the title of a game.</extracomment>
+        <extracomment>A length of play under an hour, in minutes: &quot;47 min&quot;.</extracomment>
         <translation>%1&#xa0;min</translation>
     </message>
     <message>
@@ -317,6 +468,43 @@
     <message>
         <source>The console couldn&apos;t switch screens</source>
         <translation>La console n’a pas pu changer d’écran</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <extracomment>A size of the interface, above Standard.</extracomment>
+        <translation>Grande</translation>
+    </message>
+    <message>
+        <source>Larger</source>
+        <extracomment>The biggest size of the interface, above Large.</extracomment>
+        <translation>Très grande</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Standard</translation>
+    </message>
+    <message>
+        <source>Soft</source>
+        <extracomment>A look of the picture of games: smoothed.</extracomment>
+        <translation>Douce</translation>
+    </message>
+    <message>
+        <source>Original screen</source>
+        <extracomment>A look of the picture of games: as on the screen of their time.</extracomment>
+        <translation>Écran d’origine</translation>
+    </message>
+    <message>
+        <source>Sharp</source>
+        <extracomment>A look of the picture of games: every pixel crisp.</extracomment>
+        <translation>Nette</translation>
+    </message>
+    <message>
+        <source>Blurred picture</source>
+        <translation>Image floutée</translation>
+    </message>
+    <message>
+        <source>Black bars</source>
+        <translation>Bandes noires</translation>
     </message>
 </context>
 <context>

@@ -14,7 +14,7 @@ Rectangle {
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
     // A library row, or -1.
     readonly property int focusedGame: {
-        if (playing)
+        if (playing || shell.settingsOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
             return shell.libraryFocus < shell.rowCount() ? shell.libraryFocus : -1;

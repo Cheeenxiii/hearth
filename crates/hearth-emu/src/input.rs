@@ -7,6 +7,7 @@
 //! feedback is the one thing written to a controller, and runs on a thread of
 //! its own: see [`rumble`].
 
+mod layout;
 mod pad;
 mod rumble;
 mod slots;
@@ -25,6 +26,7 @@ use evdev::{
 use inotify::{EventMask, Inotify, WatchMask};
 use tracing::{debug, info, warn};
 
+pub use self::layout::{Button, Layout};
 pub use self::pad::{Pad, Stick};
 pub use self::rumble::Motor;
 use self::{
@@ -49,6 +51,7 @@ static NEUTRAL: Pad = Pad {
 /// The gamepads present, in player order, and their state.
 pub struct Gamepads {
     dir: PathBuf,
+    layout: Layout,
     watch: Option<Inotify>,
     devices: Vec<Gamepad>,
     slots: Slots<u64>,
@@ -58,19 +61,21 @@ pub struct Gamepads {
 
 impl Gamepads {
     /// Opens every gamepad present and watches `/dev/input`. `vibration` is
-    /// whether games may make controllers vibrate.
+    /// whether games may make controllers vibrate, `layout` where the game's
+    /// buttons are on them.
     ///
     /// A missing or unreadable `/dev/input` is not an error: there are no
     /// gamepads, and the cause is logged once.
-    pub fn open(vibration: bool) -> anyhow::Result<Gamepads> {
-        Self::open_dir(Path::new(INPUT_DIR), vibration)
+    pub fn open(vibration: bool, layout: Layout) -> anyhow::Result<Gamepads> {
+        Self::open_dir(Path::new(INPUT_DIR), vibration, layout)
     }
 
     /// Same as [`Gamepads::open`], for the device directory `dir`.
-    pub fn open_dir(dir: &Path, vibration: bool) -> anyhow::Result<Gamepads> {
+    pub fn open_dir(dir: &Path, vibration: bool, layout: Layout) -> anyhow::Result<Gamepads> {
         let rumble = Rumble::spawn(vibration).context("starting the rumble thread")?;
         let mut gamepads = Gamepads {
             dir: dir.to_path_buf(),
+            layout,
             watch: None,
             devices: Vec::new(),
             slots: Slots::new(),
@@ -235,7 +240,7 @@ impl Gamepads {
             return;
         }
         let id = self.next_id;
-        match Gamepad::open(id, path) {
+        match Gamepad::open(id, path, self.layout) {
             Ok(Some(mut gamepad)) => {
                 self.next_id += 1;
                 let slot = self.slots.assign(id);
@@ -277,6 +282,7 @@ struct Gamepad {
     device: RawDevice,
     /// Handed to [`Rumble`] when the gamepad takes its slot.
     motors: Option<Evdev>,
+    layout: Layout,
     mapper: Mapper,
     /// Set from `SYN_DROPPED` to the end of that event frame: the frame is
     /// incomplete and the kernel state is read instead.
@@ -286,7 +292,7 @@ struct Gamepad {
 
 impl Gamepad {
     /// Opens `path`; `None` when it is not a gamepad.
-    fn open(id: u64, path: &Path) -> io::Result<Option<Self>> {
+    fn open(id: u64, path: &Path, layout: Layout) -> io::Result<Option<Self>> {
         // Non-blocking: the engine must never wait on a controller. Writing
         // is needed for rumble only; a node that refuses it is still read.
         let mut options = fs::OpenOptions::new();
@@ -308,7 +314,7 @@ impl Gamepad {
         if !is_gamepad {
             return Ok(None);
         }
-        let mapper = snapshot(&device)?;
+        let mapper = snapshot(&device, layout)?;
         let name = device.name().unwrap_or("unnamed gamepad").to_owned();
         let motors = if !supports_rumble(&device) {
             None
@@ -324,6 +330,7 @@ impl Gamepad {
             name,
             device,
             motors,
+            layout,
             mapper,
             resyncing: false,
             batch: Vec::new(),
@@ -350,7 +357,7 @@ impl Gamepad {
                     self.resyncing = true;
                 } else if event.code() == SynchronizationCode::SYN_REPORT.0 && self.resyncing {
                     self.resyncing = false;
-                    self.mapper = snapshot(&self.device)?;
+                    self.mapper = snapshot(&self.device, self.layout)?;
                 }
             }
         }
@@ -358,10 +365,10 @@ impl Gamepad {
 }
 
 /// Reads the device's current state from the kernel.
-fn snapshot(device: &RawDevice) -> io::Result<Mapper> {
+fn snapshot(device: &RawDevice, layout: Layout) -> io::Result<Mapper> {
     let keys = device.get_key_state()?;
     let axes: Vec<_> = device.get_absinfo()?.collect();
-    Ok(Mapper::from_snapshot(&keys, &axes))
+    Ok(Mapper::from_snapshot(layout, &keys, &axes))
 }
 
 /// Whether `name` is an evdev node name: `event` and a number.
@@ -420,7 +427,7 @@ mod tests {
     #[test]
     fn empty_directory_has_no_gamepads() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut gamepads = Gamepads::open_dir(dir.path(), true)?;
+        let mut gamepads = Gamepads::open_dir(dir.path(), true, Layout::default())?;
         gamepads.poll();
         assert_eq!(*gamepads.pad(0), Pad::default());
         assert_eq!(*gamepads.pad(7), Pad::default());
@@ -430,7 +437,7 @@ mod tests {
     #[test]
     fn missing_directory_is_not_an_error() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut gamepads = Gamepads::open_dir(&dir.path().join("absent"), true)?;
+        let mut gamepads = Gamepads::open_dir(&dir.path().join("absent"), true, Layout::default())?;
         gamepads.poll();
         assert_eq!(*gamepads.pad(0), Pad::default());
         Ok(())
@@ -441,7 +448,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         fs::write(dir.path().join("event0"), b"not a device")?;
         fs::write(dir.path().join("notes.txt"), b"hello")?;
-        let mut gamepads = Gamepads::open_dir(dir.path(), true)?;
+        let mut gamepads = Gamepads::open_dir(dir.path(), true, Layout::default())?;
         assert!(gamepads.devices.is_empty());
 
         fs::write(dir.path().join("event1"), b"still not a device")?;
