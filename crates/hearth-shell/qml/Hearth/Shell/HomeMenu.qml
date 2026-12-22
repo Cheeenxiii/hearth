@@ -330,7 +330,7 @@ Item {
             anchors.leftMargin: metrics.panelPaddingX
             anchors.bottom: parent.bottom
             anchors.bottomMargin: metrics.marginBottom
-            height: metrics.labelLine
+            height: metrics.glyphSize
 
             DisplayModeIcon {
                 anchors.verticalCenter: parent.verticalCenter

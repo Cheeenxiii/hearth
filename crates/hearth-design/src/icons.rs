@@ -4,6 +4,8 @@
 //! files are embedded at build time; the view draws the path itself, in the
 //! colour of the text beside it, so no image is decoded and tinted.
 
+use crate::svg::attribute;
+
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
 /// is only lines.
@@ -79,14 +81,6 @@ pub const VIEW_BOX_SIZE: i32 = 256;
 pub fn path(name: &str) -> Option<&'static str> {
     let (_, svg) = ICONS.iter().find(|(icon, _)| *icon == name)?;
     attribute(svg, "d")
-}
-
-/// The value of the first attribute called `name` in an SVG document.
-fn attribute<'a>(svg: &'a str, name: &str) -> Option<&'a str> {
-    let marker = format!(" {name}=\"");
-    let start = svg.find(&marker)? + marker.len();
-    let end = start + svg[start..].find('"')?;
-    Some(&svg[start..end])
 }
 
 #[cfg(test)]
