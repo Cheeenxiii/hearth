@@ -75,7 +75,7 @@ Rectangle {
 
     Icon {
         anchors.centerIn: parent
-        visible: !root.showsTitle && art.status !== Image.Ready
+        visible: !root.showsTitle && (art.status === Image.Null || art.status === Image.Error)
         size: root.width / 2
         name: "game-controller"
         color: Tokens.textPrimary

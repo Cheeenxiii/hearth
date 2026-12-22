@@ -699,17 +699,20 @@ impl Home {
     }
 
     /// Whether the page of the console's games shows, or that of the saves
-    /// without a game, which has no description, with no layer over it: the
-    /// `row`th row in view, from 0, has the focus.
-    pub fn shows_storage_list(&self, frame: &Frame, of_games: bool, row: usize) -> bool {
+    /// without a game, with no layer over it: the `row`th row in view, from
+    /// 0, has the focus.
+    pub fn shows_storage_list(&self, frame: &Frame, row: usize) -> bool {
         let (_, left) = self.settings_lefts();
         let top = CONTENT_TOP + HEADING_LINE + SPACE4 + row as f64 * ROW_HEIGHT;
-        let right = self.width - self.px(MARGIN_X);
+        self.shows_settings(frame) && self.framed(frame, left, self.px(top)) == Some(true)
+    }
+
+    /// How many rows the page of the saves without a game has room for: it
+    /// has no description.
+    pub fn saves_in_view(&self) -> usize {
+        let top = self.px(CONTENT_TOP + HEADING_LINE + SPACE4);
         let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
-        let described = frame.draws_in(left, bottom - self.px(BODY_LINE), right, bottom);
-        self.shows_settings(frame)
-            && self.framed(frame, left, self.px(top)) == Some(true)
-            && described == of_games
+        ((bottom - top) / self.px(ROW_HEIGHT)).floor() as usize
     }
 
     /// Whether the cover of the first game listed is whole in its tile: the

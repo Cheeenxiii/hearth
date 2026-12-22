@@ -33,8 +33,24 @@ pub const TITLES: [&str; 16] = [
     "Pebble Run",
 ];
 
-/// A game played then removed, of which only the save is left.
-const REMOVED_TITLE: &str = "Walnut Cove";
+/// Games played then removed, of which only the saves are left: more than
+/// their list shows at once.
+pub const REMOVED_TITLES: [&str; 14] = [
+    "Amber Tide",
+    "Birch Lantern",
+    "Clover Station",
+    "Drift Meadow",
+    "Echo Summit",
+    "Foxglove Lane",
+    "Glass Orchard",
+    "Heron Point",
+    "Indigo Mill",
+    "Jasper Creek",
+    "Larkspur Hill",
+    "Marble Quay",
+    "Nettle Wood",
+    "Walnut Cove",
+];
 const SAVE_SIZE: usize = 128 * 1024;
 
 /// The games of [`usb_drive`].
@@ -68,7 +84,7 @@ pub const PLAYED: usize = 12;
 
 /// Imports the first `games` of [`TITLES`] into the library under `data`
 /// and records sessions of the first [`PLAYED`] of them by the console's one
-/// profile, and leaves the save of a removed one. Without games it leaves the
+/// profile, and leaves the saves of [`REMOVED_TITLES`]. Without games it leaves the
 /// profile to the shell to create.
 pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     let titles = TITLES.get(..games).context("more games than titles")?;
@@ -80,8 +96,8 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     if titles.is_empty() {
         return Ok(());
     }
-    let imported = titles.len() + 1;
-    for (index, title) in titles.iter().chain([&REMOVED_TITLE]).enumerate() {
+    let imported = titles.len() + REMOVED_TITLES.len();
+    for (index, title) in titles.iter().chain(&REMOVED_TITLES).enumerate() {
         write_game(&drive, title, index)?;
         if index >= PLAYED {
             write_cover(&drive, title, index)?;
@@ -120,15 +136,17 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         let ended = now - Duration::from_secs(hours * 3600);
         library.record_session(&player, &game.id, ended, Duration::from_secs(hours * 1500))?;
     }
-    let removed = games
-        .iter()
-        .find(|game| game.title == REMOVED_TITLE)
-        .with_context(|| format!("{REMOVED_TITLE} is not in the library"))?;
-    let save = library
-        .create_save_dir(&player, &removed.id)?
-        .context("the profile is not in the library")?;
-    fs::write(save.join("game.sav"), vec![0; SAVE_SIZE])?;
-    library.remove(&removed.id)?;
+    for title in REMOVED_TITLES {
+        let removed = games
+            .iter()
+            .find(|game| game.title == title)
+            .with_context(|| format!("{title} is not in the library"))?;
+        let save = library
+            .create_save_dir(&player, &removed.id)?
+            .context("the profile is not in the library")?;
+        fs::write(save.join("game.sav"), vec![0; SAVE_SIZE])?;
+        library.remove(&removed.id)?;
+    }
     Ok(())
 }
 

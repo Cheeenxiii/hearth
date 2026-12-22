@@ -126,6 +126,9 @@ impl ShellController {
             }) => (None, library.row(*game)),
             _ => (None, None),
         };
+        // Imported while its removal is reported, a game is listed anew: as
+        // many rows, in another order when its title changed.
+        let relisted = matches!(&input, Input::Import(Report::Imported(_))) && new_row.is_none();
         let list = ffi::QModelIndex::default();
         if let Some(row) = new_row.map(index) {
             self.as_mut().begin_insert_rows(&list, row, row);
@@ -139,6 +142,9 @@ impl ShellController {
         }
         if gone_row.is_some() {
             self.as_mut().end_remove_rows();
+        }
+        if relisted {
+            self.as_mut().rows_changed();
         }
         let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
@@ -502,6 +508,14 @@ impl ShellController {
         };
         let title = self.index(index(row), 0, &ffi::QModelIndex::default());
         self.data_changed(&title, &title, &QList::default());
+    }
+
+    /// Tells Qt's views to read every row again.
+    fn rows_changed(self: Pin<&mut Self>) {
+        let list = ffi::QModelIndex::default();
+        let first = self.index(0, 0, &list);
+        let last = self.index(self.row_count(&list) - 1, 0, &list);
+        self.data_changed(&first, &last, &QList::default());
     }
 
     /// Logs the milestone's journal line, with the id of the game it names.
@@ -1108,8 +1122,12 @@ impl ShellController {
         self.view.storage.saves_bytes
     }
 
-    pub(crate) fn storage_orphans(&self) -> i32 {
-        index(self.view.storage.orphans.len())
+    pub(crate) fn storage_orphans(&self) -> QList<QVariant> {
+        let mut saves = QList::default();
+        for save in &self.view.storage.orphans {
+            saves.append(QVariant::from(&save.to_map()));
+        }
+        saves
     }
 
     pub(crate) fn storage_orphans_bytes(&self) -> f64 {
@@ -1141,49 +1159,8 @@ impl ShellController {
         self.view.storage.focus
     }
 
-    pub(crate) fn dialog_save_title(&self) -> QString {
-        QString::from(self.view.storage.dialog_save.title.as_str())
-    }
-
-    pub(crate) fn dialog_save_hue(&self) -> i32 {
-        self.view.storage.dialog_save.hue
-    }
-
-    pub(crate) fn dialog_save_owner(&self) -> QString {
-        self.view.storage.dialog_save.owner_name()
-    }
-
-    pub(crate) fn dialog_save_owner_number(&self) -> i32 {
-        self.view.storage.dialog_save.owner_number()
-    }
-
-    fn orphan(&self, save: i32) -> Option<&SaveView> {
-        let orphans = &self.view.storage.orphans;
-        orphans.get(usize::try_from(save).ok()?)
-    }
-
-    pub(crate) fn orphan_title(&self, save: i32) -> QString {
-        self.orphan(save)
-            .map(|save| QString::from(save.title.as_str()))
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn orphan_hue(&self, save: i32) -> i32 {
-        self.orphan(save).map_or(0, |save| save.hue)
-    }
-
-    pub(crate) fn orphan_owner(&self, save: i32) -> QString {
-        self.orphan(save)
-            .map(SaveView::owner_name)
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn orphan_owner_number(&self, save: i32) -> i32 {
-        self.orphan(save).map_or(0, SaveView::owner_number)
-    }
-
-    pub(crate) fn orphan_bytes(&self, save: i32) -> f64 {
-        self.orphan(save).map_or(0.0, |save| save.bytes)
+    pub(crate) fn dialog_save(&self) -> QMap<QMapPair_QString_QVariant> {
+        self.view.storage.dialog_save.to_map()
     }
 
     pub(crate) fn settings_place(&self) -> ffi::SettingsPlace {
@@ -1514,6 +1491,20 @@ struct SaveView {
 }
 
 impl SaveView {
+    fn to_map(&self) -> QMap<QMapPair_QString_QVariant> {
+        let mut save = QMap::default();
+        let title = QString::from(self.title.as_str());
+        save.insert(QString::from("title"), QVariant::from(&title));
+        save.insert(QString::from("hue"), QVariant::from(&self.hue));
+        save.insert(QString::from("owner"), QVariant::from(&self.owner_name()));
+        save.insert(
+            QString::from("ownerNumber"),
+            QVariant::from(&self.owner_number()),
+        );
+        save.insert(QString::from("bytes"), QVariant::from(&self.bytes));
+        save
+    }
+
     /// The name its player chose; empty without one.
     fn owner_name(&self) -> QString {
         match &self.owner {

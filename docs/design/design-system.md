@@ -14,7 +14,7 @@ Sizes are designed on a 1080-line screen. Each window creates `Metrics { viewHei
 
 ## Colour
 
-Dark only, and neutral: a console is used in dim rooms and next to game art, so the interface is a graphite frame with white type and no hue of its own. Colour on screen comes from the games' art from status (failure, success, warning) and from the parts of the storage bar, which need telling apart, never from decoration. One theme means one baseline per screenshot test.
+Dark only, and neutral: a console is used in dim rooms and next to game art, so the interface is a graphite frame with white type and no hue of its own. Colour on screen comes from the games' art, from status (failure, success, warning) and from the parts of the storage bar, which need telling apart, never from decoration. One theme means one baseline per screenshot test.
 
 | Token | Value | Use |
 |---|---|---|

@@ -41,6 +41,7 @@ Item {
         readonly property real rowHeight: root.metrics.rowHeight
         // Only the rows in view are drawn, however long the list.
         readonly property int firstShown: Math.floor(contentY / rowHeight)
+        readonly property real endLimit: root.description !== "" ? footer.y - root.metrics.space4 : root.height
         property real scroll: 0
 
         function followFocus() {
@@ -55,7 +56,7 @@ Item {
         y: root.metrics.headingLine + root.metrics.space4
         width: parent.width
         // Whole rows show at rest.
-        height: Math.min(root.contentLength, Math.floor((footer.y - root.metrics.space4 - y) / rowHeight) * rowHeight)
+        height: Math.min(root.contentLength, Math.floor((endLimit - y) / rowHeight) * rowHeight)
         clip: true
         interactive: false
         contentHeight: root.contentLength

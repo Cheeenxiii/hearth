@@ -213,7 +213,7 @@ Item {
             return measured(shell.storageSavesBytes);
         case Shell.OrphanSavesRow:
             //: %1 is a size, %2 how many games or saves take it.
-            return qsTr("%1 · %2").arg(Strings.size(shell.storageOrphansBytes)).arg(Strings.saveCount(shell.storageOrphans));
+            return qsTr("%1 · %2").arg(Strings.size(shell.storageOrphansBytes)).arg(Strings.saveCount(shell.storageOrphans.length));
         case Shell.OtherDataRow:
             return measured(shell.storageOtherBytes);
         case Shell.FreeSpaceRow:
@@ -228,9 +228,14 @@ Item {
         return shell.storageMeasured ? Strings.size(bytes) : qsTr("Calculating…");
     }
 
+    // Whether a row is only read, and never has the focus.
+    function readOnly(row) {
+        return shell.settingsSection === Shell.StorageSection && !opensPage(row);
+    }
+
     // Whether left and right change the value of a row.
     function cycles(row) {
-        return [Shell.InterfaceSizeRow, Shell.ScreenOffRow, Shell.SleepAfterRow, Shell.PictureRow, Shell.SurroundRow, Shell.DisplayModeRow].includes(row);
+        return value(row) !== "" && !opensPage(row) && !readOnly(row);
     }
 
     function toggles(row) {
@@ -319,16 +324,22 @@ Item {
 
                 // A header's own height, and the space under it.
                 readonly property real headerHeight: root.metrics.captionLine + root.metrics.space2
+                readonly property real endLimit: {
+                    if (description.text !== "")
+                        return description.y - root.metrics.space4;
+                    return fullness.visible ? fullness.y - root.metrics.space4 : root.contentBottom;
+                }
 
                 anchors.left: parent.left
                 anchors.right: parent.right
                 // The first row is level with the first section, its header
                 // above.
                 y: root.metrics.contentTop - headerHeight
-                height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
+                height: endLimit - y
                 metrics: root.metrics
                 shell: root.shell
                 focusIndex: root.shell.settingsFocus
+                lastFocusIndex: root.shell.settingsRows.map(row => !root.readOnly(row)).lastIndexOf(true)
                 endRoom: usage.visible ? root.metrics.space5 + usage.height : 0
                 places: {
                     let y = headerHeight;
@@ -408,6 +419,18 @@ Item {
                 visible: root.showsFocus
                 text: root.description(root.focusedRow)
             }
+
+            // The rows of Storage have no description, whose place it takes.
+            StorageWarning {
+                id: fullness
+
+                x: root.metrics.rowPadding
+                y: root.contentBottom - height
+                width: description.width
+                visible: usage.visible && root.shell.storageFullness !== Shell.StorageRoomy
+                shell: root.shell
+                metrics: root.metrics
+            }
         }
 
         AboutPage {
@@ -436,12 +459,16 @@ Item {
         StoragePage {
             open: root.shell.settingsPlace === Shell.AtOrphanSaves
             title: qsTr("Saves without a game")
-            count: root.shell.storageOrphans
-            labelAt: row => root.shell.orphanTitle(row) || qsTr("Unknown game")
-            hueAt: row => root.shell.orphanHue(row)
+            count: root.shell.storageOrphans.length
+            labelAt: row => root.shell.storageOrphans[row]?.title || qsTr("Unknown game")
+            hueAt: row => root.shell.storageOrphans[row]?.hue ?? -1
             valueAt: row => {
-                const size = Strings.size(root.shell.orphanBytes(row));
-                const owner = Strings.player(root.shell.orphanOwner(row), root.shell.orphanOwnerNumber(row));
+                const save = root.shell.storageOrphans[row];
+                // Read before the count when a save goes.
+                if (!save)
+                    return "";
+                const size = Strings.size(save.bytes);
+                const owner = Strings.player(save.owner, save.ownerNumber);
                 //: %1 is the name of a player, %2 the size of their save.
                 return owner !== "" ? qsTr("%1 · %2", "player and size").arg(owner).arg(size) : size;
             }

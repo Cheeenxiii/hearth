@@ -14,6 +14,9 @@ Flickable {
     // A `{ top, stop }` for each row.
     required property var places
     required property int focusIndex
+    // The last row that takes the focus: it shows as much as it can of what
+    // is under it.
+    property int lastFocusIndex: places.length - 1
     // Under the last row.
     property real endRoom: 0
     property real scroll: 0
@@ -27,12 +30,14 @@ Flickable {
         if (focusIndex < 0 || focusIndex > last)
             return;
         const stopFor = end => (places.find(place => place.stop >= end - height) ?? places[last]).stop;
-        const below = focusIndex < last ? places[focusIndex + 1].top + metrics.rowHeight : listEnd();
-        const above = places[Math.max(0, focusIndex - 1)].stop;
+        const ends = focusIndex >= Math.min(lastFocusIndex, last);
+        const below = ends ? listEnd() : places[focusIndex + 1].top + metrics.rowHeight;
+        const above = places[ends && focusIndex < last ? focusIndex : Math.max(0, focusIndex - 1)].stop;
         scroll = Math.min(Math.max(scroll, stopFor(below)), stopFor(listEnd()), above);
     }
 
     onFocusIndexChanged: followFocus()
+    onLastFocusIndexChanged: followFocus()
     onPlacesChanged: followFocus()
     onHeightChanged: followFocus()
 

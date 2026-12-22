@@ -416,17 +416,14 @@ pub mod ffi {
         #[qproperty(i32, storage_game_in_use, READ = storage_game_in_use, NOTIFY = storage_changed)]
         #[qproperty(bool, storage_game_closing, READ = storage_game_closing, NOTIFY = storage_changed)]
         #[qproperty(f64, storage_saves_bytes, READ = storage_saves_bytes, NOTIFY = storage_changed)]
-        #[qproperty(i32, storage_orphans, READ = storage_orphans, NOTIFY = storage_changed)]
+        #[qproperty(QList_QVariant, storage_orphans, READ = storage_orphans, NOTIFY = storage_changed)]
         #[qproperty(f64, storage_orphans_bytes, READ = storage_orphans_bytes, NOTIFY = storage_changed)]
         #[qproperty(f64, storage_other_bytes, READ = storage_other_bytes, NOTIFY = storage_changed)]
         #[qproperty(f64, storage_free_bytes, READ = storage_free_bytes, NOTIFY = storage_changed)]
         #[qproperty(f64, storage_total_bytes, READ = storage_total_bytes, NOTIFY = storage_changed)]
         #[qproperty(StorageFullness, storage_fullness, READ = storage_fullness, NOTIFY = storage_changed)]
         #[qproperty(i32, storage_focus, READ = storage_focus, NOTIFY = storage_changed)]
-        #[qproperty(QString, dialog_save_title, READ = dialog_save_title, NOTIFY = storage_changed)]
-        #[qproperty(i32, dialog_save_hue, READ = dialog_save_hue, NOTIFY = storage_changed)]
-        #[qproperty(QString, dialog_save_owner, READ = dialog_save_owner, NOTIFY = storage_changed)]
-        #[qproperty(i32, dialog_save_owner_number, READ = dialog_save_owner_number, NOTIFY = storage_changed)]
+        #[qproperty(QMap_QString_QVariant, dialog_save, READ = dialog_save, NOTIFY = storage_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
@@ -592,8 +589,12 @@ pub mod ffi {
         fn storage_game_in_use(self: &ShellController) -> i32;
         fn storage_game_closing(self: &ShellController) -> bool;
         fn storage_saves_bytes(self: &ShellController) -> f64;
-        /// How many saves belong to no game on the console.
-        fn storage_orphans(self: &ShellController) -> i32;
+        /// The saves that belong to no game on the console, each a map: the
+        /// `title` of its game, empty when unknown, and the `hue` of its key
+        /// colour; its size in `bytes`; and, on a console with several
+        /// profiles, the name its player chose as `owner`, or the
+        /// `ownerNumber` of one who chose none.
+        fn storage_orphans(self: &ShellController) -> QList_QVariant;
         fn storage_orphans_bytes(self: &ShellController) -> f64;
         fn storage_other_bytes(self: &ShellController) -> f64;
         fn storage_free_bytes(self: &ShellController) -> f64;
@@ -601,15 +602,8 @@ pub mod ffi {
         fn storage_fullness(self: &ShellController) -> StorageFullness;
         /// The focused row of the page of games or of saves; -1 off them.
         fn storage_focus(self: &ShellController) -> i32;
-        /// The title of the game of the save a dialog asks to delete; empty
-        /// when unknown.
-        fn dialog_save_title(self: &ShellController) -> QString;
-        fn dialog_save_hue(self: &ShellController) -> i32;
-        /// The name its player chose, on a console with several profiles;
-        /// empty without one.
-        fn dialog_save_owner(self: &ShellController) -> QString;
-        /// The number of its player, who chose no name; 0 otherwise.
-        fn dialog_save_owner_number(self: &ShellController) -> i32;
+        /// The save a dialog asks to delete, as in `storageOrphans`.
+        fn dialog_save(self: &ShellController) -> QMap_QString_QVariant;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
         /// The section whose rows show.
@@ -825,22 +819,6 @@ pub mod ffi {
         /// The bytes of the game of this index.
         #[qinvokable]
         fn title_bytes(self: &ShellController, game: i32) -> f64;
-        /// The title of the game of a save that belongs to none on the
-        /// console; empty when unknown.
-        #[qinvokable]
-        fn orphan_title(self: &ShellController, save: i32) -> QString;
-        /// The hue, in degrees, of the key colour of its game.
-        #[qinvokable]
-        fn orphan_hue(self: &ShellController, save: i32) -> i32;
-        /// The name its player chose, on a console with several profiles;
-        /// empty without one.
-        #[qinvokable]
-        fn orphan_owner(self: &ShellController, save: i32) -> QString;
-        /// The number of its player, who chose no name; 0 otherwise.
-        #[qinvokable]
-        fn orphan_owner_number(self: &ShellController, save: i32) -> i32;
-        #[qinvokable]
-        fn orphan_bytes(self: &ShellController, save: i32) -> f64;
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);

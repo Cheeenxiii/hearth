@@ -7,7 +7,7 @@ import Hearth.Shell
 DialogTemplate {
     id: root
 
-    readonly property string owner: Strings.player(shell.dialogSaveOwner, shell.dialogSaveOwnerNumber)
+    readonly property string owner: Strings.player(shell.dialogSave.owner, shell.dialogSave.ownerNumber)
 
     shown: shell.homeDialog === Shell.DeleteSaveDialog
     hints: {
@@ -27,10 +27,10 @@ DialogTemplate {
     DialogGame {
         width: parent.width
         metrics: root.metrics
-        name: root.shell.dialogSaveTitle
-        hue: root.shell.dialogSaveHue
+        name: root.shell.dialogSave.title
+        hue: root.shell.dialogSave.hue
         //: %1 is the title of a game.
-        question: root.shell.dialogSaveTitle !== "" ? qsTr("Delete the save of %1?").arg(root.shell.dialogSaveTitle) : qsTr("Delete the save of an unknown game?")
+        question: root.shell.dialogSave.title !== "" ? qsTr("Delete the save of %1?").arg(root.shell.dialogSave.title) : qsTr("Delete the save of an unknown game?")
         //: %1 is the name of a player.
         detail: root.owner !== "" ? qsTr("Saved by %1").arg(root.owner) : ""
     }

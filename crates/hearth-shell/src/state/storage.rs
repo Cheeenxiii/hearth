@@ -289,7 +289,7 @@ impl Shell {
                 if !removed {
                     self.notices
                         .push(NoticeKind::RemoveFailed, Subject::Game(game), self.now_ms);
-                    return Vec::new();
+                    return vec![Effect::MeasureStorage];
                 }
                 if pending {
                     self.unlist_game(game);

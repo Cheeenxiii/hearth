@@ -270,7 +270,8 @@ impl Library {
     /// Removes a game from the console: its files are deleted. Its record and every
     /// profile's save and history of it are kept. False when no such game is installed. The
     /// files go first, so that a full storage has room for the record; a removal that fails
-    /// after them is completed by calling this again or by the next opening.
+    /// after them is completed by calling this again or by the next opening, which also deletes
+    /// the files that could not be.
     pub fn remove(&self, id: &GameId) -> Result<bool> {
         let _commit = lock(&self.commit_lock);
         if !self.is_installed(id)? {
@@ -285,7 +286,9 @@ impl Library {
             _ => sync_dir(&self.root.join("games"))?,
         }
         match fs::remove_dir_all(&removed) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                warn!(game = %id, %error, "files of a removed game left for the next opening");
+            }
             _ => {}
         }
         self.set_installed(id, false)?;

@@ -835,6 +835,9 @@
         <extracomment>Both are sizes: what is used, and what the storage holds.</extracomment>
         <translation>%1 utilisés sur %2</translation>
     </message>
+</context>
+<context>
+    <name>StorageWarning</name>
     <message>
         <source>Storage is full. Games can&apos;t save until you make room.</source>
         <translation>Le stockage est plein. Les jeux ne peuvent plus sauvegarder tant que vous n’avez pas libéré de place.</translation>

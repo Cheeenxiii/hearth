@@ -19,7 +19,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 49] = [
+const QML_FILES: [&str; 50] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
@@ -37,6 +37,7 @@ const QML_FILES: [&str; 49] = [
     "qml/Hearth/Shell/StopImportDialog.qml",
     "qml/Hearth/Shell/StorageList.qml",
     "qml/Hearth/Shell/StorageUsage.qml",
+    "qml/Hearth/Shell/StorageWarning.qml",
     "qml/Hearth/Shell/RemoveGameDialog.qml",
     "qml/Hearth/Shell/DeleteSaveDialog.qml",
     "qml/Hearth/Shell/StageTemplate.qml",

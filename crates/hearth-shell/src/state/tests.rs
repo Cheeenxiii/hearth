@@ -4597,7 +4597,10 @@ fn a_game_that_could_not_be_removed_is_listed_again() -> TestResult {
         game: 3,
         removed: false,
     };
-    assert_eq!(console.input(Input::Storage(failed)), [Effect::MapNotices]);
+    assert_eq!(
+        console.input(Input::Storage(failed)),
+        [Effect::MeasureStorage, Effect::MapNotices]
+    );
     assert_eq!(console.shell.stored_games(), [3, 0, 1, 2]);
     assert_eq!(
         console.stored_game(),

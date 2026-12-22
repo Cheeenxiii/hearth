@@ -421,7 +421,7 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 - Each row but "Saves without a game", which are part of the saves, starts with the dot of its part of the bar.
 - The storage is measured when Settings opens, after a removal and after an import. Until the first measurement values read "Calculating…", but that of Games on the console, whose sizes the library knows, and the bar is hidden; during a later one they keep the last sizes. The page never blocks.
-- **Almost full** (threshold in [feedback.md](feedback.md#storage)): a line in label type, in `warning`, with the `warning` icon, under the bar, "Storage is almost full. Remove games you no longer play." Full: "Storage is full. Games can't save until you make room." ([feedback.md](feedback.md#storage) has what a game does when its save cannot be written).
+- **Almost full** (threshold in [feedback.md](feedback.md#storage)): a line in label type, in `warning`, with the `warning` icon, in the place of the description, which the rows of this page do not have, "Storage is almost full. Remove games you no longer play." Full: "Storage is full. Games can't save until you make room." ([feedback.md](feedback.md#storage) has what a game does when its save cannot be written).
 - Back and HOME as in the shared rules.
 
 ## About

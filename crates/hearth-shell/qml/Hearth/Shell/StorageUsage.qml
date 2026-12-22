@@ -54,28 +54,4 @@ Column {
             }
         }
     }
-
-    Row {
-        visible: root.shell.storageFullness !== Shell.StorageRoomy
-        width: parent.width
-        spacing: root.metrics.space3
-
-        Icon {
-            id: icon
-
-            size: root.metrics.iconSize
-            name: "warning"
-            color: Tokens.warning
-        }
-
-        UiText {
-            anchors.verticalCenter: lineCount > 1 ? undefined : icon.verticalCenter
-            width: parent.width - icon.width - parent.spacing
-            metrics: root.metrics
-            textStyle: UiText.Label
-            color: Tokens.warning
-            wrapMode: Text.Wrap
-            text: root.shell.storageFullness === Shell.StorageOutOfRoom ? qsTr("Storage is full. Games can't save until you make room.") : qsTr("Storage is almost full. Remove games you no longer play.")
-        }
-    }
 }

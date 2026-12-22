@@ -514,6 +514,32 @@ impl Session<'_> {
             "the last row of Display, at the largest interface size",
         )?;
         press(plumber, "ui_accept")?;
+        if games > 0 {
+            press(plumber, "ui_back")?;
+            for _ in 0..STORAGE_SECTION {
+                press(plumber, "ui_down")?;
+            }
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_down")?;
+            capture(
+                "settings-storage-larger",
+                STILL,
+                &|frame| {
+                    let layout = Home::larger(frame);
+                    layout
+                        .check_sections(frame, STORAGE_SECTION, false)
+                        .is_empty()
+                        && layout.check_last_row(frame).is_empty()
+                },
+                "the last row of Storage that opens a page, at the largest interface size",
+            )?;
+            press(plumber, "ui_up")?;
+            press(plumber, "ui_back")?;
+            for _ in 0..STORAGE_SECTION {
+                press(plumber, "ui_up")?;
+            }
+            press(plumber, "ui_right")?;
+        }
         for _ in 1..DISPLAY_ROWS {
             press(plumber, "ui_up")?;
         }
@@ -542,7 +568,7 @@ impl Session<'_> {
                 let shown = capture(
                     list,
                     STILL,
-                    &|frame| layout.shows_storage_list(frame, of_games, 0),
+                    &|frame| layout.shows_storage_list(frame, 0),
                     "the list, its first row focused",
                 )?;
                 if of_games && games > fixture::PLAYED && !layout.shows_first_cover(&shown) {
@@ -555,9 +581,21 @@ impl Session<'_> {
                     &|frame| layout.shows_settings_dialog(frame),
                     "the dialog",
                 )?;
-                for _ in ["the list", "the row"] {
-                    press(plumber, "ui_back")?;
+                press(plumber, "ui_back")?;
+                if !of_games {
+                    for _ in 1..fixture::REMOVED_TITLES.len() {
+                        press(plumber, "ui_down")?;
+                    }
+                    let last_in_view =
+                        layout.saves_in_view().min(fixture::REMOVED_TITLES.len()) - 1;
+                    capture(
+                        "settings-saves-scrolled",
+                        STILL,
+                        &|frame| layout.shows_storage_list(frame, last_in_view),
+                        "the last save, scrolled to",
+                    )?;
                 }
+                press(plumber, "ui_back")?;
                 press(plumber, "ui_down")?;
             }
             if games > REMOVED_ROW {
@@ -577,7 +615,7 @@ impl Session<'_> {
                 capture(
                     "settings-game-removed",
                     STILL,
-                    &|frame| layout.shows_storage_list(frame, true, REMOVED_ROW_IN_VIEW),
+                    &|frame| layout.shows_storage_list(frame, REMOVED_ROW_IN_VIEW),
                     "the next game focused, where the removed one was",
                 )?;
                 press(plumber, "ui_back")?;
