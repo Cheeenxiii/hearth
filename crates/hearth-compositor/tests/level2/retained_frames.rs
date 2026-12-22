@@ -10,16 +10,13 @@ use crate::client::{Client, Fill, Role, ShellEvent, WindowSpec};
 use crate::expected::{self, Rect, opaque};
 use crate::harness::Compositor;
 use crate::scenario::{
-    BLEND_TOLERANCE, DIM_FADE, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game,
-    foreground_game, show_home, show_overlay, start_shell,
+    DIM_FADE, FADE_ATTEMPTS, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game,
+    foreground_game, show_home, show_overlay, shows_blend, start_shell,
 };
 
 const OUTPUT: &str = "HDMI-A-1";
 const OTHER: &str = "DP-1";
 const MODE: (u32, u32) = (1920, 1080);
-
-/// How often a scenario that must catch a fade is run.
-const FADE_ATTEMPTS: usize = 10;
 
 /// Colour of the home window of the restarted shell.
 const NEW_HOME: [u8; 3] = [200, 180, 40];
@@ -108,30 +105,6 @@ fn a_disconnected_shell_leaves_its_home_and_subsurface_until_a_new_home_shows() 
     capture_centre(&compositor, OUTPUT, expected::BG_BASE, 0)?.check(expected::compositor_image)
 }
 
-/// Waits until the centre of `OUTPUT` leaves `from` and checks that it is a
-/// blend of `from` and `to`. False when the fade was over by then.
-fn shows_blend(compositor: &Compositor, from: [u8; 4], to: [u8; 4]) -> anyhow::Result<bool> {
-    let frame = compositor.capture_until(OUTPUT, |f| {
-        !f.centre_pixel()
-            .is_some_and(|pixel| expected::near(pixel, from, BLEND_TOLERANCE))
-    })?;
-    let pixel = frame.centre_pixel().context("an empty capture")?;
-    if expected::near(pixel, to, BLEND_TOLERANCE) {
-        return Ok(false);
-    }
-    let mix = |channel: usize, progress: f32| {
-        let (from, to) = (f32::from(from[channel]), f32::from(to[channel]));
-        (from + (to - from) * progress).round() as u8
-    };
-    let blend = (0..=100).any(|percent| {
-        let progress = percent as f32 / 100.0;
-        let want = [mix(0, progress), mix(1, progress), mix(2, progress), 255];
-        expected::near(pixel, want, BLEND_TOLERANCE)
-    });
-    ensure!(blend, "{pixel:?} is no blend of {from:?} and {to:?}");
-    Ok(true)
-}
-
 /// Starts a shell, then another once the first is gone. Whether both fades
 /// were caught while they ran.
 fn catches_both_fades() -> anyhow::Result<bool> {
@@ -140,14 +113,14 @@ fn catches_both_fades() -> anyhow::Result<bool> {
     compositor.wait_first_frame(OUTPUT)?;
     let mut shell = start_shell(&compositor)?;
     shell.show(WindowSpec::new(Fill::OpaqueWithAlpha(HOME)).role(Role::Home))?;
-    let first = shows_blend(&compositor, expected::BG_BASE, opaque(HOME))?;
+    let first = shows_blend(&compositor, OUTPUT, expected::BG_BASE, opaque(HOME))?;
     capture_centre(&compositor, OUTPUT, opaque(HOME), 0)?;
 
     drop(shell);
     compositor.wait_log("home frame retained")?;
     let mut shell = start_shell(&compositor)?;
     shell.show(WindowSpec::new(Fill::OpaqueWithAlpha(NEW_HOME)).role(Role::Home))?;
-    let second = shows_blend(&compositor, opaque(HOME), opaque(NEW_HOME))?;
+    let second = shows_blend(&compositor, OUTPUT, opaque(HOME), opaque(NEW_HOME))?;
     capture_centre(&compositor, OUTPUT, opaque(NEW_HOME), 0)?;
     compositor.wait_log("retained frame replaced")?;
     Ok(first && second)
@@ -156,7 +129,6 @@ fn catches_both_fades() -> anyhow::Result<bool> {
 #[test]
 fn the_first_home_fades_in_over_the_compositor_image_then_over_the_retained_frame()
 -> anyhow::Result<()> {
-    // A loaded machine may not run the test while a fade lasts.
     for _ in 0..FADE_ATTEMPTS {
         if catches_both_fades()? {
             return Ok(());

@@ -2,6 +2,7 @@
 //! games that connected through the shell's security context.
 
 use anyhow::ensure;
+use wayland_protocols::xdg::shell::client::xdg_toplevel::XdgToplevel;
 
 use crate::client::{Client, ShellEvent, WindowSpec};
 use crate::expected::dimmed;
@@ -30,6 +31,32 @@ fn a_shell_toplevel_without_a_role_is_not_shown() -> anyhow::Result<()> {
         dimmed(HOME, OVERLAY_DIM),
         BLEND_TOLERANCE,
     )?;
+    Ok(())
+}
+
+#[test]
+fn a_state_request_that_changes_nothing_is_answered_once() -> anyhow::Result<()> {
+    let compositor = Compositor::start(&[&format!("{OUTPUT}:1920x1080")])?;
+    let mut shell = start_shell(&compositor)?;
+    let home = show_home(&mut shell)?;
+    let requests: [fn(&XdgToplevel); 4] = [
+        |toplevel| toplevel.set_fullscreen(None),
+        XdgToplevel::unset_fullscreen,
+        XdgToplevel::set_maximized,
+        XdgToplevel::unset_maximized,
+    ];
+    for (index, request) in requests.iter().enumerate() {
+        let before = shell.toplevel(&home).configures;
+        request(&home.toplevel);
+        shell.roundtrip()?;
+        let after = shell.toplevel(&home);
+        ensure!(
+            after.configures == before + 1,
+            "{} configures answer request {index}",
+            after.configures - before
+        );
+        ensure!(after.is_fullscreen(), "the toplevel left fullscreen");
+    }
     Ok(())
 }
 
