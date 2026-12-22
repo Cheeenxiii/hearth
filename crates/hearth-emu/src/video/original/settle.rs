@@ -11,7 +11,7 @@ use super::cache::{Cache, Key};
 use super::pass::Image;
 use super::timing::{self, Capabilities, Timing};
 use crate::libretro::PixelFormat;
-use crate::video::rendering::{self, Inputs, Kind, Level, State};
+use crate::video::rendering::{self, Handheld, Inputs, Kind, Level, State};
 
 /// Frames drawn, and timed, of each level that is measured. A level that
 /// the GPU draws in a fraction of a frame is timed to within the noise of a
@@ -69,7 +69,7 @@ pub fn settle(
     probe: &Probe<'_>,
 ) -> Settled {
     let settled = match kind {
-        Kind::HandheldLcd => lcd(gl, format, probe).map(Settled::Lcd),
+        Kind::HandheldLcd(handheld) => lcd(gl, format, handheld, probe).map(Settled::Lcd),
         Kind::Television { phase_per_scanline } => {
             television(gl, format, phase_per_scanline, probe)
                 .map(|(original, level)| Settled::Television(original, level))
@@ -83,8 +83,13 @@ pub fn settle(
 
 /// Builds the chain of the LCD and draws the first frame with it, which
 /// makes what the chain needs.
-fn lcd(gl: &Rc<glow::Context>, format: PixelFormat, probe: &Probe<'_>) -> anyhow::Result<Original> {
-    let mut original = Original::lcd(gl, format)?;
+fn lcd(
+    gl: &Rc<glow::Context>,
+    format: PixelFormat,
+    handheld: Handheld,
+    probe: &Probe<'_>,
+) -> anyhow::Result<Original> {
+    let mut original = Original::lcd(gl, format, handheld)?;
     let rendering = rendering::choose(probe.inputs, State::Lcd);
     original.draw(probe.frame, probe.picture, rendering)?;
     Ok(original)

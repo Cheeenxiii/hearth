@@ -26,7 +26,7 @@ pub struct Args {
 enum Command {
     /// Check every recipe and engine manifest.
     Check,
-    /// Fetch, build and install the cores.
+    /// Install the cores, fetching and building those not built yet.
     Build(build::Args),
 }
 
@@ -63,6 +63,8 @@ struct Core {
     recipe: Recipe,
     /// The files of `patches/`, in the order they are applied to the source.
     patches: Vec<PathBuf>,
+    /// Text of `recipe.toml`.
+    recipe_text: String,
     /// Path and text of `engine.toml`.
     engine: (PathBuf, String),
 }
@@ -90,9 +92,10 @@ impl Core {
     fn load(dir: &Path, name: &str) -> Result<Self> {
         let directory = dir.join(name);
         let recipe_path = directory.join("recipe.toml");
-        let recipe = fs::read_to_string(&recipe_path)
+        let recipe_text = fs::read_to_string(&recipe_path)
             .with_context(|| format!("failed to read {}", recipe_path.display()))?;
-        let recipe = Recipe::parse(&recipe).with_context(|| recipe_path.display().to_string())?;
+        let recipe =
+            Recipe::parse(&recipe_text).with_context(|| recipe_path.display().to_string())?;
         let engine_path = directory.join("engine.toml");
         let engine = fs::read_to_string(&engine_path)
             .with_context(|| format!("failed to read {}", engine_path.display()))?;
@@ -101,6 +104,7 @@ impl Core {
             name: name.to_owned(),
             recipe,
             patches: patches(&directory.join("patches"))?,
+            recipe_text,
             engine: (engine_path, engine),
         })
     }

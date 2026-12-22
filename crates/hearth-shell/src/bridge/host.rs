@@ -13,7 +13,7 @@ use crate::service::{notify_ready, notify_watchdog};
 mod ffi {
     // SAFETY: the declarations match cpp/shell_host.h.
     unsafe extern "C++" {
-        include!("hearth-shell/cpp/shell_host.h");
+        include!("hearth-shell/shell_host.h");
         include!("hearth-shell/src/bridge/controller.cxxqt.h");
 
         type ShellHost;

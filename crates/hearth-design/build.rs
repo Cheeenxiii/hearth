@@ -16,6 +16,9 @@ fn main() {
         .qml_file("qml/ButtonGlyph.qml")
         .qml_file("qml/Wordmark.qml");
     CxxQtBuilder::new_qml_module(module)
+        // The crate has no C++ header. cxx-qt-build would watch the whole crate for
+        // some, and writes `.qmlls.ini` there, so the second build would start over.
+        .crate_include_root(None)
         .qt_module("Quick")
         .file("src/bridge.rs")
         .build()

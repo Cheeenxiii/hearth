@@ -1,5 +1,6 @@
 //! `cargo xtask cores build`: fetches each core at its commit, applies its
-//! patches, builds it and installs it as the image does.
+//! patches, builds it and installs it as the image does. A core already built
+//! from the same inputs is only installed.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -18,7 +19,12 @@ pub struct Args {
     /// `usr/lib/libretro`, `usr/share/licenses` and `usr/share/hearth/engines`.
     #[arg(long, value_name = "DIR")]
     destdir: PathBuf,
-    /// Directory the sources are fetched and built in [default: target/cores-build].
+    /// What the cores are built with, such as the system's name and version. A
+    /// core built with anything else is built again.
+    #[arg(long, value_name = "TEXT")]
+    toolchain: String,
+    /// Directory the cores are built in, under `sources`, and kept in, under
+    /// `built` [default: target/cores-build].
     #[arg(long, value_name = "DIR")]
     build_dir: Option<PathBuf>,
     /// The cores to build [default: all].
@@ -33,16 +39,71 @@ pub fn run(args: &Args, cores: &[Core]) -> Result<()> {
         .unwrap_or_else(|| repo_root().join("target/cores-build"));
     let jobs = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     for core in selected {
-        println!("== {}", core.name);
-        let source = build_dir.join(&core.name);
-        fetch(&core.recipe, &source)?;
-        apply(&core.patches, &source)?;
-        check_files(&core.recipe, &source)?;
-        build(&core.recipe, &source, jobs)?;
-        install(core, &source, &args.destdir)?;
+        let built = build_dir.join("built").join(&core.name);
+        let inputs = inputs(&args.toolchain, &core.recipe_text, &core.patches)?;
+        if is_built(&built, &inputs) {
+            println!("== {}, already built", core.name);
+        } else {
+            println!("== {}", core.name);
+            let source = build_dir.join("sources").join(&core.name);
+            fetch(&core.recipe, &source)?;
+            apply(&core.patches, &source)?;
+            check_files(&core.recipe, &source)?;
+            build(&core.recipe, &source, jobs)?;
+            keep(&core.recipe, &source, &built, &inputs)?;
+            fs::remove_dir_all(&source)
+                .with_context(|| format!("failed to remove {}", source.display()))?;
+        }
+        install(core, &built, &args.destdir)?;
     }
     Ok(())
 }
+
+/// Everything a built core depends on: what builds it and how, its recipe and
+/// its patches.
+fn inputs(toolchain: &str, recipe: &str, patches: &[PathBuf]) -> Result<Vec<u8>> {
+    let mut inputs = vec![
+        toolchain.as_bytes().to_owned(),
+        include_bytes!("build.rs").to_vec(),
+        recipe.as_bytes().to_owned(),
+    ];
+    for patch in patches {
+        inputs
+            .push(fs::read(patch).with_context(|| format!("failed to read {}", patch.display()))?);
+    }
+    Ok(inputs.join(&b'\n'))
+}
+
+/// The file of a kept core that holds its [`inputs`].
+const INPUTS: &str = "inputs";
+
+fn is_built(built: &Path, inputs: &[u8]) -> bool {
+    fs::read(built.join(INPUTS)).is_ok_and(|kept| kept == inputs)
+}
+
+/// Copies what [`install`] takes from `source` to `built`. The inputs are written
+/// last, so that an interrupted copy is not taken for a built core.
+fn keep(recipe: &Recipe, source: &Path, built: &Path, inputs: &[u8]) -> Result<()> {
+    recreate_dir(built)?;
+    let library = source.join(&recipe.output);
+    ensure!(
+        library.is_file(),
+        "the build succeeded but {} is missing",
+        library.display()
+    );
+    copy(&library, &built.join(LIBRARY), 0o755)?;
+    for file in &recipe.license_files {
+        copy(&source.join(file), &built.join(LICENSES).join(file), 0o644)?;
+    }
+    let path = built.join(INPUTS);
+    fs::write(&path, inputs).with_context(|| format!("failed to write {}", path.display()))
+}
+
+/// The library of a kept core.
+const LIBRARY: &str = "core.so";
+
+/// The directory of a kept core's licence files.
+const LICENSES: &str = "licenses";
 
 /// The cores named, or all of them when none is.
 fn select<'a>(cores: &'a [Core], names: &[String]) -> Result<Vec<&'a Core>> {
@@ -141,15 +202,10 @@ fn step_command(
     Ok(command)
 }
 
-/// Copies the library, the licence files and the engine manifest of `core`
-/// under `destdir`.
-fn install(core: &Core, source: &Path, destdir: &Path) -> Result<()> {
-    let library = source.join(&core.recipe.output);
-    ensure!(
-        library.is_file(),
-        "the build succeeded but {} is missing",
-        library.display()
-    );
+/// Copies the library and the licence files kept in `built`, and the engine
+/// manifest of `core`, under `destdir`.
+fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
+    let library = built.join(LIBRARY);
     linked::check(&library)?;
     let root = destdir.join(LIBRARY_DIR.trim_start_matches('/'));
     copy(
@@ -159,7 +215,11 @@ fn install(core: &Core, source: &Path, destdir: &Path) -> Result<()> {
     )?;
     let licenses = destdir.join("usr/share/licenses").join(&core.name);
     for file in &core.recipe.license_files {
-        copy(&source.join(file), &licenses.join(file), 0o644)?;
+        copy(
+            &built.join(LICENSES).join(file),
+            &licenses.join(file),
+            0o644,
+        )?;
     }
     let (manifest, _) = &core.engine;
     let engines = destdir.join("usr/share/hearth/engines");
@@ -293,6 +353,38 @@ mod tests {
         assert_eq!(fs::read_to_string(source.join("a.c"))?, "one\n");
         apply(&[first, second], &source)?;
         assert_eq!(fs::read_to_string(source.join("a.c"))?, "three\n");
+        Ok(())
+    }
+
+    #[test]
+    fn a_kept_core_is_built_again_only_when_an_input_changes() -> Result<()> {
+        let recipe = Recipe::parse(RECIPE)?;
+        let source = tempfile::tempdir()?;
+        fs::write(source.path().join("LICENSE"), "licence")?;
+        let kept = tempfile::tempdir()?;
+        let built = kept.path().join("core");
+        let patch = kept.path().join("0001.patch");
+        fs::write(&patch, "one")?;
+        let patches = [patch];
+        let current = inputs("arch 1", RECIPE, &patches)?;
+
+        assert!(keep(&recipe, source.path(), &built, &current).is_err());
+        assert!(!is_built(&built, &current), "the library is missing");
+
+        fs::write(source.path().join("core.so"), "library")?;
+        keep(&recipe, source.path(), &built, &current)?;
+        assert!(is_built(&built, &current));
+        assert_eq!(fs::read_to_string(built.join(LIBRARY))?, "library");
+        assert_eq!(
+            fs::read_to_string(built.join(LICENSES).join("LICENSE"))?,
+            "licence"
+        );
+
+        let changed = RECIPE.replace("0756", "0757");
+        assert!(!is_built(&built, &inputs("arch 2", RECIPE, &patches)?));
+        assert!(!is_built(&built, &inputs("arch 1", &changed, &patches)?));
+        fs::write(&patches[0], "two")?;
+        assert!(!is_built(&built, &inputs("arch 1", RECIPE, &patches)?));
         Ok(())
     }
 

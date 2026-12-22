@@ -1,7 +1,7 @@
-#include "hearth-shell/cpp/shell_host.h"
+#include "hearth-shell/shell_host.h"
 
-#include "hearth-shell/cpp/controller_factory.h"
-#include "hearth-shell/cpp/wall_clock.h"
+#include "hearth-shell/controller_factory.h"
+#include "hearth-shell/wall_clock.h"
 #include "hearth-shell/src/bridge/controller.cxxqt.h"
 #include "hearth-shell/src/bridge/host.cxx.h"
 #include "hearth-shell/src/bridge/input.cxx.h"
