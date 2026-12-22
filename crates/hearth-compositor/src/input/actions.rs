@@ -1,21 +1,17 @@
 //! Turns InputPlumber's intercepted events into presses and releases.
 //!
 //! InputPlumber reports each action as an `InputEvent(event, value)` signal
-//! whose value is `1.0`/`0.0` for buttons and analog for sticks and triggers
-//! (`src/input/event/dbus.rs` in its source). A stick axis is split into two
-//! directions, and a direction is only reported while the axis points its
-//! way: moving a stick from right straight to left reports `ui_left` values
-//! but may never report `ui_right` at zero. A value on one direction
-//! therefore also releases the opposite one.
+//! whose value is `1.0` for a press and `0.0` for a release: it applies its
+//! own thresholds to sticks and triggers (`src/input/target/dbus.rs` in its
+//! source). A D-pad that the kernel reports as a hat axis may go from one
+//! direction straight to the opposite one; InputPlumber then reports the
+//! press of the new direction and never the release of the old one
+//! (`src/input/event/native.rs`). The press of a direction therefore also
+//! releases the opposite one.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::input::{ShellInput, SystemKey, UiAction};
-
-/// An analog value at or above this presses its action.
-const PRESS_THRESHOLD: f64 = 0.5;
-/// A pressed action whose value falls below this is released.
-const RELEASE_THRESHOLD: f64 = 0.3;
 
 /// The event name of the Guide button, the only one InputPlumber intercepts
 /// in pass mode, where its press switches the device to mode 2.
@@ -117,20 +113,21 @@ impl Decoder {
         let device = self.devices.entry(device.to_owned()).or_default();
         let held_into_pass_mode = device.held_into_pass_mode.remove(&input);
         let mut events = Vec::new();
-        if value > 0.0
+        let is_press = value != 0.0;
+        if is_press
             && let Some(opposite) = input.opposite()
             && device.pressed.remove(&opposite)
         {
             events.push(opposite.event(false, time_ms));
         }
         let is_pressed = device.pressed.contains(&input);
-        if value >= PRESS_THRESHOLD && (!is_pressed || held_into_pass_mode) {
+        if is_press && (!is_pressed || held_into_pass_mode) {
             if is_pressed {
                 events.push(input.event(false, time_ms));
             }
             device.pressed.insert(input);
             events.push(input.event(true, time_ms));
-        } else if is_pressed && value < RELEASE_THRESHOLD {
+        } else if is_pressed && !is_press {
             device.pressed.remove(&input);
             events.push(input.event(false, time_ms));
         }
@@ -296,50 +293,30 @@ mod tests {
     }
 
     #[test]
-    fn analog_values_use_hysteresis() {
-        let mut decoder = Decoder::default();
-        assert_eq!(decoder.decode("pad", "ui_r2", 0.49, 7), []);
-        assert_eq!(
-            decoder.decode("pad", "ui_r2", 0.5, 7),
-            [action(UiAction::R2, true)]
-        );
-        assert_eq!(decoder.decode("pad", "ui_r2", 0.3, 7), []);
-        assert_eq!(decoder.decode("pad", "ui_r2", 0.45, 7), []);
-        assert_eq!(
-            decoder.decode("pad", "ui_r2", 0.29, 7),
-            [action(UiAction::R2, false)]
-        );
-        assert_eq!(decoder.decode("pad", "ui_r2", 0.4, 7), []);
+    fn a_direction_releases_the_opposite_one() {
+        for (from, to, released, pressed) in [
+            ("ui_right", "ui_left", UiAction::Right, UiAction::Left),
+            ("ui_left", "ui_right", UiAction::Left, UiAction::Right),
+            ("ui_up", "ui_down", UiAction::Up, UiAction::Down),
+            ("ui_down", "ui_up", UiAction::Down, UiAction::Up),
+        ] {
+            let mut decoder = Decoder::default();
+            decoder.decode("pad", from, 1.0, 7);
+            assert_eq!(
+                decoder.decode("pad", to, 1.0, 7),
+                [action(released, false), action(pressed, true)],
+                "{from} to {to}"
+            );
+            assert_eq!(
+                decoder.decode("pad", to, 0.0, 7),
+                [action(pressed, false)],
+                "{to} released"
+            );
+        }
     }
 
     #[test]
-    fn a_stick_crossing_the_centre_releases_the_opposite_direction() {
-        let mut decoder = Decoder::default();
-        assert_eq!(
-            decoder.decode("pad", "ui_right", 0.9, 7),
-            [action(UiAction::Right, true)]
-        );
-        assert_eq!(
-            decoder.decode("pad", "ui_left", 0.1, 7),
-            [action(UiAction::Right, false)]
-        );
-        assert_eq!(
-            decoder.decode("pad", "ui_left", 0.9, 7),
-            [action(UiAction::Left, true)]
-        );
-
-        assert_eq!(
-            decoder.decode("pad", "ui_up", 1.0, 7),
-            [action(UiAction::Up, true)]
-        );
-        assert_eq!(
-            decoder.decode("pad", "ui_down", 1.0, 7),
-            [action(UiAction::Up, false), action(UiAction::Down, true)]
-        );
-    }
-
-    #[test]
-    fn a_centred_axis_does_not_release_the_opposite_direction() {
+    fn a_released_direction_leaves_the_opposite_one() {
         let mut decoder = Decoder::default();
         decoder.decode("pad", "ui_right", 1.0, 7);
         assert_eq!(decoder.decode("pad", "ui_left", 0.0, 7), []);
@@ -475,22 +452,17 @@ mod tests {
     }
 
     #[test]
-    fn a_stick_forgotten_while_held_presses_again_from_its_next_value() {
+    fn a_direction_forgotten_while_held_presses_again() {
         let mut decoder = Decoder::default();
-        decoder.decode("pad", "ui_right", 0.9, 7);
+        decoder.decode("pad", "ui_right", 1.0, 7);
         assert_eq!(
             decoder.forget_all_but_pass_mode_inputs(|_| true, 7),
             [action(UiAction::Right, false)]
         );
-        assert_eq!(decoder.decode("pad", "ui_right", 0.4, 7), []);
-        assert_eq!(decoder.decode("pad", "ui_left", 0.2, 7), []);
+        assert_eq!(decoder.decode("pad", "ui_right", 0.0, 7), []);
         assert_eq!(
-            decoder.decode("pad", "ui_left", 0.6, 7),
-            [action(UiAction::Left, true)]
-        );
-        assert_eq!(
-            decoder.decode("pad", "ui_right", 0.8, 7),
-            [action(UiAction::Left, false), action(UiAction::Right, true)]
+            decoder.decode("pad", "ui_right", 1.0, 7),
+            [action(UiAction::Right, true)]
         );
     }
 

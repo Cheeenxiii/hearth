@@ -10,8 +10,8 @@ use crate::client::{Action, ButtonLabels, ShellEvent, SystemKey, WindowSpec};
 use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::scenario::{
-    GAME_A, capture_centre, connect_game, foreground_game, return_home, show_home,
-    show_overlay, start_shell,
+    GAME_A, capture_centre, connect_game, foreground_game, return_home, show_home, show_overlay,
+    start_shell,
 };
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 
