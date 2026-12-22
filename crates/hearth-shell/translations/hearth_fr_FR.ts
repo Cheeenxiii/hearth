@@ -227,7 +227,7 @@
     <message>
         <source>%L1 h %2 min</source>
         <extracomment>A length of play: %1 hours and %2 minutes, always two digits, &quot;12 h 05 min&quot;.</extracomment>
-        <translation>%1&#xa0;h&#xa0;%2&#xa0;min</translation>
+        <translation>%L1&#xa0;h&#xa0;%2&#xa0;min</translation>
     </message>
     <message>
         <source>%1 min</source>

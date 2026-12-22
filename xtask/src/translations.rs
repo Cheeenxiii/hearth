@@ -161,13 +161,16 @@ fn incomplete(text: &str) -> Result<Vec<String>> {
     Ok(failures)
 }
 
-/// The places of values in a string: `%1` to `%9`, and `%n`, each with `L`
+/// The places of values in a string: `%1` to `%9`, and `%n`, each with an `L`
 /// when written in the locale's digits.
-fn markers(text: &str) -> BTreeSet<char> {
+fn markers(text: &str) -> BTreeSet<&str> {
     text.split('%')
         .skip(1)
-        .filter_map(|rest| rest.strip_prefix('L').unwrap_or(rest).chars().next())
-        .filter(|&marker| marker == 'n' || marker.is_ascii_digit())
+        .filter_map(|rest| {
+            let end = usize::from(rest.starts_with('L')) + 1;
+            rest.get(..end)
+        })
+        .filter(|marker| marker.ends_with(|end: char| end == 'n' || end.is_ascii_digit()))
         .collect()
 }
 
