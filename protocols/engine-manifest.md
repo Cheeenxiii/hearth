@@ -88,13 +88,16 @@ the same position unless the manifest says otherwise:
   one for a position winning. Positions: `south`, `east`, `west`, `north`,
   `l1`, `r1`, `l2`, `r2`, `l3`, `r3`, `select`, `start`. RetroPad buttons, in
   the same order: `b`, `a`, `y`, `x`, `l`, `r`, `l2`, `r2`, `l3`, `r3`,
-  `select`, `start`. BlastEm's manifest uses it: its A, B, C are the left,
+  `select`, `start`; or `none`, for a position the console has no button for and
+  the core uses for something else. BlastEm's manifest uses it: its A, B, C are the left,
   bottom and right face buttons, and X, Y, Z the left shoulder, the top face
-  button and the right shoulder, as other Mega Drive emulators place them.
+  button and the right shoulder, as
+  [Genesis Plus GX](https://docs.libretro.com/library/genesis_plus_gx/) places
+  them.
 - `"--stick-moves-dpad", "true"` (default `false`) lets the left stick move the
   D-pad too, in eight directions, for the consoles whose controller has no
-  stick. A direction held on the D-pad wins over the stick. The core still
-  reads the stick itself.
+  stick. A direction held on the D-pad wins over the stick. The
+  stick's own position is still reported to a core that asks for it.
 
 Unknown keys and placeholders are errors: the shell refuses the manifest and
 logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)

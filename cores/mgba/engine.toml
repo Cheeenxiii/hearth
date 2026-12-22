@@ -1,4 +1,7 @@
 systems = ["gba"]
+# mGBA repeats A, B, L and R on the RetroPad's X, Y, L2 and R2, which no Game
+# Boy Advance does: those buttons do nothing. L3 and R3 set the light that the
+# solar sensor of a few games sees.
 exec = [
     "/usr/bin/hearth-emu",
     "--core", "/usr/lib/libretro/mgba_libretro.so",
@@ -9,6 +12,10 @@ exec = [
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
     "--stick-moves-dpad", "true",
+    "--button", "west=none",
+    "--button", "north=none",
+    "--button", "l2=none",
+    "--button", "r2=none",
     "{content}",
 ]
 

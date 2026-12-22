@@ -1,6 +1,8 @@
-//! Scenarios that run each core Hearth ships in the real game host, with a
-//! game this test writes ([`games`] and [`controls`]), on the real headless compositor
-//! ([ADR 0022](../../../../docs/adr/0022-libretro-cores.md), "Acceptance").
+//! The acceptance tests of each core Hearth ships
+//! ([ADR 0022](../../../../docs/adr/0022-libretro-cores.md), "Acceptance"),
+//! with games written here. The scenarios of this file run the core in the real
+//! game host on the real headless compositor, with the games of [`games`];
+//! [`controls`] runs it in this process, with games of its own.
 //!
 //! The cores are the ones `cargo xtask cores build` makes: the directory
 //! named by `HEARTH_CORES_DIR` holds `<core>_libretro.so` for each. This
@@ -23,6 +25,7 @@ mod layout;
     reason = "the host's libretro code, of which the controls tests run a core"
 )]
 mod libretro;
+// The paths below are relative to this file rather than to a directory `input`.
 #[path = "."]
 mod input {
     //! The host's controller code, without the evdev devices.
@@ -209,7 +212,12 @@ impl Picture {
 fn run(core: &Core) -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let library = core_library(core.name)?;
-    let options = manifest_values(core.name, "--option")?;
+    let mut arguments = Vec::new();
+    for flag in ["--option", "--button", "--stick-moves-dpad"] {
+        for value in manifest_values(core.name, flag)? {
+            arguments.extend([flag.to_owned(), value]);
+        }
+    }
     let game = (core.game)();
     let picture = Picture::on_output(core.display_aspect());
     let session = Session::start()?;
@@ -219,10 +227,7 @@ fn run(core: &Core) -> anyhow::Result<()> {
         system: core.system,
         file_name: game.file_name,
         content: &game.rom,
-        options: &options
-            .iter()
-            .flat_map(|option| ["--option", option.as_str()])
-            .collect::<Vec<_>>(),
+        options: &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
         cache: None,
     };
 

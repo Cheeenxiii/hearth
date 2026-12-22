@@ -45,13 +45,16 @@ const MOVABLE: [(&str, &str, u16); 12] = [
     ("start", "start", id::START),
 ];
 
-/// A button of the player's controller and the RetroPad button it presses:
-/// `--button <position>=<RetroPad button>`.
+/// What a button does nothing with, in place of a RetroPad button.
+const NONE: &str = "none";
+
+/// A button of the player's controller and the RetroPad button it presses, if
+/// any: `--button <position>=<RetroPad button>`, or `<position>=none`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Button {
     /// The RetroPad button of the position.
     position: u16,
-    presses: u16,
+    presses: Option<u16>,
 }
 
 impl FromStr for Button {
@@ -70,8 +73,14 @@ impl FromStr for Button {
         Ok(Button {
             position: find(&|&(name, _, _)| name == position)
                 .ok_or_else(|| format!("no button is at \"{position}\""))?,
-            presses: find(&|&(_, name, _)| name == retropad)
-                .ok_or_else(|| format!("the RetroPad has no button \"{retropad}\""))?,
+            presses: if retropad == NONE {
+                None
+            } else {
+                Some(
+                    find(&|&(_, name, _)| name == retropad)
+                        .ok_or_else(|| format!("the RetroPad has no button \"{retropad}\""))?,
+                )
+            },
         })
     }
 }
@@ -79,7 +88,8 @@ impl FromStr for Button {
 /// How the player's controller drives the RetroPad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
-    /// For each position, as the id of its RetroPad button, the id it presses.
+    /// For each position, as the id of its RetroPad button, the mask of what it
+    /// presses.
     presses: [u16; BUTTONS],
     /// Whether the left stick also moves the D-pad, for the consoles whose
     /// controller has no stick.
@@ -97,9 +107,9 @@ impl Layout {
     /// The default layout with `buttons` moved; of two for the same position,
     /// the last wins.
     pub fn new(buttons: &[Button], stick_moves_dpad: bool) -> Layout {
-        let mut presses = std::array::from_fn(|id| id as u16);
+        let mut presses = std::array::from_fn(|id| 1 << id);
         for button in buttons {
-            presses[usize::from(button.position)] = button.presses;
+            presses[usize::from(button.position)] = button.presses.map_or(0, |id| 1 << id);
         }
         Layout {
             presses,
@@ -114,7 +124,7 @@ impl Layout {
             .iter()
             .enumerate()
             .filter(|(position, _)| held >> position & 1 == 1)
-            .fold(0, |buttons, (_, &id)| buttons | 1 << id)
+            .fold(0, |buttons, (_, &pressed)| buttons | pressed)
     }
 }
 
@@ -153,7 +163,7 @@ mod tests {
             "west=b".parse(),
             Ok(Button {
                 position: id::Y,
-                presses: id::B
+                presses: Some(id::B)
             })
         );
         for wrong in ["west", "west=", "=b", "left=b", "west=c", "b=west"] {
@@ -172,6 +182,8 @@ mod tests {
     fn moved_buttons_press_what_the_layout_says() -> Result<(), String> {
         let buttons = ["west=b".parse()?, "south=y".parse()?, "south=a".parse()?];
         let layout = Layout::new(&buttons, false);
+        let unused = Layout::new(&["west=none".parse()?], false);
+        assert_eq!(unused.buttons(1 << id::Y | 1 << id::B), 1 << id::B);
         assert_eq!(layout.buttons(1 << id::Y), 1 << id::B);
         assert_eq!(layout.buttons(1 << id::B), 1 << id::A, "the last wins");
         assert_eq!(

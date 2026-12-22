@@ -22,8 +22,11 @@ use crate::{BLASTEM, Core, MESEN, MESEN_S, MGBA, SERIAL, core_library, manifest_
 const START_FRAMES: usize = 60;
 /// Frames for a change of the controller to reach the game's battery RAM.
 const REACTION_FRAMES: usize = 6;
-/// Half the range of a stick, which reports -32768 to 32767.
+/// The end of a stick's travel, which reports -32768 to 32767.
 const PUSHED: i32 = 32767;
+
+/// A trigger reports 0 to 255.
+const TRIGGER_MAX: i32 = 255;
 
 /// A console, as the game written for it sees its controllers.
 struct Console {
@@ -33,7 +36,8 @@ struct Console {
     /// The buttons the game reads for player `port`, from its battery RAM.
     buttons: fn(ram: &[u8], port: usize) -> u32,
     players: usize,
-    /// Each control of the player's controller and the buttons it presses.
+    /// Every control of the player's controller but the right stick, and the
+    /// buttons it presses.
     controls: &'static [(Control, u32)],
 }
 
@@ -64,6 +68,10 @@ const WEST: Control = Control::Key(KeyCode::BTN_WEST);
 const NORTH: Control = Control::Key(KeyCode::BTN_NORTH);
 const L1: Control = Control::Key(KeyCode::BTN_TL);
 const R1: Control = Control::Key(KeyCode::BTN_TR);
+const L2: Control = Control::Axis(AbsoluteAxisCode::ABS_Z, TRIGGER_MAX);
+const R2: Control = Control::Axis(AbsoluteAxisCode::ABS_RZ, TRIGGER_MAX);
+const L3: Control = Control::Key(KeyCode::BTN_THUMBL);
+const R3: Control = Control::Key(KeyCode::BTN_THUMBR);
 const SELECT: Control = Control::Key(KeyCode::BTN_SELECT);
 const START: Control = Control::Key(KeyCode::BTN_START);
 const UP: Control = Control::Axis(AbsoluteAxisCode::ABS_HAT0Y, -1);
@@ -94,11 +102,24 @@ const NES: Console = Console {
         (DOWN, 0x04),
         (LEFT, 0x02),
         (RIGHT, 0x01),
+        (L1, 0),
+        (R1, 0),
+        (L2, 0),
+        (R2, 0),
+        (L3, 0),
+        (R3, 0),
         (STICK_UP, 0x08),
         (STICK_DOWN, 0x04),
         (STICK_LEFT, 0x02),
         (STICK_RIGHT, 0x01),
     ],
+};
+
+/// The same game, whose header asks for the adapter for four controllers.
+const NES_FOUR_PLAYERS: Console = Console {
+    rom: nes_four_players,
+    players: 4,
+    ..NES
 };
 
 /// As the NES, with two bytes: B, Y, Select, Start, up, down, left, right, then
@@ -122,6 +143,10 @@ const SNES: Console = Console {
         (NORTH, 0x0040),
         (L1, 0x0020),
         (R1, 0x0010),
+        (L2, 0),
+        (R2, 0),
+        (L3, 0),
+        (R3, 0),
         (STICK_UP, 0x0800),
         (STICK_DOWN, 0x0400),
         (STICK_LEFT, 0x0200),
@@ -148,6 +173,12 @@ const GBA: Console = Console {
         (DOWN, 0x080),
         (R1, 0x100),
         (L1, 0x200),
+        (WEST, 0),
+        (NORTH, 0),
+        (L2, 0),
+        (R2, 0),
+        (L3, 0),
+        (R3, 0),
         (STICK_RIGHT, 0x010),
         (STICK_LEFT, 0x020),
         (STICK_UP, 0x040),
@@ -180,6 +211,10 @@ const MD: Console = Console {
         (DOWN, 0x02_00_00),
         (LEFT, 0x04_00_00),
         (RIGHT, 0x08_00_00),
+        (L2, 0),
+        (R2, 0),
+        (L3, 0),
+        (R3, 0),
         (STICK_UP, 0x01_00_00),
         (STICK_DOWN, 0x02_00_00),
         (STICK_LEFT, 0x04_00_00),
@@ -290,11 +325,16 @@ fn controller(name: &str) -> anyhow::Result<Mapper> {
         .collect::<Result<Vec<_>, _>>()
         .map_err(anyhow::Error::msg)?;
     let stick = manifest_values(name, "--stick-moves-dpad")? == ["true"];
-    let axis = |axis| (axis, AbsInfo::new(0, -PUSHED - 1, PUSHED, 0, 0, 0));
+    let axis = |axis, min, max| (axis, AbsInfo::new(0, min, max, 0, 0, 0));
     Ok(Mapper::from_snapshot(
         Layout::new(&buttons, stick),
         &AttributeSet::new(),
-        &[axis(AbsoluteAxisCode::ABS_X), axis(AbsoluteAxisCode::ABS_Y)],
+        &[
+            axis(AbsoluteAxisCode::ABS_X, -PUSHED - 1, PUSHED),
+            axis(AbsoluteAxisCode::ABS_Y, -PUSHED - 1, PUSHED),
+            axis(AbsoluteAxisCode::ABS_Z, 0, TRIGGER_MAX),
+            axis(AbsoluteAxisCode::ABS_RZ, 0, TRIGGER_MAX),
+        ],
     ))
 }
 
@@ -370,6 +410,11 @@ fn nes_controls() -> anyhow::Result<()> {
 }
 
 #[test]
+fn nes_controls_of_four_players() -> anyhow::Result<()> {
+    check_controls(&NES_FOUR_PLAYERS)
+}
+
+#[test]
 fn snes_controls() -> anyhow::Result<()> {
     check_controls(&SNES)
 }
@@ -409,11 +454,12 @@ fn mega_drive_speed_and_sound() -> anyhow::Result<()> {
 }
 
 /// Pulse channel 1 plays 440 Hz; byte `port` of the battery RAM is what the
-/// controller of `port` shifts out.
+/// controller of `port` shifts out, and byte `port + 2` what comes after it:
+/// the controller of `port + 2` when the adapter for four is connected.
 fn nes(region: Region) -> Vec<u8> {
     const LOOP: u16 = 0xC01B;
     let [loop_lo, loop_hi] = LOOP.to_le_bytes();
-    let read = |port: u8| {
+    let read = |port: u8, player: u8| {
         [
             &[0xA2, 0x08][..],          // ldx #8
             &[0xAD, 0x16 + port, 0x40], // bit: lda $4016+port
@@ -422,7 +468,7 @@ fn nes(region: Region) -> Vec<u8> {
             &[0xCA],                    // dex
             &[0xD0, 0xF7],              // bne bit
             &[0xA5, 0x00],              // lda $00
-            &[0x8D, port, 0x60],        // sta $6000+port
+            &[0x8D, player, 0x60],      // sta $6000+player
         ]
         .concat()
     };
@@ -444,12 +490,24 @@ fn nes(region: Region) -> Vec<u8> {
         &[0x8D, 0x16, 0x40],             // c01d sta $4016     ; latch both controllers
         &[0xA9, 0x00],                   // c020 lda #$00
         &[0x8D, 0x16, 0x40],             // c022 sta $4016
-        &read(0),
-        &read(1),
+        &read(0, 0),
+        &read(0, 2),
+        &read(1, 1),
+        &read(1, 3),
         &[0x4C, loop_lo, loop_hi],       // jmp loop
     ]
     .concat();
     games::nes_rom(&program, region)
+}
+
+/// The game with a NES 2.0 header, which names the controllers it is made for.
+fn nes_four_players(region: Region) -> Vec<u8> {
+    let mut rom = nes(region);
+    rom[7] |= 0x08; // NES 2.0
+    rom[10] = 0x70; // 8 KiB of battery-backed RAM
+    rom[12] = u8::from(region == Region::Europe);
+    rom[15] = 0x02; // the NES adapter for four controllers
+    rom
 }
 
 /// What the sound processor of the Super NES runs, loaded at $0200 by its boot
