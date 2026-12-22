@@ -1679,6 +1679,10 @@
         <translation>Nécessite une version plus récente de Hearth</translation>
     </message>
     <message>
+        <source>Encrypted game</source>
+        <translation>Jeu chiffré</translation>
+    </message>
+    <message>
         <source>Couldn&apos;t be read</source>
         <translation>Lecture impossible</translation>
     </message>

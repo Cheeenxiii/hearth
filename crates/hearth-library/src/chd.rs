@@ -95,7 +95,9 @@ pub fn read_disc() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(PackageError::NotRecognised | PackageError::NeedsNewerHearth) => NOT_RECOGNISED.into(),
+        Err(
+            PackageError::NotRecognised | PackageError::NeedsNewerHearth | PackageError::Encrypted,
+        ) => NOT_RECOGNISED.into(),
         Err(PackageError::Unreadable) => UNREADABLE.into(),
         Err(PackageError::Damaged) => ExitCode::FAILURE,
     }

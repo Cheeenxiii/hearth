@@ -57,6 +57,9 @@ pub(crate) enum PackageError {
     /// (encrypted, compressed with a method other than deflate, too many entries).
     #[error("not a recognised game")]
     NotRecognised,
+    /// A game that the keys of its console still protect.
+    #[error("encrypted game")]
+    Encrypted,
     /// The drive could not be read.
     #[error("unreadable")]
     Unreadable,
